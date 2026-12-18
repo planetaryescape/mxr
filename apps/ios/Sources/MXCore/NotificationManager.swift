@@ -49,7 +49,24 @@ public final class MXNotificationManager {
         didSet { UserDefaults.standard.set(codesEnabled, forKey: Keys.codesEnabled) }
     }
 
-    public var onOpenDeepLink: (@MainActor (URL) -> Void)?
+    private var pendingDeepLink: URL?
+
+    public var onOpenDeepLink: (@MainActor (URL) -> Void)? {
+        didSet {
+            guard let handler = onOpenDeepLink, let pending = pendingDeepLink else { return }
+            pendingDeepLink = nil
+            handler(pending)
+        }
+    }
+
+    public func deliverDeepLink(_ url: URL) {
+        if let handler = onOpenDeepLink {
+            pendingDeepLink = nil
+            handler(url)
+        } else {
+            pendingDeepLink = url
+        }
+    }
 
     private enum Keys {
         static let peopleEnabled = "mxr.notify.people"
@@ -321,20 +338,37 @@ public final class MxrAppDelegate: NSObject, UIApplicationDelegate, UNUserNotifi
 
     public nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        let completion = UncheckedNotificationCompletionBox(completionHandler)
+        Task { @MainActor in
+            completion.value([.banner, .sound])
+        }
     }
 
     public nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let link = response.notification.request.content.userInfo["deep_link"] as? String
             ?? response.notification.request.content.userInfo["url"] as? String
-        guard let link, let url = URL(string: link) else { return }
-        await MainActor.run {
-            MXNotificationManager.shared.onOpenDeepLink?(url)
+        let url = link.flatMap(URL.init(string:))
+        let completion = UncheckedNotificationCompletionBox(completionHandler)
+        Task { @MainActor in
+            if let url {
+                MXNotificationManager.shared.deliverDeepLink(url)
+            }
+            completion.value()
         }
+    }
+}
+
+private final class UncheckedNotificationCompletionBox<Handler>: @unchecked Sendable {
+    let value: Handler
+
+    init(_ value: Handler) {
+        self.value = value
     }
 }

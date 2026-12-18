@@ -2,9 +2,11 @@ import BackgroundTasks
 import Foundation
 import os
 import Testing
+import UserNotifications
 import WebKit
 @testable import Mxr
 
+@Suite(.serialized)
 struct BackgroundCallbackSafetyTests {
     @Test func backgroundRefreshHandlerCompletesSafelyOffMainThread() async {
         let results = OSAllocatedUnfairLock(initialState: [Bool]())
@@ -149,6 +151,231 @@ struct BackgroundCallbackSafetyTests {
         #expect(activeTask.didFinishCount == 1)
         #expect(activeTask.didFailCount == 0)
     }
+
+    @Test func notificationDidReceiveCompletesOnMainThreadWithDeepLink() async throws {
+        let response = try makeNotificationResponse(userInfo: ["deep_link": "mxr://thread/thread-42"])
+        let completedOnMain = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        let openedURL = OSAllocatedUnfairLock<URL?>(initialState: nil)
+        let previousHandler = await MainActor.run { MXNotificationManager.shared.onOpenDeepLink }
+
+        await MainActor.run {
+            MXNotificationManager.shared.onOpenDeepLink = { url in
+                openedURL.withLock { $0 = url }
+            }
+        }
+
+        let delegate = await MainActor.run { MxrAppDelegate() }
+        let centerBox = UncheckedNotificationBox(UNUserNotificationCenter.current())
+        let responseBox = UncheckedNotificationBox(response)
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async {
+                (delegate as UNUserNotificationCenterDelegate).userNotificationCenter?(
+                    centerBox.value,
+                    didReceive: responseBox.value,
+                    withCompletionHandler: {
+                        completedOnMain.withLock { $0 = Thread.isMainThread }
+                        continuation.resume()
+                    }
+                )
+            }
+        }
+
+        await MainActor.run {
+            MXNotificationManager.shared.onOpenDeepLink = previousHandler
+        }
+
+        #expect(completedOnMain.withLock { $0 } == true)
+        #expect(openedURL.withLock { $0 } == URL(string: "mxr://thread/thread-42"))
+    }
+
+    @Test func notificationDidReceiveBuffersColdLaunchDeepLinkUntilHandlerAttaches() async throws {
+        let response = try makeNotificationResponse(userInfo: ["deep_link": "mxr://thread/cold-99"])
+        let completedOnMain = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        let openedURL = OSAllocatedUnfairLock<URL?>(initialState: nil)
+        let previousHandler = await MainActor.run { MXNotificationManager.shared.onOpenDeepLink }
+
+        await MainActor.run {
+            MXNotificationManager.shared.onOpenDeepLink = nil
+        }
+
+        let delegate = await MainActor.run { MxrAppDelegate() }
+        let centerBox = UncheckedNotificationBox(UNUserNotificationCenter.current())
+        let responseBox = UncheckedNotificationBox(response)
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async {
+                (delegate as UNUserNotificationCenterDelegate).userNotificationCenter?(
+                    centerBox.value,
+                    didReceive: responseBox.value,
+                    withCompletionHandler: {
+                        completedOnMain.withLock { $0 = Thread.isMainThread }
+                        continuation.resume()
+                    }
+                )
+            }
+        }
+
+        #expect(completedOnMain.withLock { $0 } == true)
+        #expect(openedURL.withLock { $0 } == nil)
+
+        await MainActor.run {
+            MXNotificationManager.shared.onOpenDeepLink = { url in
+                openedURL.withLock { $0 = url }
+            }
+            MXNotificationManager.shared.onOpenDeepLink = previousHandler
+        }
+
+        #expect(openedURL.withLock { $0 } == URL(string: "mxr://thread/cold-99"))
+    }
+
+    @Test func notificationDidReceiveCompletesOnMainThreadWithoutDeepLink() async throws {
+        let response = try makeNotificationResponse(userInfo: [:])
+        let completedOnMain = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        let delegate = await MainActor.run { MxrAppDelegate() }
+        let centerBox = UncheckedNotificationBox(UNUserNotificationCenter.current())
+        let responseBox = UncheckedNotificationBox(response)
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async {
+                (delegate as UNUserNotificationCenterDelegate).userNotificationCenter?(
+                    centerBox.value,
+                    didReceive: responseBox.value,
+                    withCompletionHandler: {
+                        completedOnMain.withLock { $0 = Thread.isMainThread }
+                        continuation.resume()
+                    }
+                )
+            }
+        }
+
+        #expect(completedOnMain.withLock { $0 } == true)
+    }
+
+    @Test func notificationWillPresentCompletesOnMainThread() async throws {
+        let notification = try makeNotification(userInfo: ["deep_link": "mxr://now"])
+        let completedOnMain = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        let presentationOptions = OSAllocatedUnfairLock<UNNotificationPresentationOptions?>(initialState: nil)
+        let delegate = await MainActor.run { MxrAppDelegate() }
+        let centerBox = UncheckedNotificationBox(UNUserNotificationCenter.current())
+        let notificationBox = UncheckedNotificationBox(notification)
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async {
+                (delegate as UNUserNotificationCenterDelegate).userNotificationCenter?(
+                    centerBox.value,
+                    willPresent: notificationBox.value,
+                    withCompletionHandler: { options in
+                        completedOnMain.withLock { $0 = Thread.isMainThread }
+                        presentationOptions.withLock { $0 = options }
+                        continuation.resume()
+                    }
+                )
+            }
+        }
+
+        #expect(completedOnMain.withLock { $0 } == true)
+        #expect(presentationOptions.withLock { $0 } == [.banner, .sound])
+    }
+
+    @Test func notificationDelegateHandlersSurviveBackgroundDelivery() async throws {
+        let response = try makeNotificationResponse(userInfo: ["deep_link": "mxr://todos"])
+        let notification = response.notification
+        let didReceiveOnMain = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        let willPresentOnMain = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+        let openedURL = OSAllocatedUnfairLock<URL?>(initialState: nil)
+        let previousHandler = await MainActor.run { MXNotificationManager.shared.onOpenDeepLink }
+        await MainActor.run {
+            MXNotificationManager.shared.onOpenDeepLink = { url in
+                openedURL.withLock { $0 = url }
+            }
+        }
+        let delegate = await MainActor.run { MxrAppDelegate() }
+        let centerBox = UncheckedNotificationBox(UNUserNotificationCenter.current())
+        let responseBox = UncheckedNotificationBox(response)
+        let notificationBox = UncheckedNotificationBox(notification)
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                (delegate as UNUserNotificationCenterDelegate).userNotificationCenter?(
+                    centerBox.value,
+                    didReceive: responseBox.value,
+                    withCompletionHandler: {
+                        didReceiveOnMain.withLock { $0 = Thread.isMainThread }
+                        continuation.resume()
+                    }
+                )
+            }
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                (delegate as UNUserNotificationCenterDelegate).userNotificationCenter?(
+                    centerBox.value,
+                    willPresent: notificationBox.value,
+                    withCompletionHandler: { _ in
+                        willPresentOnMain.withLock { $0 = Thread.isMainThread }
+                        continuation.resume()
+                    }
+                )
+            }
+        }
+
+        await MainActor.run {
+            MXNotificationManager.shared.onOpenDeepLink = previousHandler
+        }
+
+        #expect(didReceiveOnMain.withLock { $0 } == true)
+        #expect(willPresentOnMain.withLock { $0 } == true)
+        #expect(openedURL.withLock { $0 } == URL(string: "mxr://todos"))
+    }
+}
+
+private final class UncheckedNotificationBox<T>: @unchecked Sendable {
+    let value: T
+    init(_ value: T) {
+        self.value = value
+    }
+}
+
+private final class StubNotificationCoder: NSCoder {
+    private let values: [String: Any]
+
+    init(_ values: [String: Any]) {
+        self.values = values
+    }
+
+    override var allowsKeyedCoding: Bool { true }
+
+    override func containsValue(forKey key: String) -> Bool {
+        values[key] != nil
+    }
+
+    override func decodeObject(forKey key: String) -> Any? {
+        values[key]
+    }
+}
+
+private func makeNotification(userInfo: [AnyHashable: Any]) throws -> UNNotification {
+    let content = UNMutableNotificationContent()
+    content.title = "Test"
+    content.body = "Body"
+    content.userInfo = userInfo
+    let request = UNNotificationRequest(identifier: "mxr.test.\(UUID().uuidString)", content: content, trigger: nil)
+    let coder = StubNotificationCoder([
+        "date": Date(),
+        "request": request
+    ])
+    return try #require(UNNotification(coder: coder))
+}
+
+private func makeNotificationResponse(userInfo: [AnyHashable: Any]) throws -> UNNotificationResponse {
+    let notification = try makeNotification(userInfo: userInfo)
+    let coder = StubNotificationCoder([
+        "notification": notification,
+        "actionIdentifier": UNNotificationDefaultActionIdentifier
+    ])
+    return try #require(UNNotificationResponse(coder: coder))
 }
 
 private final class FakeURLSchemeTask: NSObject, WKURLSchemeTask {

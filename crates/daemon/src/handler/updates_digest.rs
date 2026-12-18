@@ -134,11 +134,30 @@ pub(super) struct Selection {
     pub in_todo: usize,
 }
 
-fn in_scope(item: &Item, scope: &Scope) -> bool {
-    scope
-        .source_key
-        .as_deref()
-        .is_none_or(|key| item.fact.source_key == key)
+fn parcel_delivery_id(scope: &Scope) -> Option<&str> {
+    scope.source_key.as_deref()?.strip_prefix("parcel:")
+}
+
+fn in_scope(
+    item: &Item,
+    scope: &Scope,
+    deliveries: &[Delivery],
+    delivery_sources: &HashMap<mxr_core::DeliveryId, HashSet<MessageId>>,
+) -> bool {
+    let Some(key) = scope.source_key.as_deref() else {
+        return true;
+    };
+    if let Some(raw_id) = key.strip_prefix("parcel:") {
+        return deliveries.iter().any(|delivery| {
+            delivery.id.as_str() == raw_id
+                && delivery.account_id == item.message.account_id
+                && (delivery_sources
+                    .get(&delivery.id)
+                    .is_some_and(|ids| ids.contains(&item.message.id))
+                    || delivery.thread_id.as_ref() == Some(&item.message.thread_id))
+        });
+    }
+    item.fact.source_key == key
 }
 
 fn token(ids: &[&MessageId], cut_at: DateTime<Utc>) -> String {
@@ -161,13 +180,19 @@ fn token(ids: &[&MessageId], cut_at: DateTime<Utc>) -> String {
 fn select(
     items: &[Item],
     scope: &Scope,
+    deliveries: &[Delivery],
+    delivery_sources: &HashMap<mxr_core::DeliveryId, HashSet<MessageId>>,
     cut_at: DateTime<Utc>,
     shown: &HashSet<&MessageId>,
     todo_threads: &HashSet<&ThreadId>,
 ) -> Selection {
+    let parcel_scope = parcel_delivery_id(scope).is_some();
     let picked: Vec<&Item> = items
         .iter()
-        .filter(|item| item.message.date <= cut_at && in_scope(item, scope))
+        .filter(|item| {
+            (parcel_scope || item.message.date <= cut_at)
+                && in_scope(item, scope, deliveries, delivery_sources)
+        })
         .collect();
     let ids: Vec<&MessageId> = picked.iter().map(|item| &item.message.id).collect();
     let mut seen = HashSet::new();
@@ -1006,11 +1031,14 @@ where
     let mut digest_scored = Vec::new();
     let mut since_scored = Vec::new();
     let mut expired = Vec::new();
-    for item in inputs
-        .items
-        .iter()
-        .filter(|item| in_scope(item, inputs.scope))
-    {
+    for item in inputs.items.iter().filter(|item| {
+        in_scope(
+            item,
+            inputs.scope,
+            inputs.deliveries,
+            inputs.delivery_sources,
+        )
+    }) {
         if item.message.is_delivery {
             continue;
         }
@@ -1185,6 +1213,8 @@ where
     let selection = select(
         inputs.items,
         inputs.scope,
+        inputs.deliveries,
+        inputs.delivery_sources,
         window.at,
         &shown_ids,
         &todo_by_thread.keys().copied().collect(),

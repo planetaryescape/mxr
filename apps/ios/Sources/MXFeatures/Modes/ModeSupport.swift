@@ -266,41 +266,113 @@ struct ModeActions {
     }
 
     func letGoSource(_ line: MxrUpdateLine) async {
-        let cut = store.updatesData?.cut.at
-        removeUpdateLinesLocally { $0.source_key == line.source_key && $0.account_id == line.account_id }
+        let existingDigest = store.updatesData
+        let cut = existingDigest?.cut.at
+        let allLines = (existingDigest?.needs_a_look ?? [])
+            + (existingDigest?.changed ?? [])
+            + (existingDigest?.routine ?? [])
+        let matchingSourceLines = allLines.filter {
+            $0.source_key == line.source_key && $0.account_id == line.account_id
+        }
+        let isSplitOrParcel = line.source_key.hasPrefix("parcel:") || matchingSourceLines.count > 1
+        let useLineThreadsOnly = isSplitOrParcel && !line.thread_ids.isEmpty
+        let removedIDs: Set<String> = useLineThreadsOnly
+            ? [line.id]
+            : Set(matchingSourceLines.isEmpty ? [line.id] : matchingSourceLines.map(\.id))
+
+        store.pendingRemovedUpdateLineIDs.formUnion(removedIDs)
+        removeUpdateLinesLocally { removedIDs.contains($0.id) }
+        defer {
+            store.pendingRemovedUpdateLineIDs.subtract(removedIDs)
+        }
+
         if store.isSampleMode {
             toast("Done: \(line.source_name)", glyph: MXGlyph.letGo.systemName, undo: restoreSample())
             return
         }
         do {
-            let preview = try await store.api.letGoUpdates(
-                accountID: line.account_id,
-                sourceKey: line.source_key,
-                cut: cut,
-                selectionToken: nil,
-                dryRun: true
-            )
-            let token = preview.selection_token.isEmpty ? nil : preview.selection_token
-            let result = try await store.api.letGoUpdates(
-                accountID: line.account_id,
-                sourceKey: line.source_key,
-                cut: cut,
-                selectionToken: token,
-                dryRun: false
-            )
-            if let mutationID = result.mutation_id {
-                let store = store
-                toast(result.line.isEmpty ? "Done: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName) {
-                    _ = try? await store.api.undoMutation(mutationID: mutationID)
-                    await store.refreshUpdatesOnly()
+            if useLineThreadsOnly {
+                var lastMutationID: String?
+                let uniqueThreads = Array(NSOrderedSet(array: line.thread_ids)) as? [String] ?? line.thread_ids
+                for start in stride(from: 0, to: uniqueThreads.count, by: 100) {
+                    let end = min(start + 100, uniqueThreads.count)
+                    let chunk = Array(uniqueThreads[start..<end])
+                    let res = try await store.api.markModeDone(mode: "updates", threadIDs: chunk)
+                    if let mid = res.mutation_id { lastMutationID = mid }
+                }
+                if let mutationID = lastMutationID {
+                    let store = store
+                    toast("Done: \(line.source_name)", glyph: MXGlyph.letGo.systemName) {
+                        _ = try? await store.api.undoMutation(mutationID: mutationID)
+                        await store.refreshUpdatesOnly()
+                    }
+                } else {
+                    toast("Done: \(line.source_name)", glyph: MXGlyph.letGo.systemName)
                 }
             } else {
-                toast(result.line.isEmpty ? "Done: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName)
+                let result = try await letGoSourceWithRetry(
+                    accountID: line.account_id,
+                    sourceKey: line.source_key,
+                    cut: cut
+                )
+                if let mutationID = result.mutation_id {
+                    let store = store
+                    toast(result.line.isEmpty ? "Done: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName) {
+                        _ = try? await store.api.undoMutation(mutationID: mutationID)
+                        await store.refreshUpdatesOnly()
+                    }
+                } else {
+                    toast(result.line.isEmpty ? "Done: \(line.source_name)" : result.line, glyph: MXGlyph.letGo.systemName)
+                }
             }
         } catch {
+            store.pendingRemovedUpdateLineIDs.subtract(removedIDs)
             failed("Could not clear \(line.source_name).")
+            await store.refreshUpdatesOnly()
+            return
         }
-        await store.refreshUpdatesOnly()
+        store.pendingRemovedUpdateLineIDs.subtract(removedIDs)
+        if store.pendingRemovedUpdateLineIDs.isEmpty {
+            await store.refreshUpdatesOnly()
+        }
+    }
+
+    private func letGoSourceWithRetry(
+        accountID: String,
+        sourceKey: String,
+        cut: Date?
+    ) async throws -> MxrUpdatesLetGoData {
+        var lastError: Error?
+        for attempt in 0..<2 {
+            do {
+                let preview = try await store.api.letGoUpdates(
+                    accountID: accountID,
+                    sourceKey: sourceKey,
+                    cut: attempt == 0 ? cut : nil,
+                    selectionToken: nil,
+                    dryRun: true
+                )
+                if preview.message_count == 0 {
+                    return preview
+                }
+                let token = preview.selection_token.isEmpty ? nil : preview.selection_token
+                return try await store.api.letGoUpdates(
+                    accountID: accountID,
+                    sourceKey: sourceKey,
+                    cut: preview.cut_at ?? cut,
+                    selectionToken: token,
+                    dryRun: false
+                )
+            } catch {
+                lastError = error
+                let detail = error.localizedDescription.lowercased()
+                if attempt == 0 && detail.contains("changed since the preview") {
+                    continue
+                }
+                throw error
+            }
+        }
+        throw lastError ?? MxrAPIError.unreachable("Could not clear update source.")
     }
 
     func markSeen(_ line: MxrUpdateLine) async {

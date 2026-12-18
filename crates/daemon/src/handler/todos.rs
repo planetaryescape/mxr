@@ -86,6 +86,17 @@ pub(crate) async fn tick(
         if !account.enabled {
             continue;
         }
+        let withdrawn = state
+            .store
+            .withdraw_non_person_other_asks_todos(&account.id)
+            .await?;
+        if withdrawn > 0 {
+            tracing::info!(
+                account = %account.id,
+                withdrawn,
+                "withdrew non-person generic asks to-dos"
+            );
+        }
         if !super::asks_upgrade::page(state, &account.id, now).await? {
             running = true;
         }

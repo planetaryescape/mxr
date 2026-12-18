@@ -642,3 +642,38 @@ public struct MxrMarginaliaSync: Codable, Sendable, Equatable {
 public struct MxrMarginaliaSyncEnvelope: Codable, Sendable {
     public let sync: MxrMarginaliaSync
 }
+
+public struct MxrMarginaliaSend: Codable, Sendable, Equatable {
+    public let item_key: String
+    public let dry_run: Bool
+    public let host: String
+    public let title: String
+    public let view: String
+    public let bytes: UInt64
+    public let fetch_first: String?
+    public let already_sent: Bool
+    public let marginalia: MxrReadingMarginalia?
+    public let copy: String
+
+    enum CodingKeys: String, CodingKey {
+        case item_key, dry_run, host, title, view, bytes, fetch_first, already_sent, marginalia, copy
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        item_key = try c.decodeIfPresent(String.self, forKey: .item_key) ?? ""
+        dry_run = try c.decodeIfPresent(Bool.self, forKey: .dry_run) ?? false
+        host = try c.decodeIfPresent(String.self, forKey: .host) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        view = try c.decodeIfPresent(String.self, forKey: .view) ?? "issue"
+        bytes = try c.decodeIfPresent(UInt64.self, forKey: .bytes) ?? 0
+        fetch_first = try c.decodeIfPresent(String.self, forKey: .fetch_first)
+        already_sent = try c.decodeIfPresent(Bool.self, forKey: .already_sent) ?? false
+        marginalia = try c.decodeIfPresent(MxrReadingMarginalia.self, forKey: .marginalia)
+        copy = try c.decodeIfPresent(String.self, forKey: .copy) ?? "Sent to Marginalia."
+    }
+}
+
+public struct MxrMarginaliaSendEnvelope: Codable, Sendable {
+    public let send: MxrMarginaliaSend
+}

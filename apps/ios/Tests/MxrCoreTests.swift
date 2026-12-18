@@ -221,6 +221,33 @@ struct MxrWireDecodingTests {
         #expect(!decodedPartial.otherMailEnabled)
     }
 
+    @Test func readingItemAndMarginaliaSendDecodeServerPayload() throws {
+        let raw = """
+        {
+          "send": {
+            "item_key": "issue:m1",
+            "dry_run": false,
+            "host": "reader.example.com",
+            "title": "Deep Dive",
+            "view": "issue",
+            "bytes": 4200,
+            "already_sent": false,
+            "marginalia": {
+              "article_id": "art_42",
+              "read_url": "https://reader.example.com/read/art_42",
+              "sent_at": "2026-12-18T16:00:00Z"
+            },
+            "copy": "Sent to Marginalia."
+          }
+        }
+        """
+        let env = try MxrJSON.makeDecoder().decode(MxrMarginaliaSendEnvelope.self, from: Data(raw.utf8))
+        #expect(env.send.item_key == "issue:m1")
+        #expect(env.send.copy == "Sent to Marginalia.")
+        #expect(env.send.marginalia?.article_id == "art_42")
+        #expect(env.send.marginalia?.read_url == "https://reader.example.com/read/art_42")
+    }
+
     @Test func sharedComposeStageLoadAndCleanup() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("mxr-shared-compose-\(UUID().uuidString)", isDirectory: true)

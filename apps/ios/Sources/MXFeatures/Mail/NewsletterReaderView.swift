@@ -330,10 +330,24 @@ public struct NewsletterReaderView: View {
                 }
                 .buttonStyle(.plain)
             }
-            HStack(spacing: MXHit.gap) {
+            MailFlowLayout(spacing: MXSpace.xs) {
+                if let urlString = item.marginalia?.read_url, let url = URL(string: urlString) {
+                    MXQuietButton("Open in Marginalia", glyph: .openExternal, tone: .signal) {
+                        safariItem = MailURLItem(url: url)
+                    }
+                    .fixedSize()
+                } else {
+                    MXQuietButton("Send to Marginalia", glyph: .share, tone: .signal) {
+                        Task { await sendToMarginalia(item) }
+                    }
+                    .fixedSize()
+                }
                 MXQuietButton("Later", glyph: .snooze, tone: .secondary) { Task { await later() } }
+                    .fixedSize()
                 MXQuietButton("Let go", glyph: .letGo, tone: .secondary) { Task { await letGo() } }
+                    .fixedSize()
                 MXQuietButton("Unsubscribe", glyph: .unsubscribe, tone: .secondary) { showsUnsubscribe = true }
+                    .fixedSize()
             }
             .padding(.leading, -MXSpace.s)
             .disabled(isActing)
@@ -356,6 +370,19 @@ public struct NewsletterReaderView: View {
                     Label(showsOriginal ? "Article" : "Original", systemImage: MXGlyph.code.systemName)
                 }
                 if let item {
+                    if let urlString = item.marginalia?.read_url, let url = URL(string: urlString) {
+                        Button {
+                            safariItem = MailURLItem(url: url)
+                        } label: {
+                            Label("Open in Marginalia", systemImage: MXGlyph.openExternal.systemName)
+                        }
+                    } else {
+                        Button {
+                            Task { await sendToMarginalia(item) }
+                        } label: {
+                            Label("Send to Marginalia", systemImage: MXGlyph.share.systemName)
+                        }
+                    }
                     Button {
                         onNavigate(.thread(threadID: item.thread_id))
                     } label: {
@@ -478,6 +505,49 @@ public struct NewsletterReaderView: View {
         await saveProgress()
         await store.readingLater(item, toLater: !item.on_later)
         await advanceAfterAction()
+    }
+
+    private func sendToMarginalia(_ item: MxrReadingItem) async {
+        guard !isActing else { return }
+        isActing = true
+        defer { isActing = false }
+        if let result = await store.sendReadingToMarginalia(item),
+           let updated = result.marginalia,
+           let current = detail,
+           current.item.item_key == item.item_key {
+            let i = current.item
+            let refreshedItem = MxrReadingItem(
+                item_key: i.item_key,
+                account_id: i.account_id,
+                message_id: i.message_id,
+                thread_id: i.thread_id,
+                kind: i.kind,
+                shape: i.shape,
+                title: i.title,
+                standfirst: i.standfirst,
+                source: i.source,
+                sender_email: i.sender_email,
+                words: i.words,
+                minutes: i.minutes,
+                url: i.url,
+                domain: i.domain,
+                arrived_at: i.arrived_at,
+                why: i.why,
+                fades: i.fades,
+                on_later: i.on_later,
+                progress: i.progress,
+                opened: i.opened,
+                finished: i.finished,
+                marginalia: updated
+            )
+            detail = MxrReadingItemDetail(
+                item: refreshedItem,
+                paragraphs: current.paragraphs,
+                html: current.html,
+                minutes_left: current.minutes_left,
+                pace_wpm: current.pace_wpm
+            )
+        }
     }
 
     private func letGo() async {

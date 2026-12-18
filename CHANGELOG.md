@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.353](https://github.com/planetaryescape/mxr/compare/v0.6.352...v0.6.353) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ios,daemon:** release undo-send hold and refresh inbox and thread after reply ([#1327](https://github.com/planetaryescape/mxr/issues/1327)) ([9e2e1f6](https://github.com/planetaryescape/mxr/commit/9e2e1f6c9e49995d6dba9f3672900a3cf73e1e7a))
+
 ## [0.6.352](https://github.com/planetaryescape/mxr/compare/v0.6.351...v0.6.352) (2026-12-18)
 
 

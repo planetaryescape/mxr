@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.351](https://github.com/planetaryescape/mxr/compare/v0.6.350...v0.6.351) (2026-12-18)
+
+
+### Bug Fixes
+
+* **relationship:** keep style source hash stable across clock boundaries ([#1323](https://github.com/planetaryescape/mxr/issues/1323)) ([c0ead71](https://github.com/planetaryescape/mxr/commit/c0ead714aaac227ceba2eb151350d7fe82376af1))
+
 ## [0.6.350](https://github.com/planetaryescape/mxr/compare/v0.6.349...v0.6.350) (2026-12-18)
 
 

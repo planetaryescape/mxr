@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.354](https://github.com/planetaryescape/mxr/compare/v0.6.353...v0.6.354) (2026-12-18)
+
+
+### Bug Fixes
+
+* **asks:** keep cold outreach out of asks_you and withdraw automatic to-dos ([#1329](https://github.com/planetaryescape/mxr/issues/1329)) ([c20d07c](https://github.com/planetaryescape/mxr/commit/c20d07c307e5f16b75145a87814470efcb00a2bb))
+* **ios:** complete notification delegate handlers on MainActor ([#1332](https://github.com/planetaryescape/mxr/issues/1332)) ([9513621](https://github.com/planetaryescape/mxr/commit/9513621da4ff80d4cfe4a5722d5d23a648c1ae40))
+
 ## [0.6.353](https://github.com/planetaryescape/mxr/compare/v0.6.352...v0.6.353) (2026-12-18)
 
 

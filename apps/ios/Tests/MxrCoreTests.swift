@@ -182,6 +182,45 @@ struct MxrWireDecodingTests {
         #expect(peopleOnly.allSatisfy { $0.category == "person" })
     }
 
+    @Test func notificationPreferencesDefaultQuietAndEncodeServerKeys() throws {
+        let defaults = MXNotificationPreferences()
+        #expect(defaults.peopleEnabled)
+        #expect(defaults.todosEnabled)
+        #expect(!defaults.codesEnabled)
+        #expect(!defaults.updatesEnabled)
+        #expect(!defaults.readingEnabled)
+        #expect(!defaults.otherMailEnabled)
+
+        let custom = MXNotificationPreferences(
+            peopleEnabled: true,
+            todosEnabled: false,
+            codesEnabled: true,
+            updatesEnabled: true,
+            readingEnabled: false,
+            otherMailEnabled: true
+        )
+        let data = try JSONEncoder().encode(custom)
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Bool]
+        #expect(json?["people"] == true)
+        #expect(json?["todos"] == false)
+        #expect(json?["codes"] == true)
+        #expect(json?["updates"] == true)
+        #expect(json?["reading"] == false)
+        #expect(json?["other_mail"] == true)
+
+        let decoded = try JSONDecoder().decode(MXNotificationPreferences.self, from: data)
+        #expect(decoded == custom)
+
+        let partial = Data("{\"updates\":true}".utf8)
+        let decodedPartial = try JSONDecoder().decode(MXNotificationPreferences.self, from: partial)
+        #expect(decodedPartial.peopleEnabled)
+        #expect(decodedPartial.todosEnabled)
+        #expect(!decodedPartial.codesEnabled)
+        #expect(decodedPartial.updatesEnabled)
+        #expect(!decodedPartial.readingEnabled)
+        #expect(!decodedPartial.otherMailEnabled)
+    }
+
     @Test func sharedComposeStageLoadAndCleanup() throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("mxr-shared-compose-\(UUID().uuidString)", isDirectory: true)

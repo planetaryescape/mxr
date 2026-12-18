@@ -216,6 +216,12 @@ pub(super) fn router_with_authority(
             "/api/v1/remote/push/register",
             post(crate::remote_push::register_push)
                 .delete(crate::remote_push::unregister_push)
+                .with_state(push.clone()),
+        )
+        .route(
+            "/api/v1/remote/push/preferences",
+            get(crate::remote_push::get_push_preferences)
+                .post(crate::remote_push::update_push_preferences)
                 .with_state(push),
         )
         .route(
@@ -333,6 +339,12 @@ pub(super) fn native_bearer_router(authority_client: Arc<RemoteAuthority>) -> Ro
             "/api/v1/remote/push/register",
             post(crate::remote_push::register_push)
                 .delete(crate::remote_push::unregister_push)
+                .with_state(push.clone()),
+        )
+        .route(
+            "/api/v1/remote/push/preferences",
+            get(crate::remote_push::get_push_preferences)
+                .post(crate::remote_push::update_push_preferences)
                 .with_state(push),
         )
         .merge(crate::remote_admin::routes(state.clone()))

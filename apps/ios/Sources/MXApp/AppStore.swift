@@ -1227,6 +1227,11 @@ public final class AppStore {
         await MXNotificationManager.shared.syncPushRegistration(with: api, isSampleMode: isSampleMode)
     }
 
+    public func syncPushPreferences() async {
+        guard isConnected, !isSampleMode else { return }
+        await MXNotificationManager.shared.syncPushPreferences(with: api, isSampleMode: isSampleMode)
+    }
+
     public func modifyLabels(messageIDs: [String], add: [String], remove: [String], summary: String) async {
         if isSampleMode {
             showToast(UndoToastState(message: summary, glyphName: "tag", canUndo: false))

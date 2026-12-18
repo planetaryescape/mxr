@@ -1,6 +1,4 @@
-use crate::stylometry::{
-    aggregate_metrics, aggregate_metrics_at, compute_metrics, MetricsAccumulator, WeightedText,
-};
+use crate::stylometry::{aggregate_metrics_at, compute_metrics, MetricsAccumulator, WeightedText};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use mxr_core::id::{AccountId, MessageId};
@@ -283,14 +281,23 @@ pub(crate) async fn style_source_hash(
     account_id: &AccountId,
     email: &str,
 ) -> Result<Option<String>> {
+    style_source_hash_at(store, account_id, email, Utc::now()).await
+}
+
+async fn style_source_hash_at(
+    store: &Store,
+    account_id: &AccountId,
+    email: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<String>> {
     let (yours_cleaned, theirs_cleaned) = cleaned_style_samples(store, account_id, email).await?;
     let yours = weighted(&yours_cleaned);
     let theirs = weighted(&theirs_cleaned);
     if yours.len() < 5 || theirs.is_empty() {
         return Ok(None);
     }
-    let (_, your_hash) = aggregate_metrics(&yours);
-    let (_, their_hash) = aggregate_metrics(&theirs);
+    let (_, your_hash) = aggregate_metrics_at(&yours, now);
+    let (_, their_hash) = aggregate_metrics_at(&theirs, now);
     Ok(Some(format!("{your_hash}:{their_hash}")))
 }
 
@@ -649,7 +656,7 @@ mod tests {
             );
         }
 
-        let live = style_source_hash(&store, &account.id, "alice@example.com")
+        let live = style_source_hash_at(&store, &account.id, "alice@example.com", first_now)
             .await
             .expect("live hash");
         assert_eq!(live.as_deref(), Some(first.source_hash.as_str()));
@@ -724,7 +731,7 @@ mod tests {
                 date: s.date,
             })
             .collect();
-        let (metrics, hash) = aggregate_metrics(&weighted);
+        let (metrics, hash) = crate::stylometry::aggregate_metrics(&weighted);
         let profile = store
             .get_user_voice_profile(&account.id)
             .await?

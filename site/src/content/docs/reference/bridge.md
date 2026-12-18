@@ -454,8 +454,8 @@ The existing `/mail/actions/unsubscribe-purge` commit retains its clear-mail beh
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `POST` | `/mail/scheduled-sends` | `{draft_id, send_at, expected_revision}`; `expected_revision` is required for scheduling |
-| `DELETE` | `/mail/scheduled-sends/{draft_id}` | Cancel pending send |
+| `POST` | `/mail/scheduled-sends` | `{draft_id, send_at, expected_revision, undo_window?}`; `expected_revision` is required, and `undo_window: true` places a daemon safety hold (clamped to at least 60 s) |
+| `DELETE` | `/mail/scheduled-sends/{draft_id}` | Cancel pending send (`?undo_window=true` releases an undo-send hold before immediate send; returns `404` if already cancelled and `422` if the daemon already started sending) |
 
 ### Snippets
 

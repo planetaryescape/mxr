@@ -27,7 +27,7 @@ xcodebuild -project Mxr.xcodeproj -scheme Mxr -destination 'platform=iOS Simulat
 
 ## Run unit and UI tests
 
-Run `MxrTests` (unit suites covering real daemon JSON fixtures, URL path encoding, Reading item decoding, optimistic mode updates, rules, Ask, `remote_admin` grant handling, `SharedComposeHandoff`, SQLite FTS5 caching, HTML tracker stripping, and design lint):
+Run `MxrTests` (unit suites covering real daemon JSON fixtures, held undo-send delivery and SSE refresh, URL path encoding, Reading item decoding, optimistic mode updates, push preferences, rules, Ask, `remote_admin` grant handling, `SharedComposeHandoff`, SQLite FTS5 caching, HTML tracker stripping, and design lint):
 
 ```bash
 xcodebuild test -project Mxr.xcodeproj -scheme Mxr -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:MxrTests CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
@@ -57,7 +57,7 @@ To enable instant APNs delivery from `mxr serve`, set these environment variable
 - `MXR_APNS_TOPIC`: Optional bundle identifier override. Defaults to the bundle ID registered by each phone.
 - `MXR_APNS_DEVICES_PATH`: Optional path for the persisted device-token JSON file (`0600`). Defaults to `remote-push-devices.json` beside the daemon socket.
 
-The remote gateway exposes `POST /api/v1/remote/push/register` and `DELETE /api/v1/remote/push/register` (authenticated with the client's native bearer token) and dispatches APNs notifications for `NewMessages`, `MessageUnsnoozed`, and `ReminderTriggered` daemon events (`crates/web/src/remote_push.rs`).
+The remote gateway exposes `POST /api/v1/remote/push/register`, `DELETE /api/v1/remote/push/register`, and `GET`/`POST /api/v1/remote/push/preferences` (authenticated with the client's native bearer token) and dispatches APNs notifications per device preference (`crates/web/src/remote_push.rs`). New and legacy devices default to people and to-dos only, keeping sign-in codes, updates, reading, and other mail off until enabled in Settings.
 
 ## Ship to TestFlight
 

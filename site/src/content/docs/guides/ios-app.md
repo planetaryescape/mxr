@@ -53,7 +53,7 @@ Restart your gateway service after setting those variables, then allow notificat
 jq '.[] | {client_id, bundle_id, sandbox, updated_at}' "$MXR_APNS_DEVICES_PATH"
 ```
 
-What you get: one JSON entry per registered device showing the `client_id`, `bundle_id`, `sandbox` flag, and last update timestamp. The gateway sends APNs alerts for three daemon events:
+What you get: one JSON entry per registered device showing the `client_id`, `bundle_id`, `sandbox` flag, and last update timestamp. Per-device notification filters sync through `GET` and `POST /api/v1/remote/push/preferences`: new and legacy devices default to people and to-dos only, while sign-in codes, updates, reading, and other mail stay off until you turn them on in iOS Settings. The gateway dispatches APNs alerts for three daemon events:
 
 | Daemon event | Notification | Deep link |
 |---|---|---|

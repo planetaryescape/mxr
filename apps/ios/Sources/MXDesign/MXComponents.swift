@@ -1571,7 +1571,7 @@ public struct MXModelMark: View {
     }
 
     public var body: some View {
-        Text(location == .local ? "model · local" : "model · cloud")
+        Text(location == .local ? "Made on your computer" : "Made in the cloud")
             .mxFont(.meta)
             .foregroundStyle(theme.text3)
     }

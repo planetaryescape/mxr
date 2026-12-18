@@ -9,11 +9,38 @@ final class StubURLProtocol: URLProtocol {
     }
 
     private static let lock = NSLock()
+    typealias Handler = @Sendable (URLRequest, Data) -> Reply
+
     nonisolated(unsafe) private static var replies: [String: Reply] = [:]
+    nonisolated(unsafe) private static var handlers: [String: Handler] = [:]
     nonisolated(unsafe) private static var requests: [String: [URLRequest]] = [:]
+    nonisolated(unsafe) private static var bodies: [String: [Data]] = [:]
 
     static func stub(host: String, _ reply: Reply) {
         lock.withLock { replies[host] = reply }
+    }
+
+    static func handle(host: String, _ handler: @escaping Handler) {
+        lock.withLock { handlers[host] = handler }
+    }
+
+    static func sentBodies(host: String) -> [Data] {
+        lock.withLock { bodies[host] ?? [] }
+    }
+
+    private static func body(of request: URLRequest) -> Data {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while stream.hasBytesAvailable {
+            let read = stream.read(&buffer, maxLength: buffer.count)
+            guard read > 0 else { break }
+            data.append(buffer, count: read)
+        }
+        return data
     }
 
     static func seen(host: String) -> [URLRequest] {
@@ -26,9 +53,11 @@ final class StubURLProtocol: URLProtocol {
 
     override func startLoading() {
         let host = request.url?.host ?? ""
+        let body = Self.body(of: request)
         let reply = Self.lock.withLock { () -> Reply? in
             Self.requests[host, default: []].append(request)
-            return Self.replies[host]
+            Self.bodies[host, default: []].append(body)
+            return Self.handlers[host].map { $0(request, body) } ?? Self.replies[host]
         }
         guard let reply, let url = request.url,
               let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"]) else {

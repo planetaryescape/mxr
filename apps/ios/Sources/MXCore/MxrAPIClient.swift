@@ -461,7 +461,7 @@ public actor MxrAPIClient {
             let dry_run: Bool
         }
         let env: MxrTodoChangeEnvelope = try await post(
-            "/api/v1/mail/todos/\(todoID)/schedule",
+            segments: ["api", "v1", "mail", "todos", todoID, "schedule"],
             body: Body(when: when, time_zone: timeZone, dry_run: false)
         )
         return env.change
@@ -488,7 +488,7 @@ public actor MxrAPIClient {
             let dry_run: Bool
         }
         let env: MxrTodoChangeEnvelope = try await post(
-            "/api/v1/mail/todos/\(todoID)/correct",
+            segments: ["api", "v1", "mail", "todos", todoID, "correct"],
             body: Body(reason: reason, dry_run: false)
         )
         return env.change
@@ -498,7 +498,7 @@ public actor MxrAPIClient {
         struct Edit: Encodable { let field: String; let value: String }
         struct Body: Encodable { let edits: [Edit]; let time_zone: String; let dry_run: Bool }
         let env: MxrTodoChangeEnvelope = try await post(
-            "/api/v1/mail/todos/\(todoID)/edit",
+            segments: ["api", "v1", "mail", "todos", todoID, "edit"],
             body: Body(edits: [Edit(field: field, value: value)], time_zone: TimeZone.current.identifier, dry_run: false)
         )
         return env.change
@@ -660,7 +660,7 @@ public actor MxrAPIClient {
             let dry_run: Bool
         }
         let env: MxrMoveOutcomeEnvelope = try await post(
-            "/api/v1/mail/messages/\(messageID)/move",
+            segments: ["api", "v1", "mail", "messages", messageID, "move"],
             body: Body(mode: mode, sender: sender, dry_run: false)
         )
         return env.outcome
@@ -669,7 +669,7 @@ public actor MxrAPIClient {
     public func undoMove(correctionID: Int64) async throws {
         struct Empty: Encodable {}
         struct Resp: Decodable { let kind: String? }
-        let _: Resp = try await post("/api/v1/mail/moves/\(correctionID)/undo", body: Empty())
+        let _: Resp = try await post(segments: ["api", "v1", "mail", "moves", String(correctionID), "undo"], body: Empty())
     }
 
     public func markModeDone(mode: String, threadIDs: [String]) async throws -> MxrModeDoneEnvelope {
@@ -677,7 +677,7 @@ public actor MxrAPIClient {
             let thread_ids: [String]
             let dry_run: Bool
         }
-        return try await post("/api/v1/mail/modes/\(mode)/done", body: Body(thread_ids: threadIDs, dry_run: false))
+        return try await post(segments: ["api", "v1", "mail", "modes", mode, "done"], body: Body(thread_ids: threadIDs, dry_run: false))
     }
 
     public func fetchThreadModes(threadID: String) async throws -> MxrThreadModes? {
@@ -747,9 +747,11 @@ public actor MxrAPIClient {
     public func fetchInlineImage(messageID: String, source: String) async throws -> (Data, String)? {
         guard let creds = credentials else { return nil }
         let base = try Self.normalizeBaseURL(creds.serverURL)
-        var components = URLComponents(url: base.appendingPathComponent("api/v1/mail/messages/\(messageID)/inline-image"), resolvingAgainstBaseURL: false)
-        components?.queryItems = [URLQueryItem(name: "source", value: source)]
-        guard let url = components?.url else { return nil }
+        let url = try Self.buildURL(
+            base: base,
+            pathSegments: ["api", "v1", "mail", "messages", messageID, "inline-image"],
+            query: [URLQueryItem(name: "source", value: source)]
+        )
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
@@ -850,7 +852,7 @@ public actor MxrAPIClient {
     public func wakeSnoozed(messageID: String) async throws {
         struct Empty: Encodable {}
         struct Resp: Decodable { let ok: Bool? }
-        let _: Resp = try await post("/api/v1/mail/snoozed/\(messageID)/wake", body: Empty())
+        let _: Resp = try await post(segments: ["api", "v1", "mail", "snoozed", messageID, "wake"], body: Empty())
     }
 
     public func fetchSnoozed() async throws -> [MxrSnoozedItem] {
@@ -861,7 +863,7 @@ public actor MxrAPIClient {
     public func setReplyLater(messageID: String, flag: Bool) async throws {
         struct Body: Encodable { let flag: Bool }
         struct Resp: Decodable { let ok: Bool? }
-        let _: Resp = try await post("/api/v1/mail/reply-later/\(messageID)", body: Body(flag: flag))
+        let _: Resp = try await post(segments: ["api", "v1", "mail", "reply-later", messageID], body: Body(flag: flag))
     }
 
     public func fetchDrafts() async throws -> [MxrDraftSummary] {
@@ -1161,7 +1163,7 @@ public actor MxrAPIClient {
     }
 
     public func cancelScheduledSend(draftID: String, undoWindow: Bool) async throws {
-        try await delete("/api/v1/mail/scheduled-sends/\(draftID)", query: [URLQueryItem(name: "undo_window", value: undoWindow ? "true" : "false")])
+        try await delete(segments: ["api", "v1", "mail", "scheduled-sends", draftID], query: [URLQueryItem(name: "undo_window", value: undoWindow ? "true" : "false")])
     }
 
     public func discardComposeSession(draftPath: String, expectedRevision: Int64?) async {
@@ -1257,12 +1259,6 @@ public actor MxrAPIClient {
         struct Env: Decodable { let status: MxrSemanticStatus }
         let env: Env = try await get("/api/v1/platform/semantic/status")
         return env.status
-    }
-
-    public func unsubscribe(messageID: String) async throws {
-        struct Body: Encodable { let message_id: String }
-        struct Resp: Decodable { let ok: Bool? }
-        let _: Resp = try await post("/api/v1/mail/actions/unsubscribe", body: Body(message_id: messageID))
     }
 
     public func modifyLabels(messageIDs: [String], add: [String] = [], remove: [String] = []) async throws -> MxrMutationEnvelope {
@@ -1392,6 +1388,23 @@ public actor MxrAPIClient {
         var components = URLComponents(url: base.appendingPathComponent(cleanPath), resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }
         guard let url = components?.url else { throw MxrAPIError.invalidURL }
+        return try await performPOST(url: url, base: base, creds: creds, body: body, requireWorkspace: requireWorkspace)
+    }
+
+    func post<B: Encodable, T: Decodable>(segments: [String], body: B, query: [URLQueryItem] = [], requireWorkspace: Bool = false) async throws -> T {
+        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
+        let base = try Self.normalizeBaseURL(creds.serverURL)
+        let url = try Self.buildURL(base: base, pathSegments: segments, query: query)
+        return try await performPOST(url: url, base: base, creds: creds, body: body, requireWorkspace: requireWorkspace)
+    }
+
+    private func performPOST<B: Encodable, T: Decodable>(
+        url: URL,
+        base: URL,
+        creds: MxrCredentials,
+        body: B,
+        requireWorkspace: Bool
+    ) async throws -> T {
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -1434,6 +1447,18 @@ public actor MxrAPIClient {
         var components = URLComponents(url: base.appendingPathComponent(cleanPath), resolvingAgainstBaseURL: false)
         if !query.isEmpty { components?.queryItems = query }
         guard let url = components?.url else { throw MxrAPIError.invalidURL }
+        return try await performDELETE(url: url, base: base, creds: creds)
+    }
+
+    @discardableResult
+    func delete(segments: [String], query: [URLQueryItem] = []) async throws -> Data {
+        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
+        let base = try Self.normalizeBaseURL(creds.serverURL)
+        let url = try Self.buildURL(base: base, pathSegments: segments, query: query)
+        return try await performDELETE(url: url, base: base, creds: creds)
+    }
+
+    private func performDELETE(url: URL, base: URL, creds: MxrCredentials) async throws -> Data {
         var req = URLRequest(url: url)
         req.httpMethod = "DELETE"
         req.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")

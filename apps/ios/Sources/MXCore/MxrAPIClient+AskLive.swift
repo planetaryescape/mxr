@@ -14,7 +14,7 @@ extension MxrAPIClient {
 
     public func fetchAskStepRows(conversationID: String, callID: String, seq: Int64) async throws -> MxrAskStepRows {
         try await get(
-            "/api/v1/mail/assistant/conversations/\(conversationID)/steps/\(callID)/rows",
+            segments: ["api", "v1", "mail", "assistant", "conversations", conversationID, "steps", callID, "rows"],
             query: [URLQueryItem(name: "seq", value: String(seq))]
         )
     }

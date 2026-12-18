@@ -338,6 +338,48 @@ public struct MxrUnsubscribePurgeResult: Decodable, Sendable, Equatable {
         preview_token = try c.decodeIfPresent(String.self, forKey: .preview_token)
     }
 
+    public init(
+        address: String,
+        account_id: String?,
+        dry_run: Bool,
+        method: MxrUnsubscribeMethod,
+        status: String,
+        message_count: UInt32,
+        archived_count: UInt32,
+        message_ids: [String],
+        mutation_id: String?,
+        error: String? = nil,
+        preview_token: String? = nil
+    ) {
+        self.address = address
+        self.account_id = account_id
+        self.dry_run = dry_run
+        self.method = method
+        self.status = status
+        self.message_count = message_count
+        self.archived_count = archived_count
+        self.message_ids = message_ids
+        self.mutation_id = mutation_id
+        self.error = error
+        self.preview_token = preview_token
+    }
+
+    public static let openedPageStatus = "opened_page"
+
+    public func openedOnPhone(archived: MxrMutationResult?) -> MxrUnsubscribePurgeResult {
+        MxrUnsubscribePurgeResult(
+            address: address,
+            account_id: account_id,
+            dry_run: false,
+            method: method,
+            status: Self.openedPageStatus,
+            message_count: message_count,
+            archived_count: archived?.succeeded ?? 0,
+            message_ids: message_ids,
+            mutation_id: archived?.mutation_id
+        )
+    }
+
     public var hasMethod: Bool { method != .none && status != "no_method" }
 }
 

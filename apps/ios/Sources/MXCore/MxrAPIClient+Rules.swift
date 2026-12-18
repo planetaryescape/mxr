@@ -144,18 +144,61 @@ public extension MxrAPIClient {
         )
     }
 
-    func runRuleMailActions(_ actions: [MxrRuleMailAction], messageIDs: [String]) async throws -> MxrMutationEnvelope {
-        if actions == [.read, .archive] {
-            return try await mutateReadAndArchive(messageIDs: messageIDs)
-        }
-        var last: MxrMutationEnvelope?
-        for action in actions {
-            last = try await runRuleMailAction(action, messageIDs: messageIDs)
-        }
-        guard let last else {
+    func runRuleMailActions(_ actions: [MxrRuleMailAction], messageIDs: [String]) async throws -> MxrRuleApplyResult {
+        guard !actions.isEmpty else {
             throw MxrAPIError.serverError(status: 400, code: nil, message: "No actions to apply.")
         }
-        return last
+        if actions == [.read, .archive] {
+            return MxrRuleApplyResult(steps: [try await mutateReadAndArchive(messageIDs: messageIDs)])
+        }
+        var applied: [(action: MxrRuleMailAction, envelope: MxrMutationEnvelope)] = []
+        for action in actions {
+            do {
+                applied.append((action, try await runRuleMailAction(action, messageIDs: messageIDs)))
+            } catch {
+                if applied.isEmpty { throw error }
+                let reason = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                var kept: [String] = []
+                for step in applied.reversed() {
+                    guard let mutationID = step.envelope.result?.mutation_id else {
+                        kept.append(step.action.title)
+                        continue
+                    }
+                    do {
+                        try await undoMutation(mutationID: mutationID)
+                    } catch {
+                        kept.append(step.action.title)
+                    }
+                }
+                throw MxrRuleApplyError(
+                    failedAction: action.title,
+                    reason: reason,
+                    ranBefore: applied.map(\.action.title),
+                    notUndone: kept.reversed()
+                )
+            }
+        }
+        return MxrRuleApplyResult(steps: applied.map(\.envelope))
+    }
+
+    func undoMutations(_ mutationIDs: [String]) async throws {
+        var failed: [String] = []
+        var lastError: Error?
+        for mutationID in mutationIDs.reversed() {
+            do {
+                try await undoMutation(mutationID: mutationID)
+            } catch {
+                failed.append(mutationID)
+                lastError = error
+            }
+        }
+        guard let lastError else { return }
+        if failed.count == mutationIDs.count { throw lastError }
+        throw MxrUndoIncompleteError(
+            undone: mutationIDs.count - failed.count,
+            total: mutationIDs.count,
+            reason: (lastError as? LocalizedError)?.errorDescription ?? lastError.localizedDescription
+        )
     }
 
     private func runRuleMailAction(_ action: MxrRuleMailAction, messageIDs: [String]) async throws -> MxrMutationEnvelope {
@@ -171,5 +214,50 @@ public extension MxrAPIClient {
         case .labelRemove(let label): return try await modifyLabels(messageIDs: messageIDs, remove: [label])
         case .move(let label): return try await mutateMove(messageIDs: messageIDs, targetLabel: label)
         }
+    }
+}
+
+public struct MxrRuleApplyResult: Sendable {
+    public let succeeded: Int?
+    public let mutationIDs: [String]
+    public let canUndo: Bool
+
+    init(steps: [MxrMutationEnvelope]) {
+        succeeded = steps.compactMap { $0.result.map { Int($0.succeeded) } }.min()
+        mutationIDs = steps.compactMap { $0.result?.mutation_id }
+        canUndo = !steps.isEmpty && mutationIDs.count == steps.count
+    }
+}
+
+public struct MxrRuleApplyError: Error, LocalizedError, Sendable, Equatable {
+    public let failedAction: String
+    public let reason: String
+    public let ranBefore: [String]
+    public let notUndone: [String]
+
+    public var errorDescription: String? {
+        let failed = "Could not \(failedAction.prefix(1).lowercased() + failedAction.dropFirst()). \(MxrSentence.ended(reason))"
+        if notUndone.isEmpty {
+            return "\(failed) The earlier steps were undone, so nothing changed."
+        }
+        return "\(failed) These steps ran and could not be undone: \(notUndone.joined(separator: ", ")). Check the messages."
+    }
+}
+
+public struct MxrUndoIncompleteError: Error, LocalizedError, Sendable, Equatable {
+    public let undone: Int
+    public let total: Int
+    public let reason: String
+
+    public var errorDescription: String? {
+        "Undid \(undone) of \(total) changes. \(MxrSentence.ended(reason))"
+    }
+}
+
+enum MxrSentence {
+    static func ended(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let last = trimmed.last else { return trimmed }
+        return ".!?".contains(last) ? trimmed : trimmed + "."
     }
 }

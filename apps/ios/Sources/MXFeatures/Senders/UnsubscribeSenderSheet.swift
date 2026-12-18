@@ -15,6 +15,7 @@ struct UnsubscribeSenderSheet: View {
     @Environment(\.openURL) private var openURL
 
     let target: UnsubscribeTarget
+    var readingIssues: [MxrReadingItem] = []
     let onDone: (MxrUnsubscribePurgeResult) -> Void
 
     @State private var preview: MxrUnsubscribePurgeResult?
@@ -72,9 +73,12 @@ struct UnsubscribeSenderSheet: View {
                     .mxFont(.meta)
                     .foregroundStyle(theme.text2)
             }
+            if !readingIssues.isEmpty {
+                readingList
+            }
             MXHairline()
             if preview.hasMethod {
-                MXPrimaryButton(committing == false ? "Unsubscribing" : "Unsubscribe", fullWidth: true) {
+                MXPrimaryButton(unsubscribeTitle(preview), fullWidth: true) {
                     Task { await commit(preview, archive: false) }
                 }
                 .disabled(committing != nil)
@@ -118,6 +122,33 @@ struct UnsubscribeSenderSheet: View {
         }
     }
 
+    private var readingList: some View {
+        VStack(alignment: .leading, spacing: MXSpace.xs) {
+            Text(readingIssues.count == 1 ? "This issue leaves Reading." : "These \(readingIssues.count) issues leave Reading.")
+                .mxFont(.meta)
+                .foregroundStyle(theme.text2)
+            ForEach(readingIssues) { issue in
+                HStack(alignment: .firstTextBaseline, spacing: MXSpace.s) {
+                    Text(issue.title)
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .lineLimit(2)
+                    Spacer(minLength: MXSpace.s)
+                    Text(MXDate.compact(issue.arrived_at))
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .accessibilityIdentifier("unsubscribe.readingIssues")
+    }
+
+    private func unsubscribeTitle(_ preview: MxrUnsubscribePurgeResult) -> String {
+        if committing == false { return "Unsubscribing" }
+        return preview.method.opensPage == nil ? "Unsubscribe" : "Open unsubscribe page"
+    }
+
     private func countLine(_ preview: MxrUnsubscribePurgeResult) -> String {
         preview.message_count == 0
             ? "No mail from this sender is in Inbox."
@@ -127,7 +158,8 @@ struct UnsubscribeSenderSheet: View {
     private func archiveTitle(_ preview: MxrUnsubscribePurgeResult) -> String {
         let count = Int(preview.message_count)
         if committing == true { return "Working" }
-        return preview.hasMethod ? "Unsubscribe and archive \(count)" : "Archive \(count)"
+        guard preview.hasMethod else { return "Archive \(count)" }
+        return preview.method.opensPage == nil ? "Unsubscribe and archive \(count)" : "Open page and archive \(count)"
     }
 
     private func loadPreview() async {
@@ -144,6 +176,10 @@ struct UnsubscribeSenderSheet: View {
     }
 
     private func commit(_ preview: MxrUnsubscribePurgeResult, archive: Bool) async {
+        if preview.hasMethod, let page = preview.method.opensPage {
+            await openOnPhone(page, preview: preview, archive: archive)
+            return
+        }
         guard let token = preview.preview_token else {
             loadError = "The preview expired. Check again."
             self.preview = nil
@@ -161,9 +197,6 @@ struct UnsubscribeSenderSheet: View {
             )
             MXHaptics.shared.screeningChoice()
             dismiss()
-            if let page = result.method.opensPage ?? preview.method.opensPage, let url = URL(string: page), result.status != "archive_only" {
-                openURL(url)
-            }
             onDone(result)
         } catch {
             MXHaptics.shared.failure()
@@ -172,33 +205,71 @@ struct UnsubscribeSenderSheet: View {
             loadError = error.localizedDescription
         }
     }
+
+    private func openOnPhone(_ page: String, preview: MxrUnsubscribePurgeResult, archive: Bool) async {
+        guard let url = URL(string: page), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
+            MXHaptics.shared.failure()
+            self.preview = nil
+            loadError = "The sender's unsubscribe link is not a web page address."
+            return
+        }
+        committing = archive
+        defer { committing = nil }
+        var archived: MxrMutationResult?
+        if archive, !preview.message_ids.isEmpty {
+            do {
+                archived = try await store.api.mutateReadAndArchive(messageIDs: preview.message_ids).result
+            } catch {
+                MXHaptics.shared.failure()
+                self.preview = nil
+                permission = MxrPermissionRequired.from(error)
+                loadError = error.localizedDescription
+                return
+            }
+        }
+        MXHaptics.shared.screeningChoice()
+        dismiss()
+        openURL(url)
+        onDone(preview.openedOnPhone(archived: archived))
+    }
 }
 
 extension AppStore {
-    func announceUnsubscribe(_ result: MxrUnsubscribePurgeResult, name: String) {
+    func announceUnsubscribe(
+        _ result: MxrUnsubscribePurgeResult,
+        name: String,
+        readingMutationID: String? = nil,
+        note: String? = nil
+    ) {
         let archived = Int(result.archived_count)
-        let message: String
+        var message: String
         switch result.status {
         case "archive_only": message = "Archived \(MailText.plural(archived, "email")) from \(name)"
         case "no_method": message = "No unsubscribe link for \(name)"
+        case MxrUnsubscribePurgeResult.openedPageStatus:
+            message = archived > 0
+                ? "Opened the unsubscribe page for \(name) and archived \(archived)"
+                : "Opened the unsubscribe page for \(name). Finish there."
         default:
             message = archived > 0
                 ? "Unsubscribed from \(name) and archived \(archived)"
                 : "Unsubscribed from \(name)"
         }
-        let mutationID = result.mutation_id
+        if let note { message = "\(MxrSentence.ended(message)) \(note)" }
+        let mutationIDs = [archived > 0 ? result.mutation_id : nil, readingMutationID].compactMap { $0 }
         showToast(UndoToastState(
             message: message,
             glyphName: MXGlyph.unsubscribe.systemName,
-            canUndo: mutationID != nil && archived > 0
+            canUndo: !mutationIDs.isEmpty
         ) { [weak self] in
-            guard let self, let mutationID else { return }
+            guard let self, !mutationIDs.isEmpty else { return }
             do {
-                _ = try await self.api.undoMutation(mutationID: mutationID)
+                try await self.api.undoMutations(mutationIDs)
             } catch {
                 ModeFeedback.failed(self, error, "Could not undo.")
             }
             await self.refreshAll()
+            if readingMutationID != nil { await self.reloadReading() }
         })
     }
 }

@@ -181,7 +181,7 @@ public struct OnboardingConnectView: View {
                 capabilityRow(title: "Read mail", note: "Required", binding: .constant(true), disabled: true)
                 capabilityRow(title: "Send mail", note: nil, binding: $capSend, disabled: false)
                 capabilityRow(title: "Sort, file and tick off", note: nil, binding: $capTriage, disabled: false)
-                capabilityRow(title: "Use your mail models", note: nil, binding: $capAI, disabled: false)
+                capabilityRow(title: "Drafts and summaries", note: nil, binding: $capAI, disabled: false)
             }
 
             MXPrimaryButton(isWorking ? "Requesting..." : "Request access", fullWidth: true) {

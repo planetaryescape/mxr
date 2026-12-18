@@ -24,7 +24,6 @@ public struct NewsletterReaderView: View {
     @State private var safariItem: MailURLItem?
     @State private var moveTarget: ReaderMoveTarget?
     @State private var showsUnsubscribe = false
-    @State private var isUnsubscribing = false
     @State private var isActing = false
     @State private var advanceOffset: CGFloat = 0
     @State private var advanceOpacity: Double = 1
@@ -148,15 +147,11 @@ public struct NewsletterReaderView: View {
         }
         .sheet(isPresented: $showsUnsubscribe) {
             if let item {
-                MXProofSheet(
-                    title: "Unsubscribe from \(item.source.isEmpty ? item.sender_email : item.source)",
-                    explanation: "mxr asks \(item.sender_email) to stop sending. This issue leaves Reading. Earlier issues stay in search.",
-                    items: [MXProofItem(id: item.item_key, primary: item.source, secondary: item.title, trailing: MXDate.compact(item.arrived_at))],
-                    applyTitle: "Unsubscribe",
-                    isApplying: isUnsubscribing,
-                    onApply: { Task { await unsubscribe(item) } },
-                    onCancel: { showsUnsubscribe = false }
-                )
+                let issues = store.readingIssues(from: item)
+                let target = store.readingUnsubscribeTarget(item)
+                UnsubscribeSenderSheet(target: target, readingIssues: issues) { result in
+                    Task { await unsubscribed(result, name: target.name, issues: issues) }
+                }
             }
         }
     }
@@ -494,12 +489,12 @@ public struct NewsletterReaderView: View {
         await advanceAfterAction()
     }
 
-    private func unsubscribe(_ item: MxrReadingItem) async {
-        isUnsubscribing = true
-        let done = await store.readingUnsubscribe(item)
-        isUnsubscribing = false
-        showsUnsubscribe = false
-        if done { await advanceAfterAction() }
+    private func unsubscribed(_ result: MxrUnsubscribePurgeResult, name: String, issues: [MxrReadingItem]) async {
+        await store.finishReadingUnsubscribe(result, name: name, issues: issues)
+        let gone = Set(issues.map(\.item_key)).subtracting([currentKey])
+        keys.removeAll { gone.contains($0) }
+        index = position
+        await advanceAfterAction()
     }
 
     private func goNext() async {

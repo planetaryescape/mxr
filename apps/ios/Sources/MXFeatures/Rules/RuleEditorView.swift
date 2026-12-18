@@ -505,6 +505,9 @@ public struct RuleEditorView: View {
         if !isSorting, parsedActions == nil, !form.action.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "Apply now works with archive, trash, spam, star, read, unread, label:Name, unlabel:Name and move:Name. The server still runs other actions during sync."
         }
+        if !isSorting, let currentPreview, !currentPreview.complete, let notice = currentPreview.notice {
+            return notice
+        }
         return nil
     }
 
@@ -690,7 +693,11 @@ public struct RuleEditorView: View {
         if isSorting {
             return "Saves this rule and applies only its sorting to exactly this preview. Personal choices stay."
         }
-        return "Runs \(MxrRuleActions.describe(form.action, categories: categories).lowercased()) on exactly these messages. You can undo from the toast."
+        let runs = "Runs \(MxrRuleActions.describe(form.action, categories: categories).lowercased()) on exactly these messages. You can undo from the toast."
+        if let currentPreview, !currentPreview.complete, let notice = currentPreview.notice {
+            return "\(runs) \(notice)"
+        }
+        return runs
     }
 
     private func start() async {
@@ -799,7 +806,9 @@ public struct RuleEditorView: View {
             return
         }
         let message = RulesService.message(for: error)
-        if let field = RuleEditorRules.field(forServerError: message) {
+        if error is MxrRuleApplyError {
+            formError = message
+        } else if let field = RuleEditorRules.field(forServerError: message) {
             fieldErrors[field] = message
         } else {
             formError = message
@@ -841,20 +850,20 @@ public struct RuleEditorView: View {
             } else {
                 guard let actions = parsedActions else { return }
                 let ids = ready.messageIDs
-                let response = try await service.applyMailActions(actions, messageIDs: ids)
+                let result = try await service.applyMailActions(actions, messageIDs: ids)
                 proof = nil
                 MXHaptics.shared.screeningChoice()
-                let applied = Int(response.result?.succeeded ?? UInt32(ids.count))
-                let mutationID = response.result?.mutation_id
+                let applied = result.succeeded ?? ids.count
+                let mutationIDs = result.mutationIDs
                 let store = self.store
                 store.showToast(UndoToastState(
                     message: applied == 1 ? "Applied to 1 message" : "Applied to \(applied) messages",
                     glyphName: MXGlyph.check.systemName,
-                    canUndo: mutationID != nil
+                    canUndo: result.canUndo
                 ) {
-                    guard let mutationID else { return }
+                    guard !mutationIDs.isEmpty else { return }
                     do {
-                        _ = try await store.api.undoMutation(mutationID: mutationID)
+                        try await store.api.undoMutations(mutationIDs)
                     } catch {
                         ModeFeedback.failed(store, error, "Could not undo.")
                     }
@@ -867,6 +876,7 @@ public struct RuleEditorView: View {
             proof = nil
             previewReload += 1
             show(error: error)
+            if error is MxrRuleApplyError { await store.refreshAll() }
         }
     }
 

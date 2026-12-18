@@ -606,8 +606,6 @@ mod tests {
         )
         .await;
 
-        // The inbound message is dated 12:07:00, so 12:06:59 -> 12:07:00 is the
-        // whole-day age boundary that previously changed its recency weight.
         let first_now = Utc.with_ymd_and_hms(2026, 12, 18, 12, 6, 59).unwrap();
         rebuild_contact_style_with_options(
             &store,

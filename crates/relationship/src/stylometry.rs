@@ -297,9 +297,6 @@ mod tests {
                 date: newer,
             },
         ];
-        // 12:06:59 -> 12:07:00 is one second, one minute-boundary, and the day
-        // the newer message's whole-day age increments. Same shape as the
-        // contact-style rebuild that failed in CI.
         let before = at(12, 6, 59, 18);
         let across_second = at(12, 7, 0, 18);
         let across_minute = at(12, 7, 59, 18);

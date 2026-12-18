@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.6.349](https://github.com/planetaryescape/mxr/compare/v0.6.348...v0.6.349) (2026-12-18)
+
+
+### Bug Fixes
+
+* **imap:** fail a UID SEARCH without a tagged OK; count a malformed Gmail retry as seen ([#1147](https://github.com/planetaryescape/mxr/issues/1147)) ([0c93239](https://github.com/planetaryescape/mxr/commit/0c932390e4d3d9826948eb5535d16e80857ae2c4))
+* **imap:** remove mail that left Gmail's All Mail from the store ([#1130](https://github.com/planetaryescape/mxr/issues/1130)) ([eb725bf](https://github.com/planetaryescape/mxr/commit/eb725bfb43cdea21ec2b2d553612a7ad8fc9d4e9))
+* **ios:** give todo detail a clear visual hierarchy and collapse field provenance ([#1318](https://github.com/planetaryescape/mxr/issues/1318)) ([517dbd0](https://github.com/planetaryescape/mxr/commit/517dbd0ddf98f02229fd06556df1d023ae080d1e))
+* **ios:** isolate background callbacks from MainActor to prevent TestFlight crashes ([#1319](https://github.com/planetaryescape/mxr/issues/1319)) ([cddbb7c](https://github.com/planetaryescape/mxr/commit/cddbb7c93085b69e0dcc4efe80f414877c5439fc))
+
+
+### Documentation
+
+* add iOS app guide and reconcile APNs push and provider docs ([#1314](https://github.com/planetaryescape/mxr/issues/1314)) ([5715668](https://github.com/planetaryescape/mxr/commit/571566800fc2b0dbd871581f892c414f5194a66c))
+* document passkeys, QR sign-in, and in-browser device approvals ([#1298](https://github.com/planetaryescape/mxr/issues/1298)) ([85a0ba0](https://github.com/planetaryescape/mxr/commit/85a0ba08f7a82d427ea163052c4c11b545d31581))
+* reconcile LLM fallback endpoints, overdue tasks, Raycast, and host keys ([#1317](https://github.com/planetaryescape/mxr/issues/1317)) ([196c943](https://github.com/planetaryescape/mxr/commit/196c943b604730da988cd5df4d7e833681907fa9))
+
 ## [0.6.348](https://github.com/planetaryescape/mxr/compare/v0.6.347...v0.6.348) (2026-12-18)
 
 

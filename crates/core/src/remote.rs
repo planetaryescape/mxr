@@ -67,6 +67,7 @@ pub enum RemoteCapability {
     MailTriage,
     /// Mail intelligence through the host privacy policy and configured models.
     MailAi,
+    RemoteAdmin,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

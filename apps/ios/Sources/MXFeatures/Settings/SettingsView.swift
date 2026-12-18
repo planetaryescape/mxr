@@ -94,7 +94,6 @@ public struct SettingsView: View {
 
                 VStack(alignment: .leading, spacing: MXSpace.m) {
                     pickerRow(title: "After an action", selection: $bindableStore.afterActionRaw, options: AfterActionChoice.allCases.map { ($0.rawValue, $0.title) })
-                    pickerRow(title: "Fourth tab", selection: $bindableStore.fourthTabRaw, options: FourthTabChoice.allCases.map { ($0.rawValue, $0.title) })
 
                     HStack {
                         Text("Undo send window")
@@ -114,12 +113,18 @@ public struct SettingsView: View {
                         .mxFont(.body)
                         .foregroundStyle(theme.text1)
                         .tint(theme.signal)
+
+                    swipeRows(.mail, layout: $bindableStore.mailSwipes)
+                    swipeRows(.person, layout: $bindableStore.personSwipes)
                 }
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.vertical, MXSpace.m)
 
                 MXHairline()
                 SettingsNotificationsSection()
+
+                MXHairline()
+                SettingsServerSections()
 
                 MXHairline()
                 MXSectionHeader("Server")
@@ -146,16 +151,24 @@ public struct SettingsView: View {
                     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
                     let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
                     keyValueRow("Version", "\(version) (\(build))")
-                    keyValueRow("Font", "Recursive (SIL OFL)")
                 }
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.vertical, MXSpace.m)
+
+                MXHairline()
+                MXSectionHeader("System")
+
+                VStack(alignment: .leading, spacing: 0) {
+                    systemRow(.jobs, title: "Jobs", detail: "Long mail operations and their progress", route: .jobs, id: "jobs")
+                    systemRow(.diagnostics, title: "Diagnostics", detail: "Server health, sync, logs and events", route: .diagnostics, id: "diagnostics")
+                    systemRow(.invite, title: "Invites", detail: "Calendar invites found in your mail", route: .invites, id: "invites")
+                    systemRow(.recovery, title: "Recovery", detail: "Restore a profile from a backup", route: .recovery, id: "recovery")
+                }
             }
             .padding(.bottom, 80)
         }
         .background(theme.inkDesk.ignoresSafeArea())
         .mxInlineTitle("Settings")
-        .toolbar(.hidden, for: .tabBar)
         .sheet(isPresented: $showSignOutProof) {
             MXProofSheet(
                 title: "Sign out of this server?",
@@ -174,6 +187,34 @@ public struct SettingsView: View {
                 }
             )
         }
+    }
+
+    private func systemRow(_ glyph: MXGlyph, title: String, detail: String, route: AppRoute, id: String) -> some View {
+        NavigationLink(value: route) {
+            HStack(spacing: MXSpace.m) {
+                MXIcon(glyph, size: .row)
+                    .foregroundStyle(theme.signal)
+                    .frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                    Text(detail)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text2)
+                }
+                Spacer(minLength: MXSpace.s)
+                MXIcon(.chevronRight, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, MXSpace.pageX)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.mxRow)
+        .accessibilityIdentifier("settings.system.\(id)")
     }
 
     private func themeSwatch(_ id: MXThemeID) -> some View {
@@ -223,6 +264,26 @@ public struct SettingsView: View {
         )
     }
 
+    private func swipeRows(_ list: SwipeList, layout: Binding<SwipeLayout>) -> some View {
+        VStack(alignment: .leading, spacing: MXSpace.s) {
+            Text("Swipes on \(list.title.lowercased())")
+                .mxFont(.meta)
+                .foregroundStyle(theme.text2)
+                .padding(.top, MXSpace.s)
+            ForEach(SwipeSlot.allCases) { slot in
+                pickerRow(
+                    title: slot.title,
+                    selection: Binding(
+                        get: { layout.wrappedValue[slot].rawValue },
+                        set: { layout.wrappedValue[slot] = SwipeVerb(rawValue: $0) ?? .none }
+                    ),
+                    options: list.verbs.map { ($0.rawValue, $0.title) }
+                )
+                .accessibilityIdentifier("settings.swipes.\(list.rawValue).\(slot.rawValue)")
+            }
+        }
+    }
+
     private func pickerRow(title: String, selection: Binding<String>, options: [(String, String)]) -> some View {
         HStack {
             Text(title)
@@ -257,39 +318,128 @@ public struct SettingsView: View {
 public struct AccountsSettingsView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
+    @State private var load: SettingsLoad<[MxrAccountDetail]> = .loading
+    @State private var loadPermission: MxrPermissionRequired?
+    @State private var canManage = true
 
     public init() {}
 
     public var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                MXSectionHeader("Connected accounts")
-                ForEach(store.accounts) { account in
-                    HStack(spacing: MXSpace.m) {
-                        MXAccountMark(tag: account.shortTag, slot: store.accountSlot(for: account.id))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(account.name)
-                                .mxFont(.bodyStrong)
-                                .foregroundStyle(theme.text1)
-                            Text(account.email)
-                                .mxFont(.meta)
-                                .foregroundStyle(theme.text2)
-                        }
-                        Spacer()
-                        if let provider = account.provider {
-                            Text(provider)
-                                .mxFont(.meta)
-                                .foregroundStyle(theme.text3)
+        SettingsScaffold("Accounts") {
+            switch load {
+            case .loading:
+                SettingsLoadingView(rows: 3)
+            case .failed(let problem):
+                if let loadPermission {
+                    HomeCard {
+                        PermissionNeededView(permission: loadPermission) { Task { await reload() } }
+                            .padding(MXSpace.l)
+                    }
+                    .padding(.top, MXSpace.m)
+                } else {
+                    SettingsProblemView(problem: problem) { Task { await reload() } }
+                }
+            case .loaded(let accounts):
+                if accounts.isEmpty {
+                    MXEmptyState(
+                        title: "No accounts yet.",
+                        next: "Connect Gmail, Outlook or any IMAP mailbox to start syncing."
+                    )
+                } else {
+                    HomeSectionTitle("Connected accounts")
+                    HomeCard {
+                        ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
+                            NavigationLink(value: AppRoute.accountDetail(accountID: account.account_id)) {
+                                accountRow(account, showsDivider: index < accounts.count - 1)
+                            }
+                            .buttonStyle(.mxRow)
+                            .accessibilityIdentifier("accounts.row.\(account.configKey)")
                         }
                     }
-                    .padding(.horizontal, MXSpace.pageX)
-                    .frame(minHeight: 56)
+                }
+                NavigationLink(value: AppRoute.addAccount) {
+                    Label("Add account", systemImage: MXGlyph.add.systemName)
+                }
+                .buttonStyle(MXPrimaryButtonStyle(fullWidth: true))
+                .disabled(store.isSampleMode)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.top, MXSpace.xl)
+                .accessibilityIdentifier("accounts.add")
+                if !canManage {
+                    HomeSectionTitle("Changing accounts")
+                    HomeCard {
+                        PermissionNeededView(permission: store.permissionNeeded(MxrRemoteCapability.admin)) {
+                            canManage = store.hasCapability(MxrRemoteCapability.admin)
+                        }
+                        .padding(MXSpace.l)
+                    }
+                    .accessibilityIdentifier("accounts.permission")
+                    SettingsNote("This phone can see your accounts. Adding, signing in again, or changing an account needs Manage this computer.")
                 }
             }
         }
-        .background(theme.inkDesk.ignoresSafeArea())
-        .mxInlineTitle("Accounts")
-        .toolbar(.hidden, for: .tabBar)
+        .refreshable { await reload() }
+        .task { await reload() }
+    }
+
+    private func accountRow(_ account: MxrAccountDetail, showsDivider: Bool) -> some View {
+        let freshness = store.freshness?.accounts.first { $0.account_id == account.account_id }
+        let reading = AccountSyncHealth.reading(freshness, staleAfterSecs: store.freshness?.stale_after_secs ?? 900)
+        let slot = account.identity?.color.map(MXAccountSlot.resolve) ?? store.accountSlot(for: account.account_id)
+        let tag = account.identity?.tag ?? String(account.displayName.prefix(1)).uppercased()
+        var facts = [account.providerTitle]
+        if account.is_default { facts.insert("Default", at: 0) }
+        return HStack(spacing: MXSpace.m) {
+            MXAccountMark(tag: tag, slot: slot)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(account.displayName)
+                    .mxFont(.bodyStrong)
+                    .foregroundStyle(account.enabled ? theme.text1 : theme.text2)
+                Text(account.email)
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text2)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(facts.joined(separator: " · "))
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text3)
+                if !account.enabled {
+                    Text("Disabled")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                } else if let reading {
+                    Text(reading.words)
+                        .mxFont(.meta)
+                        .foregroundStyle(reading.tone.color(in: theme))
+                }
+            }
+            Spacer(minLength: MXSpace.s)
+            MXIcon(.chevronRight, size: .meta)
+                .foregroundStyle(theme.text3)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, MXSpace.l)
+        .padding(.vertical, MXSpace.m)
+        .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
+        .contentShape(Rectangle())
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                MXHairline().padding(.leading, MXSpace.l)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func reload() async {
+        canManage = store.hasCapability(MxrRemoteCapability.admin)
+        do {
+            load = .loaded(try await store.reloadAccountDetails())
+            loadPermission = nil
+        } catch {
+            if case .loaded = load { return }
+            loadPermission = MxrPermissionRequired.from(error)
+            load = .failed(SettingsProblem(error, doing: "load your accounts"))
+        }
     }
 }
 

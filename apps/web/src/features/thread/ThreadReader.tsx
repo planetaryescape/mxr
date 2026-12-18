@@ -15,6 +15,7 @@ import { answerPendingSenderAsk, openMovePicker } from "@/features/arrivals/move
 import { WhyHereLine } from "@/features/places/WhyHereLine";
 import { useReaderNav } from "@/features/mailbox/readerNav";
 import type { ThreadResponse } from "@/features/mailbox/types";
+import { showResolvedToast } from "@/features/promises/resolvedToast";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useRouteStillShows } from "@/hooks/useAdvanceOnRemoval";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
@@ -237,9 +238,11 @@ export function ThreadReader({
   const longThread = useMemo(() => isLongThread(data), [data]);
   const resolve = useMutation({
     mutationFn: resolveCommitment,
-    onSuccess: () => {
-      toast.success("Promise marked done");
+    onSuccess: (_result, commitmentId) => {
       void queryClient.invalidateQueries({ queryKey: threadContextKey(threadId) });
+      showResolvedToast("Promise marked done", commitmentId, () =>
+        queryClient.invalidateQueries({ queryKey: threadContextKey(threadId) }),
+      );
     },
     onError: (error) => toast.error("Couldn't mark it done", { description: error.message }),
   });

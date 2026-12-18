@@ -136,6 +136,12 @@ export function resolveCommitment(commitmentId: string): Promise<unknown> {
   });
 }
 
+export async function reopenCommitment(commitmentId: string): Promise<void> {
+  await apiFetch<unknown>(`/api/v1/mail/commitments/${encodeURIComponent(commitmentId)}/reopen`, {
+    method: "POST",
+  });
+}
+
 export interface ThreadBriefing {
   thread_id: string;
   body_markdown: string;
@@ -444,11 +450,16 @@ export function readAndArchiveMessages(messageIds: string[]): Promise<MutationRe
   });
 }
 
+export interface UnsubscribeResponse {
+  ok: boolean;
+  open_url?: string | null;
+}
+
 export function unsubscribeFromSender(input: {
   messageId: string;
   archive: boolean;
-}): Promise<unknown> {
-  return apiFetch<unknown>("/api/v1/mail/actions/unsubscribe", {
+}): Promise<UnsubscribeResponse> {
+  return apiFetch<UnsubscribeResponse>("/api/v1/mail/actions/unsubscribe", {
     method: "POST",
     body: { message_id: input.messageId, archive: input.archive },
   });
@@ -467,6 +478,7 @@ export interface UnsubscribePurgeResponse {
     mutation_id?: string | null;
     error?: string | null;
     preview_token?: string | null;
+    open_url?: string | null;
   };
 }
 

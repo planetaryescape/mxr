@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { resolveCommitment as resolveCommitmentApi } from "@/features/mailbox/api";
+import { showResolvedToast } from "@/features/promises/resolvedToast";
 import { useModals } from "@/state/modalStore";
 import { extractCommitments } from "./railPayloads";
 import { formatShortDate } from "./railFormat";
@@ -19,7 +20,10 @@ export function CommitmentsPanel({ payload }: { payload: unknown }) {
         commitments: commitments.filter((item) => item.id !== commitmentId),
       });
       void queryClient.invalidateQueries({ queryKey: ["thread"] });
-      toast.success("Commitment resolved");
+      showResolvedToast("Commitment resolved", commitmentId, () => {
+        openRail("commitments", { commitments });
+        return queryClient.invalidateQueries({ queryKey: ["thread"] });
+      });
     },
     onError: (error) => toast.error("Resolve failed", { description: error.message }),
   });

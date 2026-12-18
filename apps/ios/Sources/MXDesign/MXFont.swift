@@ -32,29 +32,29 @@ public enum MXFontRole: String, CaseIterable, Sendable {
 
     public var size: CGFloat {
         switch self {
-        case .largeTitle: 32
-        case .display: 26
+        case .largeTitle: 34
+        case .display: 28
         case .title: 20
         case .heading: 17
-        case .body, .bodyStrong: 16
+        case .body, .bodyStrong: 17
         case .control: 15
-        case .reading: 18
+        case .reading: 17
         case .meta: 13
-        case .eyebrow: 12
+        case .eyebrow: 13
         }
     }
 
     public var lineHeight: CGFloat {
         switch self {
-        case .largeTitle: 38
-        case .display: 32
+        case .largeTitle: 41
+        case .display: 34
         case .title: 25
         case .heading: 22
-        case .body, .bodyStrong: 21
+        case .body, .bodyStrong: 22
         case .control: 20
-        case .reading: 28
-        case .meta: 17
-        case .eyebrow: 15
+        case .reading: 26
+        case .meta: 18
+        case .eyebrow: 18
         }
     }
 
@@ -109,9 +109,9 @@ public enum MXFontRole: String, CaseIterable, Sendable {
         case .body: MXFontAxes(weight: 420)
         case .bodyStrong: MXFontAxes(weight: 600)
         case .control: MXFontAxes(weight: 520)
-        case .reading: MXFontAxes(weight: 400, casual: 0.3)
-        case .meta: MXFontAxes(weight: 450, mono: 1)
-        case .eyebrow: MXFontAxes(weight: 550, mono: 1)
+        case .reading: MXFontAxes(weight: 400)
+        case .meta: MXFontAxes(weight: 400)
+        case .eyebrow: MXFontAxes(weight: 600)
         }
     }
 
@@ -119,7 +119,7 @@ public enum MXFontRole: String, CaseIterable, Sendable {
 
     public var isUppercase: Bool { self == .eyebrow }
 
-    public var trackingEm: CGFloat { self == .eyebrow ? 0.08 : 0 }
+    public var trackingEm: CGFloat { self == .eyebrow ? 0.02 : 0 }
 }
 
 public struct MXResolvedFont {
@@ -133,17 +133,8 @@ public struct MXResolvedFont {
 
 @MainActor
 public enum MXFontFactory {
-    public static let familyName = "Recursive"
-    public static let postScriptName = "Recursive-SansLinearLight"
-    public static let fontFileName = "RecursiveVariable"
     public static let maximumBoldWeight: Double = 800
     public static let readerOffsetRange: ClosedRange<Int> = -2...4
-
-    private static let weightTag = 0x7767_6874
-    private static let casualTag = 0x4341_534C
-    private static let monoTag = 0x4D4F_4E4F
-    private static let slantTag = 0x736C_6E74
-    private static let cursiveTag = 0x4352_5356
 
     private struct CacheKey: Hashable {
         let axes: MXFontAxes
@@ -153,27 +144,6 @@ public enum MXFontFactory {
     }
 
     private static var cache: [CacheKey: UIFont] = [:]
-    private static var registrationAttempted = false
-
-    public static var isRecursiveAvailable: Bool {
-        UIFont(name: postScriptName, size: 12) != nil
-    }
-
-    @discardableResult
-    public static func registerBundledFont(in bundle: Bundle = .main) -> Bool {
-        if isRecursiveAvailable { return true }
-        if registrationAttempted { return false }
-        registrationAttempted = true
-        let url = bundle.url(forResource: fontFileName, withExtension: "ttf")
-            ?? bundle.url(forResource: fontFileName, withExtension: "ttf", subdirectory: "Fonts")
-        guard let url else { return false }
-        var error: Unmanaged<CFError>?
-        let registered = CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error)
-        error?.release()
-        cache.removeAll()
-        return registered || isRecursiveAvailable
-    }
-
     public static func scaledSize(
         _ base: CGFloat,
         textStyle: UIFont.TextStyle,
@@ -242,32 +212,9 @@ public enum MXFontFactory {
     public static func makeFont(axes: MXFontAxes, pointSize: CGFloat, tabular: Bool, stylisticSets: Bool) -> UIFont {
         let key = CacheKey(axes: axes, pointSize: pointSize, tabular: tabular, stylisticSets: stylisticSets)
         if let cached = cache[key] { return cached }
-        if !isRecursiveAvailable { registerBundledFont() }
-        let font = buildFont(axes: axes, pointSize: pointSize, tabular: tabular, stylisticSets: stylisticSets)
+        let font = fallbackFont(axes: axes, pointSize: pointSize, features: featureSettings(tabular: tabular, stylisticSets: false))
         cache[key] = font
         return font
-    }
-
-    private static func buildFont(axes: MXFontAxes, pointSize: CGFloat, tabular: Bool, stylisticSets: Bool) -> UIFont {
-        let features = featureSettings(tabular: tabular, stylisticSets: stylisticSets)
-        guard let base = UIFont(name: postScriptName, size: pointSize) else {
-            return fallbackFont(axes: axes, pointSize: pointSize, features: features)
-        }
-        let variations: [NSNumber: NSNumber] = [
-            NSNumber(value: weightTag): NSNumber(value: axes.weight),
-            NSNumber(value: casualTag): NSNumber(value: axes.casual),
-            NSNumber(value: monoTag): NSNumber(value: axes.mono),
-            NSNumber(value: slantTag): NSNumber(value: axes.slant),
-            NSNumber(value: cursiveTag): NSNumber(value: axes.cursive),
-        ]
-        var attributes: [UIFontDescriptor.AttributeName: Any] = [
-            UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): variations
-        ]
-        if !features.isEmpty {
-            attributes[.featureSettings] = features
-        }
-        let descriptor = base.fontDescriptor.addingAttributes(attributes)
-        return UIFont(descriptor: descriptor, size: pointSize)
     }
 
     private static func featureSettings(tabular: Bool, stylisticSets: Bool) -> [[UIFontDescriptor.FeatureKey: Int]] {
@@ -399,18 +346,6 @@ public enum MXNavigationBarStyle {
 }
 
 @MainActor
-public enum MXTabBarStyle {
-    public static func apply(theme: MXTheme) {
-        let item = UITabBarItem.appearance()
-        item.badgeColor = UIColor(theme.badgeBackground)
-        let badgeAttributes: [NSAttributedString.Key: Any] = [.foregroundColor: UIColor(theme.badgeForeground)]
-        item.setBadgeTextAttributes(badgeAttributes, for: .normal)
-        item.setBadgeTextAttributes(badgeAttributes, for: .selected)
-        UITabBar.appearance().tintColor = UIColor(theme.signal)
-    }
-}
-
-@MainActor
 enum MXSystemChromeState {
     struct Key: Equatable {
         let theme: MXTheme
@@ -444,7 +379,6 @@ struct MXSystemChromeModifier: ViewModifier {
             mutable.legibilityWeight = legibilityWeight == .bold ? .bold : .regular
         }
         MXNavigationBarStyle.apply(theme: theme, traitCollection: traits)
-        MXTabBarStyle.apply(theme: theme)
     }
 }
 

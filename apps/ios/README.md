@@ -27,7 +27,7 @@ xcodebuild -project Mxr.xcodeproj -scheme Mxr -destination 'platform=iOS Simulat
 
 ## Run unit and UI tests
 
-Run `MxrTests` (15 tests across `MxrCoreTests` and `MxrDesignLintTests`, covering URL path encoding, Reading item decoding, optimistic mode updates, Todo due labels, `MXWhyHereLine.cleanReason`, `SharedComposeHandoff`, SQLite FTS5 caching, HTML tracker stripping, and design lint):
+Run `MxrTests` (unit suites covering real daemon JSON fixtures, URL path encoding, Reading item decoding, optimistic mode updates, rules, Ask, `remote_admin` grant handling, `SharedComposeHandoff`, SQLite FTS5 caching, HTML tracker stripping, and design lint):
 
 ```bash
 xcodebuild test -project Mxr.xcodeproj -scheme Mxr -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:MxrTests CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
@@ -63,6 +63,8 @@ The remote gateway exposes `POST /api/v1/remote/push/register` and `DELETE /api/
 
 Before the first upload, register both bundle IDs (`xyz.planetaryescape.Mxr` with Push Notifications and App Groups, and `xyz.planetaryescape.Mxr.ShareExtension` with App Groups) and create the App record once in App Store Connect. Apple does not expose App record creation over the App Store Connect API.
 
+Sign in to Xcode (Settings › Accounts) with an Apple account on the team before you release. The App Store Connect API key handles bundle ID registration, build polling, and beta release notes, while the export step signs with Xcode's account because the API key cannot use cloud-managed distribution certificates.
+
 Run the release script from the repository root with specific tester notes:
 
 ```bash
@@ -78,7 +80,6 @@ When archiving and exporting on a remote Mac over SSH:
 
 - Run `xcodebuild archive` and `xcodebuild -exportArchive` inside the logged-in Aqua GUI session (for example via a LaunchAgent runner); raw SSH fails `codesign` with `errSecInternalComponent` when the login keychain is locked.
 - Put `/usr/bin` ahead of Homebrew in `PATH` (`PATH=/usr/bin:/bin:/usr/sbin:/sbin`) during `-exportArchive`, because Homebrew's `rsync` rejects macOS `rsync`'s `-E` (`--extended-attributes`) flag and aborts export with `Copy failed`.
-- If your App Store Connect API key lacks cloud distribution signing permission, run `-allowProvisioningUpdates` with Xcode's signed-in Apple account and use the ASC API key for build polling and beta release notes.
 
 ## Architecture
 
@@ -86,7 +87,7 @@ When archiving and exporting on a remote Mac over SSH:
 - `ShareExtension/`: iOS Share Extension (`ShareViewController.swift` and `Info.plist`).
 - `Config/`: App and extension entitlements (`Mxr.entitlements`, `MxrShareExtension.entitlements`) and generated `Info.plist`.
 - `Sources/MXCore/`: Keychain storage, typed API client (`MxrAPIClient.buildURL`), SSE event stream, SQLite WAL and FTS5 cache, outbox queue, HTML email canvas with tracker blocking, and bundled sample data.
-- `Sources/MXDesign/`: Night Desk themes (Midnight, Light, Eclipse, Paper), Recursive variable font factory, directional two-stage swipe rows, Core Haptics, Low Tide canvas, and shared controls.
-- `Sources/MXApp/`: Root app entry, `mxr://` and `mailto:` URL handling, background refresh, push registration, tab shell, and optimistic state store.
-- `Sources/MXFeatures/`: Onboarding, Now, Messages, Person page, New sender screening, To do, Updates, Arrivals, Reading, Newsletter reader, Archive, Mailbox lists, Thread reader, Compose, Search, and Settings.
+- `Sources/MXDesign/`: Four themes (Dark, Light, Eclipse, Paper), a type factory using the system font for every role, directional two-stage swipe rows, Core Haptics, Low Tide canvas, and shared controls.
+- `Sources/MXApp/`: Root app entry, `mxr://` and `mailto:` URL handling, background refresh, push registration, the single-stack shell with its bottom bar (Boxes, Search, Compose), and optimistic state store.
+- `Sources/MXFeatures/`: Onboarding, Inbox home, Boxes sheet, Screener, People, Person page, To do, Updates, Arrivals, Reading, Newsletter reader, Archive, Mailbox lists, Thread reader, Compose, Search, Rules, Ask, Owed, Focus, Deliveries, Promises, Activity, Analytics, Subscriptions, and Settings.
 - [DESIGN_SPEC.md](DESIGN_SPEC.md): Full visual and interaction specification for iOS.

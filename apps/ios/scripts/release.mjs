@@ -149,7 +149,7 @@ runXcodebuild(
     join(out, 'ExportOptions.plist'),
     '-exportPath',
     join(out, 'export-ios'),
-    ...authArgs,
+    '-allowProvisioningUpdates',
   ],
   buildWrapper.length > 0 ? { AGENT_WORK_IDLE_SECONDS: '0' } : {},
 );

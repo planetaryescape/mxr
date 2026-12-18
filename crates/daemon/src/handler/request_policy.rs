@@ -409,6 +409,7 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
         | Request::RebuildRelationshipProfile { .. }
         | Request::RebuildRelationshipProfiles { .. }
         | Request::ResolveCommitment { .. }
+        | Request::ReopenCommitment { .. }
         | Request::RecordPromise { .. }
         | Request::SetTodoState { .. }
         | Request::CorrectTodo { .. }

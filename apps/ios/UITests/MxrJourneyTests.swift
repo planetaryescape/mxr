@@ -23,6 +23,22 @@ final class MxrJourneyTests: XCTestCase {
         try? shot.pngRepresentation.write(to: fileURL)
     }
 
+    private func checkpoint(_ name: String, in app: XCUIApplication) {
+        capture(name)
+        assertStillSignedIn(app, name)
+    }
+
+    private func tapWhenSettled(_ element: XCUIElement) {
+        var last = element.frame
+        for _ in 0..<12 {
+            usleep(250_000)
+            let now = element.frame
+            if now == last { break }
+            last = now
+        }
+        element.tap()
+    }
+
     private func tapBack(in app: XCUIApplication) {
         let back = app.navigationBars.buttons.element(boundBy: 0)
         if back.waitForExistence(timeout: 2) {
@@ -30,28 +46,33 @@ final class MxrJourneyTests: XCTestCase {
         }
     }
 
-    private func showTab(_ name: String, in app: XCUIApplication) {
-        let tab = app.tabBars.buttons[name]
-        var attempts = 0
-        while !tab.waitForExistence(timeout: 1) && attempts < 4 {
-            let collapsedMore = app.tabBars.buttons["More"]
-            if collapsedMore.exists {
-                collapsedMore.tap()
-                sleep(1)
-                if tab.exists { break }
-                app.swipeDown()
-                sleep(1)
-            } else {
-                let backButton = app.navigationBars.buttons["BackButton"]
-                if backButton.exists {
-                    backButton.tap()
-                } else {
-                    tapBack(in: app)
-                }
-            }
-            attempts += 1
+    private func launchSample(theme: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-mxr.themeMode", theme]
+        app.launchEnvironment["MXR_TEST_SAMPLE_MODE"] = "1"
+        app.launch()
+        return app
+    }
+
+    private func openBox(_ id: String, in app: XCUIApplication) -> Bool {
+        let boxes = app.buttons["shell.boxes"]
+        guard boxes.waitForExistence(timeout: 5) else { return false }
+        boxes.tap()
+        let tile = app.buttons["boxes.\(id)"]
+        guard tile.waitForExistence(timeout: 5) else { return false }
+        tile.tap()
+        sleep(1)
+        return true
+    }
+
+    private func closeSheet(in app: XCUIApplication) {
+        for title in ["Close", "Cancel", "Done"] where app.buttons[title].exists {
+            app.buttons[title].tap()
+            sleep(1)
+            return
         }
-        tab.tap()
+        app.swipeDown()
+        sleep(1)
     }
 
     func testFullVisualJourneyAndScreenshots() {
@@ -63,165 +84,240 @@ final class MxrJourneyTests: XCTestCase {
         capture("01-onboarding")
         onboardingApp.terminate()
 
-        let app = XCUIApplication()
-        app.launchArguments = ["-mxr.themeMode", "midnight"]
-        app.launchEnvironment["MXR_TEST_SAMPLE_MODE"] = "1"
-        app.launch()
+        let app = launchSample(theme: "midnight")
 
-        XCTAssertTrue(app.tabBars.buttons["Now"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["shell.search"].exists)
+        XCTAssertFalse(app.tabBars.firstMatch.exists)
         sleep(1)
-        capture("02-now-midnight")
+        checkpoint("02-inbox-dark", in: app)
+        app.swipeUp()
+        sleep(1)
+        checkpoint("03-inbox-dark-bundles", in: app)
+        app.swipeDown()
+        sleep(1)
 
-        if app.buttons["New message"].waitForExistence(timeout: 3) {
-            app.buttons["New message"].tap()
+        let screener = app.buttons["inbox.screener"]
+        if screener.waitForExistence(timeout: 3) {
+            screener.tap()
+            XCTAssertTrue(app.buttons["screener.in"].waitForExistence(timeout: 5))
             sleep(1)
-            capture("13-compose")
-            if app.buttons["Close"].exists {
-                app.buttons["Close"].tap()
-            } else if app.buttons["Cancel"].exists {
-                app.buttons["Cancel"].tap()
-            } else {
-                app.swipeDown()
-            }
+            checkpoint("04-screener", in: app)
+            app.buttons["screener.in"].tap()
+            sleep(1)
+            checkpoint("05-screener-next", in: app)
+            tapBack(in: app)
             sleep(1)
         }
 
-        let searchButton = app.navigationBars.buttons["Search"]
-        if searchButton.waitForExistence(timeout: 3) {
-            searchButton.tap()
-            sleep(1)
-            capture("14-search")
-            if app.buttons["Close"].exists {
-                app.buttons["Close"].tap()
-            } else if app.buttons["Done"].exists {
-                app.buttons["Done"].tap()
-            } else {
-                tapBack(in: app)
-            }
-            sleep(1)
-        }
-
-        app.tabBars.buttons["Messages"].tap()
+        let compose = app.buttons["shell.compose"]
+        XCTAssertTrue(compose.waitForExistence(timeout: 3))
+        compose.tap()
         sleep(1)
-        capture("03-messages")
+        checkpoint("06-compose", in: app)
+        closeSheet(in: app)
 
+        app.buttons["shell.search"].tap()
+        sleep(1)
+        checkpoint("07-search", in: app)
+        closeSheet(in: app)
+
+        app.buttons["shell.boxes"].tap()
+        XCTAssertTrue(app.buttons["boxes.people"].waitForExistence(timeout: 5))
+        sleep(1)
+        checkpoint("08-boxes", in: app)
+        closeSheet(in: app)
+
+        XCTAssertTrue(openBox("people", in: app))
+        checkpoint("09-people", in: app)
         let patCell = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Pat Colleague'")).firstMatch
         if patCell.waitForExistence(timeout: 3) {
             patCell.tap()
             sleep(1)
-            capture("04-person-page")
+            checkpoint("10-person-page", in: app)
             tapBack(in: app)
             sleep(1)
         }
 
-        app.tabBars.buttons["To do"].tap()
+        XCTAssertTrue(openBox("todo", in: app))
+        checkpoint("11-todos", in: app)
+
+        XCTAssertTrue(openBox("reading", in: app))
+        checkpoint("12-reading", in: app)
+        let issue = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'This Week in Rust' OR label CONTAINS[c] 'SQLite' OR label CONTAINS[c] 'Changelog'")).firstMatch
+        if issue.waitForExistence(timeout: 3) {
+            issue.tap()
+            sleep(1)
+            checkpoint("13-newsletter-reader", in: app)
+            tapBack(in: app)
+            sleep(1)
+        }
+
+        XCTAssertTrue(openBox("updates", in: app))
+        checkpoint("14-updates", in: app)
+
+        XCTAssertTrue(openBox("archive", in: app))
+        checkpoint("15-archive", in: app)
+
+        app.buttons["shell.boxes"].tap()
+        let inboxRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'All inbox'")).firstMatch
+        XCTAssertTrue(inboxRow.waitForExistence(timeout: 5))
+        inboxRow.tap()
         sleep(1)
-        capture("05-todos")
-
-        app.tabBars.buttons["Reading"].tap()
-        sleep(1)
-        capture("06-reading")
-
-        let changelog = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'This Week in Rust' OR label CONTAINS[c] 'SQLite' OR label CONTAINS[c] 'Changelog'")).firstMatch
-        if changelog.waitForExistence(timeout: 3) {
-            changelog.tap()
+        checkpoint("16-all-inbox", in: app)
+        let firstThread = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Pat Colleague' OR label CONTAINS[c] 'RustConf' OR label CONTAINS[c] 'Invoice'")).firstMatch
+        if firstThread.waitForExistence(timeout: 3) {
+            firstThread.tap()
+            XCTAssertTrue(app.buttons["reader.reply"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["reader.done"].exists)
+            XCTAssertFalse(app.buttons["shell.boxes"].exists)
             sleep(1)
-            capture("07-newsletter-reader")
+            checkpoint("17-thread-reader", in: app)
             tapBack(in: app)
             sleep(1)
         }
 
-        app.tabBars.buttons["More"].tap()
-        sleep(1)
-        capture("08-more")
-
-        let updatesRow = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Updates'")).firstMatch
-        if updatesRow.waitForExistence(timeout: 3) {
-            updatesRow.tap()
-            sleep(1)
-            capture("09-updates")
-            tapBack(in: app)
-            sleep(1)
-        }
-
-        let archiveRow = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Archive'")).firstMatch
-        if archiveRow.waitForExistence(timeout: 3) {
-            archiveRow.tap()
-            sleep(1)
-            capture("10-archive")
-            tapBack(in: app)
-            sleep(1)
-        }
-
-        let inboxRow = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Inbox'")).firstMatch
-        if inboxRow.waitForExistence(timeout: 3) {
-            inboxRow.tap()
-            sleep(1)
-            capture("11-inbox")
-            let firstThread = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Pat Colleague' OR label CONTAINS[c] 'RustConf' OR label CONTAINS[c] 'Invoice'")).firstMatch
-            if firstThread.waitForExistence(timeout: 3) {
-                firstThread.tap()
-                sleep(2)
-                capture("12-thread-reader")
-                tapBack(in: app)
-                sleep(1)
-            }
-            tapBack(in: app)
-            sleep(1)
-        }
-
+        app.buttons["shell.boxes"].tap()
         app.swipeUp()
-        sleep(1)
-        let settingsRow = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Settings'")).firstMatch
+        let settingsRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Settings'")).firstMatch
         if settingsRow.waitForExistence(timeout: 3) {
-            settingsRow.tap()
+            tapWhenSettled(settingsRow)
             sleep(1)
-            capture("15-settings")
+            checkpoint("18-settings", in: app)
+        }
+        app.terminate()
 
-            let lightSwatch = app.buttons["Light"].firstMatch
-            if lightSwatch.waitForExistence(timeout: 3) {
-                lightSwatch.tap()
-                sleep(1)
-                showTab("Now", in: app)
-                sleep(1)
-                capture("16-now-light")
-            }
-
-            showTab("More", in: app)
+        for (index, theme) in ["light", "paper", "eclipse"].enumerated() {
+            let themed = launchSample(theme: theme)
+            XCTAssertTrue(themed.buttons["shell.boxes"].waitForExistence(timeout: 10))
             sleep(1)
+            capture("\(19 + index)-inbox-\(theme)")
+            themed.terminate()
+        }
+    }
+
+    private func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.waitForExistence(timeout: 5) else { return false }
+        var swipes = 0
+        while !element.isHittable && swipes < 8 {
             app.swipeUp()
-            sleep(1)
-            let settingsAgain = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Settings'")).firstMatch
-            if settingsAgain.waitForExistence(timeout: 3) {
-                settingsAgain.tap()
-                sleep(1)
-            }
-            let paperSwatch = app.buttons["Paper"].firstMatch
-            if paperSwatch.waitForExistence(timeout: 3) {
-                paperSwatch.tap()
-                sleep(1)
-                showTab("Now", in: app)
-                sleep(1)
-                capture("17-now-paper")
-            }
+            swipes += 1
+        }
+        return element.isHittable
+    }
 
-            showTab("More", in: app)
-            sleep(1)
-            app.swipeUp()
-            sleep(1)
-            let settingsThird = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Settings'")).firstMatch
-            if settingsThird.waitForExistence(timeout: 3) {
-                settingsThird.tap()
-                sleep(1)
+    private func assertStillSignedIn(_ app: XCUIApplication, _ name: String) {
+        XCTAssertEqual(app.state, .runningForeground, "\(name) closed the app")
+        XCTAssertFalse(app.buttons["Try with sample mail"].exists, "\(name) signed the phone out")
+        XCTAssertFalse(app.buttons["boxes.connectServer.confirm"].exists, "\(name) opened the prompt to leave sample mail")
+    }
+
+    func testLeavingSampleMailAsksFirst() {
+        let app = launchSample(theme: "midnight")
+        XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 10))
+        app.buttons["shell.boxes"].tap()
+        let connect = app.buttons["boxes.connectServer"]
+        XCTAssertTrue(reveal(connect, in: app))
+        tapWhenSettled(connect)
+        let keep = app.buttons["Keep exploring"]
+        XCTAssertTrue(app.buttons["boxes.connectServer.confirm"].waitForExistence(timeout: 5))
+        capture("39d-leave-sample-prompt")
+        if keep.exists {
+            keep.tap()
+        } else {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+        }
+        sleep(1)
+        XCTAssertFalse(app.buttons["Try with sample mail"].exists, "Keep exploring signed the phone out")
+        XCTAssertTrue(app.buttons["boxes.connectServer"].exists)
+        app.terminate()
+    }
+
+    func testParityScreensRender() throws {
+        let boxScreens: [(String, String)] = [
+            ("boxes.rules", "30-rules"),
+            ("boxes.owed", "31-owed"),
+            ("boxes.focus", "32-focus"),
+            ("boxes.promises", "33-promises"),
+            ("boxes.deliveries", "34-deliveries"),
+            ("boxes.activity", "35-activity"),
+            ("boxes.analytics", "36-analytics"),
+            ("boxes.ask", "37-ask"),
+            ("boxes.mailbox.subscriptions", "38-subscriptions"),
+            ("boxes.mailbox.sent", "39-sent"),
+            ("boxes.mailbox.reply_later", "39b-reply-later"),
+            ("boxes.mailbox.trash", "39c-trash"),
+            ("boxes.mailbox.spam", "39e-spam"),
+            ("boxes.mailbox.starred", "39f-starred"),
+            ("boxes.mailbox.drafts", "39g-drafts"),
+            ("boxes.mailbox.snoozed", "39h-snoozed")
+        ]
+        let countedBoxes = ["boxes.owed": "Owed", "boxes.promises": "Promises", "boxes.deliveries": "Deliveries"]
+        let mailboxSubjects: [String: String] = [
+            "boxes.mailbox.sent": "Re: API design discussion for sync cursors",
+            "boxes.mailbox.trash": "Lunch moved to next week",
+            "boxes.mailbox.spam": "You were picked for a $500 gift card",
+            "boxes.mailbox.starred": "Saturday arrival details",
+            "boxes.mailbox.drafts": "Weekend plans",
+            "boxes.mailbox.snoozed": "Time to book your check-up"
+        ]
+        for (id, name) in boxScreens {
+            let app = launchSample(theme: "midnight")
+            XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 10))
+            app.buttons["shell.boxes"].tap()
+            let row = app.buttons[id]
+            XCTAssertTrue(reveal(row, in: app), "\(id) is not reachable in Boxes")
+            if let title = countedBoxes[id] {
+                XCTAssertTrue(
+                    row.label.range(of: "^\(title), [1-9][0-9]*$", options: .regularExpression) != nil,
+                    "\(id) shows no count: \(row.label)"
+                )
             }
-            let eclipseSwatch = app.buttons["Eclipse"].firstMatch
-            if eclipseSwatch.waitForExistence(timeout: 3) {
-                eclipseSwatch.tap()
-                sleep(1)
-                showTab("Now", in: app)
-                sleep(1)
-                capture("18-now-eclipse")
+            tapWhenSettled(row)
+            sleep(2)
+            if let subject = mailboxSubjects[id] {
+                let match = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", subject)).firstMatch
+                XCTAssertTrue(match.waitForExistence(timeout: 5), "\(id) does not show \(subject)")
+                XCTAssertFalse(
+                    app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Invoice 2847")).firstMatch.exists,
+                    "\(id) shows the inbox"
+                )
             }
+            capture(name)
+            assertStillSignedIn(app, name)
+            if id == "boxes.mailbox.drafts" {
+                let draft = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Weekend plans")).firstMatch
+                tapWhenSettled(draft)
+                let body = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@", "Saturday works for us")).firstMatch
+                XCTAssertTrue(body.waitForExistence(timeout: 5), "sample draft opens without its body")
+                capture("39i-draft-open")
+                assertStillSignedIn(app, "sample draft")
+            }
+            if id == "boxes.rules", app.buttons["rules.new"].waitForExistence(timeout: 3) {
+                app.buttons["rules.new"].tap()
+                sleep(2)
+                capture("30b-rule-editor")
+                assertStillSignedIn(app, "rule editor")
+            }
+            app.terminate()
+        }
+
+        let settingsScreens = SettingsScreens.all
+        for (id, name) in settingsScreens {
+            let app = launchSample(theme: "midnight")
+            XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 10))
+            app.buttons["shell.boxes"].tap()
+            let settingsRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'Settings'")).firstMatch
+            XCTAssertTrue(reveal(settingsRow, in: app))
+            tapWhenSettled(settingsRow)
+            sleep(1)
+            let row = app.buttons[id]
+            XCTAssertTrue(reveal(row, in: app), "\(id) is not reachable in Settings")
+            tapWhenSettled(row)
+            sleep(2)
+            capture(name)
+            assertStillSignedIn(app, name)
+            app.terminate()
         }
     }
 
@@ -237,13 +333,29 @@ final class MxrJourneyTests: XCTestCase {
         app.launchEnvironment["MXR_TEST_ACCESS_TOKEN"] = token
         app.launch()
 
-        XCTAssertTrue(app.tabBars.buttons["Now"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 15))
         sleep(3)
         XCTAssertFalse(app.staticTexts["Sample mail. Nothing here is real."].exists)
-        capture("19-live-gateway-now")
+        capture("30-live-gateway-inbox")
 
-        app.tabBars.buttons["Messages"].tap()
+        XCTAssertTrue(openBox("people", in: app))
         sleep(2)
-        capture("20-live-gateway-messages")
+        capture("31-live-gateway-people")
     }
+}
+
+private enum SettingsScreens {
+    static let all: [(String, String)] = [
+        ("settings.section.compose", "40-compose"),
+        ("settings.section.snippets", "41-snippets"),
+        ("settings.section.languageModel", "42-language-model"),
+        ("settings.section.voice", "43-voice"),
+        ("settings.section.sound", "44-sound"),
+        ("settings.section.marginalia", "45-marginalia"),
+        ("settings.section.devices", "46-devices"),
+        ("settings.system.jobs", "47-jobs"),
+        ("settings.system.diagnostics", "48-diagnostics"),
+        ("settings.system.invites", "49-invites"),
+        ("settings.system.recovery", "50-recovery")
+    ]
 }

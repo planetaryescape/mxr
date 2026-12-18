@@ -50,6 +50,25 @@ struct MailThreadRowModel: Identifiable {
 
     var latestMessageID: String? { messageIDs.last }
 
+    func with(unread: Bool? = nil, starred: Bool? = nil) -> MailThreadRowModel {
+        MailThreadRowModel(
+            id: id,
+            threadID: threadID,
+            accountID: accountID,
+            primary: primary,
+            secondary: secondary,
+            date: date,
+            unread: unread ?? self.unread,
+            starred: starred ?? self.starred,
+            hasAttachments: hasAttachments,
+            count: count,
+            messageIDs: messageIDs,
+            avatarName: avatarName,
+            trailText: trailText,
+            trailTone: trailTone
+        )
+    }
+
     var accessibilityText: String {
         var parts = [primary]
         parts.append(unread ? "Unread" : "Read")
@@ -57,7 +76,15 @@ struct MailThreadRowModel: Identifiable {
         if let secondary, !secondary.isEmpty { parts.append(secondary) }
         if hasAttachments { parts.append("Has attachments") }
         parts.append(trailText ?? MXDate.received(date))
-        return parts.joined(separator: ". ")
+        return Self.sentences(parts)
+    }
+
+    static func sentences(_ parts: [String]) -> String {
+        parts.reduce("") { text, part in
+            guard !text.isEmpty else { return part }
+            let ended = text.last.map { ".?!".contains($0) } ?? false
+            return text + (ended ? " " : ". ") + part
+        }
     }
 }
 

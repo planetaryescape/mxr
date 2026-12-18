@@ -93,7 +93,7 @@ xcodebuild test -project Mxr.xcodeproj -scheme Mxr \
   CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
 ```
 
-What you get: `MxrTests` runs 15 tests across `MxrCoreTests` and `MxrDesignLintTests`, checking URL path encoding, Reading item decoding, optimistic mode pruning, Share Extension handoff staging, SQLite FTS5 caching, HTML tracker stripping, and design lint rules.
+What you get: `MxrTests` runs the unit test suites across `apps/ios/Tests/`, checking daemon JSON fixtures, URL path encoding, Reading item decoding, optimistic mode pruning, rules, Ask, `remote_admin` grant handling, Share Extension handoff staging, SQLite FTS5 caching, HTML tracker stripping, and design lint rules.
 
 To run the UI test suite against the simulator:
 

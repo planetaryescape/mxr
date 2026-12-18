@@ -13,12 +13,44 @@ public enum AppRoute: Hashable, Sendable {
     case settings
     case accounts
     case search
+    case messages
+    case todos
+    case reading
+    case screener
+    case rules
+    case rule(ruleID: String?)
+    case accountDetail(accountID: String)
+    case addAccount
+    case settingsSection(SettingsSectionID)
+    case owed
+    case focus
+    case deliveries
+    case promises
+    case activity
+    case analytics
+    case analyticsDashboard(id: String)
+    case ask(initialQuestion: String? = nil)
+    case sender(email: String, accountID: String? = nil, name: String? = nil)
+    case subscriptions
+    case jobs
+    case diagnostics
+    case invites
+    case recovery
 
-    public var hidesTabBar: Bool {
+    public var showsShellBar: Bool {
         switch self {
-        case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .arrivals:
+        case .updates, .archive, .mailbox, .messages, .todos, .reading, .arrivals, .subscriptions:
             return true
-        case .updates, .archive, .mailbox, .search:
+        case .owed, .deliveries, .promises, .activity, .analytics:
+            return true
+        case .thread, .person, .todo, .readingItem, .record, .settings, .accounts, .search, .screener,
+             .ask, .sender, .jobs, .diagnostics, .invites, .recovery:
+            return false
+        case .rules, .rule:
+            return false
+        case .accountDetail, .addAccount, .settingsSection:
+            return false
+        case .focus, .analyticsDashboard:
             return false
         }
     }

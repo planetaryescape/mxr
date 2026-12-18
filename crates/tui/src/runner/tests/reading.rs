@@ -184,6 +184,7 @@ fn purge_preview(
         mutation_id: None,
         error: None,
         preview_token: token.map(str::to_string),
+        open_url: None,
     }
 }
 

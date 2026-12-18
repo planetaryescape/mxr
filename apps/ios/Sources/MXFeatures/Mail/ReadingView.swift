@@ -10,7 +10,6 @@ public struct ReadingView: View {
     @State private var shelf: ReadingShelf = .tonight
     @State private var swipeCoordinator = MXSwipeCoordinator()
     @State private var unsubscribeTarget: MxrReadingItem?
-    @State private var isUnsubscribing = false
     @State private var isLoading = false
 
     enum ReadingShelf: Hashable {
@@ -62,10 +61,10 @@ public struct ReadingView: View {
                     if visibleItems.isEmpty {
                         emptyState
                     } else {
-                        ForEach(visibleItems) { item in
-                            row(item)
-                            MXHairline()
-                                .padding(.leading, MXSpace.rowX + MXSpace.leadW + MXSpace.leadGap)
+                        LazyVStack(spacing: MXSpace.m) {
+                            ForEach(visibleItems) { item in
+                                row(item)
+                            }
                         }
                     }
                 }
@@ -79,9 +78,6 @@ public struct ReadingView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 AccountMenuButton(onManageAccounts: onManageAccounts)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                RootSearchButton()
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -110,7 +106,11 @@ public struct ReadingView: View {
             if store.readingData == nil { await refresh() }
         }
         .sheet(item: $unsubscribeTarget) { item in
-            unsubscribeProof(item)
+            let issues = store.readingIssues(from: item)
+            let target = store.readingUnsubscribeTarget(item)
+            UnsubscribeSenderSheet(target: target, readingIssues: issues) { result in
+                Task { await store.finishReadingUnsubscribe(result, name: target.name, issues: issues) }
+            }
         }
     }
 
@@ -140,25 +140,78 @@ public struct ReadingView: View {
             Button {
                 open(item)
             } label: {
-                MXRow(
-                    primary: item.source.isEmpty ? item.sender_email : item.source,
-                    secondary: dek(item),
-                    isUnread: !item.opened,
-                    isLit: store.litRowID == item.item_key,
-                    secondaryLineLimit: 2,
-                    accessibilityLabel: accessibilityText(item)
-                ) {
-                    MXIcon(.reading, size: .row)
-                        .foregroundStyle(theme.text3)
-                } trail: {
-                    MXRowTime(timeText(item))
-                }
+                feedCard(item)
             }
-            .buttonStyle(.mxRow)
+            .buttonStyle(.plain)
+            .accessibilityLabel(accessibilityText(item))
             .contextMenu {
                 MXSwipeActionButtons(leading: leading, trailing: trailing)
+                Button {
+                    onNavigate(.sender(email: item.sender_email, accountID: item.account_id, name: sourceName(item)))
+                } label: {
+                    Label("About this sender", systemImage: MXGlyph.sender.systemName)
+                }
             }
         }
+    }
+
+    private func sourceName(_ item: MxrReadingItem) -> String {
+        item.source.isEmpty ? item.sender_email : item.source
+    }
+
+    private func feedCard(_ item: MxrReadingItem) -> some View {
+        VStack(alignment: .leading, spacing: MXSpace.s) {
+            HStack(spacing: MXSpace.s) {
+                MXAvatar(name: sourceName(item), size: 24)
+                Text(sourceName(item))
+                    .mxFont(.meta, weight: 600, mono: false)
+                    .foregroundStyle(theme.text2)
+                    .lineLimit(1)
+                Spacer(minLength: MXSpace.s)
+                Text(MXDate.compact(item.arrived_at))
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text3)
+            }
+            if !item.title.isEmpty {
+                Text(item.title)
+                    .mxFont(.title)
+                    .foregroundStyle(item.opened ? theme.text2 : theme.text1)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let standfirst = item.standfirst, !standfirst.isEmpty {
+                Text(standfirst)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text2)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(3)
+            }
+            HStack(spacing: MXSpace.s) {
+                MXIcon(.reading, size: .meta)
+                    .accessibilityHidden(true)
+                Text(timeText(item))
+                    .mxFont(.meta)
+                if let domain = item.domain, !domain.isEmpty {
+                    Text("· \(domain)")
+                        .mxFont(.meta)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(theme.text3)
+            if item.progress > 0.02 && item.progress < 0.98 {
+                ProgressView(value: item.progress)
+                    .tint(theme.signal)
+            }
+        }
+        .padding(MXSpace.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous)
+                .fill(store.litRowID == item.item_key ? theme.selection : theme.inkLamp)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
+        .padding(.horizontal, MXSpace.pageX)
     }
 
     private func dek(_ item: MxrReadingItem) -> String {
@@ -217,34 +270,6 @@ public struct ReadingView: View {
 
     private func letGo(_ item: MxrReadingItem) {
         Task { await store.readingLetGo(item) }
-    }
-
-    private func unsubscribeProof(_ item: MxrReadingItem) -> some View {
-        let sameSource = (tonightItems + laterItems).filter { $0.sender_email.caseInsensitiveCompare(item.sender_email) == .orderedSame }
-        let items = sameSource.map { issue in
-            MXProofItem(
-                id: issue.item_key,
-                primary: issue.source,
-                secondary: dek(issue),
-                trailing: MXDate.compact(issue.arrived_at)
-            )
-        }
-        return MXProofSheet(
-            title: "Unsubscribe from \(item.source)",
-            explanation: "mxr asks \(item.sender_email) to stop sending. This issue leaves Reading. Earlier issues stay in search.",
-            items: items.isEmpty ? [MXProofItem(id: item.item_key, primary: item.source, secondary: dek(item))] : items,
-            applyTitle: "Unsubscribe",
-            isApplying: isUnsubscribing,
-            onApply: { Task { await unsubscribe(item) } },
-            onCancel: { unsubscribeTarget = nil }
-        )
-    }
-
-    private func unsubscribe(_ item: MxrReadingItem) async {
-        isUnsubscribing = true
-        _ = await store.readingUnsubscribe(item)
-        isUnsubscribing = false
-        unsubscribeTarget = nil
     }
 
     private func refresh() async {

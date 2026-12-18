@@ -59,10 +59,10 @@ const GLOBAL_GROUP_TITLE: Partial<Record<ActionGroup, string>> = {
   Settings: "Go to",
 };
 
-function hint(action: Action, ctx: ActionContext): ShortcutHint {
+function hint(action: Action, ctx: ActionContext, mac = isMacPlatform()): ShortcutHint {
   return {
     id: action.id,
-    keys: chordsOf(action, isMacPlatform()).map((chord) => formatChord(chord)),
+    keys: chordsOf(action, mac).map((chord) => formatChord(chord, mac)),
     label: action.label,
     shortLabel: action.shortLabel ?? action.label.replace(/…$/, ""),
     note: action.tuiNote,
@@ -70,7 +70,13 @@ function hint(action: Action, ctx: ActionContext): ShortcutHint {
   };
 }
 
-export function shortcutSections(ctx: ActionContext): ShortcutSection[] {
+interface ActionSection {
+  id: string;
+  title: string;
+  actions: Action[];
+}
+
+function actionSections(ctx: ActionContext): ActionSection[] {
   const bound = getRegistry()
     .all()
     .filter((action) => !action.paletteOnly && chordsOf(action).length > 0);
@@ -90,7 +96,7 @@ export function shortcutSections(ctx: ActionContext): ShortcutSection[] {
     for (const scope of scopes) byScope.set(scope, [...(byScope.get(scope) ?? []), action]);
   }
 
-  const sections: ShortcutSection[] = [];
+  const sections: ActionSection[] = [];
   const paneScopes = (Object.keys(SCOPE_TITLE) as (keyof typeof SCOPE_TITLE)[])
     .toSorted((a, b) => PANE_ORDER.indexOf(a) - PANE_ORDER.indexOf(b))
     .filter((scope) => byScope.has(scope));
@@ -101,35 +107,50 @@ export function shortcutSections(ctx: ActionContext): ShortcutSection[] {
     sections.push({
       id: scope,
       title: `${SCOPE_TITLE[scope]} (this view)`,
-      hints: (byScope.get(scope) ?? []).map((action) => hint(action, ctx)),
+      actions: byScope.get(scope) ?? [],
     });
   }
-  const mailSection: ShortcutSection | null =
-    mailVerbs.length > 0
-      ? { id: "mail", title: "Mail actions", hints: mailVerbs.map((action) => hint(action, ctx)) }
-      : null;
+  const mailSection: ActionSection | null =
+    mailVerbs.length > 0 ? { id: "mail", title: "Mail actions", actions: mailVerbs } : null;
   const mailHere = ctx.scopes.includes("list") || ctx.scopes.includes("reader");
   if (mailSection && mailHere) sections.push(mailSection);
 
-  const globalGroups = new Map<string, ShortcutHint[]>();
+  const globalGroups = new Map<string, Action[]>();
   for (const action of byScope.get("global") ?? []) {
     const title = GLOBAL_GROUP_TITLE[action.group] ?? "Everywhere";
-    globalGroups.set(title, [...(globalGroups.get(title) ?? []), hint(action, ctx)]);
+    globalGroups.set(title, [...(globalGroups.get(title) ?? []), action]);
   }
   for (const title of ["Everywhere", "Search", "Go to"]) {
-    const hints = globalGroups.get(title);
-    if (hints) sections.push({ id: `global-${title}`, title, hints });
+    const actions = globalGroups.get(title);
+    if (actions) sections.push({ id: `global-${title}`, title, actions });
   }
 
   if (mailSection && !mailHere) sections.push(mailSection);
   for (const scope of otherPanes) {
-    sections.push({
-      id: scope,
-      title: SCOPE_TITLE[scope],
-      hints: (byScope.get(scope) ?? []).map((action) => hint(action, ctx)),
-    });
+    sections.push({ id: scope, title: SCOPE_TITLE[scope], actions: byScope.get(scope) ?? [] });
   }
   return sections;
+}
+
+export function shortcutSections(ctx: ActionContext): ShortcutSection[] {
+  const mac = isMacPlatform();
+  return actionSections(ctx).map(({ id, title, actions }) => ({
+    id,
+    title,
+    hints: actions.map((action) => hint(action, ctx, mac)),
+  }));
+}
+
+export function primaryHints(ctx: ActionContext, limit = 5): ShortcutHint[] {
+  const mac = isMacPlatform();
+  const hints: ShortcutHint[] = [];
+  for (const { actions } of actionSections(ctx)) {
+    for (const action of actions) {
+      if (hints.length >= limit) return hints;
+      if (isAvailable(action, ctx)) hints.push(hint(action, ctx, mac));
+    }
+  }
+  return hints;
 }
 
 export function useShortcutSections(ctx: ActionContext): ShortcutSection[] {
@@ -139,15 +160,9 @@ export function useShortcutSections(ctx: ActionContext): ShortcutSection[] {
 }
 
 export function useActionPrimaryHints(ctx: ActionContext, limit = 5): ShortcutHint[] {
-  const sections = useShortcutSections(ctx);
-  return useMemo(
-    () =>
-      sections
-        .flatMap((section) => section.hints)
-        .filter((item) => item.live)
-        .slice(0, limit),
-    [sections, limit],
-  );
+  const version = useKeymapStore((state) => state.version);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the registry is rebuilt when version changes
+  return useMemo(() => primaryHints(ctx, limit), [ctx, limit, version]);
 }
 
 export function pageKeyHints(ids: readonly string[], ctx: ActionContext): ShortcutHint[] {

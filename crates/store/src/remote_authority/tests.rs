@@ -521,3 +521,193 @@ async fn legacy_read_grant_remains_read_only_and_rejects_send_only_or_duplicate_
             .unwrap();
     assert!(!allowed);
 }
+
+#[tokio::test]
+async fn admin_grant_comes_only_from_host_keys_or_host_grants_and_never_from_pairing() {
+    let store = crate::Store::in_memory().await.unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let (_, _, mv, cv) = secrets();
+    assert!(store
+        .start_remote_pairing(
+            "admin pairing",
+            &[RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+            &mv,
+            &cv,
+            now,
+        )
+        .await
+        .is_err());
+    assert!(store
+        .create_remote_access_key("no read", &[RemoteCapability::RemoteAdmin], now)
+        .await
+        .is_err());
+    let (admin, admin_key) = store
+        .create_remote_access_key(
+            "admin phone",
+            &[RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+            now,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        admin.capabilities,
+        vec![RemoteCapability::MailRead, RemoteCapability::RemoteAdmin]
+    );
+    let (_, admin_secret) = admin_key.expose().split_once(':').unwrap();
+    let admin_secret = RemoteSecret::new(admin_secret.into());
+    assert!(store
+        .authenticate_remote_client(&admin.client_id, &admin_secret, now + 1)
+        .await
+        .unwrap()
+        .capabilities
+        .contains(&RemoteCapability::RemoteAdmin));
+    let (session, session_secret, _) = store
+        .claim_browser_key_replacing(&admin.client_id, &admin_secret, None, now + 2)
+        .await
+        .unwrap();
+    assert!(store
+        .authenticate_remote_client(&session, &session_secret, now + 3)
+        .await
+        .unwrap()
+        .capabilities
+        .contains(&RemoteCapability::RemoteAdmin));
+
+    let (reader, reader_key) = store
+        .create_remote_access_key("reader", &[RemoteCapability::MailRead], now)
+        .await
+        .unwrap();
+    let (_, reader_secret) = reader_key.expose().split_once(':').unwrap();
+    let reader_secret = RemoteSecret::new(reader_secret.into());
+    let preview = store
+        .grant_remote_client(
+            &reader.client_id,
+            &[RemoteCapability::MailTriage, RemoteCapability::RemoteAdmin],
+            true,
+            now + 4,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        preview.capabilities,
+        vec![
+            RemoteCapability::MailRead,
+            RemoteCapability::MailTriage,
+            RemoteCapability::RemoteAdmin
+        ]
+    );
+    assert_eq!(
+        store
+            .authenticate_remote_client(&reader.client_id, &reader_secret, now + 5)
+            .await
+            .unwrap()
+            .capabilities,
+        vec![RemoteCapability::MailRead]
+    );
+    store
+        .grant_remote_client(
+            &reader.client_id,
+            &[RemoteCapability::RemoteAdmin],
+            false,
+            now + 6,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .authenticate_remote_client(&reader.client_id, &reader_secret, now + 7)
+            .await
+            .unwrap()
+            .capabilities,
+        vec![RemoteCapability::MailRead, RemoteCapability::RemoteAdmin]
+    );
+    assert!(store
+        .grant_remote_client(&reader.client_id, &[], false, now + 8)
+        .await
+        .is_err());
+    assert!(store
+        .grant_remote_client("missing", &[RemoteCapability::MailSend], false, now + 8)
+        .await
+        .is_err());
+    store
+        .revoke_remote_client(&reader.client_id, false, now + 9)
+        .await
+        .unwrap();
+    assert!(store
+        .grant_remote_client(
+            &reader.client_id,
+            &[RemoteCapability::MailSend],
+            false,
+            now + 10
+        )
+        .await
+        .is_err());
+}
+#[tokio::test]
+async fn target_state_tells_missing_expired_and_locked_requests_apart() {
+    let store = crate::Store::in_memory().await.unwrap();
+    let pairing = start(&store, 100).await;
+    let id = pairing.request_id.as_str();
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Pairing(id), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Live
+    );
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Pairing(id), 100 + PAIRING_TTL_SECONDS)
+            .await
+            .unwrap(),
+        RemoteTargetState::Expired
+    );
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Pairing("missing"), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Missing
+    );
+    sqlx::query("UPDATE remote_pairings SET failed_attempts=? WHERE request_id=?")
+        .bind(MAX_CLAIM_FAILURES)
+        .bind(id)
+        .execute(store.writer())
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Pairing(id), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Locked
+    );
+    let (approval, _) = store.start_browser_approval("Safari", 100).await.unwrap();
+    assert_eq!(
+        store
+            .remote_target_state(
+                RemoteTarget::BrowserApproval(&approval.request_id),
+                100 + 300
+            )
+            .await
+            .unwrap(),
+        RemoteTargetState::Expired
+    );
+    let (client, _) = store
+        .create_remote_access_key("key", &[RemoteCapability::MailRead], 100)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Client(&client.client_id), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Live
+    );
+    assert_eq!(
+        store
+            .remote_target_state(RemoteTarget::Passkey("missing"), 101)
+            .await
+            .unwrap(),
+        RemoteTargetState::Missing
+    );
+}

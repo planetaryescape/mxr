@@ -1162,6 +1162,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/commitments/{commitment_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen a resolved commitment */
+        post: operations["mail_commitments_reopen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/commitments/{commitment_id}/resolve": {
         parameters: {
             query?: never;
@@ -5492,6 +5509,7 @@ export interface components {
             context?: unknown;
             /** Format: int64 */
             id: number;
+            mutation_id?: string | null;
             redacted: boolean;
             source: components["schemas"]["ClientKind"];
             target_id?: string | null;
@@ -6160,6 +6178,10 @@ export interface components {
             message_id: components["schemas"]["MessageId"];
             mime_type: string;
             sha256: string;
+        };
+        AuthCodeData: {
+            code: string;
+            state: string;
         };
         /** @enum {string} */
         AuthFlowData: "auto" | "installed" | "device";
@@ -7511,6 +7533,7 @@ export interface components {
         /** @enum {string} */
         CommitmentStatusData: "open" | "resolved" | "expired";
         CompleteAuthSessionRequest: {
+            authorization?: components["schemas"]["AuthCodeData"] | null;
             save_account?: boolean;
         };
         ComposeApplyBody: {
@@ -10855,7 +10878,12 @@ export interface components {
             note?: string | null;
         };
         /** @enum {string} */
-        RemoteCapability: "mail_read" | "mail_send" | "mail_triage" | "mail_ai";
+        RemoteCapability:
+            | "mail_read"
+            | "mail_send"
+            | "mail_triage"
+            | "mail_ai"
+            | "remote_admin";
         RemotePasskeyRecord: {
             aaguid: string;
             backed_up: boolean;
@@ -11431,6 +11459,11 @@ export interface components {
                   /** @enum {string} */
                   kind: "UnsubscribePurgeResult";
                   result: components["schemas"]["UnsubscribePurgeResultData"];
+              }
+            | {
+                  /** @enum {string} */
+                  kind: "UnsubscribePage";
+                  url: string;
               }
             | {
                   /** @enum {string} */
@@ -12486,6 +12519,8 @@ export interface components {
             account: components["schemas"]["AccountConfigData"];
             flow?: components["schemas"]["AuthFlowData"];
             reauthorize?: boolean;
+            /** Format: int32 */
+            redirect_port?: number | null;
         };
         StartMutationJobBody: components["schemas"]["MutationCommand"] & {
             client_correlation_id?: string | null;
@@ -13207,6 +13242,7 @@ export interface components {
             message_ids?: components["schemas"]["MessageId"][];
             method: components["schemas"]["UnsubscribeMethod"];
             mutation_id?: string | null;
+            open_url?: string | null;
             preview_token?: string | null;
             query: string;
             status: components["schemas"]["UnsubscribePurgeStatusData"];
@@ -13217,9 +13253,14 @@ export interface components {
             | "unsubscribed"
             | "no_method"
             | "archive_only"
-            | "failed";
+            | "failed"
+            | "open_page";
         UnsubscribeRequest: {
             message_id: string;
+        };
+        UnsubscribeResponse: {
+            ok: boolean;
+            open_url?: string | null;
         };
         UnwatchCadenceBody: {
             account_id?: string | null;
@@ -14544,7 +14585,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OkResponse"];
+                    "application/json": components["schemas"]["UnsubscribeResponse"];
                 };
             };
             401: {
@@ -16084,6 +16125,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BridgeReplyRecordedPromise"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_commitments_reopen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                commitment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeReplyAck"];
                 };
             };
             401: {

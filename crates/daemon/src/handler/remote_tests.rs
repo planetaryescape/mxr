@@ -1,4 +1,6 @@
 mod activity;
+mod admin;
+mod host_config;
 mod mail_view_cache;
 use super::remote;
 use crate::{
@@ -1261,3 +1263,4 @@ async fn remote_assistant_history_is_scoped_to_the_parent_registration_and_local
 }
 
 mod profile;
+mod unsubscribe;

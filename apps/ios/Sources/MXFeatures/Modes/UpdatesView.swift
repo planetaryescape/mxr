@@ -245,8 +245,7 @@ public struct UpdatesView: View {
                                 time
                             ])
                         ) {
-                            MXIcon(.updates, size: .row)
-                                .foregroundStyle(theme.text2)
+                            MXAvatar(name: line.source_name)
                         } trail: {
                             if store.isMixingAccounts {
                                 MXAccountMark(tag: store.accountTag(for: line.account_id), slot: store.accountSlot(for: line.account_id))
@@ -265,6 +264,11 @@ public struct UpdatesView: View {
         }
         .contextMenu {
             MXSwipeActionButtons(leading: edges.leading, trailing: edges.trailing)
+            Button {
+                openSender(line)
+            } label: {
+                Label("About this sender", systemImage: MXGlyph.sender.systemName)
+            }
             if actions.canTriage && (line.unread ?? false) && !line.message_ids.isEmpty {
                 Button {
                     screen.tuneLine = line
@@ -273,6 +277,10 @@ public struct UpdatesView: View {
                 }
             }
         }
+    }
+
+    private func openSender(_ line: MxrUpdateLine) {
+        onNavigate(.sender(email: line.sender_email, accountID: line.account_id, name: line.source_name))
     }
 
     private func isDelivered(_ tracker: MxrUpdateTracker) -> Bool {
@@ -305,6 +313,11 @@ public struct UpdatesView: View {
                     }
                     .fixedSize()
                 }
+                MXQuietButton("Sender", glyph: .sender) {
+                    openSender(line)
+                }
+                .accessibilityIdentifier("updates.sender.\(line.id)")
+                .fixedSize()
                 if let threadID = line.latest_thread_id ?? line.thread_ids.first {
                     MXQuietButton("Open email", glyph: .inbox) {
                         let index = line.thread_ids.firstIndex(of: threadID) ?? 0

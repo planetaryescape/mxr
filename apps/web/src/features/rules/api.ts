@@ -1,5 +1,6 @@
 import { apiFetch } from "@/api/client";
 import type { components } from "@/api/generated";
+import { formatRelative, plural } from "@/lib/format";
 
 export interface RuleForm {
   id?: string | null;
@@ -13,9 +14,14 @@ export interface RuleForm {
 
 export interface RuleListItem extends Partial<RuleForm> {
   rule?: string;
-  last_fired_at?: string;
+  last_fired_at?: string | null;
   fire_count?: number;
   [key: string]: unknown;
+}
+
+export function ruleRunLabel(rule: RuleListItem, now = new Date()): string {
+  if (!rule.last_fired_at || !rule.fire_count) return "never ran";
+  return `ran ${formatRelative(rule.last_fired_at, now)} · ${plural(rule.fire_count, "match", "matches")}`;
 }
 
 export function fetchRules() {

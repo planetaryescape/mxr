@@ -199,7 +199,7 @@ public struct ActivityView: View {
     private var pageMenuItems: some View {
         if let isPaused {
             Button {
-                guard canTriage() else { return }
+                guard canManageRecording() else { return }
                 Task { await setRecording(paused: !isPaused) }
             } label: {
                 Label(isPaused ? "Resume recording" : "Pause recording", systemImage: (isPaused ? MXGlyph.resume : MXGlyph.pause).systemName)
@@ -207,7 +207,7 @@ public struct ActivityView: View {
             .disabled(isChangingRecording)
         }
         Button(isSelecting ? "Stop selecting" : "Select to redact") {
-            guard isSelecting || canTriage() else { return }
+            guard isSelecting || canManageRecording() else { return }
             isSelecting.toggle()
             selected.removeAll()
         }
@@ -506,6 +506,14 @@ public struct ActivityView: View {
         guard let needed = permissionAfterPreview else { return }
         permissionAfterPreview = nil
         permission = needed
+    }
+
+    private func canManageRecording() -> Bool {
+        guard store.hasCapability(MxrRemoteCapability.admin) else {
+            permission = store.permissionNeeded(MxrRemoteCapability.admin)
+            return false
+        }
+        return true
     }
 
     private func canTriage() -> Bool {

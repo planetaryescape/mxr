@@ -6,7 +6,7 @@ use mxr_core::asks::{AskAssessment, ASKS_POLICY_VERSION};
 use mxr_core::{Envelope, MessageDirection, ThreadId};
 use mxr_store::{TodoRecord, TodoState};
 
-const PREVIOUS_POLICY: &str = "asks-r2c-17";
+const PREVIOUS_POLICY: &str = "asks-r2c-18";
 
 fn deadline(days: i64) -> chrono::NaiveDate {
     chrono::Utc::now().date_naive() + Duration::days(days)

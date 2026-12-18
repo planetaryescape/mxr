@@ -26,7 +26,15 @@ pattern!(
 );
 pattern!(
     FAILED_DIRECT,
-    r"(?i)(?-u:\b)(?:(?:payment|payout) (?:has )?(?:failed|declined|was declined|was unsuccessful)|card (?:was )?declined|unpaid direct debit|update your (?:card|payment details|payment method|bank details))(?-u:\b)"
+    r"(?i)(?-u:\b)(?:(?:payment|payout) (?:has )?(?:failed|declined|was declined|was unsuccessful)|card (?:was )?declined|unpaid direct debit)(?-u:\b)"
+);
+pattern!(
+    UPDATE_PAYMENT_DIRECT,
+    r"(?i)(?-u:\b)update your (?:card|payment details|payment method|bank details|billing information|billing details)(?-u:\b)"
+);
+pattern!(
+    UPDATE_PAYMENT_ADVICE,
+    r"(?i)(?:^\s*to update your (?:card|payment details|payment method|bank details|billing information|billing details)|(?-u:\b)(?:how to update your (?:card|payment details|payment method|bank details|billing information|billing details)|always go directly|never click|avoid clicking|phishing|scam|fraud))(?-u:\b)"
 );
 pattern!(FAILED_OF_PREFIX, r"(?i)(?-u:\b)(?:payment|payout) of ");
 pattern!(
@@ -50,16 +58,21 @@ pattern!(
 pattern!(MINIMUM, r"(?i)(?-u:\b)minimum (?:payment|amount)(?-u:\b)");
 pattern!(
     NOW,
-    r"(?i)(?-u:\b)(?:now|immediately|overdue|past due)(?-u:\b)"
+    r"(?i)(?-u:\b)(?:(?:due|payable|pay|required|needed|owed)\s+now|now\s+(?:due|payable|overdue)|immediately|overdue|past due)(?-u:\b)"
 );
 
 pattern!(
     PERSONAL_PAYMENT,
     r"(?i)(?-u:\b)(?:could you|can you|please) (?:eft|pay|transfer|send me your half)(?-u:\b)"
 );
+pattern!(
+    ON_SITE_PAYMENT,
+    r"(?i)(?-u:\b)pay (?:at the (?:meter|door|gate|desk|counter|venue|till)|on (?:arrival|delivery|the day))(?-u:\b)"
+);
 
 fn is_failed(text: &str) -> bool {
     FAILED_DIRECT.is_match(text)
+        || (UPDATE_PAYMENT_DIRECT.is_match(text) && !UPDATE_PAYMENT_ADVICE.is_match(text))
         || crate::find_bounded_gap(text, &FAILED_OF_PREFIX, &FAILED_OF_SUFFIX, 1, 90, |ch| {
             !matches!(ch, '!' | '?' | '\n')
         })
@@ -74,7 +87,13 @@ fn is_bill(text: &str) -> bool {
         .is_some()
 }
 
-pub(super) fn read(text: &str, zone: usize, span: &AskSpan, facts: &AskFacts) -> DocumentReading {
+pub(super) fn read(
+    text: &str,
+    zone: usize,
+    span: &AskSpan,
+    facts: &AskFacts,
+    reply_capable: bool,
+) -> DocumentReading {
     let has = |regex: &Regex| regex.is_match(text);
     let (mut kind, mut status) = if has(&COMPLETE) {
         (DocumentKind::PaymentConfirmation, PaymentStatus::Complete)
@@ -137,7 +156,8 @@ pub(super) fn read(text: &str, zone: usize, span: &AskSpan, facts: &AskFacts) ->
         .is_some_and(|first| dates.iter().all(|d| d.at == first.at));
     let required_fields_present = match kind {
         DocumentKind::Bill => {
-            (unique_positive && (has_date || has(&NOW))) || has(&PERSONAL_PAYMENT)
+            (unique_positive && (has_date || has(&NOW)))
+                || (reply_capable && has(&PERSONAL_PAYMENT) && !has(&ON_SITE_PAYMENT))
         }
         DocumentKind::Statement => unique_positive && has_date && has(&MINIMUM),
         DocumentKind::FailedPayment => status == PaymentStatus::Failed,

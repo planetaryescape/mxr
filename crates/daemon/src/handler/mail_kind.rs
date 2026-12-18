@@ -182,6 +182,17 @@ pub(super) fn human_response(signals: &KindSignals<'_>) -> bool {
         || (purpose.purpose == MessagePurpose::Informational && purpose.human_reply)
 }
 
+pub(super) fn is_list_or_promotional(signals: &KindSignals<'_>) -> bool {
+    let automatic = classify(&KindSignals {
+        assessment: None,
+        moved: None,
+        decision: None,
+        treatment: None,
+        ..*signals
+    });
+    matches!(automatic.kind, SenderKind::List | SenderKind::Denied)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MessagePurpose {
     Correspondence,

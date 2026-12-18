@@ -3182,6 +3182,38 @@
         }
       }
     },
+    "/api/v1/mail/commitments/{commitment_id}/reopen": {
+      "post": {
+        "tags": [],
+        "summary": "Reopen a resolved commitment",
+        "operationId": "mail_commitments_reopen",
+        "parameters": [
+          {
+            "name": "commitment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ack",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeReplyAck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
     "/api/v1/mail/commitments/{commitment_id}/resolve": {
       "post": {
         "tags": [],
@@ -14137,6 +14169,12 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "mutation_id": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "redacted": {
             "type": "boolean"
@@ -42658,6 +42696,24 @@
                 "type": "string",
                 "enum": [
                   "ResolveCommitment"
+                ]
+              },
+              "commitment_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "commitment_id",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "ReopenCommitment"
                 ]
               },
               "commitment_id": {

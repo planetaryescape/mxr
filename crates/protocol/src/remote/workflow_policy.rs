@@ -41,6 +41,7 @@ pub fn remote_triage_allowed(request: &crate::Request) -> bool {
             | crate::Request::DismissDelivery { .. }
             | crate::Request::ReopenDelivery { .. }
             | crate::Request::ResolveCommitment { .. }
+            | crate::Request::ReopenCommitment { .. }
             | crate::Request::SetScreenerDecision { .. }
             | crate::Request::ClearScreenerDecision { .. }
             | crate::Request::DismissDeskThreads { .. }
@@ -106,7 +107,27 @@ pub fn remote_admin_allowed(request: &crate::Request) -> bool {
                 | crate::RemoteRequest::RejectBrowserApproval { .. }
                 | crate::RemoteRequest::ListPasskeys
                 | crate::RemoteRequest::DeletePasskey { .. }
-        }
+        } | crate::Request::StartAuthSession { .. }
+            | crate::Request::GetAuthSession { .. }
+            | crate::Request::CancelAuthSession { .. }
+            | crate::Request::CompleteAuthSession { .. }
+            | crate::Request::AuthorizeAccountConfig { .. }
+            | crate::Request::UpsertAccountConfig { .. }
+            | crate::Request::TestAccountConfig { .. }
+            | crate::Request::RepairAccountConfig { .. }
+            | crate::Request::DisableAccountConfig { .. }
+            | crate::Request::RemoveAccountConfig { .. }
+            | crate::Request::SetDefaultAccount { .. }
+            | crate::Request::SetAccountIdentity { .. }
+            | crate::Request::AddAccountAddress { .. }
+            | crate::Request::RemoveAccountAddress { .. }
+            | crate::Request::SetPrimaryAccountAddress { .. }
+            | crate::Request::SetAssistantModel { .. }
+            | crate::Request::EnableSemantic { .. }
+            | crate::Request::BackfillSemantic
+            | crate::Request::ReindexSemantic { .. }
+            | crate::Request::InstallSemanticProfile { .. }
+            | crate::Request::UseSemanticProfile { .. }
     )
 }
 

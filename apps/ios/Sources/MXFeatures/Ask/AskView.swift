@@ -26,6 +26,7 @@ public struct AskView: View {
     @State private var models: MxrAskModels?
     @State private var showsServicePicker = false
     @State private var isChangingService = false
+    @State private var servicePermission: MxrPermissionRequired?
     @State private var didSendInitial = false
     @State private var showsHistory = false
     @State private var showsTrustInfo = false
@@ -92,11 +93,15 @@ public struct AskView: View {
         .onChange(of: live.line) { _, _ in phraseSince = .now }
         .sheet(isPresented: $showsServicePicker) {
             if let models {
-                AskServicePicker(models: models) { choice in
+                AskServicePicker(
+                    models: models,
+                    permission: store.hasCapability(MxrRemoteCapability.admin) ? nil : store.permissionNeeded(MxrRemoteCapability.admin)
+                ) { choice in
                     Task { await pickService(choice) }
                 }
             }
         }
+        .permissionSheet($servicePermission)
         .sheet(isPresented: $showsHistory) {
             AskHistorySheet(currentID: conversation?.id) { id in
                 showsHistory = false
@@ -712,6 +717,10 @@ public struct AskView: View {
             ))
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                servicePermission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not change who answers. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,

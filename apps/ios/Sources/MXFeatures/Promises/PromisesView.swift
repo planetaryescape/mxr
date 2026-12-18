@@ -197,12 +197,21 @@ public struct PromisesView: View {
         let hidden = hidden
         hidden.hide(id)
         if store.isSampleMode {
-            ModeFeedback.done(store, "Marked done: \(commitment.what)", glyph: .check)
+            ModeFeedback.done(store, "Marked done: \(commitment.what)", glyph: .check) {
+                hidden.show(id)
+            }
             return
         }
         do {
             try await store.api.resolveCommitment(id: id)
-            ModeFeedback.done(store, "Marked done: \(commitment.what)", glyph: .check)
+            ModeFeedback.done(store, "Marked done: \(commitment.what)", glyph: .check) {
+                do {
+                    try await store.api.reopenCommitment(id: id)
+                    hidden.show(id)
+                } catch {
+                    ModeFeedback.failed(store, "Could not reopen \(commitment.what).")
+                }
+            }
         } catch {
             hidden.show(id)
             ModeFeedback.failed(store, "Could not mark it done.")

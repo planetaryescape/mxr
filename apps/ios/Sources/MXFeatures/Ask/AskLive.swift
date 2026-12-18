@@ -101,6 +101,13 @@ struct AskServicePicker: View {
     @Environment(\.dismiss) private var dismiss
     let models: MxrAskModels
     let onPick: (MxrAskModelChoice) -> Void
+    @State private var permission: MxrPermissionRequired?
+
+    init(models: MxrAskModels, permission: MxrPermissionRequired? = nil, onPick: @escaping (MxrAskModelChoice) -> Void) {
+        self.models = models
+        self.onPick = onPick
+        _permission = State(initialValue: permission)
+    }
 
     var body: some View {
         NavigationStack {
@@ -113,6 +120,14 @@ struct AskServicePicker: View {
                         .padding(.horizontal, MXSpace.pageX)
                         .padding(.top, MXSpace.s)
                         .padding(.bottom, MXSpace.m)
+                    if let permission {
+                        PermissionNeededView(permission: permission) {
+                            self.permission = nil
+                        }
+                        .padding(.horizontal, MXSpace.pageX)
+                        .padding(.bottom, MXSpace.l)
+                        .accessibilityIdentifier("ask.service.permission")
+                    }
                     if models.choices.isEmpty {
                         MXEmptyState(
                             title: "Nothing to choose from yet.",
@@ -144,7 +159,7 @@ struct AskServicePicker: View {
     private func row(_ choice: MxrAskModelChoice) -> some View {
         let isCurrent = choice.id == models.current
         return Button {
-            guard choice.available, !isCurrent else { return }
+            guard choice.available, !isCurrent, permission == nil else { return }
             onPick(choice)
         } label: {
             HStack(alignment: .top, spacing: MXSpace.m) {
@@ -176,7 +191,7 @@ struct AskServicePicker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.mxRow)
-        .disabled(!choice.available)
+        .disabled(!choice.available || permission != nil)
         .accessibilityIdentifier("ask.service.\(choice.id)")
     }
 }

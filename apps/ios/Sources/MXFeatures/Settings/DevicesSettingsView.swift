@@ -127,7 +127,7 @@ struct DevicesSettingsView: View {
                 }
                 .padding(MXSpace.l)
             }
-            SettingsNote("Manage devices lets this phone approve new devices, remove old ones and create access keys. Only your computer can turn it on.")
+            SettingsNote("Manage this computer lets this phone approve new devices, remove old ones, create access keys, sign in to mail accounts, choose who answers in Ask and run search indexing. Only your computer can turn it on.")
             WebFallbackCard(
                 title: "Manage devices in the web app",
                 explanation: "The web app lists signed-in browsers, phones and passkeys, and approves new devices.",

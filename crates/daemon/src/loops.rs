@@ -1535,56 +1535,51 @@ async fn execute_rule_action(
 
     let relabel = match action {
         RuleAction::Spam => Some((vec!["SPAM".to_string()], vec!["INBOX".to_string()])),
+        RuleAction::Archive => Some((Vec::new(), vec!["INBOX".to_string()])),
         RuleAction::Move { label } => Some(rule_move_refs(labels, label)?),
         _ => None,
     };
     let mutation_id = uuid::Uuid::now_v7().to_string();
-    let mutation_to_apply = match action {
-        RuleAction::AddLabel { label } => Some(mxr_core::Mutation::ModifyLabels {
-            provider_message_id: provider_message_id.clone(),
-            add: vec![label.clone()],
-            remove: vec![],
-        }),
-        RuleAction::RemoveLabel { label } => Some(mxr_core::Mutation::ModifyLabels {
-            provider_message_id: provider_message_id.clone(),
-            add: vec![],
-            remove: vec![label.clone()],
-        }),
-        RuleAction::Archive => Some(mxr_core::Mutation::ModifyLabels {
-            provider_message_id: provider_message_id.clone(),
-            add: vec![],
-            remove: vec!["INBOX".to_string()],
-        }),
-        RuleAction::Trash => Some(mxr_core::Mutation::Trash {
-            provider_message_id: provider_message_id.clone(),
-        }),
-        RuleAction::Star => Some(mxr_core::Mutation::SetStarred {
-            provider_message_id: provider_message_id.clone(),
-            starred: true,
-        }),
-        RuleAction::MarkRead => Some(mxr_core::Mutation::SetRead {
-            provider_message_id: provider_message_id.clone(),
-            read: true,
-        }),
-        RuleAction::MarkUnread => Some(mxr_core::Mutation::SetRead {
-            provider_message_id: provider_message_id.clone(),
-            read: false,
-        }),
-        RuleAction::Spam | RuleAction::Move { .. } => {
-            relabel
+    let mutation_to_apply =
+        match action {
+            RuleAction::AddLabel { label } => Some(mxr_core::Mutation::ModifyLabels {
+                provider_message_id: provider_message_id.clone(),
+                add: vec![label.clone()],
+                remove: vec![],
+            }),
+            RuleAction::RemoveLabel { label } => Some(mxr_core::Mutation::ModifyLabels {
+                provider_message_id: provider_message_id.clone(),
+                add: vec![],
+                remove: vec![label.clone()],
+            }),
+            RuleAction::Trash => Some(mxr_core::Mutation::Trash {
+                provider_message_id: provider_message_id.clone(),
+            }),
+            RuleAction::Star => Some(mxr_core::Mutation::SetStarred {
+                provider_message_id: provider_message_id.clone(),
+                starred: true,
+            }),
+            RuleAction::MarkRead => Some(mxr_core::Mutation::SetRead {
+                provider_message_id: provider_message_id.clone(),
+                read: true,
+            }),
+            RuleAction::MarkUnread => Some(mxr_core::Mutation::SetRead {
+                provider_message_id: provider_message_id.clone(),
+                read: false,
+            }),
+            RuleAction::Spam | RuleAction::Archive | RuleAction::Move { .. } => relabel
                 .as_ref()
                 .map(|(add, remove)| mxr_core::Mutation::ModifyLabels {
                     provider_message_id: provider_message_id.clone(),
                     add: add.clone(),
                     remove: remove.clone(),
-                })
-        }
-        RuleAction::AddCategory { .. }
-        | RuleAction::RemoveCategory { .. }
-        | RuleAction::SetTreatment { .. }
-        | RuleAction::Snooze { .. }
-        | RuleAction::ShellHook { .. } => None,
-    };
+                }),
+            RuleAction::AddCategory { .. }
+            | RuleAction::RemoveCategory { .. }
+            | RuleAction::SetTreatment { .. }
+            | RuleAction::Snooze { .. }
+            | RuleAction::ShellHook { .. } => None,
+        };
     if let Some(mutation) = mutation_to_apply {
         provider
             .apply_mutation(&mutation_id, &mutation)
@@ -1627,7 +1622,6 @@ async fn execute_rule_action(
                     .map_err(|e| e.to_string())?;
             }
         }
-        RuleAction::Archive => {}
         RuleAction::Trash => {
             state
                 .store
@@ -1656,7 +1650,7 @@ async fn execute_rule_action(
                 .await
                 .map_err(|e| e.to_string())?;
         }
-        RuleAction::Spam | RuleAction::Move { .. } => {
+        RuleAction::Spam | RuleAction::Archive | RuleAction::Move { .. } => {
             if let Some((add, remove)) = &relabel {
                 persist_rule_relabel(state, message_id, labels, add, remove).await?;
             }

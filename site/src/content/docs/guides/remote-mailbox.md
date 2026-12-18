@@ -103,7 +103,7 @@ mxr connect https://mail-host.example-tailnet.ts.net:8443 \
 | `--allow-send` | `mail_send` | Drafts, portable uploads, signatures, snippets, previews, sending, scheduled sending and outcome recovery |
 | `--allow-triage` | `mail_triage` | Archive, labels, snooze, mode moves, todo changes, reviewed batches, sync, delivery scans, activity redaction, pausing activity recording, analytics rebuilds and cadence watch changes |
 | `--allow-ai` | `mail_ai` | Summaries, writing help, mail questions and the assistant |
-| Host only: `mxr serve clients grant` or `mxr serve key create --allow-admin` | `remote_admin` | List and revoke other devices and access keys, approve or deny pairings and browser sign-ins, remove passkeys, and create access keys |
+| Host only: `mxr serve clients grant` or `mxr serve key create --allow-admin` | `remote_admin` | List and revoke other devices and access keys, approve or deny pairings and browser sign-ins, remove passkeys, create access keys, add mail accounts and sign in to them again, change, test, repair, disable and remove accounts and their addresses, choose who answers in Ask, and turn on, install, switch and run semantic indexing |
 
 The flags set the whole grant list. An approved request replaces this installation's registration, so a request with only `--allow-send` drops `mail_triage` and `mail_ai`. Pass every grant the client should keep, and check `capabilities` in the `--dry-run` output before you confirm.
 
@@ -120,9 +120,9 @@ mxr serve clients grant CLIENT_ID --allow-triage --confirm --format json
 
 `grant` adds grants and keeps the ones the registration has. Its browser sessions get the new grants on their next request. Combine `--allow-send`, `--allow-triage`, `--allow-ai` and `--allow-admin` as needed.
 
-### Device management stays a host decision
+### Device and host management stays a host decision
 
-`remote_admin` lets a paired phone or browser manage devices, pairings, passkeys and access keys. No pairing request can ask for it, and no other grant includes it. Only the host adds it, with `mxr serve clients grant CLIENT_ID --allow-admin --confirm` or `mxr serve key create --allow-admin`. Give it only to a device you fully trust.
+`remote_admin` lets a paired phone or browser manage devices, pairings, passkeys and access keys. It also lets the device change the host's mail accounts, choose who answers in Ask, and run semantic indexing. A paired device can read semantic search status without it. No pairing request can ask for it, and no other grant includes it. Only the host adds it, with `mxr serve clients grant CLIENT_ID --allow-admin --confirm` or `mxr serve key create --allow-admin`. Give it only to a device you fully trust.
 
 A device with `remote_admin` still cannot:
 
@@ -130,6 +130,7 @@ A device with `remote_admin` still cannot:
 - give `remote_admin` to anything;
 - approve a browser sign-in unless it has `mail_read`, `mail_send`, `mail_triage` and `mail_ai`;
 - revoke itself through device management (sign out on that device instead);
+- read, poll, finish or cancel an account sign-in that another device started;
 - add grants, register or rename passkeys, issue sign-in QR codes, or stop hosting.
 
 A device without it gets `403` with the `remote_grant_required` code and the host command to run.

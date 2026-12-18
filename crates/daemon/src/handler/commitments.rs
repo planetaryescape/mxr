@@ -54,3 +54,16 @@ pub(super) async fn resolve_commitment(state: &AppState, commitment_id: &str) ->
     }
     Ok(ResponseData::Ack)
 }
+
+pub(super) async fn reopen_commitment(state: &AppState, commitment_id: &str) -> HandlerResult {
+    if let Some(commitment) = state.store.get_contact_commitment(commitment_id).await? {
+        if let Some(reopened) = state
+            .store
+            .reopen_promise_with_todos(&commitment.account_id, commitment_id, chrono::Utc::now())
+            .await?
+        {
+            super::records::unfile_todos(state, &reopened).await;
+        }
+    }
+    Ok(ResponseData::Ack)
+}

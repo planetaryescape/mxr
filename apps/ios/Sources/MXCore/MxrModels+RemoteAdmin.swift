@@ -16,7 +16,7 @@ public enum MxrRemoteCapability {
         case send: return "Send"
         case triage: return "Triage"
         case ai: return "Drafts and summaries"
-        case admin: return "Manage devices"
+        case admin: return "Manage this computer"
         default: return capability.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }

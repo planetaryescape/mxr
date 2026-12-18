@@ -129,6 +129,7 @@ public struct ActivityView: View {
     @State private var isRedacting = false
     @State private var permission: MxrPermissionRequired?
     @State private var permissionAfterPreview: MxrPermissionRequired?
+    @State private var undoing: Set<Int64> = []
 
     private let onManageAccounts: (() -> Void)?
     private let embedded: Bool
@@ -370,7 +371,16 @@ public struct ActivityView: View {
                     .foregroundStyle(entry.redacted ? theme.text3 : theme.text2)
             }
         } trail: {
-            MXRowTime(MXDate.compact(entry.date))
+            HStack(spacing: MXSpace.xs) {
+                if !isSelecting, entry.mutation_id != nil {
+                    Button("Undo") { Task { await undo(entry) } }
+                        .buttonStyle(MXQuietButtonStyle(tone: .signal))
+                        .disabled(undoing.contains(entry.id))
+                        .accessibilityLabel("Undo \(ActivityText.describe(entry.action))")
+                        .accessibilityIdentifier("activity.undo.\(entry.id)")
+                }
+                MXRowTime(MXDate.compact(entry.date))
+            }
         }
         if isSelecting {
             Button { toggle(entry.id) } label: { row }
@@ -436,6 +446,31 @@ public struct ActivityView: View {
                 self.preview = nil
             } else {
                 ModeFeedback.failed(store, "Could not redact those entries.")
+            }
+        }
+    }
+
+    private func undo(_ entry: MxrActivityEntry) async {
+        guard let mutationID = entry.mutation_id, canTriage() else { return }
+        let label = ActivityText.describe(entry.action)
+        if store.isSampleMode {
+            ModeFeedback.done(store, "Undone: \(label)", glyph: .undo)
+            return
+        }
+        undoing.insert(entry.id)
+        defer { undoing.remove(entry.id) }
+        do {
+            try await store.api.undoMutation(mutationID: mutationID)
+            MXHaptics.shared.undo()
+            ModeFeedback.done(store, "Undone: \(label)", glyph: .undo)
+            await store.refreshAll()
+            await reload()
+        } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+            } else {
+                ModeFeedback.failed(store, "Could not undo it. It may be too late to undo.")
+                await reload()
             }
         }
     }

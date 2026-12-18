@@ -553,7 +553,7 @@ pub(super) async fn handle(
     Ok(ResponseData::RemoteAuthority { response })
 }
 
-fn grant_denial(
+pub(super) fn grant_denial(
     client: &mxr_core::RegisteredClient,
     request: &mxr_protocol::Request,
 ) -> Option<super::HandlerError> {
@@ -962,6 +962,14 @@ pub(super) async fn read_owned_as(
                     ),
                 ),
                 ResponseData::SyncStatus { sync } => sanitize_sync_status(sync),
+                ResponseData::SemanticStatus { snapshot } => {
+                    for record in &mut snapshot.profiles {
+                        if record.last_error.is_some() {
+                            record.last_error =
+                                Some("Indexing failed; inspect host diagnostics".into());
+                        }
+                    }
+                }
                 ResponseData::Status {
                     daemon_pid,
                     daemon_build_id,
@@ -1045,6 +1053,9 @@ pub(super) async fn read_owned_as(
                 _ => (),
             }
             Ok(data)
+        }
+        error if mxr_protocol::remote_admin_allowed(request) => {
+            Err(super::HandlerError::RemoteResponse(Box::new(error)))
         }
         error => Err(sanitize_error(error)),
     }

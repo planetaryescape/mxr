@@ -1061,6 +1061,7 @@ pub(crate) struct AuthSessionRuntime {
     pub status: Arc<ParkingMutex<AuthSessionData>>,
     pub handle: JoinHandle<()>,
     pub code_grant: Option<AuthCodeGrant>,
+    pub owner: Option<String>,
 }
 
 pub(crate) struct AuthCodeGrant {
@@ -1068,7 +1069,6 @@ pub(crate) struct AuthCodeGrant {
     pub code_verifier: String,
     pub redirect_uri: String,
     pub expires_at_unix: i64,
-    pub owner: Option<String>,
     pub used: bool,
     pub exchange: AuthCodeExchange,
 }

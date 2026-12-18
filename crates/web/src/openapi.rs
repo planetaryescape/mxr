@@ -70,7 +70,7 @@ use utoipa::{
         screener_decisions_clear, thread_summarize, mail_draft_compose,
         mail_draft_refine, mail_compose_models, mail_compose_assist, mail_compose_apply, mail_humanizer_score, mail_humanizer_rewrite,
         mail_relationship_profile, mail_relationship_rebuild, mail_relationships_rebuild, mail_commitments_list,
-        mail_commitments_resolve, mail_thread_briefing, mail_contacts_briefing, mail_contacts_expert,
+        mail_commitments_resolve, mail_commitments_reopen, mail_thread_briefing, mail_contacts_briefing, mail_contacts_expert,
         compose_session_start, compose_session_refresh, compose_session_restore, compose_session_audience,
         compose_session_update, compose_session_send, compose_session_safety_check,
         compose_session_collaborators, compose_session_save, compose_session_schedule,
@@ -1407,6 +1407,13 @@ fn mail_commitments_list() {}
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn mail_commitments_resolve() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/commitments/{commitment_id}/reopen", summary = "Reopen a resolved commitment",
+    params(("commitment_id" = String, Path)),
+    responses((status = 200, description = "Ack", body = ResponseData),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_commitments_reopen() {}
 
 #[utoipa::path(get, path = "/api/v1/mail/threads/{thread_id}/briefing", summary = "Briefing for a dormant thread",
     params(

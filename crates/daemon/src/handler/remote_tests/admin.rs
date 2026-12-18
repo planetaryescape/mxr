@@ -2,7 +2,9 @@ use super::*;
 use mxr_core::{ResponseTimeDirection, StaleBallInCourt, StorageGroupBy};
 use mxr_protocol::{RemoteRequest, RemoteResponse, Response};
 
-fn refusal(result: crate::handler::HandlerResult) -> (String, String, Option<serde_json::Value>) {
+pub(super) fn refusal(
+    result: crate::handler::HandlerResult,
+) -> (String, String, Option<serde_json::Value>) {
     match result.expect_err("expected a refusal").into_response() {
         Response::Error {
             code,
@@ -14,7 +16,7 @@ fn refusal(result: crate::handler::HandlerResult) -> (String, String, Option<ser
     }
 }
 
-async fn key(
+pub(super) async fn key(
     state: &AppState,
     name: &str,
     grants: &[RemoteCapability],

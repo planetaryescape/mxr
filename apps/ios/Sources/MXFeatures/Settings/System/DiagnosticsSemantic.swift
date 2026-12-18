@@ -96,12 +96,19 @@ struct DiagnosticsSemanticSection: View {
     @State private var didLoad = false
     @State private var confirming: SemanticJob?
     @State private var running: SemanticJob?
+    @State private var permission: MxrPermissionRequired?
+    @State private var loadPermission: MxrPermissionRequired?
 
     var body: some View {
         MXSectionHeader("Semantic search")
         Group {
             if let snapshot {
                 loaded(snapshot)
+            } else if let loadPermission {
+                PermissionNeededView(permission: loadPermission) { Task { await load() } }
+                    .padding(.horizontal, MXSpace.pageX)
+                    .padding(.vertical, MXSpace.s)
+                    .accessibilityIdentifier("diagnostics.semantic.permission")
             } else if let loadError {
                 VStack(alignment: .leading, spacing: MXSpace.xs) {
                     Text("Did not load. \(loadError)")
@@ -124,6 +131,7 @@ struct DiagnosticsSemanticSection: View {
                 try? await Task.sleep(for: .seconds(15))
             }
         }
+        .permissionSheet($permission)
         .confirmationDialog(
             confirming.flatMap { job in snapshot.map { job.title($0) } } ?? "",
             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
@@ -251,6 +259,10 @@ struct DiagnosticsSemanticSection: View {
 
     private func ask(_ job: SemanticJob) {
         guard running == nil else { return }
+        guard store.hasCapability(MxrRemoteCapability.admin) else {
+            permission = store.permissionNeeded(MxrRemoteCapability.admin)
+            return
+        }
         if job.needsConfirmation {
             confirming = job
         } else {
@@ -276,6 +288,11 @@ struct DiagnosticsSemanticSection: View {
             store.showToast(UndoToastState(message: job.doneMessage(), glyphName: MXGlyph.check.systemName, canUndo: false))
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                await load()
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not do that. \(SystemText.errorMessage(error))",
                 glyphName: MXGlyph.warning.systemName,
@@ -289,9 +306,11 @@ struct DiagnosticsSemanticSection: View {
         do {
             snapshot = try await store.api.fetchSemanticSnapshot()
             loadError = nil
+            loadPermission = nil
         } catch is CancellationError {
             return
         } catch {
+            loadPermission = MxrPermissionRequired.from(error)
             loadError = SystemText.errorMessage(error)
         }
         didLoad = true

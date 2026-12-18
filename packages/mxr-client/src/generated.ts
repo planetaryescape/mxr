@@ -1162,6 +1162,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/commitments/{commitment_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reopen a resolved commitment */
+        post: operations["mail_commitments_reopen"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/commitments/{commitment_id}/resolve": {
         parameters: {
             query?: never;
@@ -5492,6 +5509,7 @@ export interface components {
             context?: unknown;
             /** Format: int64 */
             id: number;
+            mutation_id?: string | null;
             redacted: boolean;
             source: components["schemas"]["ClientKind"];
             target_id?: string | null;
@@ -16096,6 +16114,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BridgeReplyRecordedPromise"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_commitments_reopen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                commitment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeReplyAck"];
                 };
             };
             401: {

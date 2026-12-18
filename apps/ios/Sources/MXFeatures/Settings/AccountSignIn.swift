@@ -6,6 +6,7 @@ import UIKit
 final class AccountSignInFlow {
     private(set) var session: MxrAuthSession?
     private(set) var problem: String?
+    private(set) var permission: MxrPermissionRequired?
     private(set) var isStarting = false
     private(set) var isFinishing = false
     private(set) var isFinished = false
@@ -20,7 +21,7 @@ final class AccountSignInFlow {
     private let browser = GoogleSignInBrowser()
     private static let googleWindow: TimeInterval = 600
 
-    var isActive: Bool { session != nil || isStarting || problem != nil }
+    var isActive: Bool { session != nil || isStarting || problem != nil || permission != nil }
 
     func start(api: MxrAPIClient, config: MxrAccountConfigInput, reauthorize: Bool) async {
         stopPolling()
@@ -29,6 +30,7 @@ final class AccountSignInFlow {
         self.reauthorize = reauthorize
         session = nil
         problem = nil
+        permission = nil
         isFinished = false
         finishedOnItsOwn = false
         usesInAppBrowser = config.isGmail
@@ -43,7 +45,7 @@ final class AccountSignInFlow {
             session = started
             poll(api: api)
         } catch {
-            problem = Self.startProblem(error)
+            fail(error)
         }
     }
 
@@ -80,11 +82,20 @@ final class AccountSignInFlow {
         }
         session = nil
         problem = nil
+        permission = nil
     }
 
     func stopPolling() {
         pollTask?.cancel()
         pollTask = nil
+    }
+
+    private func fail(_ error: Error) {
+        if let needed = MxrPermissionRequired.from(error) {
+            permission = needed
+        } else {
+            problem = Self.startProblem(error)
+        }
     }
 
     private static func startProblem(_ error: Error) -> String {
@@ -113,7 +124,7 @@ final class AccountSignInFlow {
             listener.stop()
             guard self.listener === listener else { return }
             self.listener = nil
-            problem = Self.startProblem(error)
+            fail(error)
             return
         }
         guard self.listener === listener else {
@@ -312,6 +323,11 @@ struct AccountSignInPanel: View {
                     Text("Starting \(provider) sign-in.")
                         .mxFont(.body)
                         .foregroundStyle(theme.text2)
+                }
+            }
+            if let permission = flow.permission {
+                PermissionNeededView(permission: permission) {
+                    Task { await flow.restart(api: store.api) }
                 }
             }
             if let problem = flow.problem {

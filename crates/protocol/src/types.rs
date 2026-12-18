@@ -548,6 +548,8 @@ pub struct ActivityEntry {
     /// Parsed context; clients see structured JSON, not the raw string.
     pub context: Option<serde_json::Value>,
     pub redacted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mutation_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1671,6 +1673,9 @@ pub enum Request {
         status: Option<CommitmentStatusData>,
     },
     ResolveCommitment {
+        commitment_id: String,
+    },
+    ReopenCommitment {
         commitment_id: String,
     },
     GetUserVoice {
@@ -3324,6 +3329,7 @@ impl Request {
             | Self::RebuildRelationshipProfiles { .. }
             | Self::ListCommitments { .. }
             | Self::ResolveCommitment { .. }
+            | Self::ReopenCommitment { .. }
             | Self::GetUserVoice { .. }
             | Self::RebuildUserVoice { .. }
             | Self::HumanizerScore { .. }

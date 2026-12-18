@@ -73,7 +73,7 @@ public struct PairingDraftSecrets: Sendable {
 
 public actor MxrAPIClient {
     public static let minSupportedProtocol = 36
-    public static let expectedProtocol = 38
+    public static let expectedProtocol = 39
 
     private var credentials: MxrCredentials?
     private let session: URLSession

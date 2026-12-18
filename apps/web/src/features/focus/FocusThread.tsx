@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { llmPolicyKey, useLlmStatus } from "@/features/llm/useLlmStatus";
 import { fetchThread, resolveCommitment } from "@/features/mailbox/api";
+import { showResolvedToast } from "@/features/promises/resolvedToast";
 import {
   fetchThreadGist,
   threadContextKey,
@@ -41,9 +42,11 @@ export function FocusThread({ threadId }: { threadId: string }) {
   const phase = useDelayedPending(thread.isLoading);
   const resolve = useMutation({
     mutationFn: resolveCommitment,
-    onSuccess: () => {
-      toast.success("Promise marked done");
+    onSuccess: (_result, commitmentId) => {
       void queryClient.invalidateQueries({ queryKey: threadContextKey(threadId) });
+      showResolvedToast("Promise marked done", commitmentId, () =>
+        queryClient.invalidateQueries({ queryKey: threadContextKey(threadId) }),
+      );
     },
     onError: (error) => toast.error("Couldn't mark it done", { description: error.message }),
   });

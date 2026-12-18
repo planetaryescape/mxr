@@ -13,7 +13,7 @@ Options:
       --allow-send       Allow drafts, attachments and reviewed sends
       --allow-triage     Allow mail organization, modes, todos and host views such as Activity and Analytics changes
       --allow-ai         Allow summaries, drafting help and other mail intelligence
-      --allow-admin      Allow managing devices, pairings, passkeys and access keys. Only grant this to a device you fully trust
+      --allow-admin      Allow managing devices, access keys and mail accounts, choosing who answers in Ask, and semantic indexing. Only grant this to a device you fully trust
       --dry-run
       --confirm
       --format <FORMAT>  Structured output (json or jsonl) [possible values: table, json, jsonl, csv, ids]

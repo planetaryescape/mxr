@@ -103,3 +103,103 @@ async fn a_disabled_activity_log_drops_remote_actions() {
     assert!(matches!(response, Response::Ok { .. }), "{response:?}");
     assert!(recorded_archives(&state).await.is_empty());
 }
+
+async fn listed_archives(
+    state: &Arc<AppState>,
+    client_id: &str,
+    mail: &RemoteSecret,
+) -> Vec<mxr_protocol::ActivityEntry> {
+    crate::activity::settle(&state.activity).await;
+    let ResponseData::ActivityEntries { entries, .. } = remote::read(
+        state,
+        client_id,
+        mail,
+        &Request::ListActivity {
+            filter: mxr_protocol::ActivityFilter {
+                actions: vec!["mail.archive".into()],
+                ..Default::default()
+            },
+            limit: 10,
+            cursor: None,
+        },
+    )
+    .await
+    .unwrap() else {
+        panic!("expected activity entries");
+    };
+    entries
+}
+
+#[tokio::test]
+async fn an_archive_in_activity_carries_its_undo_id_until_it_is_undone() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let (client_id, mail) = workflow_client(
+        &state,
+        &[RemoteCapability::MailRead, RemoteCapability::MailTriage],
+    )
+    .await;
+    let message_id = synced_message(&state).await;
+
+    let Response::Ok {
+        data: ResponseData::MutationResult { result },
+    } = archive_from_paired_client(&state, &client_id, &mail, message_id).await
+    else {
+        panic!("expected a mutation result");
+    };
+    let mutation_id = result.mutation_id.expect("archive is undoable");
+
+    let entries = listed_archives(&state, &client_id, &mail).await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].mutation_id.as_deref(),
+        Some(mutation_id.as_str())
+    );
+
+    remote::read(
+        &state,
+        &client_id,
+        &mail,
+        &Request::UndoMutation {
+            mutation_id: mutation_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let entries = listed_archives(&state, &client_id, &mail).await;
+    let archive = entries
+        .iter()
+        .find(|entry| {
+            entry
+                .context
+                .as_ref()
+                .and_then(|c| c.get("mutation_id"))
+                .is_some()
+        })
+        .expect("the archive row keeps its recorded id");
+    assert_eq!(
+        archive.mutation_id, None,
+        "a spent undo is not offered again"
+    );
+}
+
+#[tokio::test]
+async fn an_expired_undo_is_not_offered_from_activity() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let (client_id, mail) = workflow_client(
+        &state,
+        &[RemoteCapability::MailRead, RemoteCapability::MailTriage],
+    )
+    .await;
+    let message_id = synced_message(&state).await;
+    archive_from_paired_client(&state, &client_id, &mail, message_id).await;
+    state
+        .store
+        .prune_expired_undo_entries(chrono::Utc::now().timestamp() + 3600)
+        .await
+        .unwrap();
+
+    let entries = listed_archives(&state, &client_id, &mail).await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].mutation_id, None);
+}

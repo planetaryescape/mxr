@@ -117,7 +117,6 @@ async fn start_gmail_auth_session(request: GmailAuthSessionRequest<'_>) -> Handl
             client_id,
             client_secret,
             token_ref,
-            owner: caller_owner(),
         })
         .await;
     }
@@ -206,6 +205,7 @@ async fn start_gmail_auth_session(request: GmailAuthSessionRequest<'_>) -> Handl
             status,
             handle,
             code_grant: None,
+            owner: caller_owner(),
         },
     );
 
@@ -222,7 +222,6 @@ struct GmailCodeSessionRequest<'a> {
     client_id: String,
     client_secret: String,
     token_ref: String,
-    owner: Option<String>,
 }
 
 async fn start_gmail_code_session(request: GmailCodeSessionRequest<'_>) -> HandlerResult {
@@ -234,7 +233,6 @@ async fn start_gmail_code_session(request: GmailCodeSessionRequest<'_>) -> Handl
         client_id,
         client_secret,
         token_ref,
-        owner,
     } = request;
     if port == 0 {
         return Err(HandlerError::InvalidRequest(
@@ -273,6 +271,7 @@ async fn start_gmail_code_session(request: GmailCodeSessionRequest<'_>) -> Handl
                     status: Arc::new(ParkingMutex::new(session.clone())),
                     handle: tokio::spawn(async {}),
                     code_grant: None,
+                    owner: caller_owner(),
                 },
             );
             return Ok(ResponseData::AuthSession { session });
@@ -329,10 +328,10 @@ async fn start_gmail_code_session(request: GmailCodeSessionRequest<'_>) -> Handl
                 code_verifier,
                 redirect_uri,
                 expires_at_unix,
-                owner,
                 used: false,
                 exchange: gmail_code_exchange(client_id, client_secret, token_ref),
             }),
+            owner: caller_owner(),
         },
     );
 
@@ -456,6 +455,7 @@ async fn start_outlook_auth_session(
             status,
             handle,
             code_grant: None,
+            owner: caller_owner(),
         },
     );
 
@@ -483,22 +483,54 @@ fn insert_auth_session(state: &AppState, session_id: AuthSessionId, runtime: Aut
 }
 
 pub(super) fn get_auth_session(state: &Arc<AppState>, session_id: &AuthSessionId) -> HandlerResult {
-    let Some(runtime) = state
-        .auth_sessions
-        .lock()
-        .get(session_id)
-        .map(|runtime| runtime.status.lock().clone())
-    else {
+    get_auth_session_as(state, session_id, caller_owner())
+}
+
+fn get_auth_session_as(
+    state: &Arc<AppState>,
+    session_id: &AuthSessionId,
+    caller: Option<String>,
+) -> HandlerResult {
+    let sessions = state.auth_sessions.lock();
+    let runtime = owned_session(&sessions, session_id, caller.as_deref())?;
+    let session = runtime.status.lock().clone();
+    Ok(ResponseData::AuthSession { session })
+}
+
+fn owned_session<'a>(
+    sessions: &'a std::collections::HashMap<AuthSessionId, AuthSessionRuntime>,
+    session_id: &AuthSessionId,
+    caller: Option<&str>,
+) -> Result<&'a AuthSessionRuntime, HandlerError> {
+    let Some(runtime) = sessions.get(session_id) else {
         return Err(format!("auth session '{}' not found", session_id.0).into());
     };
-    Ok(ResponseData::AuthSession { session: runtime })
+    if runtime.owner.as_deref() != caller {
+        return Err(HandlerError::InvalidRequest(
+            "This sign-in was started on another device.".into(),
+        ));
+    }
+    Ok(runtime)
 }
 
 pub(super) fn cancel_auth_session(
     state: &Arc<AppState>,
     session_id: &AuthSessionId,
 ) -> HandlerResult {
-    let Some(runtime) = state.auth_sessions.lock().remove(session_id) else {
+    cancel_auth_session_as(state, session_id, caller_owner())
+}
+
+fn cancel_auth_session_as(
+    state: &Arc<AppState>,
+    session_id: &AuthSessionId,
+    caller: Option<String>,
+) -> HandlerResult {
+    let runtime = {
+        let mut sessions = state.auth_sessions.lock();
+        owned_session(&sessions, session_id, caller.as_deref())?;
+        sessions.remove(session_id)
+    };
+    let Some(runtime) = runtime else {
         return Err(format!("auth session '{}' not found", session_id.0).into());
     };
     runtime.handle.abort();
@@ -534,14 +566,13 @@ async fn complete_auth_session_as(
     authorization: Option<&AuthCodeData>,
     caller: Option<String>,
 ) -> HandlerResult {
+    owned_session(&state.auth_sessions.lock(), session_id, caller.as_deref())?;
     if let Some(authorization) = authorization {
-        submit_code(state, session_id, authorization, caller).await?;
+        submit_code(state, session_id, authorization).await?;
     }
     let (account, status) = {
         let sessions = state.auth_sessions.lock();
-        let Some(runtime) = sessions.get(session_id) else {
-            return Err(format!("auth session '{}' not found", session_id.0).into());
-        };
+        let runtime = owned_session(&sessions, session_id, caller.as_deref())?;
         (runtime.account.clone(), runtime.status.clone())
     };
 
@@ -573,7 +604,6 @@ async fn submit_code(
     state: &Arc<AppState>,
     session_id: &AuthSessionId,
     authorization: &AuthCodeData,
-    caller: Option<String>,
 ) -> Result<(), HandlerError> {
     let rejected = |status: &Arc<ParkingMutex<AuthSessionData>>, reason: &str| {
         update_session(status, |session| {
@@ -593,11 +623,6 @@ async fn submit_code(
                 "This sign-in does not accept an authorization code.".into(),
             ));
         };
-        if grant.owner != caller {
-            return Err(HandlerError::InvalidRequest(
-                "This sign-in was started on another device.".into(),
-            ));
-        }
         if grant.used {
             return Err(HandlerError::InvalidRequest(
                 "This sign-in already used its authorization code. Start over.".into(),
@@ -787,8 +812,9 @@ mod tests {
                 .and_then(|runtime| runtime.code_grant.as_mut())
                 .unwrap();
             grant.exchange = exchange;
-            grant.owner = owner.map(str::to_owned);
-            grant.state.clone()
+            let oauth_state = grant.state.clone();
+            sessions.get_mut(&session.session_id).unwrap().owner = owner.map(str::to_owned);
+            oauth_state
         };
         Started {
             state,
@@ -826,12 +852,10 @@ mod tests {
     }
 
     fn current(started: &Started) -> AuthSessionData {
-        let ResponseData::AuthSession { session } =
-            get_auth_session(&started.state, &started.session.session_id).unwrap()
-        else {
-            panic!("expected an auth session");
-        };
-        session
+        started.state.auth_sessions.lock()[&started.session.session_id]
+            .status
+            .lock()
+            .clone()
     }
 
     #[tokio::test]
@@ -992,6 +1016,7 @@ mod tests {
                 status,
                 handle: tokio::spawn(async {}),
                 code_grant: None,
+                owner: None,
             },
         );
 

@@ -92,6 +92,49 @@ impl Store {
         }))
     }
 
+    pub async fn reopen_promise_with_todos(
+        &self,
+        account: &AccountId,
+        id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Vec<TodoRecord>>, sqlx::Error> {
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let Some(before) = commitment(&mut tx, account, id).await? else {
+            return Ok(None);
+        };
+        if before.status != CommitmentStatus::Resolved {
+            return Ok(None);
+        }
+        let mut reopened = Vec::new();
+        if let Some(resolved_at) = before.resolved_at {
+            let sql = format!(
+                "SELECT {} FROM todos WHERE account_id=? AND commitment_id=? AND state='done' AND done_at=?",
+                crate::todos::SELECT_COLUMNS
+            );
+            let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+                .bind(account.as_str())
+                .bind(id)
+                .bind(resolved_at.timestamp())
+                .fetch_all(&mut *tx)
+                .await?;
+            for row in &rows {
+                let mut todo = crate::todos::row_to_todo(row)?;
+                todo.state = TodoState::Open;
+                todo.done_at = None;
+                todo.updated_at = now;
+                crate::todo_corrections::replace_row(&mut tx, &todo).await?;
+                reopened.push(todo);
+            }
+        }
+        sqlx::query("UPDATE contact_commitments SET status='open', resolved_at=NULL WHERE account_id=? AND id=?")
+            .bind(account.as_str())
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Some(reopened))
+    }
+
     /// Restore both sides only while every row still matches this Done.
     pub async fn undo_promise_resolution(
         &self,

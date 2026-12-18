@@ -136,6 +136,12 @@ export function resolveCommitment(commitmentId: string): Promise<unknown> {
   });
 }
 
+export async function reopenCommitment(commitmentId: string): Promise<void> {
+  await apiFetch<unknown>(`/api/v1/mail/commitments/${encodeURIComponent(commitmentId)}/reopen`, {
+    method: "POST",
+  });
+}
+
 export interface ThreadBriefing {
   thread_id: string;
   body_markdown: string;

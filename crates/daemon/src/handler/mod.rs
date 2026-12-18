@@ -351,12 +351,13 @@ pub async fn handle_request_with_peer(
                 };
                 let account_id_for_activity =
                     request_account_id(activity_request).map(mxr_core::AccountId::as_str);
-                if let Some(entry) = crate::activity::mapper::map_request(
+                if let Some(mut entry) = crate::activity::mapper::map_request(
                     activity_request,
                     msg.source,
                     account_id_for_activity.as_deref(),
                     ok,
                 ) {
+                    crate::activity::mapper::attach_undo(&mut entry, &response);
                     state.activity.record(entry);
                 }
                 crate::chimes::play_for_request_response(state, msg.source, req, &response);
@@ -1411,6 +1412,9 @@ async fn dispatch(
         } => commitments::list_commitments(state, account_id, email.as_deref(), *status).await,
         Request::ResolveCommitment { commitment_id } => {
             commitments::resolve_commitment(state, commitment_id).await
+        }
+        Request::ReopenCommitment { commitment_id } => {
+            commitments::reopen_commitment(state, commitment_id).await
         }
         Request::ListOwedReplies {
             account_id,

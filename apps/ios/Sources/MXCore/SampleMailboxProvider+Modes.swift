@@ -173,7 +173,7 @@ extension SampleMailboxProvider {
     public static func activity() -> [MxrActivityEntry] {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         return [
-            MxrActivityEntry(id: 6, ts: now - 120_000, account_id: workAccountID, source: "web", action: "mail.archive", target_kind: "thread", target_id: "thr-upd-1", tier: "standard", context: .object(["count": .number(3)])),
+            MxrActivityEntry(id: 6, ts: now - 120_000, account_id: workAccountID, source: "web", action: "mail.archive", target_kind: "thread", target_id: "thr-upd-1", tier: "standard", context: .object(["count": .number(3), "mutation_id": .string("sample-archive")]), mutation_id: "sample-archive"),
             MxrActivityEntry(id: 5, ts: now - 900_000, account_id: workAccountID, source: "cli", action: "mail.snooze", target_kind: "message", target_id: "msg-wendy-1", tier: "standard"),
             MxrActivityEntry(id: 4, ts: now - 3_600_000, account_id: personalAccountID, source: "tui", action: "mail.reply", target_kind: "message", target_id: "msg-maya-2", tier: "important"),
             MxrActivityEntry(id: 3, ts: now - 7_200_000, source: "daemon", action: "account.sync", tier: "ephemeral"),

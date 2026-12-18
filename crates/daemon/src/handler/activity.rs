@@ -76,7 +76,30 @@ fn store_row_to_proto(r: &store::ActivityRow) -> ActivityEntry {
         tier: store_tier_to_proto(&r.tier),
         context,
         redacted: r.redacted,
+        mutation_id: None,
     }
+}
+
+async fn attach_live_undo(state: &AppState, entries: &mut [ActivityEntry]) -> sqlx::Result<()> {
+    let recorded: Vec<String> = entries
+        .iter()
+        .filter_map(recorded_mutation_id)
+        .map(str::to_owned)
+        .collect();
+    let live = state
+        .store
+        .live_undo_ids(&recorded, chrono::Utc::now().timestamp())
+        .await?;
+    for entry in entries.iter_mut() {
+        entry.mutation_id = recorded_mutation_id(entry)
+            .filter(|id| live.contains(*id))
+            .map(str::to_owned);
+    }
+    Ok(())
+}
+
+fn recorded_mutation_id(entry: &ActivityEntry) -> Option<&str> {
+    entry.context.as_ref()?.get("mutation_id")?.as_str()
 }
 
 pub(super) async fn list_activity(
@@ -91,7 +114,8 @@ pub(super) async fn list_activity(
         .store
         .list_activity(&store_filter, limit, store_cursor)
         .await?;
-    let entries: Vec<ActivityEntry> = page.rows.iter().map(store_row_to_proto).collect();
+    let mut entries: Vec<ActivityEntry> = page.rows.iter().map(store_row_to_proto).collect();
+    attach_live_undo(state, &mut entries).await?;
     let next_cursor = page
         .next_cursor
         .map(|c| ActivityCursor { ts: c.ts, id: c.id });

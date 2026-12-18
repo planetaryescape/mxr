@@ -95,16 +95,22 @@ struct AddAccountView: View {
     @State private var isTesting = false
     @State private var result: MxrAccountOperationResult?
     @State private var problem: String?
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         SettingsScaffold("Add account") {
-            if let provider {
+            if let permission {
+                needsPermission(permission)
+            } else if let provider {
                 chosen(provider)
             } else {
                 chooser
             }
         }
         .task {
+            if !store.hasCapability(MxrRemoteCapability.admin) {
+                permission = store.permissionNeeded(MxrRemoteCapability.admin)
+            }
             guard !didChooseDefault else { return }
             didChooseDefault = true
             makeDefault = store.accounts.isEmpty
@@ -123,6 +129,25 @@ struct AddAccountView: View {
                 }
             }
         }
+    }
+
+    private func needsPermission(_ needed: MxrPermissionRequired) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Adding an account changes the mail accounts on your computer, so this phone needs permission first.")
+                .mxFont(.body)
+                .foregroundStyle(theme.text2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.top, MXSpace.l)
+            HomeCard {
+                PermissionNeededView(permission: needed) {
+                    permission = nil
+                }
+                .padding(MXSpace.l)
+            }
+            .padding(.top, MXSpace.m)
+        }
+        .accessibilityIdentifier("accounts.add.permission")
     }
 
     private var chooser: some View {
@@ -349,6 +374,10 @@ struct AddAccountView: View {
             if !outcome.ok { MXHaptics.shared.failure() }
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             problem = SettingsProblem(error, doing: "test the connection").message
         }
     }
@@ -375,6 +404,10 @@ struct AddAccountView: View {
             await finished("Account connected")
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             problem = SettingsProblem(error, doing: "connect the account").message
         }
     }

@@ -16,4 +16,9 @@ extension MxrAPIClient {
         struct Resp: Decodable { let kind: String? }
         let _: Resp = try await post("/api/v1/mail/commitments/\(Self.pathSegment(id))/resolve", body: MxrEmptyBody())
     }
+
+    public func reopenCommitment(id: String) async throws {
+        struct Resp: Decodable { let kind: String? }
+        let _: Resp = try await post("/api/v1/mail/commitments/\(Self.pathSegment(id))/reopen", body: MxrEmptyBody())
+    }
 }

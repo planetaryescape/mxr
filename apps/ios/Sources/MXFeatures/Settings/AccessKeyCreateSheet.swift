@@ -81,7 +81,7 @@ struct AccessKeyCreateSheet: View {
                     .accessibilityIdentifier("devices.key.cap.\(capability)")
                 }
             }
-            Text("Every key can read mail. A key can only do what this phone can do. Only your computer can give a key Manage devices.")
+            Text("Every key can read mail. A key can only do what this phone can do. Only your computer can give a key Manage this computer.")
                 .mxFont(.meta)
                 .foregroundStyle(theme.text3)
                 .fixedSize(horizontal: false, vertical: true)

@@ -97,7 +97,7 @@ struct RemotePermissionTests {
         let permission = MxrPermissionRequired(capability: "remote_admin", grantCommand: nil, message: "")
         #expect(permission.command(clientID: "phone-9") == "mxr serve clients grant phone-9 --allow-admin --confirm")
         #expect(permission.command(clientID: nil) == "mxr serve clients grant <client-id> --allow-admin --confirm")
-        #expect(permission.plainName == "Manage devices")
+        #expect(permission.plainName == "Manage this computer")
     }
 
     @Test func plainNamesMatchSettings() {

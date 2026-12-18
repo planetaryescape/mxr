@@ -362,6 +362,7 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
             | crate::Request::GetTodoCatchup { .. }
             | crate::Request::GetKeymap
             | crate::Request::GetLlmStatus
+            | crate::Request::GetSemanticStatus
             | crate::Request::GetNotificationChimes
             | crate::Request::GetModeGuide { .. }
             | crate::Request::GetNow { .. }
@@ -722,6 +723,102 @@ mod workflow_policy_tests {
                 request: inner
             }));
         }
+    }
+    #[test]
+    fn host_configuration_needs_admin_and_no_mail_grant() {
+        let account = crate::AccountConfigData {
+            key: "work".into(),
+            name: "Work".into(),
+            email: "work@example.com".into(),
+            enabled: true,
+            sync: None,
+            send: None,
+            is_default: false,
+            color: None,
+            tag: None,
+        };
+        let session_id = crate::AuthSessionId("s".into());
+        let account_id = mxr_core::AccountId::new();
+        for request in [
+            crate::Request::StartAuthSession {
+                account: account.clone(),
+                reauthorize: true,
+                flow: crate::AuthFlowData::Auto,
+                redirect_port: Some(4000),
+            },
+            crate::Request::GetAuthSession {
+                session_id: session_id.clone(),
+            },
+            crate::Request::CancelAuthSession {
+                session_id: session_id.clone(),
+            },
+            crate::Request::CompleteAuthSession {
+                session_id,
+                save_account: true,
+                authorization: None,
+            },
+            crate::Request::AuthorizeAccountConfig {
+                account: account.clone(),
+                reauthorize: false,
+            },
+            crate::Request::UpsertAccountConfig {
+                account: account.clone(),
+            },
+            crate::Request::TestAccountConfig {
+                account: account.clone(),
+            },
+            crate::Request::RepairAccountConfig { account },
+            crate::Request::DisableAccountConfig { key: "work".into() },
+            crate::Request::RemoveAccountConfig {
+                key: "work".into(),
+                purge_local_data: false,
+                dry_run: true,
+            },
+            crate::Request::SetDefaultAccount { key: "work".into() },
+            crate::Request::SetAccountIdentity {
+                key: "work".into(),
+                color: None,
+                tag: Some("W".into()),
+                dry_run: false,
+            },
+            crate::Request::AddAccountAddress {
+                account_id: account_id.clone(),
+                email: "alias@example.com".into(),
+                primary: false,
+                dry_run: false,
+            },
+            crate::Request::RemoveAccountAddress {
+                account_id: account_id.clone(),
+                email: "alias@example.com".into(),
+                dry_run: false,
+            },
+            crate::Request::SetPrimaryAccountAddress {
+                account_id,
+                email: "alias@example.com".into(),
+            },
+            crate::Request::SetAssistantModel {
+                model: "local".into(),
+                dry_run: false,
+            },
+            crate::Request::EnableSemantic { enabled: true },
+            crate::Request::BackfillSemantic,
+            crate::Request::ReindexSemantic { force: false },
+            crate::Request::InstallSemanticProfile {
+                profile: mxr_core::SemanticProfile::BgeSmallEnV15,
+            },
+            crate::Request::UseSemanticProfile {
+                profile: mxr_core::SemanticProfile::BgeSmallEnV15,
+            },
+        ] {
+            assert!(remote_admin_allowed(&request), "{request:?}");
+            assert!(!remote_read_allowed(&request), "{request:?}");
+            assert!(!remote_send_allowed(&request), "{request:?}");
+            assert!(!remote_triage_allowed(&request), "{request:?}");
+            assert!(!remote_ai_allowed(&request), "{request:?}");
+        }
+        assert!(remote_read_allowed(&crate::Request::GetSemanticStatus));
+        assert!(!remote_read_allowed(&crate::Request::ListAccountsConfig));
+        assert!(!remote_admin_allowed(&crate::Request::ListAccountsConfig));
     }
     #[test]
     fn generation_needs_ai_and_mutations_need_triage() {

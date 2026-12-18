@@ -256,3 +256,39 @@ async fn moving_to_the_inbox_keeps_the_inbox_label() {
     );
     assert_eq!(labels_of(&fx, &message).await, vec![fx.inbox.clone()]);
 }
+
+#[tokio::test]
+async fn an_archive_rule_removes_the_inbox_label_locally_and_at_the_provider() {
+    let fx = Fixture::new().await;
+    let keep = add_label(&fx, "Receipts", "Label_7", None).await;
+    let message = fx
+        .message(
+            &ThreadId::new(),
+            "news@example.com",
+            ME,
+            Duration::minutes(5),
+            None,
+        )
+        .await;
+    fx.state
+        .store
+        .add_message_label(&message.id, &keep, mxr_core::EventSource::RuleEngine)
+        .await
+        .unwrap();
+    save_form(&fx, "News", "from:news@example.com", "archive").await;
+
+    crate::loops::apply_rules_to_messages(
+        &fx.state,
+        &fx.account,
+        fx.fake.as_ref(),
+        std::slice::from_ref(&message.id),
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        label_change(&fx, &message),
+        Some((Vec::new(), vec!["INBOX".to_string()]))
+    );
+    assert_eq!(labels_of(&fx, &message).await, vec![keep]);
+}

@@ -82,6 +82,8 @@ Use something else when:
 | SMTP | no | yes | no | no | Send-only adapter. |
 | Outlook Personal | yes | yes | folders/categories | yes | Microsoft consumer accounts. |
 | Outlook Work | yes | yes | folders/categories | yes | Microsoft 365 work/school accounts. |
+| JMAP | yes | yes | mailboxes/keywords | yes | RFC 8620/8621 sync and send. |
+| POP3 | yes | no | inbox | delete on quit | RFC 1939/2595 `UIDL` sync; pair with SMTP to send. |
 | Fake | yes | yes | fixture labels | yes | Tests and `mxr demo`. |
 
 Verify provider setup:
@@ -98,6 +100,7 @@ What you get: configured accounts and the latest sync state per account.
 | Interface | Status | Best for | Notes |
 |---|---|---|---|
 | [Mac app](/guides/desktop-app/) | available | desktop mail and quick compose | bundled engine, automatic updates |
+| [iOS app](/guides/ios-app/) | available | mobile reading, triage, share-to-compose | connects to `mxr serve`, offline SQLite cache, APNs push |
 | [Web app](/guides/web-app/) | available | browser access | `mxr web` |
 | [Raycast](/guides/raycast/) | available | search, triage and sync | uses the local bridge |
 | CLI | available | scripting, batch work, agents | broadest current shell surface |
@@ -125,5 +128,6 @@ The search returns sample messages with attachments. The last command restores y
 - [For agents](/guides/for-agents/)
 - [MCP server](/reference/mcp/)
 - [Desktop app](/guides/desktop-app/)
+- [iOS app](/guides/ios-app/)
 - [Raycast](/guides/raycast/)
 - [Architecture](/guides/architecture/)

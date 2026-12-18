@@ -1,0 +1,112 @@
+---
+title: Use mxr on iPhone
+description: Connect the native iOS app to your mxr server, enable APNs push alerts, and share mail into Compose.
+---
+
+Connect the native iOS app to your `mxr serve` gateway so you can read, search offline, compose with attachments, share files from other apps, and receive incoming-mail alerts on your phone.
+
+## Connect your iPhone to mxr serve
+
+Start the remote gateway on the host that owns your mailbox, then create an access key for your phone:
+
+```bash
+mxr serve --foreground --listen 127.0.0.1:18741 \
+  --public-origin https://mail-host.example-tailnet.ts.net:8443 --dry-run --format json
+mxr serve --foreground --listen 127.0.0.1:18741 \
+  --public-origin https://mail-host.example-tailnet.ts.net:8443
+```
+
+In a second terminal on the host, create a reusable access key for your phone:
+
+```bash
+mxr serve key create --name "iPhone" --format json
+```
+
+What you get: a JSON object with the new `client_id` and `access_key` (`client_id:64-hex-secret`). Open the iOS app, enter your server's HTTPS URL, and paste the access key. If you prefer device pairing instead of an access key, request pairing from the phone, inspect the pending challenge on the host, and approve it dry-run first:
+
+```bash
+mxr serve pair list --format json
+mxr serve pair approve REQUEST_ID --dry-run --format json
+mxr serve pair approve REQUEST_ID --confirm --format json
+```
+
+To try the app without connecting a server, tap **Try with sample mail** on the welcome screen.
+
+## Enable instant push notifications (APNs)
+
+Without APNs credentials on your host, the iOS app still checks for new messages, due items, and sign-in codes in the background using `BGAppRefreshTask`. To receive instant APNs push alerts when mail arrives, set the APNs environment variables on the host running `mxr serve`:
+
+```bash
+export MXR_APNS_KEY_PATH="$HOME/.config/mxr/apns-auth-key.p8"
+export MXR_APNS_KEY_ID="ABC123DEF4"
+export MXR_APNS_TEAM_ID="TEAM123456"
+export MXR_APNS_TOPIC="xyz.planetaryescape.Mxr"
+export MXR_APNS_DEVICES_PATH="$HOME/.local/share/mxr/remote-push-devices.json"
+chmod 600 "$MXR_APNS_KEY_PATH"
+```
+
+Restart your gateway service after setting those variables, then allow notifications in the iOS app. When the app registers with `POST /api/v1/remote/push/register`, the gateway writes the token to `$MXR_APNS_DEVICES_PATH` (default: `remote-push-devices.json` beside the daemon socket) with `0600` permissions. Check the stored registration on the host:
+
+```bash
+jq '.[] | {client_id, bundle_id, sandbox, updated_at}' "$MXR_APNS_DEVICES_PATH"
+```
+
+What you get: one JSON entry per registered device showing the `client_id`, `bundle_id`, `sandbox` flag, and last update timestamp. The gateway sends APNs alerts for three daemon events:
+
+| Daemon event | Notification | Deep link |
+|---|---|---|
+| `NewMessages` (1 message) | Sender name and subject or snippet | `mxr://thread/<thread_id>` |
+| `NewMessages` (multiple) | Count and latest sender/subject | `mxr://now` |
+| `MessageUnsnoozed` | Snoozed message returned | `mxr://now` |
+| `ReminderTriggered` | Waiting for reply | `mxr://messages` |
+
+:::note[Revoking or unregistering a phone]
+Signing out in the iOS app calls `DELETE /api/v1/remote/push/register` for that client's device token. Revoking a client on the host with `mxr serve clients revoke CLIENT_ID --dry-run` and `--confirm` stops all future API access from that phone.
+:::
+
+## Share from other apps and attach files
+
+The iOS app embeds `MxrShareExtension` (`xyz.planetaryescape.Mxr.ShareExtension`), which shares App Group `group.xyz.planetaryescape.Mxr` with the main app.
+
+1. From Safari, Photos, Files, or any app with the iOS Share Sheet, choose **mxr**.
+2. `MxrShareExtension` stages the shared text, links, photos, videos, PDFs, or files in the App Group container and opens the main app at `mxr://share/<id>` directly in Compose.
+3. Inside Compose, tap **Attach** to add files from **Choose files**, **Photo & video library**, or **Take photo**. Each attachment uploads in three SHA-256 verified steps before the draft saves or sends.
+
+Verify custom URL handling on a booted simulator:
+
+```bash
+xcrun simctl openurl booted "mxr://compose"
+```
+
+What you get: the app comes to the foreground and opens a new Compose sheet. The app also handles `mailto:`, `mxr://now`, `mxr://messages`, `mxr://todos`, and `mxr://thread/<thread_id>`.
+
+## Build and test from source
+
+The iOS app lives in `apps/ios/` and requires macOS with Xcode 26 or later and `xcodegen`. Generate the project and run the unit test suite:
+
+```bash
+cd apps/ios
+xcodegen generate
+xcodebuild test -project Mxr.xcodeproj -scheme Mxr \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -only-testing:MxrTests \
+  CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+```
+
+What you get: `MxrTests` runs 15 tests across `MxrCoreTests` and `MxrDesignLintTests`, checking URL path encoding, Reading item decoding, optimistic mode pruning, Share Extension handoff staging, SQLite FTS5 caching, HTML tracker stripping, and design lint rules.
+
+To run the UI test suite against the simulator:
+
+```bash
+xcodebuild test -project Mxr.xcodeproj -scheme Mxr \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -only-testing:MxrUITests
+```
+
+## See also
+
+- [Remote mailbox](/guides/remote-mailbox/)
+- [Desktop app](/guides/desktop-app/)
+- [Web app](/guides/web-app/)
+- [HTTP bridge](/reference/bridge/)
+- [Pairing authority](/guides/pairing-authority/)

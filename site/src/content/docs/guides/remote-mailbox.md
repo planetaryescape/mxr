@@ -286,3 +286,13 @@ The next operation on an already-open remote connection checks the current regis
 Client credentials are stored in an owner-only local file using mxr's existing plaintext credential policy. Do not copy that file to make another client; pair the new installation independently. The host keeps verifiers rather than the client secrets. Logs and connection-status output omit native credentials. `mxr web` deliberately prints a short-lived browser code for the connection form; treat that code as private until it is consumed or expires.
 
 A restored host workspace invalidates prior registrations. A changed host, workspace or protocol fails verification before a new saved selection is applied. Preserve the old client state and private work while investigating; switch away explicitly and pair again when the intended host is ready. See [pairing authority](/guides/pairing-authority/) and [backup recovery](/guides/backup-recovery/).
+
+## Deliver instant APNs push alerts to iPhone
+
+The remote gateway also serves `POST /api/v1/remote/push/register` and `DELETE /api/v1/remote/push/register` for paired native iOS clients using their bearer token. Configure `MXR_APNS_KEY_PATH`, `MXR_APNS_KEY_ID`, `MXR_APNS_TEAM_ID`, and optional `MXR_APNS_TOPIC` and `MXR_APNS_DEVICES_PATH` on the gateway host, then verify active registrations:
+
+```bash
+jq 'length' "${MXR_APNS_DEVICES_PATH:-$HOME/.local/share/mxr/remote-push-devices.json}"
+```
+
+What you get: the count of registered iOS device tokens stored on disk. See the [iOS app guide](/guides/ios-app/) for the full setup and event-to-deep-link mapping.

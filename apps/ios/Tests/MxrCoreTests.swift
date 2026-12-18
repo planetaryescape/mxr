@@ -369,6 +369,35 @@ struct MxrWireDecodingTests {
         #expect(decoded.item.paragraphs.first?.kind == "heading")
         #expect(decoded.item.minutes_left == 1)
     }
+
+    @Test func todoDetailFormatDecodesEntitiesAndSimplifiesDatesAndLabels() throws {
+        #expect(
+            TodoDetailFormat.decodeHTMLEntities("Rayner&#39;s lane &amp; &quot;notes&quot; &#x27;ok&#x27;")
+                == "Rayner's lane & \"notes\" 'ok'"
+        )
+        #expect(TodoDetailFormat.decodeHTMLEntities("&amp;lt;tag&amp;gt;") == "&lt;tag&gt;")
+        #expect(TodoDetailFormat.fieldLabel("act_by_at") == "Act by")
+        #expect(TodoDetailFormat.fieldLabel("surface_at") == "Shows up")
+        #expect(TodoDetailFormat.fieldLabel("due_at") == "Due")
+        #expect(TodoDetailFormat.fieldLabel("title") == "What")
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        let locale = Locale(identifier: "en_GB")
+        let noonDate = try #require(MXDate.parseISO8601("2026-12-15T12:00:00Z"))
+        let nowDate = try #require(MXDate.parseISO8601("2026-12-18T09:30:00Z"))
+        let formattedNoon = TodoDetailFormat.formatDate(noonDate, now: nowDate, calendar: cal, locale: locale)
+        #expect(!formattedNoon.contains("12:00"))
+        #expect(!formattedNoon.contains("GMT"))
+        #expect(formattedNoon.contains("15"))
+
+        let afternoonDate = try #require(MXDate.parseISO8601("2026-12-15T15:30:00Z"))
+        let formattedAfternoon = TodoDetailFormat.formatDate(afternoonDate, now: nowDate, calendar: cal, locale: locale)
+        #expect(formattedAfternoon.contains("30"))
+
+        let explicitNoon = TodoDetailFormat.formatDate(noonDate, now: nowDate, calendar: cal, locale: locale, omitDateOnlySentinel: false)
+        #expect(explicitNoon.contains("12:00"))
+    }
 }
 
 private final class BundleFinder {}

@@ -277,18 +277,6 @@ struct ShellBottomBar: View {
     var body: some View {
         GlassEffectContainer(spacing: MXSpace.s) {
             HStack(spacing: MXSpace.s) {
-                Button(action: onBoxes) {
-                    MXIcon(.boxes, size: .toolbar)
-                        .foregroundStyle(theme.text1)
-                        .frame(width: 52, height: 52)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: Circle())
-                .accessibilityLabel("Boxes")
-                .accessibilityHint("Every mailbox, label and setting")
-                .accessibilityIdentifier("shell.boxes")
-
                 Button(action: onSearch) {
                     HStack(spacing: MXSpace.s) {
                         MXIcon(.search, size: .row)
@@ -305,6 +293,18 @@ struct ShellBottomBar: View {
                 .glassEffect(.regular.interactive(), in: Capsule())
                 .accessibilityLabel("Search mail")
                 .accessibilityIdentifier("shell.search")
+
+                Button(action: onBoxes) {
+                    MXIcon(.boxes, size: .toolbar)
+                        .foregroundStyle(theme.text1)
+                        .frame(width: 52, height: 52)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: Circle())
+                .accessibilityLabel("Boxes")
+                .accessibilityHint("Every mailbox, label and setting")
+                .accessibilityIdentifier("shell.boxes")
 
                 if store.hasCapability("mail_send") {
                     composeButton

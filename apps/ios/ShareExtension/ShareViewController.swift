@@ -58,7 +58,7 @@ final class ShareViewController: UIViewController {
                 bodyParts.append(content)
             }
             for provider in item.attachments ?? [] {
-                let extracted = await ShareItemExtractor.extract(from: provider, fallbackIndex: files.count + 1)
+                let extracted = await ShareItemExtractor.extract(from: UncheckedProviderBox(provider), fallbackIndex: files.count + 1)
                 switch extracted {
                 case .file(let file):
                     files.append(file)
@@ -130,20 +130,24 @@ final class ShareViewController: UIViewController {
     private func triggerOpen() {
         guard let url = handoffURL else { return }
         if !openHostApp(url: url, completion: { [weak self] opened in
-            if opened {
-                self?.extensionContext?.completeRequest(returningItems: nil)
-            } else {
-                self?.state.summary = "Tap Open in mxr to finish."
-            }
+            self?.handleOpenResult(opened)
         }) {
-            extensionContext?.open(url) { [weak self] opened in
-                DispatchQueue.main.async {
-                    if opened {
-                        self?.extensionContext?.completeRequest(returningItems: nil)
-                    } else {
-                        self?.state.summary = "Tap Open in mxr to finish."
-                    }
-                }
+            extensionContext?.open(url, completionHandler: Self.makeOpenCompletion(for: self))
+        }
+    }
+
+    private func handleOpenResult(_ opened: Bool) {
+        if opened {
+            extensionContext?.completeRequest(returningItems: nil)
+        } else {
+            state.summary = "Tap Open in mxr to finish."
+        }
+    }
+
+    nonisolated private static func makeOpenCompletion(for controller: ShareViewController) -> @Sendable (Bool) -> Void {
+        { [weak controller] opened in
+            Task { @MainActor in
+                controller?.handleOpenResult(opened)
             }
         }
     }
@@ -244,9 +248,17 @@ private enum ExtractedShareItem: Sendable {
     case empty
 }
 
-@MainActor
+private final class UncheckedProviderBox: @unchecked Sendable {
+    let provider: NSItemProvider
+
+    init(_ provider: NSItemProvider) {
+        self.provider = provider
+    }
+}
+
 private enum ShareItemExtractor {
-    static func extract(from provider: NSItemProvider, fallbackIndex: Int) async -> ExtractedShareItem {
+    static func extract(from box: UncheckedProviderBox, fallbackIndex: Int) async -> ExtractedShareItem {
+        let provider = box.provider
         let suggested = provider.suggestedName
 
         if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {

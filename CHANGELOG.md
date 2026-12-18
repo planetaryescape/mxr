@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.356](https://github.com/planetaryescape/mxr/compare/v0.6.355...v0.6.356) (2026-12-18)
+
+
+### Bug Fixes
+
+* **asks:** stop turning list mail, footers, and promo CTAs into to-dos ([#1334](https://github.com/planetaryescape/mxr/issues/1334)) ([adfce26](https://github.com/planetaryescape/mxr/commit/adfce264925f6099b0dccf1fa26bf5a3a7d9b7aa))
+
 ## [0.6.355](https://github.com/planetaryescape/mxr/compare/v0.6.354...v0.6.355) (2026-12-18)
 
 

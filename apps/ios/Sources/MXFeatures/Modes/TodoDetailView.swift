@@ -88,7 +88,7 @@ public enum TodoDetailFormat: Sendable {
             return TodoDetailFact(
                 id: "when",
                 label: "Comes back",
-                value: formatDate(scheduled, now: now, calendar: calendar, locale: locale),
+                value: formatDate(scheduled, now: now, calendar: calendar, locale: locale, omitDateOnlySentinel: false),
                 tone: .primary
             )
         }
@@ -106,15 +106,21 @@ public enum TodoDetailFormat: Sendable {
         _ date: Date,
         now: Date = .now,
         calendar: Calendar = .current,
-        locale: Locale = .current
+        locale: Locale = .current,
+        omitDateOnlySentinel: Bool = true
     ) -> String {
-        let localComponents = calendar.dateComponents([.hour, .minute], from: date)
-        var utcCalendar = Calendar(identifier: .gregorian)
-        utcCalendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        let utcComponents = utcCalendar.dateComponents([.hour, .minute], from: date)
-        let isDateOnlySentinel =
-            ((localComponents.hour == 12 || localComponents.hour == 0) && localComponents.minute == 0)
-            || ((utcComponents.hour == 12 || utcComponents.hour == 0) && utcComponents.minute == 0)
+        let isDateOnlySentinel: Bool
+        if omitDateOnlySentinel {
+            let localComponents = calendar.dateComponents([.hour, .minute], from: date)
+            var utcCalendar = Calendar(identifier: .gregorian)
+            utcCalendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+            let utcComponents = utcCalendar.dateComponents([.hour, .minute], from: date)
+            isDateOnlySentinel =
+                ((localComponents.hour == 12 || localComponents.hour == 0) && localComponents.minute == 0)
+                || ((utcComponents.hour == 12 || utcComponents.hour == 0) && utcComponents.minute == 0)
+        } else {
+            isDateOnlySentinel = false
+        }
 
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
         var style = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
@@ -587,8 +593,9 @@ public struct TodoDetailView: View {
             let subject = TodoDetailFormat.decodeHTMLEntities(row.subject).trimmingCharacters(in: .whitespacesAndNewlines)
             if !subject.isEmpty { sourceSubject = subject }
         }
-        let body = thread.bodies.first { $0.message_id == messageID }?.text_plain
-            ?? thread.bodies.first?.text_plain
+        let body = row.flatMap { matched in
+            thread.bodies.first { $0.message_id == matched.id }?.text_plain
+        }
         if let body, !body.isEmpty {
             sourcePreview = TodoDetailFormat.decodeHTMLEntities(ModeText.firstLines(body, count: 2))
             return

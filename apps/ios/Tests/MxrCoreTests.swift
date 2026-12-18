@@ -394,6 +394,9 @@ struct MxrWireDecodingTests {
         let afternoonDate = try #require(MXDate.parseISO8601("2026-12-15T15:30:00Z"))
         let formattedAfternoon = TodoDetailFormat.formatDate(afternoonDate, now: nowDate, calendar: cal, locale: locale)
         #expect(formattedAfternoon.contains("30"))
+
+        let explicitNoon = TodoDetailFormat.formatDate(noonDate, now: nowDate, calendar: cal, locale: locale, omitDateOnlySentinel: false)
+        #expect(explicitNoon.contains("12:00"))
     }
 }
 

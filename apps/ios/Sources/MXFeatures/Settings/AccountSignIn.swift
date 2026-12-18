@@ -57,6 +57,8 @@ final class AccountSignInFlow {
     func finish(api: MxrAPIClient) async -> Bool {
         guard let id = session?.session_id, session?.state == "authorized" else { return false }
         isFinishing = true
+        permission = nil
+        problem = nil
         defer { isFinishing = false }
         do {
             let completed = try await api.completeAuthSession(id: id)
@@ -69,6 +71,7 @@ final class AccountSignInFlow {
             stopPolling()
             return true
         } catch {
+            permission = MxrPermissionRequired.from(error)
             problem = SettingsProblem(error, doing: "save the account").message
             return false
         }
@@ -184,6 +187,7 @@ final class AccountSignInFlow {
                     finishedOnItsOwn = true
                 }
             } catch {
+                permission = MxrPermissionRequired.from(error)
                 problem = SettingsProblem(error, doing: "finish sign-in").message
                 if let latest = try? await api.fetchAuthSession(id: sessionID) {
                     session = latest
@@ -327,10 +331,16 @@ struct AccountSignInPanel: View {
             }
             if let permission = flow.permission {
                 PermissionNeededView(permission: permission) {
-                    Task { await flow.restart(api: store.api) }
+                    Task {
+                        if flow.session?.state == "authorized", await flow.finish(api: store.api) {
+                            MXHaptics.shared.pairingApproved()
+                            onFinished()
+                        } else if flow.session == nil {
+                            await flow.restart(api: store.api)
+                        }
+                    }
                 }
-            }
-            if let problem = flow.problem {
+            } else if let problem = flow.problem {
                 Text(problem)
                     .mxFont(.meta)
                     .foregroundStyle(theme.danger)

@@ -8,6 +8,14 @@ extension MxrPermissionRequired {
 }
 
 extension AppStore {
+    @discardableResult
+    func askForPermission(ifNeededBy error: Error) -> Bool {
+        guard let needed = MxrPermissionRequired.from(error) else { return false }
+        MXHaptics.shared.failure()
+        permissionPrompt = needed
+        return true
+    }
+
     func permissionNeeded(_ capability: String) -> MxrPermissionRequired {
         MxrPermissionRequired(
             capability: capability,

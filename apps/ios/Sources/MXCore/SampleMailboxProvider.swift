@@ -758,9 +758,14 @@ public enum SampleMailboxProvider {
         ]
     }
 
-    public static func mailboxInbox() -> MxrMailboxResponse {
+    static let familyLabel = MxrMessageLabel(id: "lbl-family", name: "Family", color: "#69d7a1")
+    static let workLabel = MxrMessageLabel(id: "lbl-work", name: "Work", color: "#5cd5fc")
+    static let receiptsLabel = MxrMessageLabel(id: "lbl-receipts", name: "Receipts", color: "#f8ca65")
+    static let categoryByThread = ["thr-maya-visit": "cat-travel", "thr-inv-2847": "cat-money"]
+
+    static func inboxRows() -> [MxrMessageRow] {
         let now = Date()
-        let rows: [MxrMessageRow] = [
+        return [
             MxrMessageRow(
                 id: "msg-pat-2",
                 account_id: workAccountID,
@@ -770,6 +775,7 @@ public enum SampleMailboxProvider {
                 subject: "RustConf 2026 invite",
                 snippet: "I asked my manager and they will cover the ticket. Can you confirm by Friday?",
                 date: now.addingTimeInterval(-7200),
+                labels: [workLabel],
                 unread: true,
                 starred: false,
                 has_attachments: true,
@@ -785,6 +791,7 @@ public enum SampleMailboxProvider {
                 subject: "API design discussion for sync cursors",
                 snippet: "Does boot_id plus sequence cover reconnect gaps without full snapshots?",
                 date: now.addingTimeInterval(-86400),
+                labels: [workLabel],
                 unread: true,
                 starred: true,
                 has_attachments: false,
@@ -800,6 +807,7 @@ public enum SampleMailboxProvider {
                 subject: "Invoice 2847 · $15,000 due",
                 snippet: "Please remit payment for Q4 infrastructure services by Tuesday.",
                 date: now.addingTimeInterval(-172800),
+                labels: [workLabel, receiptsLabel],
                 unread: false,
                 starred: false,
                 has_attachments: true,
@@ -815,6 +823,7 @@ public enum SampleMailboxProvider {
                 subject: "Saturday arrival details",
                 snippet: "Flight lands at 15:20 at Heathrow T5. See you Saturday.",
                 date: now.addingTimeInterval(-259200),
+                labels: [familyLabel],
                 unread: false,
                 starred: true,
                 has_attachments: false,
@@ -822,79 +831,199 @@ public enum SampleMailboxProvider {
                 message_ids: ["msg-maya-1"]
             )
         ]
-        let sidebar = MxrSidebarPayload(sections: [
-            MxrSidebarSection(id: "system", title: "System", items: [
-                MxrSidebarItem(id: "inbox", label: "Inbox", unread: 2, total: 4, lens: MxrSidebarLens(kind: "inbox")),
-                MxrSidebarItem(id: "starred", label: "Starred", unread: 0, total: 1, lens: MxrSidebarLens(kind: "starred")),
-                MxrSidebarItem(id: "sent", label: "Sent", unread: 0, total: 26, lens: MxrSidebarLens(kind: "label", labelId: "lbl-sent")),
-                MxrSidebarItem(id: "drafts", label: "Drafts", unread: 0, total: 1, lens: MxrSidebarLens(kind: "label", labelId: "lbl-drafts")),
-                MxrSidebarItem(id: "spam", label: "Spam", unread: 0, total: 3, lens: MxrSidebarLens(kind: "label", labelId: "lbl-spam")),
-                MxrSidebarItem(id: "trash", label: "Trash", unread: 0, total: 7, lens: MxrSidebarLens(kind: "label", labelId: "lbl-trash")),
-                MxrSidebarItem(id: "all-mail", label: "All Mail", unread: 2, total: 140, lens: MxrSidebarLens(kind: "all_mail"))
-            ]),
-            MxrSidebarSection(id: "labels", title: "Labels", items: [
-                MxrSidebarItem(id: "lbl-family", label: "Family", unread: 1, total: 12, lens: MxrSidebarLens(kind: "label", labelId: "lbl-family"), color: "#69d7a1"),
-                MxrSidebarItem(id: "lbl-work", label: "Work", unread: 4, total: 38, lens: MxrSidebarLens(kind: "label", labelId: "lbl-work"), color: "#5cd5fc"),
-                MxrSidebarItem(id: "lbl-receipts", label: "Receipts", unread: 0, total: 94, lens: MxrSidebarLens(kind: "label", labelId: "lbl-receipts"), color: "#f8ca65")
-            ]),
-            MxrSidebarSection(id: "categories", title: "Categories", items: [
-                MxrSidebarItem(id: "cat-travel", label: "Travel", unread: 1, total: 9, lens: MxrSidebarLens(kind: "category", categoryId: "cat-travel")),
-                MxrSidebarItem(id: "cat-money", label: "Money", unread: 0, total: 21, lens: MxrSidebarLens(kind: "category", categoryId: "cat-money"))
-            ])
-        ])
-        return MxrMailboxResponse(
-            sidebar: sidebar,
-            mailbox: MxrMailboxPage(
-                lensLabel: "Inbox",
-                view: "threads",
-                counts: MxrMailboxCounts(unread: 2, total: 4),
-                has_more: false,
-                groups: [MxrMessageGroup(id: "recent", label: "Recent", rows: rows)]
-            )
-        )
     }
 
-    public static func mailbox(lensKind: String, labelID: String?, savedQuery: String?) -> MxrMailboxResponse {
-        let base = mailboxInbox()
-        let inbox = base.mailbox.groups.flatMap(\.rows)
-        let sent = sentRows()
-        let rows: [MxrMessageRow]
-        switch lensKind {
-        case "inbox":
-            rows = inbox
-        case "all_mail":
-            rows = (inbox + sent).sorted { $0.date > $1.date }
-        case "starred":
-            rows = inbox.filter(\.starred)
-        case "sent":
-            rows = sent
-        case "label":
-            switch labelID {
-            case "lbl-sent": rows = sent
-            case "lbl-family": rows = inbox.filter { $0.thread_id == "thr-maya-visit" }
-            case "lbl-work": rows = inbox.filter { $0.account_id == workAccountID }
-            case "lbl-receipts": rows = inbox.filter { $0.thread_id == "thr-inv-2847" }
-            default: rows = []
-            }
-        case "category":
-            switch labelID {
-            case "cat-travel": rows = inbox.filter { $0.thread_id == "thr-maya-visit" }
-            case "cat-money": rows = inbox.filter { $0.thread_id == "thr-inv-2847" }
-            default: rows = []
-            }
-        case "saved_search":
-            rows = savedQuery.map { query in inbox.filter { matches($0, query: query) } } ?? []
+    static func sentRows() -> [MxrMessageRow] {
+        let now = Date()
+        return [
+            MxrMessageRow(
+                id: "msg-sent-pat",
+                account_id: workAccountID,
+                thread_id: "thr-pat-rustconf",
+                sender: "You",
+                subject: "Re: RustConf 2026 invite",
+                snippet: "Thanks Pat. I will check the dates and confirm by Thursday.",
+                date: now.addingTimeInterval(-10800),
+                to: [MxrAddress(name: "Pat Colleague", email: "pat@studio.example")],
+                labels: [workLabel],
+                message_count: 2,
+                message_ids: ["msg-sent-pat"]
+            ),
+            MxrMessageRow(
+                id: "msg-sent-wendy",
+                account_id: workAccountID,
+                thread_id: "thr-wendy-api",
+                sender: "You",
+                subject: "Re: API design discussion for sync cursors",
+                snippet: "I think boot_id covers it. Let us keep pages at 256 events and test a restart.",
+                date: now.addingTimeInterval(-79200),
+                to: [MxrAddress(name: "Wendy Data", email: "wendy@platform.example")],
+                labels: [workLabel],
+                message_count: 3,
+                message_ids: ["msg-sent-wendy"]
+            ),
+            MxrMessageRow(
+                id: "msg-sent-maya",
+                account_id: personalAccountID,
+                thread_id: "thr-maya-visit",
+                sender: "You",
+                subject: "Re: Saturday arrival details",
+                snippet: "Perfect. I will meet you at arrivals in T5.",
+                date: now.addingTimeInterval(-252000),
+                to: [MxrAddress(name: "Maya Ortiz", email: "maya@family.example")],
+                labels: [familyLabel],
+                message_count: 4,
+                message_ids: ["msg-sent-maya"]
+            )
+        ]
+    }
+
+    static func trashRows() -> [MxrMessageRow] {
+        let now = Date()
+        return [
+            MxrMessageRow(
+                id: "msg-trash-sam",
+                account_id: personalAccountID,
+                thread_id: "thr-trash-lunch",
+                sender: "Sam Rivera",
+                sender_detail: "sam@friends.example",
+                subject: "Lunch moved to next week",
+                snippet: "Sorry, something came up. Can we do next Thursday instead?",
+                date: now.addingTimeInterval(-345600),
+                message_count: 1,
+                message_ids: ["msg-trash-sam"]
+            ),
+            MxrMessageRow(
+                id: "msg-trash-webinar",
+                account_id: workAccountID,
+                thread_id: "thr-trash-webinar",
+                sender: "Cloudline Events",
+                sender_detail: "events@cloudline.example",
+                subject: "Last seats: scaling Postgres webinar",
+                snippet: "Join a live session on read replicas, pooling and slow queries.",
+                date: now.addingTimeInterval(-518400),
+                message_count: 1,
+                message_ids: ["msg-trash-webinar"]
+            )
+        ]
+    }
+
+    static func spamRows() -> [MxrMessageRow] {
+        let now = Date()
+        return [
+            MxrMessageRow(
+                id: "msg-spam-prize",
+                account_id: personalAccountID,
+                thread_id: "thr-spam-prize",
+                sender: "Rewards Desk",
+                sender_detail: "winner@prize-alerts.example",
+                subject: "You were picked for a $500 gift card",
+                snippet: "Claim it within 24 hours. No purchase needed.",
+                date: now.addingTimeInterval(-50400),
+                unread: true,
+                message_count: 1,
+                message_ids: ["msg-spam-prize"]
+            ),
+            MxrMessageRow(
+                id: "msg-spam-verify",
+                account_id: workAccountID,
+                thread_id: "thr-spam-verify",
+                sender: "Account Services",
+                sender_detail: "no-reply@secure-verify.example",
+                subject: "Action needed: confirm your mailbox",
+                snippet: "Your mailbox closes today unless you confirm your details.",
+                date: now.addingTimeInterval(-136800),
+                unread: true,
+                message_count: 1,
+                message_ids: ["msg-spam-verify"]
+            )
+        ]
+    }
+
+    static func rows(lensKind: String, labelID: String?, savedQuery: String?) -> [MxrMessageRow] {
+        let inbox = inboxRows()
+        let allMail = inbox + sentRows()
+        switch (lensKind, labelID) {
+        case ("inbox", _):
+            return inbox
+        case ("all_mail", _):
+            return allMail
+        case ("starred", _):
+            return allMail.filter(\.starred)
+        case ("sent", _), (_, .some("lbl-sent")):
+            return sentRows()
+        case ("trash", _), (_, .some("lbl-trash")):
+            return trashRows()
+        case ("spam", _), (_, .some("lbl-spam")):
+            return spamRows()
+        case ("label", .some(let id)):
+            return allMail.filter { $0.labels.contains { $0.id == id } }
+        case ("category", .some(let id)):
+            return inbox.filter { categoryByThread[$0.thread_id] == id }
+        case ("saved_search", _):
+            return savedQuery.map { query in allMail.filter { matches($0, query: query) } } ?? []
         default:
-            rows = []
+            return []
         }
+    }
+
+    static func threads(_ rows: [MxrMessageRow]) -> [MxrMessageRow] {
+        var seen = Set<String>()
+        return rows.sorted { $0.date > $1.date }.filter { seen.insert($0.thread_id).inserted }
+    }
+
+    static func sidebar() -> MxrSidebarPayload {
+        func item(_ id: String, _ label: String, _ lens: MxrSidebarLens, color: String? = nil) -> MxrSidebarItem {
+            let found = threads(rows(lensKind: lens.kind, labelID: lens.labelId ?? lens.categoryId, savedQuery: nil))
+            return MxrSidebarItem(
+                id: id,
+                label: label,
+                unread: UInt32(found.filter(\.unread).count),
+                total: UInt32(found.count),
+                lens: lens,
+                color: color
+            )
+        }
+        return MxrSidebarPayload(sections: [
+            MxrSidebarSection(id: "system", title: "System", items: [
+                item("inbox", "Inbox", MxrSidebarLens(kind: "inbox")),
+                item("starred", "Starred", MxrSidebarLens(kind: "starred")),
+                item("sent", "Sent", MxrSidebarLens(kind: "label", labelId: "lbl-sent")),
+                MxrSidebarItem(id: "drafts", label: "Drafts", lens: MxrSidebarLens(kind: "label", labelId: "lbl-drafts")),
+                item("spam", "Spam", MxrSidebarLens(kind: "label", labelId: "lbl-spam")),
+                item("trash", "Trash", MxrSidebarLens(kind: "label", labelId: "lbl-trash")),
+                item("all-mail", "All Mail", MxrSidebarLens(kind: "all_mail"))
+            ]),
+            MxrSidebarSection(id: "labels", title: "Labels", items: [familyLabel, workLabel, receiptsLabel].map { label in
+                item(label.id, label.name, MxrSidebarLens(kind: "label", labelId: label.id), color: label.color)
+            }),
+            MxrSidebarSection(id: "categories", title: "Categories", items: [
+                item("cat-travel", "Travel", MxrSidebarLens(kind: "category", categoryId: "cat-travel")),
+                item("cat-money", "Money", MxrSidebarLens(kind: "category", categoryId: "cat-money"))
+            ])
+        ])
+    }
+
+    public static func mailboxInbox() -> MxrMailboxResponse {
+        mailbox(lensKind: "inbox", labelID: nil, savedQuery: nil)
+    }
+
+    public static func mailbox(lensKind: String, labelID: String?, savedQuery: String?, accountID: String? = nil) -> MxrMailboxResponse {
+        let found = threads(rows(lensKind: lensKind, labelID: labelID, savedQuery: savedQuery)
+            .filter { accountID == nil || $0.account_id == accountID })
+        let nav = sidebar()
+        let title = nav.sections.flatMap(\.items).first { item in
+            if let labelID { return item.lens.labelId == labelID || item.lens.categoryId == labelID }
+            return item.lens.kind == lensKind
+        }?.label
         return MxrMailboxResponse(
-            sidebar: base.sidebar,
+            sidebar: nav,
             mailbox: MxrMailboxPage(
-                lensLabel: labelID ?? lensKind,
+                lensLabel: title ?? labelID ?? lensKind,
                 view: "threads",
-                counts: MxrMailboxCounts(unread: UInt64(rows.filter(\.unread).count), total: UInt64(rows.count)),
+                counts: MxrMailboxCounts(unread: UInt64(found.filter(\.unread).count), total: UInt64(found.count)),
                 has_more: false,
-                groups: rows.isEmpty ? [] : [MxrMessageGroup(id: "recent", label: "Recent", rows: rows)]
+                groups: found.isEmpty ? [] : [MxrMessageGroup(id: "recent", label: "Recent", rows: found)]
             )
         )
     }
@@ -919,37 +1048,33 @@ public enum SampleMailboxProvider {
         }
     }
 
-    static func sentRows() -> [MxrMessageRow] {
-        let now = Date()
-        return [
-            MxrMessageRow(
-                id: "msg-sent-pat",
-                account_id: workAccountID,
-                thread_id: "thr-pat-rustconf",
-                sender: "You",
-                subject: "Re: RustConf 2026 invite",
-                snippet: "Thanks Pat. I will check the dates and confirm by Thursday.",
-                date: now.addingTimeInterval(-10800),
-                to: [MxrAddress(name: "Pat Colleague", email: "pat@studio.example")],
-                message_count: 2,
-                message_ids: ["msg-sent-pat"]
-            ),
-            MxrMessageRow(
-                id: "msg-sent-maya",
-                account_id: personalAccountID,
-                thread_id: "thr-maya-visit",
-                sender: "You",
-                subject: "Re: Saturday arrival details",
-                snippet: "Perfect. I will meet you at arrivals in T5.",
-                date: now.addingTimeInterval(-252000),
-                to: [MxrAddress(name: "Maya Ortiz", email: "maya@family.example")],
-                message_count: 4,
-                message_ids: ["msg-sent-maya"]
-            )
-        ]
+    static func singleMessageThread(_ threadID: String) -> MxrThreadResponse? {
+        let detailed: Set<String> = ["thr-pat-rustconf", "thr-wendy-api", "thr-inv-2847"]
+        guard !detailed.contains(threadID),
+              let row = (inboxRows() + trashRows() + spamRows()).first(where: { $0.thread_id == threadID }) else { return nil }
+        let message = MxrMessageRow(
+            id: row.id,
+            account_id: row.account_id,
+            thread_id: threadID,
+            sender: row.sender,
+            sender_detail: row.sender_detail,
+            subject: row.subject,
+            snippet: row.snippet,
+            date: row.date,
+            to: [MxrAddress(name: "BK", email: "bk@studio.example")],
+            labels: row.labels,
+            unread: row.unread,
+            starred: row.starred
+        )
+        return MxrThreadResponse(
+            thread: MxrThreadInfo(id: threadID, account_id: row.account_id, subject: row.subject),
+            messages: [message],
+            bodies: [MxrMessageBody(message_id: row.id, text_plain: row.snippet, text_html: nil)]
+        )
     }
 
     public static func thread(for threadID: String) -> MxrThreadResponse {
+        if let single = singleMessageThread(threadID) { return single }
         let now = Date()
         let subject: String
         let sender: String

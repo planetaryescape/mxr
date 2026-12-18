@@ -53,6 +53,8 @@ public struct RuleEditorView: View {
     @State private var deletingPreview = false
     @State private var proof: ProofKind?
     @State private var confirmsDelete = false
+    @State private var permission: MxrPermissionRequired?
+    @State private var previewPermission: MxrPermissionRequired?
 
     public init(ruleID: String?) {
         _ruleKey = State(initialValue: ruleID)
@@ -172,6 +174,7 @@ public struct RuleEditorView: View {
         .sheet(item: $proof, onDismiss: { deletingPreview = false }) { kind in
             proofSheet(kind)
         }
+        .permissionSheet($permission)
     }
 
     private var editor: some View {
@@ -456,6 +459,10 @@ public struct RuleEditorView: View {
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.top, MXSpace.m)
             }
+        } else if case .failed(let failedPlan, _) = preview, failedPlan == plan, let previewPermission {
+            PermissionNeededView(permission: previewPermission) { previewReload += 1 }
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.vertical, MXSpace.s)
         } else if case .failed(let failedPlan, let message) = preview, failedPlan == plan {
             MXErrorState(
                 title: "The dry run failed.",
@@ -732,9 +739,11 @@ public struct RuleEditorView: View {
         do {
             let result = try await service.preview(plan)
             guard !Task.isCancelled else { return }
+            previewPermission = nil
             preview = result.map { .loaded(plan, $0) } ?? .idle
         } catch {
             guard !Task.isCancelled else { return }
+            previewPermission = MxrPermissionRequired.from(error)
             preview = .failed(plan, RulesService.message(for: error))
         }
     }
@@ -785,6 +794,10 @@ public struct RuleEditorView: View {
 
     private func show(error: Error) {
         MXHaptics.shared.failure()
+        if let needed = MxrPermissionRequired.from(error) {
+            permission = needed
+            return
+        }
         let message = RulesService.message(for: error)
         if let field = RuleEditorRules.field(forServerError: message) {
             fieldErrors[field] = message
@@ -840,7 +853,11 @@ public struct RuleEditorView: View {
                     canUndo: mutationID != nil
                 ) {
                     guard let mutationID else { return }
-                    _ = try? await store.api.undoMutation(mutationID: mutationID)
+                    do {
+                        _ = try await store.api.undoMutation(mutationID: mutationID)
+                    } catch {
+                        ModeFeedback.failed(store, error, "Could not undo.")
+                    }
                     await store.refreshAll()
                 })
                 previewReload += 1

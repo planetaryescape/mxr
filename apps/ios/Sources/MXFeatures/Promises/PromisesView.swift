@@ -214,7 +214,7 @@ public struct PromisesView: View {
             }
         } catch {
             hidden.show(id)
-            ModeFeedback.failed(store, "Could not mark it done.")
+            ModeFeedback.failed(store, error, "Could not mark it done.")
         }
     }
 

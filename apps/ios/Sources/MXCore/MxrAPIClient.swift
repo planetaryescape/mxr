@@ -81,9 +81,10 @@ public actor MxrAPIClient {
     private let encoder: JSONEncoder
     private var inlineETags: [String: String] = [:]
 
-    public init(credentials: MxrCredentials? = nil) {
+    public init(credentials: MxrCredentials? = nil, protocolClasses: [AnyClass]? = nil) {
         self.credentials = credentials
         let config = URLSessionConfiguration.default
+        if let protocolClasses { config.protocolClasses = protocolClasses }
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 60
         config.httpCookieAcceptPolicy = .never

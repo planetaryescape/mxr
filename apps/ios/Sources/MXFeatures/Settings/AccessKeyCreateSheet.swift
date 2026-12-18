@@ -11,6 +11,7 @@ struct AccessKeyCreateSheet: View {
     @State private var selected: Set<String> = [MxrRemoteCapability.read]
     @State private var isCreating = false
     @State private var problem: String?
+    @State private var permission: MxrPermissionRequired?
     @State private var created: MxrCreatedAccessKey?
 
     private var choices: [String] { MxrRemoteCapability.keyCreationChoices(own: ownCapabilities) }
@@ -60,6 +61,7 @@ struct AccessKeyCreateSheet: View {
         }
         .presentationDetents([.large])
         .interactiveDismissDisabled(isCreating || created != nil)
+        .permissionSheet($permission)
     }
 
     private var form: some View {
@@ -156,6 +158,7 @@ struct AccessKeyCreateSheet: View {
             MXHaptics.shared.pairingApproved()
         } catch {
             MXHaptics.shared.failure()
+            permission = MxrPermissionRequired.from(error)
             problem = SettingsProblem(error, doing: "create the key").message
         }
     }

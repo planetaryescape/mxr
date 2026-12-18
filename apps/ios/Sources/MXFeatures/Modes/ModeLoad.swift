@@ -120,6 +120,11 @@ enum ModeFeedback {
         store.showToast(UndoToastState(message: message, glyphName: MXGlyph.warning.systemName, canUndo: false))
     }
 
+    static func failed(_ store: AppStore, _ error: Error, _ message: String) {
+        if store.askForPermission(ifNeededBy: error) { return }
+        failed(store, message)
+    }
+
     static func done(_ store: AppStore, _ message: String, glyph: MXGlyph, undo: (@MainActor @Sendable () async -> Void)? = nil) {
         store.showToast(UndoToastState(message: message, glyphName: glyph.systemName, canUndo: undo != nil, onUndo: undo))
     }

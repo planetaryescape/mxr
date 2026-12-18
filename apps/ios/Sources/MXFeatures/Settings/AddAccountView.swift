@@ -373,6 +373,7 @@ struct AddAccountView: View {
             result = outcome
             if !outcome.ok { MXHaptics.shared.failure() }
         } catch {
+            if store.askForPermission(ifNeededBy: error) { return }
             MXHaptics.shared.failure()
             if let needed = MxrPermissionRequired.from(error) {
                 permission = needed
@@ -403,6 +404,7 @@ struct AddAccountView: View {
             }
             await finished("Account connected")
         } catch {
+            if store.askForPermission(ifNeededBy: error) { return }
             MXHaptics.shared.failure()
             if let needed = MxrPermissionRequired.from(error) {
                 permission = needed

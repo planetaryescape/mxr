@@ -365,6 +365,7 @@ struct AskStepsView: View {
             store.showToast(UndoToastState(message: "Undone.", glyphName: MXGlyph.undo.systemName, canUndo: false))
             await store.refreshSecondaryModes()
         } catch {
+            if store.askForPermission(ifNeededBy: error) { return }
             MXHaptics.shared.failure()
             store.showToast(UndoToastState(
                 message: "Could not undo that. Its undo window may have passed.",
@@ -708,6 +709,7 @@ struct AskHistorySheet: View {
     @State private var isLoading = false
     @State private var deleteProof: MxrAskDeleteResult?
     @State private var deletingID: String?
+    @State private var permission: MxrPermissionRequired?
 
     var body: some View {
         NavigationStack {
@@ -740,6 +742,7 @@ struct AskHistorySheet: View {
                 Text("Delete \"\(proof.title.isEmpty ? "Untitled" : proof.title)\" and its \(proof.message_count) messages? This can't be undone.")
             }
         }
+        .permissionSheet($permission)
         .task { await load() }
         .presentationDetents([.medium, .large])
         .presentationBackground(theme.inkOverlay)
@@ -838,6 +841,10 @@ struct AskHistorySheet: View {
         do {
             deleteProof = try await store.api.deleteAskConversation(id: summary.id, dryRun: true)
         } catch {
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not delete this conversation. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,
@@ -859,6 +866,10 @@ struct AskHistorySheet: View {
             }
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not delete this conversation. \(error.localizedDescription)",
                 glyphName: MXGlyph.warning.systemName,

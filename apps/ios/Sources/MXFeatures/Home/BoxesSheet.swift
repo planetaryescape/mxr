@@ -86,10 +86,10 @@ public struct BoxesSheet: View {
 
     private var moreBoxes: [Box] {
         [
-            Box(id: "owed", title: "Owed", glyph: .owed, count: 0, route: .owed),
+            Box(id: "owed", title: "Owed", glyph: .owed, count: store.boxCount("owed"), route: .owed),
             Box(id: "focus", title: "Focus", glyph: .focus, count: 0, route: .focus),
-            Box(id: "promises", title: "Promises", glyph: .promises, count: 0, route: .promises),
-            Box(id: "deliveries", title: "Deliveries", glyph: .deliveries, count: 0, route: .deliveries),
+            Box(id: "promises", title: "Promises", glyph: .promises, count: store.boxCount("promises"), route: .promises),
+            Box(id: "deliveries", title: "Deliveries", glyph: .deliveries, count: store.boxCount("deliveries"), route: .deliveries),
             Box(id: "activity", title: "Activity", glyph: .activity, count: 0, route: .activity),
             Box(id: "analytics", title: "Analytics", glyph: .analytics, count: 0, route: .analytics)
         ]
@@ -246,6 +246,7 @@ public struct BoxesSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(theme.inkOverlay)
+        .task { await store.loadBoxCounts() }
     }
 
     private func tile(_ box: Box) -> some View {

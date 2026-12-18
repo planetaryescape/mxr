@@ -189,6 +189,8 @@ public final class AppStore {
     public var recentSearches: [String] = []
     public var senderCanvasOverrides: [String: EmailCanvasMode] = [:]
     public var trustedImageSenders: Set<String> = []
+    public var permissionPrompt: MxrPermissionRequired?
+    public var boxCounts: MxrBoxCounts?
 
     public var isSyncing: Bool = false
     public var isOffline: Bool = false
@@ -337,6 +339,7 @@ public final class AppStore {
         subscriptionsData = SampleMailboxProvider.subscriptions()
         corrections = SampleMailboxProvider.corrections()
         mailboxCache["inbox"] = SampleMailboxProvider.mailboxInbox()
+        boxCounts = nil
         snoozePresets = SampleMailboxProvider.snoozePresets()
         savedSearches = [
             MxrSavedSearch(name: "Invoices this year", query: "subject:invoice newer_than:365d"),
@@ -412,6 +415,8 @@ public final class AppStore {
         mailboxCache = [:]
         drafts = []
         snoozed = []
+        boxCounts = nil
+        permissionPrompt = nil
         isOffline = false
         isSSEConnected = false
     }
@@ -469,6 +474,7 @@ public final class AppStore {
         if let snap = await cache.loadSnapshot(MxrMailboxResponse.self, key: "mailbox:inbox", namespace: namespace) {
             mailboxCache["inbox"] = snap.value
         }
+        await restoreBoxCounts(namespace: namespace)
         pendingOutboxCount = await cache.listPendingActions(namespace: namespace).count
     }
 
@@ -591,7 +597,7 @@ public final class AppStore {
         let key = labelID.map { "\(lensKind):\($0)" } ?? lensKind
         if isSampleMode {
             let savedQuery = lensKind == "saved_search" ? savedSearches.first { $0.name == labelID }?.query : nil
-            let page = SampleMailboxProvider.mailbox(lensKind: lensKind, labelID: labelID, savedQuery: savedQuery)
+            let page = SampleMailboxProvider.mailbox(lensKind: lensKind, labelID: labelID, savedQuery: savedQuery, accountID: selectedAccountID)
             mailboxCache[key] = page
             return page
         }

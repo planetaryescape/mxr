@@ -48,7 +48,7 @@ struct OwedRowActions {
                         try await store.api.undoMutation(mutationID: mutationID)
                         onUndone()
                     } catch {
-                        ModeFeedback.failed(store, "Could not undo.")
+                        ModeFeedback.failed(store, error, "Could not undo.")
                     }
                 }
             } else {
@@ -56,7 +56,7 @@ struct OwedRowActions {
             }
             return true
         } catch {
-            ModeFeedback.failed(store, "Could not mark \(label) done.")
+            ModeFeedback.failed(store, error, "Could not mark \(label) done.")
             return false
         }
     }
@@ -75,7 +75,7 @@ struct OwedRowActions {
                         try await store.api.undoMutation(mutationID: mutationID)
                         onUndone()
                     } catch {
-                        ModeFeedback.failed(store, "Could not undo.")
+                        ModeFeedback.failed(store, error, "Could not undo.")
                     }
                 }
             } else {
@@ -83,7 +83,7 @@ struct OwedRowActions {
             }
             return true
         } catch {
-            ModeFeedback.failed(store, "Could not put \(label) off.")
+            ModeFeedback.failed(store, error, "Could not put \(label) off.")
             return false
         }
     }

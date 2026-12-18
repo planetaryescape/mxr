@@ -19,6 +19,7 @@ public struct InvitesView: View {
     @State private var previewingID: String?
     @State private var pending: PendingReply?
     @State private var isSending = false
+    @State private var permission: MxrPermissionRequired?
 
     public init(onNavigate: @escaping (AppRoute) -> Void) {
         self.onNavigate = onNavigate
@@ -53,6 +54,7 @@ public struct InvitesView: View {
                 onCancel: { pending = nil }
             )
         }
+        .permissionSheet($permission)
     }
 
     @ViewBuilder
@@ -176,6 +178,10 @@ public struct InvitesView: View {
             pending = PendingReply(invite: invite, action: action, preview: preview)
         } catch {
             MXHaptics.shared.failure()
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "Could not prepare the reply. \(SystemText.errorMessage(error))",
                 glyphName: MXGlyph.warning.systemName,
@@ -195,6 +201,10 @@ public struct InvitesView: View {
         } catch {
             MXHaptics.shared.failure()
             pending = nil
+            if let needed = MxrPermissionRequired.from(error) {
+                permission = needed
+                return
+            }
             store.showToast(UndoToastState(
                 message: "The reply did not send. \(SystemText.errorMessage(error))",
                 glyphName: MXGlyph.warning.systemName,

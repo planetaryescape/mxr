@@ -5,6 +5,7 @@ export interface CalendarInviteData {
   id: string;
   account_id: string;
   message_id: string;
+  thread_id?: string | null;
   metadata: CalendarMetadataView;
   created_at: number;
   updated_at: number;

@@ -648,6 +648,15 @@ pub async fn run() -> anyhow::Result<()> {
                             archived_ids: Vec::new(),
                             message: format!("Unsubscribed from {}", pending.sender_email),
                         }),
+                        Ok(Response::Ok {
+                            data: ResponseData::UnsubscribePage { url },
+                        }) => Ok(UnsubscribeResultData {
+                            archived_ids: Vec::new(),
+                            message: format!(
+                                "Open {url} to finish unsubscribing from {}",
+                                pending.sender_email
+                            ),
+                        }),
                         Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                         Err(error) => Err(error),
                         _ => Err(MxrError::Ipc("unexpected response to Unsubscribe".into())),
@@ -665,6 +674,26 @@ pub async fn run() -> anyhow::Result<()> {
                     )
                     .await;
                     match purge_resp {
+                        Ok(Response::Ok {
+                            data: ResponseData::UnsubscribePurgeResult { result },
+                        }) if result.status
+                            == mxr_protocol::UnsubscribePurgeStatusData::OpenPage =>
+                        {
+                            Ok(UnsubscribeResultData {
+                                message: format!(
+                                    "Cleared {} messages from {}. Open {} to finish unsubscribing{}",
+                                    result.archived_count,
+                                    pending.sender_email,
+                                    result.open_url.as_deref().unwrap_or("the sender's page"),
+                                    result
+                                        .mutation_id
+                                        .as_ref()
+                                        .map(|id| format!(" (undo: {id})"))
+                                        .unwrap_or_default()
+                                ),
+                                archived_ids: result.message_ids,
+                            })
+                        }
                         Ok(Response::Ok {
                             data: ResponseData::UnsubscribePurgeResult { result },
                         }) if result.archived_count > 0 => Ok(UnsubscribeResultData {

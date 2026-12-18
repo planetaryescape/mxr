@@ -226,6 +226,7 @@ pub(super) fn required_feature(req: &Request) -> Option<DaemonFeature> {
         | Request::RebuildRelationshipProfiles { .. }
         | Request::ListCommitments { .. }
         | Request::ResolveCommitment { .. }
+        | Request::ReopenCommitment { .. }
         | Request::GetUserVoice { .. }
         | Request::RebuildUserVoice { .. }
         | Request::RefreshContacts

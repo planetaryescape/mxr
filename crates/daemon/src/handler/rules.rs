@@ -12,10 +12,20 @@ static SHELL_HOOK_WARNING_EMITTED: AtomicBool = AtomicBool::new(false);
 
 pub(super) async fn list_rules(state: &AppState) -> HandlerResult {
     let rows = state.store.list_rules().await?;
+    let stats = state.store.rule_fire_stats().await?;
     Ok(ResponseData::Rules {
         rules: rows
             .iter()
-            .map(|row| rule_json_with_form_fields(mxr_store::row_to_rule_json(row)))
+            .map(|row| {
+                let mut value = rule_json_with_form_fields(mxr_store::row_to_rule_json(row));
+                let fired = value["id"].as_str().and_then(|id| stats.get(id));
+                value["last_fired_at"] = fired.map_or(serde_json::Value::Null, |fired| {
+                    serde_json::Value::String(fired.last_fired_at.clone())
+                });
+                value["fire_count"] =
+                    serde_json::Value::from(fired.map_or(0, |fired| fired.fire_count));
+                value
+            })
             .collect(),
     })
 }

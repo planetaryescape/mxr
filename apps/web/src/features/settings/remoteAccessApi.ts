@@ -1,5 +1,9 @@
 import "webauthn-polyfills";
 
+import { EXPECTED_IPC_PROTOCOL_VERSION } from "@/lib/protocolCompatibility";
+
+export const PEER_PROTOCOL_HEADER = "x-mxr-protocol";
+
 export interface PasskeyRecord {
   credential_id: string;
   user_id: string;
@@ -94,11 +98,12 @@ class ApiHttpError extends Error {
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     credentials: "same-origin",
+    ...init,
     headers: {
       "Content-Type": "application/json",
+      [PEER_PROTOCOL_HEADER]: String(EXPECTED_IPC_PROTOCOL_VERSION),
       ...init?.headers,
     },
-    ...init,
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as ApiErrorBody;

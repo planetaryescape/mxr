@@ -111,9 +111,6 @@ public struct ArchiveView: View {
                     AccountMenuButton(onManageAccounts: onManageAccounts)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                RootSearchButton()
-            }
         }
         .mxOfflineBanner(store.offlineBannerMessage)
         .refreshable { await refresh() }

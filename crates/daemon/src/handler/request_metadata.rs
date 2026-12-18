@@ -171,6 +171,7 @@ pub(super) fn request_kind(req: &Request) -> &'static str {
         Request::RebuildRelationshipProfiles { .. } => "rebuild_relationship_profiles",
         Request::ListCommitments { .. } => "list_commitments",
         Request::ResolveCommitment { .. } => "resolve_commitment",
+        Request::ReopenCommitment { .. } => "reopen_commitment",
         Request::GetUserVoice { .. } => "get_user_voice",
         Request::RebuildUserVoice { .. } => "rebuild_user_voice",
         Request::HumanizerScore { .. } => "humanizer_score",

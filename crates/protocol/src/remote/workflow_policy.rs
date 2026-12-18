@@ -41,6 +41,7 @@ pub fn remote_triage_allowed(request: &crate::Request) -> bool {
             | crate::Request::DismissDelivery { .. }
             | crate::Request::ReopenDelivery { .. }
             | crate::Request::ResolveCommitment { .. }
+            | crate::Request::ReopenCommitment { .. }
             | crate::Request::SetScreenerDecision { .. }
             | crate::Request::ClearScreenerDecision { .. }
             | crate::Request::DismissDeskThreads { .. }
@@ -80,6 +81,53 @@ pub fn remote_triage_allowed(request: &crate::Request) -> bool {
             | crate::Request::SweepPlace { .. }
             | crate::Request::ResolveDeskItems { .. }
             | crate::Request::DeferThreads { .. }
+            | crate::Request::ScanDeliveries { .. }
+            | crate::Request::RebuildAnalytics
+            | crate::Request::WatchCadence { .. }
+            | crate::Request::UnwatchCadence { .. }
+    )
+}
+
+pub fn remote_admin_allowed(request: &crate::Request) -> bool {
+    matches!(
+        request,
+        crate::Request::RemoteAuthority {
+            request: crate::RemoteRequest::Clients
+                | crate::RemoteRequest::AccessKeys
+                | crate::RemoteRequest::CreateAccessKey { .. }
+                | crate::RemoteRequest::RevokeClient { .. }
+                | crate::RemoteRequest::Pairings
+                | crate::RemoteRequest::ApprovePairing { .. }
+                | crate::RemoteRequest::RejectPairing { .. }
+                | crate::RemoteRequest::ListBrowserApprovals
+                | crate::RemoteRequest::ApproveBrowserApproval { .. }
+                | crate::RemoteRequest::RejectBrowserApproval { .. }
+                | crate::RemoteRequest::ListPasskeys
+                | crate::RemoteRequest::DeletePasskey { .. }
+        } | crate::Request::StartAuthSession { .. }
+            | crate::Request::GetAuthSession { .. }
+            | crate::Request::CancelAuthSession { .. }
+            | crate::Request::CompleteAuthSession { .. }
+            | crate::Request::AuthorizeAccountConfig { .. }
+            | crate::Request::UpsertAccountConfig { .. }
+            | crate::Request::TestAccountConfig { .. }
+            | crate::Request::RepairAccountConfig { .. }
+            | crate::Request::DisableAccountConfig { .. }
+            | crate::Request::RemoveAccountConfig { .. }
+            | crate::Request::SetDefaultAccount { .. }
+            | crate::Request::SetAccountIdentity { .. }
+            | crate::Request::AddAccountAddress { .. }
+            | crate::Request::RemoveAccountAddress { .. }
+            | crate::Request::SetPrimaryAccountAddress { .. }
+            | crate::Request::SetAssistantModel { .. }
+            | crate::Request::EnableSemantic { .. }
+            | crate::Request::BackfillSemantic
+            | crate::Request::ReindexSemantic { .. }
+            | crate::Request::InstallSemanticProfile { .. }
+            | crate::Request::UseSemanticProfile { .. }
+            | crate::Request::RedactActivity { .. }
+            | crate::Request::PauseActivity { .. }
+            | crate::Request::ResumeActivity
     )
 }
 

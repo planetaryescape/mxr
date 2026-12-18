@@ -106,6 +106,8 @@ pub struct ActivityFilter {
     pub tiers: Vec<String>,
     pub query: Option<String>,
     pub include_redacted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exclude_action_prefix: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -316,20 +318,34 @@ impl Store {
 
     /// Tombstone rows by id. `context_json` is cleared so the FTS trigger
     /// removes the row from the index too.
-    pub async fn redact_activity_by_ids(&self, ids: &[i64]) -> sqlx::Result<u64> {
+    pub async fn redact_activity_by_ids(
+        &self,
+        ids: &[i64],
+        exclude_action_prefix: Option<&str>,
+    ) -> sqlx::Result<u64> {
         if ids.is_empty() {
             return Ok(0);
         }
-        let mut qb: QueryBuilder<sqlx::Sqlite> = QueryBuilder::new(
-            "UPDATE user_activity SET redacted = 1, context_json = NULL WHERE id IN (",
-        );
-        let mut sep = qb.separated(", ");
-        for id in ids {
-            sep.push_bind(*id);
-        }
-        qb.push(")");
+        let mut qb: QueryBuilder<sqlx::Sqlite> =
+            QueryBuilder::new("UPDATE user_activity SET redacted = 1, context_json = NULL WHERE");
+        push_id_clauses(&mut qb, ids, exclude_action_prefix);
         let result = qb.build().execute(self.writer()).await?;
         Ok(result.rows_affected())
+    }
+
+    pub async fn count_activity_ids(
+        &self,
+        ids: &[i64],
+        exclude_action_prefix: Option<&str>,
+    ) -> sqlx::Result<i64> {
+        if ids.is_empty() {
+            return Ok(0);
+        }
+        let mut qb: QueryBuilder<sqlx::Sqlite> =
+            QueryBuilder::new("SELECT COUNT(*) FROM user_activity WHERE");
+        push_id_clauses(&mut qb, ids, exclude_action_prefix);
+        let row = qb.build().fetch_one(self.reader()).await?;
+        row.try_get::<i64, _>(0)
     }
 
     /// Tombstone rows by filter. Useful for `mxr activity clear --last 1h`.
@@ -561,7 +577,28 @@ impl Store {
     }
 }
 
+fn push_id_clauses(
+    qb: &mut QueryBuilder<sqlx::Sqlite>,
+    ids: &[i64],
+    exclude_action_prefix: Option<&str>,
+) {
+    qb.push(" id IN (");
+    let mut sep = qb.separated(", ");
+    for id in ids {
+        sep.push_bind(*id);
+    }
+    qb.push(")");
+    if let Some(prefix) = exclude_action_prefix {
+        qb.push(" AND action NOT LIKE ");
+        qb.push_bind(format!("{prefix}%"));
+    }
+}
+
 fn push_filter_clauses(qb: &mut QueryBuilder<sqlx::Sqlite>, filter: &ActivityFilter) {
+    if let Some(ref prefix) = filter.exclude_action_prefix {
+        qb.push(" AND action NOT LIKE ");
+        qb.push_bind(format!("{prefix}%"));
+    }
     if let Some(since) = filter.since {
         qb.push(" AND ts >= ");
         qb.push_bind(since);
@@ -832,7 +869,7 @@ mod tests {
             .await
             .unwrap();
 
-        let n = store.redact_activity_by_ids(&[id]).await.unwrap();
+        let n = store.redact_activity_by_ids(&[id], None).await.unwrap();
         assert_eq!(n, 1);
 
         let default_page = store
@@ -994,5 +1031,61 @@ mod tests {
             .unwrap();
         assert_eq!(remaining.rows.len(), 1);
         assert_eq!(remaining.rows[0].action, "search.run");
+    }
+
+    #[tokio::test]
+    async fn redact_can_leave_rows_with_a_protected_action_prefix() {
+        let store = fresh_store().await;
+        let read = store
+            .record_activity(ins(
+                100,
+                "mail.read",
+                Tier::Important,
+                "tui",
+                None,
+                None,
+                None,
+            ))
+            .await
+            .unwrap();
+        let paused = store
+            .record_activity(ins(
+                200,
+                "activity.paused",
+                Tier::Important,
+                "daemon",
+                None,
+                None,
+                None,
+            ))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            store
+                .count_activity_ids(&[read, paused], Some("activity."))
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            store
+                .redact_activity_by_ids(&[read, paused], Some("activity."))
+                .await
+                .unwrap(),
+            1
+        );
+        let filter = ActivityFilter {
+            include_redacted: true,
+            exclude_action_prefix: Some("activity.".into()),
+            ..ActivityFilter::default()
+        };
+        assert_eq!(store.redact_activity_by_filter(&filter).await.unwrap(), 1);
+        let remaining = store
+            .list_activity(&ActivityFilter::default(), 10, None)
+            .await
+            .unwrap();
+        assert_eq!(remaining.rows.len(), 1);
+        assert_eq!(remaining.rows[0].action, "activity.paused");
     }
 }

@@ -23,6 +23,12 @@ pub struct RuleLogInput<'a> {
     pub error: Option<&'a str>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleFireStats {
+    pub last_fired_at: String,
+    pub fire_count: i64,
+}
+
 impl super::Store {
     pub async fn upsert_rule(&self, rule: RuleRecordInput<'_>) -> Result<(), sqlx::Error> {
         let mut connection = self.writer().acquire().await?;
@@ -70,6 +76,29 @@ impl super::Store {
         .execute(self.writer())
         .await?;
         Ok(())
+    }
+
+    pub async fn rule_fire_stats(
+        &self,
+    ) -> Result<std::collections::HashMap<String, RuleFireStats>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT rule_id, MAX(timestamp) AS last_fired_at, COUNT(*) AS fire_count
+             FROM rule_execution_log WHERE success = 1 GROUP BY rule_id",
+        )
+        .fetch_all(self.reader())
+        .await?;
+        Ok(rows
+            .iter()
+            .map(|row| {
+                (
+                    row.get::<String, _>("rule_id"),
+                    RuleFireStats {
+                        last_fired_at: row.get::<String, _>("last_fired_at"),
+                        fire_count: row.get::<i64, _>("fire_count"),
+                    },
+                )
+            })
+            .collect())
     }
 
     pub async fn list_rule_logs(

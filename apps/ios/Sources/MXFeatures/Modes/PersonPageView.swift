@@ -114,7 +114,6 @@ public struct PersonPageView: View {
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar { bottomBar }
         .task(id: topicID) { await load() }
         .sheet(item: $moveTarget) { target in

@@ -75,14 +75,37 @@ async fn fixture(missing_profile: bool) -> Fixture {
                                         mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
                                     ),
                                     host_id: "synthetic-host".into(), workspace: owner(), client_id: client_id.clone(),
-                                    capabilities: vec![], attachment_transfer_supported: false, draft_attachment_upload_supported: false, draft_revision_supported: false, send_outcome_supported: false,
+                                    capabilities: vec![mxr_core::RemoteCapability::MailRead, mxr_core::RemoteCapability::RemoteAdmin], attachment_transfer_supported: false, draft_attachment_upload_supported: false, draft_revision_supported: false, send_outcome_supported: false,
                                 },
                                 Request::Ping => ResponseData::Pong,
+                                Request::Unsubscribe { .. } => ResponseData::UnsubscribePage {
+                                    url: "https://lists.example.com/leave".into(),
+                                },
                                 Request::GetTodoRunway { .. } => std::future::pending::<ResponseData>().await,
                                 other => panic!("unexpected remote request {other:?}"),
                             };
                             Response::Ok { data }
                         }
+                        IpcPayload::Request(Request::RemoteAuthority {
+                            request: mxr_protocol::RemoteRequest::ClaimPairing { .. },
+                        }) => Response::Ok {
+                            data: ResponseData::RemoteAuthority {
+                                response: mxr_protocol::RemoteResponse::Client {
+                                    client: mxr_core::RegisteredClient {
+                                        capabilities: vec![
+                                            mxr_core::RemoteCapability::MailRead,
+                                            mxr_core::RemoteCapability::RemoteAdmin,
+                                        ],
+                                        client_id: "synthetic-client".into(),
+                                        name: "phone".into(),
+                                        created_at: 1,
+                                        expires_at: i64::MAX,
+                                        revoked_at: None,
+                                    },
+                                    dry_run: false,
+                                },
+                            },
+                        },
                         IpcPayload::Request(Request::RemoteAuthority { .. }) => {
                             Response::Ok { data: ResponseData::Ack }
                         }
@@ -237,6 +260,136 @@ async fn paired_gateway_preserves_declared_kind_proof_and_workspace_and_rejects_
             before,
             "conflicting identity reached daemon admission"
         );
+        socket.close(None).await.expect("close");
+    }
+}
+
+#[tokio::test]
+async fn paired_gateway_hides_the_admin_grant_from_peers_that_cannot_decode_it() {
+    let fixture = fixture(false).await;
+    for (protocol_version, expected) in [
+        (
+            mxr_protocol::REMOTE_ADMIN_PROTOCOL_VERSION - 1,
+            vec![mxr_core::RemoteCapability::MailRead],
+        ),
+        (
+            IPC_PROTOCOL_VERSION,
+            vec![
+                mxr_core::RemoteCapability::MailRead,
+                mxr_core::RemoteCapability::RemoteAdmin,
+            ],
+        ),
+    ] {
+        let mut socket = connect(&fixture).await;
+        socket
+            .send(encode(
+                1,
+                ClientKind::Cli,
+                Request::DeclareClient {
+                    kind: ClientKind::Cli,
+                    protocol_version,
+                },
+            ))
+            .await
+            .expect("declare");
+        receive(&mut socket).await;
+        socket
+            .send(encode(2, ClientKind::Cli, Request::GetRemoteReady))
+            .await
+            .expect("ready");
+        let IpcPayload::Response(Response::Ok {
+            data: ResponseData::RemoteReady { capabilities, .. },
+        }) = receive(&mut socket).await.payload
+        else {
+            panic!("expected readiness");
+        };
+        assert_eq!(capabilities, expected, "protocol {protocol_version}");
+        socket.close(None).await.expect("close");
+    }
+}
+
+#[tokio::test]
+async fn pairing_claim_hides_the_admin_grant_unless_the_client_declares_it_can_decode_it() {
+    let fixture = fixture(false).await;
+    let base = fixture
+        .url
+        .replace("ws://", "http://")
+        .replace("/api/v1/remote/ipc", "/api/v1/remote/pairings");
+    let claim = serde_json::json!({
+        "action": "ClaimPairing",
+        "request_id": "pairing-1",
+        "mail_secret": "a".repeat(64),
+        "cleanup_secret": "b".repeat(64),
+    });
+    let client = reqwest::Client::new();
+    for (header, expected) in [
+        (None, serde_json::json!(["mail_read"])),
+        (Some("38"), serde_json::json!(["mail_read"])),
+        (Some("not-a-version"), serde_json::json!(["mail_read"])),
+        (Some("39"), serde_json::json!(["mail_read", "remote_admin"])),
+    ] {
+        let mut request = client.post(&base).json(&claim);
+        if let Some(header) = header {
+            request = request.header(mxr_protocol::PEER_PROTOCOL_HEADER, header);
+        }
+        let response = request.send().await.expect("claim");
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let body: serde_json::Value = response.json().await.expect("claim JSON");
+        assert_eq!(
+            body["data"]["response"]["client"]["capabilities"], expected,
+            "header {header:?}"
+        );
+        assert!(serde_json::from_value::<Response>(body).is_ok());
+    }
+}
+
+#[tokio::test]
+async fn paired_gateway_hands_older_peers_an_unsubscribe_page_as_a_failure_they_can_decode() {
+    let fixture = fixture(false).await;
+    for protocol_version in [
+        mxr_protocol::UNSUBSCRIBE_PAGE_PROTOCOL_VERSION - 1,
+        IPC_PROTOCOL_VERSION,
+    ] {
+        let mut socket = connect(&fixture).await;
+        socket
+            .send(encode(
+                1,
+                ClientKind::Cli,
+                Request::DeclareClient {
+                    kind: ClientKind::Cli,
+                    protocol_version,
+                },
+            ))
+            .await
+            .expect("declare");
+        receive(&mut socket).await;
+        socket
+            .send(encode(
+                2,
+                ClientKind::Cli,
+                Request::Unsubscribe {
+                    message_id: mxr_core::MessageId::new(),
+                },
+            ))
+            .await
+            .expect("unsubscribe");
+        let IpcPayload::Response(response) = receive(&mut socket).await.payload else {
+            panic!("expected a response");
+        };
+        if protocol_version >= mxr_protocol::UNSUBSCRIBE_PAGE_PROTOCOL_VERSION {
+            assert!(
+                matches!(&response, Response::Ok { data: ResponseData::UnsubscribePage { url } }
+                    if url == "https://lists.example.com/leave"),
+                "{response:?}"
+            );
+        } else {
+            assert!(
+                matches!(&response, Response::Error { code, details: Some(details), .. }
+                    if code == "unsubscribe_open_page"
+                        && details["url"] == "https://lists.example.com/leave"),
+                "{response:?}"
+            );
+        }
         socket.close(None).await.expect("close");
     }
 }

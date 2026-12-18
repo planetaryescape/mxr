@@ -22,6 +22,7 @@ mod activity_filters;
 mod arrival_routes;
 mod compose_and_scheduling;
 mod draft_attachment_bytes;
+mod invite_routes;
 mod merged_mailboxes;
 mod place_routes;
 mod record_routes;
@@ -1359,6 +1360,59 @@ async fn mailbox_endpoint_lists_envelopes() {
 }
 
 #[tokio::test]
+async fn subscriptions_endpoint_sends_open_counts() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let account_id = AccountId::new();
+    let mut subscription = sample_subscription(&account_id);
+    subscription.message_count = 10;
+    subscription.opened_count = 3;
+    subscription.archived_unread_count = 4;
+    let _ipc = spawn_fake_ipc_server(
+        &socket_path,
+        move |request| match request {
+            Request::ListSubscriptions {
+                account_id: None,
+                all_accounts: true,
+                limit: 100,
+            } => Some(Response::Ok {
+                data: ResponseData::Subscriptions {
+                    subscriptions: vec![subscription.clone()],
+                },
+            }),
+            _ => None,
+        },
+        None,
+    )
+    .await;
+
+    let addr = bind_and_serve(
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        0,
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
+    )
+    .await
+    .unwrap();
+
+    let response = test_http_client()
+        .get(format!(
+            "http://{addr}/api/v1/platform/subscriptions?limit=100"
+        ))
+        .header("x-mxr-bridge-token", TEST_AUTH_TOKEN)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), reqwest::StatusCode::OK);
+
+    let json: serde_json::Value = response.json().await.unwrap();
+    let row = &json["subscriptions"][0];
+    assert_eq!(row["sender_email"], "hello@readwise.io");
+    assert_eq!(row["message_count"], 10);
+    assert_eq!(row["opened_count"], 3);
+    assert_eq!(row["archived_unread_count"], 4);
+}
+
+#[tokio::test]
 async fn thread_endpoint_returns_messages_and_bodies() {
     let temp = TempDir::new().unwrap();
     let socket_path = temp.path().join("mxr.sock");
@@ -2679,6 +2733,7 @@ async fn unsubscribe_purge_dry_run_returns_would_affect_ids() {
                         mutation_id: None,
                         error: None,
                         preview_token: Some("tok".into()),
+                        open_url: None,
                     },
                 },
             }),

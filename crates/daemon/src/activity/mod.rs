@@ -202,7 +202,12 @@ async fn worker_loop(
                         continue;
                     }
                 }
-                let coalesce_eligible = matches!(entry.tier, Tier::Ephemeral | Tier::Standard);
+                let coalesce_eligible = matches!(entry.tier, Tier::Ephemeral | Tier::Standard)
+                    && entry
+                        .context
+                        .as_ref()
+                        .and_then(|context| context.get("mutation_id"))
+                        .is_none();
                 if coalesce_eligible {
                     let key: CompactionKey = (
                         entry.account_id.clone(),

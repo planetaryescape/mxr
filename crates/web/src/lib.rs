@@ -31,6 +31,7 @@ mod place_routes;
 mod promise_routes;
 mod reading_routes;
 mod record_routes;
+mod remote_admin;
 mod remote_authority;
 mod remote_browser;
 pub mod remote_gateway;
@@ -1953,14 +1954,18 @@ async fn unsubscribe(
     Json(request): Json<UnsubscribeRequest>,
 ) -> Result<Json<serde_json::Value>, BridgeError> {
     ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
-    let _ = ack_request(
+    match ipc_request(
         &state.config.socket_path,
         Request::Unsubscribe {
             message_id: parse_message_id(&request.message_id)?,
         },
     )
-    .await?;
-    Ok(Json(json!({ "ok": true })))
+    .await?
+    {
+        ResponseData::Ack => Ok(Json(json!({ "ok": true }))),
+        ResponseData::UnsubscribePage { url } => Ok(Json(json!({ "ok": true, "open_url": url }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
 }
 
 async fn unsubscribe_purge(
@@ -2503,6 +2508,7 @@ async fn start_auth_session(
             account: request.account,
             reauthorize: request.reauthorize,
             flow: request.flow,
+            redirect_port: request.redirect_port,
         },
     )
     .await?
@@ -2565,6 +2571,7 @@ async fn complete_auth_session(
         Request::CompleteAuthSession {
             session_id: mxr_protocol::AuthSessionId(session_id),
             save_account: request.save_account,
+            authorization: request.authorization,
         },
     )
     .await?
@@ -2830,6 +2837,35 @@ fn map_bridge_error(error: ClientError) -> BridgeError {
             details,
             ..
         } if code == "draft_revision_conflict" => BridgeError::DraftConflict { message, details },
+        ClientError::Daemon {
+            message,
+            code,
+            details,
+            ..
+        } if code == "remote_grant_required" || code == "remote_admin_refused" => {
+            BridgeError::Forbidden {
+                message,
+                code,
+                details,
+            }
+        }
+        ClientError::Daemon { message, code, .. }
+            if matches!(
+                code.as_str(),
+                "remote_target_not_found" | "remote_request_expired" | "remote_request_conflict"
+            ) =>
+        {
+            let status = match code.as_str() {
+                "remote_target_not_found" => StatusCode::NOT_FOUND,
+                "remote_request_expired" => StatusCode::GONE,
+                _ => StatusCode::CONFLICT,
+            };
+            BridgeError::RemoteTarget {
+                status,
+                message,
+                code,
+            }
+        }
         ClientError::Daemon {
             message,
             kind,
@@ -3766,6 +3802,8 @@ fn subscription_summary_view(subscription: SubscriptionSummary) -> serde_json::V
         "sender_name": subscription.sender_name,
         "sender_email": subscription.sender_email,
         "message_count": subscription.message_count,
+        "opened_count": subscription.opened_count,
+        "archived_unread_count": subscription.archived_unread_count,
         "latest_message_id": subscription.latest_message_id,
         "latest_thread_id": subscription.latest_thread_id,
         "latest_subject": subscription.latest_subject,
@@ -4937,9 +4975,34 @@ async fn list_invites(
     )
     .await?
     {
-        ResponseData::Invites { invites } => Ok(Json(json!({ "invites": invites }))),
+        ResponseData::Invites { invites } => {
+            let message_ids = invites
+                .iter()
+                .map(|invite| invite.message_id.clone())
+                .collect::<Vec<_>>();
+            let threads = list_envelopes_by_message_ids(&state.config.socket_path, &message_ids)
+                .await?
+                .into_iter()
+                .map(|envelope| (envelope.id, envelope.thread_id))
+                .collect::<HashMap<_, _>>();
+            let invites = invites
+                .iter()
+                .map(|invite| InviteView {
+                    thread_id: threads.get(&invite.message_id),
+                    invite,
+                })
+                .collect::<Vec<_>>();
+            Ok(Json(json!({ "invites": invites })))
+        }
         _ => Err(BridgeError::UnexpectedResponse),
     }
+}
+
+#[derive(Serialize)]
+struct InviteView<'a> {
+    #[serde(flatten)]
+    invite: &'a mxr_protocol::CalendarInviteData,
+    thread_id: Option<&'a ThreadId>,
 }
 
 #[derive(serde::Deserialize)]

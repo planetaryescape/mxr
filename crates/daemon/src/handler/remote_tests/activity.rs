@@ -103,3 +103,196 @@ async fn a_disabled_activity_log_drops_remote_actions() {
     assert!(matches!(response, Response::Ok { .. }), "{response:?}");
     assert!(recorded_archives(&state).await.is_empty());
 }
+
+async fn listed_archives(
+    state: &Arc<AppState>,
+    client_id: &str,
+    mail: &RemoteSecret,
+) -> Vec<mxr_protocol::ActivityEntry> {
+    crate::activity::settle(&state.activity).await;
+    let ResponseData::ActivityEntries { entries, .. } = remote::read(
+        state,
+        client_id,
+        mail,
+        &Request::ListActivity {
+            filter: mxr_protocol::ActivityFilter {
+                actions: vec!["mail.archive".into()],
+                ..Default::default()
+            },
+            limit: 10,
+            cursor: None,
+        },
+    )
+    .await
+    .unwrap() else {
+        panic!("expected activity entries");
+    };
+    entries
+}
+
+#[tokio::test]
+async fn an_archive_in_activity_carries_its_undo_id_until_it_is_undone() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let (client_id, mail) = workflow_client(
+        &state,
+        &[RemoteCapability::MailRead, RemoteCapability::MailTriage],
+    )
+    .await;
+    let message_id = synced_message(&state).await;
+
+    let Response::Ok {
+        data: ResponseData::MutationResult { result },
+    } = archive_from_paired_client(&state, &client_id, &mail, message_id).await
+    else {
+        panic!("expected a mutation result");
+    };
+    let mutation_id = result.mutation_id.expect("archive is undoable");
+
+    let entries = listed_archives(&state, &client_id, &mail).await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries[0].mutation_id.as_deref(),
+        Some(mutation_id.as_str())
+    );
+
+    remote::read(
+        &state,
+        &client_id,
+        &mail,
+        &Request::UndoMutation {
+            mutation_id: mutation_id.clone(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let entries = listed_archives(&state, &client_id, &mail).await;
+    let archive = entries
+        .iter()
+        .find(|entry| {
+            entry
+                .context
+                .as_ref()
+                .and_then(|c| c.get("mutation_id"))
+                .is_some()
+        })
+        .expect("the archive row keeps its recorded id");
+    assert_eq!(
+        archive.mutation_id, None,
+        "a spent undo is not offered again"
+    );
+}
+
+#[tokio::test]
+async fn an_expired_undo_is_not_offered_from_activity() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let (client_id, mail) = workflow_client(
+        &state,
+        &[RemoteCapability::MailRead, RemoteCapability::MailTriage],
+    )
+    .await;
+    let message_id = synced_message(&state).await;
+    archive_from_paired_client(&state, &client_id, &mail, message_id).await;
+    state
+        .store
+        .prune_expired_undo_entries(chrono::Utc::now().timestamp() + 3600)
+        .await
+        .unwrap();
+
+    let entries = listed_archives(&state, &client_id, &mail).await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].mutation_id, None);
+}
+
+async fn log_markers(state: &AppState) -> Vec<ActivityRow> {
+    crate::activity::settle(&state.activity).await;
+    state
+        .store
+        .list_activity(
+            &ActivityFilter {
+                action_prefix: Some("activity.".into()),
+                include_redacted: true,
+                ..Default::default()
+            },
+            20,
+            None,
+        )
+        .await
+        .unwrap()
+        .rows
+}
+
+#[tokio::test]
+async fn a_remote_pause_resume_and_redact_stay_in_the_log_and_cannot_be_redacted() {
+    let state = Arc::new(AppState::in_memory().await.unwrap());
+    let (admin_id, admin_mail) = workflow_client(&state, &[RemoteCapability::MailRead]).await;
+    state
+        .store
+        .grant_remote_client(
+            &admin_id,
+            &[RemoteCapability::RemoteAdmin],
+            false,
+            chrono::Utc::now().timestamp(),
+        )
+        .await
+        .unwrap();
+    let remote = |request: Request| {
+        let state = state.clone();
+        let admin_id = admin_id.clone();
+        let admin_mail = admin_mail.clone();
+        async move {
+            remote::read(&state, &admin_id, &admin_mail, &request)
+                .await
+                .unwrap()
+        }
+    };
+
+    remote(Request::PauseActivity { until_ts: None }).await;
+    remote(Request::ResumeActivity).await;
+    crate::activity::settle(&state.activity).await;
+    let everything = mxr_protocol::ActivityFilter {
+        include_redacted: true,
+        ..Default::default()
+    };
+    let ResponseData::ActivityAffected { count, .. } = remote(Request::RedactActivity {
+        ids: Vec::new(),
+        filter: Some(everything.clone()),
+        dry_run: true,
+    })
+    .await
+    else {
+        panic!("expected a redact preview");
+    };
+    assert_eq!(
+        count, 0,
+        "the log's own markers are not offered for redaction"
+    );
+    remote(Request::RedactActivity {
+        ids: Vec::new(),
+        filter: Some(everything),
+        dry_run: false,
+    })
+    .await;
+    let ids: Vec<i64> = log_markers(&state).await.iter().map(|row| row.id).collect();
+    remote(Request::RedactActivity {
+        ids,
+        filter: None,
+        dry_run: false,
+    })
+    .await;
+
+    let markers = log_markers(&state).await;
+    let actions: Vec<&str> = markers.iter().map(|row| row.action.as_str()).collect();
+    for action in ["activity.paused", "activity.resumed", "activity.redacted"] {
+        assert!(
+            actions.contains(&action),
+            "{action} missing from {actions:?}"
+        );
+    }
+    for row in &markers {
+        assert!(!row.redacted, "{row:?} must stay visible");
+        let context: serde_json::Value =
+            serde_json::from_str(row.context_json.as_deref().unwrap()).unwrap();
+        assert_eq!(context["remote_client_id"], admin_id.as_str(), "{row:?}");
+    }
+}

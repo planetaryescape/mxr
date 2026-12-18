@@ -1162,6 +1162,7 @@ mod tests {
             tier: ActivityTier::Important,
             context: None,
             redacted: false,
+            mutation_id: None,
         }];
         render_list_table(&entries, None);
     }
@@ -1180,6 +1181,7 @@ mod tests {
             tier: ActivityTier::Important,
             context: None,
             redacted: false,
+            mutation_id: None,
         };
         let entries = vec![
             mk(0, "mail.read"),

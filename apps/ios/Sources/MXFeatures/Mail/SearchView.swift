@@ -22,6 +22,8 @@ public struct SearchView: View {
     @State private var showsSaveSearch = false
     @State private var saveName = ""
     @State private var isSavingSearch = false
+    @State private var snoozeTarget: MailThreadRowModel?
+    @State private var swipeCoordinator = MXSwipeCoordinator()
 
     public init(onNavigate: @escaping (AppRoute) -> Void) {
         self.onNavigate = onNavigate
@@ -67,12 +69,19 @@ public struct SearchView: View {
             }
             .padding(.bottom, 120)
         }
+        .environment(swipeCoordinator)
         .scrollDismissesKeyboard(.immediately)
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search mail")
         .onSubmit(of: .search) { run(query) }
+        .task(id: store.pendingSearchQuery) {
+            guard let pending = store.pendingSearchQuery else { return }
+            store.pendingSearchQuery = nil
+            query = pending
+            run(pending)
+        }
         .onChange(of: query) { _, newValue in
             if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 clearResults()
@@ -94,6 +103,11 @@ public struct SearchView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("It shows under Saved when the search box is empty.")
+        }
+        .sheet(item: $snoozeTarget) { target in
+            SnoozeScheduleSheet(title: "When should this come back?", actionLabel: "Snooze") { date, label in
+                snooze(target, until: date, label: label)
+            }
         }
         .onDisappear { searchTask?.cancel() }
     }
@@ -137,10 +151,44 @@ public struct SearchView: View {
         .padding(.bottom, MXSpace.s)
     }
 
+    private func askRow(question: String?) -> some View {
+        Button {
+            onNavigate(.ask(initialQuestion: question))
+        } label: {
+            HStack(spacing: MXSpace.m) {
+                MXIcon(.ask, size: .row)
+                    .foregroundStyle(theme.signal)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(question.map { "Ask: \($0)" } ?? "Ask about your mail")
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .lineLimit(1)
+                    Text(question == nil ? "Get an answer with the emails it comes from" : "Get an answer instead of a list")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text2)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: MXSpace.s)
+                MXIcon(.chevronRight, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, MXSpace.rowX)
+            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.mxRow)
+        .accessibilityIdentifier("search.ask")
+    }
+
     @ViewBuilder
     private var startSection: some View {
         let saved = store.savedSearches
         let recent = store.recentSearches
+        askRow(question: nil)
+            .padding(.top, MXSpace.s)
+        MXHairline()
         if saved.isEmpty && recent.isEmpty {
             MXEmptyState(
                 title: "Search all your mail.",
@@ -234,6 +282,9 @@ public struct SearchView: View {
 
     @ViewBuilder
     private func resultsSection(for text: String) -> some View {
+        askRow(question: text)
+            .padding(.top, MXSpace.s)
+        MXHairline()
         if let notice = phoneNotice {
             Text(notice)
                 .mxFont(.meta)
@@ -262,8 +313,8 @@ public struct SearchView: View {
                     isLit: store.litRowID == model.id,
                     isEditing: false,
                     isSelected: false,
-                    leading: nil,
-                    trailing: nil,
+                    leading: swipeEdges(model).leading,
+                    trailing: swipeEdges(model).trailing,
                     onTap: { open(model, at: offset, in: ids) }
                 )
                 MXHairline()
@@ -333,6 +384,57 @@ public struct SearchView: View {
             return "Only mail stored on this phone was searched. Try fewer words."
         }
         return mode == .meaning ? "Try Exact, or fewer words." : "Try Meaning, or fewer words."
+    }
+
+    private func swipeEdges(_ model: MailThreadRowModel) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
+        guard model.threadID != nil, !model.messageIDs.isEmpty else { return (nil, nil) }
+        let markRead = model.unread
+        let read = MXSwipeAction(
+            id: "read",
+            title: markRead ? "Mark read" : "Mark unread",
+            glyph: markRead ? .read : .unread,
+            tone: markRead ? .signal : .neutral,
+            removesRow: false
+        ) {
+            replace(model, with: model.with(unread: !markRead))
+            Task { await store.toggleRead(messageIDs: model.messageIDs, read: markRead) }
+        }
+        let star = MXSwipeAction(
+            id: "star",
+            title: model.starred ? "Remove star" : "Star",
+            glyph: model.starred ? .star : .starred,
+            tone: .cue,
+            removesRow: false
+        ) {
+            replace(model, with: model.with(starred: !model.starred))
+            Task { await store.toggleStar(messageIDs: model.messageIDs, starred: !model.starred) }
+        }
+        let done = MXSwipeAction(id: "done", title: "Done here", glyph: .doneHere, tone: .signal) {
+            guard let threadID = model.threadID else { return }
+            drop(model)
+            Task { await store.archiveMessages(model.messageIDs, threadID: threadID, label: model.secondary ?? model.primary) }
+        }
+        let snooze = MXSwipeAction(id: "snooze", title: "Snooze", glyph: .snooze, tone: .cue, opensSheet: true) {
+            snoozeTarget = model
+        }
+        return store.mailSwipes.edges([.read: read, .star: star, .done: done, .snooze: snooze])
+    }
+
+    private func replace(_ model: MailThreadRowModel, with updated: MailThreadRowModel) {
+        guard let index = results.firstIndex(where: { $0.id == model.id }) else { return }
+        results[index] = updated
+    }
+
+    private func drop(_ model: MailThreadRowModel) {
+        guard results.contains(where: { $0.id == model.id }) else { return }
+        results.removeAll { $0.id == model.id }
+        totalCount = max(0, totalCount - 1)
+    }
+
+    private func snooze(_ model: MailThreadRowModel, until date: Date, label: String) {
+        guard let threadID = model.threadID, let messageID = model.latestMessageID else { return }
+        drop(model)
+        Task { await store.snooze(messageID: messageID, threadID: threadID, until: MailText.iso(date), label: label) }
     }
 
     private func open(_ model: MailThreadRowModel, at offset: Int, in ids: [String]) {

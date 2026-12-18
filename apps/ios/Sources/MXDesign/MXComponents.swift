@@ -38,7 +38,7 @@ public struct MXAvatar: View {
         let tone = (slot ?? MXAccountSlot.resolve(name)).darkColors.fill
         let ink = theme.isDark ? tone : tone.mix(with: theme.text1, by: 0.45, in: .perceptual)
         Text(MXInitials.from(name))
-            .mxFont(.meta, weight: 600, mono: false)
+            .mxFont(diameter >= 48 ? .display : .meta, weight: 600, mono: false)
             .foregroundStyle(ink)
             .lineLimit(1)
             .minimumScaleFactor(0.5)
@@ -576,12 +576,12 @@ public struct MXPrimaryButtonStyle: ButtonStyle {
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+        let shape = Capsule(style: .continuous)
         return configuration.label
             .mxFont(.control, weight: 600)
             .foregroundStyle(isEnabled ? theme.onSignal : theme.text3)
             .padding(.horizontal, MXSpace.l)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: MXHit.min)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 48)
             .background(
                 shape.fill(isEnabled ? theme.signal.opacity(configuration.isPressed ? 0.85 : 1) : theme.inkFill)
             )
@@ -610,13 +610,13 @@ public struct MXSecondaryButtonStyle: ButtonStyle {
             .mxFont(.control)
             .foregroundStyle(tone.color(in: theme))
             .padding(.horizontal, MXSpace.l)
-            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: MXHit.min)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 48)
             .background(
-                RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+                Capsule(style: .continuous)
                     .fill(configuration.isPressed ? theme.inkLamp : theme.inkLamp.opacity(0))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+                Capsule(style: .continuous)
                     .strokeBorder(border, lineWidth: 1)
             )
             .opacity(isEnabled ? 1 : 0.5)
@@ -1124,61 +1124,6 @@ struct MXOverlayShadowModifier: ViewModifier {
     }
 }
 
-public struct MXComposeFloat<MenuContent: View>: View {
-    private let isHidden: Bool
-    private let accessibilityText: String
-    private let action: () -> Void
-    private let menu: MenuContent
-
-    @Environment(\.mxTheme) private var theme
-    @Environment(\.mxReducesMotion) private var reduceMotion
-
-    public init(
-        isHidden: Bool = false,
-        accessibilityLabel: String = "New message",
-        action: @escaping () -> Void,
-        @ViewBuilder menu: () -> MenuContent
-    ) {
-        self.isHidden = isHidden
-        self.accessibilityText = accessibilityLabel
-        self.action = action
-        self.menu = menu()
-    }
-
-    public var body: some View {
-        Menu {
-            menu
-        } label: {
-            MXGlyph.compose.image
-                .font(.system(size: MXIconSize.compose.pointSize, weight: .regular))
-                .foregroundStyle(theme.onSignal)
-                .frame(width: MXSize.composeFloat, height: MXSize.composeFloat)
-                .background(
-                    RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
-                        .fill(theme.signal)
-                )
-                .frame(width: MXHit.composeFloat, height: MXHit.composeFloat)
-                .contentShape(Rectangle())
-        } primaryAction: {
-            action()
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(accessibilityText))
-        .opacity(isHidden ? 0 : 1)
-        .offset(y: isHidden && !reduceMotion ? MXMotion.riseDistance : 0)
-        .allowsHitTesting(!isHidden)
-        .accessibilityHidden(isHidden)
-        .animation(MXMotion.easeOut(duration: MXMotion.fast), value: isHidden)
-    }
-}
-
-extension MXComposeFloat where MenuContent == EmptyView {
-    public init(isHidden: Bool = false, accessibilityLabel: String = "New message", action: @escaping () -> Void) {
-        self.init(isHidden: isHidden, accessibilityLabel: accessibilityLabel, action: action, menu: { EmptyView() })
-    }
-}
-
 public struct MXToastCountdown: Sendable {
     public let startedAt: Date
     public let window: TimeInterval
@@ -1626,7 +1571,7 @@ public struct MXModelMark: View {
     }
 
     public var body: some View {
-        Text(location == .local ? "model · local" : "model · cloud")
+        Text(location == .local ? "Made on your computer" : "Made in the cloud")
             .mxFont(.meta)
             .foregroundStyle(theme.text3)
     }

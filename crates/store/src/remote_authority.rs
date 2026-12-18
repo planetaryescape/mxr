@@ -13,6 +13,22 @@ pub const MAIL_CREDENTIAL_TTL_SECONDS: i64 = 90 * 24 * 60 * 60;
 pub const ACCESS_KEY_TTL_SECONDS: i64 = 10 * 365 * 24 * 60 * 60;
 const ACCESS_KEY_PAIRING_PREFIX: &str = "key:";
 
+#[derive(Debug, Clone, Copy)]
+pub enum RemoteTarget<'a> {
+    Client(&'a str),
+    Pairing(&'a str),
+    BrowserApproval(&'a str),
+    Passkey(&'a str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteTargetState {
+    Missing,
+    Expired,
+    Locked,
+    Live,
+}
+
 fn denied() -> sqlx::Error {
     sqlx::Error::Protocol("Remote authority denied; inspect pairing or registration state".into())
 }
@@ -58,8 +74,12 @@ fn pairing(row: &sqlx::sqlite::SqliteRow) -> PendingPairing {
     }
 }
 fn client(row: &sqlx::sqlite::SqliteRow) -> RegisteredClient {
+    let mut grants = capabilities(row);
+    if row.get::<bool, _>("allow_admin") {
+        grants.push(RemoteCapability::RemoteAdmin);
+    }
     RegisteredClient {
-        capabilities: capabilities(row),
+        capabilities: grants,
         client_id: row.get("client_id"),
         name: row.get("name"),
         created_at: row.get("created_at"),
@@ -86,9 +106,13 @@ fn validate_capabilities(
     let has_send = capabilities.contains(&RemoteCapability::MailSend);
     let has_triage = capabilities.contains(&RemoteCapability::MailTriage);
     let has_ai = capabilities.contains(&RemoteCapability::MailAi);
+    let has_admin = capabilities.contains(&RemoteCapability::RemoteAdmin);
     if !(has_read
         && capabilities.len()
-            == 1 + usize::from(has_send) + usize::from(has_triage) + usize::from(has_ai))
+            == 1 + usize::from(has_send)
+                + usize::from(has_triage)
+                + usize::from(has_ai)
+                + usize::from(has_admin))
     {
         return Err(denied());
     }
@@ -101,6 +125,9 @@ fn validate_capabilities(
     }
     if has_ai {
         grants.push(RemoteCapability::MailAi);
+    }
+    if has_admin {
+        grants.push(RemoteCapability::RemoteAdmin);
     }
     Ok(grants)
 }
@@ -184,6 +211,43 @@ impl crate::Store {
         let rows = sqlx::query("SELECT * FROM remote_pairings WHERE expires_at>? AND failed_attempts<? ORDER BY request_id").bind(now).bind(MAX_CLAIM_FAILURES).fetch_all(self.reader()).await?;
         Ok(rows.iter().map(pairing).collect())
     }
+    /// Why a device-management target cannot be acted on, read without changing it.
+    pub async fn remote_target_state(
+        &self,
+        target: RemoteTarget<'_>,
+        now: i64,
+    ) -> Result<RemoteTargetState, sqlx::Error> {
+        let (sql, id) = match target {
+            RemoteTarget::Client(id) => (
+                "SELECT 0 AS expired, 0 AS locked FROM remote_clients WHERE client_id=?1",
+                id,
+            ),
+            RemoteTarget::Pairing(id) => (
+                "SELECT expires_at<=?2 AS expired, failed_attempts>=?3 AS locked FROM remote_pairings WHERE request_id=?1",
+                id,
+            ),
+            RemoteTarget::BrowserApproval(id) => (
+                "SELECT expires_at<=?2 AS expired, 0 AS locked FROM remote_browser_approvals WHERE request_id=?1",
+                id,
+            ),
+            RemoteTarget::Passkey(id) => (
+                "SELECT 0 AS expired, 0 AS locked FROM remote_passkeys WHERE credential_id=?1",
+                id,
+            ),
+        };
+        let row = sqlx::query(sql)
+            .bind(id)
+            .bind(now)
+            .bind(MAX_CLAIM_FAILURES)
+            .fetch_optional(self.reader())
+            .await?;
+        Ok(match row {
+            None => RemoteTargetState::Missing,
+            Some(row) if row.get::<bool, _>("locked") => RemoteTargetState::Locked,
+            Some(row) if row.get::<bool, _>("expired") => RemoteTargetState::Expired,
+            Some(_) => RemoteTargetState::Live,
+        })
+    }
     pub async fn remote_clients(&self) -> Result<Vec<RegisteredClient>, sqlx::Error> {
         let rows = sqlx::query("SELECT * FROM remote_clients ORDER BY client_id")
             .fetch_all(self.reader())
@@ -226,7 +290,7 @@ impl crate::Store {
             revoked_at: None,
         };
         let pairing_id = format!("{ACCESS_KEY_PAIRING_PREFIX}{client_id}");
-        sqlx::query("INSERT INTO remote_clients(client_id,pairing_id,name,mail_verifier,cleanup_verifier,created_at,expires_at,revoked_at,allow_send,allow_triage,allow_ai) VALUES(?,?,?,?,?,?,?,NULL,?,?,?)")
+        sqlx::query("INSERT INTO remote_clients(client_id,pairing_id,name,mail_verifier,cleanup_verifier,created_at,expires_at,revoked_at,allow_send,allow_triage,allow_ai,allow_admin) VALUES(?,?,?,?,?,?,?,NULL,?,?,?,?)")
             .bind(&result.client_id)
             .bind(&pairing_id)
             .bind(&result.name)
@@ -237,6 +301,7 @@ impl crate::Store {
             .bind(result.capabilities.contains(&RemoteCapability::MailSend))
             .bind(result.capabilities.contains(&RemoteCapability::MailTriage))
             .bind(result.capabilities.contains(&RemoteCapability::MailAi))
+            .bind(result.capabilities.contains(&RemoteCapability::RemoteAdmin))
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -497,6 +562,47 @@ impl crate::Store {
         if !dry_run {
             revoke_registration(&mut tx, id, now).await?;
             result.revoked_at = Some(result.revoked_at.unwrap_or(now));
+        }
+        tx.commit().await?;
+        Ok(result)
+    }
+    pub async fn grant_remote_client(
+        &self,
+        id: &str,
+        added: &[RemoteCapability],
+        dry_run: bool,
+        now: i64,
+    ) -> Result<RegisteredClient, sqlx::Error> {
+        if added.is_empty() {
+            return Err(denied());
+        }
+        let mut tx = self.writer().begin().await?;
+        valid_owner(&mut tx).await?;
+        let row = sqlx::query(
+            "SELECT * FROM remote_clients WHERE client_id=? AND revoked_at IS NULL AND expires_at>?",
+        )
+        .bind(id)
+        .bind(now)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(denied)?;
+        let mut result = client(&row);
+        let mut wanted = result.capabilities.clone();
+        for capability in added {
+            if !wanted.contains(capability) {
+                wanted.push(capability.clone());
+            }
+        }
+        result.capabilities = validate_capabilities(&wanted)?;
+        if !dry_run {
+            sqlx::query("UPDATE remote_clients SET allow_send=?,allow_triage=?,allow_ai=?,allow_admin=? WHERE client_id=?")
+                .bind(result.capabilities.contains(&RemoteCapability::MailSend))
+                .bind(result.capabilities.contains(&RemoteCapability::MailTriage))
+                .bind(result.capabilities.contains(&RemoteCapability::MailAi))
+                .bind(result.capabilities.contains(&RemoteCapability::RemoteAdmin))
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
         }
         tx.commit().await?;
         Ok(result)

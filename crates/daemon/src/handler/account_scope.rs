@@ -462,7 +462,8 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::ResolveDelivery { delivery_id }
         | Request::DismissDelivery { delivery_id }
         | Request::ReopenDelivery { delivery_id } => Targets(vec![T::Delivery(delivery_id)]),
-        Request::ResolveCommitment { commitment_id } => {
+        Request::ResolveCommitment { commitment_id }
+        | Request::ReopenCommitment { commitment_id } => {
             Targets(vec![T::Commitment(commitment_id)])
         }
         Request::GetDecision { id } => Targets(vec![T::Decision(id)]),

@@ -1739,6 +1739,22 @@ async fn resolve_commitment(
     passthrough(response)
 }
 
+async fn reopen_commitment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(commitment_id): Path<String>,
+    Query(auth): Query<AuthQuery>,
+) -> Result<Json<Value>, BridgeError> {
+    let response = dispatch(
+        &state,
+        &headers,
+        auth.token.as_deref(),
+        Request::ReopenCommitment { commitment_id },
+    )
+    .await?;
+    passthrough(response)
+}
+
 #[derive(Debug, Deserialize)]
 struct ThreadBriefingQuery {
     #[serde(default)]
@@ -3418,6 +3434,10 @@ pub fn extend_mail(router: Router<AppState>) -> Router<AppState> {
         .route(
             "/commitments/{commitment_id}/resolve",
             post(resolve_commitment),
+        )
+        .route(
+            "/commitments/{commitment_id}/reopen",
+            post(reopen_commitment),
         )
         .route("/threads/{thread_id}/briefing", get(get_thread_briefing))
         .route("/contacts/briefing", get(get_recipient_briefing))

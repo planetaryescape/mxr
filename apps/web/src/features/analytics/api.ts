@@ -26,8 +26,8 @@ export interface SubscriptionSummary {
   sender_email: string;
   sender_name?: string | null;
   message_count: number;
-  opened_count?: number;
-  archived_unread_count?: number;
+  opened_count: number;
+  archived_unread_count: number;
   latest_subject?: string;
   latest_snippet?: string;
   latest_message_id?: string;

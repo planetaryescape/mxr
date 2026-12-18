@@ -341,6 +341,8 @@ public final class AppStore {
         mailboxCache["inbox"] = SampleMailboxProvider.mailboxInbox()
         boxCounts = nil
         snoozePresets = SampleMailboxProvider.snoozePresets()
+        drafts = SampleMailboxProvider.drafts()
+        snoozed = SampleMailboxProvider.snoozed()
         savedSearches = [
             MxrSavedSearch(name: "Invoices this year", query: "subject:invoice newer_than:365d"),
             MxrSavedSearch(name: "From Pat, has attachment", query: "from:pat@studio.example has:attachment")

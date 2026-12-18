@@ -248,14 +248,18 @@ final class MxrJourneyTests: XCTestCase {
             ("boxes.mailbox.reply_later", "39b-reply-later"),
             ("boxes.mailbox.trash", "39c-trash"),
             ("boxes.mailbox.spam", "39e-spam"),
-            ("boxes.mailbox.starred", "39f-starred")
+            ("boxes.mailbox.starred", "39f-starred"),
+            ("boxes.mailbox.drafts", "39g-drafts"),
+            ("boxes.mailbox.snoozed", "39h-snoozed")
         ]
         let countedBoxes = ["boxes.owed": "Owed", "boxes.promises": "Promises", "boxes.deliveries": "Deliveries"]
         let mailboxSubjects: [String: String] = [
             "boxes.mailbox.sent": "Re: API design discussion for sync cursors",
             "boxes.mailbox.trash": "Lunch moved to next week",
             "boxes.mailbox.spam": "You were picked for a $500 gift card",
-            "boxes.mailbox.starred": "Saturday arrival details"
+            "boxes.mailbox.starred": "Saturday arrival details",
+            "boxes.mailbox.drafts": "Weekend plans",
+            "boxes.mailbox.snoozed": "Time to book your check-up"
         ]
         for (id, name) in boxScreens {
             let app = launchSample(theme: "midnight")
@@ -281,6 +285,14 @@ final class MxrJourneyTests: XCTestCase {
             }
             capture(name)
             assertStillSignedIn(app, name)
+            if id == "boxes.mailbox.drafts" {
+                let draft = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Weekend plans")).firstMatch
+                tapWhenSettled(draft)
+                let body = app.descendants(matching: .any).matching(NSPredicate(format: "value CONTAINS %@", "Saturday works for us")).firstMatch
+                XCTAssertTrue(body.waitForExistence(timeout: 5), "sample draft opens without its body")
+                capture("39i-draft-open")
+                assertStillSignedIn(app, "sample draft")
+            }
             if id == "boxes.rules", app.buttons["rules.new"].waitForExistence(timeout: 3) {
                 app.buttons["rules.new"].tap()
                 sleep(2)

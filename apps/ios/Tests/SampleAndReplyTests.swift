@@ -117,6 +117,24 @@ struct SampleMailboxLensTests {
         #expect(SampleMailboxProvider.thread(for: "thr-maya-visit").messages.first?.sender == "Maya Ortiz")
         #expect(SampleMailboxProvider.thread(for: "thr-pat-rustconf").messages.count == 2)
     }
+
+    @Test func sampleDraftsAndSnoozedMailAreNotEmpty() {
+        let drafts = SampleMailboxProvider.drafts()
+        #expect(drafts.count == 2)
+        #expect(drafts.allSatisfy { !SampleMailboxProvider.draftBody(id: $0.id).isEmpty })
+        let sidebar = SampleMailboxProvider.mailboxInbox().sidebar?.sections.flatMap(\.items) ?? []
+        #expect(sidebar.first { $0.id == "drafts" }?.total == UInt32(drafts.count))
+
+        let snoozed = SampleMailboxProvider.snoozed()
+        #expect(snoozed.count == 2)
+        for item in snoozed {
+            let thread = SampleMailboxProvider.thread(for: item.thread_id ?? "")
+            #expect(thread.thread.subject == item.subject, "\(item.message_id)")
+            #expect(thread.messages.map(\.id) == [item.message_id])
+            #expect(item.wake_at > Date())
+            #expect(!SampleMailboxProvider.inboxRows().contains { $0.thread_id == item.thread_id })
+        }
+    }
 }
 
 struct SampleSnoozePresetTests {

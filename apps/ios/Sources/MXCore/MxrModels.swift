@@ -3125,6 +3125,15 @@ public struct MxrSnoozedItem: Codable, Sendable, Identifiable {
         case message_id, thread_id, account_id, subject, sender, wake_at, until
     }
 
+    public init(message_id: String, thread_id: String?, account_id: String?, subject: String?, sender: String?, wake_at: Date) {
+        self.message_id = message_id
+        self.thread_id = thread_id
+        self.account_id = account_id
+        self.subject = subject
+        self.sender = sender
+        self.wake_at = wake_at
+    }
+
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         message_id = try c.decode(String.self, forKey: .message_id)

@@ -1,6 +1,6 @@
 # The iPhone app copies the web app and loses to Gmail
 
-**Status:** open, built and tested on a local branch, not yet committed or shipped · **Found:** 2026-12-17, BK tried TestFlight
+**Status:** fixed on `t3/mxr-ios-phone-first` (PRs #1306, #1311, #1312), waiting to merge to main in #1302. TestFlight build `202612180330` · **Found:** 2026-12-17, BK tried TestFlight
 build `202612170639` · **Source:** branch `t3/mxr-ios-mail-app` at `e038bcd94`
 
 BK installed the first TestFlight build and said he does not like it more than

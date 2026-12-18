@@ -276,6 +276,12 @@ final class ComposeModel {
             let locals = await store.cache.listLocalDrafts(namespace: namespace)
             if let local = locals.first(where: { $0.id == draftID }) {
                 apply(local)
+            } else if creds.isSampleMode, let sample = store.drafts.first(where: { $0.id == draftID }) {
+                accountID = sample.account_id
+                fromAddress = store.account(for: sample.account_id)?.email
+                to = sample.recipients
+                subject = sample.subject
+                body = SampleMailboxProvider.draftBody(id: draftID)
             }
             enqueueInitialAttachments(trigger.initialAttachments)
             return

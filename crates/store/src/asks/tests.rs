@@ -12,6 +12,7 @@ pub(super) fn answer(account: &AccountId, message: &mxr_core::Envelope) -> AskAs
         context_token: crate::asks_context_token().unwrap(),
         calendar: None,
         html: None,
+        llm_verdict: None,
         facts: AskFacts {
             zones: vec![],
             recipient_role: RecipientRole::Unknown,

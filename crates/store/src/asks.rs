@@ -59,6 +59,8 @@ pub struct AskSummary {
     pub owner_authored: bool,
     pub context_token: String,
     pub answers: Vec<mxr_core::asks::AskAnswer>,
+    #[serde(default)]
+    pub llm_verdict: Option<mxr_core::asks::AskLlmVerdict>,
 }
 
 impl From<AskAssessment> for AskSummary {
@@ -69,11 +71,36 @@ impl From<AskAssessment> for AskSummary {
             owner_authored: answer.facts.owner_authored,
             context_token: answer.context_token,
             answers: answer.units.into_iter().map(|unit| unit.answer).collect(),
+            llm_verdict: answer.llm_verdict,
         }
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct AsksLlmCandidate {
+    pub message_id: MessageId,
+    pub thread_id: ThreadId,
+    pub input_revision: i64,
+    pub from_name: Option<String>,
+    pub from_email: String,
+    pub to_addrs: String,
+    pub cc_addrs: String,
+    pub subject: String,
+    pub assessment: AskAssessment,
+}
+
 type CachedBodies = HashMap<MessageId, (Option<String>, Option<String>, String)>;
+type AsksLlmCandidateRow = (
+    String,
+    String,
+    i64,
+    Option<String>,
+    String,
+    String,
+    String,
+    String,
+    String,
+);
 
 impl super::Store {
     /// Full cached source parts for bounded asks batches. Desk snippets are
@@ -339,6 +366,193 @@ impl super::Store {
         }
         tx.commit().await?;
         Ok(answers)
+    }
+
+    pub async fn list_asks_llm_candidates(
+        &self,
+        account: &AccountId,
+        since: chrono::DateTime<chrono::Utc>,
+        limit: u32,
+    ) -> Result<Vec<AsksLlmCandidate>, sqlx::Error> {
+        let context = asks_context_token().map_err(sqlx::Error::Io)?;
+        let started_at = std::time::Instant::now();
+        let rows: Vec<AsksLlmCandidateRow> = sqlx::query_as(
+            "SELECT m.id, m.thread_id, a.input_revision, m.from_name, m.from_email, m.to_addrs, m.cc_addrs, m.subject, a.assessment_json
+             FROM messages m
+             JOIN mail_assessments a
+               ON a.message_id = m.id
+              AND a.account_id = m.account_id
+              AND a.policy_version = ?2
+             JOIN ask_view_summaries s
+               ON s.message_id = m.id
+              AND s.account_id = m.account_id
+              AND s.policy_version = ?2
+              AND s.input_revision = a.input_revision
+             JOIN assessment_effective_thread_inputs i
+               ON i.account_id = m.account_id
+              AND i.thread_id = m.thread_id
+              AND i.effective_revision = a.input_revision
+             WHERE m.account_id = ?1
+               AND m.date >= ?3
+               AND (m.flags & ?5) = 0
+               AND json_extract(a.assessment_json, '$.pending_body') = 0
+               AND json_extract(a.assessment_json, '$.context_token') = ?4
+               AND json_extract(a.assessment_json, '$.llm_verdict') IS NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM json_each(s.summary_json, '$.answers') u
+                   WHERE u.value IN ('asks_you', 'asks_you_to_reply', 'they_promised_you', 'you_asked_them', 'you_promised')
+               )
+               AND (
+                   (
+                       json_extract(a.assessment_json, '$.facts.owner_authored') = 0
+                       AND json_extract(a.assessment_json, '$.facts.owner_replied_afterwards') = 0
+                       AND json_extract(a.assessment_json, '$.facts.recipient_role') IN ('alone_to', 'shared_to')
+                       AND EXISTS (
+                           SELECT 1
+                           FROM message_labels ml
+                           JOIN labels l ON l.id = ml.label_id
+                           WHERE ml.message_id = m.id
+                             AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
+                       )
+                       AND EXISTS (
+                           SELECT 1
+                           FROM mail_assessments h
+                           WHERE h.message_id = m.id
+                             AND h.account_id = m.account_id
+                             AND h.policy_version = ?6
+                             AND h.input_revision = a.input_revision
+                             AND json_extract(h.assessment_json, '$.who') = 'person'
+                       )
+                   )
+                   OR (
+                       json_extract(a.assessment_json, '$.facts.owner_authored') = 1
+                       AND EXISTS (
+                           SELECT 1
+                           FROM messages peer
+                           JOIN message_labels ml ON ml.message_id = peer.id
+                           JOIN labels l ON l.id = ml.label_id
+                           JOIN mail_assessments h
+                             ON h.message_id = peer.id
+                            AND h.account_id = peer.account_id
+                            AND h.policy_version = ?6
+                           WHERE peer.account_id = m.account_id
+                             AND peer.thread_id = m.thread_id
+                             AND (peer.flags & ?5) = 0
+                             AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
+                             AND json_extract(h.assessment_json, '$.who') = 'person'
+                       )
+                   )
+               )
+             ORDER BY m.date DESC, m.id
+             LIMIT ?7",
+        )
+        .bind(account.as_str())
+        .bind(ASKS_POLICY_VERSION)
+        .bind(since.timestamp())
+        .bind(&context)
+        .bind(i64::from(
+            (mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits(),
+        ))
+        .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+        .bind(i64::from(limit))
+        .fetch_all(self.reader())
+        .await?;
+        trace_query("asks.llm_candidates", started_at, rows.len());
+        rows.into_iter()
+            .map(
+                |(
+                    message_id,
+                    thread_id,
+                    input_revision,
+                    from_name,
+                    from_email,
+                    to_addrs,
+                    cc_addrs,
+                    subject,
+                    json,
+                )| {
+                    Ok(AsksLlmCandidate {
+                        message_id: crate::decode_id(&message_id)?,
+                        thread_id: crate::decode_id(&thread_id)?,
+                        input_revision,
+                        from_name,
+                        from_email,
+                        to_addrs,
+                        cc_addrs,
+                        subject,
+                        assessment: decode_json(&json)?,
+                    })
+                },
+            )
+            .collect()
+    }
+
+    pub async fn save_asks_llm_enrichment(
+        &self,
+        account: &AccountId,
+        thread_id: &ThreadId,
+        expected_revision: i64,
+        expected_fingerprint: &str,
+        answer: &AskAssessment,
+    ) -> Result<bool, sqlx::Error> {
+        if &answer.account_id != account || answer.policy_version != ASKS_POLICY_VERSION {
+            return Err(sqlx::Error::Protocol(
+                "asks enrichment account or policy mismatch".into(),
+            ));
+        }
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let current_revision: Option<i64> = sqlx::query_scalar(
+            "SELECT effective_revision FROM assessment_effective_thread_inputs WHERE account_id = ?1 AND thread_id = ?2",
+        )
+        .bind(account.as_str())
+        .bind(thread_id.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if current_revision != Some(expected_revision) {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        let written = sqlx::query(
+            "UPDATE mail_assessments
+             SET assessment_json = ?5
+             WHERE message_id = ?1
+               AND account_id = ?2
+               AND policy_version = ?3
+               AND input_revision = ?4
+               AND input_fingerprint = ?6
+               AND json_extract(assessment_json, '$.llm_verdict') IS NULL",
+        )
+        .bind(answer.message_id.as_str())
+        .bind(account.as_str())
+        .bind(ASKS_POLICY_VERSION)
+        .bind(expected_revision)
+        .bind(encode_json(answer)?)
+        .bind(expected_fingerprint)
+        .execute(&mut *tx)
+        .await?;
+        if written.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        sqlx::query(
+            "INSERT INTO asks_projection_outbox(message_id, account_id, input_revision, input_fingerprint, context_token)
+             SELECT message_id, account_id, input_revision, input_fingerprint, ?3
+             FROM mail_assessments
+             WHERE message_id = ?1 AND policy_version = ?2
+             ON CONFLICT(message_id) DO UPDATE SET
+               input_revision = excluded.input_revision,
+               input_fingerprint = excluded.input_fingerprint,
+               context_token = excluded.context_token",
+        )
+        .bind(answer.message_id.as_str())
+        .bind(ASKS_POLICY_VERSION)
+        .bind(&answer.context_token)
+        .execute(&mut *tx)
+        .await?;
+        crate::asks_commitments::write(&mut tx, answer).await?;
+        tx.commit().await?;
+        self.change_feed().record();
+        Ok(true)
     }
 }
 

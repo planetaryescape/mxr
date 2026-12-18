@@ -1481,6 +1481,7 @@ const MIGRATIONS: &[Migration] = &[
     Migration { version: 131, name: "remote_browser_approval_parent", kind: MigrationKind::Composite(&[
         MigrationStep::AddColumn { table: "remote_browser_approvals", column: "approved_by_client_id", sql: "ALTER TABLE remote_browser_approvals ADD COLUMN approved_by_client_id TEXT" },
     ]) },
+    Migration { version: 132, name: "ask_summary_llm_verdict", kind: MigrationKind::Sql(include_str!("../migrations/132_ask_summary_llm_verdict.sql")) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2346,7 +2347,7 @@ pub(crate) mod tests {
                 (83..=106)
                     .chain([
                         108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
-                        123, 124, 125, 126, 127, 128, 129, 130, 131
+                        123, 124, 125, 126, 127, 128, 129, 130, 131, 132
                     ])
                     .collect::<Vec<_>>(),
                 "from {from}"

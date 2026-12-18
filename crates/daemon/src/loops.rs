@@ -1155,6 +1155,23 @@ pub(crate) async fn post_sync_classification(
         if let Err(error) = crate::handler::arrivals::place_pending(state, account_id).await {
             tracing::warn!(account = %account_id, %error, "placing arrivals failed");
         }
+        if !initial_backfill_in_progress {
+            match crate::handler::asks_llm::enrich_account(state, account_id, now).await {
+                Ok(enriched) if enriched.enriched > 0 => {
+                    if let Err(error) = crate::handler::assessments::replay_stored_projections(
+                        state, account_id, now,
+                    )
+                    .await
+                    {
+                        tracing::warn!(account = %account_id, %error, "asks projection replay failed after LLM enrichment");
+                    }
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(account = %account_id, %error, "asks LLM enrichment failed after sync");
+                }
+            }
+        }
     }
     crate::allocator::purge_unused();
 }

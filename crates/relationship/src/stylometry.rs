@@ -75,8 +75,19 @@ pub fn compute_metrics(text: &str) -> StylometryMetrics {
     }
 }
 
+/// Recency-weighted metrics for `texts`, and a hash of those messages.
+///
+/// The hash names the messages (id, text, and date). It does not include the
+/// recency weight, so it stays put when the clock moves and nothing else does.
 pub fn aggregate_metrics(texts: &[WeightedText<'_>]) -> (StylometryMetrics, String) {
-    let mut aggregate = MetricsAccumulator::new(Utc::now());
+    aggregate_metrics_at(texts, Utc::now())
+}
+
+pub(crate) fn aggregate_metrics_at(
+    texts: &[WeightedText<'_>],
+    now: DateTime<Utc>,
+) -> (StylometryMetrics, String) {
+    let mut aggregate = MetricsAccumulator::new(now);
     for text in texts {
         aggregate.add(&text.id, text.text, text.date, &compute_metrics(text.text));
     }
@@ -142,9 +153,7 @@ impl MetricsAccumulator {
         self.questions += metrics.questions_per_msg * weight;
         self.contractions += metrics.contraction_rate * weight;
         self.lowercase_openers += metrics.lowercase_opener_rate * weight;
-        self.hasher.update(id.as_bytes());
-        self.hasher.update(text.as_bytes());
-        self.hasher.update(format!("{weight:.6}").as_bytes());
+        hash_source_message(&mut self.hasher, id, text, date);
     }
 
     pub(crate) fn finish(self) -> (StylometryMetrics, String) {
@@ -169,6 +178,25 @@ impl MetricsAccumulator {
             base16ct::lower::encode_string(&self.hasher.finalize()),
         )
     }
+}
+
+/// Identity of one source message.
+///
+/// Recency weight is left out on purpose. Weight is `0.5^(age_days/90)` with
+/// `age_days` taken from `now`, so hashing it changes every time the clock
+/// crosses a day boundary for this message and an unchanged rebuild rewrites
+/// the stored style. The date stays in the identity: a corrected timestamp is
+/// a real source change, and the clock moving forward is not. Messages older
+/// than five years still leave the hash, because `add` returns before this
+/// runs once their weight hits zero. That is the window closing, not the
+/// daily tick of the weight.
+fn hash_source_message(hasher: &mut Sha256, id: &str, text: &str, date: DateTime<Utc>) {
+    hasher.update(id.as_bytes());
+    hasher.update([0]);
+    hasher.update(text.as_bytes());
+    hasher.update([0]);
+    hasher.update(date.timestamp().to_be_bytes());
+    hasher.update([0]);
 }
 
 fn rate(numerator: f64, denominator: f64) -> f64 {
@@ -226,4 +254,87 @@ fn extract_signoffs(text: &str) -> Vec<String> {
         .find(|line| known.iter().any(|known| line.eq_ignore_ascii_case(known)))
         .map(|line| vec![line.to_string()])
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn at(hour: u32, min: u32, sec: u32, day: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, day, hour, min, sec).unwrap()
+    }
+
+    /// The formatted recency weight the hash used to include. The fixture below
+    /// is pinned so this token changes across the clock steps: that is the
+    /// boundary that used to rewrite an unchanged style.
+    fn legacy_weight_token(now: DateTime<Utc>, date: DateTime<Utc>) -> String {
+        let age_days = (now - date).num_days().max(0) as f64;
+        let weight = if age_days > 365.0 * 5.0 {
+            0.0
+        } else {
+            0.5_f64.powf(age_days / 90.0)
+        };
+        format!("{weight:.6}")
+    }
+
+    #[test]
+    fn source_hash_ignores_clock_boundaries_for_unchanged_messages() {
+        let older = Utc.with_ymd_and_hms(2026, 5, 1, 12, 0, 0).unwrap();
+        let newer = Utc.with_ymd_and_hms(2026, 5, 1, 12, 7, 0).unwrap();
+        let casual = "hey!!! can you send it today???";
+        let formal =
+            "Dear Alice. Please find the quarterly reconciliation attached for your review.";
+        let texts = [
+            WeightedText {
+                id: "older".to_string(),
+                text: casual,
+                date: older,
+            },
+            WeightedText {
+                id: "newer".to_string(),
+                text: formal,
+                date: newer,
+            },
+        ];
+        // 12:06:59 -> 12:07:00 is one second, one minute-boundary, and the day
+        // the newer message's whole-day age increments. Same shape as the
+        // contact-style rebuild that failed in CI.
+        let before = at(12, 6, 59, 18);
+        let across_second = at(12, 7, 0, 18);
+        let across_minute = at(12, 7, 59, 18);
+        let across_day = at(12, 6, 59, 19);
+        let across_quarter = before + chrono::Duration::days(90);
+
+        assert_ne!(
+            legacy_weight_token(before, newer),
+            legacy_weight_token(across_second, newer),
+            "fixture must cross the recency-day boundary the old hash mixed in"
+        );
+        assert_ne!(
+            legacy_weight_token(before, newer),
+            legacy_weight_token(across_day, newer),
+        );
+
+        let baseline = aggregate_metrics_at(&texts, before).1;
+        assert!(!baseline.is_empty());
+        for now in [across_second, across_minute, across_day, across_quarter] {
+            assert_eq!(
+                aggregate_metrics_at(&texts, now).1,
+                baseline,
+                "source hash changed at {now}"
+            );
+        }
+
+        let edited = "Different words entirely, so the source really did change.";
+        let changed = [
+            texts[0].clone(),
+            WeightedText {
+                id: "newer".to_string(),
+                text: edited,
+                date: newer,
+            },
+        ];
+        assert_ne!(aggregate_metrics_at(&changed, before).1, baseline);
+    }
 }

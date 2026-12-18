@@ -8,6 +8,12 @@ public struct ReadingView: View {
     private let onManageAccounts: () -> Void
 
     @State private var shelf: ReadingShelf = .tonight
+    @State private var timeBudget: ReadingTimeBudget = .any
+    @State private var searchText = ""
+    @State private var semanticMessageIDs: Set<String> = []
+    @State private var semanticThreadIDs: Set<String> = []
+    @State private var isSearchingSemantic = false
+    @State private var safariItem: MailURLItem?
     @State private var swipeCoordinator = MXSwipeCoordinator()
     @State private var unsubscribeTarget: MxrReadingItem?
     @State private var isLoading = false
@@ -15,6 +21,36 @@ public struct ReadingView: View {
     enum ReadingShelf: Hashable {
         case tonight
         case later
+    }
+
+    enum ReadingTimeBudget: String, CaseIterable, Identifiable {
+        case any
+        case quick
+        case short
+        case medium
+        case long
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .any: return "Any time"
+            case .quick: return "3 min"
+            case .short: return "5 min"
+            case .medium: return "10 min"
+            case .long: return "15+ min"
+            }
+        }
+
+        func matches(minutes: Int) -> Bool {
+            switch self {
+            case .any: return true
+            case .quick: return minutes <= 3
+            case .short: return minutes <= 5
+            case .medium: return minutes <= 10
+            case .long: return minutes >= 15
+            }
+        }
     }
 
     public init(onNavigate: @escaping (AppRoute) -> Void, onManageAccounts: @escaping () -> Void = {}) {
@@ -34,12 +70,37 @@ public struct ReadingView: View {
         max(Int(store.readingData?.later_count ?? 0), laterItems.count)
     }
 
+    private var trimmedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isFiltering: Bool {
+        timeBudget != .any || !trimmedQuery.isEmpty
+    }
+
+    private var baseItems: [MxrReadingItem] {
+        if !trimmedQuery.isEmpty {
+            var seen = Set<String>()
+            return (tonightItems + laterItems).filter { seen.insert($0.item_key).inserted }
+        }
+        return shelf == .tonight ? tonightItems : laterItems
+    }
+
     private var visibleItems: [MxrReadingItem] {
-        shelf == .tonight ? tonightItems : laterItems
+        baseItems.filter { item in
+            guard timeBudget.matches(minutes: remainingMinutes(item)) else { return false }
+            guard !trimmedQuery.isEmpty else { return true }
+            return matchesLocally(item, query: trimmedQuery)
+                || semanticMessageIDs.contains(item.message_id)
+                || semanticThreadIDs.contains(item.thread_id)
+        }
     }
 
     private var headerDetail: String {
-        "Tonight's edition · \(MailText.plural(tonightItems.count, "issue"))"
+        if isFiltering {
+            return "\(MailText.plural(visibleItems.count, "issue")) matching"
+        }
+        return "Tonight's edition · \(MailText.plural(tonightItems.count, "issue"))"
     }
 
     public var body: some View {
@@ -55,7 +116,10 @@ public struct ReadingView: View {
                 )
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.top, MXSpace.s)
-                .padding(.bottom, MXSpace.m)
+
+                readingControls
+                    .padding(.top, MXSpace.m)
+                    .padding(.bottom, MXSpace.m)
 
                 MXSkeletonList(isLoading: store.readingData == nil && isLoading, rowCount: 6, hasLead: true) {
                     if visibleItems.isEmpty {
@@ -105,6 +169,13 @@ public struct ReadingView: View {
         .task {
             if store.readingData == nil { await refresh() }
         }
+        .task(id: trimmedQuery) {
+            await runSemanticSearch(query: trimmedQuery)
+        }
+        .sheet(item: $safariItem) { link in
+            SafariSheetView(url: link.url)
+                .ignoresSafeArea()
+        }
         .sheet(item: $unsubscribeTarget) { item in
             let issues = store.readingIssues(from: item)
             let target = store.readingUnsubscribeTarget(item)
@@ -114,9 +185,101 @@ public struct ReadingView: View {
         }
     }
 
+    private var readingControls: some View {
+        VStack(alignment: .leading, spacing: MXSpace.s) {
+            HStack(spacing: MXSpace.s) {
+                MXIcon(.search, size: .meta)
+                    .foregroundStyle(theme.text3)
+                    .accessibilityHidden(true)
+                TextField("Search by keyword or topic", text: $searchText)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .accessibilityIdentifier("reading.search")
+                if isSearchingSemantic {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(theme.text3)
+                }
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                        semanticMessageIDs = []
+                        semanticThreadIDs = []
+                    } label: {
+                        MXIcon(.close, size: .meta)
+                            .foregroundStyle(theme.text3)
+                            .frame(minWidth: 28, minHeight: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear reading search")
+                }
+            }
+            .padding(.horizontal, MXSpace.m)
+            .frame(minHeight: MXHit.min)
+            .background(
+                RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+                    .fill(theme.inkLamp)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+                    .strokeBorder(theme.rule, lineWidth: 1)
+            )
+            .padding(.horizontal, MXSpace.pageX)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: MXSpace.xs) {
+                    Text("Time")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .padding(.trailing, MXSpace.xxs)
+                    ForEach(ReadingTimeBudget.allCases) { budget in
+                        let selected = timeBudget == budget
+                        Button {
+                            withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) {
+                                timeBudget = budget
+                            }
+                        } label: {
+                            Text(budget.title)
+                                .mxFont(.meta, weight: selected ? 600 : 400, mono: false)
+                                .foregroundStyle(selected ? theme.inkDesk : theme.text2)
+                                .padding(.horizontal, MXSpace.m)
+                                .padding(.vertical, 7)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(selected ? theme.signal : theme.inkLamp)
+                                )
+                                .overlay(
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(selected ? theme.signal : theme.rule, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityIdentifier("reading.time.\(budget.rawValue)")
+                    }
+                }
+                .padding(.horizontal, MXSpace.pageX)
+            }
+        }
+    }
+
     @ViewBuilder
     private var emptyState: some View {
-        if shelf == .later {
+        if isFiltering {
+            MXEmptyState(
+                title: "No issues match this filter.",
+                next: "Try a different reading time or search term.",
+                action: MXEmptyStateAction("Reset filters") {
+                    timeBudget = .any
+                    searchText = ""
+                    semanticMessageIDs = []
+                    semanticThreadIDs = []
+                }
+            )
+        } else if shelf == .later {
             MXEmptyState(
                 title: "Nothing saved for later.",
                 next: tonightItems.isEmpty ? nil : "Next: \(MailText.plural(tonightItems.count, "issue")) in tonight's edition."
@@ -146,6 +309,19 @@ public struct ReadingView: View {
             .accessibilityLabel(accessibilityText(item))
             .contextMenu {
                 MXSwipeActionButtons(leading: leading, trailing: trailing)
+                if let urlString = item.marginalia?.read_url, let url = URL(string: urlString) {
+                    Button {
+                        safariItem = MailURLItem(url: url)
+                    } label: {
+                        Label("Open in Marginalia", systemImage: MXGlyph.openExternal.systemName)
+                    }
+                } else {
+                    Button {
+                        Task { _ = await store.sendReadingToMarginalia(item) }
+                    } label: {
+                        Label("Send to Marginalia", systemImage: MXGlyph.share.systemName)
+                    }
+                }
                 Button {
                     onNavigate(.sender(email: item.sender_email, accountID: item.account_id, name: sourceName(item)))
                 } label: {
@@ -157,6 +333,56 @@ public struct ReadingView: View {
 
     private func sourceName(_ item: MxrReadingItem) -> String {
         item.source.isEmpty ? item.sender_email : item.source
+    }
+
+    private func remainingMinutes(_ item: MxrReadingItem) -> Int {
+        if item.progress > 0.02 && item.progress < 0.98 {
+            return max(Int(((1 - item.progress) * Double(item.minutes)).rounded()), 1)
+        }
+        return max(Int(item.minutes), 1)
+    }
+
+    private func matchesLocally(_ item: MxrReadingItem, query: String) -> Bool {
+        let needle = query.lowercased()
+        let fields = [
+            item.title,
+            item.standfirst ?? "",
+            item.source,
+            item.sender_email,
+            item.domain ?? "",
+            item.why
+        ]
+        return fields.contains { $0.lowercased().contains(needle) }
+    }
+
+    private func runSemanticSearch(query: String) async {
+        guard !store.isSampleMode, query.count >= 2 else {
+            semanticMessageIDs = []
+            semanticThreadIDs = []
+            isSearchingSemantic = false
+            return
+        }
+        isSearchingSemantic = true
+        defer { isSearchingSemantic = false }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        do {
+            let page = try await store.api.search(
+                query: query,
+                mode: "hybrid",
+                scope: "messages",
+                accountID: store.selectedAccountID,
+                limit: 80
+            )
+            guard !Task.isCancelled else { return }
+            let rows = page.groups.flatMap(\.rows)
+            semanticMessageIDs = Set(rows.map(\.id))
+            semanticThreadIDs = Set(rows.map(\.thread_id))
+        } catch {
+            guard !Task.isCancelled else { return }
+            semanticMessageIDs = []
+            semanticThreadIDs = []
+        }
     }
 
     private func feedCard(_ item: MxrReadingItem) -> some View {
@@ -194,6 +420,12 @@ public struct ReadingView: View {
                 if let domain = item.domain, !domain.isEmpty {
                     Text("· \(domain)")
                         .mxFont(.meta)
+                        .lineLimit(1)
+                }
+                if item.marginalia != nil {
+                    Text("· In Marginalia")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.signal)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)

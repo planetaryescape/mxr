@@ -1310,14 +1310,43 @@ public final class AppStore {
         pendingOutboxCount = await cache.listPendingActions(namespace: creds.cacheNamespace).count
     }
 
+    public var pendingRemovedUpdateLineIDs: Set<String> = []
+
     public func refreshUpdatesOnly() async {
         guard let creds = credentials, !creds.isSampleMode else { return }
         let scope = selectedAccountID
         if let upds = try? await api.fetchUpdates(accountID: scope) {
             guard selectedAccountID == scope else { return }
-            updatesData = upds
-            await cache.saveSnapshot(upds, key: "updates", namespace: creds.cacheNamespace)
+            let filtered = filterPendingRemovedUpdates(upds)
+            updatesData = filtered
+            await cache.saveSnapshot(filtered, key: "updates", namespace: creds.cacheNamespace)
         }
+    }
+
+    private func filterPendingRemovedUpdates(_ digest: MxrUpdatesDigestData) -> MxrUpdatesDigestData {
+        guard !pendingRemovedUpdateLineIDs.isEmpty else { return digest }
+        let hidden = pendingRemovedUpdateLineIDs
+        let nextNeeds = digest.needs_a_look.filter { !hidden.contains($0.id) }
+        let nextChanged = digest.changed.filter { !hidden.contains($0.id) }
+        let nextRoutine = digest.routine.filter { !hidden.contains($0.id) }
+        let all = nextNeeds + nextChanged + nextRoutine
+        let nextMsgCount = UInt32(all.reduce(0) { $0 + Int($1.count) })
+        let nextSrcCount = UInt32(Set(all.filter { $0.tracker?.kind != "parcel" }.map { "\($0.account_id)|\($0.source_key)" }).count)
+        return MxrUpdatesDigestData(
+            generated_at: digest.generated_at,
+            header: digest.header,
+            cut: digest.cut,
+            headline: digest.headline,
+            message_count: nextMsgCount,
+            source_count: nextSrcCount,
+            needs_a_look: nextNeeds,
+            changed: nextChanged,
+            routine: nextRoutine,
+            hidden_line: digest.hidden_line,
+            let_go_line: digest.let_go_line,
+            selection_token: digest.selection_token,
+            empty_state: digest.empty_state
+        )
     }
 
     public func setUpdateLineUnreadOptimistically(lineID: String, unread: Bool) {

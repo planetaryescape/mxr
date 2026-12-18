@@ -284,6 +284,63 @@ impl Store {
         Ok(rows)
     }
 
+    pub async fn is_non_person_mail_assessment(
+        &self,
+        account_id: &AccountId,
+        message_id: &mxr_core::id::MessageId,
+    ) -> Result<bool, sqlx::Error> {
+        let non_person: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM mail_assessments a
+                WHERE a.account_id = ?1
+                  AND a.message_id = ?2
+                  AND a.policy_version = ?3
+                  AND (
+                      json_extract(a.assessment_json, '$.home') != 'messages'
+                      OR json_extract(a.assessment_json, '$.who') != 'person'
+                  )
+            )",
+        )
+        .bind(account_id.as_str())
+        .bind(message_id.as_str())
+        .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+        .fetch_one(self.reader())
+        .await?;
+        Ok(non_person)
+    }
+
+    pub async fn withdraw_non_person_other_asks_todos(
+        &self,
+        account_id: &AccountId,
+    ) -> Result<u64, sqlx::Error> {
+        let result = sqlx::query(
+            "UPDATE todos
+             SET state = 'expired'
+             WHERE account_id = ?1
+               AND state = 'open'
+               AND user_edited = 0
+               AND scheduled_for IS NULL
+               AND origin = 'rule'
+               AND kind = 'other'
+               AND dedup_key LIKE 'asks|other|%'
+               AND EXISTS (
+                   SELECT 1 FROM mail_assessments a
+                   WHERE a.account_id = todos.account_id
+                     AND a.message_id = todos.source_message_id
+                     AND a.policy_version = ?2
+                     AND (
+                         json_extract(a.assessment_json, '$.home') != 'messages'
+                         OR json_extract(a.assessment_json, '$.who') != 'person'
+                     )
+               )",
+        )
+        .bind(account_id.as_str())
+        .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+        .execute(self.writer())
+        .await?;
+        Ok(result.rows_affected())
+    }
+
     pub async fn withdraw_asks_todos(
         &self,
         answer: &mxr_core::asks::AskAssessment,

@@ -142,6 +142,7 @@ public struct MXRow<Lead: View, Trail: View>: View {
     private let isNew: Bool
     private let count: Int?
     private let hasDraft: Bool
+    private let primaryLineLimit: Int
     private let secondaryLineLimit: Int
     private let status: String?
     private let statusTone: MXTone
@@ -164,6 +165,7 @@ public struct MXRow<Lead: View, Trail: View>: View {
         isNew: Bool = false,
         count: Int? = nil,
         hasDraft: Bool = false,
+        primaryLineLimit: Int = 1,
         secondaryLineLimit: Int = 1,
         status: String? = nil,
         statusTone: MXTone = .secondary,
@@ -181,6 +183,7 @@ public struct MXRow<Lead: View, Trail: View>: View {
         self.isNew = isNew
         self.count = count
         self.hasDraft = hasDraft
+        self.primaryLineLimit = max(primaryLineLimit, 1)
         self.secondaryLineLimit = max(secondaryLineLimit, 1)
         self.status = status.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         self.statusTone = statusTone
@@ -238,7 +241,7 @@ public struct MXRow<Lead: View, Trail: View>: View {
             Text(primary)
                 .mxFont(isUnread ? .bodyStrong : .body)
                 .foregroundStyle(isUnread ? theme.text1 : theme.text2)
-                .lineLimit(1)
+                .lineLimit(primaryLineLimit)
                 .truncationMode(.tail)
                 .layoutPriority(1)
             if let count, count > 1 {
@@ -298,6 +301,7 @@ extension MXRow where Trail == EmptyView {
         isNew: Bool = false,
         count: Int? = nil,
         hasDraft: Bool = false,
+        primaryLineLimit: Int = 1,
         secondaryLineLimit: Int = 1,
         status: String? = nil,
         statusTone: MXTone = .secondary,
@@ -315,6 +319,7 @@ extension MXRow where Trail == EmptyView {
             isNew: isNew,
             count: count,
             hasDraft: hasDraft,
+            primaryLineLimit: primaryLineLimit,
             secondaryLineLimit: secondaryLineLimit,
             status: status,
             statusTone: statusTone,
@@ -337,6 +342,7 @@ extension MXRow where Lead == EmptyView {
         isNew: Bool = false,
         count: Int? = nil,
         hasDraft: Bool = false,
+        primaryLineLimit: Int = 1,
         secondaryLineLimit: Int = 1,
         accessibilityLabel: String? = nil,
         @ViewBuilder trail: () -> Trail
@@ -350,6 +356,7 @@ extension MXRow where Lead == EmptyView {
             isNew: isNew,
             count: count,
             hasDraft: hasDraft,
+            primaryLineLimit: primaryLineLimit,
             secondaryLineLimit: secondaryLineLimit,
             leadWidth: nil,
             accessibilityLabel: accessibilityLabel,

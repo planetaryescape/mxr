@@ -146,4 +146,16 @@ extension MxrAPIClient {
         let env: MxrMarginaliaSyncEnvelope = try await post("/api/v1/mail/reading/marginalia/highlights", body: Empty())
         return env.sync
     }
+
+    public func sendReadingToMarginalia(itemKey: String, dryRun: Bool = false) async throws -> MxrMarginaliaSend {
+        struct Body: Encodable {
+            let dry_run: Bool
+        }
+        let encoded = itemKey.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? itemKey
+        let env: MxrMarginaliaSendEnvelope = try await post(
+            "/api/v1/mail/reading/items/\(encoded)/marginalia",
+            body: Body(dry_run: dryRun)
+        )
+        return env.send
+    }
 }

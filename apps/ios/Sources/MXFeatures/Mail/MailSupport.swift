@@ -334,6 +334,32 @@ extension AppStore {
         }
     }
 
+    func sendReadingToMarginalia(_ item: MxrReadingItem) async -> MxrMarginaliaSend? {
+        if isSampleMode {
+            showToast(UndoToastState(message: "Sent to Marginalia.", glyphName: MXGlyph.share.systemName, canUndo: false))
+            return nil
+        }
+        do {
+            let result = try await api.sendReadingToMarginalia(itemKey: item.item_key, dryRun: false)
+            let message = result.copy.trimmingCharacters(in: .whitespacesAndNewlines)
+            showToast(UndoToastState(
+                message: message.isEmpty ? "Sent to Marginalia." : message,
+                glyphName: MXGlyph.share.systemName,
+                canUndo: false
+            ))
+            await reloadReading()
+            return result
+        } catch {
+            MXHaptics.shared.failure()
+            showToast(UndoToastState(
+                message: "Could not send to Marginalia. \(error.localizedDescription)",
+                glyphName: MXGlyph.warning.systemName,
+                canUndo: false
+            ))
+            return nil
+        }
+    }
+
     func readingLetGo(_ item: MxrReadingItem) async {
         removeReadingItem(item.item_key)
         let name = item.source.isEmpty ? item.title : item.source

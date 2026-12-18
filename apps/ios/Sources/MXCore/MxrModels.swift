@@ -1682,6 +1682,7 @@ public struct MxrUpdatesLetGoEnvelope: Codable, Sendable {
 
 public struct MxrUpdatesLetGoData: Codable, Sendable {
     public let dry_run: Bool
+    public let cut_at: Date?
     public let line: String
     public let message_count: UInt32
     public let source_count: UInt32
@@ -1757,6 +1758,25 @@ public struct MxrReadingEmpty: Codable, Sendable {
     public let line: String
 }
 
+public struct MxrReadingMarginalia: Codable, Sendable, Equatable {
+    public let article_id: String
+    public let read_url: String
+    public let sent_at: Date
+    public let highlights_synced_at: Date?
+
+    public init(
+        article_id: String,
+        read_url: String,
+        sent_at: Date = .now,
+        highlights_synced_at: Date? = nil
+    ) {
+        self.article_id = article_id
+        self.read_url = read_url
+        self.sent_at = sent_at
+        self.highlights_synced_at = highlights_synced_at
+    }
+}
+
 public struct MxrReadingItem: Codable, Sendable, Identifiable {
     public var id: String { item_key }
     public let item_key: String
@@ -1780,11 +1800,12 @@ public struct MxrReadingItem: Codable, Sendable, Identifiable {
     public let progress: Double
     public let opened: Bool
     public let finished: Bool
+    public let marginalia: MxrReadingMarginalia?
 
     enum CodingKeys: String, CodingKey {
         case item_key, account_id, message_id, thread_id, kind, shape, title, standfirst
         case source, sender_email, words, minutes, url, domain, arrived_at, why, fades
-        case on_later, progress, opened, finished
+        case on_later, progress, opened, finished, marginalia
     }
 
     public init(
@@ -1808,7 +1829,8 @@ public struct MxrReadingItem: Codable, Sendable, Identifiable {
         on_later: Bool = false,
         progress: Double = 0,
         opened: Bool = false,
-        finished: Bool = false
+        finished: Bool = false,
+        marginalia: MxrReadingMarginalia? = nil
     ) {
         self.item_key = item_key
         self.account_id = account_id
@@ -1831,6 +1853,7 @@ public struct MxrReadingItem: Codable, Sendable, Identifiable {
         self.progress = progress
         self.opened = opened
         self.finished = finished
+        self.marginalia = marginalia
     }
 
     public init(from decoder: Decoder) throws {
@@ -1856,6 +1879,7 @@ public struct MxrReadingItem: Codable, Sendable, Identifiable {
         progress = try c.decodeIfPresent(Double.self, forKey: .progress) ?? 0
         opened = try c.decodeIfPresent(Bool.self, forKey: .opened) ?? false
         finished = try c.decodeIfPresent(Bool.self, forKey: .finished) ?? false
+        marginalia = try c.decodeIfPresent(MxrReadingMarginalia.self, forKey: .marginalia)
     }
 }
 

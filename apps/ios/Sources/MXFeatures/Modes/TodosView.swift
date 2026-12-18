@@ -21,7 +21,7 @@ public struct TodosView: View {
     @Environment(\.mxTheme) private var theme
     @State private var swipeCoordinator = MXSwipeCoordinator()
     @State private var screen = ModeScreenState()
-    @State private var folded: Set<Fold> = [.done]
+    @State private var folded: Set<Fold> = [.later, .done]
     @State private var showsAbout = false
 
     private let onNavigate: (AppRoute) -> Void
@@ -103,8 +103,8 @@ public struct TodosView: View {
     private func sections(_ runway: Runway, actions: ModeActions) -> some View {
         if !runway.hasWork {
             MXEmptyState(
-                title: emptyTitle,
-                next: runway.comingUp.isEmpty ? nil : "Next: Coming up has \(runway.comingUp.count).",
+                title: emptyTitle(for: runway),
+                next: emptyNext(for: runway),
                 lowTidePlace: "todo"
             )
         }
@@ -128,9 +128,27 @@ public struct TodosView: View {
         }
     }
 
-    private var emptyTitle: String {
+    private func emptyTitle(for runway: Runway) -> String {
+        if !runway.comingUp.isEmpty || !runway.later.isEmpty {
+            return "Nothing due today."
+        }
         if let empty = store.todosData?.empty_state, !empty.isEmpty { return empty }
         return "Nothing due today."
+    }
+
+    private func emptyNext(for runway: Runway) -> String? {
+        if let first = runway.comingUp.first {
+            let when = first.when_label.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !when.isEmpty {
+                return "Next: \(first.title) (\(when))."
+            }
+            return "Next: \(first.title)."
+        }
+        if !runway.later.isEmpty {
+            let count = runway.later.count
+            return "\(count) \(count == 1 ? "item" : "items") in Later."
+        }
+        return nil
     }
 
     @ViewBuilder

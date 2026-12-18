@@ -290,7 +290,14 @@ where
     let Some(envelope) = store.get_envelope(&row.id).await? else {
         return Ok(summary);
     };
-    let detections = crate::asks::items::detections(answer, &envelope);
+    let mut detections = crate::asks::items::detections(answer, &envelope);
+    if detections.iter().any(|(_, d)| d.kind == TodoKind::Other)
+        && store
+            .is_non_person_mail_assessment(&row.account_id, &row.id)
+            .await?
+    {
+        detections.retain(|(_, d)| d.kind != TodoKind::Other);
+    }
     let previous = if detections
         .iter()
         .any(|(_, d)| d.kind == TodoKind::PaymentFailed)

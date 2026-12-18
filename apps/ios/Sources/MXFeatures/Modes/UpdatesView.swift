@@ -219,6 +219,8 @@ public struct UpdatesView: View {
                             secondary: ModeText.joined([line.source_name, tracker.detail, tracker.tracking_number]),
                             isUnread: line.unread ?? false,
                             isLit: expanded,
+                            primaryLineLimit: 2,
+                            secondaryLineLimit: 2,
                             status: tracker.state_label,
                             statusTone: isDelivered(tracker) ? .ok : .secondary,
                             accessibilityLabel: ModeText.joined([line.fact, tracker.state_label, line.source_name, tracker.detail, time])
@@ -238,6 +240,8 @@ public struct UpdatesView: View {
                             isUnread: line.unread ?? false,
                             isLit: expanded,
                             count: line.count > 1 ? Int(line.count) : nil,
+                            primaryLineLimit: 2,
+                            secondaryLineLimit: 2,
                             accessibilityLabel: ModeText.joined([
                                 line.source_name,
                                 (line.unread ?? false) ? "Unseen" : nil,
@@ -264,6 +268,14 @@ public struct UpdatesView: View {
         }
         .contextMenu {
             MXSwipeActionButtons(leading: edges.leading, trailing: edges.trailing)
+            if let threadID = line.latest_thread_id ?? line.thread_ids.first {
+                Button {
+                    let index = line.thread_ids.firstIndex(of: threadID) ?? 0
+                    onNavigate(.thread(threadID: threadID, listThreadIDs: line.thread_ids, index: index))
+                } label: {
+                    Label("Open email", systemImage: MXGlyph.inbox.systemName)
+                }
+            }
             Button {
                 openSender(line)
             } label: {
@@ -289,11 +301,31 @@ public struct UpdatesView: View {
 
     private func peek(_ line: MxrUpdateLine, actions: ModeActions) -> some View {
         VStack(alignment: .leading, spacing: MXSpace.s) {
+            if !line.source_name.isEmpty {
+                Text(line.source_name)
+                    .mxFont(.meta, weight: 600, mono: false)
+                    .foregroundStyle(theme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(line.fact)
                 .mxFont(.reading)
                 .foregroundStyle(theme.text1)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
+            if let tracker = line.tracker,
+               let details = ModeText.joined([
+                   tracker.state_label,
+                   tracker.detail,
+                   tracker.tracking_number.map { "Tracking: \($0)" },
+                   tracker.order_number.map { "Order: \($0)" }
+               ]),
+               !details.isEmpty {
+                Text(details)
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
             if !ModeText.reason(line.why).isEmpty {
                 MXWhyHereLine(modeGlyph: .updates, reason: ModeText.reason(line.why))
             }
@@ -301,8 +333,15 @@ public struct UpdatesView: View {
                 .mxFont(.meta)
                 .foregroundStyle(theme.text2)
             MailFlowLayout(spacing: MXSpace.xs) {
+                if let threadID = line.latest_thread_id ?? line.thread_ids.first {
+                    MXQuietButton("Open email", glyph: .inbox, tone: .signal) {
+                        let index = line.thread_ids.firstIndex(of: threadID) ?? 0
+                        onNavigate(.thread(threadID: threadID, listThreadIDs: line.thread_ids, index: index))
+                    }
+                    .fixedSize()
+                }
                 if actions.canTriage {
-                    MXQuietButton("Done", glyph: .check, tone: .signal) {
+                    MXQuietButton("Done", glyph: .check, tone: .secondary) {
                         Task { await actions.letGoSource(line) }
                     }
                     .fixedSize()
@@ -318,13 +357,6 @@ public struct UpdatesView: View {
                 }
                 .accessibilityIdentifier("updates.sender.\(line.id)")
                 .fixedSize()
-                if let threadID = line.latest_thread_id ?? line.thread_ids.first {
-                    MXQuietButton("Open email", glyph: .inbox) {
-                        let index = line.thread_ids.firstIndex(of: threadID) ?? 0
-                        onNavigate(.thread(threadID: threadID, listThreadIDs: line.thread_ids, index: index))
-                    }
-                    .fixedSize()
-                }
             }
             .padding(.leading, -MXSpace.s)
         }

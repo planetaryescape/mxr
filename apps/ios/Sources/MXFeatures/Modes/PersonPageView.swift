@@ -14,6 +14,7 @@ enum ModeUndoSend {
         store: AppStore,
         seconds: Int,
         label: String,
+        onCancel: (@MainActor @Sendable () -> Void)? = nil,
         commit: @escaping @MainActor @Sendable () async -> Void
     ) {
         guard seconds > 0 else {
@@ -29,6 +30,7 @@ enum ModeUndoSend {
             isUndoSendCountdown: true
         ) {
             gate.isCancelled = true
+            onCancel?()
             store.showToast(UndoToastState(message: "Not sent.", glyphName: MXGlyph.undo.systemName, canUndo: false))
         })
         Task { @MainActor in
@@ -116,6 +118,9 @@ public struct PersonPageView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bottomBar }
         .task(id: topicID) { await load() }
+        .onChange(of: store.mailRevision) { _, _ in
+            Task { await load() }
+        }
         .sheet(item: $moveTarget) { target in
             MoveToModeSheet(
                 messageID: target.messageID,
@@ -696,7 +701,15 @@ public struct PersonPageView: View {
         MXHaptics.shared.sendPressed()
         let store = self.store
         let actions = self.actions
-        ModeUndoSend.hold(store: store, seconds: max(store.undoSendSeconds, 0), label: "Sending to \(proof.toName)") {
+        let snapshot = store.markThreadRepliedOptimistically(threadID: proof.threadID)
+        ModeUndoSend.hold(
+            store: store,
+            seconds: max(store.undoSendSeconds, 0),
+            label: "Sending to \(proof.toName)",
+            onCancel: {
+                store.restoreReplySnapshot(snapshot)
+            }
+        ) {
             if store.isSampleMode {
                 actions.toast("Sent to \(proof.toName): \(proof.text)", glyph: MXGlyph.send.systemName)
                 return
@@ -704,8 +717,9 @@ public struct PersonPageView: View {
             do {
                 _ = try await store.api.ackPerson(threadID: proof.threadID, dryRun: false, previewToken: proof.previewToken)
                 actions.toast("Sent to \(proof.toName): \(proof.text)", glyph: MXGlyph.send.systemName)
-                await store.refreshAll()
+                await store.refreshAfterSend(threadID: proof.threadID)
             } catch {
+                store.restoreReplySnapshot(snapshot)
                 actions.failed("Could not send to \(proof.toName).")
             }
         }
@@ -728,8 +742,17 @@ public struct PersonPageView: View {
         let actions = self.actions
         let seconds = max(store.undoSendSeconds, 0)
         if store.isSampleMode {
-            ModeUndoSend.hold(store: store, seconds: seconds, label: "Sending to \(name)") {
+            let snapshot = store.markThreadRepliedOptimistically(threadID: conversation.thread_id)
+            ModeUndoSend.hold(
+                store: store,
+                seconds: seconds,
+                label: "Sending to \(name)",
+                onCancel: {
+                    store.restoreReplySnapshot(snapshot)
+                }
+            ) {
                 actions.toast("Sent to \(name)", glyph: MXGlyph.send.systemName)
+                await store.refreshAfterSend(threadID: conversation.thread_id)
             }
             advance(after: conversation.thread_id)
             return
@@ -770,41 +793,23 @@ public struct PersonPageView: View {
                     )
                     return
                 }
-                if seconds == 0 {
-                    _ = try await store.api.sendComposeSession(
+                try await HeldSendDelivery.deliver(
+                    HeldSendDelivery.Request(
                         draftPath: updated.draftPath,
+                        draftID: updated.draftId,
                         accountID: updated.accountId,
                         expectedRevision: updated.revision,
-                        operationID: UUID().uuidString
-                    )
-                    actions.toast("Sent to \(name)", glyph: MXGlyph.send.systemName)
-                } else {
-                    try await store.api.scheduleSend(
-                        draftID: updated.draftId,
-                        sendAt: Date().addingTimeInterval(TimeInterval(seconds)),
-                        expectedRevision: updated.revision,
-                        undoWindow: true
-                    )
-                    let draftID = updated.draftId
-                    store.showToast(UndoToastState(
-                        message: "Sending to \(name)",
-                        glyphName: MXGlyph.send.systemName,
-                        canUndo: true,
-                        duration: TimeInterval(seconds),
-                        isUndoSendCountdown: true
-                    ) {
-                        do {
-                            try await store.api.cancelScheduledSend(draftID: draftID, undoWindow: true)
-                            store.showToast(UndoToastState(
-                                message: "Not sent. Your reply is in Drafts.",
-                                glyphName: MXGlyph.undo.systemName,
-                                canUndo: false
-                            ))
-                        } catch {
-                            actions.failed("Too late to undo. The reply was sent.")
-                        }
-                    })
-                }
+                        threadID: conversation.thread_id,
+                        replyToMessageID: conversation.composer.reply_to_message_id,
+                        reopenKind: conversation.composer.reply_all ? "reply_all" : "reply",
+                        label: name,
+                        sendingMessage: "Sending to \(name)",
+                        sentMessage: "Sent to \(name)",
+                        undoReopensCompose: true,
+                        doneHere: false
+                    ),
+                    store: store
+                )
                 replyText = ""
                 advance(after: conversation.thread_id)
             } catch {

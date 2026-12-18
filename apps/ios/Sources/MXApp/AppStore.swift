@@ -114,12 +114,19 @@ public struct ComposeTrigger: Identifiable, Hashable, Sendable {
     }
 }
 
+public struct ReplyOptimisticSnapshot: Sendable {
+    let messagesData: MxrMessagesData?
+    let nowData: MxrNowData?
+    let mailboxCache: [String: MxrMailboxResponse]
+    let drafts: [MxrDraftSummary]
+}
+
 @MainActor
 @Observable
 public final class AppStore {
     public let keychain = KeychainStore()
-    public let cache = MxrCacheStore()
-    public let api = MxrAPIClient()
+    public let cache: MxrCacheStore
+    public let api: MxrAPIClient
     public let networkPath = MxrNetworkPath()
     @ObservationIgnored var prefetchTask: Task<Void, Never>?
     public let sse: MxrSSEClient
@@ -198,6 +205,7 @@ public final class AppStore {
     public var lastSyncedAt: Date?
     public var lastErrorBanner: String?
     public var pendingOutboxCount: Int = 0
+    public var mailRevision: Int = 0
     public var landedRowIDs: Set<String> = []
     public var litRowID: String?
 
@@ -216,7 +224,13 @@ public final class AppStore {
     private var sseStarted: Bool = false
     @ObservationIgnored private var askListeners: [UUID: AsyncStream<MxrAskLiveEvent>.Continuation] = [:]
 
-    public init() {
+    public init(
+        api: MxrAPIClient = MxrAPIClient(),
+        cache: MxrCacheStore = MxrCacheStore(),
+        loadSavedCredentials: Bool = true
+    ) {
+        self.api = api
+        self.cache = cache
         self.sse = MxrSSEClient(apiClient: api)
         let defaults = UserDefaults.standard
         self.themeModeRaw = defaults.string(forKey: "mxr.themeMode") ?? "midnight"
@@ -243,6 +257,8 @@ public final class AppStore {
             }
             self.senderCanvasOverrides = parsed
         }
+
+        guard loadSavedCredentials else { return }
 
         if ProcessInfo.processInfo.environment["MXR_TEST_RESET_KEYCHAIN"] == "1" {
             keychain.delete()
@@ -499,16 +515,25 @@ public final class AppStore {
             async let nowTask = api.fetchNow(accountID: scope)
             async let arrTask = api.fetchArrivals(accountID: scope)
             async let codesTask = api.fetchCodes(accountID: scope)
+            async let msgsTask: MxrMessagesData? = try? await api.fetchMessages(accountID: scope)
 
             let (accs, fresh, now, arr, cds) = try await (accTask, freshTask, nowTask, arrTask, codesTask)
+            let msgs = await msgsTask
             accounts = accs
             freshness = fresh
             nowData = now
             arrivalsData = arr
             codes = cds
+            if let msgs {
+                messagesData = msgs
+                messagesLoadFailed = false
+            } else {
+                messagesLoadFailed = messagesData == nil
+            }
             isOffline = false
             lastErrorBanner = nil
             lastSyncedAt = Date()
+            mailRevision &+= 1
             MXNotificationManager.shared.seedDeliveredIDs(from: now, codes: cds)
             Task { await syncPushRegistration() }
 
@@ -521,11 +546,14 @@ public final class AppStore {
             await cache.saveSnapshot(fresh, key: "freshness", namespace: ns)
             await cache.saveSnapshot(now, key: "now", namespace: ns)
             await cache.saveSnapshot(arr, key: "arrivals", namespace: ns)
+            if let msgs {
+                await cache.saveSnapshot(msgs, key: "messages", namespace: ns)
+            }
 
             await flushOutbox()
 
             Task { [weak self] in
-                await self?.refreshSecondaryModes()
+                await self?.refreshSecondaryModes(includeMessages: msgs == nil)
             }
         } catch let err as MxrAPIError {
             handleAPIError(err)
@@ -537,17 +565,19 @@ public final class AppStore {
         }
     }
 
-    public func refreshSecondaryModes() async {
+    public func refreshSecondaryModes(includeMessages: Bool = true) async {
         guard let creds = credentials, !creds.isSampleMode else { return }
         let ns = creds.cacheNamespace
         let scope = selectedAccountID
 
-        if let msgs = try? await api.fetchMessages(accountID: scope) {
-            messagesData = msgs
-            messagesLoadFailed = false
-            await cache.saveSnapshot(msgs, key: "messages", namespace: ns)
-        } else {
-            messagesLoadFailed = messagesData == nil
+        if includeMessages {
+            if let msgs = try? await api.fetchMessages(accountID: scope) {
+                messagesData = msgs
+                messagesLoadFailed = false
+                await cache.saveSnapshot(msgs, key: "messages", namespace: ns)
+            } else {
+                messagesLoadFailed = messagesData == nil
+            }
         }
         if let tds = try? await api.fetchTodos(accountID: scope) {
             todosData = tds
@@ -630,6 +660,208 @@ public final class AppStore {
         }
     }
 
+    public func refreshAfterSend(draftID: String? = nil, threadID: String? = nil) async {
+        if let draftID {
+            drafts.removeAll { $0.id == draftID }
+        }
+        guard let creds = credentials else {
+            mailRevision &+= 1
+            return
+        }
+        if creds.isSampleMode {
+            lastSyncedAt = Date()
+            mailRevision &+= 1
+            return
+        }
+        let ns = creds.cacheNamespace
+        let scope = selectedAccountID
+
+        async let msgsTask: MxrMessagesData? = try? await api.fetchMessages(accountID: scope)
+        async let nowTask: MxrNowData? = try? await api.fetchNow(accountID: scope)
+        async let inboxTask: MxrMailboxResponse? = try? await api.fetchMailbox(lensKind: "inbox", accountID: scope, limit: 50)
+        async let draftsTask: [MxrDraftSummary]? = try? await api.fetchDrafts()
+        async let freshTask: MxrFreshnessData? = try? await api.fetchFreshness(accountID: scope)
+        async let threadTask: MxrThreadResponse? = Self.fetchOptionalThread(api: api, threadID: threadID)
+
+        let (msgs, now, inbox, dr, fresh, thread) = await (msgsTask, nowTask, inboxTask, draftsTask, freshTask, threadTask)
+        if let msgs {
+            messagesData = msgs
+            messagesLoadFailed = false
+            await cache.saveSnapshot(msgs, key: "messages", namespace: ns)
+        }
+        if let now {
+            nowData = now
+            await cache.saveSnapshot(now, key: "now", namespace: ns)
+        }
+        if let inbox {
+            mailboxCache["inbox"] = inbox
+            await cache.saveSnapshot(inbox, key: "mailbox:inbox", namespace: ns)
+            await cache.indexMessages(inbox.mailbox.groups.flatMap(\.rows), namespace: ns)
+        }
+        if let dr {
+            drafts = dr
+        }
+        if let fresh {
+            freshness = fresh
+            await cache.saveSnapshot(fresh, key: "freshness", namespace: ns)
+        }
+        if let threadID, let thread {
+            await cache.saveSnapshot(thread, key: "thread:\(threadID)", namespace: ns)
+        }
+        lastSyncedAt = Date()
+        mailRevision &+= 1
+    }
+
+    private nonisolated static func fetchOptionalThread(api: MxrAPIClient, threadID: String?) async -> MxrThreadResponse? {
+        guard let threadID else { return nil }
+        return try? await api.fetchThread(threadID: threadID)
+    }
+
+    public func markThreadRepliedOptimistically(
+        threadID: String,
+        draftID: String? = nil,
+        removeFromMailboxes: Bool = false
+    ) -> ReplyOptimisticSnapshot {
+        let snapshot = ReplyOptimisticSnapshot(
+            messagesData: messagesData,
+            nowData: nowData,
+            mailboxCache: mailboxCache,
+            drafts: drafts
+        )
+        if let draftID {
+            drafts.removeAll { $0.id == draftID }
+        }
+        if let msgs = messagesData {
+            var remainingYourTurn: [MxrMessagesRow] = []
+            var demoted: [MxrMessagesRow] = []
+            for row in msgs.your_turn {
+                guard row.topics.contains(where: { $0.thread_id == threadID }) else {
+                    remainingYourTurn.append(row)
+                    continue
+                }
+                let updatedTopics = row.topics.map { topic -> MxrMessagesTopic in
+                    guard topic.thread_id == threadID else { return topic }
+                    return MxrMessagesTopic(
+                        account_id: topic.account_id,
+                        thread_id: topic.thread_id,
+                        subject: topic.subject,
+                        shape: topic.shape,
+                        state: "waiting",
+                        last_at: Date(),
+                        message_count: topic.message_count + 1,
+                        with: topic.with,
+                        message_ids: topic.message_ids,
+                        reply_to_message_id: topic.reply_to_message_id
+                    )
+                }
+                let stillYourTurn = updatedTopics.contains { $0.state == "your_turn" }
+                let nextDraft = row.draft?.thread_id == threadID ? nil : row.draft
+                let updatedRow = MxrMessagesRow(
+                    id: row.id,
+                    kind: row.kind,
+                    account_id: row.account_id,
+                    band: stillYourTurn ? row.band : "recent",
+                    title: row.title,
+                    person: row.person,
+                    members: row.members,
+                    closeness: row.closeness,
+                    your_turn: stillYourTurn,
+                    last_at: Date(),
+                    turn_since: stillYourTurn ? row.turn_since : nil,
+                    preview: row.preview,
+                    draft: nextDraft,
+                    topics: stillYourTurn ? updatedTopics.sorted { ($0.state == "your_turn" ? 0 : 1) < ($1.state == "your_turn" ? 0 : 1) } : updatedTopics,
+                    pace_label: row.pace_label,
+                    overdue: stillYourTurn ? row.overdue : false,
+                    pinned: row.pinned,
+                    unread: stillYourTurn ? row.unread : false,
+                    why: row.why
+                )
+                if stillYourTurn {
+                    remainingYourTurn.append(updatedRow)
+                } else {
+                    demoted.append(updatedRow)
+                }
+            }
+            let clearDraft: (MxrMessagesRow) -> MxrMessagesRow = { row in
+                guard row.draft?.thread_id == threadID else { return row }
+                return MxrMessagesRow(
+                    id: row.id,
+                    kind: row.kind,
+                    account_id: row.account_id,
+                    band: row.band,
+                    title: row.title,
+                    person: row.person,
+                    members: row.members,
+                    closeness: row.closeness,
+                    your_turn: row.your_turn,
+                    last_at: row.last_at,
+                    turn_since: row.turn_since,
+                    preview: row.preview,
+                    draft: nil,
+                    topics: row.topics,
+                    pace_label: row.pace_label,
+                    overdue: row.overdue,
+                    pinned: row.pinned,
+                    unread: row.unread,
+                    why: row.why
+                )
+            }
+            let existingIDs = Set(msgs.pinned.map(\.id) + msgs.recent.map(\.id))
+            let addedRecent = demoted.filter { !existingIDs.contains($0.id) }
+            messagesData = MxrMessagesData(
+                generated_at: msgs.generated_at,
+                header: msgs.header,
+                your_turn: remainingYourTurn,
+                your_turn_split: msgs.your_turn_split,
+                pinned: msgs.pinned.map(clearDraft),
+                recent: addedRecent + msgs.recent.map(clearDraft),
+                quiet: msgs.quiet.map(clearDraft),
+                recent_total: msgs.recent_total + UInt32(addedRecent.count),
+                quiet_total: msgs.quiet_total,
+                matched: msgs.matched,
+                row_count: UInt32(remainingYourTurn.count),
+                thread_count: msgs.thread_count,
+                empty_state: msgs.empty_state,
+                merge_suggestion_count: msgs.merge_suggestion_count
+            )
+        }
+        if let now = nowData {
+            let filteredPeople = now.people.rows.filter { $0.row.thread_id != threadID }
+            nowData = MxrNowData(
+                generated_at: now.generated_at,
+                header: now.header,
+                headline: now.headline,
+                people: MxrNowPeopleData(
+                    rows: filteredPeople,
+                    total: UInt32(filteredPeople.count),
+                    split: now.people.split,
+                    more_line: now.people.more_line,
+                    overload_line: now.people.overload_line
+                ),
+                due_soon: now.due_soon,
+                updates: now.updates,
+                reading: now.reading,
+                not_now: now.not_now,
+                item_count: UInt32(filteredPeople.count + now.due_soon.todos.count),
+                empty_state: now.empty_state,
+                next_at: now.next_at,
+                coming_up: now.coming_up
+            )
+        }
+        if removeFromMailboxes {
+            removeThreadsFromMailboxes([threadID])
+        }
+        return snapshot
+    }
+
+    public func restoreReplySnapshot(_ snapshot: ReplyOptimisticSnapshot) {
+        messagesData = snapshot.messagesData
+        nowData = snapshot.nowData
+        mailboxCache = snapshot.mailboxCache
+        drafts = snapshot.drafts
+    }
+
     public func triggerServerSync() async {
         if isSampleMode {
             lastSyncedAt = Date()
@@ -672,7 +904,7 @@ public final class AppStore {
         }
     }
 
-    private func handleSSEUpdate(_ update: MxrStreamUpdate) async {
+    func handleSSEUpdate(_ update: MxrStreamUpdate) async {
         switch update {
         case .connected:
             isSSEConnected = true
@@ -687,7 +919,11 @@ public final class AppStore {
             }
             if ev.event == "ServerStopping" {
                 lastErrorBanner = "Server is restarting. Reconnecting."
-            } else if ev.event == "NewMessages" || ev.event == "ModesChanged" || ev.event == "SyncCompleted" || ev.event == "MessageUnsnoozed" {
+            } else if ev.event == "NewMessages"
+                || ev.event == "ModesChanged"
+                || ev.event == "SyncCompleted"
+                || ev.event == "MessageUnsnoozed"
+                || (ev.event == "OperationCompleted" && (ev.operation == "send_recovery" || ev.operation == "sync")) {
                 if let mid = ev.message_id {
                     markRowLanded(mid)
                 }

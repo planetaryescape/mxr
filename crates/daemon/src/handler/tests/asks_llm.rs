@@ -398,3 +398,129 @@ async fn llm_skips_cc_and_old_mail() {
     assert_eq!(result.enriched, 0);
     assert_eq!(llm.calls(), 0);
 }
+
+#[tokio::test]
+async fn llm_passes_cold_sender_relationship_and_upgrades_v1_cold_outreach_to_no_action() {
+    let mut config = mxr_config::MxrConfig::default();
+    config.llm.enabled = true;
+    config.llm.allow_cloud_relationship_data = true;
+    let fx = Fixture::with_config(config).await;
+    let now = Utc::now();
+
+    let thread = ThreadId::new();
+    let pitch = fx
+        .message(
+            &thread,
+            "oliver@getrecgen.example",
+            ME,
+            Duration::hours(3),
+            None,
+        )
+        .await;
+    insert_body(
+        &fx,
+        &pitch.id,
+        "Hi Bhekani,\nLast note from me on this one. If a founding AI role near Manchester is of interest, worth a quick chat?",
+        now - Duration::hours(3),
+    )
+    .await;
+
+    crate::handler::assessments::materialize_threads_at(
+        &fx.state,
+        &fx.account,
+        std::slice::from_ref(&thread),
+        || async { Ok(()) },
+        now,
+    )
+    .await
+    .unwrap();
+
+    let mut v1 = fx
+        .state
+        .store
+        .asks_for_messages(&fx.account, std::slice::from_ref(&pitch.id))
+        .await
+        .unwrap()
+        .remove(&pitch.id)
+        .unwrap();
+    let revision = fx
+        .state
+        .store
+        .assessment_thread_revisions(&fx.account, std::slice::from_ref(&thread))
+        .await
+        .unwrap()[&thread];
+    let tags = mxr_core::asks::AskTags {
+        act: mxr_core::asks::Act::Request,
+        actor: mxr_core::asks::Actor::Owner,
+        state: mxr_core::asks::AskState::Pending,
+        action: mxr_core::asks::ActionKind::Reply,
+        amount: None,
+        due: None,
+        reference: None,
+    };
+    v1.units[1].votes.push(mxr_core::asks::AskVote {
+        rule: "llm:asks".into(),
+        tags: tags.clone(),
+    });
+    v1.units[1].tags = Some(tags);
+    v1.units[1].answer = AskAnswer::AsksYouToReply;
+    v1.llm_verdict = Some(AskLlmVerdict::AsksYouToReply);
+    assert!(fx
+        .state
+        .store
+        .save_asks_llm_enrichment(&fx.account, &thread, revision, &v1.input_fingerprint, &v1)
+        .await
+        .unwrap());
+
+    let llm = Arc::new(ScriptedLlm::new(vec![(
+        "founding AI role",
+        r#"{"verdict":"none","unit":null,"action":null}"#,
+    )]));
+    fx.state.llm.replace(llm.clone());
+
+    let upgraded = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(upgraded.enriched, 1);
+    assert_eq!(llm.calls(), 1);
+    let prompt = llm.requests.lock().unwrap()[0].messages[1].content.clone();
+    assert!(
+        prompt.contains("cold sender (owner has NEVER written to this sender"),
+        "cold sender relationship context must be passed to the model"
+    );
+
+    let after = fx
+        .state
+        .store
+        .asks_for_messages(&fx.account, std::slice::from_ref(&pitch.id))
+        .await
+        .unwrap();
+    assert_eq!(after[&pitch.id].llm_verdict, Some(AskLlmVerdict::NoAction));
+    assert!(
+        after[&pitch.id]
+            .units
+            .iter()
+            .all(|u| u.answer == AskAnswer::Nothing),
+        "prior v1 llm:asks vote must be cleared when downgraded to no_action"
+    );
+
+    let second = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(second.enriched, 0);
+    assert_eq!(llm.calls(), 1);
+
+    let messages = crate::handler::messages::messages_at(
+        &fx.state,
+        Some(&fx.account),
+        Default::default(),
+        50,
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(
+        !messages
+            .your_turn
+            .iter()
+            .flat_map(|row| &row.topics)
+            .any(|topic| topic.thread_id == thread),
+        "cold outreach downgraded to no_action must leave Needs attention"
+    );
+}

@@ -86,21 +86,27 @@ pub struct AsksLlmCandidate {
     pub to_addrs: String,
     pub cc_addrs: String,
     pub subject: String,
+    pub owner_sent_to: i64,
+    pub sender_inbound: i64,
     pub assessment: AskAssessment,
 }
 
 type CachedBodies = HashMap<MessageId, (Option<String>, Option<String>, String)>;
-type AsksLlmCandidateRow = (
-    String,
-    String,
-    i64,
-    Option<String>,
-    String,
-    String,
-    String,
-    String,
-    String,
-);
+
+#[derive(sqlx::FromRow)]
+struct AsksLlmCandidateRow {
+    id: String,
+    thread_id: String,
+    input_revision: i64,
+    from_name: Option<String>,
+    from_email: String,
+    to_addrs: String,
+    cc_addrs: String,
+    subject: String,
+    owner_sent_to: i64,
+    sender_inbound: i64,
+    assessment_json: String,
+}
 
 impl super::Store {
     /// Full cached source parts for bounded asks batches. Desk snippets are
@@ -377,73 +383,146 @@ impl super::Store {
         let context = asks_context_token().map_err(sqlx::Error::Io)?;
         let started_at = std::time::Instant::now();
         let rows: Vec<AsksLlmCandidateRow> = sqlx::query_as(
-            "SELECT m.id, m.thread_id, a.input_revision, m.from_name, m.from_email, m.to_addrs, m.cc_addrs, m.subject, a.assessment_json
-             FROM messages m
-             JOIN mail_assessments a
-               ON a.message_id = m.id
-              AND a.account_id = m.account_id
-              AND a.policy_version = ?2
-             JOIN ask_view_summaries s
-               ON s.message_id = m.id
-              AND s.account_id = m.account_id
-              AND s.policy_version = ?2
-              AND s.input_revision = a.input_revision
+            "WITH inbox_threads AS MATERIALIZED (
+                 SELECT trp.thread_id
+                 FROM thread_role_pages trp
+                 WHERE trp.role = 'inbox'
+                   AND trp.account_id = ?1
+                   AND trp.latest_date >= ?3
+             ),
+             shortlist AS MATERIALIZED (
+                 SELECT m.id,
+                        m.thread_id,
+                        s.input_revision,
+                        m.date,
+                        m.from_name,
+                        m.from_email,
+                        m.to_addrs,
+                        m.cc_addrs,
+                        m.subject,
+                        json_extract(s.summary_json, '$.owner_authored') AS owner_authored,
+                        json_extract(s.summary_json, '$.llm_verdict') AS llm_verdict,
+                        CASE
+                            WHEN COALESCE(c.total_outbound, 0) > 0 THEN COALESCE(c.total_outbound, 0)
+                            WHEN EXISTS (
+                                SELECT 1 FROM messages out_m
+                                WHERE out_m.account_id = m.account_id
+                                  AND out_m.thread_id = m.thread_id
+                                  AND out_m.direction = 'outbound'
+                            ) THEN 1
+                            ELSE 0
+                        END AS owner_sent_to,
+                        COALESCE(c.total_inbound, 0) AS sender_inbound
+                 FROM inbox_threads it
+                 JOIN messages m
+                   ON m.account_id = ?1
+                  AND m.thread_id = it.thread_id
+                  AND m.date >= ?3
+                 JOIN ask_view_summaries s
+                   ON s.message_id = m.id
+                  AND s.account_id = m.account_id
+                  AND s.policy_version = ?2
+                 LEFT JOIN contacts c
+                   ON c.account_id = m.account_id
+                  AND lower(c.email) = lower(m.from_email)
+                 WHERE (m.flags & ?5) = 0
+                   AND json_extract(s.summary_json, '$.context_token') = ?4
+                   AND (
+                       (
+                           json_extract(s.summary_json, '$.llm_verdict') IS NULL
+                           AND NOT EXISTS (
+                               SELECT 1 FROM json_each(s.summary_json, '$.answers') u
+                               WHERE u.value IN ('asks_you', 'asks_you_to_reply', 'they_promised_you', 'you_asked_them', 'you_promised')
+                           )
+                       )
+                       OR (
+                           json_extract(s.summary_json, '$.llm_verdict') = 'asks_you_to_reply'
+                           AND json_extract(s.summary_json, '$.owner_authored') = 0
+                           AND COALESCE(c.total_outbound, 0) = 0
+                           AND NOT EXISTS (
+                               SELECT 1 FROM messages out_m
+                               WHERE out_m.account_id = m.account_id
+                                 AND out_m.thread_id = m.thread_id
+                                 AND out_m.direction = 'outbound'
+                           )
+                       )
+                   )
+                   AND (
+                       (
+                           json_extract(s.summary_json, '$.owner_authored') = 0
+                           AND EXISTS (
+                               SELECT 1 FROM mail_assessments h
+                               WHERE h.account_id = m.account_id
+                                 AND h.policy_version = ?6
+                                 AND json_extract(h.assessment_json, '$.home') = 'messages'
+                                 AND h.message_id = m.id
+                                 AND h.input_revision = s.input_revision
+                                 AND json_extract(h.assessment_json, '$.who') = 'person'
+                           )
+                       )
+                       OR (
+                           json_extract(s.summary_json, '$.owner_authored') = 1
+                           AND EXISTS (
+                               SELECT 1 FROM messages peer
+                               JOIN mail_assessments h
+                                 ON h.account_id = peer.account_id
+                                AND h.policy_version = ?6
+                                AND json_extract(h.assessment_json, '$.home') = 'messages'
+                                AND h.message_id = peer.id
+                               WHERE peer.account_id = m.account_id
+                                 AND peer.thread_id = m.thread_id
+                                 AND (peer.flags & ?5) = 0
+                                 AND json_extract(h.assessment_json, '$.who') = 'person'
+                           )
+                       )
+                   )
+             )
+             SELECT sl.id,
+                    sl.thread_id,
+                    sl.input_revision,
+                    sl.from_name,
+                    sl.from_email,
+                    sl.to_addrs,
+                    sl.cc_addrs,
+                    sl.subject,
+                    sl.owner_sent_to,
+                    sl.sender_inbound,
+                    a.assessment_json
+             FROM shortlist sl
              JOIN assessment_effective_thread_inputs i
-               ON i.account_id = m.account_id
-              AND i.thread_id = m.thread_id
-              AND i.effective_revision = a.input_revision
-             WHERE m.account_id = ?1
-               AND m.date >= ?3
-               AND (m.flags & ?5) = 0
-               AND json_extract(a.assessment_json, '$.pending_body') = 0
-               AND json_extract(a.assessment_json, '$.context_token') = ?4
-               AND json_extract(a.assessment_json, '$.llm_verdict') IS NULL
-               AND NOT EXISTS (
-                   SELECT 1 FROM json_each(s.summary_json, '$.answers') u
-                   WHERE u.value IN ('asks_you', 'asks_you_to_reply', 'they_promised_you', 'you_asked_them', 'you_promised')
+               ON i.account_id = ?1
+              AND i.thread_id = sl.thread_id
+              AND i.effective_revision = sl.input_revision
+             JOIN mail_assessments a
+               ON a.message_id = sl.id
+              AND a.account_id = ?1
+              AND a.policy_version = ?2
+              AND a.input_revision = sl.input_revision
+             WHERE json_extract(a.assessment_json, '$.pending_body') = 0
+               AND (
+                   sl.llm_verdict IS NULL
+                   OR NOT EXISTS (
+                       SELECT 1
+                       FROM json_each(a.assessment_json, '$.units') u,
+                            json_each(u.value, '$.votes') v
+                       WHERE json_extract(v.value, '$.rule') = 'llm:asks:v2'
+                   )
                )
                AND (
-                   (
-                       json_extract(a.assessment_json, '$.facts.owner_authored') = 0
-                       AND json_extract(a.assessment_json, '$.facts.owner_replied_afterwards') = 0
+                   sl.owner_authored = 1
+                   OR (
+                       json_extract(a.assessment_json, '$.facts.owner_replied_afterwards') = 0
                        AND json_extract(a.assessment_json, '$.facts.recipient_role') IN ('alone_to', 'shared_to')
                        AND EXISTS (
                            SELECT 1
                            FROM message_labels ml
                            JOIN labels l ON l.id = ml.label_id
-                           WHERE ml.message_id = m.id
+                           WHERE ml.message_id = sl.id
                              AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
-                       )
-                       AND EXISTS (
-                           SELECT 1
-                           FROM mail_assessments h
-                           WHERE h.message_id = m.id
-                             AND h.account_id = m.account_id
-                             AND h.policy_version = ?6
-                             AND h.input_revision = a.input_revision
-                             AND json_extract(h.assessment_json, '$.who') = 'person'
-                       )
-                   )
-                   OR (
-                       json_extract(a.assessment_json, '$.facts.owner_authored') = 1
-                       AND EXISTS (
-                           SELECT 1
-                           FROM messages peer
-                           JOIN message_labels ml ON ml.message_id = peer.id
-                           JOIN labels l ON l.id = ml.label_id
-                           JOIN mail_assessments h
-                             ON h.message_id = peer.id
-                            AND h.account_id = peer.account_id
-                            AND h.policy_version = ?6
-                           WHERE peer.account_id = m.account_id
-                             AND peer.thread_id = m.thread_id
-                             AND (peer.flags & ?5) = 0
-                             AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
-                             AND json_extract(h.assessment_json, '$.who') = 'person'
                        )
                    )
                )
-             ORDER BY m.date DESC, m.id
+             ORDER BY sl.date DESC, sl.id
              LIMIT ?7",
         )
         .bind(account.as_str())
@@ -459,31 +538,21 @@ impl super::Store {
         .await?;
         trace_query("asks.llm_candidates", started_at, rows.len());
         rows.into_iter()
-            .map(
-                |(
-                    message_id,
-                    thread_id,
-                    input_revision,
-                    from_name,
-                    from_email,
-                    to_addrs,
-                    cc_addrs,
-                    subject,
-                    json,
-                )| {
-                    Ok(AsksLlmCandidate {
-                        message_id: crate::decode_id(&message_id)?,
-                        thread_id: crate::decode_id(&thread_id)?,
-                        input_revision,
-                        from_name,
-                        from_email,
-                        to_addrs,
-                        cc_addrs,
-                        subject,
-                        assessment: decode_json(&json)?,
-                    })
-                },
-            )
+            .map(|row| {
+                Ok(AsksLlmCandidate {
+                    message_id: crate::decode_id(&row.id)?,
+                    thread_id: crate::decode_id(&row.thread_id)?,
+                    input_revision: row.input_revision,
+                    from_name: row.from_name,
+                    from_email: row.from_email,
+                    to_addrs: row.to_addrs,
+                    cc_addrs: row.cc_addrs,
+                    subject: row.subject,
+                    owner_sent_to: row.owner_sent_to,
+                    sender_inbound: row.sender_inbound,
+                    assessment: decode_json(&row.assessment_json)?,
+                })
+            })
             .collect()
     }
 
@@ -520,7 +589,18 @@ impl super::Store {
                AND policy_version = ?3
                AND input_revision = ?4
                AND input_fingerprint = ?6
-               AND json_extract(assessment_json, '$.llm_verdict') IS NULL",
+               AND (
+                   json_extract(assessment_json, '$.llm_verdict') IS NULL
+                   OR (
+                       json_extract(assessment_json, '$.llm_verdict') = 'asks_you_to_reply'
+                       AND NOT EXISTS (
+                           SELECT 1
+                           FROM json_each(assessment_json, '$.units') u,
+                                json_each(u.value, '$.votes') v
+                           WHERE json_extract(v.value, '$.rule') = 'llm:asks:v2'
+                       )
+                   )
+               )",
         )
         .bind(answer.message_id.as_str())
         .bind(account.as_str())

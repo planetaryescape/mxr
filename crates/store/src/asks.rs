@@ -436,7 +436,7 @@ impl super::Store {
                            )
                        )
                        OR (
-                           json_extract(s.summary_json, '$.llm_verdict') = 'asks_you_to_reply'
+                           json_extract(s.summary_json, '$.llm_verdict') IN ('asks_you_to_reply', 'asks_you')
                            AND json_extract(s.summary_json, '$.owner_authored') = 0
                            AND COALESCE(c.total_outbound, 0) = 0
                            AND NOT EXISTS (
@@ -505,7 +505,7 @@ impl super::Store {
                        SELECT 1
                        FROM json_each(a.assessment_json, '$.units') u,
                             json_each(u.value, '$.votes') v
-                       WHERE json_extract(v.value, '$.rule') = 'llm:asks:v2'
+                       WHERE json_extract(v.value, '$.rule') = 'llm:asks:v3'
                    )
                )
                AND (
@@ -592,12 +592,12 @@ impl super::Store {
                AND (
                    json_extract(assessment_json, '$.llm_verdict') IS NULL
                    OR (
-                       json_extract(assessment_json, '$.llm_verdict') = 'asks_you_to_reply'
+                       json_extract(assessment_json, '$.llm_verdict') IN ('asks_you_to_reply', 'asks_you')
                        AND NOT EXISTS (
                            SELECT 1
                            FROM json_each(assessment_json, '$.units') u,
                                 json_each(u.value, '$.votes') v
-                           WHERE json_extract(v.value, '$.rule') = 'llm:asks:v2'
+                           WHERE json_extract(v.value, '$.rule') = 'llm:asks:v3'
                        )
                    )
                )",

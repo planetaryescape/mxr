@@ -524,3 +524,137 @@ async fn llm_passes_cold_sender_relationship_and_upgrades_v1_cold_outreach_to_no
         "cold outreach downgraded to no_action must leave Needs attention"
     );
 }
+
+#[tokio::test]
+async fn llm_upgrades_v2_cold_outreach_asks_you_and_withdraws_its_todo() {
+    let mut config = mxr_config::MxrConfig::default();
+    config.llm.enabled = true;
+    config.llm.allow_cloud_relationship_data = true;
+    let fx = Fixture::with_config(config).await;
+    let now = Utc::now();
+
+    let thread = ThreadId::new();
+    let pitch = fx
+        .message(
+            &thread,
+            "oliver@getrecgen.example",
+            ME,
+            Duration::hours(2),
+            None,
+        )
+        .await;
+    insert_body(
+        &fx,
+        &pitch.id,
+        "Hi Bhekani,\nSend anyone strong straight over if you know someone for this founding role.",
+        now - Duration::hours(2),
+    )
+    .await;
+
+    crate::handler::assessments::materialize_threads_at(
+        &fx.state,
+        &fx.account,
+        std::slice::from_ref(&thread),
+        || async { Ok(()) },
+        now,
+    )
+    .await
+    .unwrap();
+
+    let mut v2 = fx
+        .state
+        .store
+        .asks_for_messages(&fx.account, std::slice::from_ref(&pitch.id))
+        .await
+        .unwrap()
+        .remove(&pitch.id)
+        .unwrap();
+    let revision = fx
+        .state
+        .store
+        .assessment_thread_revisions(&fx.account, std::slice::from_ref(&thread))
+        .await
+        .unwrap()[&thread];
+    let unit_idx = v2
+        .units
+        .iter()
+        .position(|u| {
+            v2.quote(u)
+                .is_some_and(|q| q.contains("Send anyone strong"))
+        })
+        .unwrap();
+    let tags = mxr_core::asks::AskTags {
+        act: mxr_core::asks::Act::Request,
+        actor: mxr_core::asks::Actor::Owner,
+        state: mxr_core::asks::AskState::Pending,
+        action: mxr_core::asks::ActionKind::Send,
+        amount: None,
+        due: None,
+        reference: None,
+    };
+    v2.units[unit_idx].votes.push(mxr_core::asks::AskVote {
+        rule: "llm:asks:v2".into(),
+        tags: tags.clone(),
+    });
+    v2.units[unit_idx].tags = Some(tags);
+    v2.units[unit_idx].answer = AskAnswer::AsksYou;
+    v2.llm_verdict = Some(AskLlmVerdict::AsksYou);
+    assert!(fx
+        .state
+        .store
+        .save_asks_llm_enrichment(&fx.account, &thread, revision, &v2.input_fingerprint, &v2)
+        .await
+        .unwrap());
+    crate::handler::assessments::replay_stored_projections(&fx.state, &fx.account, now)
+        .await
+        .unwrap();
+    let open_before = fx
+        .state
+        .store
+        .list_todos_in_state(Some(&fx.account), mxr_store::TodoState::Open, 50)
+        .await
+        .unwrap();
+    assert!(
+        open_before
+            .iter()
+            .any(|todo| todo.source_message_id.as_ref() == Some(&pitch.id)),
+        "v2 asks_you created an automatic todo"
+    );
+
+    let llm = Arc::new(ScriptedLlm::new(vec![(
+        "Send anyone strong",
+        r#"{"verdict":"none","unit":null,"action":null}"#,
+    )]));
+    fx.state.llm.replace(llm.clone());
+
+    let upgraded = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(upgraded.enriched, 1);
+    assert_eq!(llm.calls(), 1);
+    crate::handler::assessments::replay_stored_projections(&fx.state, &fx.account, now)
+        .await
+        .unwrap();
+
+    let after = fx
+        .state
+        .store
+        .asks_for_messages(&fx.account, std::slice::from_ref(&pitch.id))
+        .await
+        .unwrap();
+    assert_eq!(after[&pitch.id].llm_verdict, Some(AskLlmVerdict::NoAction));
+    assert!(after[&pitch.id]
+        .units
+        .iter()
+        .all(|u| u.answer == AskAnswer::Nothing));
+    let open_after = fx
+        .state
+        .store
+        .list_todos_in_state(Some(&fx.account), mxr_store::TodoState::Open, 50)
+        .await
+        .unwrap();
+    assert!(
+        !open_after
+            .iter()
+            .any(|todo| todo.source_message_id.as_ref() == Some(&pitch.id)),
+        "downgrading cold outreach asks_you to no_action must withdraw its automatic todo"
+    );
+}

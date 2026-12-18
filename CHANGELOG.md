@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.357](https://github.com/planetaryescape/mxr/compare/v0.6.356...v0.6.357) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ios:** move the modes switcher button next to compose in the bottom bar ([#1338](https://github.com/planetaryescape/mxr/issues/1338)) ([929a83a](https://github.com/planetaryescape/mxr/commit/929a83a9dc34c7a3aad757bab2a16dd512275b58))
+* **todos,updates,ios:** prune non-person asks to-dos, fix Updates done, and add Reading tools ([#1335](https://github.com/planetaryescape/mxr/issues/1335)) ([db64d28](https://github.com/planetaryescape/mxr/commit/db64d28a2384b5ac66aea3a65e42817b0689e171))
+
+
+### Documentation
+
+* reconcile undo-send hold, push preferences, and asks-r2c-19 ([#1337](https://github.com/planetaryescape/mxr/issues/1337)) ([1130458](https://github.com/planetaryescape/mxr/commit/11304587b3368bb844bb2003b48e9652d6780ab8))
+
 ## [0.6.356](https://github.com/planetaryescape/mxr/compare/v0.6.355...v0.6.356) (2026-12-18)
 
 

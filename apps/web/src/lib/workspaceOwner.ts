@@ -2,7 +2,7 @@ import {
   parseWorkspace,
   sameWorkspaceOwner as sameOwner,
   type WorkspaceOwner,
-} from "@planetaryescape/mxr-client";
+} from "mxr-client";
 import { getBridgeBaseUrl } from "./tokenStorage";
 
 export { parseWorkspace, sameOwner, type WorkspaceOwner };

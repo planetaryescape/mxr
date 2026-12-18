@@ -69,7 +69,7 @@ struct UnsubscribeSenderSheet: View {
                     .mxFont(.body)
                     .foregroundStyle(theme.text1)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(countLine(preview))
+                Text(preview.footprintLine)
                     .mxFont(.meta)
                     .foregroundStyle(theme.text2)
             }
@@ -149,12 +149,6 @@ struct UnsubscribeSenderSheet: View {
         return preview.method.opensPage == nil ? "Unsubscribe" : "Open unsubscribe page"
     }
 
-    private func countLine(_ preview: MxrUnsubscribePurgeResult) -> String {
-        preview.message_count == 0
-            ? "No mail from this sender is in Inbox."
-            : "\(MailText.plural(Int(preview.message_count), "email")) from this sender in Inbox."
-    }
-
     private func archiveTitle(_ preview: MxrUnsubscribePurgeResult) -> String {
         let count = Int(preview.message_count)
         if committing == true { return "Working" }
@@ -176,7 +170,7 @@ struct UnsubscribeSenderSheet: View {
     }
 
     private func commit(_ preview: MxrUnsubscribePurgeResult, archive: Bool) async {
-        if preview.hasMethod, let page = preview.method.opensPage {
+        if preview.hasMethod, let page = preview.method.opensPage, !preview.handsPageToDevice {
             await openOnPhone(page, preview: preview, archive: archive)
             return
         }
@@ -195,8 +189,15 @@ struct UnsubscribeSenderSheet: View {
                 archive: archive,
                 archiveOnNoMethod: !preview.hasMethod
             )
+            if result.status == MxrUnsubscribePurgeResult.openedPageStatus, result.pageToOpen == nil {
+                MXHaptics.shared.failure()
+                self.preview = nil
+                loadError = "The sender's unsubscribe link is not a web page address."
+                return
+            }
             MXHaptics.shared.screeningChoice()
             dismiss()
+            if let page = result.pageToOpen { openURL(page) }
             onDone(result)
         } catch {
             MXHaptics.shared.failure()

@@ -15,6 +15,11 @@ import {
 } from "@/components/ui/dialog";
 import { commitUnsubscribePreview, unsubscribeAndClearSender } from "@/features/mailbox/api";
 import { doneModeRequest } from "@/features/modes/modeDone";
+import {
+  announceUnsubscribePage,
+  OPEN_PAGE_STATUS,
+  openPreviewedPage,
+} from "@/features/mail-actions/unsubscribePage";
 import { plural } from "@/lib/format";
 
 import type { ReadingSource } from "./api";
@@ -50,6 +55,7 @@ export function ReadingUnsubscribeDialog({
   async function commitUnsubscribe(archive: boolean) {
     if (!ready || busy) return;
     setBusy(true);
+    const opened = openPreviewedPage(preview.data?.result);
     try {
       const answer = await commitUnsubscribePreview({
         address: source.sender_email,
@@ -58,8 +64,14 @@ export function ReadingUnsubscribeDialog({
         archive,
       });
       const result = answer.result;
+      const page = result?.status === OPEN_PAGE_STATUS ? result.open_url : null;
       if (result?.error) {
         toast.error(`Couldn't unsubscribe from ${source.name}`, { description: result.error });
+      } else if (result && page) {
+        if (archive && result.archived_count > 0) {
+          toast.success(`Let go of ${plural(result.archived_count, "issue")} from ${source.name}`);
+        }
+        announceUnsubscribePage(source.name, page, opened);
       } else {
         toast.success(
           archive && result && result.archived_count > 0
@@ -124,9 +136,9 @@ export function ReadingUnsubscribeDialog({
                 <Loader2 className="size-3.5 animate-spin" /> Counting its mail…
               </span>
             ) : count != null ? (
-              `Also lets go of ${plural(count, "issue")} from it in your inbox.`
+              `Also lets go of ${plural(count, "issue")} from it.`
             ) : (
-              "Its issues in your inbox are let go of too."
+              "Its issues are let go of too."
             )}
           </li>
           <li data-testid="unsubscribe-irreversible" className="text-muted-foreground">

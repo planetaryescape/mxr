@@ -119,6 +119,16 @@ pub(crate) struct Proof {
     pub parent: String,
     pub kind: ProofKind,
     pub authority: Arc<RemoteAuthority>,
+    pub peer_protocol: u32,
+}
+
+/// The protocol the remote client declared on this request.
+pub(crate) fn peer_protocol(headers: &HeaderMap) -> u32 {
+    mxr_protocol::declared_peer_protocol(
+        headers
+            .get(mxr_protocol::PEER_PROTOCOL_HEADER)
+            .and_then(|value| value.to_str().ok()),
+    )
 }
 
 tokio::task_local! { static PROOF: Proof; }
@@ -368,6 +378,7 @@ pub(crate) fn cookie_from_headers(
         parent: String::new(),
         kind: ProofKind::BrowserCookie,
         authority: authority.clone(),
+        peer_protocol: peer_protocol(headers),
     })
 }
 
@@ -404,6 +415,7 @@ fn bearer_proof(request: &Request, authority: &Arc<RemoteAuthority>) -> Option<P
         parent: String::new(),
         kind: ProofKind::NativeBearer,
         authority: authority.clone(),
+        peer_protocol: peer_protocol(request.headers()),
     })
 }
 
@@ -634,12 +646,19 @@ async fn ready(
             host_id,
             workspace,
             client_id,
-            capabilities,
+            mut capabilities,
             accepting_mail,
             shutdown_deadline_at,
             boot_id,
             ..
-        } => Ok(Json(serde_json::json!({
+        } => {
+            mxr_protocol::project_capability_list_for_peer(
+                &mut capabilities,
+                proof().map_or(mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION, |proof| {
+                    proof.peer_protocol
+                }),
+            );
+            Ok(Json(serde_json::json!({
             "protocol_version": protocol_version,
             "min_protocol_version": min_protocol_version,
             "host_id": host_id,
@@ -650,7 +669,8 @@ async fn ready(
             "shutdown_deadline_at": shutdown_deadline_at,
             "boot_id": boot_id,
             "web_enabled": !state.origin.is_empty(),
-        }))),
+            })))
+        }
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }

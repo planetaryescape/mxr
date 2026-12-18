@@ -87,7 +87,7 @@ fn answer(request: &RemoteRequest, caller: Option<&str>) -> IpcResponse {
             pairings: Vec::<PendingPairing>::new(),
         }),
         RemoteRequest::Clients => ok(RemoteResponse::Clients {
-            clients: Vec::new(),
+            clients: vec![parent(FULL_ADMIN_KEY).unwrap()],
         }),
         RemoteRequest::RevokeClient { client_id, .. }
             if caller.is_some_and(|caller| parent(caller).unwrap().client_id == *client_id) =>
@@ -283,12 +283,26 @@ impl Gateway {
         path: &str,
         body: Option<serde_json::Value>,
     ) -> (reqwest::StatusCode, serde_json::Value) {
+        self.send_declared(session, None, method, path, body).await
+    }
+
+    async fn send_declared(
+        &self,
+        session: &str,
+        protocol: Option<&str>,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<serde_json::Value>,
+    ) -> (reqwest::StatusCode, serde_json::Value) {
         let mut request = self
             .http
             .request(method, format!("{}/{path}", self.base))
             .header("host", HOST)
             .header("origin", ORIGIN)
             .header("cookie", cookie(session));
+        if let Some(protocol) = protocol {
+            request = request.header(mxr_protocol::PEER_PROTOCOL_HEADER, protocol);
+        }
         if let Some(body) = body {
             request = request.json(&body);
         }
@@ -477,4 +491,24 @@ async fn a_passkey_owner_session_still_manages_access_on_the_host() {
     assert!(seen
         .iter()
         .any(|item| item.starts_with("host:RevokeClient")));
+}
+
+#[tokio::test]
+async fn the_access_overview_hides_the_admin_grant_from_pages_that_cannot_decode_it() {
+    let gateway = Gateway::start().await;
+    for session in [OWNER, ADMIN_KEY] {
+        for (protocol, has_admin) in [(None, false), (Some("38"), false), (Some("39"), true)] {
+            let (status, body) = gateway
+                .send_declared(session, protocol, reqwest::Method::GET, "overview", None)
+                .await;
+            assert_eq!(status, reqwest::StatusCode::OK, "{body}");
+            let capabilities = body["clients"][0]["capabilities"].as_array().unwrap();
+            assert_eq!(
+                capabilities.contains(&serde_json::json!("remote_admin")),
+                has_admin,
+                "{session} {protocol:?}: {body}"
+            );
+            assert!(capabilities.contains(&serde_json::json!("mail_read")));
+        }
+    }
 }

@@ -1954,14 +1954,18 @@ async fn unsubscribe(
     Json(request): Json<UnsubscribeRequest>,
 ) -> Result<Json<serde_json::Value>, BridgeError> {
     ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
-    let _ = ack_request(
+    match ipc_request(
         &state.config.socket_path,
         Request::Unsubscribe {
             message_id: parse_message_id(&request.message_id)?,
         },
     )
-    .await?;
-    Ok(Json(json!({ "ok": true })))
+    .await?
+    {
+        ResponseData::Ack => Ok(Json(json!({ "ok": true }))),
+        ResponseData::UnsubscribePage { url } => Ok(Json(json!({ "ok": true, "open_url": url }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
 }
 
 async fn unsubscribe_purge(

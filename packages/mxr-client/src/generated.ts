@@ -11462,6 +11462,11 @@ export interface components {
               }
             | {
                   /** @enum {string} */
+                  kind: "UnsubscribePage";
+                  url: string;
+              }
+            | {
+                  /** @enum {string} */
                   kind: "UnsubscribePlan";
                   plan: components["schemas"]["UnsubscribePlanData"];
               }
@@ -13237,6 +13242,7 @@ export interface components {
             message_ids?: components["schemas"]["MessageId"][];
             method: components["schemas"]["UnsubscribeMethod"];
             mutation_id?: string | null;
+            open_url?: string | null;
             preview_token?: string | null;
             query: string;
             status: components["schemas"]["UnsubscribePurgeStatusData"];
@@ -13247,9 +13253,14 @@ export interface components {
             | "unsubscribed"
             | "no_method"
             | "archive_only"
-            | "failed";
+            | "failed"
+            | "open_page";
         UnsubscribeRequest: {
             message_id: string;
+        };
+        UnsubscribeResponse: {
+            ok: boolean;
+            open_url?: string | null;
         };
         UnwatchCadenceBody: {
             account_id?: string | null;
@@ -14574,7 +14585,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OkResponse"];
+                    "application/json": components["schemas"]["UnsubscribeResponse"];
                 };
             };
             401: {

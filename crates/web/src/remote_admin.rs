@@ -42,16 +42,19 @@ pub(crate) async fn call(
     state: &BrowserState,
     request: RemoteRequest,
 ) -> Result<RemoteResponse, BridgeError> {
-    if remote_browser::proof().is_none() {
+    let Some(proof) = remote_browser::proof() else {
         return Err(BridgeError::Unauthorized);
-    }
+    };
     match crate::ipc_request(
         state.authority_client.socket(),
         Request::RemoteAuthority { request },
     )
     .await
     {
-        Ok(ResponseData::RemoteAuthority { response }) => Ok(response),
+        Ok(ResponseData::RemoteAuthority { mut response }) => {
+            mxr_protocol::project_remote_response_for_peer(&mut response, proof.peer_protocol);
+            Ok(response)
+        }
         Ok(_) => Err(BridgeError::UnexpectedResponse),
         Err(BridgeError::Daemon {
             message,

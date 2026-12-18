@@ -317,10 +317,11 @@ public struct MxrUnsubscribePurgeResult: Decodable, Sendable, Equatable {
     public let mutation_id: String?
     public let error: String?
     public let preview_token: String?
+    public let open_url: String?
 
     enum CodingKeys: String, CodingKey {
         case address, account_id, dry_run, method, status, message_count, archived_count, message_ids
-        case mutation_id, error, preview_token
+        case mutation_id, error, preview_token, open_url
     }
 
     public init(from decoder: Decoder) throws {
@@ -336,6 +337,7 @@ public struct MxrUnsubscribePurgeResult: Decodable, Sendable, Equatable {
         mutation_id = try c.decodeIfPresent(String.self, forKey: .mutation_id)
         error = try c.decodeIfPresent(String.self, forKey: .error)
         preview_token = try c.decodeIfPresent(String.self, forKey: .preview_token)
+        open_url = try c.decodeIfPresent(String.self, forKey: .open_url)
     }
 
     public init(
@@ -349,7 +351,8 @@ public struct MxrUnsubscribePurgeResult: Decodable, Sendable, Equatable {
         message_ids: [String],
         mutation_id: String?,
         error: String? = nil,
-        preview_token: String? = nil
+        preview_token: String? = nil,
+        open_url: String? = nil
     ) {
         self.address = address
         self.account_id = account_id
@@ -362,9 +365,31 @@ public struct MxrUnsubscribePurgeResult: Decodable, Sendable, Equatable {
         self.mutation_id = mutation_id
         self.error = error
         self.preview_token = preview_token
+        self.open_url = open_url
     }
 
-    public static let openedPageStatus = "opened_page"
+    public static let openedPageStatus = "open_page"
+
+    public var handsPageToDevice: Bool {
+        hasMethod && method.opensPage != nil && open_url != nil
+    }
+
+    public var pageToOpen: URL? {
+        guard status == Self.openedPageStatus,
+              let open_url,
+              let url = URL(string: open_url),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else { return nil }
+        return url
+    }
+
+    public var footprintLine: String {
+        switch message_count {
+        case 0: "No mail from this sender."
+        case 1: "1 email from this sender."
+        default: "\(message_count) emails from this sender."
+        }
+    }
 
     public func openedOnPhone(archived: MxrMutationResult?) -> MxrUnsubscribePurgeResult {
         MxrUnsubscribePurgeResult(

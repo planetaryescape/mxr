@@ -3788,6 +3788,10 @@ pub enum UnsubscribePurgeStatusData {
     NoMethod,
     ArchiveOnly,
     Failed,
+    /// The sender's unsubscribe page is for the caller to open on its own
+    /// device. `open_url` carries it. A remote caller gets this, so the host
+    /// does not open a browser on the host computer.
+    OpenPage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -3811,6 +3815,10 @@ pub struct UnsubscribePurgeResultData {
     /// A dry run's token: pass it back to commit exactly this preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preview_token: Option<String>,
+    /// The sender's unsubscribe page, for a remote caller to open on its own
+    /// device. Set on a remote caller's preview and on an `OpenPage` commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_url: Option<String>,
 }
 
 /// What `PlanUnsubscribe` will send for an address. An address sends at most
@@ -4380,6 +4388,12 @@ pub enum ResponseData {
     },
     UnsubscribePurgeResult {
         result: UnsubscribePurgeResultData,
+    },
+    /// Returned by `Request::Unsubscribe` to a remote caller whose message
+    /// unsubscribes through a web page: the caller opens `url` on its own
+    /// device. Host-local callers get `Ack` after the host opens the page.
+    UnsubscribePage {
+        url: String,
     },
     UnsubscribePlan {
         plan: UnsubscribePlanData,
@@ -5224,6 +5238,7 @@ impl ResponseData {
             | Self::UndoPreview { .. }
             | Self::SelectionPreview { .. }
             | Self::UnsubscribePurgeResult { .. }
+            | Self::UnsubscribePage { .. }
             | Self::UnsubscribePlan { .. }
             | Self::SendOutcome { .. }
             | Self::SendRecoveryPreview { .. }

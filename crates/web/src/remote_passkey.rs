@@ -420,11 +420,19 @@ async fn access_call(
     request: RemoteRequest,
 ) -> Result<ResponseData, AccessFailure> {
     match actor {
-        AccessActor::Owner(_) => state
-            .authority_client
-            .call_authority(request)
-            .await
-            .map_err(AccessFailure::Host),
+        AccessActor::Owner(_) => {
+            let mut data = state
+                .authority_client
+                .call_authority(request)
+                .await
+                .map_err(AccessFailure::Host)?;
+            if let (ResponseData::RemoteAuthority { response }, Some(proof)) =
+                (&mut data, remote_browser::proof())
+            {
+                mxr_protocol::project_remote_response_for_peer(response, proof.peer_protocol);
+            }
+            Ok(data)
+        }
         AccessActor::Device(_) => crate::remote_admin::call(state, request)
             .await
             .map(|response| ResponseData::RemoteAuthority { response })

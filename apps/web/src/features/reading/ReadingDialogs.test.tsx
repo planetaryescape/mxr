@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
-import { toast } from "sonner";
+import { type ExternalToast, toast } from "sonner";
 
 import type { commitUnsubscribePreview, UnsubscribePurgeResponse } from "@/features/mailbox/api";
 
@@ -19,7 +19,11 @@ vi.mock("@/features/mailbox/api", async (importOriginal) => ({
   ...api,
 }));
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn<(message: string) => void>(), error: vi.fn<(message: string) => void>() },
+  toast: {
+    success: vi.fn<(message: string) => void>(),
+    error: vi.fn<(message: string) => void>(),
+    info: vi.fn<(message: string, options?: ExternalToast) => void>(),
+  },
 }));
 
 const source = {
@@ -91,6 +95,47 @@ describe("ReadingUnsubscribeDialog", () => {
     );
     expect(api.unsubscribeFromSender).not.toHaveBeenCalled();
   });
+  test("the count names all mail from the sender, not only the inbox", async () => {
+    renderDialog();
+    expect(await screen.findByText("Also lets go of 12 issues from it.")).toBeVisible();
+    expect(screen.getByTestId("unsubscribe-count").textContent).not.toMatch(/inbox/i);
+  });
+
+  test("a remote session opens the sender's page on this device, not on the host", async () => {
+    const page = "https://digest.example/leave";
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const linked: UnsubscribePurgeResponse = {
+      ok: true,
+      result: {
+        ...preview.result!,
+        method: { HttpLink: { url: page } },
+        open_url: page,
+      },
+    };
+    api.unsubscribeAndClearSender.mockResolvedValue(linked);
+    api.commitUnsubscribePreview.mockResolvedValue({
+      ok: true,
+      result: {
+        ...linked.result!,
+        status: "open_page",
+        archived_count: 12,
+        preview_token: null,
+      },
+    });
+    renderDialog();
+    await vi.waitFor(() => expect(screen.getByTestId("unsubscribe-clear")).toBeEnabled());
+    fireEvent.click(screen.getByTestId("unsubscribe-clear"));
+    expect(open).toHaveBeenCalledWith(page, "_blank", "noopener,noreferrer");
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Opened the unsubscribe page for Weekly Digest. Finish there.",
+      ),
+    );
+    expect(toast.success).toHaveBeenCalledWith("Let go of 12 issues from Weekly Digest");
+    expect(toast.error).not.toHaveBeenCalled();
+    open.mockRestore();
+  });
+
   test("a cached preview cannot commit while a fresh preview is being fetched", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(

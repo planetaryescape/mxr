@@ -2217,7 +2217,9 @@ async fn dispatch(
         Request::GetDraft { draft_id } => mutations::get_draft(state, draft_id).await,
         Request::UpdateDraft { draft } => mutations::update_draft(state, draft).await,
         Request::SaveDraftToServer { draft } => mutations::save_draft_to_server(state, draft).await,
-        Request::Unsubscribe { message_id } => mutations::unsubscribe(state, message_id).await,
+        Request::Unsubscribe { message_id } => {
+            mutations::unsubscribe(state, message_id, remote::captured_proof().is_some()).await
+        }
         Request::PlanUnsubscribe { message_ids } => {
             unsubscribe_plan::plan_unsubscribe(state, message_ids).await
         }
@@ -2236,6 +2238,7 @@ async fn dispatch(
                 *archive_on_no_method,
                 true,
                 preview_token.as_deref(),
+                remote::captured_proof().is_some(),
             )
             .await
         }
@@ -2254,6 +2257,7 @@ async fn dispatch(
                 *archive_on_no_method,
                 *archive,
                 Some(preview_token),
+                remote::captured_proof().is_some(),
             ))
             .await
         }

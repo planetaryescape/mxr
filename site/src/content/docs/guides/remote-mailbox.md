@@ -136,6 +136,8 @@ A device with `remote_admin` still cannot:
 
 A device without it gets `403` with the `remote_grant_required` code and the host command to run.
 
+A client reads `remote_admin` only from IPC protocol 39. Over HTTP, a client names its protocol in the `x-mxr-protocol` request header. The host leaves `remote_admin` out of grant lists, readiness and pairing replies for a client that names an older protocol or sends no header. The grant stays on the host. The mxr CLI, iPhone app and web app send the header.
+
 Host error text that reaches a device with `remote_admin` keeps its reason. The host replaces local file paths with `<host path>` and credential names with `<secret ref>`.
 
 ### Browser sessions follow the device that signed them in

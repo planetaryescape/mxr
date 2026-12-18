@@ -586,6 +586,28 @@ pub(super) async fn browser_handoff(
     }
 }
 
+/// A remote caller opens a link method's page on its own device, so the host
+/// never opens a browser for it. `None` for host-local callers and for
+/// methods that are not a page.
+fn remote_unsubscribe_page(
+    envelope: &Envelope,
+    remote_caller: bool,
+) -> Result<Option<String>, HandlerError> {
+    if !remote_caller {
+        return Ok(None);
+    }
+    match crate::unsubscribe::unsubscribe_page(&envelope.unsubscribe) {
+        None => Ok(None),
+        Some(Ok(url)) => Ok(Some(url)),
+        Some(Err(reason)) => Err(HandlerError::UnsubscribeAttempt {
+            message: format!("The unsubscribe page cannot be opened: {reason}."),
+            code: "unsubscribe_not_confirmed",
+            kind: IpcErrorKind::Provider,
+            retryable: false,
+        }),
+    }
+}
+
 fn unsubscribe_method_label(method: &UnsubscribeMethod) -> &'static str {
     match method {
         UnsubscribeMethod::OneClick { .. } => "one_click",
@@ -4167,6 +4189,7 @@ pub(super) async fn unsubscribe_purge(
     archive_on_no_method: bool,
     archive: bool,
     preview_token: Option<&str>,
+    remote_caller: bool,
 ) -> HandlerResult {
     if !dry_run && !archive && preview_token.is_none() {
         return Err("unsubscribe: keeping mail requires a preview token; preview again".into());
@@ -4226,6 +4249,11 @@ pub(super) async fn unsubscribe_purge(
                 mutation_id: None,
                 error: None,
                 preview_token,
+                open_url: method_envelope.and_then(|envelope| {
+                    remote_unsubscribe_page(envelope, remote_caller)
+                        .ok()
+                        .flatten()
+                }),
             },
         });
     }
@@ -4245,12 +4273,14 @@ pub(super) async fn unsubscribe_purge(
                 mutation_id: None,
                 error: Some("No messages matched this sender".to_string()),
                 preview_token: None,
+                open_url: None,
             },
         });
     }
 
     let mut status = UnsubscribePurgeStatusData::Unsubscribed;
     let mut error = None;
+    let mut open_url = None;
     if matches!(method, UnsubscribeMethod::None) {
         if archive && archive_on_no_method {
             status = UnsubscribePurgeStatusData::ArchiveOnly;
@@ -4274,27 +4304,36 @@ pub(super) async fn unsubscribe_purge(
                         "No unsubscribe method available; existing mail kept"
                     }.into()),
                     preview_token: None,
+                    open_url: None,
                 },
             });
         }
     } else if let Some(envelope) = method_envelope {
-        if let Err(err) = unsubscribe_envelope(state, envelope).await {
-            return Ok(ResponseData::UnsubscribePurgeResult {
-                result: UnsubscribePurgeResultData {
-                    address: selection.address,
-                    query: selection.query,
-                    account_id: account_id.cloned(),
-                    dry_run: false,
-                    method,
-                    status: UnsubscribePurgeStatusData::Failed,
-                    message_count: message_ids.len() as u32,
-                    archived_count: 0,
-                    message_ids,
-                    mutation_id: None,
-                    error: Some(err.to_string()),
-                    preview_token: None,
-                },
-            });
+        match unsubscribe_envelope(state, envelope, remote_caller).await {
+            Ok(ResponseData::UnsubscribePage { url }) => {
+                status = UnsubscribePurgeStatusData::OpenPage;
+                open_url = Some(url);
+            }
+            Ok(_) => {}
+            Err(err) => {
+                return Ok(ResponseData::UnsubscribePurgeResult {
+                    result: UnsubscribePurgeResultData {
+                        address: selection.address,
+                        query: selection.query,
+                        account_id: account_id.cloned(),
+                        dry_run: false,
+                        method,
+                        status: UnsubscribePurgeStatusData::Failed,
+                        message_count: message_ids.len() as u32,
+                        archived_count: 0,
+                        message_ids,
+                        mutation_id: None,
+                        error: Some(err.to_string()),
+                        preview_token: None,
+                        open_url: None,
+                    },
+                })
+            }
         }
     }
 
@@ -4329,6 +4368,7 @@ pub(super) async fn unsubscribe_purge(
             mutation_id,
             error,
             preview_token: None,
+            open_url,
         },
     })
 }
@@ -4392,6 +4432,7 @@ async fn select_sender_footprint(
 pub(super) async fn unsubscribe(
     state: &AppState,
     message_id: &mxr_core::MessageId,
+    remote_caller: bool,
 ) -> HandlerResult {
     let envelope = state
         .store
@@ -4399,10 +4440,14 @@ pub(super) async fn unsubscribe(
         .await?
         .ok_or_else(|| "Message not found".to_string())?;
 
-    unsubscribe_envelope(state, &envelope).await
+    unsubscribe_envelope(state, &envelope, remote_caller).await
 }
 
-async fn unsubscribe_envelope(state: &AppState, envelope: &Envelope) -> HandlerResult {
+async fn unsubscribe_envelope(
+    state: &AppState,
+    envelope: &Envelope,
+    remote_caller: bool,
+) -> HandlerResult {
     match &envelope.unsubscribe {
         UnsubscribeMethod::Mailto { address, subject } => {
             let sender = state.send_provider_for_account(&envelope.account_id)?;
@@ -4547,6 +4592,22 @@ async fn unsubscribe_envelope(state: &AppState, envelope: &Envelope) -> HandlerR
         }
         _ => {
             let method = unsubscribe_method_label(&envelope.unsubscribe);
+            if let Some(url) = remote_unsubscribe_page(envelope, remote_caller)? {
+                if let Err(error) = log_mutation(
+                    state,
+                    envelope,
+                    format!(
+                        "Sent the unsubscribe page for {} to the remote device",
+                        quoted_subject(&envelope.subject)
+                    ),
+                    Some(format!("method={method} from={}", envelope.from.email)),
+                )
+                .await
+                {
+                    tracing::warn!(%error, "failed to record unsubscribe page handoff");
+                }
+                return Ok(ResponseData::UnsubscribePage { url });
+            }
             let Some(claimed_at) = claim_for_send(state, envelope).await? else {
                 return Ok(ResponseData::Ack);
             };

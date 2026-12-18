@@ -317,6 +317,88 @@ pub struct RemoteSessions {
 /// Peers older than this protocol reject `RemoteCapability::RemoteAdmin`.
 pub const REMOTE_ADMIN_PROTOCOL_VERSION: u32 = 39;
 
+/// Peers older than this protocol cannot decode an unsubscribe page handoff.
+pub const UNSUBSCRIBE_PAGE_PROTOCOL_VERSION: u32 = 39;
+
+/// HTTP header a remote client sends to declare its IPC protocol version.
+pub const PEER_PROTOCOL_HEADER: &str = "x-mxr-protocol";
+
+/// The protocol a remote HTTP client declared in `PEER_PROTOCOL_HEADER`.
+/// A client that sends no valid header predates the header, so it gets the
+/// oldest compatible protocol.
+pub fn declared_peer_protocol(header: Option<&str>) -> u32 {
+    header
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .unwrap_or(crate::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION)
+}
+
+/// Remove grants a peer on `peer_protocol` cannot decode from a list.
+pub fn project_capability_list_for_peer(
+    capabilities: &mut Vec<RemoteCapability>,
+    peer_protocol: u32,
+) {
+    if peer_protocol < REMOTE_ADMIN_PROTOCOL_VERSION {
+        capabilities.retain(|capability| *capability != RemoteCapability::RemoteAdmin);
+    }
+}
+
+/// Remove grants a peer on `peer_protocol` cannot decode from an authority
+/// response.
+pub fn project_remote_response_for_peer(response: &mut RemoteResponse, peer_protocol: u32) {
+    let strip = |capabilities: &mut Vec<RemoteCapability>| {
+        project_capability_list_for_peer(capabilities, peer_protocol);
+    };
+    match response {
+        RemoteResponse::Clients { clients } => {
+            for client in clients {
+                strip(&mut client.capabilities);
+            }
+        }
+        RemoteResponse::Client { client, .. } | RemoteResponse::AccessKey { client, .. } => {
+            strip(&mut client.capabilities);
+        }
+        RemoteResponse::Pairings { pairings } => {
+            for pairing in pairings {
+                strip(&mut pairing.capabilities);
+            }
+        }
+        RemoteResponse::Pairing { pairing, .. } => strip(&mut pairing.capabilities),
+        _ => (),
+    }
+}
+
+/// Rewrite an unsubscribe page handoff for a peer on `peer_protocol` that
+/// cannot decode it. The peer gets the failure it understands, and the page
+/// address goes in the error details.
+pub fn project_unsubscribe_page_for_peer(response: &mut crate::Response, peer_protocol: u32) {
+    const MESSAGE: &str = "Open the sender's unsubscribe page on this device to finish. The mxr host did not open it. Update mxr on this device to open it for you.";
+    if peer_protocol >= UNSUBSCRIBE_PAGE_PROTOCOL_VERSION {
+        return;
+    }
+    let crate::Response::Ok { data } = response else {
+        return;
+    };
+    match data {
+        crate::ResponseData::UnsubscribePage { url } => {
+            *response = crate::Response::Error {
+                message: MESSAGE.into(),
+                kind: crate::IpcErrorKind::Provider,
+                code: "unsubscribe_open_page".into(),
+                retryable: false,
+                details: Some(serde_json::json!({ "url": url })),
+            };
+        }
+        crate::ResponseData::UnsubscribePurgeResult { result } => {
+            result.open_url = None;
+            if result.status == crate::UnsubscribePurgeStatusData::OpenPage {
+                result.status = crate::UnsubscribePurgeStatusData::Failed;
+                result.error = Some(MESSAGE.into());
+            }
+        }
+        _ => (),
+    }
+}
+
 /// Remove grants a peer on `peer_protocol` cannot decode from a response.
 pub fn project_capabilities_for_peer(response: &mut crate::Response, peer_protocol: u32) {
     if peer_protocol >= REMOTE_ADMIN_PROTOCOL_VERSION {
@@ -326,27 +408,13 @@ pub fn project_capabilities_for_peer(response: &mut crate::Response, peer_protoc
         return;
     };
     let strip = |capabilities: &mut Vec<RemoteCapability>| {
-        capabilities.retain(|capability| *capability != RemoteCapability::RemoteAdmin);
+        project_capability_list_for_peer(capabilities, peer_protocol);
     };
     match data {
         crate::ResponseData::RemoteReady { capabilities, .. } => strip(capabilities),
-        crate::ResponseData::RemoteAuthority { response } => match response {
-            RemoteResponse::Clients { clients } => {
-                for client in clients {
-                    strip(&mut client.capabilities);
-                }
-            }
-            RemoteResponse::Client { client, .. } | RemoteResponse::AccessKey { client, .. } => {
-                strip(&mut client.capabilities);
-            }
-            RemoteResponse::Pairings { pairings } => {
-                for pairing in pairings {
-                    strip(&mut pairing.capabilities);
-                }
-            }
-            RemoteResponse::Pairing { pairing, .. } => strip(&mut pairing.capabilities),
-            _ => (),
-        },
+        crate::ResponseData::RemoteAuthority { response } => {
+            project_remote_response_for_peer(response, peer_protocol);
+        }
         _ => (),
     }
 }
@@ -1002,5 +1070,118 @@ mod peer_projection_tests {
                 },
             } if clients[0].capabilities == [RemoteCapability::MailRead]
         ));
+    }
+
+    #[test]
+    fn a_missing_or_invalid_protocol_header_counts_as_the_oldest_compatible_peer() {
+        assert_eq!(
+            declared_peer_protocol(None),
+            crate::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION
+        );
+        assert_eq!(
+            declared_peer_protocol(Some("soon")),
+            crate::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION
+        );
+        assert_eq!(declared_peer_protocol(Some(" 39 ")), 39);
+    }
+
+    #[test]
+    fn a_protocol_38_peer_decodes_a_claimed_client_once_admin_is_projected_out() {
+        #[derive(Debug, Deserialize)]
+        struct Protocol38Client {
+            capabilities: Vec<Protocol38Capability>,
+        }
+        let claimed = || RemoteResponse::Client {
+            client: RegisteredClient {
+                capabilities: vec![RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+                client_id: "phone".into(),
+                name: "phone".into(),
+                created_at: 1,
+                expires_at: 2,
+                revoked_at: None,
+            },
+            dry_run: false,
+        };
+        let client_json = |response: &RemoteResponse| match response {
+            RemoteResponse::Client { client, .. } => {
+                serde_json::to_value(client).expect("client JSON")
+            }
+            _ => serde_json::Value::Null,
+        };
+        assert!(serde_json::from_value::<Protocol38Client>(client_json(&claimed())).is_err());
+
+        let mut projected = claimed();
+        project_remote_response_for_peer(&mut projected, 38);
+        let decoded: Protocol38Client =
+            serde_json::from_value(client_json(&projected)).expect("protocol 38 client");
+        assert!(matches!(
+            decoded.capabilities.as_slice(),
+            [Protocol38Capability::Read]
+        ));
+
+        let mut current = claimed();
+        project_remote_response_for_peer(&mut current, REMOTE_ADMIN_PROTOCOL_VERSION);
+        assert_eq!(client_json(&current), client_json(&claimed()));
+    }
+
+    fn purge(status: crate::UnsubscribePurgeStatusData) -> crate::Response {
+        crate::Response::Ok {
+            data: crate::ResponseData::UnsubscribePurgeResult {
+                result: crate::UnsubscribePurgeResultData {
+                    address: "news@example.com".into(),
+                    query: "from:news@example.com".into(),
+                    account_id: None,
+                    dry_run: false,
+                    method: mxr_core::types::UnsubscribeMethod::HttpLink {
+                        url: "https://example.com/unsubscribe".into(),
+                    },
+                    status,
+                    message_count: 2,
+                    archived_count: 2,
+                    message_ids: Vec::new(),
+                    mutation_id: None,
+                    error: None,
+                    preview_token: None,
+                    open_url: Some("https://example.com/unsubscribe".into()),
+                },
+            },
+        }
+    }
+
+    #[test]
+    fn a_protocol_38_peer_gets_a_failure_it_can_decode_instead_of_an_unsubscribe_page() {
+        let mut page = crate::Response::Ok {
+            data: crate::ResponseData::UnsubscribePage {
+                url: "https://example.com/unsubscribe".into(),
+            },
+        };
+        project_unsubscribe_page_for_peer(&mut page, 38);
+        assert!(matches!(
+            &page,
+            crate::Response::Error { code, details: Some(details), .. }
+                if code == "unsubscribe_open_page"
+                    && details["url"] == "https://example.com/unsubscribe"
+        ));
+
+        let mut opened = purge(crate::UnsubscribePurgeStatusData::OpenPage);
+        project_unsubscribe_page_for_peer(&mut opened, 38);
+        assert!(matches!(
+            &opened,
+            crate::Response::Ok {
+                data: crate::ResponseData::UnsubscribePurgeResult { result },
+            } if result.status == crate::UnsubscribePurgeStatusData::Failed
+                && result.open_url.is_none()
+                && result.archived_count == 2
+        ));
+        let json = data_json(&opened);
+        assert_eq!(json["result"]["status"], "failed");
+        assert!(json["result"].get("open_url").is_none());
+
+        let mut current = purge(crate::UnsubscribePurgeStatusData::OpenPage);
+        project_unsubscribe_page_for_peer(&mut current, UNSUBSCRIBE_PAGE_PROTOCOL_VERSION);
+        assert_eq!(
+            data_json(&current),
+            data_json(&purge(crate::UnsubscribePurgeStatusData::OpenPage))
+        );
     }
 }

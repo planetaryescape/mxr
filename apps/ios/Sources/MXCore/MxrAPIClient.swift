@@ -74,6 +74,7 @@ public struct PairingDraftSecrets: Sendable {
 public actor MxrAPIClient {
     public static let minSupportedProtocol = 36
     public static let expectedProtocol = 39
+    public static let protocolHeader = "x-mxr-protocol"
 
     private var credentials: MxrCredentials?
     private let session: URLSession
@@ -1474,6 +1475,8 @@ public actor MxrAPIClient {
         baseHost: String,
         captureWorkspace: Bool
     ) async throws -> (Data, HTTPURLResponse) {
+        var req = req
+        req.setValue(String(Self.expectedProtocol), forHTTPHeaderField: Self.protocolHeader)
         let data: Data
         let response: URLResponse
         do {

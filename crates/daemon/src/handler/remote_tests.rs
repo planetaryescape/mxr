@@ -1263,3 +1263,4 @@ async fn remote_assistant_history_is_scoped_to_the_parent_registration_and_local
 }
 
 mod profile;
+mod unsubscribe;

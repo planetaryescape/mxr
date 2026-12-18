@@ -99,6 +99,21 @@ fn admin_answer(request: &RemoteRequest) -> IpcResponse {
             client: client(client_id, vec![RemoteCapability::MailRead]),
             dry_run: *dry_run,
         }),
+        RemoteRequest::ApprovePairing {
+            request_id,
+            dry_run,
+        } => ok(RemoteResponse::Pairing {
+            pairing: PendingPairing {
+                capabilities: vec![RemoteCapability::MailRead, RemoteCapability::RemoteAdmin],
+                request_id: request_id.clone(),
+                name: "Tablet".into(),
+                challenge: "challenge".into(),
+                expires_at: i64::MAX,
+                approved: !dry_run,
+                failed_attempts: 0,
+            },
+            dry_run: *dry_run,
+        }),
         RemoteRequest::DeletePasskey { .. } | RemoteRequest::RejectPairing { .. } => {
             ok(RemoteResponse::Deleted)
         }
@@ -159,6 +174,46 @@ async fn fake_daemon(
                             ..
                         }) => {
                             assert_eq!(mail_secret.expose(), "a".repeat(64));
+                            if matches!(&**request, IpcRequest::GetRemoteReady) {
+                                let response = IpcResponse::Ok {
+                                    data: ResponseData::RemoteReady {
+                                        protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
+                                        min_protocol_version: Some(
+                                            mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+                                        ),
+                                        host_id: "host".into(),
+                                        workspace: mxr_protocol::ArchiveWorkspaceData {
+                                            workspace_id: "ws".into(),
+                                            recovery_generation: "gen".into(),
+                                        },
+                                        client_id: client_id.clone(),
+                                        capabilities: vec![
+                                            RemoteCapability::MailRead,
+                                            RemoteCapability::RemoteAdmin,
+                                        ],
+                                        accepting_mail: true,
+                                        shutdown_deadline_at: None,
+                                        boot_id: "boot".into(),
+                                        attachment_transfer_supported: true,
+                                        draft_attachment_upload_supported: true,
+                                        draft_revision_supported: true,
+                                        send_outcome_supported: true,
+                                    },
+                                };
+                                if framed
+                                    .send(IpcMessage {
+                                        expected_workspace: None,
+                                        id: frame.id,
+                                        source: ClientKind::Daemon,
+                                        payload: IpcPayload::Response(response),
+                                    })
+                                    .await
+                                    .is_err()
+                                {
+                                    return;
+                                }
+                                continue;
+                            }
                             let IpcRequest::RemoteAuthority { request } = &**request else {
                                 panic!("unexpected remote read {request:?}");
                             };
@@ -346,6 +401,78 @@ async fn device_management_runs_only_as_the_authenticated_device_and_maps_refusa
     assert!(recorded
         .iter()
         .any(|item| item.starts_with(&format!("{ADMIN}:CreateAccessKey"))));
+    http.abort();
+    ipc.abort();
+}
+
+#[tokio::test]
+async fn device_lists_readiness_and_approvals_hide_the_admin_grant_from_clients_that_cannot_decode_it(
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (socket, ipc) = fake_daemon(dir.path(), seen).await;
+    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = tcp.local_addr().unwrap();
+    let http = tokio::spawn(async move {
+        axum::serve(tcp, crate::remote_gateway::router(socket))
+            .await
+            .unwrap();
+    });
+    let http_client = reqwest::Client::new();
+    let base = format!("http://{addr}/api/v1/remote");
+    let admin = format!("Bearer {ADMIN}:{}", "a".repeat(64));
+    let both = serde_json::json!(["mail_read", "remote_admin"]);
+    let read_only = serde_json::json!(["mail_read"]);
+
+    for (header, expected) in [
+        (None, &read_only),
+        (Some("38"), &read_only),
+        (Some("39"), &both),
+    ] {
+        let send = |request: reqwest::RequestBuilder| {
+            let request = request.header("authorization", &admin);
+            match header {
+                Some(value) => request.header(mxr_protocol::PEER_PROTOCOL_HEADER, value),
+                None => request,
+            }
+        };
+        let overview: serde_json::Value = send(http_client.get(format!("{base}/admin/overview")))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(
+            &overview["devices"][0]["capabilities"], expected,
+            "overview {header:?}"
+        );
+
+        let approved: serde_json::Value = send(
+            http_client
+                .post(format!("{base}/admin/pairings/pairing-1/approve"))
+                .json(&serde_json::json!({"dry_run": true})),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+        assert_eq!(
+            &approved["pairing"]["capabilities"], expected,
+            "approve {header:?}"
+        );
+
+        let ready: serde_json::Value = send(http_client.get(format!("{base}/ready")))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(&ready["capabilities"], expected, "ready {header:?}");
+    }
     http.abort();
     ipc.abort();
 }

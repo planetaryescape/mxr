@@ -1307,11 +1307,11 @@
         },
         "responses": {
           "200": {
-            "description": "Unsubscribed",
+            "description": "Unsubscribed, or the page to open for a remote caller",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OkResponse"
+                  "$ref": "#/components/schemas/UnsubscribeResponse"
                 }
               }
             }
@@ -48904,6 +48904,25 @@
           },
           {
             "type": "object",
+            "description": "Returned by `Request::Unsubscribe` to a remote caller whose message\nunsubscribes through a web page: the caller opens `url` on its own\ndevice. Host-local callers get `Ack` after the host opens the page.",
+            "required": [
+              "url",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "UnsubscribePage"
+                ]
+              },
+              "url": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
             "required": [
               "plan",
               "kind"
@@ -56014,6 +56033,13 @@
               "null"
             ]
           },
+          "open_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sender's unsubscribe page, for a remote caller to open on its own\ndevice. Set on a remote caller's preview and on an `OpenPage` commit."
+          },
           "preview_token": {
             "type": [
               "string",
@@ -56036,7 +56062,8 @@
           "unsubscribed",
           "no_method",
           "archive_only",
-          "failed"
+          "failed",
+          "open_page"
         ]
       },
       "UnsubscribeRequest": {
@@ -56047,6 +56074,24 @@
         "properties": {
           "message_id": {
             "type": "string"
+          }
+        }
+      },
+      "UnsubscribeResponse": {
+        "type": "object",
+        "required": [
+          "ok"
+        ],
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "open_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sender's unsubscribe page, for a remote caller to open on its own\ndevice. The host opens the page itself for host-local callers."
           }
         }
       },

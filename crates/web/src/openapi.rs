@@ -223,6 +223,7 @@ use utoipa::{
         SnoozePresetsResponse,
         SnoozePresetView,
         SnoozeResponse,
+        UnsubscribeResponse,
         UnsubscribePurgeResponse,
         InviteReplyResponse,
         AttachmentFileResponse,
@@ -848,7 +849,7 @@ fn action_snooze() {}
 
 #[utoipa::path(post, path = "/api/v1/mail/actions/unsubscribe", summary = "Unsubscribe from list mail",
     request_body = crate::request_types::UnsubscribeRequest,
-    responses((status = 200, description = "Unsubscribed", body = OkResponse),
+    responses((status = 200, description = "Unsubscribed, or the page to open for a remote caller", body = UnsubscribeResponse),
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn action_unsubscribe() {}

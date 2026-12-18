@@ -2733,6 +2733,7 @@ async fn unsubscribe_purge_dry_run_returns_would_affect_ids() {
                         mutation_id: None,
                         error: None,
                         preview_token: Some("tok".into()),
+                        open_url: None,
                     },
                 },
             }),

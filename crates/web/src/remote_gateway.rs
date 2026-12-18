@@ -62,6 +62,7 @@ fn router_with_authority(authority: Arc<RemoteAuthority>) -> Router {
 
 async fn pairing(
     State(authority): State<Arc<RemoteAuthority>>,
+    headers: HeaderMap,
     Json(request): Json<RemoteRequest>,
 ) -> Result<Json<Response>, StatusCode> {
     if !matches!(
@@ -70,7 +71,12 @@ async fn pairing(
     ) {
         return Err(StatusCode::FORBIDDEN);
     }
-    public_response(authority.call(Request::RemoteAuthority { request }).await?)
+    let mut response = authority.call(Request::RemoteAuthority { request }).await?;
+    mxr_protocol::project_capabilities_for_peer(
+        &mut response,
+        crate::remote_browser::peer_protocol(&headers),
+    );
+    public_response(response)
 }
 
 async fn cleanup(
@@ -550,6 +556,7 @@ async fn dispatch_request(
             ctx.authority
                 .observe_response(&ctx.id, &ctx.secret, &response);
             mxr_protocol::project_capabilities_for_peer(&mut response, ctx.peer_protocol);
+            mxr_protocol::project_unsubscribe_page_for_peer(&mut response, ctx.peer_protocol);
             let mut pool = ctx
                 .worker_pool
                 .lock()

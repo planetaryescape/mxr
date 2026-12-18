@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.350](https://github.com/planetaryescape/mxr/compare/v0.6.349...v0.6.350) (2026-12-18)
+
+
+### Features
+
+* **asks:** add LLM asks judge for direct person mail and fail-safe attention gate ([#1321](https://github.com/planetaryescape/mxr/issues/1321)) ([0410ba7](https://github.com/planetaryescape/mxr/commit/0410ba75cc2f63f391291fee90f37b091aa755c0))
+
 ## [0.6.349](https://github.com/planetaryescape/mxr/compare/v0.6.348...v0.6.349) (2026-12-18)
 
 

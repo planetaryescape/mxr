@@ -47,7 +47,7 @@ When you share text, URLs, photos, videos, PDFs, or files from another iOS app i
 
 ## Push notifications
 
-The iOS app registers for APNs with the production `aps-environment` entitlement (`Config/Mxr.entitlements`) and falls back to `BGAppRefreshTask` (`xyz.planetaryescape.Mxr.refresh`) when notifications are enabled in Settings.
+The iOS app enables APNs in `Config/Mxr.entitlements` (declared as `development` for local debug builds, which register with `sandbox: true` in `NotificationManager.swift`; App Store and TestFlight distribution exports sign with the `production` APNs environment) and falls back to `BGAppRefreshTask` (`xyz.planetaryescape.Mxr.refresh`) when notifications are enabled in Settings.
 
 To enable instant APNs delivery from `mxr serve`, set these environment variables on the host running the gateway:
 
@@ -74,7 +74,15 @@ ASC_KEY_PATH=/path/to/AuthKey_<key-id>.p8 \
 node apps/ios/scripts/release.mjs "Short beta release notes for testers."
 ```
 
-If you already built a signed archive and only want to upload it, set `RELEASE_STAMP=<timestamp>` and rerun `node apps/ios/scripts/release.mjs`.
+If you already built a signed archive and only want to upload it, set `RELEASE_STAMP=<timestamp>` and still pass the required tester notes argument:
+
+```bash
+RELEASE_STAMP=<timestamp> \
+ASC_KEY_ID=<key-id> \
+ASC_ISSUER_ID=<issuer-id> \
+ASC_KEY_PATH=/path/to/AuthKey_<key-id>.p8 \
+node apps/ios/scripts/release.mjs "Short beta release notes for testers."
+```
 
 When archiving and exporting on a remote Mac over SSH:
 

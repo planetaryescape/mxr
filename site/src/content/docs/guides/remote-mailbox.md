@@ -329,10 +329,10 @@ A restored host workspace invalidates prior registrations. A changed host, works
 
 ## Deliver instant APNs push alerts to iPhone
 
-The remote gateway also serves `POST /api/v1/remote/push/register` and `DELETE /api/v1/remote/push/register` for paired native iOS clients using their bearer token. Configure `MXR_APNS_KEY_PATH`, `MXR_APNS_KEY_ID`, `MXR_APNS_TEAM_ID`, and optional `MXR_APNS_TOPIC` and `MXR_APNS_DEVICES_PATH` on the gateway host, then verify active registrations:
+The remote gateway also serves `POST /api/v1/remote/push/register` and `DELETE /api/v1/remote/push/register` for paired native iOS clients using their bearer token. Configure `MXR_APNS_KEY_PATH`, `MXR_APNS_KEY_ID`, `MXR_APNS_TEAM_ID`, and `MXR_APNS_DEVICES_PATH` (plus optional `MXR_APNS_TOPIC`) on the gateway host. When `MXR_APNS_DEVICES_PATH` is unset, the gateway stores `remote-push-devices.json` beside the daemon socket. Set the same `MXR_APNS_DEVICES_PATH` for the gateway and when inspecting active registrations:
 
 ```bash
-jq 'length' "${MXR_APNS_DEVICES_PATH:-$HOME/.local/share/mxr/remote-push-devices.json}"
+jq 'length' "$MXR_APNS_DEVICES_PATH"
 ```
 
 What you get: the count of registered iOS device tokens stored on disk. See the [iOS app guide](/guides/ios-app/) for the full setup and event-to-deep-link mapping.

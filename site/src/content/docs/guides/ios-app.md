@@ -7,7 +7,9 @@ Connect the native iOS app to your `mxr serve` gateway so you can read, search o
 
 ## Connect your iPhone to mxr serve
 
-Start the remote gateway on the host that owns your mailbox, then create an access key for your phone:
+First set up a private HTTPS proxy (such as Tailscale Serve) that forwards to `127.0.0.1:18741`, following the [remote mailbox guide](/guides/remote-mailbox/). `--public-origin` tells the gateway which HTTPS origin to expect; it does not bind TLS itself, so keep the gateway bound to loopback.
+
+Start the remote gateway on the host that owns your mailbox using the exact HTTPS origin printed by your private proxy:
 
 ```bash
 mxr serve --foreground --listen 127.0.0.1:18741 \

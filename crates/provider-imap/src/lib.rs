@@ -25,8 +25,8 @@ pub mod types;
 use async_trait::async_trait;
 use config::ImapConfig;
 use cursor::{
-    FolderDeltaCursor, GmailChangesCursor, ImapBackfillCursor, ImapCursor, ImapFolderBackfill,
-    NewMailBurstCursor,
+    FolderDeltaCursor, GmailChangesCursor, GmailDeltaState, GmailListedCursor, ImapBackfillCursor,
+    ImapCursor, ImapFolderBackfill, NewMailBurstCursor,
 };
 use futures::stream::{self, StreamExt, TryStreamExt};
 use mxr_core::id::AccountId;
@@ -44,6 +44,9 @@ use crate::types::{FolderInfo, ImapCapabilities, MailboxInfo};
 const IMAP_FETCH_UID_BATCH_SIZE: usize = 100;
 const GMAIL_ALL_MAIL_SYNC_PAGE_UID_SPAN: u32 = 500;
 const GMAIL_CHANGES_PAGE_MESSAGES: usize = 500;
+/// Most removed All Mail UIDs one Gmail delta lists. Each is a provider id
+/// the store looks up, so a sparse UID span is walked over several deltas.
+const GMAIL_REMOVALS_PER_DELTA: usize = 100_000;
 const CHANGED_DISCOVERY_WINDOW_START: u32 = 2_000;
 const CHANGED_DISCOVERY_WINDOW_GROWTH: u32 = 4;
 const CHANGED_DISCOVERY_WINDOW_MAX: u32 = 32_000;
@@ -541,6 +544,93 @@ impl ImapProvider {
                 .filter(|&m| m > 0)
                 .is_some_and(|modseq| modseq > old_modseq))
         .then_some(old_modseq)
+    }
+
+    /// Stored All Mail UIDs the server no longer lists. Deleting a message, or
+    /// moving it to Trash or Spam, takes it out of All Mail, and CHANGEDSINCE
+    /// never reports that. Only UIDs above the lowest one listed count: with
+    /// Gmail's IMAP folder size limit on, All Mail lists only the newest
+    /// messages, and the older ones are still in Gmail. A failed search, an
+    /// empty one, or one listing fewer messages than SELECT's EXISTS removes
+    /// nothing: async-imap returns what it has read when the server refuses a
+    /// search or the connection ends early.
+    ///
+    /// UIDs never come back, so when the search lists as many UIDs as the last
+    /// one did between its lowest UID and the UIDNEXT it searched below, and
+    /// the same lowest UID, none of that mail has left: only the UIDs that
+    /// arrived since are diffed, not every gap in the UID span again.
+    ///
+    /// A delta lists at most `GMAIL_REMOVALS_PER_DELTA` removed UIDs. With more
+    /// left, the UIDNEXT it keeps is the one after the last UID it listed, and
+    /// the next delta goes on from there as after an unchanged search; if mail
+    /// left below it meanwhile, the counts differ and the walk starts again.
+    /// Returns the removed UIDs in order, what to keep for the next delta (a
+    /// search that fails keeps the last one's), and whether UIDs are left to
+    /// diff.
+    async fn gmail_uids_gone_from_all_mail(
+        session: &mut dyn session::ImapSession,
+        mailbox: &str,
+        old_uid_next: u32,
+        exists: u32,
+        previous: Option<GmailListedCursor>,
+    ) -> (Vec<u32>, Option<GmailListedCursor>, bool) {
+        if old_uid_next <= 1 {
+            return (Vec::new(), previous, false);
+        }
+        let listed = match session.uid_search("ALL").await {
+            Ok(listed) => listed,
+            Err(error) => {
+                warn!(
+                    mailbox = %mailbox,
+                    error = %error,
+                    "Gmail All Mail search failed; removing nothing"
+                );
+                return (Vec::new(), previous, false);
+            }
+        };
+        if listed.is_empty() || listed.len() < exists as usize {
+            warn!(
+                mailbox = %mailbox,
+                listed = listed.len(),
+                exists,
+                "Gmail All Mail search listed fewer messages than SELECT; removing nothing"
+            );
+            return (Vec::new(), previous, false);
+        }
+        let lowest = listed.iter().copied().min().unwrap_or(1);
+        let listed: HashSet<u32> = listed.into_iter().collect();
+        let listed_below = |below: u32| {
+            u32::try_from(
+                listed
+                    .iter()
+                    .filter(|&&uid| uid >= lowest && uid < below)
+                    .count(),
+            )
+            .unwrap_or(u32::MAX)
+        };
+        let first = previous
+            .filter(|previous| {
+                previous.lowest == lowest
+                    && previous.below <= old_uid_next
+                    && listed_below(previous.below) == previous.count
+            })
+            .map_or(lowest, |previous| previous.below)
+            .max(lowest.saturating_add(1));
+        let mut gone = Vec::new();
+        let mut below = old_uid_next;
+        for uid in (first..old_uid_next).filter(|uid| !listed.contains(uid)) {
+            gone.push(uid);
+            if gone.len() == GMAIL_REMOVALS_PER_DELTA {
+                below = uid.saturating_add(1);
+                break;
+            }
+        }
+        let now = GmailListedCursor {
+            lowest,
+            below,
+            count: listed_below(below),
+        };
+        (gone, Some(now), below < old_uid_next)
     }
 
     fn reserve_budget(remaining: &AtomicUsize, wanted: usize) -> usize {
@@ -1421,7 +1511,7 @@ impl ImapProvider {
     async fn delta_sync(
         &self,
         old_mailboxes: &[ImapMailboxCursor],
-        gmail: (Option<GmailChangesCursor>, Vec<u32>),
+        gmail: GmailDeltaState,
         gmail_new_mail: Option<NewMailBurstCursor>,
         old_folder_delta: BTreeMap<String, FolderDeltaCursor>,
     ) -> mxr_core::provider::Result<SyncBatch> {
@@ -1616,7 +1706,11 @@ impl ImapProvider {
         old_mailboxes: &[ImapMailboxCursor],
         all_mail: FolderInfo,
         capabilities: ImapCapabilities,
-        (changes, retry_uids): (Option<GmailChangesCursor>, Vec<u32>),
+        GmailDeltaState {
+            changes,
+            retry_uids,
+            listed,
+        }: GmailDeltaState,
         gmail_new_mail: Option<NewMailBurstCursor>,
     ) -> mxr_core::provider::Result<SyncBatch> {
         let Some(old_mailbox) = old_mailboxes
@@ -1794,11 +1888,31 @@ impl ImapProvider {
             new_mail_left = outcome.burst_left;
         }
 
+        let (gone, listed, more_removals) = Self::gmail_uids_gone_from_all_mail(
+            &mut *session,
+            &all_mail.name,
+            old_mailbox.uid_next,
+            mailbox_info.exists,
+            listed,
+        )
+        .await;
+        let is_gone = |uid: u32| gone.binary_search(&uid).is_ok();
+        if !gone.is_empty() {
+            synced.retain(|message| {
+                folders::parse_provider_id(&message.envelope.provider_id)
+                    .map_or(true, |(_, uid)| !is_gone(uid))
+            });
+        }
+
         let mut queued = HashSet::new();
         let retry_uids: Vec<u32> = retry_later
             .into_iter()
             .chain(unparsed)
-            .filter(|uid| queued.insert(*uid))
+            .filter(|&uid| !is_gone(uid) && queued.insert(uid))
+            .collect();
+        let deleted_provider_ids = gone
+            .into_iter()
+            .map(|uid| folders::format_provider_id(&all_mail.name, uid))
             .collect();
         let modseq_advanced_during_walk = (resuming_walk || finished_walk_until.is_some())
             && capabilities.condstore
@@ -1808,12 +1922,14 @@ impl ImapProvider {
                 .filter(|&m| m > 0)
                 .zip(mailbox.highest_modseq.filter(|&m| m > 0))
                 .is_some_and(|(now, saved)| now > saved);
-        let has_more =
-            walk_left.is_some() || new_mail_left.is_some() || modseq_advanced_during_walk;
+        let has_more = walk_left.is_some()
+            || new_mail_left.is_some()
+            || modseq_advanced_during_walk
+            || more_removals;
         let _ = session.logout().await;
         Ok(SyncBatch {
             upserted: synced,
-            deleted_provider_ids: vec![],
+            deleted_provider_ids,
             label_changes: vec![],
             flag_updates: vec![],
             next_cursor: ImapCursor::new_gmail_delta(
@@ -1821,6 +1937,7 @@ impl ImapProvider {
                 Some(Self::capability_state(&capabilities)),
                 walk_left,
                 retry_uids,
+                listed,
             )
             .with_gmail_new_mail(new_mail_left)
             .encode(),
@@ -4027,7 +4144,11 @@ mod tests {
 
     fn gmail_state(cursor: &SyncCursor) -> (Option<u64>, Option<GmailChangesCursor>, Vec<u32>) {
         let decoded = ImapCursor::decode(cursor).unwrap().unwrap();
-        let (changes, retry_uids) = decoded.gmail_delta_state();
+        let GmailDeltaState {
+            changes,
+            retry_uids,
+            ..
+        } = decoded.gmail_delta_state();
         let modseq = decoded.into_mailboxes()[0].highest_modseq;
         (modseq, changes, retry_uids)
     }
@@ -4163,6 +4284,7 @@ mod tests {
             None,
             None,
             vec![2],
+            None,
         )
         .encode();
 
@@ -4204,6 +4326,7 @@ mod tests {
             None,
             None,
             retry_uids,
+            None,
         )
         .encode()
     }
@@ -4357,6 +4480,313 @@ mod tests {
                 format!("UID FETCH 401:{},{last} {query}", page - 1),
             ]
         );
+    }
+
+    fn gmail_all_mail_after_deletes(
+        uid_next: u32,
+        exists: u32,
+        listed: Vec<u32>,
+    ) -> MockImapSessionFactory {
+        MockImapSessionFactory::new(
+            mailbox_info(1, uid_next, exists),
+            vec![],
+            vec![folder_info("All Mail", Some("\\All"))],
+        )
+        .with_capabilities(ImapCapabilities {
+            x_gm_ext_1: true,
+            ..Default::default()
+        })
+        .with_uid_search("All Mail", listed)
+    }
+
+    async fn gmail_delta_removals(uid_next: u32, factory: MockImapSessionFactory) -> Vec<String> {
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+        let cursor = imap_cursor_mailboxes(vec![ImapMailboxCursor {
+            mailbox: "All Mail".into(),
+            uid_validity: 1,
+            uid_next,
+            highest_modseq: None,
+        }]);
+        provider
+            .sync_messages(&cursor)
+            .await
+            .unwrap()
+            .deleted_provider_ids
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_removes_stored_mail_that_left_all_mail() {
+        let removed =
+            gmail_delta_removals(6, gmail_all_mail_after_deletes(6, 3, vec![1, 3, 5])).await;
+        assert_eq!(removed, vec!["All Mail:2", "All Mail:4"]);
+    }
+
+    /// Gmail's IMAP folder size limit lists only the newest messages. The
+    /// stored mail below them is still in Gmail.
+    #[tokio::test]
+    async fn gmail_delta_keeps_stored_mail_below_a_limited_window() {
+        let removed =
+            gmail_delta_removals(10, gmail_all_mail_after_deletes(10, 3, vec![7, 8, 9])).await;
+        assert!(removed.is_empty(), "{removed:?}");
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_removes_a_gap_inside_a_limited_window() {
+        let removed =
+            gmail_delta_removals(10, gmail_all_mail_after_deletes(10, 2, vec![7, 9])).await;
+        assert_eq!(removed, vec!["All Mail:8"]);
+    }
+
+    /// UID 2 changed, was fetched, then left All Mail before the search, while
+    /// UID 4 arrived. The answer still lists as many as SELECT's EXISTS.
+    #[tokio::test]
+    async fn gmail_delta_leaves_mail_that_left_all_mail_out_of_the_upserts() {
+        let factory = gmail_condstore_factory(4, 12, vec![]).with_mailbox_fetch_results(
+            "All Mail",
+            vec![1, 3, 4],
+            vec![
+                Ok(vec![uid_only(2)]),
+                Ok(vec![make_fetched_message(2, "Trashed", "bob@example.com")]),
+            ],
+        );
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let batch = provider
+            .sync_messages(&gmail_retry_cursor(4, vec![]))
+            .await
+            .unwrap();
+
+        assert_eq!(batch.deleted_provider_ids, vec!["All Mail:2"]);
+        let stored: Vec<_> = batch
+            .upserted
+            .iter()
+            .map(|message| message.envelope.provider_id.as_str())
+            .collect();
+        assert!(stored.is_empty(), "{stored:?}");
+    }
+
+    /// A delta whose last search listed UIDs 1, 3 and 5 below UIDNEXT 6.
+    fn gmail_cursor_after_a_search(uid_next: u32) -> SyncCursor {
+        ImapCursor::new_gmail_delta(
+            ImapMailboxCursor {
+                mailbox: "All Mail".into(),
+                uid_validity: 1,
+                uid_next,
+                highest_modseq: None,
+            },
+            None,
+            None,
+            vec![],
+            Some(LISTED_1_3_5),
+        )
+        .encode()
+    }
+
+    const LISTED_1_3_5: GmailListedCursor = GmailListedCursor {
+        lowest: 1,
+        below: 6,
+        count: 3,
+    };
+
+    fn gmail_listed(cursor: &SyncCursor) -> Option<GmailListedCursor> {
+        ImapCursor::decode(cursor)
+            .unwrap()
+            .unwrap()
+            .gmail_delta_state()
+            .listed
+    }
+
+    /// UIDs 6 and 7 arrived after that search, and 6 has left. 1, 3 and 5 are
+    /// all still listed, so the gaps at 2 and 4 are not listed as removed again.
+    #[tokio::test]
+    async fn gmail_delta_diffs_only_new_uids_while_searched_mail_stays() {
+        let provider = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(gmail_all_mail_after_deletes(8, 4, vec![1, 3, 5, 7])),
+        );
+
+        let batch = provider
+            .sync_messages(&gmail_cursor_after_a_search(8))
+            .await
+            .unwrap();
+
+        assert_eq!(batch.deleted_provider_ids, vec!["All Mail:6"]);
+        assert_eq!(
+            gmail_listed(&batch.next_cursor),
+            Some(GmailListedCursor {
+                lowest: 1,
+                below: 8,
+                count: 4,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_diffs_every_gap_once_searched_mail_left() {
+        let provider = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(gmail_all_mail_after_deletes(8, 3, vec![1, 5, 7])),
+        );
+
+        let batch = provider
+            .sync_messages(&gmail_cursor_after_a_search(8))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            batch.deleted_provider_ids,
+            vec!["All Mail:2", "All Mail:3", "All Mail:4", "All Mail:6"]
+        );
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_keeps_the_last_search_when_the_search_fails() {
+        let factory =
+            gmail_all_mail_after_deletes(8, 4, vec![1, 3, 5, 7]).with_failing_uid_search();
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let batch = provider
+            .sync_messages(&gmail_cursor_after_a_search(8))
+            .await
+            .unwrap();
+
+        assert!(batch.deleted_provider_ids.is_empty());
+        assert_eq!(gmail_listed(&batch.next_cursor), Some(LISTED_1_3_5));
+    }
+
+    /// UID 2 is on the retry list, its fetch stays malformed, and it has left
+    /// All Mail: it is removed, and the next delta doesn't fetch it again.
+    #[tokio::test]
+    async fn gmail_delta_drops_a_removed_uid_from_the_retry_list() {
+        let factory = gmail_all_mail_after_deletes(4, 2, vec![1, 3]).with_mailbox_fetch_results(
+            "All Mail",
+            vec![1, 3],
+            vec![
+                Err(error::ImapProviderError::MalformedFetchResponse),
+                Err(error::ImapProviderError::MalformedFetchResponse),
+            ],
+        );
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let batch = provider
+            .sync_messages(&gmail_retry_cursor(4, vec![2]))
+            .await
+            .unwrap();
+
+        assert_eq!(batch.deleted_provider_ids, vec!["All Mail:2"]);
+        assert_eq!(gmail_state(&batch.next_cursor).2, Vec::<u32>::new());
+    }
+
+    fn all_mail_cursor(uid_next: u32) -> SyncCursor {
+        imap_cursor_mailboxes(vec![ImapMailboxCursor {
+            mailbox: "All Mail".into(),
+            uid_validity: 1,
+            uid_next,
+            highest_modseq: None,
+        }])
+    }
+
+    /// Two pages and a bit of gaps: three deltas, each at most a page, and
+    /// together every gap once, in order.
+    #[tokio::test]
+    async fn gmail_delta_walks_removals_a_page_at_a_time() {
+        let page = u32::try_from(GMAIL_REMOVALS_PER_DELTA).unwrap();
+        let uid_next = 2 * page + 10;
+        let kept = [1, page + 5, uid_next - 1];
+        let provider = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(gmail_all_mail_after_deletes(uid_next, 3, kept.to_vec())),
+        );
+
+        let mut cursor = all_mail_cursor(uid_next);
+        let mut removed = Vec::new();
+        let mut deltas = 0;
+        loop {
+            let batch = provider.sync_messages(&cursor).await.unwrap();
+            deltas += 1;
+            assert!(batch.deleted_provider_ids.len() <= GMAIL_REMOVALS_PER_DELTA);
+            removed.extend(batch.deleted_provider_ids);
+            cursor = batch.next_cursor;
+            if !batch.has_more {
+                break;
+            }
+            assert!(deltas < 5, "the walk never ended");
+        }
+
+        assert_eq!(deltas, 3);
+        let gaps: Vec<String> = (2..uid_next)
+            .filter(|uid| !kept.contains(uid))
+            .map(|uid| format!("All Mail:{uid}"))
+            .collect();
+        assert_eq!(removed, gaps);
+    }
+
+    /// UID 3 leaves after the first delta walked past it: the next delta
+    /// starts the walk again from the bottom, and lists it.
+    #[tokio::test]
+    async fn gmail_delta_walks_again_once_walked_mail_leaves() {
+        let page = u32::try_from(GMAIL_REMOVALS_PER_DELTA).unwrap();
+        let uid_next = page + 20;
+        let first = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(gmail_all_mail_after_deletes(
+                uid_next,
+                3,
+                vec![1, 3, page + 15],
+            )),
+        )
+        .sync_messages(&all_mail_cursor(uid_next))
+        .await
+        .unwrap();
+        assert!(first.has_more);
+        assert!(!first
+            .deleted_provider_ids
+            .contains(&"All Mail:3".to_string()));
+
+        let second = ImapProvider::with_session_factory(
+            AccountId::new(),
+            test_config(),
+            Box::new(gmail_all_mail_after_deletes(
+                uid_next,
+                2,
+                vec![1, page + 15],
+            )),
+        )
+        .sync_messages(&first.next_cursor)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            second.deleted_provider_ids[..2],
+            ["All Mail:2", "All Mail:3"]
+        );
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_removes_nothing_on_an_empty_search() {
+        let removed = gmail_delta_removals(6, gmail_all_mail_after_deletes(6, 0, vec![])).await;
+        assert!(removed.is_empty(), "{removed:?}");
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_removes_nothing_on_a_search_shorter_than_exists() {
+        let removed = gmail_delta_removals(6, gmail_all_mail_after_deletes(6, 3, vec![1])).await;
+        assert!(removed.is_empty(), "{removed:?}");
+    }
+
+    #[tokio::test]
+    async fn gmail_delta_removes_nothing_when_the_search_fails() {
+        let factory = gmail_all_mail_after_deletes(6, 3, vec![1, 3, 5]).with_failing_uid_search();
+        let removed = gmail_delta_removals(6, factory).await;
+        assert!(removed.is_empty(), "{removed:?}");
     }
 
     fn all_mail_saved_at(highest_modseq: Option<u64>) -> (ImapMailboxCursor, MailboxInfo) {

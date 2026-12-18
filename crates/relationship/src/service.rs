@@ -1,4 +1,4 @@
-use crate::stylometry::{aggregate_metrics, compute_metrics, MetricsAccumulator, WeightedText};
+use crate::stylometry::{aggregate_metrics_at, compute_metrics, MetricsAccumulator, WeightedText};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use mxr_core::id::{AccountId, MessageId};
@@ -100,9 +100,14 @@ impl RelationshipServiceHandle {
                         email,
                         resp,
                     } => {
-                        let result =
-                            rebuild_contact_style_with_options(&store, &account_id, &email, false)
-                                .await;
+                        let result = rebuild_contact_style_with_options(
+                            &store,
+                            &account_id,
+                            &email,
+                            false,
+                            Utc::now(),
+                        )
+                        .await;
                         let result = match result {
                             Ok(()) => match crate::summary::generate_relationship_summary(
                                 &store,
@@ -226,7 +231,7 @@ pub async fn rebuild_contact_style(
     account_id: &AccountId,
     email: &str,
 ) -> Result<()> {
-    rebuild_contact_style_with_options(store, account_id, email, true).await
+    rebuild_contact_style_with_options(store, account_id, email, true, Utc::now()).await
 }
 
 /// A cleaned sample a contact's style is measured from: id, text, date.
@@ -276,14 +281,23 @@ pub(crate) async fn style_source_hash(
     account_id: &AccountId,
     email: &str,
 ) -> Result<Option<String>> {
+    style_source_hash_at(store, account_id, email, Utc::now()).await
+}
+
+async fn style_source_hash_at(
+    store: &Store,
+    account_id: &AccountId,
+    email: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<String>> {
     let (yours_cleaned, theirs_cleaned) = cleaned_style_samples(store, account_id, email).await?;
     let yours = weighted(&yours_cleaned);
     let theirs = weighted(&theirs_cleaned);
     if yours.len() < 5 || theirs.is_empty() {
         return Ok(None);
     }
-    let (_, your_hash) = aggregate_metrics(&yours);
-    let (_, their_hash) = aggregate_metrics(&theirs);
+    let (_, your_hash) = aggregate_metrics_at(&yours, now);
+    let (_, their_hash) = aggregate_metrics_at(&theirs, now);
     Ok(Some(format!("{your_hash}:{their_hash}")))
 }
 
@@ -292,6 +306,7 @@ async fn rebuild_contact_style_with_options(
     account_id: &AccountId,
     email: &str,
     detect_drift: bool,
+    now: DateTime<Utc>,
 ) -> Result<()> {
     let (yours_cleaned, theirs_cleaned) = cleaned_style_samples(store, account_id, email).await?;
     let yours = weighted(&yours_cleaned);
@@ -299,8 +314,8 @@ async fn rebuild_contact_style_with_options(
     if yours.len() < 5 || theirs.is_empty() {
         return Ok(());
     }
-    let (your_metrics, your_hash) = aggregate_metrics(&yours);
-    let (their_metrics, their_hash) = aggregate_metrics(&theirs);
+    let (your_metrics, your_hash) = aggregate_metrics_at(&yours, now);
+    let (their_metrics, their_hash) = aggregate_metrics_at(&theirs, now);
     let source_hash = format!("{your_hash}:{their_hash}");
     let existing = store.get_contact_style(account_id, email).await?;
     if let Some(existing) = existing.as_ref() {
@@ -313,7 +328,7 @@ async fn rebuild_contact_style_with_options(
     } else {
         None
     };
-    let drift_detected_at = drift_reason.as_ref().map(|_| chrono::Utc::now());
+    let drift_detected_at = drift_reason.as_ref().map(|_| now);
     let record = ContactStyleRecord {
         account_id: account_id.clone(),
         email: email.to_ascii_lowercase(),
@@ -325,7 +340,7 @@ async fn rebuild_contact_style_with_options(
         msg_count_used_theirs: theirs.len() as u32,
         metrics_json: serde_json::to_string(&json!(your_metrics))?,
         metrics_json_theirs: serde_json::to_string(&json!(their_metrics))?,
-        computed_at: chrono::Utc::now(),
+        computed_at: now,
         source_hash,
         drift_detected: drift_reason.is_some(),
         drift_reason: drift_reason.clone(),
@@ -563,6 +578,122 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unchanged_rebuild_keeps_source_hash_and_computed_at_across_clock_boundaries() {
+        let store = Store::in_memory().await.expect("store");
+        let account = test_account();
+        store.insert_account(&account).await.expect("account");
+        let thread_id = ThreadId::new();
+        let sent = Utc.with_ymd_and_hms(2026, 5, 1, 12, 0, 0).unwrap();
+        for index in 0..5 {
+            insert_relationship_message(
+                &store,
+                &account,
+                &thread_id,
+                RelationshipMessageFixture {
+                    direction: MessageDirection::Outbound,
+                    contact_email: "alice@example.com",
+                    body: "Hi Alice. I will send it today.",
+                    date: sent + chrono::Duration::minutes(index),
+                    list_id: None,
+                },
+            )
+            .await;
+        }
+        insert_relationship_message(
+            &store,
+            &account,
+            &thread_id,
+            RelationshipMessageFixture {
+                direction: MessageDirection::Inbound,
+                contact_email: "alice@example.com",
+                body: "Can you send it today?",
+                date: sent + chrono::Duration::minutes(7),
+                list_id: None,
+            },
+        )
+        .await;
+
+        let first_now = Utc.with_ymd_and_hms(2026, 12, 18, 12, 6, 59).unwrap();
+        rebuild_contact_style_with_options(
+            &store,
+            &account.id,
+            "alice@example.com",
+            true,
+            first_now,
+        )
+        .await
+        .expect("first rebuild");
+        let first = store
+            .get_contact_style(&account.id, "alice@example.com")
+            .await
+            .expect("style query")
+            .expect("style");
+        assert_eq!(first.computed_at, first_now);
+        assert!(!first.source_hash.is_empty());
+
+        let boundaries = [
+            first_now + chrono::Duration::seconds(1),
+            first_now + chrono::Duration::minutes(1),
+            first_now + chrono::Duration::days(1),
+            first_now + chrono::Duration::days(90),
+        ];
+        for now in boundaries {
+            rebuild_contact_style_with_options(&store, &account.id, "alice@example.com", true, now)
+                .await
+                .expect("rebuild across clock boundary");
+            let again = store
+                .get_contact_style(&account.id, "alice@example.com")
+                .await
+                .expect("style query")
+                .expect("style");
+            assert_eq!(
+                again.source_hash, first.source_hash,
+                "source hash changed at {now}"
+            );
+            assert_eq!(
+                again.computed_at, first.computed_at,
+                "unchanged source hash should skip rewriting the style record"
+            );
+        }
+
+        let live = style_source_hash_at(&store, &account.id, "alice@example.com", first_now)
+            .await
+            .expect("live hash");
+        assert_eq!(live.as_deref(), Some(first.source_hash.as_str()));
+
+        insert_relationship_message(
+            &store,
+            &account,
+            &thread_id,
+            RelationshipMessageFixture {
+                direction: MessageDirection::Outbound,
+                contact_email: "alice@example.com",
+                body: "Hello Alice. The plan changed, and I will send the revised note tomorrow.",
+                date: sent + chrono::Duration::minutes(8),
+                list_id: None,
+            },
+        )
+        .await;
+        let after_change = first_now + chrono::Duration::days(2);
+        rebuild_contact_style_with_options(
+            &store,
+            &account.id,
+            "alice@example.com",
+            true,
+            after_change,
+        )
+        .await
+        .expect("rebuild after a new message");
+        let changed = store
+            .get_contact_style(&account.id, "alice@example.com")
+            .await
+            .expect("style query")
+            .expect("style");
+        assert_ne!(changed.source_hash, first.source_hash);
+        assert_eq!(changed.computed_at, after_change);
+    }
+
+    #[tokio::test]
     async fn voice_profile_preserves_the_weighted_hash_and_skips_an_unchanged_rebuild() -> Result<()>
     {
         let store = Store::in_memory().await?;
@@ -600,7 +731,7 @@ mod tests {
                 date: s.date,
             })
             .collect();
-        let (metrics, hash) = aggregate_metrics(&weighted);
+        let (metrics, hash) = crate::stylometry::aggregate_metrics(&weighted);
         let profile = store
             .get_user_voice_profile(&account.id)
             .await?

@@ -1275,11 +1275,17 @@ public actor MxrAPIClient {
     }
 
     @discardableResult
-    public func registerPushDevice(deviceToken: String, bundleID: String, sandbox: Bool) async throws -> Bool {
+    public func registerPushDevice(
+        deviceToken: String,
+        bundleID: String,
+        sandbox: Bool,
+        preferences: MXNotificationPreferences? = nil
+    ) async throws -> Bool {
         struct Body: Encodable {
             let device_token: String
             let bundle_id: String
             let sandbox: Bool
+            let preferences: MXNotificationPreferences?
         }
         struct Resp: Decodable {
             let ok: Bool?
@@ -1287,9 +1293,34 @@ public actor MxrAPIClient {
         }
         let resp: Resp = try await post(
             "/api/v1/remote/push/register",
-            body: Body(device_token: deviceToken, bundle_id: bundleID, sandbox: sandbox)
+            body: Body(
+                device_token: deviceToken,
+                bundle_id: bundleID,
+                sandbox: sandbox,
+                preferences: preferences
+            )
         )
         return resp.apns_configured ?? false
+    }
+
+    @discardableResult
+    public func updatePushPreferences(
+        deviceToken: String?,
+        preferences: MXNotificationPreferences
+    ) async throws -> MXNotificationPreferences {
+        struct Body: Encodable {
+            let device_token: String?
+            let preferences: MXNotificationPreferences
+        }
+        struct Resp: Decodable {
+            let ok: Bool?
+            let preferences: MXNotificationPreferences?
+        }
+        let resp: Resp = try await post(
+            "/api/v1/remote/push/preferences",
+            body: Body(device_token: deviceToken, preferences: preferences)
+        )
+        return resp.preferences ?? preferences
     }
 
     public func unregisterPushDevice(deviceToken: String) async throws {

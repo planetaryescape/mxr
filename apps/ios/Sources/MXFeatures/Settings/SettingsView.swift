@@ -474,7 +474,7 @@ struct SettingsNotificationsSection: View {
 
                 switch notifications.authorizationStatus {
                 case .notDetermined:
-                    Text("Get a nudge when someone is waiting on you, a to-do comes due, or a sign-in code arrives.")
+                    Text("By default, mxr notifies you for people and to-dos. You can turn on other categories after enabling notifications.")
                         .mxFont(.meta)
                         .foregroundStyle(theme.text3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -494,9 +494,16 @@ struct SettingsNotificationsSection: View {
                     }
                 default:
                     if notifications.isAuthorized {
-                        toggleRow("People waiting on you", isOn: $notifications.peopleEnabled)
-                        toggleRow("Due and overdue to-dos", isOn: $notifications.todosEnabled)
-                        toggleRow("Sign-in codes", isOn: $notifications.codesEnabled)
+                        Text("By default, mxr only notifies you for people and to-dos. Turn on more categories below.")
+                            .mxFont(.meta)
+                            .foregroundStyle(theme.text3)
+                            .fixedSize(horizontal: false, vertical: true)
+                        toggleRow("People and messages", detail: "Direct emails waiting on you", isOn: $notifications.peopleEnabled)
+                        toggleRow("To-dos", detail: "Due, overdue, and reminder items", isOn: $notifications.todosEnabled)
+                        toggleRow("Sign-in codes", detail: "One-time verification codes", isOn: $notifications.codesEnabled)
+                        toggleRow("Updates", detail: "Services, receipts, builds, and parcels", isOn: $notifications.updatesEnabled)
+                        toggleRow("Reading", detail: "Newsletters and subscriptions", isOn: $notifications.readingEnabled)
+                        toggleRow("Other mail", detail: "Archive and screened mail", isOn: $notifications.otherMailEnabled)
                         if notifications.apnsDeviceToken == nil && notifications.lastRegistrationError == nil {
                             Text("Waiting for an Apple Push token from iOS. Background checks still run.")
                                 .mxFont(.meta)
@@ -505,6 +512,12 @@ struct SettingsNotificationsSection: View {
                         }
                         if let error = notifications.lastRegistrationError {
                             Text("Push registration failed: \(error)")
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.cue)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let error = notifications.lastPreferencesError {
+                            Text("Could not sync notification settings: \(error)")
                                 .mxFont(.meta)
                                 .foregroundStyle(theme.cue)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -538,13 +551,24 @@ struct SettingsNotificationsSection: View {
             guard phase == .active else { return }
             Task { await MXNotificationManager.shared.refreshStatus() }
         }
+        .onChange(of: notifications.preferences) { _, _ in
+            Task { await store.syncPushPreferences() }
+        }
     }
 
-    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+    private func toggleRow(_ title: String, detail: String? = nil, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            Text(title)
-                .mxFont(.body)
-                .foregroundStyle(theme.text1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                if let detail {
+                    Text(detail)
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
         .tint(theme.signal)
         .frame(minHeight: MXHit.min)

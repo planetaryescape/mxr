@@ -18,15 +18,47 @@ public struct MXNotificationCandidate: Sendable, Equatable {
     }
 }
 
-public struct MXNotificationPreferences: Sendable, Equatable {
+public struct MXNotificationPreferences: Codable, Sendable, Equatable {
     public var peopleEnabled: Bool
     public var todosEnabled: Bool
     public var codesEnabled: Bool
+    public var updatesEnabled: Bool
+    public var readingEnabled: Bool
+    public var otherMailEnabled: Bool
 
-    public init(peopleEnabled: Bool = true, todosEnabled: Bool = true, codesEnabled: Bool = true) {
+    enum CodingKeys: String, CodingKey {
+        case peopleEnabled = "people"
+        case todosEnabled = "todos"
+        case codesEnabled = "codes"
+        case updatesEnabled = "updates"
+        case readingEnabled = "reading"
+        case otherMailEnabled = "other_mail"
+    }
+
+    public init(
+        peopleEnabled: Bool = true,
+        todosEnabled: Bool = true,
+        codesEnabled: Bool = false,
+        updatesEnabled: Bool = false,
+        readingEnabled: Bool = false,
+        otherMailEnabled: Bool = false
+    ) {
         self.peopleEnabled = peopleEnabled
         self.todosEnabled = todosEnabled
         self.codesEnabled = codesEnabled
+        self.updatesEnabled = updatesEnabled
+        self.readingEnabled = readingEnabled
+        self.otherMailEnabled = otherMailEnabled
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.peopleEnabled = try container.decodeIfPresent(Bool.self, forKey: .peopleEnabled) ?? true
+        self.todosEnabled = try container.decodeIfPresent(Bool.self, forKey: .todosEnabled) ?? true
+        self.codesEnabled = try container.decodeIfPresent(Bool.self, forKey: .codesEnabled) ?? false
+        self.updatesEnabled = try container.decodeIfPresent(Bool.self, forKey: .updatesEnabled) ?? false
+        self.readingEnabled = try container.decodeIfPresent(Bool.self, forKey: .readingEnabled) ?? false
+        self.otherMailEnabled = try container.decodeIfPresent(Bool.self, forKey: .otherMailEnabled) ?? false
     }
 }
 
@@ -39,6 +71,7 @@ public final class MXNotificationManager {
     public var apnsDeviceToken: String?
     public var serverPushConfigured: Bool?
     public var lastRegistrationError: String?
+    public var lastPreferencesError: String?
     public var peopleEnabled: Bool {
         didSet { UserDefaults.standard.set(peopleEnabled, forKey: Keys.peopleEnabled) }
     }
@@ -48,6 +81,15 @@ public final class MXNotificationManager {
     public var codesEnabled: Bool {
         didSet { UserDefaults.standard.set(codesEnabled, forKey: Keys.codesEnabled) }
     }
+    public var updatesEnabled: Bool {
+        didSet { UserDefaults.standard.set(updatesEnabled, forKey: Keys.updatesEnabled) }
+    }
+    public var readingEnabled: Bool {
+        didSet { UserDefaults.standard.set(readingEnabled, forKey: Keys.readingEnabled) }
+    }
+    public var otherMailEnabled: Bool {
+        didSet { UserDefaults.standard.set(otherMailEnabled, forKey: Keys.otherMailEnabled) }
+    }
 
     public var onOpenDeepLink: (@MainActor (URL) -> Void)?
 
@@ -55,6 +97,9 @@ public final class MXNotificationManager {
         static let peopleEnabled = "mxr.notify.people"
         static let todosEnabled = "mxr.notify.todos"
         static let codesEnabled = "mxr.notify.codes"
+        static let updatesEnabled = "mxr.notify.updates"
+        static let readingEnabled = "mxr.notify.reading"
+        static let otherMailEnabled = "mxr.notify.otherMail"
         static let notifiedIDs = "mxr.notify.deliveredIDs"
         static let apnsToken = "mxr.notify.apnsToken"
     }
@@ -63,7 +108,10 @@ public final class MXNotificationManager {
         let d = UserDefaults.standard
         self.peopleEnabled = d.object(forKey: Keys.peopleEnabled) as? Bool ?? true
         self.todosEnabled = d.object(forKey: Keys.todosEnabled) as? Bool ?? true
-        self.codesEnabled = d.object(forKey: Keys.codesEnabled) as? Bool ?? true
+        self.codesEnabled = d.object(forKey: Keys.codesEnabled) as? Bool ?? false
+        self.updatesEnabled = d.object(forKey: Keys.updatesEnabled) as? Bool ?? false
+        self.readingEnabled = d.object(forKey: Keys.readingEnabled) as? Bool ?? false
+        self.otherMailEnabled = d.object(forKey: Keys.otherMailEnabled) as? Bool ?? false
         self.apnsDeviceToken = d.string(forKey: Keys.apnsToken)
     }
 
@@ -71,7 +119,10 @@ public final class MXNotificationManager {
         MXNotificationPreferences(
             peopleEnabled: peopleEnabled,
             todosEnabled: todosEnabled,
-            codesEnabled: codesEnabled
+            codesEnabled: codesEnabled,
+            updatesEnabled: updatesEnabled,
+            readingEnabled: readingEnabled,
+            otherMailEnabled: otherMailEnabled
         )
     }
 
@@ -152,6 +203,7 @@ public final class MXNotificationManager {
     public func resetServerRegistrationState() {
         serverPushConfigured = nil
         lastRegistrationError = nil
+        lastPreferencesError = nil
     }
 
     public func syncPushRegistration(with api: MxrAPIClient, isSampleMode: Bool) async {
@@ -163,11 +215,27 @@ public final class MXNotificationManager {
         let sandbox = false
         #endif
         do {
-            let configured = try await api.registerPushDevice(deviceToken: token, bundleID: bundleID, sandbox: sandbox)
+            let configured = try await api.registerPushDevice(
+                deviceToken: token,
+                bundleID: bundleID,
+                sandbox: sandbox,
+                preferences: preferences
+            )
             serverPushConfigured = configured
             lastRegistrationError = nil
+            lastPreferencesError = nil
         } catch {
             lastRegistrationError = error.localizedDescription
+        }
+    }
+
+    public func syncPushPreferences(with api: MxrAPIClient, isSampleMode: Bool) async {
+        guard !isSampleMode, isAuthorized else { return }
+        do {
+            _ = try await api.updatePushPreferences(deviceToken: apnsDeviceToken, preferences: preferences)
+            lastPreferencesError = nil
+        } catch {
+            lastPreferencesError = error.localizedDescription
         }
     }
 
@@ -184,7 +252,7 @@ public final class MXNotificationManager {
         }
         let content = UNMutableNotificationContent()
         content.title = "mxr notifications are active"
-        content.body = "New people, due items, and sign-in codes will appear here."
+        content.body = "People, to-dos, and any categories you turn on will appear here."
         content.sound = .default
         content.userInfo = ["deep_link": "mxr://now"]
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)

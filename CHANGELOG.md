@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.352](https://github.com/planetaryescape/mxr/compare/v0.6.351...v0.6.352) (2026-12-18)
+
+
+### Bug Fixes
+
+* **asks:** index-first LLM candidate query and cold outreach filtering ([#1325](https://github.com/planetaryescape/mxr/issues/1325)) ([4f33d36](https://github.com/planetaryescape/mxr/commit/4f33d36dbdf717f9cb5a10a31383309144c400ba))
+
 ## [0.6.351](https://github.com/planetaryescape/mxr/compare/v0.6.350...v0.6.351) (2026-12-18)
 
 

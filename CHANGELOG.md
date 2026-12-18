@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.355](https://github.com/planetaryescape/mxr/compare/v0.6.354...v0.6.355) (2026-12-18)
+
+
+### Features
+
+* **push:** add per-device push notification preferences with quiet defaults ([#1330](https://github.com/planetaryescape/mxr/issues/1330)) ([4dc03d5](https://github.com/planetaryescape/mxr/commit/4dc03d52f55329929a72730063f66a2d98597588))
+
 ## [0.6.354](https://github.com/planetaryescape/mxr/compare/v0.6.353...v0.6.354) (2026-12-18)
 
 

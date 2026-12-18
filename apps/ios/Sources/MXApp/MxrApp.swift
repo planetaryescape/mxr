@@ -8,27 +8,7 @@ struct MxrApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        BGTaskScheduler.shared.register(
-            forTaskWithIdentifier: "xyz.planetaryescape.Mxr.refresh",
-            using: nil
-        ) { task in
-            guard let refreshTask = task as? BGAppRefreshTask else {
-                task.setTaskCompleted(success: false)
-                return
-            }
-            Task { @MainActor in
-                if let creds = KeychainStore().load(), !creds.isSampleMode {
-                    let client = MxrAPIClient(credentials: creds)
-                    async let nowTask = try? client.fetchNow()
-                    async let codesTask = (try? client.fetchCodes()) ?? []
-                    if let now = await nowTask {
-                        let codes = await codesTask
-                        await MXNotificationManager.shared.processBackgroundNow(now, codes: codes)
-                    }
-                }
-                refreshTask.setTaskCompleted(success: true)
-            }
-        }
+        MxrBackgroundRefresh.register()
     }
 
     var body: some Scene {
@@ -160,7 +140,7 @@ struct MxrApp: App {
 
     private func scheduleBackgroundRefresh() {
         guard store.isConnected && !store.isSampleMode else { return }
-        let request = BGAppRefreshTaskRequest(identifier: "xyz.planetaryescape.Mxr.refresh")
+        let request = BGAppRefreshTaskRequest(identifier: MxrBackgroundRefresh.taskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         try? BGTaskScheduler.shared.submit(request)
     }

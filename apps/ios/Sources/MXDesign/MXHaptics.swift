@@ -119,12 +119,22 @@ public final class MXHaptics {
         let engine = try CHHapticEngine()
         engine.playsHapticsOnly = true
         engine.isAutoShutdownEnabled = true
-        engine.resetHandler = { [weak self] in
-            Task { @MainActor in self?.engine = nil }
-        }
+        engine.resetHandler = Self.makeResetHandler(for: self)
         try engine.start()
         self.engine = engine
         return engine
+    }
+
+    nonisolated static func makeResetHandler(for haptics: MXHaptics) -> @Sendable () -> Void {
+        { [weak haptics] in
+            Task { @MainActor in
+                haptics?.clearEngine()
+            }
+        }
+    }
+
+    private func clearEngine() {
+        engine = nil
     }
 
     private func loadTidePattern() throws -> CHHapticPattern {

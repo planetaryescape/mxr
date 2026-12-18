@@ -138,10 +138,13 @@ public struct EmailHTMLAnalysis: Sendable {
     }
 }
 
-public final class MxrCIDSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked Sendable {
+@MainActor
+public final class MxrCIDSchemeHandler: NSObject, WKURLSchemeHandler {
     private let messageID: String
     private let apiClient: MxrAPIClient?
     private let cache: MxrCacheStore?
+    private var activeTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
+    private var stoppedTasks: Set<ObjectIdentifier> = []
 
     public init(messageID: String, apiClient: MxrAPIClient?, cache: MxrCacheStore?) {
         self.messageID = messageID
@@ -158,32 +161,46 @@ public final class MxrCIDSchemeHandler: NSObject, WKURLSchemeHandler, @unchecked
         let cid = rawPath.removingPercentEncoding ?? rawPath
         let source = "cid:\(cid)"
         let cacheKey = "\(messageID)::\(source)"
-        Task { [weak self] in
+        let id = ObjectIdentifier(urlSchemeTask)
+        stoppedTasks.remove(id)
+        let work = Task { [weak self] in
             guard let self else { return }
             if let cached = await self.cache?.loadInlineImage(key: cacheKey) {
-                self.finish(task: urlSchemeTask, url: url, data: cached.0, mime: cached.1)
+                self.finishIfActive(id: id, task: urlSchemeTask, url: url, data: cached.0, mime: cached.1)
                 return
             }
             if let fetched = try? await self.apiClient?.fetchInlineImage(messageID: self.messageID, source: source) {
                 await self.cache?.cacheInlineImage(fetched.0, mimeType: fetched.1, key: cacheKey)
-                self.finish(task: urlSchemeTask, url: url, data: fetched.0, mime: fetched.1)
+                self.finishIfActive(id: id, task: urlSchemeTask, url: url, data: fetched.0, mime: fetched.1)
                 return
             }
-            await MainActor.run {
-                urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
-            }
+            self.failIfActive(id: id, task: urlSchemeTask, error: URLError(.fileDoesNotExist))
         }
+        activeTasks[id] = work
     }
 
-    public func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
+    public func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {
+        let id = ObjectIdentifier(urlSchemeTask)
+        stoppedTasks.insert(id)
+        activeTasks.removeValue(forKey: id)?.cancel()
+    }
 
-    private func finish(task: any WKURLSchemeTask, url: URL, data: Data, mime: String) {
-        Task { @MainActor in
-            let response = URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil)
-            task.didReceive(response)
-            task.didReceive(data)
-            task.didFinish()
-        }
+    private func takeActivePermit(id: ObjectIdentifier) -> Bool {
+        activeTasks.removeValue(forKey: id)
+        return stoppedTasks.remove(id) == nil
+    }
+
+    private func finishIfActive(id: ObjectIdentifier, task: any WKURLSchemeTask, url: URL, data: Data, mime: String) {
+        guard !Task.isCancelled, takeActivePermit(id: id) else { return }
+        let response = URLResponse(url: url, mimeType: mime, expectedContentLength: data.count, textEncodingName: nil)
+        task.didReceive(response)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    private func failIfActive(id: ObjectIdentifier, task: any WKURLSchemeTask, error: Error) {
+        guard !Task.isCancelled, takeActivePermit(id: id) else { return }
+        task.didFailWithError(error)
     }
 }
 

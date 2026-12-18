@@ -1206,3 +1206,101 @@ async fn an_unsent_reply_shows_on_its_row_and_page_until_it_leaves() {
         .unwrap();
     assert_eq!(samir(&list(&fx).await).draft, None);
 }
+
+#[tokio::test]
+async fn a_sent_reply_clears_your_turn_joins_the_thread_and_announces_modes_changed() {
+    let fx = Fixture::new().await;
+    let thread = ThreadId::new();
+    let theirs = fx
+        .attention_message(&thread, SAMIR, ME, Duration::hours(1), None)
+        .await;
+    assert_eq!(
+        list(&fx).await.your_turn.len(),
+        1,
+        "Samir waits for a reply before send"
+    );
+
+    let draft = match request(
+        &fx,
+        Request::EnsureReplyDraft {
+            message_id: theirs.id.clone(),
+            reply_all: false,
+            dry_run: false,
+        },
+    )
+    .await
+    {
+        ResponseData::Draft { draft } => draft,
+        other => panic!("expected a reply draft, got {other:?}"),
+    };
+    let mut edited = draft.clone();
+    edited.content = mxr_core::types::DraftContent::markdown("Looks good, shipping today.");
+    let saved = match request(&fx, Request::UpdateDraft { draft: edited }).await {
+        ResponseData::Draft { draft } => draft,
+        other => panic!("expected updated draft, got {other:?}"),
+    };
+    let mut events = fx.state.event_tx.subscribe();
+    let identity = mxr_core::SendIdentity::for_draft(&saved);
+    let sent_id = match request(
+        &fx,
+        Request::SendDraft {
+            send_identity: Some(identity),
+            draft: saved,
+            override_safety_token: None,
+        },
+    )
+    .await
+    {
+        ResponseData::SendReceipt {
+            local_message_id, ..
+        } => local_message_id,
+        other => panic!("expected send receipt, got {other:?}"),
+    };
+
+    let mut saw_modes_changed = false;
+    while let Ok(message) = events.try_recv() {
+        saw_modes_changed |= matches!(
+            message.payload,
+            IpcPayload::Event(DaemonEvent::ModesChanged { account_id: Some(ref id) })
+                if id == &fx.account
+        );
+    }
+    assert!(
+        saw_modes_changed,
+        "sending a reply must emit ModesChanged after local ingest and reconciliation"
+    );
+
+    let after = list(&fx).await;
+    assert!(
+        after.your_turn.is_empty(),
+        "Samir leaves your_turn immediately after a reply is sent"
+    );
+
+    let page = person(&fx, SAMIR, Some(&thread)).await;
+    let conversation = page.conversation.expect("person conversation");
+    assert!(
+        conversation
+            .messages
+            .iter()
+            .any(|msg| msg.message_id == sent_id && msg.from_me && msg.text.contains("Looks good")),
+        "sent reply appears in person conversation immediately: {:?}",
+        conversation.messages
+    );
+
+    let thread_messages = match request(
+        &fx,
+        Request::GetThread {
+            thread_id: thread.clone(),
+            window: None,
+        },
+    )
+    .await
+    {
+        ResponseData::Thread { messages, .. } => messages,
+        other => panic!("expected thread response, got {other:?}"),
+    };
+    assert!(
+        thread_messages.iter().any(|msg| msg.id == sent_id),
+        "sent reply appears in GetThread immediately"
+    );
+}

@@ -578,9 +578,6 @@ pub(super) async fn finish_accepted_send(
 ) -> HandlerResult {
     let draft_id = &draft.id;
     state.store.accept_draft_send(identity, receipt).await.map_err(|error| format!("Send outcome uncertain: accepted by provider but receipt persistence failed; query operation {}: {error}", identity.operation_id))?;
-    if !local_repair {
-        notify_current(state, identity).await;
-    }
     super::sent_mail::clear_reply_later_for_reply_parent(state, draft).await;
     let local_message_id =
         match super::sent_mail::ingest_sent_message(state, draft, from, receipt, !local_repair)
@@ -589,6 +586,9 @@ pub(super) async fn finish_accepted_send(
             Ok(id) => id,
             Err(error) => {
                 tracing::warn!(%error, "accepted send could not be ingested locally");
+                if !local_repair {
+                    notify_current(state, identity).await;
+                }
                 let (outcome, _) = state
                     .store
                     .get_send_outcome(&identity.operation_id)
@@ -611,9 +611,6 @@ pub(super) async fn finish_accepted_send(
         }
     };
     if linked {
-        if local_repair {
-            notify_current(state, identity).await;
-        }
         if let Ok(Some(approval)) = state.store.get_send_approval(&identity.operation_id).await {
             discard_files(state, identity, &approval).await;
         }
@@ -675,6 +672,15 @@ pub(super) async fn finish_accepted_send(
     {
         tracing::warn!(%error, "post-send linked provider draft cleanup deferred for retry");
     }
+    if !local_repair || linked {
+        notify_current(state, identity).await;
+    }
+    crate::chimes::emit_daemon_event(
+        state,
+        DaemonEvent::ModesChanged {
+            account_id: Some(draft.account_id.clone()),
+        },
+    );
     Ok(ResponseData::SendReceipt {
         local_message_id,
         provider_message_id: receipt.provider_message_id.clone(),

@@ -3371,6 +3371,7 @@ public struct MxrSequencedEvent: Codable, Sendable {
 
 public struct MxrDaemonEvent: Codable, Sendable {
     public let event: String
+    public let operation: String?
     public let boot_id: String?
     public let deadline_at: Date?
     public let account_id: String?
@@ -3380,12 +3381,13 @@ public struct MxrDaemonEvent: Codable, Sendable {
     public let assistant: MxrAskLiveEvent?
 
     enum CodingKeys: String, CodingKey {
-        case event, boot_id, deadline_at, account_id, message_id, draft_id, total
+        case event, operation, boot_id, deadline_at, account_id, message_id, draft_id, total
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         event = try c.decodeIfPresent(String.self, forKey: .event) ?? "Unknown"
+        operation = try c.decodeIfPresent(String.self, forKey: .operation)
         boot_id = try c.decodeIfPresent(String.self, forKey: .boot_id)
         deadline_at = try c.decodeIfPresent(Date.self, forKey: .deadline_at)
         account_id = try c.decodeIfPresent(String.self, forKey: .account_id)

@@ -152,6 +152,9 @@ public struct ThreadReaderView: View {
         .task(id: currentThreadID) {
             await load()
         }
+        .onChange(of: store.mailRevision) { _, _ in
+            Task { await refreshInPlace() }
+        }
         .onChange(of: replyText) { _, text in
             replyTextChanged(text)
         }
@@ -742,6 +745,20 @@ public struct ThreadReaderView: View {
         }
         await markSeen(sorted, threadID: threadID)
         await prepareReplyDraft()
+        await loadModes(threadID)
+    }
+
+    private func refreshInPlace() async {
+        guard response != nil else { return }
+        let threadID = currentThreadID
+        guard let fetched = await store.loadThread(threadID: threadID) else { return }
+        guard threadID == currentThreadID else { return }
+        let previousLatest = messages.last?.id
+        response = fetched
+        let sorted = fetched.messages.sorted { $0.date < $1.date }
+        if let latest = sorted.last, latest.id != previousLatest {
+            expandedIDs.insert(latest.id)
+        }
         await loadModes(threadID)
     }
 

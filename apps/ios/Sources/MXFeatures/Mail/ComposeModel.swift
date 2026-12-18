@@ -23,8 +23,309 @@ enum ComposeError: LocalizedError {
 }
 
 @MainActor
-final class UndoSendFlag {
-    var undone = false
+final class UndoSendGate {
+    enum State {
+        case pending
+        case cancelling
+        case releasing
+        case finished
+    }
+
+    var state: State = .pending
+    var countdownTask: Task<Void, Never>?
+}
+
+@MainActor
+enum HeldSendDelivery {
+    struct Request: Sendable {
+        let draftPath: String
+        let draftID: String
+        let localDraftID: String?
+        let accountID: String
+        let expectedRevision: Int64?
+        let threadID: String?
+        let replyToMessageID: String?
+        let reopenKind: String
+        let label: String
+        let sendingMessage: String
+        let sentMessage: String
+        let undoReopensCompose: Bool
+        let doneHere: Bool
+        let overrideToken: String?
+        let undoDelayOverride: Duration?
+
+        init(
+            draftPath: String,
+            draftID: String,
+            localDraftID: String? = nil,
+            accountID: String,
+            expectedRevision: Int64?,
+            threadID: String?,
+            replyToMessageID: String?,
+            reopenKind: String,
+            label: String,
+            sendingMessage: String,
+            sentMessage: String,
+            undoReopensCompose: Bool = true,
+            doneHere: Bool = false,
+            overrideToken: String? = nil,
+            undoDelayOverride: Duration? = nil
+        ) {
+            self.draftPath = draftPath
+            self.draftID = draftID
+            self.localDraftID = localDraftID
+            self.accountID = accountID
+            self.expectedRevision = expectedRevision
+            self.threadID = threadID
+            self.replyToMessageID = replyToMessageID
+            self.reopenKind = reopenKind
+            self.label = label
+            self.sendingMessage = sendingMessage
+            self.sentMessage = sentMessage
+            self.undoReopensCompose = undoReopensCompose
+            self.doneHere = doneHere
+            self.overrideToken = overrideToken
+            self.undoDelayOverride = undoDelayOverride
+        }
+    }
+
+    static func operationID(draftID: String, expectedRevision: Int64?) -> String {
+        if !draftID.isEmpty,
+           !draftID.hasPrefix("draft:"),
+           !draftID.hasPrefix("legacy:"),
+           draftID.utf8.allSatisfy({
+               ($0 >= 48 && $0 <= 57) || ($0 >= 65 && $0 <= 90) || ($0 >= 97 && $0 <= 122)
+                   || $0 == 58 || $0 == 47 || $0 == 46 || $0 == 95 || $0 == 45
+           }),
+           let expectedRevision,
+           expectedRevision >= 0 {
+            return "\(draftID):\(expectedRevision)"
+        }
+        return UUID().uuidString
+    }
+
+    @discardableResult
+    static func deliver(_ request: Request, store: AppStore) async throws -> Task<Void, Never>? {
+        let operationID = Self.operationID(draftID: request.draftID, expectedRevision: request.expectedRevision)
+        let seconds = max(store.undoSendSeconds, 0)
+
+        if seconds == 0 || request.overrideToken != nil {
+            let response = try await store.api.sendComposeSession(
+                draftPath: request.draftPath,
+                accountID: request.accountID,
+                expectedRevision: request.expectedRevision,
+                operationID: operationID,
+                overrideSafetyToken: request.overrideToken
+            )
+            guard response.ok else {
+                throw ComposeError.rejected(
+                    response.state.map { "The server did not send it: \($0)." } ?? "The server did not send it."
+                )
+            }
+            if let localID = request.localDraftID {
+                await store.cache.deleteLocalDraft(id: localID)
+            }
+            if response.state == "waiting" {
+                store.showToast(UndoToastState(
+                    message: "Waiting for the server to send \(request.label).",
+                    glyphName: MXGlyph.send.systemName,
+                    canUndo: false
+                ))
+                await store.refreshAfterSend(draftID: nil, threadID: request.threadID)
+                return nil
+            }
+            if let threadID = request.threadID {
+                _ = store.markThreadRepliedOptimistically(
+                    threadID: threadID,
+                    draftID: request.draftID,
+                    removeFromMailboxes: request.doneHere
+                )
+            } else {
+                store.drafts.removeAll { $0.id == request.draftID }
+            }
+            await archiveIfNeeded(store: store, request: request)
+            store.showToast(UndoToastState(
+                message: request.sentMessage,
+                glyphName: MXGlyph.send.systemName,
+                canUndo: false
+            ))
+            await store.refreshAfterSend(draftID: request.draftID, threadID: request.threadID)
+            return nil
+        }
+
+        try await store.api.scheduleSend(
+            draftID: request.draftID,
+            sendAt: Date().addingTimeInterval(TimeInterval(seconds) + 20),
+            expectedRevision: request.expectedRevision,
+            undoWindow: true
+        )
+        if let localID = request.localDraftID {
+            await store.cache.deleteLocalDraft(id: localID)
+        }
+        let snapshot: ReplyOptimisticSnapshot?
+        if let threadID = request.threadID {
+            snapshot = store.markThreadRepliedOptimistically(
+                threadID: threadID,
+                draftID: request.draftID,
+                removeFromMailboxes: request.doneHere
+            )
+        } else {
+            snapshot = nil
+        }
+
+        let gate = UndoSendGate()
+        let delay = request.undoDelayOverride ?? .seconds(seconds)
+        let countdown = Task { @MainActor [weak store] in
+            try? await Task.sleep(for: delay)
+            guard let store, !Task.isCancelled, gate.state == .pending else { return }
+            gate.state = .releasing
+            do {
+                try await store.api.cancelScheduledSend(draftID: request.draftID, undoWindow: true)
+            } catch MxrAPIError.serverError(let status, _, _) where status == 404 {
+                gate.state = .finished
+                if let snapshot { store.restoreReplySnapshot(snapshot) }
+                store.showToast(UndoToastState(
+                    message: "Not sent. The draft is in Drafts.",
+                    glyphName: MXGlyph.undo.systemName,
+                    canUndo: false
+                ))
+                await store.refreshAfterSend(draftID: nil, threadID: request.threadID)
+                return
+            } catch MxrAPIError.serverError(let status, _, _) where status == 422 {
+                gate.state = .finished
+                await archiveIfNeeded(store: store, request: request)
+                store.showToast(UndoToastState(
+                    message: request.sentMessage,
+                    glyphName: MXGlyph.send.systemName,
+                    canUndo: false
+                ))
+                await store.refreshAfterSend(draftID: request.draftID, threadID: request.threadID)
+                return
+            } catch {
+                gate.state = .finished
+                store.showToast(UndoToastState(
+                    message: "Waiting for the server to send \(request.label).",
+                    glyphName: MXGlyph.send.systemName,
+                    canUndo: false
+                ))
+                return
+            }
+
+            do {
+                let response = try await store.api.sendComposeSession(
+                    draftPath: request.draftPath,
+                    accountID: request.accountID,
+                    expectedRevision: request.expectedRevision,
+                    operationID: operationID,
+                    overrideSafetyToken: nil
+                )
+                gate.state = .finished
+                guard response.ok else {
+                    if let snapshot { store.restoreReplySnapshot(snapshot) }
+                    MXHaptics.shared.failure()
+                    store.showToast(UndoToastState(
+                        message: response.state.map { "Could not send \(request.label): \($0)." } ?? "Could not send \(request.label).",
+                        glyphName: MXGlyph.warning.systemName,
+                        canUndo: false
+                    ))
+                    await store.refreshAfterSend(draftID: nil, threadID: request.threadID)
+                    return
+                }
+                if response.state == "waiting" {
+                    store.showToast(UndoToastState(
+                        message: "Waiting for the server to send \(request.label).",
+                        glyphName: MXGlyph.send.systemName,
+                        canUndo: false
+                    ))
+                    await store.refreshAfterSend(draftID: nil, threadID: request.threadID)
+                    return
+                }
+                await archiveIfNeeded(store: store, request: request)
+                store.showToast(UndoToastState(
+                    message: request.sentMessage,
+                    glyphName: MXGlyph.send.systemName,
+                    canUndo: false
+                ))
+                await store.refreshAfterSend(draftID: request.draftID, threadID: request.threadID)
+            } catch {
+                gate.state = .finished
+                if let snapshot { store.restoreReplySnapshot(snapshot) }
+                MXHaptics.shared.failure()
+                store.showToast(UndoToastState(
+                    message: "Could not send \(request.label). Your draft is still in Drafts.",
+                    glyphName: MXGlyph.warning.systemName,
+                    canUndo: false
+                ))
+                await store.refreshAfterSend(draftID: nil, threadID: request.threadID)
+            }
+        }
+        gate.countdownTask = countdown
+
+        store.showToast(UndoToastState(
+            message: request.sendingMessage,
+            glyphName: MXGlyph.send.systemName,
+            canUndo: true,
+            duration: TimeInterval(seconds),
+            isUndoSendCountdown: true
+        ) { [weak store] in
+            guard let store else { return }
+            guard gate.state == .pending else {
+                MXHaptics.shared.failure()
+                store.showToast(UndoToastState(
+                    message: "Too late to undo. \(request.label) was sent.",
+                    glyphName: MXGlyph.send.systemName,
+                    canUndo: false
+                ))
+                return
+            }
+            gate.state = .cancelling
+            gate.countdownTask?.cancel()
+            do {
+                try await store.api.cancelScheduledSend(draftID: request.draftID, undoWindow: true)
+                gate.state = .finished
+                if let snapshot { store.restoreReplySnapshot(snapshot) }
+                MXHaptics.shared.undo()
+                if request.undoReopensCompose {
+                    store.activeCompose = ComposeTrigger(
+                        kind: request.reopenKind,
+                        messageID: request.replyToMessageID,
+                        threadID: request.threadID,
+                        draftID: request.draftID
+                    )
+                } else {
+                    store.showToast(UndoToastState(
+                        message: "Not sent. Your reply is in Drafts.",
+                        glyphName: MXGlyph.undo.systemName,
+                        canUndo: false
+                    ))
+                }
+                Task { [weak store] in
+                    await store?.refreshAfterSend(draftID: nil, threadID: request.threadID)
+                }
+            } catch {
+                gate.state = .finished
+                MXHaptics.shared.failure()
+                store.showToast(UndoToastState(
+                    message: "Too late to undo. \(request.label) was sent.",
+                    glyphName: MXGlyph.send.systemName,
+                    canUndo: false
+                ))
+                Task { [weak store] in
+                    await store?.refreshAfterSend(draftID: request.draftID, threadID: request.threadID)
+                }
+            }
+        })
+        return countdown
+    }
+
+    private static func archiveIfNeeded(store: AppStore, request: Request) async {
+        guard request.doneHere, let threadID = request.threadID else { return }
+        let known = store.messageIDs(forThread: threadID)
+        let messageIDs = known.isEmpty ? [request.replyToMessageID].compactMap { $0 } : known
+        if !messageIDs.isEmpty {
+            _ = try? await store.api.mutateArchive(messageIDs: messageIDs)
+        }
+    }
 }
 
 struct ComposeAttachment: Identifiable {
@@ -534,62 +835,38 @@ final class ComposeModel {
                     store.showToast(UndoToastState(message: "Could not cancel the scheduled send. \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
                 }
             })
-        } else if store.undoSendSeconds > 0 && overrideToken == nil {
-            let seconds = store.undoSendSeconds
-            try await store.api.scheduleSend(
-                draftID: draftID,
-                sendAt: Date().addingTimeInterval(TimeInterval(seconds)),
-                expectedRevision: revision,
-                undoWindow: true
-            )
-            await store.cache.deleteLocalDraft(id: localID)
-            let flag = UndoSendFlag()
-            store.showToast(UndoToastState(
-                message: "Sending in \(seconds)s",
-                glyphName: MXGlyph.send.systemName,
-                duration: TimeInterval(seconds),
-                isUndoSendCountdown: true
-            ) { [weak store] in
-                guard let store else { return }
-                flag.undone = true
-                do {
-                    try await store.api.cancelScheduledSend(draftID: draftID, undoWindow: true)
-                    MXHaptics.shared.undo()
-                    store.activeCompose = ComposeTrigger(kind: reopenKind, messageID: reopenMessage, threadID: reopenThread, draftID: draftID)
-                } catch {
-                    MXHaptics.shared.failure()
-                    store.showToast(UndoToastState(message: "Too late to undo. \(label) was sent.", glyphName: MXGlyph.send.systemName, canUndo: false))
+            if doneHere, let reopenThread {
+                let known = store.messageIDs(forThread: reopenThread)
+                let messageIDs = known.isEmpty ? [reopenMessage].compactMap { $0 } : known
+                store.removeThreadsFromMailboxes([reopenThread])
+                if !messageIDs.isEmpty {
+                    _ = try? await store.api.mutateArchive(messageIDs: messageIDs)
                 }
-            })
-            Task { [weak store] in
-                try? await Task.sleep(for: .seconds(TimeInterval(seconds) + 2))
-                guard let store, !flag.undone else { return }
-                store.drafts.removeAll { $0.id == draftID }
             }
-        } else {
-            let response = try await store.api.sendComposeSession(
-                draftPath: draftPath,
-                accountID: accountID,
-                expectedRevision: revision,
-                operationID: UUID().uuidString,
-                overrideSafetyToken: overrideToken
-            )
-            guard response.ok else {
-                throw ComposeError.rejected(response.state.map { "The server did not send it: \($0)." } ?? "The server did not send it.")
-            }
-            await store.cache.deleteLocalDraft(id: localID)
-            store.drafts.removeAll { $0.id == draftID }
-            store.showToast(UndoToastState(message: "Sent: \(label)", glyphName: MXGlyph.send.systemName, canUndo: false))
+            await store.refreshAfterSend(draftID: draftID, threadID: reopenThread)
+            return
         }
 
-        if doneHere, let reopenThread {
-            let known = store.messageIDs(forThread: reopenThread)
-            let messageIDs = known.isEmpty ? [reopenMessage].compactMap { $0 } : known
-            store.removeThreadsFromMailboxes([reopenThread])
-            if !messageIDs.isEmpty {
-                _ = try? await store.api.mutateArchive(messageIDs: messageIDs)
-            }
-        }
+        let seconds = max(store.undoSendSeconds, 0)
+        try await HeldSendDelivery.deliver(
+            HeldSendDelivery.Request(
+                draftPath: draftPath,
+                draftID: draftID,
+                localDraftID: localID,
+                accountID: accountID,
+                expectedRevision: revision,
+                threadID: reopenThread,
+                replyToMessageID: reopenMessage,
+                reopenKind: reopenKind,
+                label: label,
+                sendingMessage: "Sending in \(seconds)s",
+                sentMessage: "Sent: \(label)",
+                undoReopensCompose: true,
+                doneHere: doneHere,
+                overrideToken: overrideToken
+            ),
+            store: store
+        )
     }
 }
 

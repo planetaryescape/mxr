@@ -30,8 +30,14 @@ const COMMAND_EXAMPLES = {
       'mxr serve pair approve REQUEST_ID --dry-run',
       'mxr serve pair approve REQUEST_ID --confirm',
       'mxr serve clients',
+      'mxr serve clients grant CLIENT_ID --allow-triage --dry-run',
+      'mxr serve clients grant CLIENT_ID --allow-triage --confirm',
       'mxr serve clients revoke CLIENT_ID --dry-run',
       'mxr serve clients revoke CLIENT_ID --confirm',
+      'mxr serve key create --name "Personal browsers" --format json',
+      'mxr serve key list --format json',
+      'mxr serve key revoke CLIENT_ID --dry-run',
+      'mxr serve key revoke CLIENT_ID --confirm',
     ],
   },
   connect: {
@@ -495,7 +501,7 @@ const COMMAND_EXAMPLES = {
     ],
   },
   config: { use: 'Inspect or edit resolved config without hunting for the file.', examples: ["mxr config path", "mxr config show --format json"] },
-  llm: { use: 'Check which LLM provider and model each feature uses, and manage the Anthropic and OpenRouter keys for Claude models. See [LLM features](/guides/llm-features/#use-claude-through-anthropic-with-openrouter-as-fallback).', examples: ["mxr llm status", "mxr llm status --format json", "op read \"op://<vault>/<item>/credential\" | mxr llm key set anthropic", "mxr llm key status", "mxr llm key remove anthropic --dry-run"] },
+  llm: { use: 'Check which LLM provider, model and fallback chain each feature uses, and manage the Anthropic, OpenAI and OpenRouter keys used for routed and fallback models. See [LLM features](/guides/llm-features/#fall-back-to-a-cloud-model-when-your-endpoint-is-out).', examples: ["mxr llm status", "mxr llm status --format json", "op read \"op://<vault>/<item>/credential\" | mxr llm key set openrouter", "mxr llm key status", "mxr llm key remove openrouter --dry-run"] },
   semantic: {
     use: 'Manage local semantic search profiles and indexing. `reindex` is resumable and skips what is already embedded; `reindex --force` re-embeds everything.',
     examples: [

@@ -1,12 +1,12 @@
-# Publish the TypeScript bridge client SDK (`@planetaryescape/mxr-client`)
+# Publish the TypeScript bridge client SDK (`mxr-client`)
 
 **Status:** open · **Severity:** low · **Found:** 2026-12-17
 
-`packages/mxr-client` (`@planetaryescape/mxr-client`) now holds the canonical
+`packages/mxr-client` (`mxr-client`) now holds the canonical
 OpenAPI-generated bridge types (`src/generated.ts`), the runtime-agnostic
 typed client (`createMxrClient`, `BridgeRequestError`, `parseBridgeError`,
 `parseWorkspace`, `SseParser`, `subscribeBridgeEvents`, `fetchLocalToken`) and
-the Node disk-discovery entrypoint (`@planetaryescape/mxr-client/node`). Both
+the Node disk-discovery entrypoint (`mxr-client/node`). Both
 `apps/web` and `apps/raycast` consume it directly in this repository.
 
 ## Remaining work before public npm release

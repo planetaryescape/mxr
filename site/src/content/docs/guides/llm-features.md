@@ -186,86 +186,88 @@ tools to those ids carry `reasoning_effort: "none"` through OpenAI and
 
 ## Fall back to a cloud model when your endpoint is out
 
-A model on a server of your own (Ollama on a laptop that sleeps, a machine
-reached over Tailscale) has no second route. Add `[llm.fallback]` and mxr
-sends requests to a hosted model while that server is out, then moves back
-when it answers:
+A model on a server of your own (a home AI gateway, Ollama on a laptop that sleeps, or a machine reached over Tailscale) has no second route by itself. Add `[llm.fallback]` to route requests through hosted providers and optional trailing OpenAI-compatible endpoints (`[[llm.fallback.endpoints]]`) while the primary server is out, then move back when it answers:
 
 ```toml
 [llm]
 enabled = true
-base_url = "https://ollama.example.net/v1"
-model = "gemma4:latest"
-context_window = 32768
+base_url = "https://ai.example.net/v1"
+model = "gpt-6-luna"
+api_key_env = "MXR_AI_GATEWAY_KEY"
+context_window = 131072
 
 [llm.fallback]
 model = "gpt-6-luna"        # the default when the table is present
 # context_window = 128000   # defaults to llm.context_window
+
+[[llm.fallback.endpoints]]
+base_url = "https://ollama.example.net/v1"
+model = "gemma4:latest"
+# api_key_env = ""          # omit or leave empty for no auth header
+# context_window = 32768    # optional; defaults to llm.context_window
 ```
 
-The fallback goes through the same providers as that model on its own:
-`gpt-6-luna` to OpenAI, then to OpenRouter as `openai/gpt-6-luna`, each only
-with a key. An OpenRouter key alone is enough:
+Requests try targets in order: `llm.base_url`, then the hosted providers for `llm.fallback.model` (`gpt-6-luna` tries OpenAI, then OpenRouter as `openai/gpt-6-luna`, each only with a key), then each `[[llm.fallback.endpoints]]` entry in order. An OpenRouter key alone is enough for the hosted tier:
 
 ```bash
 op read "op://<vault>/<item>/credential" | mxr llm key set openrouter
 mxr config set llm.fallback.model gpt-6-luna
 ```
 
-`mxr config set llm.fallback.model ''` turns it off. The fallback is off
-unless the table is there.
+Set `model = ""` in `[llm.fallback]` when you want only `[[llm.fallback.endpoints]]` with no hosted middle tier. `mxr config set llm.fallback.model ''` removes `[llm.fallback]` when no `[[llm.fallback.endpoints]]` are configured; when trailing endpoints are configured, it clears `model` and keeps those endpoints active. The fallback is off unless `[llm.fallback]` is present.
 
-`base_url` is the first route, and mxr remembers its health the way it does
-a provider's ([what mxr remembers](#what-mxr-remembers-about-each-provider)):
+`base_url` is the first route, and mxr tracks the health of `base_url`, each hosted provider, and each trailing fallback endpoint independently ([what mxr remembers](#what-mxr-remembers-about-each-provider)):
 
 - The first failure (no connection, a timeout, a 5xx, a rate limit) sends
-  that request on to the fallback in the same call, and every request after
-  it skips `base_url` for 1 minute, doubling to 30 minutes. A rejected key or
-  an unknown model (401, 402, 403, 404) also falls back, and skips `base_url`
+  that request on to the next target in the same call, and every request after
+  it skips the failed endpoint for 1 minute, doubling to 30 minutes. A rejected key or
+  an unknown model (401, 402, 403, 404) also falls back, and skips that endpoint
   for an hour. Any other error, such as an empty reply or another 400, comes
   back to the caller without trying the fallback. A batch of
-  background work makes one failed attempt on `base_url`, not one per item.
+  background work makes one failed attempt on a down endpoint, not one per item.
 - When the wait is over, the next request checks `GET <base_url>/models`
   before sending any mail. If the server answers, the request and the ones
-  after it go to `base_url` again; if not, that request goes to the fallback
-  and the wait doubles. Other requests keep using the fallback while the one
+  after it go to that endpoint again; if not, that request moves to the next target
+  and the wait doubles. Other requests keep using the active fallback while the one
   check runs.
 - Commands you run and background work both fall back. Background work
   shares its `background_request_timeout_secs` among the routes it may still
   try, so with one fallback provider `base_url` gets about 20 seconds of the
   default 45 before it counts as out. If your model is slow to answer
   background work, raise `background_request_timeout_secs` in `config.toml`
-  and run `mxr restart`; `mxr config set` doesn't take this key.
+  and run `mxr restart`; `mxr config set` does not take this key.
 
-It applies to every feature whose model `base_url` serves, including a
+`llm.fallback.model` applies to every feature whose model `base_url` serves, including a
 per-feature override with its own `base_url`. A `claude-*` model, a `gpt-*`
 model on the default or a local endpoint, and a `vendor/model` id that goes to
-OpenRouter don't use `base_url` and ignore `[llm.fallback]`; a `gpt-*` model
-on a remote server of your own uses it. Answers from
-the fallback are labelled with the provider (`gpt-6-luna via OpenAI`,
-`openai/gpt-6-luna via OpenRouter`); answers from `base_url` keep the model's
-name. Prompts are built to fit the smaller context window of the two.
+OpenRouter already route through hosted providers and ignore `llm.fallback.model`,
+while any `[[llm.fallback.endpoints]]` entries still run behind those hosted routes.
+A `gpt-*` model on a remote server of your own uses both tiers. Answers from
+hosted fallback providers are labelled with the provider (`gpt-6-luna via OpenAI`,
+`openai/gpt-6-luna via OpenRouter`); answers from `base_url` or a fallback endpoint keep the model's
+name. Prompts are built to fit the smallest context window across the active chain.
 
-The fallback is a cloud service, so a configured fallback counts as cloud
+Hosted fallback routes and non-loopback `[[llm.fallback.endpoints]]` count as cloud
 for what each request may carry, even while `base_url` answers: drafts carry
 your other emails only with `llm.allow_cloud_relationship_data = true`.
 Relationship summaries, commitments, answer coverage, briefings, decisions,
-`mxr ask` and the assistant use the fallback
-only with that setting. Without it they stay on `base_url`, and their
-background work [waits for it](#background-work-waits-out-an-endpoint-outage)
-and runs when it answers again. With a `base_url` off this machine they are
+`mxr ask` and the assistant use hosted or non-loopback fallbacks
+only with that setting. Without it they stay on `base_url` and any loopback
+`[[llm.fallback.endpoints]]` (`localhost`, `127.x.x.x`, or `::1`), and their
+background work [waits for them](#background-work-waits-out-an-endpoint-outage)
+and runs when they answer again. With a `base_url` off this machine they are
 refused without the setting, as before.
 
-`mxr llm status` shows the chain for each feature:
+`mxr llm status` shows the full chain for each feature:
 
 ```text
 fallback=gpt-6-luna
 
 features:
-  summarize             gemma4:latest  https://ollama.example.net/v1: cooling until 14:32 (unreachable) → openai: no key → openrouter: ok  [now: openrouter]
+  summarize             gpt-6-luna  https://ai.example.net/v1: cooling until 14:32 (429 rate limited) → openai: no key → openrouter: ok → https://ollama.example.net/v1 (gemma4:latest): ok  [now: openrouter]
 ```
 
-With `base_url` on this machine, a relationship feature shows where it
+With `base_url` on this machine and a cloud fallback, a relationship feature shows where it
 stays:
 
 ```text
@@ -273,10 +275,14 @@ stays:
 ```
 
 `--format json` adds `fallback_model` and, under each feature, `endpoint`
-(`base_url`'s `state`, `reason`, `retry_at` and `next`), `fallback` (the
-providers, shaped like `routes`) and `fallback_withheld`. A fallback model mxr
-can't route, such as a local model name, is refused by `mxr config set`. A
-daemon that loads one from a hand edit runs without the fallback, and status
+(`base_url`'s `state`, `reason`, `retry_at` and `next`), `fallback` (the hosted
+providers, shaped like `routes`), `fallback_endpoints` (the trailing endpoints,
+shaped like `endpoint`) and `fallback_withheld`. Remote clients receive empty
+`base_url` strings on `endpoint` and `fallback_endpoints` so host addresses stay
+on the host. A fallback model mxr
+cannot route, or a `[[llm.fallback.endpoints]]` entry with a missing model,
+missing `http://` or `https://` URL, or zero `context_window`, is refused. A
+daemon that loads an invalid `[llm.fallback]` from a hand edit runs without the fallback, and status
 prints `fallback not used:` with the reason (`fallback_error` in JSON).
 
 ## Pick the assistant's model

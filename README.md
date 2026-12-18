@@ -10,9 +10,10 @@
 
 mxr (say “Mixer”) is local-first email infrastructure for your existing
 accounts. It syncs Gmail, Outlook, IMAP, JMAP and POP3 to your computer and
-serves them over one local API. Use the built-in CLI, terminal UI, Mac app and
-Raycast extension, or build your own email client without writing a sync engine
-or search index. You keep your address. Your provider still hosts your mail.
+serves them over one local API. Use the built-in CLI, terminal UI, Mac app,
+[iOS app](apps/ios/README.md) and Raycast extension, or build your own email
+client without writing a sync engine or search index. You keep your address.
+Your provider still hosts your mail.
 
 Like PostgreSQL for databases, mxr gives you one local engine, built-in clients
 and an open local protocol for custom tools. Opinionated workflow modules

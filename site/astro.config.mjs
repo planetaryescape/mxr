@@ -132,6 +132,7 @@ export default defineConfig({
           collapsed: true,
           items: [
             { label: 'Web app', slug: 'guides/web-app' },
+            { label: 'iOS app', slug: 'guides/ios-app' },
             { label: 'Raycast', slug: 'guides/raycast' },
             { label: 'Accounts', slug: 'guides/accounts' },
             { label: 'Sound, key hints and touch', slug: 'guides/sound-hints-and-touch' },

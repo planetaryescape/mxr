@@ -1,4 +1,4 @@
-import { SseParser, type ParsedSseMessage } from "@planetaryescape/mxr-client";
+import { SseParser, type ParsedSseMessage } from "mxr-client";
 import type { DaemonEvent, DaemonEventHandler } from "@/api/events";
 import { tryLocalHandshake } from "@/lib/localHandshake";
 import { getBridgeBaseUrl, getBridgeWsUrl, getToken, onTokenChange } from "@/lib/tokenStorage";

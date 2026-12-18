@@ -1,4 +1,4 @@
-# @planetaryescape/mxr-client
+# mxr-client
 
 Typed TypeScript client for the mxr local HTTP bridge (`mxr-web`). Zero runtime
 dependencies. Requires Node `>=20` for `/node` helpers or any modern Fetch
@@ -12,17 +12,17 @@ The client exposes typed `get`, `post`, `put`, `patch`, and `del` (for HTTP
 
 ## Entrypoints
 
-- `@planetaryescape/mxr-client`: runtime-agnostic client, OpenAPI types
+- `mxr-client`: runtime-agnostic client, OpenAPI types
   (`paths`, `components`, `Schemas`, `Reply`, `expectReply`), typed errors,
   workspace helpers, and SSE event streaming (`events()` and `subscribeEvents()`).
   Safe for browsers, Bun, Deno, and Node.
-- `@planetaryescape/mxr-client/node`: Node helpers that discover local
+- `mxr-client/node`: Node helpers that discover local
   `bridge-port` and `bridge-token` files on disk (`createLocalMxrClient`,
   `discoverLocalBridge`, `resolveLocalBridgeUrlSync`).
-- Focused subpaths for low-level utilities: `@planetaryescape/mxr-client/errors`,
-  `@planetaryescape/mxr-client/events`, `@planetaryescape/mxr-client/sse`,
-  `@planetaryescape/mxr-client/workspace`, and
-  `@planetaryescape/mxr-client/generated`.
+- Focused subpaths for low-level utilities: `mxr-client/errors`,
+  `mxr-client/events`, `mxr-client/sse`,
+  `mxr-client/workspace`, and
+  `mxr-client/generated`.
 
 ## Quick start (Node)
 
@@ -31,7 +31,7 @@ disk. If the daemon rotates its token after a restart, the client refreshes the
 token on `401` and retries the request once.
 
 ```ts
-import { createLocalMxrClient } from "@planetaryescape/mxr-client/node";
+import { createLocalMxrClient } from "mxr-client/node";
 
 const mxr = await createLocalMxrClient();
 const status = await mxr.get("/api/v1/admin/status");
@@ -65,7 +65,7 @@ or call `expectReply(reply, kind)` to narrow at compile time and validate at
 runtime:
 
 ```ts
-import { expectReply } from "@planetaryescape/mxr-client";
+import { expectReply } from "mxr-client";
 
 const undo = await mxr.post("/api/v1/mail/mutations/undo", {
   body: { mutation_id: "mut_1" },
@@ -188,7 +188,7 @@ import {
   isBridgeTimeoutError,
   isBridgeUnauthorizedError,
   isWorkspaceConflictError,
-} from "@planetaryescape/mxr-client";
+} from "mxr-client";
 
 try {
   await mxr.post("/api/v1/mail/mutations/archive", {
@@ -224,7 +224,7 @@ try {
 ## Browser setup, hooks, and workspace pinning
 
 ```ts
-import { createMxrClient } from "@planetaryescape/mxr-client";
+import { createMxrClient } from "mxr-client";
 
 const mxr = createMxrClient({
   baseUrl: "http://127.0.0.1:42829",

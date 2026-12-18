@@ -23,9 +23,9 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "@planetaryescape/mxr-client": ["../../packages/mxr-client/src/index.ts"],
-      "@planetaryescape/mxr-client/node": ["../../packages/mxr-client/src/node.ts"],
-      "@planetaryescape/mxr-client/generated": ["../../packages/mxr-client/src/generated.ts"]
+      "mxr-client": ["../../packages/mxr-client/src/index.ts"],
+      "mxr-client/node": ["../../packages/mxr-client/src/node.ts"],
+      "mxr-client/generated": ["../../packages/mxr-client/src/generated.ts"]
     }
   },
   "include": ["src", "vite.config.ts", "vitest.config.ts", "playwright.config.ts", "e2e"],

@@ -3,7 +3,7 @@ import {
   parseBridgeError,
   parseJsonObject,
   type paths,
-} from "@planetaryescape/mxr-client";
+} from "mxr-client";
 import {
   assertTarget,
   assertWorkspaceBinding,

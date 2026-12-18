@@ -799,12 +799,12 @@ websocat -H "Authorization: Bearer $MXR_TOKEN" \
 ## TypeScript client (`packages/mxr-client`)
 
 The repository ships a zero-dependency TypeScript client in `packages/mxr-client`
-(`@planetaryescape/mxr-client`) used by both the web app and the Raycast
+(`mxr-client`) used by both the web app and the Raycast
 extension. Its root export is runtime-agnostic (browser, Bun, Deno and Node) and
 its `/node` export discovers local `bridge-port` and `bridge-token` files on disk:
 
 ```ts
-import { createLocalMxrClient } from "@planetaryescape/mxr-client/node";
+import { createLocalMxrClient } from "mxr-client/node";
 
 const mxr = await createLocalMxrClient();
 const results = await mxr.get("/api/v1/mail/search", {

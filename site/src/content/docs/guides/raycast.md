@@ -23,7 +23,7 @@ If your canonical mxr daemon runs on another computer (for example, a Linux desk
 - An unrelated local mxr daemon does not override a selected remote mailbox. Raycast uses a local bridge shortcut only when that local daemon proves it owns the saved `workspace_id` and `recovery_generation`.
 - Each active command pins its target and checks the saved selection generation. If you switch connections with `mxr connect`, close and reopen the command so mail and drafts stay in their original workspace.
 - Bare `mxr serve` serves Raycast API calls with paired bearer authentication. Pass `--public-origin` to `mxr serve` if you also want **Open in mxr** to open the hosted web app in your browser.
-- Remote connection support requires the updated public Raycast Store release published after the initial Store listing (`raycast/extensions#35029`). If your installed Store extension targets only `127.0.0.1`, update it from the Raycast Store once the release is published.
+- Remote connection support and overdue task highlighting are published in the public [Raycast Store](https://www.raycast.com/bhekanik/mxr) (`raycast/extensions#35352`). If your installed Store extension targets only `127.0.0.1`, update it from the Raycast Store.
 
 ## Install from the Raycast Store
 
@@ -122,7 +122,8 @@ mxr draws the initials on your Mac, so no sender's name or address goes to
 any other service.
 
 Rows also carry what needs your eye: Overdue on a person past your usual
-reply pace, a ring on a Newsletters item you have started, and an icon for each
+reply pace, overdue tasks sorted first with a red alarm icon and red due-date tag
+across Now, Todos and the Due Soon widget, a ring on a Newsletters item you have started, and an icon for each
 kind of record.
 
 ## Read beside the list

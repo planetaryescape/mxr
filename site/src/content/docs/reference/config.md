@@ -875,8 +875,10 @@ fit the smaller of the configured windows. `context_window = 0` is rejected.
 Relationship features use hosted or non-local fallbacks only with
 `allow_cloud_relationship_data = true`.
 
-`mxr config set llm.fallback.model <id>` sets it and refuses an id mxr can't
-route; an empty value removes the table. A bad `[llm.fallback]` in a
+`mxr config set llm.fallback.model <id>` sets it and refuses an id mxr cannot
+route; an empty value removes `[llm.fallback]` when no `[[llm.fallback.endpoints]]`
+are configured, or clears `model` while keeping trailing endpoints. A bad
+`[llm.fallback]` in a
 hand-edited file doesn't stop the daemon or hold back the rest of `[llm]`: it
 runs without the fallback, logs why, `mxr llm status` prints `fallback not
 used: <reason>`, and `mxr config set llm.<key>` prints the reason after
@@ -893,7 +895,7 @@ cloud, and so does every model in the routing table above, whatever
 `base_url` says. With the setting off, mxr:
 
 - refuses the history features listed under [Per-feature overrides](#per-feature-overrides) on a non-local endpoint;
-- keeps them off `[llm.fallback]`, so they wait for `base_url`;
+- keeps them off hosted and non-local `[llm.fallback]` targets, so they stay on `base_url` and any loopback `[[llm.fallback.endpoints]]`;
 - leaves your other mail, relationship summaries and sent-mail habits out of drafting prompts sent to a non-local endpoint;
 - marks cloud models unavailable in the assistant's model picker.
 
@@ -906,7 +908,7 @@ restart: `llm.enabled`, `llm.base_url`, `llm.model`, `llm.compose.model`,
 `llm.request_timeout_secs`, `llm.allow_cloud_relationship_data` and
 `llm.fallback.model`. Any other `llm` key, including
 `background_request_timeout_secs`, `gist_concurrency`,
-`fallback.context_window` and `overrides.*`, is refused as an unknown key.
+`fallback.context_window`, `fallback.endpoints` and `overrides.*`, is refused as an unknown key.
 Edit those in `config.toml` and run `mxr restart`. If the daemon can't apply
 a change, the command says `Restart the daemon to apply: mxr restart`.
 
@@ -914,8 +916,8 @@ Use `mxr llm status --format json` to inspect the running provider, model,
 context window, timeout, and whether the configured API-key environment variable
 is present. It lists each feature's model and, for a model in the routing
 table, the providers in order with their health. With `[llm.fallback]` it
-shows `base_url`'s health first, named by its URL, and the fallback's
-providers after it. With `[llm.compose] model` set, the drafting rows
+shows `base_url`'s health first, named by its URL, followed by the hosted
+fallback providers and any `[[llm.fallback.endpoints]]` entries (`fallback_endpoints` in JSON). With `[llm.compose] model` set, the drafting rows
 (`draft_assist`, `draft_new`, `draft_refine`, `humanize_rewrite`) show the
 compose model. When every route is out, status names the one a command you run
 would still try once. Status also reports process-local

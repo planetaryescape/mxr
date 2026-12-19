@@ -7,9 +7,16 @@ interface Props {
 }
 
 const { id, query, options, file } = Astro.props;
+const flags = [...options.split(/ (?=--)/).filter(Boolean), '--format json'];
 ---
 
-<code id={`${file ?? 'print'}-${id}`}><b>mxr</b> search <em>'{query}'</em>{options && ` ${options}`}{' --format json'}{file === 'txt' && <span>{' | '}<b>jq</b> -r <em>'.results[].subject'</em></span>}{file && ` > ${id}.${file}`}</code>
+<code id={`${file ?? 'print'}-${id}`}><b>mxr</b> search <em>'{query}'</em>{
+  flags.map(flag => <>{' '}<span>{flag}</span></>)
+}{
+  file === 'txt' && <>{' '}<span>| <b>jq</b> -r <em>'.results[].subject'</em></span></>
+}{
+  file && <>{' '}<span>&gt; {id}.{file}</span></>
+}</code>
 
 <style>
   code {

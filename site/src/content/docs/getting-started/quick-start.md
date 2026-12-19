@@ -32,7 +32,7 @@ mxr search 'from:notifications@github.com subject:failed' --format json > builds
 ```
 
 Open `builds.json` and look for `9f8e7d6` and `a1b2c3d` in the subjects.
-If you use [jq](https://jqlang.org/), you can print just those subjects.
+If you use [jq](https://jqlang.org/download/), you can print just those subjects.
 
 ```bash
 jq -r '.results[].subject' builds.json

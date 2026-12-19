@@ -14,7 +14,7 @@ import SearchCommand from './SearchCommand.astro';
   <li>
     Start the demo. Changing its size resets an existing demo.
     <div class="shell-line">
-      <code id="seed-mail">mxr demo --messages 2000 --no-tui</code>
+      <code id="seed-mail">mxr demo <span>--messages 2000</span> <span>--no-tui</span></code>
       <button type="button" class="run-copy" data-copy-target="seed-mail" aria-label="Copy demo command">copy</button>
     </div>
   </li>
@@ -29,7 +29,7 @@ import SearchCommand from './SearchCommand.astro';
         <samp>{subjects.join('\n')}</samp>
         <details>
           <summary>Save just the subjects to {id}.txt with jq</summary>
-          <p><a href="https://jqlang.org/">jq</a> reads the JSON and writes one subject per line. Install it with <code>brew install jq</code>.</p>
+          <p><a href="https://jqlang.org/download/">jq</a> reads the JSON and writes one subject per line. Install it with <code>brew install jq</code>.</p>
           <div class="shell-line">
             <SearchCommand {id} {query} {options} file="txt" />
             <button type="button" class="run-copy" data-copy-target={`txt-${id}`} aria-label={`Copy command to save ${id}.txt`}>copy</button>
@@ -62,7 +62,11 @@ import SearchCommand from './SearchCommand.astro';
   li + li { padding-top: 1rem; border-top: 1px solid var(--rule-soft); }
   li::marker { color: var(--signal); font: .84rem var(--font-mono); }
   .shell-line { color: var(--paper); margin-top: .65rem; }
+  code span, details p code { display: inline-block; }
   samp { display: block; white-space: pre-wrap; margin-top: .5rem; }
   summary { color: var(--signal); cursor: pointer; padding-block: .65rem; }
   details p { margin: 0; }
+  @media (max-width: 400px) {
+    .shell-line { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  }
 </style>

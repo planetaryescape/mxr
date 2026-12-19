@@ -489,3 +489,74 @@ async fn superseded_asks_go_once_the_current_answer_is_projected() {
         "superseded rows change no view"
     );
 }
+
+#[tokio::test]
+async fn asks_llm_candidates_use_contact_and_thread_input_indexes_without_scanning_all_threads() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    for index in 0..32 {
+        let mut message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        message.provider_id = format!("cand-{index}");
+        message.from.email = format!("sender-{index}@example.com");
+        store.upsert_envelope(&message).await.unwrap();
+        sqlx::query(
+            "INSERT INTO contacts (account_id, email, display_name, first_seen_at, last_seen_at,
+               last_inbound_at, last_outbound_at, total_inbound, total_outbound, replied_count,
+               cadence_days_p50, is_list_sender, list_id, refreshed_at)
+             VALUES (?1, ?2, NULL, 0, 0, NULL, NULL, 1, 0, 0, NULL, 0, NULL, 0)",
+        )
+        .bind(account.id.as_str())
+        .bind(format!("sender-{index}@example.com"))
+        .execute(store.writer())
+        .await
+        .unwrap();
+    }
+    sqlx::raw_sql("ANALYZE;")
+        .execute(store.writer())
+        .await
+        .unwrap();
+
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN {}",
+        super::ASKS_LLM_CANDIDATES
+    )))
+    .bind(account.id.as_str())
+    .bind(ASKS_POLICY_VERSION)
+    .bind(0_i64)
+    .bind("context")
+    .bind(i64::from(
+        (mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits(),
+    ))
+    .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+    .bind(24_i64)
+    .fetch_all(store.reader())
+    .await
+    .unwrap();
+    let steps: Vec<&str> = plan
+        .iter()
+        .map(|(_, _, _, detail)| detail.as_str())
+        .collect();
+    assert!(
+        steps.iter().any(|step| step.starts_with(
+            "SEARCH c USING INDEX sqlite_autoindex_contacts_1 (account_id=? AND email=?)"
+        )),
+        "contacts join must use primary key lookup by (account_id, email): {steps:#?}"
+    );
+    assert!(
+        steps.iter().any(|step| {
+            step.starts_with(
+                "SEARCH i USING INDEX sqlite_autoindex_assessment_thread_inputs_1 (account_id=? AND thread_id=?)",
+            )
+        }),
+        "assessment_effective_thread_inputs must be driven from shortlist by (account_id, thread_id): {steps:#?}"
+    );
+    assert!(
+        !steps
+            .iter()
+            .any(|step| *step == "SCAN i" || step.starts_with("SCAN i ")),
+        "must not full-scan assessment_effective_thread_inputs: {steps:#?}"
+    );
+}

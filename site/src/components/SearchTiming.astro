@@ -11,7 +11,7 @@ const comparisons = [
     median: messages.mxr_cli.median_ms,
     extra: [{ name: 'mxr MCP', ms: messages.mxr_mcp.median_ms }],
     gog: messages.gog.median_ms,
-    detail: `Same ${gmail.limit} message IDs in all ${messages.matching_sets} searches. mxr MCP also returned snippets.`,
+    detail: `mxr searched a warm local index. gog queried Gmail. Both found the same ${gmail.limit} messages in all ${messages.matching_sets} searches. mxr MCP also returned snippets.`,
     href: '/guides/search/#gmail-message-search',
   },
   {
@@ -21,7 +21,7 @@ const comparisons = [
     median: threads.gmail_mcp.median_ms,
     extra: [],
     gog: threads.gog.median_ms,
-    detail: `Same ${gmail.limit} thread IDs in ${threads.matching_sets} searches. Both clients query Gmail over the network.`,
+    detail: `Both clients found the same ${gmail.limit} threads in ${threads.matching_sets} completed searches. Gmail returned ${threads.quota_errors} rate-limit errors. We stopped when the daily quota ran out.`,
     href: '/guides/search/#gmail-thread-search',
   },
 ];

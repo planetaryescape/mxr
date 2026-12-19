@@ -125,10 +125,11 @@ loading a second family.
 ## Landing page
 
 Show what a developer can do with mail before they install mxr.
-Keep “Make your email programmable.” and explain that mxr syncs
-existing accounts to the computer. The terminal inside the envelope
-shows a search, a JSON pipeline and the file it writes. The sample
-works on the page without an account. Show the Homebrew command
+Explain how mxr syncs existing accounts to the computer. Let readers
+try sample mail on the page without an account. The terminal inside
+the envelope saves a search as JSON and previews the subject field
+from each result. The first search needs only mxr. Keep the plain-text
+export with `jq` optional. Show the Homebrew command
 beside it on wider screens. On phones, put the command in the
 walkthrough so the result stays in view.
 
@@ -138,11 +139,12 @@ Stack the hero at 960px and the other sections at 900px.
 1. Show how working with email resembles working with files.
    Link the timing for the failed-build query to the search guide.
    Plot the recorded samples. Include the workload, number of runs
-   and cache state. The timer stops before `jq`.
-2. Use a local Git repo to explain how clients share mail.
-   Trace one failed build through the shell, Raycast and an agent.
-3. Show where that build lands in Updates. Keep the Mac preview
-   separate from the TUI, CLI and agent recordings.
+   and cache state. The timer stops before `jq`. Compare message
+   searches and thread searches separately. Report quota errors.
+2. Trace one failed build through the shell, Raycast and an agent.
+   Show how all three clients use the same local API.
+3. Show where that build lands in Notices. Let readers switch
+   between the interactive Mac and TUI previews.
 4. Let visitors try the selected query on 2,000 sample messages.
    Keep Mac downloads separate from the CLI install. Warn that
    changing the sample size resets the demo. Show `mxr demo stop`
@@ -150,9 +152,9 @@ Stack the hero at 960px and the other sections at 900px.
 
 The homepage and the daemon integration test share
 `site/scripts/demo-search-examples.json`. If the sample provider
-changes, run each pipeline against an isolated demo and compare
-the file with the displayed subjects. A new performance claim
-needs measurements of the same query and output format.
+changes, run each command against an isolated demo. Compare the
+subjects in the JSON and text files with the preview. A new performance
+claim needs measurements of the same query and output format.
 
 ### Docs, API explorer & legal pages
 

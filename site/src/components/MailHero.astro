@@ -12,8 +12,8 @@ const { data } = Astro.locals.starlightRoute.entry;
       <h1 id="_top" data-page-title set:html={data.hero?.title ?? data.title} />
       <p>{data.hero?.tagline}</p>
       <div class="install">
-        <code id="brew-cmd">brew install planetaryescape/mxr/mxr jq</code>
-        <button type="button" data-copy-target="brew-cmd" aria-label="Copy Homebrew command for mxr and jq">Copy</button>
+        <code id="brew-cmd">brew install planetaryescape/mxr/mxr</code>
+        <button type="button" data-copy-target="brew-cmd" aria-label="Copy Homebrew command for mxr">Copy</button>
       </div>
       <div class="next">
         <a href="#install">Run it locally <Icon name="down-arrow" /></a>

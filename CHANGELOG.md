@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.358](https://github.com/planetaryescape/mxr/compare/v0.6.357...v0.6.358) (2026-12-19)
+
+
+### Bug Fixes
+
+* **store:** keep asks LLM candidate query on contact and thread-input indexes ([#1341](https://github.com/planetaryescape/mxr/issues/1341)) ([732a94a](https://github.com/planetaryescape/mxr/commit/732a94a9a0145c6ce80eef79f9faddf552230af0))
+
+
+### Documentation
+
+* run the mxr homepage demo without jq ([#1340](https://github.com/planetaryescape/mxr/issues/1340)) ([12972a2](https://github.com/planetaryescape/mxr/commit/12972a29d6d79a543f3a158eb8703b67d83ad67b))
+
 ## [0.6.357](https://github.com/planetaryescape/mxr/compare/v0.6.356...v0.6.357) (2026-12-18)
 
 

@@ -832,6 +832,7 @@ pub struct AppState {
     attachment_materialization_locks:
         ParkingMutex<HashMap<AttachmentMaterializationKey, AttachmentMaterializationLock>>,
     pub(crate) archive_runners: ParkingMutex<HashSet<String>>,
+    pub(crate) asks_llm_active: ParkingMutex<HashSet<AccountId>>,
     provider_operation_locks: ParkingMutex<HashMap<AccountId, Arc<TokioMutex<()>>>>,
     /// Held by a mutation's search reindex from its store reads through its
     /// commit, so the last commit always comes from the freshest read. Holds
@@ -1249,6 +1250,7 @@ impl AppState {
             todo_move_locks: ParkingMutex::new(HashMap::new()),
             attachment_materialization_locks: ParkingMutex::new(HashMap::new()),
             archive_runners: ParkingMutex::new(HashSet::new()),
+            asks_llm_active: ParkingMutex::new(HashSet::new()),
             provider_operation_locks: ParkingMutex::new(HashMap::new()),
             search_reindex: TokioMutex::new(HashSet::new()),
             forget_drain: crate::message_deletion::ForgetDrainGate::default(),
@@ -2995,6 +2997,7 @@ impl AppState {
             todo_move_locks: ParkingMutex::new(HashMap::new()),
             attachment_materialization_locks: ParkingMutex::new(HashMap::new()),
             archive_runners: ParkingMutex::new(HashSet::new()),
+            asks_llm_active: ParkingMutex::new(HashSet::new()),
             provider_operation_locks: ParkingMutex::new(HashMap::new()),
             search_reindex: TokioMutex::new(HashSet::new()),
             forget_drain: crate::message_deletion::ForgetDrainGate::default(),
@@ -3106,6 +3109,7 @@ impl AppState {
             todo_move_locks: ParkingMutex::new(HashMap::new()),
             attachment_materialization_locks: ParkingMutex::new(HashMap::new()),
             archive_runners: ParkingMutex::new(HashSet::new()),
+            asks_llm_active: ParkingMutex::new(HashSet::new()),
             provider_operation_locks: ParkingMutex::new(HashMap::new()),
             search_reindex: TokioMutex::new(HashSet::new()),
             forget_drain: crate::message_deletion::ForgetDrainGate::default(),
@@ -3265,6 +3269,7 @@ impl AppState {
                 todo_move_locks: ParkingMutex::new(HashMap::new()),
                 attachment_materialization_locks: ParkingMutex::new(HashMap::new()),
                 archive_runners: ParkingMutex::new(HashSet::new()),
+                asks_llm_active: ParkingMutex::new(HashSet::new()),
                 provider_operation_locks: ParkingMutex::new(HashMap::new()),
                 search_reindex: TokioMutex::new(HashSet::new()),
                 forget_drain: crate::message_deletion::ForgetDrainGate::default(),

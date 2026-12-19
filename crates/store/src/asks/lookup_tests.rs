@@ -323,3 +323,117 @@ async fn prune_superseded_asks_handles_lower_and_higher_versions_and_skips_clean
         (0, None)
     );
 }
+
+#[tokio::test]
+async fn asks_llm_candidates_uses_indexed_lookups_after_analyze() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let now = chrono::Utc::now();
+    for idx in 0..64 {
+        let sender = format!("sender-{idx}@example.com");
+        let mut message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        message.from.email = sender.clone();
+        message.provider_id = format!("asks-llm-plan-{idx}");
+        store.upsert_envelope(&message).await.unwrap();
+        let revision = store
+            .assessment_thread_revisions(&account.id, std::slice::from_ref(&message.thread_id))
+            .await
+            .unwrap()[&message.thread_id];
+        sqlx::query(
+            "INSERT INTO thread_role_pages (role, account_id, thread_id, latest_date)
+             VALUES ('inbox', ?1, ?2, ?3)",
+        )
+        .bind(account.id.as_str())
+        .bind(message.thread_id.as_str())
+        .bind(now.timestamp())
+        .execute(store.writer())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO mail_assessments
+                (message_id, account_id, policy_version, input_fingerprint, input_revision, assessment_json)
+             VALUES (?1, ?2, ?3, 'fp', ?4, '{\"home\":\"messages\",\"who\":\"person\"}')",
+        )
+        .bind(message.id.as_str())
+        .bind(account.id.as_str())
+        .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+        .bind(revision)
+        .execute(store.writer())
+        .await
+        .unwrap();
+        store
+            .save_asks_batch(
+                &account.id,
+                &std::collections::HashMap::from([(message.thread_id.clone(), revision)]),
+                &[answer(&account.id, &message)],
+            )
+            .await
+            .unwrap();
+        store
+            .upsert_contact(&mxr_core::ContactRow {
+                account_id: account.id.clone(),
+                email: sender,
+                display_name: None,
+                first_seen_at: now,
+                last_seen_at: now,
+                last_inbound_at: Some(now),
+                last_outbound_at: None,
+                total_inbound: 1,
+                total_outbound: 0,
+                replied_count: 0,
+                cadence_days_p50: None,
+            })
+            .await
+            .unwrap();
+    }
+    sqlx::raw_sql("ANALYZE")
+        .execute(store.writer())
+        .await
+        .unwrap();
+
+    for policy in [mxr_core::asks::ASKS_POLICY_VERSION, "asks-unseen-policy"] {
+        let plan: Vec<String> = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "EXPLAIN QUERY PLAN {}",
+            super::ASKS_LLM_CANDIDATES
+        )))
+        .bind(account.id.as_str())
+        .bind(policy)
+        .bind((now - chrono::Duration::days(90)).timestamp())
+        .bind("ctx")
+        .bind(i64::from(
+            (mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits(),
+        ))
+        .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
+        .bind(24_i64)
+        .fetch_all(store.reader())
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get("detail"))
+        .collect();
+
+        assert!(
+            plan.iter().any(|step| step.contains(
+                "SEARCH c USING INDEX sqlite_autoindex_contacts_1 (account_id=? AND email=?)"
+            )),
+            "contacts join lost primary key lookup for {policy}: {plan:#?}"
+        );
+        assert!(
+            plan.iter().any(|step| step.contains("SEARCH i USING INDEX sqlite_autoindex_assessment_thread_inputs_1 (account_id=? AND thread_id=?)")),
+            "assessment_effective_thread_inputs lost primary key lookup for {policy}: {plan:#?}"
+        );
+        assert!(
+            plan.iter().any(|step| step.contains("SEARCH a USING INDEX sqlite_autoindex_mail_assessments_1 (message_id=? AND policy_version=?)")),
+            "mail_assessments outer join lost primary key lookup for {policy}: {plan:#?}"
+        );
+        assert!(
+            !plan.iter().any(|step| step == "SCAN i"
+                || step.contains("idx_contacts_outbound_count")
+                || step.contains("idx_mail_assessments_account")),
+            "asks_llm_candidates fell back to a table or account-wide index scan for {policy}: {plan:#?}"
+        );
+    }
+}

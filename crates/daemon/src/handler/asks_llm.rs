@@ -63,6 +63,30 @@ pub(crate) async fn enrich_account(
     enrich_account_with_budget(state, account, now, BATCH_CALLS).await
 }
 
+struct ActiveAccountGuard<'a> {
+    state: &'a AppState,
+    account: AccountId,
+}
+
+impl<'a> ActiveAccountGuard<'a> {
+    fn try_acquire(state: &'a AppState, account: &AccountId) -> Option<Self> {
+        if state.asks_llm_active.lock().insert(account.clone()) {
+            Some(Self {
+                state,
+                account: account.clone(),
+            })
+        } else {
+            None
+        }
+    }
+}
+
+impl Drop for ActiveAccountGuard<'_> {
+    fn drop(&mut self) {
+        self.state.asks_llm_active.lock().remove(&self.account);
+    }
+}
+
 pub(crate) async fn enrich_account_with_budget(
     state: &AppState,
     account: &AccountId,
@@ -77,6 +101,9 @@ pub(crate) async fn enrich_account_with_budget(
     if !pinned.is_configured() || pinned.blocked_reason().is_some() {
         return Ok(EnrichOutcome::default());
     }
+    let Some(_guard) = ActiveAccountGuard::try_acquire(state, account) else {
+        return Ok(EnrichOutcome::default());
+    };
     let since = now - Duration::days(DESK_WINDOW_DAYS);
     let candidates = state
         .store

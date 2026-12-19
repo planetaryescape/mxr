@@ -658,3 +658,49 @@ async fn llm_upgrades_v2_cold_outreach_asks_you_and_withdraws_its_todo() {
         "downgrading cold outreach asks_you to no_action must withdraw its automatic todo"
     );
 }
+
+#[tokio::test]
+async fn overlapping_enrichment_for_same_account_skips_without_duplicate_llm_call() {
+    let mut config = mxr_config::MxrConfig::default();
+    config.llm.enabled = true;
+    config.llm.allow_cloud_relationship_data = true;
+    let fx = Fixture::with_config(config).await;
+    let now = Utc::now();
+    let thread = ThreadId::new();
+    let msg = fx
+        .message(&thread, "peer@example.com", ME, Duration::hours(1), None)
+        .await;
+    insert_body(
+        &fx,
+        &msg.id,
+        "Reminder in this API link so we share with Lendsqr.",
+        now - Duration::hours(1),
+    )
+    .await;
+    crate::handler::assessments::materialize_threads_at(
+        &fx.state,
+        &fx.account,
+        std::slice::from_ref(&thread),
+        || async { Ok(()) },
+        now,
+    )
+    .await
+    .unwrap();
+
+    let llm = Arc::new(ScriptedLlm::new(vec![(
+        "Reminder in this API link",
+        r#"{"verdict":"asks_you_to_reply","unit":0,"action":"reply"}"#,
+    )]));
+    fx.state.llm.replace(llm.clone());
+
+    fx.state.asks_llm_active.lock().insert(fx.account.clone());
+    let skipped = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(skipped, crate::handler::asks_llm::EnrichOutcome::default());
+    assert_eq!(llm.calls(), 0);
+
+    fx.state.asks_llm_active.lock().remove(&fx.account);
+    let completed = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(completed.enriched, 1);
+    assert_eq!(llm.calls(), 1);
+    assert!(!fx.state.asks_llm_active.lock().contains(&fx.account));
+}

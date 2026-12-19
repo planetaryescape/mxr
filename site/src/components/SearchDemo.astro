@@ -41,15 +41,15 @@ const icons = ['code-branch', 'email', 'document'] as const;
         <div class="content" id={`search-${id}`} data-search-panel={id}>
           <div class="command">
             <div class="search-event">
-              <SearchCommand {id} {query} {options} save />
+              <SearchCommand {id} {query} {options} file="json" />
             </div>
             <div class="controls">
               <span>Sample mail</span>
-              <button type="button" data-copy-target={`write-${id}`} aria-label={`Copy command to save ${id}.txt`}>Copy command</button>
+              <button type="button" data-copy-target={`json-${id}`} aria-label={`Copy command to save ${id}.json`}>Copy command</button>
             </div>
           </div>
           <div class="paper">
-            <span class="output-name">{id}.txt</span>
+            <div class="output-name">{id}.json <span>results[].subject</span></div>
             <samp>{subjects.join('\n')}</samp>
           </div>
         </div>
@@ -189,11 +189,16 @@ const icons = ['code-branch', 'email', 'document'] as const;
     overflow-wrap: anywhere;
   }
   .output-name {
-    display: inline-block;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .25em 1em;
     color: #006083;
     font-variation-settings: var(--rec-mono-em);
     margin-bottom: .4em;
   }
+  .output-name span { font-size: .85em; font-variation-settings: var(--rec-meta); }
   samp { display: block; font: inherit; font-size: .91em; white-space: pre-wrap; }
   @media (prefers-reduced-motion: no-preference) {
     .example:has(:checked) .paper { animation: deliver .22s ease-out; }

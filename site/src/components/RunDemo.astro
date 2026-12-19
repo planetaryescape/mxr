@@ -5,9 +5,9 @@ import SearchCommand from './SearchCommand.astro';
 
 <ol class="local-example not-content">
   <li>
-    Install the CLI and <a href="https://jqlang.org/">jq</a> with Homebrew on macOS or Linux.
+    Install mxr with Homebrew on macOS or <a href="/getting-started/install/#pre-built-binaries">x86_64 Linux</a>.
     <div class="shell-line">
-      <code id="install-cmd">brew install planetaryescape/mxr/mxr jq</code>
+      <code id="install-cmd">brew install planetaryescape/mxr/mxr</code>
       <button class="run-copy" type="button" data-copy-target="install-cmd" aria-label="Copy Homebrew install command">copy</button>
     </div>
   </li>
@@ -19,14 +19,22 @@ import SearchCommand from './SearchCommand.astro';
     </div>
   </li>
   <li>
-    Print the subjects from <a href="#demo">your sample search</a>.
+    Run <a href="#demo">your sample search</a>. Look for these subjects in the JSON.
     {examples.map(({ id, query, options, subjects }, index) => (
       <div data-run-example={id} hidden={index !== 0}>
         <div class="shell-line">
           <SearchCommand {id} {query} {options} />
-          <button type="button" class="run-copy" data-copy-target={`print-${id}`} aria-label="Copy search with jq">copy</button>
+          <button type="button" class="run-copy" data-copy-target={`print-${id}`} aria-label="Copy search command">copy</button>
         </div>
         <samp>{subjects.join('\n')}</samp>
+        <details>
+          <summary>Save just the subjects to {id}.txt with jq</summary>
+          <p><a href="https://jqlang.org/">jq</a> reads the JSON and writes one subject per line. Install it with <code>brew install jq</code>.</p>
+          <div class="shell-line">
+            <SearchCommand {id} {query} {options} file="txt" />
+            <button type="button" class="run-copy" data-copy-target={`txt-${id}`} aria-label={`Copy command to save ${id}.txt`}>copy</button>
+          </div>
+        </details>
       </div>
     ))}
   </li>
@@ -55,4 +63,6 @@ import SearchCommand from './SearchCommand.astro';
   li::marker { color: var(--signal); font: .84rem var(--font-mono); }
   .shell-line { color: var(--paper); margin-top: .65rem; }
   samp { display: block; white-space: pre-wrap; margin-top: .5rem; }
+  summary { color: var(--signal); cursor: pointer; padding-block: .65rem; }
+  details p { margin: 0; }
 </style>

@@ -25,10 +25,17 @@ Query local synthetic mail before choosing a client:
 mxr search "is:unread" --format json --limit 10
 ```
 
-To list failed GitHub Actions runs with [jq](https://jqlang.org/), run the homepage example. The two subjects identify the commits that failed.
+Save the two GitHub Actions alerts from the [homepage demo](/#demo) to a JSON file.
 
 ```bash
-mxr search 'from:notifications@github.com subject:failed' --format json | jq -r '.results[].subject'
+mxr search 'from:notifications@github.com subject:failed' --format json > builds.json
+```
+
+Open `builds.json` and look for `9f8e7d6` and `a1b2c3d` in the subjects.
+If you use [jq](https://jqlang.org/), you can print just those subjects.
+
+```bash
+jq -r '.results[].subject' builds.json
 ```
 
 Open the browser client with `mxr web`, the TUI with `mxr`, or follow [Use mxr with an existing agent](/getting-started/agent-quick-start/). For the five mail modes and Now, continue to [Work through your day](/guides/your-day/).

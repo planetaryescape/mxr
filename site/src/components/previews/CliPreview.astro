@@ -4,7 +4,7 @@ import { query, subjects } from './builds';
 const formats = [
   { name: 'JSON', id: 'json', pipe: " | jq '[.results[].subject]'", output: JSON.stringify(subjects, null, 2) },
   { name: 'Subjects', id: 'subjects', pipe: " | jq -r '.results[].subject'", output: subjects.join('\n') },
-  { name: 'Count', id: 'count', pipe: " | jq '.results | length'", output: String(subjects.length) },
+  { name: 'Count', id: 'count', output: String(subjects.length) },
 ];
 ---
 
@@ -18,11 +18,14 @@ const formats = [
     <div class={id}>
       <div class="line">
         <span aria-hidden="true">$</span>
-        <code id={`cli-${id}`}><b>mxr</b> search <em>'{query}'</em> --format json{pipe}</code>
+        <code id={`cli-${id}`}><b>mxr</b> {pipe
+          ? <>search <em>'{query}'</em> --format json{pipe}</>
+          : <>count <em>'{query}'</em> --quiet</>
+        }</code>
       </div>
       <samp>{output}</samp>
       <div class="foot">
-        <span>{subjects.length} messages · this example needs <a href="https://jqlang.org/download/">jq</a></span>
+        <span>{subjects.length} messages{pipe && <> · this example needs <a href="https://jqlang.org/download/">jq</a></>}</span>
         <button type="button" data-copy-target={`cli-${id}`}>Copy command</button>
       </div>
     </div>

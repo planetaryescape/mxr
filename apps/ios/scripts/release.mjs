@@ -24,6 +24,26 @@ mkdirSync(out, { recursive: true });
 const stamp = process.env.RELEASE_STAMP ?? new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
 const reuse = Boolean(process.env.RELEASE_STAMP);
 
+const git = (args) => execFileSync('git', args, { cwd: iosDir, encoding: 'utf8' }).trimEnd();
+const commitFile = join(out, `Mxr-ios-${stamp}.commit`);
+const sourceCommit = (() => {
+  if (reuse) {
+    const recorded = readTrimmed(commitFile);
+    if (!recorded) {
+      throw new Error(`No source commit is recorded for build ${stamp}. Build it again without RELEASE_STAMP.`);
+    }
+    return recorded;
+  }
+  const changes = git(['status', '--porcelain', '--', ':/']);
+  if (changes) {
+    throw new Error(`Commit or remove these changes first, so the build matches its commit:\n${changes}`);
+  }
+  const commit = git(['rev-parse', '--short=9', 'HEAD']);
+  writeFileSync(commitFile, `${commit}\n`);
+  return commit;
+})();
+const testerNotes = `${notes}\n\nBuilt from commit ${sourceCommit}.`;
+
 const issuerId =
   process.env.ASC_ISSUER_ID?.trim() ||
   readTrimmed(join(homedir(), '.config', 'botroom-release', 'asc-issuer-id'));
@@ -153,7 +173,7 @@ runXcodebuild(
   ],
   buildWrapper.length > 0 ? { AGENT_WORK_IDLE_SECONDS: '0' } : {},
 );
-console.log('Uploaded iOS build', stamp);
+console.log('Uploaded iOS build', stamp, 'from commit', sourceCommit);
 
 const deadline = Date.now() + 60 * 60 * 1000;
 let builds = [];
@@ -179,7 +199,7 @@ for (const build of builds) {
   if (existing) {
     must(
       await asc('PATCH', `/v1/betaBuildLocalizations/${existing.id}`, {
-        data: { type: 'betaBuildLocalizations', id: existing.id, attributes: { whatsNew: notes } },
+        data: { type: 'betaBuildLocalizations', id: existing.id, attributes: { whatsNew: testerNotes } },
       }),
       'update notes',
     );
@@ -188,7 +208,7 @@ for (const build of builds) {
       await asc('POST', '/v1/betaBuildLocalizations', {
         data: {
           type: 'betaBuildLocalizations',
-          attributes: { locale: 'en-GB', whatsNew: notes },
+          attributes: { locale: 'en-GB', whatsNew: testerNotes },
           relationships: { build: { data: { type: 'builds', id: build.id } } },
         },
       }),

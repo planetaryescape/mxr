@@ -4,6 +4,7 @@ import Testing
 
 struct ReplyAddressingTests {
     private let me = "bk@studio.example"
+    private let alias = "hello@studio.example"
 
     private func row(sender: String, to: [String], cc: [String] = [], subject: String = "Plan") -> MxrMessageRow {
         MxrMessageRow(
@@ -37,6 +38,142 @@ struct ReplyAddressingTests {
     @Test func replyToMyOwnMessageGoesToItsRecipients() {
         let addressing = ReplyAddressing(kind: "reply", message: row(sender: "BK <\(me)>", to: ["maya@family.example"]), ownAddresses: [me])
         #expect(addressing.to == ["maya@family.example"])
+    }
+
+    @Test func ownSentFromAnAliasTreatsTheAliasAsMe() {
+        let message = row(sender: alias, to: [me, "maya@family.example"])
+        let addressing = ReplyAddressing(kind: "reply_all", message: message, ownAddresses: [me, alias])
+        #expect(addressing.to == ["maya@family.example"])
+        #expect(addressing.cc.isEmpty)
+    }
+
+    @Test func ownSentIgnoresReplyToHeader() {
+        let message = row(sender: me, to: ["maya@family.example"])
+        let addressing = ReplyAddressing(
+            kind: "reply_all",
+            message: message,
+            replyTo: [MxrAddress(email: "noreply@list.example")],
+            ownAddresses: [me, alias]
+        )
+        #expect(addressing.to == ["maya@family.example"])
+        #expect(addressing.cc.isEmpty)
+    }
+
+    @Test func ownSentFallsBackToNonOwnedCcThenOriginalToThenFrom() {
+        let ccFallback = row(sender: me, to: [me], cc: ["alice@studio.example", "bob@studio.example"])
+        let replyCc = ReplyAddressing(kind: "reply", message: ccFallback, ownAddresses: [me, alias])
+        #expect(replyCc.to == ["alice@studio.example", "bob@studio.example"])
+        #expect(replyCc.cc.isEmpty)
+
+        let replyAllCc = ReplyAddressing(kind: "reply_all", message: ccFallback, ownAddresses: [me, alias])
+        #expect(replyAllCc.to == ["alice@studio.example", "bob@studio.example"])
+        #expect(replyAllCc.cc.isEmpty)
+
+        let selfToOnly = row(sender: me, to: [me, alias])
+        let replySelfTo = ReplyAddressing(kind: "reply", message: selfToOnly, ownAddresses: [me, alias])
+        #expect(replySelfTo.to == [me, alias])
+        #expect(replySelfTo.cc.isEmpty)
+
+        let selfCcOnly = row(sender: me, to: [], cc: [me])
+        let replySelfFrom = ReplyAddressing(kind: "reply_all", message: selfCcOnly, ownAddresses: [me, alias])
+        #expect(replySelfFrom.to == [me])
+        #expect(replySelfFrom.cc.isEmpty)
+
+        let emptyRecipients = row(sender: me, to: [])
+        let replyEmpty = ReplyAddressing(kind: "reply", message: emptyRecipients, ownAddresses: [me])
+        #expect(replyEmpty.to == [me])
+        #expect(replyEmpty.cc.isEmpty)
+    }
+
+    @Test func notOwnSentUsesReplyToHeader() {
+        let message = row(sender: "agent@support.example", to: [me, "other@studio.example"])
+        let addressing = ReplyAddressing(
+            kind: "reply",
+            message: message,
+            replyTo: [MxrAddress(name: "Desk", email: "desk@support.example")],
+            ownAddresses: [me, alias]
+        )
+        #expect(addressing.to == ["desk@support.example"])
+        #expect(addressing.cc.isEmpty)
+    }
+
+    @Test func notOwnSentReplyAllExcludesOwnedAddressesAndTheTo() {
+        let message = row(
+            sender: "author@x.example",
+            to: [me, "other@x.example", "list@lists.example"],
+            cc: [alias, "third@x.example", "author@x.example"]
+        )
+        let addressing = ReplyAddressing(
+            kind: "reply_all",
+            message: message,
+            replyTo: [MxrAddress(email: "list@lists.example")],
+            ownAddresses: [me, alias]
+        )
+        #expect(addressing.to == ["list@lists.example"])
+        #expect(addressing.cc == ["other@x.example", "third@x.example", "author@x.example"])
+    }
+
+    @Test func notOwnSentKeepsOwnedReplyToAndFallsBackOnBlankReplyTo() {
+        let message = row(sender: "agent@support.example", to: [me])
+        let ownedReplyTo = ReplyAddressing(
+            kind: "reply",
+            message: message,
+            replyTo: [MxrAddress(email: me)],
+            ownAddresses: [me]
+        )
+        #expect(ownedReplyTo.to == [me])
+
+        let blankReplyTo = ReplyAddressing(
+            kind: "reply",
+            message: message,
+            replyTo: [MxrAddress(email: "  ")],
+            ownAddresses: [me]
+        )
+        #expect(blankReplyTo.to == ["agent@support.example"])
+    }
+
+    @Test func bodyMetadataReplyToRoundTripsAndStaysOptional() throws {
+        let payload = """
+        {
+          "message_id": "m1",
+          "text_plain": "Hello",
+          "text_html": null,
+          "attachments": [],
+          "metadata": {
+            "reply_to": [{"name": "Support Desk", "email": "desk@example.com"}]
+          }
+        }
+        """.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(MxrMessageBody.self, from: payload)
+        #expect(decoded.metadata?.reply_to == [MxrAddress(name: "Support Desk", email: "desk@example.com")])
+
+        let reencoded = try JSONEncoder().encode(decoded)
+        let roundTripped = try JSONDecoder().decode(MxrMessageBody.self, from: reencoded)
+        #expect(roundTripped.metadata?.reply_to == [MxrAddress(name: "Support Desk", email: "desk@example.com")])
+
+        let legacy = """
+        {
+          "message_id": "m2",
+          "text_plain": "Older cache",
+          "text_html": null,
+          "attachments": []
+        }
+        """.data(using: .utf8)!
+        let legacyDecoded = try JSONDecoder().decode(MxrMessageBody.self, from: legacy)
+        #expect(legacyDecoded.metadata == nil)
+    }
+
+    @Test @MainActor func storeScopesOwnedAddressesToTheMessageAccount() {
+        let store = AppStore()
+        store.enterSampleMode()
+        let workOwned = store.ownedAddresses(for: SampleMailboxProvider.workAccountID)
+        #expect(workOwned == ["bk@studio.example", "hello@studio.example"])
+
+        let personalOwned = store.ownedAddresses(for: SampleMailboxProvider.personalAccountID)
+        #expect(personalOwned == ["bk@personal.example"])
+
+        let fallbackOwned = store.ownedAddresses(for: "")
+        #expect(fallbackOwned == ["bk@studio.example", "hello@studio.example", "bk@personal.example"])
     }
 
     @Test func forwardLeavesRecipientsEmptyAndKeepsOnePrefix() {

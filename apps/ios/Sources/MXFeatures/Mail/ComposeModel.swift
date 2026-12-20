@@ -636,8 +636,9 @@ final class ComposeModel {
               let thread = await store.loadThread(threadID: threadID) else { return }
         let rows = thread.messages.sorted { $0.date < $1.date }
         guard let source = rows.first(where: { $0.id == trigger.messageID }) ?? rows.last else { return }
-        let own = Set(store.accounts.map { ComposeAddress.bare($0.email).lowercased() })
-        let addressing = ReplyAddressing(kind: trigger.kind, message: source, ownAddresses: own)
+        let own = store.ownedAddresses(for: source.account_id)
+        let replyTo = thread.body(for: source.id)?.metadata?.reply_to ?? []
+        let addressing = ReplyAddressing(kind: trigger.kind, message: source, replyTo: replyTo, ownAddresses: own)
         if to.isEmpty { to = addressing.to }
         if cc.isEmpty { cc = addressing.cc }
         if subject.isEmpty { subject = addressing.subject }
@@ -894,29 +895,70 @@ struct ReplyAddressing: Equatable {
     let cc: [String]
     let subject: String
 
-    init(kind: String, message: MxrMessageRow, ownAddresses: Set<String>) {
+    init(kind: String, message: MxrMessageRow, replyTo: [MxrAddress] = [], ownAddresses: Set<String>) {
+        let ownedKeys = Set(
+            ownAddresses
+                .map { ComposeAddress.bare($0).lowercased() }
+                .filter { !$0.isEmpty }
+        )
         let senderRaw = message.sender_detail.flatMap { $0.contains("@") ? $0 : nil } ?? message.sender
         let sender = ComposeAddress.bare(senderRaw)
-        let fromMe = ownAddresses.contains(sender.lowercased())
-        let recipients = message.to.map { ComposeAddress.bare($0.email) }
-        let copied = message.cc.map { ComposeAddress.bare($0.email) }
-        var seen = Set<String>()
-        func keep(_ list: [String]) -> [String] {
-            list.filter { address in
+        let originalTo = message.to.map { ComposeAddress.bare($0.email) }
+        let originalCc = message.cc.map { ComposeAddress.bare($0.email) }
+        let replyToHeader = replyTo.first.map { ComposeAddress.bare($0.email) }
+
+        func distinct(_ addresses: [String], seen: inout Set<String>) -> [String] {
+            addresses.filter { address in
                 let key = address.lowercased()
-                return ComposeAddress.isValid(address) && !ownAddresses.contains(key) && seen.insert(key).inserted
+                return ComposeAddress.isValid(address) && seen.insert(key).inserted
             }
         }
-        switch kind {
-        case "forward":
+
+        if kind == "forward" {
             to = []
             cc = []
-        case "reply_all":
-            to = keep(fromMe ? recipients : [sender])
-            cc = keep((fromMe ? [] : recipients) + copied)
-        default:
-            to = keep(fromMe ? recipients : [sender])
-            cc = []
+        } else {
+            let replyAll = kind == "reply_all"
+            if !ownedKeys.contains(sender.lowercased()) {
+                var toSeen = Set<String>()
+                let primaryTarget = replyToHeader.flatMap { ComposeAddress.isValid($0) ? $0 : nil } ?? sender
+                let resolvedTo = distinct([primaryTarget], seen: &toSeen)
+                let resolvedCc: [String]
+                if replyAll {
+                    var ccSeen = ownedKeys
+                    ccSeen.formUnion(resolvedTo.map { $0.lowercased() })
+                    resolvedCc = distinct(originalTo + originalCc, seen: &ccSeen)
+                } else {
+                    resolvedCc = []
+                }
+                to = resolvedTo
+                cc = resolvedCc
+            } else {
+                var seenForTo = ownedKeys
+                var resolvedTo = distinct(originalTo, seen: &seenForTo)
+                if resolvedTo.isEmpty {
+                    var seenForCc = ownedKeys
+                    resolvedTo = distinct(originalCc, seen: &seenForCc)
+                }
+                if resolvedTo.isEmpty {
+                    var empty = Set<String>()
+                    resolvedTo = distinct(originalTo, seen: &empty)
+                }
+                if resolvedTo.isEmpty {
+                    var empty = Set<String>()
+                    resolvedTo = distinct([sender], seen: &empty)
+                }
+                let resolvedCc: [String]
+                if replyAll {
+                    var ccSeen = ownedKeys
+                    ccSeen.formUnion(resolvedTo.map { $0.lowercased() })
+                    resolvedCc = distinct(originalCc, seen: &ccSeen)
+                } else {
+                    resolvedCc = []
+                }
+                to = resolvedTo
+                cc = resolvedCc
+            }
         }
         subject = Self.subject(message.subject, kind: kind)
     }

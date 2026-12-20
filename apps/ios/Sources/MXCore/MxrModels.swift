@@ -2935,20 +2935,43 @@ public struct MxrThreadSummary: Codable, Sendable {
     }
 }
 
+public struct MxrMessageMetadata: Codable, Sendable, Equatable {
+    public let reply_to: [MxrAddress]
+
+    enum CodingKeys: String, CodingKey { case reply_to }
+
+    public init(reply_to: [MxrAddress] = []) {
+        self.reply_to = reply_to
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reply_to = try c.decodeIfPresent([MxrAddress].self, forKey: .reply_to) ?? []
+    }
+}
+
 public struct MxrMessageBody: Codable, Sendable, Identifiable {
     public var id: String { message_id }
     public let message_id: String
     public let text_plain: String?
     public let text_html: String?
     public let attachments: [MxrAttachmentMeta]
+    public let metadata: MxrMessageMetadata?
 
-    enum CodingKeys: String, CodingKey { case message_id, text_plain, text_html, attachments }
+    enum CodingKeys: String, CodingKey { case message_id, text_plain, text_html, attachments, metadata }
 
-    public init(message_id: String, text_plain: String?, text_html: String?, attachments: [MxrAttachmentMeta] = []) {
+    public init(
+        message_id: String,
+        text_plain: String?,
+        text_html: String?,
+        attachments: [MxrAttachmentMeta] = [],
+        metadata: MxrMessageMetadata? = nil
+    ) {
         self.message_id = message_id
         self.text_plain = text_plain
         self.text_html = text_html
         self.attachments = attachments
+        self.metadata = metadata
     }
 
     public init(from decoder: Decoder) throws {
@@ -2957,6 +2980,7 @@ public struct MxrMessageBody: Codable, Sendable, Identifiable {
         text_plain = try c.decodeIfPresent(String.self, forKey: .text_plain)
         text_html = try c.decodeIfPresent(String.self, forKey: .text_html)
         attachments = try c.decodeIfPresent([MxrAttachmentMeta].self, forKey: .attachments) ?? []
+        metadata = try c.decodeIfPresent(MxrMessageMetadata.self, forKey: .metadata)
     }
 }
 

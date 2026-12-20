@@ -405,7 +405,7 @@ public struct SearchView: View {
     }
 
     private func swipeEdges(_ model: MailThreadRowModel) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
-        guard !store.isSampleMode, model.threadID != nil, !model.messageIDs.isEmpty else { return (nil, nil) }
+        guard !store.isSampleMode, store.hasCapability("mail_triage"), let threadID = model.threadID, !model.messageIDs.isEmpty else { return (nil, nil) }
         let markRead = model.unread
         let read = MXSwipeAction(
             id: "read",
@@ -414,8 +414,12 @@ public struct SearchView: View {
             tone: markRead ? .signal : .neutral,
             removesRow: false
         ) {
-            replace(model, with: model.with(unread: !markRead))
-            Task { await store.toggleRead(messageIDs: model.messageIDs, read: markRead) }
+            Task {
+                if await store.toggleRead(messageIDs: model.messageIDs, read: markRead, threadID: threadID),
+                   let current = results.first(where: { $0.id == model.id }) {
+                    replace(current, with: current.with(unread: !markRead))
+                }
+            }
         }
         let star = MXSwipeAction(
             id: "star",
@@ -424,11 +428,14 @@ public struct SearchView: View {
             tone: .cue,
             removesRow: false
         ) {
-            replace(model, with: model.with(starred: !model.starred))
-            Task { await store.toggleStar(messageIDs: model.messageIDs, starred: !model.starred) }
+            Task {
+                if await store.toggleStar(threadID: threadID, messageIDs: model.starTargets, starred: !model.starred),
+                   let current = results.first(where: { $0.id == model.id }) {
+                    replace(current, with: current.with(starred: !model.starred))
+                }
+            }
         }
         let done = MXSwipeAction(id: "done", title: "Done here", glyph: .doneHere, tone: .signal) {
-            guard let threadID = model.threadID else { return }
             drop(model)
             Task { await store.archiveMessages(model.messageIDs, threadID: threadID, label: model.secondary ?? model.primary) }
         }

@@ -157,7 +157,9 @@ public struct MailboxListView: View {
         let rows = models
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ModeRootHeader(title, detail: headerDetail, accent: headerAccent)
+                if lensKind != "inbox" {
+                    ModeRootHeader(title, detail: headerDetail, accent: headerAccent)
+                }
                 MXSkeletonList(isLoading: !hasData && isLoading, rowCount: 9, hasLead: true) {
                     if rows.isEmpty {
                         if let loadError, !hasData {
@@ -180,7 +182,10 @@ public struct MailboxListView: View {
                                 isSelected: selection.contains(model.id),
                                 leading: leadingEdge(model),
                                 trailing: trailingEdge(model),
-                                onTap: { tap(model, at: offset, in: rows) }
+                                onTap: { tap(model, at: offset, in: rows) },
+                                isInbox: lensKind == "inbox",
+                                onStar: store.hasCapability("mail_triage") ? { setStar(model, starred: !model.starred) } : nil,
+                                onSelect: store.hasCapability("mail_triage") ? { startSelection(model.id) } : nil
                             )
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.rowSpace)) } action: { frame in
                                 rowFrames[model.id] = frame
@@ -208,7 +213,7 @@ public struct MailboxListView: View {
                     }
                 }
             }
-            .padding(.bottom, 140)
+            .padding(.bottom, lensKind == "inbox" ? MXSpace.l : 140)
             .coordinateSpace(.named(Self.rowSpace))
             .gesture(
                 MXTwoFingerSelectGesture(
@@ -223,7 +228,7 @@ public struct MailboxListView: View {
         .environment(swipeCoordinator)
         .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
-        .navigationTitle("")
+        .navigationTitle(lensKind == "inbox" ? title : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { navigationToolbar }
         .toolbar { batchToolbar }
@@ -232,9 +237,17 @@ public struct MailboxListView: View {
         }
         .onDisappear { store.isSelectingRows = false }
         .mxOfflineBanner(store.offlineBannerMessage)
-        .refreshable { await reload() }
-        .task(id: cacheKey) { await reload() }
+        .refreshable { await refreshMail() }
+        .task(id: cacheKey) {
+            if lensKind == "inbox", let returned = store.litRowID, threadRows.contains(where: { $0.thread_id == returned }) { return }
+            await reload()
+        }
         .onChange(of: store.selectedAccountID) { _, _ in
+            store.litRowID = nil
+            selection.removeAll()
+            isEditing = false
+            readOverrides.removeAll()
+            starOverrides.removeAll()
             Task { await reload() }
         }
         .sheet(item: $pendingBatch) { batch in
@@ -272,7 +285,7 @@ public struct MailboxListView: View {
 
     nonisolated private static let rowSpace = "mailbox.rows"
 
-    private var canSelect: Bool { !isDedicatedFeed && !models.isEmpty }
+    private var canSelect: Bool { !isDedicatedFeed && store.hasCapability("mail_triage") && !models.isEmpty }
 
     private func beginRangeSelection(at y: CGFloat, in rows: [MailThreadRowModel]) {
         let ids = rows.map(\.id)
@@ -299,6 +312,28 @@ public struct MailboxListView: View {
 
     @ToolbarContentBuilder
     private var navigationToolbar: some ToolbarContent {
+        if lensKind == "inbox" {
+            ToolbarItem(placement: .principal) {
+                Button {
+                    store.showSyncSheet = true
+                } label: {
+                    VStack(spacing: 0) {
+                        Text(title)
+                            .mxFont(.heading)
+                            .foregroundStyle(theme.text1)
+                        if let subtitle = inboxSubtitle {
+                            Text(subtitle)
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.text2)
+                        }
+                    }
+                    .lineLimit(1)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Show sync status")
+            }
+        }
         if showsAccountMenu && !isEditing {
             ToolbarItem(placement: .topBarLeading) {
                 AccountMenuButton(onManageAccounts: onManageAccounts)
@@ -322,15 +357,23 @@ public struct MailboxListView: View {
                             Label("Select", systemImage: MXGlyph.checkboxChecked.systemName)
                         }
                     }
+                    if lensKind == "inbox" {
+                        if !store.newSenders.isEmpty {
+                            Button("Screen new senders") { onNavigate(.screener) }
+                        }
+                        if showsAccountMenu {
+                            Button("Inbox and Boxes") { onNavigate(.inboxLayout) }
+                        }
+                    }
                     Button {
-                        Task { await reload() }
+                        Task { await refreshMail() }
                     } label: {
                         Label("Refresh", systemImage: MXGlyph.retry.systemName)
                     }
                     Button {
                         store.showSyncSheet = true
                     } label: {
-                        Label("Freshness", systemImage: MXGlyph.seen.systemName)
+                        Label("Sync status", systemImage: MXGlyph.seen.systemName)
                     }
                 } label: {
                     MXIcon(.more, size: .toolbar)
@@ -402,6 +445,13 @@ public struct MailboxListView: View {
         }
     }
 
+    private func startSelection(_ id: String) {
+        swipeCoordinator.settleAll()
+        selection = [id]
+        isEditing = true
+        MXHaptics.shared.rowSelected()
+    }
+
     private func tap(_ model: MailThreadRowModel, at index: Int, in rows: [MailThreadRowModel]) {
         if isEditing {
             if selection.contains(model.id) {
@@ -409,6 +459,7 @@ public struct MailboxListView: View {
             } else {
                 selection.insert(model.id)
             }
+            MXHaptics.shared.rowSelected()
             return
         }
         store.litRowID = model.id
@@ -428,6 +479,7 @@ public struct MailboxListView: View {
     }
 
     private func configuredEdges(_ model: MailThreadRowModel) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
+        guard store.hasCapability("mail_triage") else { return (nil, nil) }
         let markRead = model.unread
         let readAction = MXSwipeAction(
             id: "read",
@@ -479,18 +531,33 @@ public struct MailboxListView: View {
     }
 
     private func setRead(_ model: MailThreadRowModel, read: Bool) {
-        guard let threadID = model.threadID else { return }
+        guard let threadID = model.threadID, readOverrides[threadID] == nil else { return }
         readOverrides[threadID] = read
-        Task { await store.toggleRead(messageIDs: model.messageIDs, read: read) }
+        Task {
+            await store.toggleRead(messageIDs: model.messageIDs, read: read, threadID: threadID)
+            readOverrides.removeValue(forKey: threadID)
+        }
+    }
+
+    private var inboxSubtitle: String? {
+        switch store.freshnessState {
+        case .live:
+            guard let unread = response?.mailbox.counts.unread, unread > 0 else { return nil }
+            return "\(unread.formatted()) unread"
+        case .pending(_, let changes):
+            return "\(MailText.plural(changes, "change")) waiting"
+        case .failing, .offline, .syncing:
+            return store.freshnessState.text
+        }
     }
 
     private func setStar(_ model: MailThreadRowModel, starred: Bool) {
-        guard let threadID = model.threadID else { return }
+        guard let threadID = model.threadID, starOverrides[threadID] == nil else { return }
         starOverrides[threadID] = starred
-        if lensKind == "starred" && !starred {
-            store.removeThreadsFromMailboxes([threadID])
+        Task {
+            _ = await store.toggleStar(threadID: threadID, messageIDs: model.starTargets, starred: starred)
+            starOverrides.removeValue(forKey: threadID)
         }
-        Task { await store.toggleStar(messageIDs: model.messageIDs, starred: starred) }
     }
 
     private func doneHere(_ model: MailThreadRowModel) {
@@ -597,11 +664,13 @@ public struct MailboxListView: View {
         let threadIDs = Set(batch.rows.compactMap(\.threadID))
         let count = batch.rows.count
         let noun = MailText.plural(count, "conversation")
-        switch batch.kind {
-        case .markRead:
-            for id in threadIDs { readOverrides[id] = true }
-        case .doneHere, .trash:
-            store.removeThreadsFromMailboxes(threadIDs)
+        func updateList() {
+            switch batch.kind {
+            case .markRead:
+                for id in threadIDs { store.setThreadReadLocally(id, read: true) }
+            case .doneHere, .trash:
+                store.removeThreadsFromMailboxes(threadIDs)
+            }
         }
         pendingBatch = nil
         withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) {
@@ -609,11 +678,13 @@ public struct MailboxListView: View {
             selection = []
         }
         if store.isSampleMode {
+            updateList()
             store.showToast(UndoToastState(message: "\(batch.pastTense): \(noun)", glyphName: batch.glyph.systemName) {
                 store.enterSampleMode()
             })
             return
         }
+        let workspace = store.credentials?.cacheNamespace
         do {
             let result: MxrMutationEnvelope
             switch batch.kind {
@@ -621,9 +692,16 @@ public struct MailboxListView: View {
             case .markRead: result = try await store.api.mutateRead(messageIDs: messageIDs, read: true)
             case .trash: result = try await store.api.mutateTrash(messageIDs: messageIDs)
             }
+            guard workspace == store.credentials?.cacheNamespace else { return }
+            guard result.ok else {
+                store.showToast(UndoToastState(message: "Some conversations didn’t change. Check the list and try again.", glyphName: MXGlyph.warning.systemName, canUndo: false))
+                await reload()
+                return
+            }
+            updateList()
             let mutationID = result.result?.mutation_id
             store.showToast(UndoToastState(message: "\(batch.pastTense): \(noun)", glyphName: batch.glyph.systemName, canUndo: mutationID != nil) {
-                guard let mutationID else { return }
+                guard let mutationID, workspace == store.credentials?.cacheNamespace else { return }
                 _ = try? await store.api.undoMutation(mutationID: mutationID)
                 await store.refreshAll()
                 await reload()
@@ -634,6 +712,14 @@ public struct MailboxListView: View {
             store.showToast(UndoToastState(message: "Could not change \(noun). \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
             await reload()
         }
+    }
+
+    private func refreshMail() async {
+        if lensKind == "inbox" {
+            await store.triggerServerSync()
+            if store.isSampleMode { return }
+        }
+        await reload()
     }
 
     private func reload() async {
@@ -668,29 +754,33 @@ public struct MailboxListView: View {
                 loadError = error.localizedDescription
             }
         case .mailbox:
-            let before = response?.mailbox.groups.count
+            let account = store.selectedAccountID
             let result = await store.loadMailbox(lensKind: lensKind, labelID: labelID)
+            guard store.selectedAccountID == account else { return }
             if result == nil {
                 loadError = "The server did not answer and nothing is stored on this phone yet."
             } else {
                 loadError = nil
-                if before != nil { readOverrides = [:]; starOverrides = [:] }
             }
         }
     }
 
     private func loadMore() async {
-        guard feed == .mailbox, !store.isSampleMode, let current = response, let offset = current.mailbox.next_offset else { return }
+        guard feed == .mailbox, !isLoadingMore, !store.isSampleMode, let offset = response?.mailbox.next_offset else { return }
+        let account = store.selectedAccountID
+        let workspace = store.credentials?.cacheNamespace
         isLoadingMore = true
         defer { isLoadingMore = false }
         do {
             let page = try await store.api.fetchMailbox(
                 lensKind: lensKind,
                 labelID: labelID,
-                accountID: store.selectedAccountID,
+                accountID: account,
                 limit: 50,
                 offset: Int(offset)
             )
+            guard account == store.selectedAccountID, workspace == store.credentials?.cacheNamespace,
+                  let current = response, current.mailbox.next_offset == offset else { return }
             let merged = MxrMailboxResponse(
                 sidebar: current.sidebar,
                 mailbox: MxrMailboxPage(

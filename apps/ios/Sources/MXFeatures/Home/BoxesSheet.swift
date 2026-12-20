@@ -7,12 +7,19 @@ public struct BoxesSheet: View {
         let glyph: MXGlyph
         let count: Int
         let route: AppRoute
+
+        var identifier: String {
+            id == "inbox" || InboxShortcut(rawValue: id) == nil
+                ? "boxes.mailbox.\(id)"
+                : "boxes.\(id)"
+        }
     }
 
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
+    @State private var editsLayout = false
     @State private var confirmsLeavingSample = false
 
     private let onNavigate: (AppRoute) -> Void
@@ -29,15 +36,17 @@ public struct BoxesSheet: View {
         self.onSearch = onSearch
     }
 
-    private var smartBoxes: [Box] {
-        [
-            Box(id: "people", title: "People", glyph: .messages, count: store.messagesData?.your_turn.count ?? 0, route: .messages),
-            Box(id: "todo", title: "To do", glyph: .todo, count: store.todosData?.now.count ?? 0, route: .todos),
-            Box(id: "updates", title: "Updates", glyph: .updates, count: store.updatesUnseenCount, route: .updates),
-            Box(id: "reading", title: "Reading", glyph: .reading, count: store.tonightReading.count, route: .reading),
-            Box(id: "archive", title: "Archive", glyph: .archive, count: 0, route: .archive),
-            Box(id: "arrivals", title: "Arrivals", glyph: .arrivals, count: Int(store.arrivalsData?.total ?? 0), route: .arrivals(initialTab: "since"))
-        ]
+    private func shortcut(_ item: InboxShortcut) -> Box {
+        let badge: Int = switch item {
+        case .people: store.messagesData?.your_turn.count ?? 0
+        case .todo: store.todosData?.now.count ?? 0
+        case .updates: store.updatesUnseenCount
+        case .reading: store.tonightReading.count
+        case .archive: 0
+        case .arrivals: Int(store.arrivalsData?.total ?? 0)
+        case .inbox: count(forMailbox: "inbox")
+        }
+        return Box(id: item.id, title: item.title, glyph: item.glyph, count: badge, route: item.route)
     }
 
     struct MailboxEntry {
@@ -56,7 +65,7 @@ public struct BoxesSheet: View {
             labelID(id).map { MailboxEntry(id: id, title: title, glyph: glyph, route: .mailbox(lensKind: id, title: title, labelID: $0)) }
         }
         let entries: [MailboxEntry?] = [
-            MailboxEntry(id: "inbox", title: "All inbox", glyph: .inbox, route: .mailbox(lensKind: "inbox", title: "Inbox")),
+            MailboxEntry(id: "inbox", title: "Inbox", glyph: .inbox, route: InboxShortcut.inbox.route),
             MailboxEntry(id: "starred", title: "Starred", glyph: .star, route: .mailbox(lensKind: "starred", title: "Starred", labelID: labelID("starred"))),
             MailboxEntry(id: "snoozed", title: "Snoozed", glyph: .snooze, route: .mailbox(lensKind: "snoozed", title: "Snoozed")),
             MailboxEntry(id: "reply_later", title: "Reply later", glyph: .replyLater, route: .mailbox(lensKind: "reply_later", title: "Reply later")),
@@ -72,7 +81,10 @@ public struct BoxesSheet: View {
 
     private var mailBoxes: [Box] {
         Self.mailboxEntries(sidebar: store.mailboxCache["inbox"]?.sidebar).map { entry in
-            Box(id: entry.id, title: entry.title, glyph: entry.glyph, count: count(forMailbox: entry.id), route: entry.route)
+            if entry.id == "inbox" {
+                return shortcut(store.inboxLayout.firstMailbox)
+            }
+            return Box(id: entry.id, title: entry.title, glyph: entry.glyph, count: count(forMailbox: entry.id), route: entry.route)
         }
     }
 
@@ -111,24 +123,19 @@ public struct BoxesSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: MXSpace.m), count: typeSize.isAccessibilitySize ? 1 : 2),
-                        spacing: MXSpace.m
-                    ) {
-                        ForEach(smartBoxes) { box in
-                            tile(box)
+                    if store.inboxLayout.showsModes {
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.flexible(), spacing: MXSpace.m), count: typeSize.isAccessibilitySize ? 1 : 2),
+                            spacing: MXSpace.m
+                        ) {
+                            ForEach(store.inboxLayout.tiles) { item in
+                                tile(shortcut(item))
+                            }
                         }
+                        .padding(.horizontal, MXSpace.pageX)
+                        .padding(.top, MXSpace.s)
+                        askRow
                     }
-                    .padding(.horizontal, MXSpace.pageX)
-                    .padding(.top, MXSpace.s)
-
-                    HomeCard {
-                        listRow(glyph: .ask, title: "Ask", count: 0, showsDivider: false) {
-                            onNavigate(.ask())
-                        }
-                        .accessibilityIdentifier("boxes.ask")
-                    }
-                    .padding(.top, MXSpace.m)
 
                     HomeSectionTitle("Mailboxes")
                     HomeCard {
@@ -136,8 +143,12 @@ public struct BoxesSheet: View {
                             listRow(glyph: box.glyph, title: box.title, count: box.count, showsDivider: index < mailBoxes.count - 1) {
                                 onNavigate(box.route)
                             }
-                            .accessibilityIdentifier("boxes.mailbox.\(box.id)")
+                            .accessibilityIdentifier(box.identifier)
                         }
+                    }
+
+                    if !store.inboxLayout.showsModes {
+                        askRow
                     }
 
                     if !categories.isEmpty {
@@ -237,17 +248,36 @@ public struct BoxesSheet: View {
             .background(theme.inkDesk.ignoresSafeArea())
             .navigationTitle("Boxes")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: $editsLayout) {
+                InboxLayoutView()
+            }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Edit") { editsLayout = true }
+                        .foregroundStyle(theme.signal)
+                        .accessibilityLabel("Edit Boxes")
+                        .accessibilityIdentifier("boxes.edit")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                         .foregroundStyle(theme.signal)
                 }
             }
         }
-        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents(typeSize.isAccessibilitySize || editsLayout ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(theme.inkDesk)
         .task { await store.loadBoxCounts() }
+    }
+
+    private var askRow: some View {
+        HomeCard {
+            listRow(glyph: .ask, title: "Ask", count: 0, showsDivider: false) {
+                onNavigate(.ask())
+            }
+            .accessibilityIdentifier("boxes.ask")
+        }
+        .padding(.top, MXSpace.m)
     }
 
     private func tile(_ box: Box) -> some View {
@@ -284,7 +314,7 @@ public struct BoxesSheet: View {
         .buttonStyle(.mxRow)
         .clipShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
         .accessibilityLabel(box.count > 0 ? "\(box.title), \(box.count)" : box.title)
-        .accessibilityIdentifier("boxes.\(box.id)")
+        .accessibilityIdentifier(box.identifier)
     }
 
     private func listRow(glyph: MXGlyph, title: String, count: Int, showsDivider: Bool, action: @escaping () -> Void) -> some View {

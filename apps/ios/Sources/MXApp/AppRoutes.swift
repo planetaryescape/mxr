@@ -11,6 +11,7 @@ public enum AppRoute: Hashable, Sendable {
     case archive
     case mailbox(lensKind: String, title: String, labelID: String? = nil, labelColor: String? = nil)
     case settings
+    case inboxLayout
     case accounts
     case search
     case messages
@@ -48,7 +49,7 @@ public enum AppRoute: Hashable, Sendable {
             return false
         case .rules, .rule:
             return false
-        case .accountDetail, .addAccount, .settingsSection:
+        case .accountDetail, .addAccount, .settingsSection, .inboxLayout:
             return false
         case .focus, .analyticsDashboard:
             return false

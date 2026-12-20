@@ -254,8 +254,10 @@ public struct ThreadReaderView: View {
             )
             .id(latest.id)
             .padding(.top, MXSpace.l)
-            whyHere(latest)
-                .padding(.top, MXSpace.xl)
+            if store.inboxLayout.showsModes {
+                whyHere(latest)
+                    .padding(.top, MXSpace.xl)
+            }
             if actions.canSend {
                 quickReply(latest)
                     .padding(.top, MXSpace.m)
@@ -535,10 +537,12 @@ public struct ThreadReaderView: View {
                         } label: {
                             Label("Make a to do", systemImage: MXGlyph.todo.systemName)
                         }
-                        Button {
-                            if let latest = messages.last { openMove(latest, senderRule: false) }
-                        } label: {
-                            Label("Move", systemImage: MXGlyph.move.systemName)
+                        if store.inboxLayout.showsModes {
+                            Button {
+                                if let latest = messages.last { openMove(latest, senderRule: false) }
+                            } label: {
+                                Label("Move", systemImage: MXGlyph.move.systemName)
+                            }
                         }
                         Button {
                             showsLabels = true
@@ -673,14 +677,17 @@ public struct ThreadReaderView: View {
 
     private func markSeen(_ rows: [MxrMessageRow], threadID: String) async {
         let unread = rows.filter(\.unread).map(\.id)
-        guard !unread.isEmpty else { return }
+        guard store.hasCapability("mail_triage"), !unread.isEmpty else { return }
+        if !store.isSampleMode {
+            let workspace = store.credentials?.cacheNamespace
+            let response = try? await store.api.mutateRead(messageIDs: unread, read: true)
+            guard response?.ok == true, store.credentials?.cacheNamespace == workspace else { return }
+        }
         store.setThreadReadLocally(threadID, read: true)
-        guard !store.isSampleMode else { return }
-        _ = try? await store.api.mutateRead(messageIDs: unread, read: true)
     }
 
     private func loadModes(_ threadID: String) async {
-        guard !store.isSampleMode else { return }
+        guard store.inboxLayout.showsModes, !store.isSampleMode else { return }
         let fetched = try? await store.api.fetchThreadModes(threadID: threadID)
         guard threadID == currentThreadID else { return }
         modes = fetched
@@ -778,15 +785,18 @@ public struct ThreadReaderView: View {
             let starred = messages.filter(\.starred).map(\.id)
             return starred.isEmpty ? [latest.id] : starred
         }()
-        starOverride = next
-        await store.toggleStar(messageIDs: ids, starred: next)
+        let thread = currentThreadID
+        if await store.toggleStar(threadID: thread, messageIDs: ids, starred: next), thread == currentThreadID {
+            starOverride = next
+        }
     }
 
     private func markUnread() async {
         guard let latest = messages.last else { return }
-        store.setThreadReadLocally(currentThreadID, read: false)
-        await store.toggleRead(messageIDs: [latest.id], read: false)
-        dismiss()
+        let thread = currentThreadID
+        if await store.toggleRead(messageIDs: [latest.id], read: false, threadID: thread), currentThreadID == thread {
+            dismiss()
+        }
     }
 
     private func replyLater() async {

@@ -17,7 +17,7 @@ I checked each of these in the code. The spec follows the code.
 | Overdue red follows the 27 rule that only `cue` marks due dates | Overdue shipped in `danger` red (#1296). Due today stays `cue`. | `c922c9aac`, `TodoRow.tsx` | Overdue date and checkbox ring in `danger`, sorted first. Due today in `cue`. |
 | Modes named "Notices" and "Records" | The product nouns are Updates and Archive (26, "same words"). | `GetModeGuide`, 26 mental model | The UI says Updates and Archive. This spec uses those words. |
 | Light account chips use `#ffffff` ink | `LIGHT_ACCOUNTS` ink is `#ffffff`, which breaks the "never pure white" rule. | `apps/web/src/styles/themes.ts` | iOS account chips use `#fdfeff` ink. The contrast change is under 0.05:1. Unresolved question 4 asks whether to fix the web too. |
-| The phone uses tabs and a More sheet (28, Phone) | A tab port felt no better than Gmail (BK, 17 December 2026). `MainShellView` has no `TabView`. One `NavigationStack` is rooted at `InboxHomeView`, with `ShellBottomBar` at the bottom. | `Sources/MXApp/MainShellView.swift`, Mobbin study of Spark, HEY, Apple Mail, Gmail and Notion Mail | No tab bar and no More. The bottom bar has Search, Boxes and Compose (3.1). Every place opens from the Inbox home or the Boxes sheet (3.2). |
+| The phone uses tabs and a More sheet (28, Phone) | A tab port felt no better than Gmail (BK, 17 December 2026). `MainShellView` has no `TabView`. One `NavigationStack` opens the grouped Inbox or the date-ordered mailbox, with `ShellBottomBar` at the bottom. | `Sources/MXApp/MainShellView.swift`, Mobbin study of Spark, HEY, Apple Mail, Gmail and Notion Mail | No tab bar and no More. The bottom bar has Search, Boxes and Compose (3.1). Every place opens from the Inbox home or the Boxes sheet (3.2). |
 
 ## 1. A phone-first app with the desk's words
 
@@ -25,16 +25,15 @@ I checked each of these in the code. The spec follows the code.
 
 BK uses Gmail on iOS today. He opens his phone between other things, often one-handed, often at night. He wants to answer the few people who matter, tick off what has a deadline, glance at what services said, read what he chose, and then put the phone down. He needs to know nothing was missed. The phone app keeps the web app's modes, words and verbs. Its form belongs to the phone: one Inbox home that puts people first, bundles for everything else, and one bottom bar, as in Spark and HEY.
 
-Gmail iOS fails him in specific ways. The app answers each one:
+The inbox needs to work both for scanning new mail and for finding people who need an answer.
 
-| Gmail iOS today | mxr for iPhone |
+| Task | mxr for iPhone |
 |---|---|
-| Cards, chips and avatars make rows tall: about 6 to 7 threads per screen | Person and mail rows are ruled rows, not cards. Regular rows are 64 pt with two lines. The target is 10 rows on a 6.1-inch screen, to be checked on device. Cards hold only grouped content (bundles, boxes, the screener, the reading feed, codes). |
-| One undifferentiated inbox, ads in it, tabs nobody trusts | An Inbox home with the people whose turn it is at the top. Updates, Reading, Archive and To do wait in bundles, so they never push a person down. New senders wait in the Screener until BK lets them in. Every item says why it is there and moves in one tap. |
-| Forced dark mode inverts marketing HTML into mud | No inversion, ever. Simple mail is re-set in the reading voice. Complex HTML sits on a warm paper page inside the dark app, and one tap switches the view. |
-| Notifications for everything | Notifications only for people whose turn it is, to-dos due today, and sign-in codes. Updates and Reading never notify. |
-| Navigation and actions at the top of a tall screen | Boxes, search, compose, the reader's actions and every row verb are in the bottom 40% of the screen. |
-| No sense of done | Each mode has an end. When it is clear, it says so once, and the low tide goes out. |
+| Scan new mail | In **By date**, show sender, subject and preview on separate lines. Reserve space for the time and unread dot. Keep account details next to the avatar. |
+| Find people who need a reply | In **By person**, show **Your turn** first. Group To do, Updates, Reading and Archive below it. |
+| Read a newsletter at night | Keep the original HTML on a paper background in the dark theme. |
+| Reach common actions with one hand | Keep Search, Boxes and Compose at the bottom and let people star mail directly from the list. |
+| Finish a list | Show when a mode is clear. |
 
 ### 1.2 How the concept translates to touch
 
@@ -42,7 +41,7 @@ Gmail iOS fails him in specific ways. The app answers each one:
 |---|---|
 | The room, the desk, the lamp: three ink depths | Same three depths. The room is the navigation bar zone, the desk is the list, the lamp is the pressed row, the row you came back to, the cards and the reader page. |
 | One lit thing per screen, moved with `j` and `k` | Touch has no cursor. The lamp marks where you are: a row lights on touch-down (no delay) and stays lit when you come back from its page, until you scroll more than 44 pt or act. With a hardware keyboard, `j` `k` move the lamp exactly as on the web. |
-| Status bar shows freshness and the reason | No status bar on a phone. Freshness is the subtitle under the large title on every root page. The reason (`WhyHereLine`) is on the item's own page, never in the row (28, W2). |
+| Status bar shows freshness and the reason | No status bar on a phone. Mode pages show sync status below the large title. Inbox by date shows unread mail or sync status below its compact title. The reason (`WhyHereLine`) is on the item's own page, never in the row (28, W2). |
 | Keys for everything | Gestures for everything: a two-stage swipe in both directions, a long-press menu with the same verb names, and VoiceOver custom actions with the same names. Key chips are never drawn on touch (27). |
 | Dense where you work, generous where you read | Compact ruled rows in lists. The reader uses the reading voice at 17 pt with 26 pt leading and a 16 pt side margin. |
 | Delight is earned at the end | Routine actions are instant and nearly silent. Clearing a mode plays the low tide once per mode per day with one soft haptic. |
@@ -111,7 +110,7 @@ Eight slots, one per connected account, shown only while a view mixes accounts. 
 | purple | `#d58fc0` | `#0b1218` | `#9a4a84` | `#fdfeff` |
 | slate | `#a8b3bf` | `#0b1218` | `#56606b` | `#fdfeff` |
 
-The account mark is a chip 18 pt tall with the control radius (`MXRadius.control`, 10 pt), holding the account's tag (1 to 3 characters) in Meta bold with the slot's ink. The slot is assigned by the daemon (chapter 33). The app never picks one.
+When Inbox combines accounts, the account tag sits on the lower corner of the sender avatar. Other lists use an 18 pt chip. The daemon assigns each account a colour slot (chapter 33).
 
 ### 2.3 Type: the system font for every role
 
@@ -232,7 +231,7 @@ No icon stands for AI: never `sparkles`, `wand.and.stars`, `brain` or a robot (D
 
 ### 3.1 One stack and a bottom bar replace the tabs
 
-`MainShellView` has no `TabView`. One `NavigationStack` is rooted at the Inbox home (`InboxHomeView`, 4.2). Every other page is an `AppRoute` pushed onto that stack.
+`MainShellView` has no `TabView`. One `NavigationStack` opens the grouped Inbox (`InboxHomeView`, 4.2) by default. With **By date** selected or mail modes off, it opens `MailboxListView` for Inbox. Other pages use `AppRoute` on the same stack.
 
 ```
 ┌───────────────────────────────────────────────┐
@@ -244,17 +243,17 @@ No icon stands for AI: never `sparkles`, `wand.and.stars`, `brain` or a robot (D
 - **Search**: a glass capsule, 52 pt high, that fills the space left of the circles. It shows the search glyph and "Search" in `text2`. Tap opens the search sheet (4.12).
 - **Boxes** (`square.grid.2x2`): a 52 pt glass circle next to Compose, for one-handed reach (#1338). Tap opens the Boxes sheet (3.2).
 - **Compose**: a 52 pt glass circle tinted `signal`, with `square.and.pencil` in `onSignal`. Tap opens New message (4.11) with a selection haptic. Long press opens a menu: New message, and "Resume: <subject>" for the latest draft. It shows only when the server granted Send.
-- The bar is `ShellBottomBar` in a `GlassEffectContainer`, 16 pt in from each side, placed with `safeAreaInset(edge: .bottom)`.
+- The bar is `ShellBottomBar` in a `GlassEffectContainer`, 16 pt in from each side, placed with `safeAreaInset(edge: .bottom)`. An opaque background keeps scrolling text clear of the controls.
 - **Where the bar shows.** On the Inbox home and on list pages: People, To do, Reading, Updates, Archive, Arrivals and every mailbox (`AppRoute.showsShellBar`). It hides on detail pages: a thread, a person, a to-do, a reading issue, a record, Settings, Accounts, Search and the Screener. It also hides while a mailbox is in multi-select. It slides in from the bottom and fades, in `motion.fast`.
 - **Opening a place.** A place picked in the Boxes sheet closes the sheet and replaces the stack with that one page, so Back always returns to the Inbox home.
 - **Deep links.** `mxr://now` and `mxr://inbox` close any sheet and pop to the Inbox home. `mxr://messages`, `mxr://todos` (or `mxr://todo`) and `mxr://reading` push People, To do and Reading. `mxr://search` opens the search sheet. `mxr://compose` and `mailto:` links open New message. `mxr://thread/<id>` opens that thread.
 
 ### 3.2 The Boxes sheet holds every other place
 
-**Boxes** opens a system sheet with a drag indicator and **Done**. It opens at half height and expands to full height. At accessibility text sizes it opens at full height with one column.
+**Boxes** opens a system sheet with a drag indicator, **Edit** and **Done**. It opens at half height and expands to full height. At accessibility text sizes it opens at full height with one column.
 
 ```
-Boxes                                      Done
+Edit               Boxes                   Done
 ┌──────────────────┐ ┌──────────────────┐
 │ [bubble]       4 │ │ [checklist]    3 │   smart boxes: glyph tile, count
 │ People           │ │ To do            │
@@ -272,7 +271,7 @@ Boxes                                      Done
 └─────────────────────────────────────────┘
 Mailboxes                                      (Title)
 ┌─────────────────────────────────────────┐
-│ tray       All inbox                49 › │
+│ tray       Inbox                    49 › │
 │ star       Starred                     › │
 │ clock      Snoozed                   5 › │
 │ arrowshape Reply later                 › │
@@ -295,9 +294,11 @@ You
 └─────────────────────────────────────────┘
 ```
 
+- **Edit** in Boxes and **Inbox and Boxes** in Settings or the main Inbox menu open the same layout settings. The top six rows become tiles. The seventh becomes the first mailbox row. Putting Inbox first keeps Arrivals available in that row. Tapping Inbox when it is already the root clears the stack.
+- With **Show mail modes** off, the mailbox list starts with Inbox and the mode tiles disappear. The reader hides the mode explanation and Move action. The device retains both the previous order and the opening view for when the user enables modes again.
 - The smart boxes use two columns, or one at accessibility sizes. The sheet uses `inkDesk` so each `inkLamp` card stands out. The 36 pt icons match the Inbox bundles. People counts replies owed, To do counts items due now, Updates counts unseen items, Reading counts tonight's issues and Arrivals counts new mail since the last visit. Archive has no count.
 - **Ask.** One row under the tiles opens Ask.
-- **Mailboxes.** One card of 50 pt rows: All inbox (unread count), Starred, Snoozed (count), Reply later, Drafts (count), Sent, All mail, Spam, Trash, Subscriptions. Sent, Spam and Trash show only when the Inbox sidebar has those system labels (`BoxesSheet.mailboxEntries`). Each row has its glyph in `signal`, the name in Body, the count in Meta and a chevron.
+- **Mailboxes.** One card of 50 pt rows: Inbox (unread count), Starred, Snoozed (count), Reply later, Drafts (count), Sent, All mail, Spam, Trash, Subscriptions. Sent, Spam and Trash show only when the Inbox sidebar has those system labels (`BoxesSheet.mailboxEntries`). Each row has its glyph in `signal`, the name in Body, the count in Meta and a chevron.
 - **Categories.** The categories from the Inbox mailbox's sidebar, with unread counts. Hidden when there are none.
 - **More.** Owed, Focus, Promises, Deliveries, Activity and Analytics.
 - **Labels.** The labels from the Inbox mailbox's sidebar, with unread counts. Hidden when there are none.
@@ -891,9 +892,11 @@ The title names the change in words. The rows are the exact items, from the same
 ```
 
 - **Data.** `/api/v1/mail/places/{place}`, `/places/{place}/sweep`, plus the mailbox routes in `routes_v6.rs`.
-- **Row.** Avatar, senders with count, mode marks and time in the trail, subject as the secondary line. Settings › Density › "Show snippet" adds the snippet after the subject on the same line in `text3`.
+- **Inbox by date** uses a compact navigation title. Tap it to open sync status. Each row has a 40 pt avatar, the latest sender and a count for longer conversations. Today’s mail shows the local time. Unread rows use a dot and heavier type. The subject and preview have separate lines. Comfortable density allows two preview lines. **Show snippet in Inbox** hides or restores previews. At large text sizes, the time moves above the sender. Refresh keeps the loaded page size. The combined Inbox and individual accounts have separate saved lists.
+- **Star** marks the newest message. Removing the star clears starred messages across the conversation, including replies in Sent. The control disappears in selection mode.
+- **Other mailboxes** use two lines. The second line holds the subject and optional snippet.
 - **One unit.** Lists count conversations, and the reader says `2 of 49` in the same unit (D132).
-- **Multi-select.** Select in the ⋯ menu selects rows, and so does a two-finger pan down the list, as in Mail: the first row under the fingers and every row the pan crosses join the selection. Drafts, Snoozed and Reply later do not offer either. Selected rows show a `selection` fill and a 22 pt check in the lead. The bottom bar hides and a bottom toolbar takes its place: Done here, Mark read, the selection count (`3 selected`), and Trash. A batch of more than 10 conversations goes through the proof sheet first. A smaller batch applies at once and shows the Undo toast.
+- **Multi-select.** In Inbox by date, tap the sender’s initials to select a conversation. In mailboxes, tap **More → Select** or drag two fingers across the rows. Selection requires permission to manage mail. Drafts, Snoozed and Reply later do not offer either. Selected rows show a `selection` fill and a 22 pt check in the lead. The bottom bar hides and a bottom toolbar takes its place: Done here, Mark read, the selection count (`3 selected`), and Trash. A batch of more than 10 conversations goes through the proof sheet first. A smaller batch applies at once and shows the Undo toast.
 - **Starred.** Same rows, star glyph in `star`.
 - **Sent.** Row shows recipients (`To Pat, Ann`) as the primary line.
 - **Drafts.** Row primary is the recipients or `No recipients`, secondary the subject or first line, trail the last-saved time. A draft edited on two devices shows `Changed elsewhere` in `cue`. A scheduled draft shows `Sends` and its time. Swiping left offers Discard, which asks once. If the server draft changed while the phone held unsaved edits, the composer keeps the phone copy and blocks saving, uploads and sending. **More** → **Discard phone copy** removes only the phone copy, and the server draft stays in Drafts (`ComposeModel.markServerDraftChanged`). The **Keep this one**, **Use the other** and **Keep both** choice is not built ([issue](../../docs/issues/ios-drafts-and-trash-actions-not-built.md)).
@@ -1041,7 +1044,7 @@ The inline reply sits below the email on `inkLamp`. A 2 pt `signal` outline show
 - Tap **Search** to start typing. Selecting a saved search runs it immediately. Close returns to the underlying page.
 - **Data.** The search routes and `/saved-searches/*`, `/semantic/status`.
 - Online search offers Exact, Hybrid and Meaning. Sample mail and offline search hide options that need a server.
-- The results show a conversation count and the same rows as Inbox. Use **Save search** beside the query when available.
+- The results show a conversation count and two-line mailbox rows. Use **Save search** beside the query when available.
 - Offline search uses the exact text index on this phone. The sample inbox also understands its saved sender and attachment filters.
 - An empty search suggests fewer words or a different search mode. Sample mail suggests a name or subject in the sample inbox.
 

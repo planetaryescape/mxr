@@ -139,7 +139,18 @@ public final class AppStore {
 
     public var credentials: MxrCredentials?
     private(set) var isSigningOut = false
-    public var selectedAccountID: String?
+    public var selectedAccountID: String? {
+        didSet {
+            guard selectedAccountID != oldValue else { return }
+            mailboxCache.removeAll()
+            litRowID = nil
+            if isSampleMode {
+                mailboxCache["inbox"] = SampleMailboxProvider.mailbox(
+                    lensKind: "inbox", labelID: nil, savedQuery: nil, accountID: selectedAccountID
+                )
+            }
+        }
+    }
 
     public var themeModeRaw: String {
         didSet { UserDefaults.standard.set(themeModeRaw, forKey: "mxr.themeMode") }
@@ -155,6 +166,9 @@ public final class AppStore {
     }
     public var readerFontOffset: Int {
         didSet { UserDefaults.standard.set(readerFontOffset, forKey: "mxr.readerFontOffset") }
+    }
+    var inboxLayout: InboxLayout {
+        didSet { inboxLayout.save(to: .standard) }
     }
     public var showInboxSnippet: Bool {
         didSet { UserDefaults.standard.set(showInboxSnippet, forKey: "mxr.showInboxSnippet") }
@@ -230,6 +244,7 @@ public final class AppStore {
     public var pendingShareID: String?
 
     private var toastDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingStars = Set<String>()
     private var sseStarted: Bool = false
     @ObservationIgnored private var askListeners: [UUID: AsyncStream<MxrAskLiveEvent>.Continuation] = [:]
 
@@ -247,6 +262,7 @@ public final class AppStore {
         self.systemLightThemeRaw = defaults.string(forKey: "mxr.systemLightTheme") ?? "light"
         self.densityRaw = defaults.string(forKey: "mxr.density") ?? "regular"
         self.readerFontOffset = defaults.integer(forKey: "mxr.readerFontOffset")
+        self.inboxLayout = InboxLayout(defaults: defaults)
         self.showInboxSnippet = defaults.object(forKey: "mxr.showInboxSnippet") as? Bool ?? true
         self.afterActionRaw = defaults.string(forKey: "mxr.afterAction") ?? AfterActionChoice.nextItem.rawValue
         self.mailSwipes = SwipeLayout(raw: defaults.string(forKey: SwipeList.mail.defaultsKey), list: .mail)
@@ -565,7 +581,8 @@ public final class AppStore {
         if let snap = await cache.loadSnapshot(MxrRecordLedgerData.self, key: "records", namespace: namespace) {
             recordsData = snap.value
         }
-        if let snap = await cache.loadSnapshot(MxrMailboxResponse.self, key: "mailbox:inbox", namespace: namespace) {
+        if let snap = await cache.loadSnapshot(MxrMailboxResponse.self, key: "mailbox:inbox", namespace: namespace),
+           selectedAccountID == nil, mailboxCache["inbox"] == nil, credentials?.cacheNamespace == namespace {
             mailboxCache["inbox"] = snap.value
         }
         await restoreBoxCounts(namespace: namespace)
@@ -672,12 +689,8 @@ public final class AppStore {
         if let subs = try? await api.fetchRecordSubscriptions(accountID: scope) {
             subscriptionsData = subs
         }
-        if let inbox = try? await api.fetchMailbox(lensKind: "inbox", accountID: scope, limit: 50) {
-            mailboxCache["inbox"] = inbox
-            await cache.saveSnapshot(inbox, key: "mailbox:inbox", namespace: ns)
-            let rows = inbox.mailbox.groups.flatMap(\.rows)
-            await cache.indexMessages(rows, namespace: ns)
-        }
+        guard selectedAccountID == scope, credentials?.cacheNamespace == ns else { return }
+        _ = await loadMailbox(lensKind: "inbox")
         if let presets = try? await api.fetchSnoozePresets(), !presets.isEmpty {
             snoozePresets = presets
         }
@@ -719,8 +732,17 @@ public final class AppStore {
         await cache.saveSnapshot(updated, key: "account_addresses", namespace: namespace)
     }
 
+    private func mailboxSnapshotKey(_ key: String, accountID: String?) -> String {
+        accountID.map { "account:\($0):mailbox:\(key)" } ?? "mailbox:\(key)"
+    }
+
+    var inboxPageSize: Int {
+        let groups = mailboxCache["inbox"]?.mailbox.groups ?? []
+        return max(50, groups.reduce(0) { $0 + $1.rows.count })
+    }
+
     public func loadMailbox(lensKind: String, labelID: String? = nil) async -> MxrMailboxResponse? {
-        let key = labelID.map { "\(lensKind):\($0)" } ?? lensKind
+        let key = mailboxKey(lensKind: lensKind, labelID: labelID)
         if isSampleMode {
             let savedQuery = lensKind == "saved_search" ? savedSearches.first { $0.name == labelID }?.query : nil
             let page = SampleMailboxProvider.mailbox(lensKind: lensKind, labelID: labelID, savedQuery: savedQuery, accountID: selectedAccountID)
@@ -728,13 +750,24 @@ public final class AppStore {
             return page
         }
         guard let creds = credentials else { return nil }
+        let scope = selectedAccountID
+        let snapshotKey = mailboxSnapshotKey(key, accountID: scope)
+        let limit = key == "inbox" ? inboxPageSize : 50
         do {
-            let resp = try await api.fetchMailbox(lensKind: lensKind, labelID: labelID, accountID: selectedAccountID, limit: 50)
+            let resp = try await api.fetchMailbox(lensKind: lensKind, labelID: labelID, accountID: scope, limit: limit)
+            guard selectedAccountID == scope, credentials?.cacheNamespace == creds.cacheNamespace else { return nil }
+            if key == "inbox", inboxPageSize > limit { return mailboxCache[key] }
             mailboxCache[key] = resp
-            await cache.saveSnapshot(resp, key: "mailbox:\(key)", namespace: creds.cacheNamespace)
+            await cache.saveSnapshot(resp, key: snapshotKey, namespace: creds.cacheNamespace)
             await cache.indexMessages(resp.mailbox.groups.flatMap(\.rows), namespace: creds.cacheNamespace)
             return resp
         } catch {
+            guard selectedAccountID == scope, credentials?.cacheNamespace == creds.cacheNamespace else { return nil }
+            if mailboxCache[key] == nil,
+               let saved = await cache.loadSnapshot(MxrMailboxResponse.self, key: snapshotKey, namespace: creds.cacheNamespace),
+               selectedAccountID == scope, credentials?.cacheNamespace == creds.cacheNamespace, mailboxCache[key] == nil {
+                mailboxCache[key] = saved.value
+            }
             return mailboxCache[key]
         }
     }
@@ -772,13 +805,13 @@ public final class AppStore {
 
         async let msgsTask: MxrMessagesData? = try? await api.fetchMessages(accountID: scope)
         async let nowTask: MxrNowData? = try? await api.fetchNow(accountID: scope)
-        async let inboxTask: MxrMailboxResponse? = try? await api.fetchMailbox(lensKind: "inbox", accountID: scope, limit: 50)
+        async let inboxTask = loadMailbox(lensKind: "inbox")
         async let draftsTask: [MxrDraftSummary]? = try? await api.fetchDrafts()
         async let freshTask: MxrFreshnessData? = try? await api.fetchFreshness(accountID: scope)
         async let threadTask: MxrThreadResponse? = Self.fetchOptionalThread(api: api, threadID: threadID)
 
-        let (msgs, now, inbox, dr, fresh, thread) = await (msgsTask, nowTask, inboxTask, draftsTask, freshTask, threadTask)
-        guard credentials?.cacheNamespace == ns else { return }
+        let (msgs, now, _, dr, fresh, thread) = await (msgsTask, nowTask, inboxTask, draftsTask, freshTask, threadTask)
+        guard credentials?.cacheNamespace == ns, selectedAccountID == scope else { return }
         if let msgs {
             messagesData = msgs
             messagesLoadFailed = false
@@ -787,11 +820,6 @@ public final class AppStore {
         if let now {
             nowData = now
             await cache.saveSnapshot(now, key: "now", namespace: ns)
-        }
-        if let inbox {
-            mailboxCache["inbox"] = inbox
-            await cache.saveSnapshot(inbox, key: "mailbox:inbox", namespace: ns)
-            await cache.indexMessages(inbox.mailbox.groups.flatMap(\.rows), namespace: ns)
         }
         if let dr {
             drafts = dr
@@ -1142,32 +1170,48 @@ public final class AppStore {
         }
     }
 
-    public func toggleRead(messageIDs: [String], read: Bool) async {
-        if isSampleMode {
-            showToast(UndoToastState(message: read ? "Marked read" : "Marked unread", glyphName: "envelope.open", canUndo: false))
-            return
+    @discardableResult
+    public func toggleRead(messageIDs: [String], read: Bool, threadID: String? = nil) async -> Bool {
+        guard hasCapability("mail_triage"), !messageIDs.isEmpty else { return false }
+        let workspace = credentials?.cacheNamespace
+        var mutationID: String?
+        if !isSampleMode {
+            let response = try? await api.mutateRead(messageIDs: messageIDs, read: read)
+            guard credentials?.cacheNamespace == workspace else { return false }
+            guard response?.ok == true else {
+                showToast(UndoToastState(message: read ? "Couldn’t mark as read." : "Couldn’t mark as unread.", glyphName: MXGlyph.warning.systemName, canUndo: false))
+                return false
+            }
+            mutationID = response?.result?.mutation_id
         }
-        if let res = try? await api.mutateRead(messageIDs: messageIDs, read: read) {
-            let mid = res.result?.mutation_id
-            showToast(UndoToastState(message: read ? "Marked read" : "Marked unread", glyphName: "envelope.open", canUndo: mid != nil) { [weak self] in
-                guard let self, let mid else { return }
-                _ = try? await self.api.undoMutation(mutationID: mid)
-                await self.refreshAll()
-            })
+        if let threadID { setThreadReadLocally(threadID, read: read) }
+        showToast(UndoToastState(message: read ? "Marked read" : "Marked unread", glyphName: "envelope.open", canUndo: mutationID != nil) { [weak self, mutationID] in
+            guard let self, let mutationID, self.credentials?.cacheNamespace == workspace else { return }
+            _ = try? await self.api.undoMutation(mutationID: mutationID)
+            await self.refreshAll()
+        })
+        if !isSampleMode {
             Task { [weak self] in
                 await self?.refreshSecondaryModes()
             }
         }
+        return true
     }
 
-    public func toggleStar(messageIDs: [String], starred: Bool) async {
-        if isSampleMode {
-            showToast(UndoToastState(message: starred ? "Starred" : "Star removed", glyphName: "star", canUndo: false))
-            return
+    public func toggleStar(threadID: String, messageIDs: [String], starred: Bool) async -> Bool {
+        guard hasCapability("mail_triage"), !messageIDs.isEmpty, pendingStars.insert(threadID).inserted else { return false }
+        defer { pendingStars.remove(threadID) }
+        if !isSampleMode {
+            let workspace = credentials?.cacheNamespace
+            let response = try? await api.mutateStar(messageIDs: messageIDs, starred: starred)
+            guard credentials?.cacheNamespace == workspace else { return false }
+            guard response?.ok == true else {
+                showToast(UndoToastState(message: "Couldn’t update the star. Try again.", glyphName: MXGlyph.warning.systemName, canUndo: false))
+                return false
+            }
         }
-        _ = try? await api.mutateStar(messageIDs: messageIDs, starred: starred)
-        showToast(UndoToastState(message: starred ? "Starred" : "Star removed", glyphName: "star", canUndo: false))
-        await refreshSecondaryModes()
+        setThreadStarLocally(threadID, starredIDs: starred ? messageIDs : [])
+        return true
     }
 
     public func trashMessages(_ messageIDs: [String], threadID: String, label: String) async {
@@ -1632,23 +1676,7 @@ public final class AppStore {
                 merge_suggestion_count: msgs.merge_suggestion_count
             )
         }
-        for (k, resp) in mailboxCache {
-            let groups = resp.mailbox.groups.compactMap { g -> MxrMessageGroup? in
-                let rows = g.rows.filter { $0.thread_id != threadID }
-                return rows.isEmpty ? nil : MxrMessageGroup(id: g.id, label: g.label, rows: rows)
-            }
-            mailboxCache[k] = MxrMailboxResponse(
-                sidebar: resp.sidebar,
-                mailbox: MxrMailboxPage(
-                    lensLabel: resp.mailbox.lensLabel,
-                    view: resp.mailbox.view,
-                    counts: resp.mailbox.counts,
-                    has_more: resp.mailbox.has_more,
-                    next_offset: resp.mailbox.next_offset,
-                    groups: groups
-                )
-            )
-        }
+        removeThreadsFromMailboxes([threadID])
     }
 
     private func removeTodoOptimistically(id: String) {

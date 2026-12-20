@@ -6,12 +6,15 @@ struct MailThreadRowModel: Identifiable {
     let accountID: String
     let primary: String
     let secondary: String?
+    let preview: String?
     let date: Date
     let unread: Bool
     let starred: Bool
     let hasAttachments: Bool
     let count: Int?
     let messageIDs: [String]
+    let latestMessageID: String?
+    let starredMessageIDs: [String]
     let avatarName: String
     let trailText: String?
     let trailTone: MXTone
@@ -22,12 +25,15 @@ struct MailThreadRowModel: Identifiable {
         accountID: String,
         primary: String,
         secondary: String?,
+        preview: String? = nil,
         date: Date,
         unread: Bool = false,
         starred: Bool = false,
         hasAttachments: Bool = false,
         count: Int? = nil,
         messageIDs: [String] = [],
+        latestMessageID: String? = nil,
+        starredMessageIDs: [String] = [],
         avatarName: String,
         trailText: String? = nil,
         trailTone: MXTone = .faint
@@ -37,18 +43,24 @@ struct MailThreadRowModel: Identifiable {
         self.accountID = accountID
         self.primary = primary
         self.secondary = secondary
+        self.preview = preview
         self.date = date
         self.unread = unread
         self.starred = starred
         self.hasAttachments = hasAttachments
         self.count = count
         self.messageIDs = messageIDs
+        self.latestMessageID = latestMessageID ?? messageIDs.last
+        self.starredMessageIDs = starredMessageIDs
         self.avatarName = avatarName
         self.trailText = trailText
         self.trailTone = trailTone
     }
 
-    var latestMessageID: String? { messageIDs.last }
+    var starTargets: [String] {
+        if starred { return starredMessageIDs.isEmpty ? messageIDs : starredMessageIDs }
+        return latestMessageID.map { [$0] } ?? []
+    }
 
     func with(unread: Bool? = nil, starred: Bool? = nil) -> MailThreadRowModel {
         MailThreadRowModel(
@@ -57,12 +69,15 @@ struct MailThreadRowModel: Identifiable {
             accountID: accountID,
             primary: primary,
             secondary: secondary,
+            preview: preview,
             date: date,
             unread: unread ?? self.unread,
             starred: starred ?? self.starred,
             hasAttachments: hasAttachments,
             count: count,
             messageIDs: messageIDs,
+            latestMessageID: latestMessageID,
+            starredMessageIDs: starred.map { $0 ? starTargets : [] } ?? starredMessageIDs,
             avatarName: avatarName,
             trailText: trailText,
             trailTone: trailTone
@@ -74,6 +89,7 @@ struct MailThreadRowModel: Identifiable {
         parts.append(unread ? "Unread" : "Read")
         if starred { parts.append("Starred") }
         if let secondary, !secondary.isEmpty { parts.append(secondary) }
+        if let preview { parts.append(preview) }
         if hasAttachments { parts.append("Has attachments") }
         parts.append(trailText ?? MXDate.received(date))
         return Self.sentences(parts)
@@ -99,6 +115,9 @@ struct MailThreadRowView: View {
     let leading: MXSwipeEdge?
     let trailing: MXSwipeEdge?
     let onTap: () -> Void
+    var isInbox = false
+    var onStar: (() -> Void)?
+    var onSelect: (() -> Void)?
 
     var body: some View {
         MXSwipeRow(
@@ -106,22 +125,36 @@ struct MailThreadRowView: View {
             leading: isEditing ? nil : leading,
             trailing: isEditing ? nil : trailing
         ) {
-            Button(action: onTap) {
-                MXRow(
-                    primary: model.primary,
-                    secondary: model.secondary,
-                    isUnread: model.unread,
-                    isLit: isLit,
-                    isSelected: isSelected,
-                    count: model.count,
-                    accessibilityLabel: model.accessibilityText
-                ) {
-                    lead
-                } trail: {
-                    trail
+            Group {
+                if isInbox {
+                    InboxConversationRow(
+                        model: model,
+                        isLit: isLit,
+                        isEditing: isEditing,
+                        isSelected: isSelected,
+                        onOpen: onTap,
+                        onStar: onStar,
+                        onSelect: onSelect
+                    )
+                } else {
+                    Button(action: onTap) {
+                        MXRow(
+                            primary: model.primary,
+                            secondary: model.secondary,
+                            isUnread: model.unread,
+                            isLit: isLit,
+                            isSelected: isSelected,
+                            count: model.count,
+                            accessibilityLabel: model.accessibilityText
+                        ) {
+                            lead
+                        } trail: {
+                            trail
+                        }
+                    }
+                    .buttonStyle(.mxRow)
                 }
             }
-            .buttonStyle(.mxRow)
             .contextMenu {
                 if !isEditing {
                     MXSwipeActionButtons(leading: leading, trailing: trailing)
@@ -163,19 +196,45 @@ struct MailThreadRowView: View {
 }
 
 extension MailThreadRowModel {
+    static func inboxPreview(_ snippet: String, subject: String, sender: String = "") -> String? {
+        let lines = snippet.split(whereSeparator: \.isNewline)
+        let text = lines.first?.trimmingCharacters(in: .whitespaces) == subject ? lines.dropFirst() : lines[...]
+        var preview = text.flatMap { $0.split(whereSeparator: \.isWhitespace) }.joined(separator: " ")
+        guard !preview.isEmpty, preview != subject else { return nil }
+        if !sender.isEmpty, subject.hasPrefix(sender + ": "), preview.hasPrefix(sender + " ") {
+            preview.removeFirst(sender.count + 1)
+        }
+        let punctuation = CharacterSet(charactersIn: ".!?…:")
+        let words = preview.split(separator: " ")
+        guard let stop = words.firstIndex(where: { word in
+            word.unicodeScalars.last.map(punctuation.contains) == true
+        }) else { return preview }
+        let firstSentence = words[...stop].joined(separator: " ").trimmingCharacters(in: punctuation)
+        let headline = subject.trimmingCharacters(in: punctuation)
+        if firstSentence != headline {
+            guard let name = sender.split(separator: " ").first,
+                  let extra = firstSentence.range(of: " \(name) "),
+                  firstSentence.replacingCharacters(in: extra, with: " ") == headline
+            else { return preview }
+        }
+        let rest = words.dropFirst(stop + 1)
+        return rest.isEmpty ? nil : rest.joined(separator: " ")
+    }
+
     init(row: MxrMessageRow, lensKind: String, showSnippet: Bool, readOverride: Bool?, starOverride: Bool?) {
+        let inbox = lensKind == "inbox"
         let primary: String
         if lensKind == "sent" {
             let names = row.to.map(\.displayName)
             primary = names.isEmpty ? "No recipients" : "To " + names.prefix(3).joined(separator: ", ")
-        } else if let participants = row.participants, participants.count > 1 {
+        } else if !inbox, let participants = row.participants, participants.count > 1 {
             primary = participants.prefix(3).map { $0.displayName.split(separator: " ").first.map(String.init) ?? $0.displayName }.joined(separator: ", ")
         } else {
             primary = row.sender.isEmpty ? (row.sender_detail ?? "Unknown sender") : row.sender
         }
         let subject = row.subject.isEmpty ? "No subject" : row.subject
         let snippet = row.snippet.trimmingCharacters(in: .whitespacesAndNewlines)
-        let secondary = showSnippet && !snippet.isEmpty ? "\(subject) · \(snippet)" : subject
+        let secondary = !inbox && showSnippet && !snippet.isEmpty ? "\(subject) · \(snippet)" : subject
         let count = row.message_count.map(Int.init)
         self.init(
             id: row.thread_id,
@@ -183,12 +242,15 @@ extension MailThreadRowModel {
             accountID: row.account_id,
             primary: primary,
             secondary: secondary,
+            preview: inbox && showSnippet ? Self.inboxPreview(snippet, subject: subject, sender: primary) : nil,
             date: row.date,
             unread: readOverride.map { !$0 } ?? row.unread,
             starred: starOverride ?? row.starred,
             hasAttachments: row.has_attachments,
             count: count,
             messageIDs: row.allMessageIDs,
+            latestMessageID: row.id,
+            starredMessageIDs: row.starred_message_ids ?? [],
             avatarName: row.sender.isEmpty ? (row.sender_detail ?? "?") : row.sender
         )
     }

@@ -39,7 +39,7 @@ public struct MXAvatar: View {
         let tone = theme.accountColors(for: palette).fill
         let ink = tone.mix(with: theme.text1, by: theme.isIncreasedContrast ? 0.55 : 0.18, in: .perceptual)
         Text(MXInitials.from(name))
-            .mxFont(diameter >= 48 ? .display : .meta, weight: 600, mono: false)
+            .mxFont(diameter >= 48 ? .display : diameter >= MXSpace.leadW ? .control : .meta, weight: 600, mono: false)
             .foregroundStyle(ink)
             .lineLimit(1)
             .minimumScaleFactor(0.5)

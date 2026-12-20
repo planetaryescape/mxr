@@ -42,10 +42,21 @@ public struct MainShellView: View {
         @Bindable var bindableStore = store
 
         NavigationStack(path: $path) {
-            InboxHomeView(
-                onNavigate: { path.append($0) },
-                onManageAccounts: openAccounts
-            )
+            Group {
+                if store.inboxLayout.opensInbox {
+                    MailboxListView(
+                        lensKind: "inbox",
+                        title: "Inbox",
+                        onNavigate: { path.append($0) },
+                        onManageAccounts: openAccounts
+                    )
+                } else {
+                    InboxHomeView(
+                        onNavigate: { path.append($0) },
+                        onManageAccounts: openAccounts
+                    )
+                }
+            }
             .navigationDestination(for: AppRoute.self) { route in
                 destinationView(for: route, path: $path)
             }
@@ -69,6 +80,10 @@ public struct MainShellView: View {
             guard let route else { return }
             openDeepLink(route)
         }
+        .onChange(of: store.inboxLayout) { _, layout in
+            guard let route = path.last, layout.replacesWithInbox(route) else { return }
+            path.removeAll()
+        }
         .onChange(of: store.pendingHomeReset, initial: true) { _, reset in
             guard reset else { return }
             store.pendingHomeReset = false
@@ -81,7 +96,7 @@ public struct MainShellView: View {
                 onNavigate: { route in
                     showsBoxes = false
                     store.litRowID = nil
-                    path = [route]
+                    path = store.inboxLayout.path(to: route)
                 },
                 onManageAccounts: {
                     showsBoxes = false
@@ -188,6 +203,8 @@ public struct MainShellView: View {
             )
         case .settings:
             SettingsView()
+        case .inboxLayout:
+            InboxLayoutView()
         case .accounts:
             AccountsSettingsView()
         case .search:
@@ -263,7 +280,7 @@ public struct MainShellView: View {
         store.pendingDeepLinkRoute = nil
         dismissOverlays()
         if path.last != route {
-            path = [route]
+            path = store.inboxLayout.path(to: route)
         }
     }
 }
@@ -342,6 +359,16 @@ struct ShellBottomBar: View {
         .padding(.horizontal, MXSpace.pageX)
         .padding(.top, MXSpace.s)
         .padding(.bottom, MXSpace.xs)
+        .background {
+            theme.inkDesk
+                .ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .top) {
+                    LinearGradient(colors: [theme.inkDesk.opacity(0), theme.inkDesk], startPoint: .top, endPoint: .bottom)
+                        .frame(height: MXSpace.l)
+                        .offset(y: -MXSpace.l)
+                }
+                .allowsHitTesting(false)
+        }
     }
 
     private var composeButton: some View {

@@ -36,6 +36,18 @@ public enum MXDate {
         )
     }
 
+    public static func inbox(
+        _ date: Date,
+        now: Date = .now,
+        calendar: Calendar = .current,
+        locale: Locale = .current
+    ) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            return time(date, calendar: calendar, locale: locale)
+        }
+        return shortDay(date, now: now, calendar: calendar, locale: locale)
+    }
+
     public static func compact(
         _ date: Date,
         now: Date = .now,
@@ -48,6 +60,10 @@ public enum MXDate {
         if seconds > 0 && seconds < 3_600 { return "\(Int(seconds / 60))m" }
         if seconds > 0 && (sameDay || seconds < 12 * 3_600) { return "\(Int(seconds / 3_600))h" }
         if seconds < 0 && sameDay { return time(date, calendar: calendar, locale: locale) }
+        return shortDay(date, now: now, calendar: calendar, locale: locale)
+    }
+
+    private static func shortDay(_ date: Date, now: Date, calendar: Calendar, locale: Locale) -> String {
         let days = dayDistance(from: date, to: now, calendar: calendar)
         if abs(days) < 7 {
             return date.formatted(style(calendar: calendar, locale: locale).weekday(.abbreviated))

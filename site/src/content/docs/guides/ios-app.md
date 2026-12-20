@@ -118,7 +118,7 @@ To select many messages in a mailbox, put two fingers on the first row and drag 
 
 After each refresh on Wi-Fi, mxr saves the conversations behind the first 50 rows of Inbox, People and To do. It skips this step on cellular, in Low Data Mode and on hotspots that iOS marks as expensive. You can read the saved conversations offline. Changes you make with **Done**, **Archive** or **To do** sync when you reconnect.
 
-When you reply offline, mxr suggests addresses from the saved message. If a mailing list or support desk asks for replies at a different address in its Reply-To header, the reply goes to that address, the same as on your server.
+When you reply offline, mxr suggests addresses from the saved message. If a mailing list or support desk asks for replies at a different address in its Reply-To header, mxr suggests that address, the same as your server. A conversation saved by an older version of the app does not include Reply-To, so mxr suggests the sender. mxr saves the conversation again when you open it while connected or when a new message arrives.
 
 Once you reconnect, tap **Send** or attach a file. If the server suggests different recipients, compare the two lists and choose **Use server list** or **Keep my list**. Your Bcc addresses stay the same. Tap **Send** again or retry the upload.
 

@@ -333,6 +333,14 @@ struct HeldSendDeliveryTests {
         #expect(model.localDraftID == "phone")
         let untouched = await store.cache.listLocalDrafts(namespace: "other")
         #expect(untouched.map(\.bodyMarkdown) == ["Other"])
+        StubURLProtocol.handle(host: host) { request, _ in
+            request.url?.lastPathComponent == "safety-check"
+                ? .init(status: 200, body: #"{"report":{"blocked":false}}"#)
+                : .init(status: 200, body: #"{"session":{"draftId":"online","draftPath":"draft.md","revision":1}}"#)
+        }
+        _ = try await model.safetyCheck()
+        #expect(model.localSaveFailed)
+        #expect(model.saveError != nil)
         await store.cache.clearNamespace("other")
         await model.saveNow()
         #expect(!model.localSaveFailed)

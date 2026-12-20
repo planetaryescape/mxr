@@ -555,8 +555,8 @@ final class ComposeModel {
         }
         if needsAttachmentRestore || !isServerBacked || (serverAccountID != nil && serverAccountID != accountID) {
             await performSave(requireServer: true)
-            if let saveError {
-                setAttachment(id, state: .failed(saveError))
+            if let serverSaveError {
+                setAttachment(id, state: .failed(serverSaveError))
                 return
             }
             if suggestedRecipients != nil {
@@ -965,7 +965,7 @@ final class ComposeModel {
 
     private func saveForSend() async throws {
         await saveNow(requireServer: true)
-        if let saveError { throw ComposeError.rejected(saveError) }
+        if let serverSaveError { throw ComposeError.rejected(serverSaveError) }
         if suggestedRecipients != nil {
             showsRecipientReview = true
             throw ComposeError.rejected("Check the recipients, then tap Send again.")

@@ -10,6 +10,7 @@ final class MailReplyDraft: Hashable {
     private(set) var model: ComposeModel?
     private(set) var restoreRevision = 0
     private(set) var isRestoring = false
+    private var restoreToken = 0
     private var preparation: Task<Void, Never>?
     private var edited = false
     private var tail = ""
@@ -25,11 +26,13 @@ final class MailReplyDraft: Hashable {
     func restore(_ trigger: ComposeTrigger, store: AppStore) async {
         guard model == nil, store.activeCompose == nil, let threadID = trigger.threadID,
               let namespace = store.credentials?.cacheNamespace else { return }
+        restoreToken &+= 1
+        let token = restoreToken
+        isRestoring = true
+        defer { if restoreToken == token { isRestoring = false } }
         let saved = await store.cache.loadLocalDraft(forThread: threadID, namespace: namespace)
         guard !Task.isCancelled, saved != nil, model == nil, store.activeCompose == nil,
               store.credentials?.cacheNamespace == namespace else { return }
-        isRestoring = true
-        defer { isRestoring = false }
         start(trigger, store: store)
         await preparation?.value
     }

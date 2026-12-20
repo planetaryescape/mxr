@@ -1,5 +1,8 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
+const { connect } = require("node:net");
+const { existsSync, statSync } = require("node:fs");
+const { dirname } = require("node:path");
 const { createElement } = require("react");
 const { act } = require("react-test-renderer");
 const { waitForView } = require("./wait-for-view.cjs");
@@ -35,7 +38,14 @@ async function closeReply(view, calls) {
   await waitForView(() => assert.equal(calls.at(-1).path, "compose/session/discard"));
 }
 
-module.exports = ({ bridge, render, row }) => {
+async function readPanel(channel) {
+  const socket = connect(channel);
+  const messages = [];
+  for await (const chunk of socket) messages.push(chunk);
+  return JSON.parse(Buffer.concat(messages).toString());
+}
+
+module.exports = ({ bridge, render, row, nativeEditor, raycast, toasts }) => {
   const source = {
     messages: [
       { ...row("a", "Report"), snippet: "Is the table ready?" },
@@ -47,7 +57,11 @@ module.exports = ({ bridge, render, row }) => {
     ],
   };
 
-  function serve({ thread = () => source, open = () => Response.json({ session }) } = {}) {
+  function serve({
+    thread = () => source,
+    open = () => Response.json({ session }),
+    report = { allowed: false, issues: [{ code: "unfilled_gap" }] },
+  } = {}) {
     const calls = [];
     bridge(async (url, init) => {
       const path = url.pathname.slice("/api/v1/mail/".length);
@@ -65,7 +79,14 @@ module.exports = ({ bridge, render, row }) => {
         case "compose/session/update":
           return Response.json({ session: { ...session, bodyMarkdown: data.body, revision: 2 } });
         case "compose/session/safety-check":
-          return Response.json({ report: { allowed: false, issues: [{ code: "unfilled_gap" }] } });
+          return Response.json({ report });
+        case "compose/session/schedule":
+          return Response.json({ draft_id: "queued" });
+        case "scheduled-sends/queued":
+          assert.equal(init.method, "DELETE");
+          return Response.json({});
+        case "compose/session/save":
+          return Response.json({ draft_id: "kept" });
         case "compose/session/discard":
           return Response.json({});
         default:
@@ -74,6 +95,152 @@ module.exports = ({ bridge, render, row }) => {
     });
     return calls;
   }
+
+  test("the split editor receives only this reply and returns edits without sending", async (t) => {
+    const calls = serve();
+    const { dataDirectory } = raycast.getPreferenceValues();
+    t.mock.method(raycast, "getPreferenceValues", () => ({ dataDirectory }));
+    let folder;
+    let payload;
+    let permissions;
+    const body = "First line\n**明日**\n";
+    nativeEditor.editReply = async (channel) => {
+      folder = dirname(channel);
+      permissions = statSync(folder).mode & 0o777;
+      payload = await readPanel(channel);
+      return { body, send: false };
+    };
+    const view = await render(form({ kind: "reply_all" }));
+    await waitForView(() => assert.ok(payload));
+    await waitForView(() => assert.equal(view.root.findAllByType("Form.TextArea").length, 1));
+    assert.deepEqual(payload, {
+      ...fields,
+      body: "",
+      replyAll: true,
+      original: "Please check the last column.",
+    });
+    assert.equal(permissions, 0o700);
+    assert.equal(existsSync(folder), false);
+    assert.equal(editor(view).value.startsWith(body), true);
+    assert.equal(
+      calls.some(({ path }) => path.startsWith("compose/session/")),
+      false,
+    );
+    await closeReply(view, calls);
+  });
+
+  test("a send from the split editor uses the same checks and stops at an unfilled gap", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.ok(action(view, "Write Side by Side")));
+    const text = "Keep the table";
+    await act(async () => editor(view).onChange(text));
+    let input;
+    nativeEditor.editReply = async (channel) => {
+      input = await readPanel(channel);
+      return { body: text + " [date]", send: true };
+    };
+    await act(async () => action(view, "Write Side by Side").onAction());
+    assert.equal(input.body, text);
+    assert.equal(
+      calls.find(({ path }) => path === "compose/session/update").data.body,
+      text + " [date]",
+    );
+    assert.equal(calls.at(-1).path, "compose/session/safety-check");
+    await closeReply(view, calls);
+  });
+
+  test("a checked side-by-side reply schedules the exact draft and supports Undo Send", async () => {
+    const calls = serve({ report: { allowed: true, issues: [] } });
+    const view = await render(form());
+    await waitForView(() => assert.ok(action(view, "Write Side by Side")));
+    const body = "Ready for **review**.\n";
+    nativeEditor.editReply = async (channel) => {
+      await readPanel(channel);
+      return { body, send: true };
+    };
+    await act(async () => action(view, "Write Side by Side").onAction());
+    const actions = calls.filter(({ path }) => path.startsWith("compose/session/"));
+    assert.deepEqual(
+      actions.map(({ path }) => path),
+      ["compose/session/update", "compose/session/safety-check", "compose/session/schedule"],
+    );
+    assert.equal(actions[0].data.body, body);
+    assert.equal(actions[1].data.expected_revision, 2);
+    assert.equal(actions[2].data.expected_revision, 2);
+    const queued = toasts().at(-1);
+    assert.equal(queued.primaryAction.title, "Undo Send");
+    await queued.primaryAction.onAction(queued);
+    assert.equal(calls.at(-1).path, "scheduled-sends/queued");
+    await act(async () => view.update(null));
+    assert.equal(
+      calls.some(({ path }) => path.endsWith("/discard")),
+      false,
+    );
+  });
+
+  test("a missing editor keeps the current text and clears the private channel", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.ok(action(view, "Write Side by Side")));
+    await act(async () => editor(view).onChange("Keep this text"));
+    let folder;
+    nativeEditor.editReply = (channel) => {
+      folder = dirname(channel);
+      throw new Error("Editor unavailable");
+    };
+    await act(async () => action(view, "Write Side by Side").onAction());
+    assert.equal(editor(view).value, "Keep this text");
+    assert.equal(existsSync(folder), false);
+    await closeReply(view, calls);
+  });
+
+  test("an invalid editor response cannot send or replace the reply", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.ok(action(view, "Write Side by Side")));
+    await act(async () => editor(view).onChange("Keep this text"));
+    nativeEditor.editReply = async (channel) => {
+      await readPanel(channel);
+      return { body: "Bad result", send: "false" };
+    };
+    await act(async () => action(view, "Write Side by Side").onAction());
+    assert.equal(editor(view).value, "Keep this text");
+    assert.equal(
+      calls.some(({ path }) => path.startsWith("compose/session/")),
+      false,
+    );
+    await closeReply(view, calls);
+  });
+
+  test("leaving Raycast during editing keeps the reply as a draft and never sends it", async () => {
+    const calls = serve();
+    const view = await render(form());
+    await waitForView(() => assert.ok(action(view, "Write Side by Side")));
+    const finished = Promise.withResolvers();
+    let opened = false;
+    let folder;
+    nativeEditor.editReply = async (channel) => {
+      folder = dirname(channel);
+      await readPanel(channel);
+      opened = true;
+      return finished.promise;
+    };
+    let writing;
+    await act(async () => {
+      writing = action(view, "Write Side by Side").onAction();
+    });
+    await waitForView(() => assert.ok(opened));
+    await waitForView(() => assert.equal(existsSync(folder), false));
+    await act(async () => view.update(null));
+    finished.resolve({ body: "Draft only", send: true });
+    await writing;
+    assert.deepEqual(
+      calls.filter(({ path }) => path.startsWith("compose/session/")).map(({ path }) => path),
+      ["compose/session/update", "compose/session/save"],
+    );
+    assert.equal(calls.at(-1).data.save_to_server, false);
+  });
 
   test("Reply All previews only the selected message and never includes it in the reply", async () => {
     const calls = serve();

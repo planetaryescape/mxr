@@ -3,19 +3,13 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-import {
-  readBridgePort,
-  readBridgeToken,
-} from "../../../../packages/mxr-client/src/discovery";
+import { readBridgePort, readBridgeToken } from "../../../../packages/mxr-client/src/discovery";
 import { parseJsonObject } from "../../../../packages/mxr-client/src/errors";
 import {
   DEFAULT_BRIDGE_PORT,
   fetchLocalToken as fetchLoopbackLocalToken,
 } from "../../../../packages/mxr-client/src/localToken";
-import {
-  parseWorkspace,
-  type WorkspaceOwner,
-} from "../../../../packages/mxr-client/src/workspace";
+import { parseWorkspace, type WorkspaceOwner } from "../../../../packages/mxr-client/src/workspace";
 
 const TIMEOUT_MS = 20_000;
 const LOCAL_PROBE_TIMEOUT_MS = 1_000;

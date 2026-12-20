@@ -236,15 +236,21 @@ on the toast, instead of being reported as done.
 ## Reply
 
 Press **⌘R** to reply or **⌘⇧R** to reply to everyone in a conversation.
-Start typing in the editor. The addresses, subject and a short extract from
-the selected message appear below your text. Use `**bold**` or `*italic*`
-for emphasis.
+If your extension has no **Reply Editor** preference, write in the Raycast
+form. The [source build](https://github.com/planetaryescape/mxr/tree/main/apps/raycast)
+also includes a side-by-side editor.
 
-Press **⌘D** to preview your reply. Check the recipients and sending address
-on the right. The original message appears below your reply if it’s available
-on this Mac. The preview leaves it unread and keeps it out of the reply.
-Press **⌘D** again to keep writing. If the original is missing, choose
-**Reload Original Message** in **⌘K**. Your text stays in the editor.
+The side-by-side editor opens in a resizable Mac window. Write on the left.
+Check the recipients, sending address, subject and original message on the
+right. Select text and press **⌘B** for bold or **⌘I** for italic.
+
+Press **Esc** to keep your text in the Raycast form. Press **⌘⇧E** or choose
+**Write Side by Side** in **⌘K** to reopen the window. To start in the form
+every time, set **Reply Editor** to **Raycast Form** in the extension preferences.
+
+In the form, press **⌘D** to preview your reply. Press **⌘D** again to keep
+writing. If the original is missing, choose **Reload Original Message** in
+**⌘K**. Viewing the original leaves it unread and keeps it out of the reply.
 
 ### Check a suggested draft
 
@@ -266,7 +272,7 @@ form changes while a proof is being prepared, that proof cannot be accepted.
 
 ### Send or keep the reply
 
-Press **⌘↩** in the editor to send. The daemon checks the reply before it leaves your Mac.
+Press **⌘↩** in either editor to send. The mxr daemon checks the reply before sending it.
 
 - If the check finds no issues, Raycast schedules the reply for 10 seconds
   from now. The daemon checks for scheduled replies once a minute, so the

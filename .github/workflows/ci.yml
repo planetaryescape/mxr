@@ -445,7 +445,7 @@ jobs:
 
   raycast:
     name: Raycast Typecheck and Tests
-    runs-on: ubuntu-24.04
+    runs-on: macos-26
     needs: changes
     # It imports the web app's generated bridge types, so any web change can break it.
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.expensive == 'true'

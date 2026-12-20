@@ -1,6 +1,6 @@
 # Develop the Raycast extension
 
-Use Node.js 24 and npm. From the repo root, install the dependencies
+Use macOS, Xcode 26.4 or later, Node.js 24 and npm. From the repo root, install the dependencies
 for the extension and the web app.
 
 ```sh
@@ -20,6 +20,12 @@ when testing. In **Manage Widgets**, check the cards with details hidden and
 shown. From Root Search, pick the second conversation in **Your Turn** and
 check that **Now** selects it. With the demo stopped, check that **Retry**
 works after you restart it.
+
+## Check the reply editor
+
+Raycast builds [the Swift package](ReplyComposer/Package.swift) when it sees the `swift:` import. The helper receives the path to a one-use socket in a private directory. The extension sends the reply and selected message through that socket. Keep mail out of command arguments. The helper returns the edited body and the choice to send. The extension owns the draft, safety check and undo window.
+
+Using sample mail, press **⌘R** in Inbox. Type a reply, press **Esc** and check the text in Raycast. Press **⌘⇧E** to resume. Try Reply All and check every address. Test the Raycast Form preference as well.
 
 ## Keep the clients in sync
 

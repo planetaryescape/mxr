@@ -15,23 +15,23 @@ export default function DueSoon() {
       {[...(now?.due_soon.todos ?? [])]
         .sort((a, b) => Number(Boolean(b.todo.overdue)) - Number(Boolean(a.todo.overdue)))
         .map(({ todo }) => (
-        <Widget.List.Item
-          key={todo.id}
-          id={todo.id}
-          icon={
-            todo.overdue
-              ? { source: Icon.Alarm, tintColor: Color.Red }
-              : { source: Icon.Calendar, tintColor: Color.Green }
-          }
-          title={
-            showTaskTitles
-              ? todo.title
-              : todo.when_label.charAt(0).toUpperCase() + todo.when_label.slice(1)
-          }
-          subtitle={showTaskTitles ? todo.when_label : undefined}
-          actions={showInNow(todo.id)}
-        />
-      ))}
+          <Widget.List.Item
+            key={todo.id}
+            id={todo.id}
+            icon={
+              todo.overdue
+                ? { source: Icon.Alarm, tintColor: Color.Red }
+                : { source: Icon.Calendar, tintColor: Color.Green }
+            }
+            title={
+              showTaskTitles
+                ? todo.title
+                : todo.when_label.charAt(0).toUpperCase() + todo.when_label.slice(1)
+            }
+            subtitle={showTaskTitles ? todo.when_label : undefined}
+            actions={showInNow(todo.id)}
+          />
+        ))}
     </Widget.List>
   );
 }

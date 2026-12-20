@@ -53,7 +53,12 @@ function selectSchemas(source) {
 
 mkdirSync(dirname(target), { recursive: true });
 mkdirSync(target);
+cpSync(join(app, "ReplyComposer/Sources"), join(target, "ReplyComposer/Sources"), {
+  recursive: true,
+});
 for (const file of [
+  "ReplyComposer/Package.swift",
+  "ReplyComposer/Package.resolved",
   "README.md",
   "CHANGELOG.md",
   ".gitignore",
@@ -63,6 +68,7 @@ for (const file of [
   "media/search.jpg",
   "media/actions.jpg",
   "media/widgets.jpg",
+  "media/reply.png",
   ...globSync("metadata/*.png", { cwd: app }),
   "package-lock.json",
   "src/keymap.generated.json",

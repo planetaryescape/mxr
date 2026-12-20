@@ -10,8 +10,15 @@ use mxr_protocol::{
 use mxr_provider_fake::fixtures::scenarios::{self, SELF_EMAIL};
 use std::sync::Arc;
 
+fn pinned_now() -> chrono::DateTime<Utc> {
+    chrono::NaiveDate::from_ymd_opt(2026, 12, 14)
+        .and_then(|date| date.and_hms_opt(12, 0, 0))
+        .expect("valid quick-set eval date")
+        .and_utc()
+}
+
 async fn scenario_state() -> (Arc<AppState>, AccountId) {
-    scenario_state_at(Utc::now()).await
+    scenario_state_at(pinned_now()).await
 }
 
 async fn scenario_state_at(now: chrono::DateTime<Utc>) -> (Arc<AppState>, AccountId) {
@@ -219,7 +226,7 @@ async fn eval(
     state: &AppState,
     account_id: Option<&AccountId>,
 ) -> (ClassifyEvalSummaryData, Vec<ClassifyEvalMismatchData>) {
-    eval_at(state, account_id, Utc::now()).await
+    eval_at(state, account_id, pinned_now()).await
 }
 
 async fn eval_at(

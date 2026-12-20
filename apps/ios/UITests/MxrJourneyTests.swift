@@ -290,6 +290,13 @@ final class MxrJourneyTests: XCTestCase {
             let control = modes.switches.firstMatch
             tapWhenSettled(control.exists ? control : modes)
         }
+        func resetOrder() {
+            if !reset.exists || !reset.isHittable { app.swipeUp() }
+            XCTAssertTrue(reset.waitForExistence(timeout: 5))
+            tapWhenSettled(reset)
+            if !byDate.exists || !byDate.isHittable { app.swipeDown() }
+            XCTAssertTrue(inboxFirst.waitForExistence(timeout: 5))
+        }
 
         XCTAssertTrue(boxes.waitForExistence(timeout: 10))
         boxes.tap()
@@ -298,12 +305,12 @@ final class MxrJourneyTests: XCTestCase {
         XCTAssertTrue(modes.waitForExistence(timeout: 5))
         if !byDate.exists { toggleModes() }
         XCTAssertTrue(byDate.waitForExistence(timeout: 5))
-        if reset.exists { tapWhenSettled(reset) }
+        if !inboxFirst.exists { resetOrder() }
         if !byPerson.isSelected { byPerson.tap() }
         XCTAssertTrue(inboxFirst.waitForExistence(timeout: 5))
         capture("layout-edit")
         tapWhenSettled(inboxFirst)
-        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        XCTAssertTrue(inboxFirst.waitForNonExistence(timeout: 5))
         tapWhenSettled(back)
         XCTAssertTrue(people.waitForExistence(timeout: 5))
         XCTAssertTrue(inbox.waitForExistence(timeout: 5))
@@ -364,8 +371,7 @@ final class MxrJourneyTests: XCTestCase {
         XCTAssertFalse(inboxFirst.exists)
         tapWhenSettled(byDate)
         XCTAssertTrue(byDate.isSelected)
-        tapWhenSettled(reset)
-        XCTAssertTrue(inboxFirst.waitForExistence(timeout: 5))
+        resetOrder()
         tapWhenSettled(back)
         XCTAssertTrue(people.waitForExistence(timeout: 5))
         closeSheet(in: app)

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.360](https://github.com/planetaryescape/mxr/compare/v0.6.359...v0.6.360) (2026-12-20)
+
+
+### Bug Fixes
+
+* **asks:** keep wrapped prose intact and exclude optional invitations in llm:asks:v4 ([#1347](https://github.com/planetaryescape/mxr/issues/1347)) ([cd6ce48](https://github.com/planetaryescape/mxr/commit/cd6ce48096b3c59543c8990dd2f2559222d2a06e))
+
+
+### Documentation
+
+* reconcile mxr-client npm install and release npm-cache docs ([#1345](https://github.com/planetaryescape/mxr/issues/1345)) ([5a5150c](https://github.com/planetaryescape/mxr/commit/5a5150c05ee9d0fc1d2672b97bcc4662f328350a))
+
 ## [0.6.359](https://github.com/planetaryescape/mxr/compare/v0.6.358...v0.6.359) (2026-12-20)
 
 

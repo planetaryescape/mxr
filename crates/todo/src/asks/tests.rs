@@ -333,4 +333,22 @@ fn hard_wrapped_prose_stays_one_unit_while_short_greeting_still_splits() {
         .filter_map(|u| greeting.quote(u))
         .collect();
     assert_eq!(greeting_quotes, ["Hi Alex,", "please sign the contract."]);
+
+    let unpunctuated = judge("Hi Owner\nwhat time works for you?", false);
+    assert_eq!(
+        answers(&unpunctuated),
+        [AskAnswer::Nothing, AskAnswer::AsksYouToReply]
+    );
+
+    let two_requests = judge("please sign the contract\nplease upload your ID.", false);
+    assert_eq!(
+        answers(&two_requests),
+        [AskAnswer::AsksYou, AskAnswer::AsksYou]
+    );
+
+    let after_header = judge("Previous task: cancelled\nplease sign the contract.", false);
+    assert_eq!(
+        answers(&after_header),
+        [AskAnswer::Nothing, AskAnswer::AsksYou]
+    );
 }

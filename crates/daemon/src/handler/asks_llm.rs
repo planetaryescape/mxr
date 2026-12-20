@@ -20,6 +20,7 @@ use tokio::time::Instant;
 const BATCH_CALLS: usize = 6;
 const BATCH_BUDGET: StdDuration = StdDuration::from_secs(15);
 const WORK_PAGE: u32 = 24;
+const MAX_WORK_PAGES: usize = 8;
 const MAX_UNIT_CHARS: usize = 600;
 const MAX_AUTHORED_MESSAGE_CHARS: usize = 2000;
 const MAX_PREDECESSOR_CHARS: usize = 600;
@@ -111,23 +112,149 @@ pub(crate) async fn enrich_account_with_budget(
         });
     };
     let since = now - Duration::days(DESK_WINDOW_DAYS);
-    let candidates = state
-        .store
-        .list_asks_llm_candidates(account, since, WORK_PAGE)
-        .await?;
-    if candidates.is_empty() {
-        return Ok(EnrichOutcome::default());
-    }
-
     let deadline = Instant::now() + BATCH_BUDGET;
     let mut calls = 0usize;
     let mut outcome = EnrichOutcome::default();
+    let mut cursor: Option<(i64, mxr_core::MessageId)> = None;
+    let mut stop_paging = false;
 
-    for (idx, candidate) in candidates.iter().enumerate() {
-        let selectable = selectable_units(&candidate.assessment);
-        if selectable.is_empty() {
+    for _ in 0..MAX_WORK_PAGES {
+        let candidates = state
+            .store
+            .list_asks_llm_candidates(
+                account,
+                since,
+                WORK_PAGE,
+                cursor.as_ref().map(|(date, id)| (*date, id)),
+            )
+            .await?;
+        if candidates.is_empty() {
+            break;
+        }
+        let page_full = candidates.len() >= usize::try_from(WORK_PAGE).unwrap_or(usize::MAX);
+        let next_cursor = candidates
+            .last()
+            .map(|candidate| (candidate.date, candidate.message_id.clone()));
+
+        for (idx, candidate) in candidates.iter().enumerate() {
+            let selectable = selectable_units(&candidate.assessment);
+            if selectable.is_empty() {
+                let mut updated = candidate.assessment.clone();
+                updated.llm_verdict = Some(AskLlmVerdict::NoAction);
+                if state
+                    .store
+                    .save_asks_llm_enrichment(
+                        account,
+                        &candidate.thread_id,
+                        candidate.input_revision,
+                        &candidate.assessment.input_fingerprint,
+                        &updated,
+                    )
+                    .await?
+                {
+                    outcome.enriched += 1;
+                }
+                continue;
+            }
+
+            let attempt_key = format!("asks:v4:{}", candidate.message_id);
+            if !runtime
+                .background_attempt_due(&attempt_key, &candidate.assessment.input_fingerprint)
+            {
+                continue;
+            }
+
+            if calls >= max_calls || Instant::now() >= deadline {
+                outcome.has_more_due = candidates[idx..].iter().any(|pending| {
+                    let key = format!("asks:v4:{}", pending.message_id);
+                    runtime.background_attempt_due(&key, &pending.assessment.input_fingerprint)
+                });
+                stop_paging = true;
+                break;
+            }
+
+            let predecessor_context = load_predecessor_context(state, &candidate.assessment).await;
+            let prompt = build_user_prompt(candidate, &selectable, predecessor_context.as_deref());
+            let req = CompletionRequest {
+                max_tokens: Some(250),
+                temperature: Some(0.0),
+                messages: vec![
+                    ChatMessage::system(guarded_system_prompt(SYSTEM_PROMPT)),
+                    ChatMessage::user(format!(
+                        "{}\n\nReturn JSON only.",
+                        wrap_untrusted_mail(&prompt)
+                    )),
+                ],
+            };
+
+            calls += 1;
+            let resp = match runtime.complete_background(req).await {
+                Ok(resp) => resp,
+                Err(LlmError::Disabled | LlmError::PrivacyBlocked(_)) => {
+                    stop_paging = true;
+                    break;
+                }
+                Err(error @ LlmError::CircuitOpen { .. }) => {
+                    runtime.record_background_failure(
+                        &attempt_key,
+                        &candidate.assessment.input_fingerprint,
+                        &error,
+                    );
+                    stop_paging = true;
+                    break;
+                }
+                Err(error) => {
+                    runtime.record_background_failure(
+                        &attempt_key,
+                        &candidate.assessment.input_fingerprint,
+                        &error,
+                    );
+                    tracing::warn!(
+                        message = %candidate.message_id,
+                        %error,
+                        "asks LLM judge failed; keeping deterministic assessment"
+                    );
+                    continue;
+                }
+            };
+
+            let parsed: LlmAskResponse = match serde_json::from_str(extract_json(&resp.content)) {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    runtime.record_background_attempt(
+                        &attempt_key,
+                        &candidate.assessment.input_fingerprint,
+                        false,
+                    );
+                    tracing::warn!(
+                        message = %candidate.message_id,
+                        %error,
+                        "asks LLM judge returned invalid JSON"
+                    );
+                    continue;
+                }
+            };
+
             let mut updated = candidate.assessment.clone();
-            updated.llm_verdict = Some(AskLlmVerdict::NoAction);
+            if !apply_llm_response(&mut updated, parsed) {
+                runtime.record_background_attempt(
+                    &attempt_key,
+                    &candidate.assessment.input_fingerprint,
+                    false,
+                );
+                tracing::warn!(
+                    message = %candidate.message_id,
+                    "asks LLM judge returned unrecognized verdict"
+                );
+                continue;
+            }
+
+            runtime.record_background_attempt(
+                &attempt_key,
+                &candidate.assessment.input_fingerprint,
+                true,
+            );
+
             if state
                 .store
                 .save_asks_llm_enrichment(
@@ -141,113 +268,12 @@ pub(crate) async fn enrich_account_with_budget(
             {
                 outcome.enriched += 1;
             }
-            continue;
         }
 
-        let attempt_key = format!("asks:v4:{}", candidate.message_id);
-        if !runtime.background_attempt_due(&attempt_key, &candidate.assessment.input_fingerprint) {
-            continue;
-        }
-
-        if calls >= max_calls || Instant::now() >= deadline {
-            outcome.has_more_due = candidates[idx..].iter().any(|pending| {
-                let key = format!("asks:v4:{}", pending.message_id);
-                runtime.background_attempt_due(&key, &pending.assessment.input_fingerprint)
-            });
+        if stop_paging || !page_full {
             break;
         }
-
-        let predecessor_context = load_predecessor_context(state, &candidate.assessment).await;
-        let prompt = build_user_prompt(candidate, &selectable, predecessor_context.as_deref());
-        let req = CompletionRequest {
-            max_tokens: Some(250),
-            temperature: Some(0.0),
-            messages: vec![
-                ChatMessage::system(guarded_system_prompt(SYSTEM_PROMPT)),
-                ChatMessage::user(format!(
-                    "{}\n\nReturn JSON only.",
-                    wrap_untrusted_mail(&prompt)
-                )),
-            ],
-        };
-
-        calls += 1;
-        let resp = match runtime.complete_background(req).await {
-            Ok(resp) => resp,
-            Err(LlmError::Disabled | LlmError::PrivacyBlocked(_)) => break,
-            Err(error @ LlmError::CircuitOpen { .. }) => {
-                runtime.record_background_failure(
-                    &attempt_key,
-                    &candidate.assessment.input_fingerprint,
-                    &error,
-                );
-                break;
-            }
-            Err(error) => {
-                runtime.record_background_failure(
-                    &attempt_key,
-                    &candidate.assessment.input_fingerprint,
-                    &error,
-                );
-                tracing::warn!(
-                    message = %candidate.message_id,
-                    %error,
-                    "asks LLM judge failed; keeping deterministic assessment"
-                );
-                continue;
-            }
-        };
-
-        let parsed: LlmAskResponse = match serde_json::from_str(extract_json(&resp.content)) {
-            Ok(parsed) => parsed,
-            Err(error) => {
-                runtime.record_background_attempt(
-                    &attempt_key,
-                    &candidate.assessment.input_fingerprint,
-                    false,
-                );
-                tracing::warn!(
-                    message = %candidate.message_id,
-                    %error,
-                    "asks LLM judge returned invalid JSON"
-                );
-                continue;
-            }
-        };
-
-        let mut updated = candidate.assessment.clone();
-        if !apply_llm_response(&mut updated, parsed) {
-            runtime.record_background_attempt(
-                &attempt_key,
-                &candidate.assessment.input_fingerprint,
-                false,
-            );
-            tracing::warn!(
-                message = %candidate.message_id,
-                "asks LLM judge returned unrecognized verdict"
-            );
-            continue;
-        }
-
-        runtime.record_background_attempt(
-            &attempt_key,
-            &candidate.assessment.input_fingerprint,
-            true,
-        );
-
-        if state
-            .store
-            .save_asks_llm_enrichment(
-                account,
-                &candidate.thread_id,
-                candidate.input_revision,
-                &candidate.assessment.input_fingerprint,
-                &updated,
-            )
-            .await?
-        {
-            outcome.enriched += 1;
-        }
+        cursor = next_cursor;
     }
 
     Ok(outcome)

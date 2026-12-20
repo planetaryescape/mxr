@@ -140,6 +140,7 @@ const ASKS_LLM_CANDIDATES: &str = "WITH inbox_threads AS MATERIALIZED (
              SELECT sl.id,
                     sl.thread_id,
                     sl.input_revision,
+                    sl.date,
                     sl.from_name,
                     sl.from_email,
                     sl.to_addrs,
@@ -159,6 +160,7 @@ const ASKS_LLM_CANDIDATES: &str = "WITH inbox_threads AS MATERIALIZED (
               AND a.policy_version = ?2
               AND a.input_revision = sl.input_revision
              WHERE json_extract(a.assessment_json, '$.pending_body') = 0
+               AND (?8 IS NULL OR sl.date < ?8 OR (sl.date = ?8 AND sl.id > ?9))
                AND (
                    sl.llm_verdict IS NULL
                    OR NOT EXISTS (
@@ -216,6 +218,7 @@ pub struct AsksLlmCandidate {
     pub message_id: MessageId,
     pub thread_id: ThreadId,
     pub input_revision: i64,
+    pub date: i64,
     pub from_name: Option<String>,
     pub from_email: String,
     pub to_addrs: String,
@@ -233,6 +236,7 @@ struct AsksLlmCandidateRow {
     id: String,
     thread_id: String,
     input_revision: i64,
+    date: i64,
     from_name: Option<String>,
     from_email: String,
     to_addrs: String,
@@ -514,6 +518,7 @@ impl super::Store {
         account: &AccountId,
         since: chrono::DateTime<chrono::Utc>,
         limit: u32,
+        before: Option<(i64, &MessageId)>,
     ) -> Result<Vec<AsksLlmCandidate>, sqlx::Error> {
         let context = asks_context_token().map_err(sqlx::Error::Io)?;
         let started_at = std::time::Instant::now();
@@ -527,6 +532,8 @@ impl super::Store {
             ))
             .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
             .bind(i64::from(limit))
+            .bind(before.map(|(date, _)| date))
+            .bind(before.map(|(_, id)| id.as_str()))
             .fetch_all(self.reader())
             .await?;
         trace_query("asks.llm_candidates", started_at, rows.len());
@@ -536,6 +543,7 @@ impl super::Store {
                     message_id: crate::decode_id(&row.id)?,
                     thread_id: crate::decode_id(&row.thread_id)?,
                     input_revision: row.input_revision,
+                    date: row.date,
                     from_name: row.from_name,
                     from_email: row.from_email,
                     to_addrs: row.to_addrs,

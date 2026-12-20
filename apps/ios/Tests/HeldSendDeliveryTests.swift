@@ -73,6 +73,25 @@ struct HeldSendDeliveryTests {
         store.keychain.delete()
     }
 
+    @Test func aComposerOpenedBeforeTheStoreCatchesUpBindsToTheAdoptedWorkspace() async throws {
+        let host = "workspace-race.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        StubURLProtocol.stub(host: host, .init(status: 200, body: #"{"session":{"draftId":"d1","draftPath":"d1.md","revision":1}}"#))
+        let current = try #require(store.credentials)
+        let moved = current.updatingWorkspace(id: "ws-2", generation: "2")
+        await store.api.updateCredentials(moved)
+        let early = try #require(DraftProfile(store: store))
+        #expect(early.namespace == current.cacheNamespace)
+
+        let model = ComposeModel(profile: early)
+        await model.start(trigger: ComposeTrigger(kind: "new"), store: store)
+        #expect(store.credentials == moved)
+        #expect(model.profile?.namespace == moved.cacheNamespace)
+        #expect(model.profile?.store === store)
+        store.keychain.delete()
+    }
+
     @Test func typingWhileASavedReplyRestoresKeepsTheSavedReply() async throws {
         let (store, dir) = Self.makeStore(host: "reply-restore.example", undoSeconds: 0)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -98,6 +117,37 @@ struct HeldSendDeliveryTests {
         await resumed.model?.discard()
     }
 
+    @Test func typingBeforeRestorationKeepsTheSavedReplyAndTheNewParagraph() async throws {
+        let host = "typing-before-restore.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let namespace = try #require(store.credentials?.cacheNamespace)
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "draft-1", namespace: namespace, accountID: "acc-1", threadID: "thr-1",
+            to: ["pat@example.com"], bodyMarkdown: "I booked the train.", serverDraftPath: "plan.md", serverRevision: 2
+        ))
+        StubURLProtocol.handle(host: host) { request, _ in
+            if request.url?.lastPathComponent == "restore" {
+                return .init(status: 200, body: #"{"session":{"draftId":"draft-1","draftPath":"plan.md","revision":2,"frontmatter":{"attach":["ticket.pdf"]}}}"#)
+            }
+            return .init(status: 200, body: #"{"session":{"draftId":"draft-1","draftPath":"plan.md","revision":3}}"#)
+        }
+        let trigger = ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1")
+        let reply = MailReplyDraft()
+        reply.update("Meet me", for: trigger, store: store)
+        reply.update("Meet me at noon.", for: trigger, store: store)
+        await reply.save()
+        let expected = "I booked the train.\n\nMeet me at noon."
+        #expect(reply.text == expected)
+        #expect(reply.model?.body == expected)
+        let restored = await store.cache.loadLocalDraft(forThread: "thr-1", namespace: namespace)
+        #expect(restored?.bodyMarkdown == expected)
+        #expect(restored?.attachmentPaths == ["ticket.pdf"])
+        let sent = try #require(StubURLProtocol.sentBodies(host: host).last)
+        let payload = try #require(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(payload["body"] as? String == expected)
+    }
+
     @Test func expandingWithAnUnavailableCacheKeepsTheLiveReplyUntilDiscard() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data().write(to: file)
@@ -108,7 +158,8 @@ struct HeldSendDeliveryTests {
         let draft = MailReplyDraft()
         draft.update("Thursday works.", for: trigger, store: store)
         await draft.save()
-        let expanded = await draft.expand(trigger)
+        let handoff = await draft.expand(trigger, store: store)
+        let expanded = try #require(handoff)
         let model = try #require(expanded.inlineReply?.model)
         #expect(model === draft.model)
         #expect(model.localSaveFailed)
@@ -270,6 +321,66 @@ struct HeldSendDeliveryTests {
         let newRecords = await store.cache.listLocalDrafts(namespace: other.cacheNamespace)
         #expect(oldRecords.isEmpty)
         #expect(newRecords.isEmpty)
+        #expect(StubURLProtocol.seen(host: host).isEmpty)
+    }
+
+    @Test func aNewReplyUsesTheGatewaysWorkspaceBeforeTheNextMailboxRefresh() async throws {
+        let host = "adopted-workspace.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer {
+            store.keychain.delete()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let registered = try #require(store.credentials)
+        let active = registered.updatingWorkspace(id: "ws-1", generation: "2")
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "old", namespace: registered.cacheNamespace, accountID: "acc-1", threadID: "thr-1", bodyMarkdown: "Previous"
+        ))
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "current", namespace: active.cacheNamespace, accountID: "acc-1", threadID: "thr-1",
+            bodyMarkdown: "Current", attachmentPaths: [], serverDraftPath: "current.md", serverRevision: 1
+        ))
+        await store.api.updateCredentials(active)
+        StubURLProtocol.stub(host: host, .init(status: 200, body: #"{"session":{"draftId":"current","draftPath":"current.md","revision":2}}"#))
+        let trigger = ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1")
+        let reply = MailReplyDraft()
+        await reply.restore(trigger, store: store)
+        #expect(reply.text == "Current")
+        #expect(store.credentials == active)
+        reply.update("Edited", for: trigger, store: store)
+        await reply.save()
+        let current = await store.cache.loadLocalDraft(forThread: "thr-1", namespace: active.cacheNamespace)
+        let previous = await store.cache.loadLocalDraft(forThread: "thr-1", namespace: registered.cacheNamespace)
+        #expect(current?.bodyMarkdown == "Edited")
+        #expect(previous?.bodyMarkdown == "Previous")
+        let update = try #require(StubURLProtocol.seen(host: host).last)
+        #expect(update.value(forHTTPHeaderField: "x-mxr-workspace") == active.workspaceHeaderJSON)
+    }
+
+    @Test func aReplyCannotReopenAfterTheConnectedUserChanges() async throws {
+        let host = "stale-composer.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let registered = try #require(store.credentials)
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "draft-1", namespace: registered.cacheNamespace, accountID: "acc-1", threadID: "thr-1", bodyMarkdown: "First"
+        ))
+        let trigger = ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1")
+        let reply = MailReplyDraft()
+        await reply.restore(trigger, store: store)
+        let before = await reply.expand(trigger, store: store)
+        #expect(before != nil)
+        store.credentials = nil
+        let signedOut = await reply.expand(trigger, store: store)
+        #expect(signedOut == nil)
+        let replacement = MxrCredentials(
+            serverURL: registered.serverURL, accessToken: "second-token", deviceName: "Test",
+            workspaceID: registered.workspaceID, recoveryGeneration: registered.recoveryGeneration
+        )
+        await store.api.updateCredentials(replacement)
+        store.credentials = replacement
+        let after = await reply.expand(trigger, store: store)
+        #expect(after == nil)
         #expect(StubURLProtocol.seen(host: host).isEmpty)
     }
 

@@ -123,6 +123,7 @@ public struct ComposeSheetView: View {
         NavigationStack {
             ScrollView {
                 composeFormContent
+                    .disabled(!model.hasStarted || model.isStarting)
             }
             .scrollDismissesKeyboard(.interactively)
             .background(theme.inkDesk.ignoresSafeArea())

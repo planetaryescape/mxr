@@ -415,8 +415,8 @@ public struct PersonPageView: View {
         guard !isSending, let namespace = store.credentials?.cacheNamespace else { return }
         replyFocused = false
         Task { [draft = reply] in
-            let trigger = await draft.expand(replyTrigger(conversation))
-            guard store.credentials?.cacheNamespace == namespace, !store.isSigningOut,
+            let trigger = await draft.expand(replyTrigger(conversation), store: store)
+            guard let trigger, store.credentials?.cacheNamespace == namespace, !store.isSigningOut,
                   draft === reply, !isSending, currentThreadID == conversation.thread_id else { return }
             store.activeCompose = trigger
         }
@@ -748,31 +748,30 @@ public struct PersonPageView: View {
         replyFocused = false
         reply.error = nil
         isSending = true
-        let namespace = store.credentials?.cacheNamespace
         Task { [draft = reply] in
             defer { isSending = false }
             do {
                 if store.isSampleMode {
                     await model.discard()
+                    guard draft === reply, model.profile?.store === store, currentThreadID == conversation.thread_id else { return }
                     holdSampleReply(conversation)
                 } else {
                     let report = try await model.safetyCheck()
-                    guard draft === reply else { return }
+                    guard draft === reply, model.profile?.store === store, currentThreadID == conversation.thread_id else { return }
                     if report.blocked || !report.warnings.isEmpty {
                         let trigger = await draft.expand(ComposeTrigger(
                             kind: model.kind,
                             messageID: model.replyToMessageID,
                             threadID: conversation.thread_id,
                             draftID: model.draftID
-                        ))
-                        guard draft === reply, !store.isSigningOut, namespace != nil,
-                              store.credentials?.cacheNamespace == namespace else { return }
+                        ), store: store)
+                        guard let trigger, draft === reply, model.profile?.store === store, currentThreadID == conversation.thread_id else { return }
                         store.activeCompose = trigger
                         return
                     }
                     try await model.deliver(overrideToken: nil, sendAt: nil, doneHere: false)
                 }
-                guard draft === reply else { return }
+                guard draft === reply, model.profile?.store === store else { return }
                 reply = MailReplyDraft()
                 isSending = false
                 advance(after: conversation.thread_id)

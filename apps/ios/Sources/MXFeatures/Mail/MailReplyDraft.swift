@@ -25,15 +25,18 @@ final class MailReplyDraft: Hashable {
 
     func restore(_ trigger: ComposeTrigger, store: AppStore) async {
         guard model == nil, store.activeCompose == nil, let threadID = trigger.threadID,
-              let namespace = store.credentials?.cacheNamespace else { return }
+              let session = store.credentials, !store.isSigningOut else { return }
         restoreToken &+= 1
         let token = restoreToken
         isRestoring = true
         defer { if restoreToken == token { isRestoring = false } }
-        let saved = await store.cache.loadLocalDraft(forThread: threadID, namespace: namespace)
-        guard !Task.isCancelled, saved != nil, model == nil, store.activeCompose == nil,
-              store.credentials?.cacheNamespace == namespace else { return }
-        start(trigger, store: store)
+        await store.syncClientCredentials()
+        guard !Task.isCancelled, token == restoreToken, let profile = DraftProfile(store: store),
+              profile.isSameSession(as: session) else { return }
+        let saved = await store.cache.loadLocalDraft(forThread: threadID, namespace: profile.namespace)
+        guard !Task.isCancelled, token == restoreToken, saved != nil, model == nil, store.activeCompose == nil,
+              profile.store === store else { return }
+        start(trigger, store: store, profile: profile)
         await preparation?.value
     }
 
@@ -45,7 +48,11 @@ final class MailReplyDraft: Hashable {
         if let model {
             if !isStarting { write(to: model) }
         } else if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            start(trigger, store: store)
+            guard let profile = DraftProfile(store: store) else {
+                error = "The connected mailbox changed. Copy your reply before leaving."
+                return
+            }
+            start(trigger, store: store, profile: profile)
         }
     }
 
@@ -55,8 +62,10 @@ final class MailReplyDraft: Hashable {
         await model?.saveNow()
     }
 
-    func expand(_ trigger: ComposeTrigger) async -> ComposeTrigger {
+    func expand(_ trigger: ComposeTrigger, store: AppStore) async -> ComposeTrigger? {
+        guard let profile = model?.profile ?? DraftProfile(store: store) else { return nil }
         await preparation?.value
+        guard profile.store === store else { return nil }
         var expanded = trigger
         expanded.inlineReply = self
         return expanded
@@ -74,21 +83,21 @@ final class MailReplyDraft: Hashable {
         }
     }
 
-    private func start(_ trigger: ComposeTrigger, store: AppStore) {
-        guard let profile = DraftProfile(store: store) else { return }
+    private func start(_ trigger: ComposeTrigger, store: AppStore, profile: DraftProfile) {
         let model = ComposeModel(profile: profile)
         self.model = model
-        let restoring = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         preparation = Task {
             await model.start(trigger: trigger, store: store, protectExistingReply: true)
             preparation = nil
-            guard profile.store != nil else { return }
+            guard model.profile?.store != nil else { return }
             if model.startedFromDraft {
-                if restoring && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                restoreRevision &+= 1
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     text = model.body
-                    restoreRevision &+= 1
+                    edited = false
                     return
                 }
+                if !model.body.isEmpty { text = model.body + "\n\n" + text }
             } else {
                 tail = String(model.body.drop(while: \.isNewline))
             }

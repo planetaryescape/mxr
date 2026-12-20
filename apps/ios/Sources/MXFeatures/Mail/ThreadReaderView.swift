@@ -833,8 +833,8 @@ public struct ThreadReaderView: View {
         let threadID = currentThreadID
         let draft = reply
         let trigger = ComposeTrigger(kind: kind, messageID: latest.id, threadID: threadID)
-        let expanded = kind == "forward" ? trigger : await draft.expand(trigger)
-        guard store.credentials?.cacheNamespace == namespace, !store.isSigningOut,
+        let expanded = kind == "forward" ? trigger : await draft.expand(trigger, store: store)
+        guard let expanded, store.credentials?.cacheNamespace == namespace, !store.isSigningOut,
               currentThreadID == threadID, reply === draft, !isSendingReply else { return }
         replyFocused = false
         replyProof = nil
@@ -874,6 +874,7 @@ public struct ThreadReaderView: View {
         defer { isSendingReply = false }
         do {
             let report = try await model.safetyCheck()
+            guard reply.model === model, model.profile?.store === store else { return }
             if report.blocked {
                 throw ComposeError.blocked(report.warnings.map(\.message))
             }
@@ -894,6 +895,7 @@ public struct ThreadReaderView: View {
         defer { isSendingReply = false }
         do {
             try await model.deliver(overrideToken: overrideToken, sendAt: nil, doneHere: false)
+            guard reply.model === model, model.profile?.store === store else { return }
             replyFocused = false
             resetReply()
         } catch {

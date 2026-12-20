@@ -40,6 +40,7 @@ To try the app without connecting a server, tap **Try with sample mail** on the 
 
 - Type below the message for a quick reply. Tap the expand button to keep writing in the full composer, change recipients or attach files.
 - Close the composer to keep the reply and its uploaded files. Open the conversation to resume it.
+- If you switch between **Reply** and **Reply all** on a saved draft, check who will get the message. Choose **Edit recipients** or **Keep draft recipients**.
 - Tap a recipient to edit the address. **Next** moves through the visible recipient fields, the subject and the message.
 - Tap a file to preview it. Touch and hold the file to share it or save it to Files.
 - Tap **Move** to move one message. Touch and hold **Move** to change where mail from that sender goes.

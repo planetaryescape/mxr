@@ -73,6 +73,25 @@ struct HeldSendDeliveryTests {
         store.keychain.delete()
     }
 
+    @Test func aComposerOpenedBeforeTheStoreCatchesUpBindsToTheAdoptedWorkspace() async throws {
+        let host = "workspace-race.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        StubURLProtocol.stub(host: host, .init(status: 200, body: #"{"session":{"draftId":"d1","draftPath":"d1.md","revision":1}}"#))
+        let current = try #require(store.credentials)
+        let moved = current.updatingWorkspace(id: "ws-2", generation: "2")
+        await store.api.updateCredentials(moved)
+        let early = try #require(DraftProfile(store: store))
+        #expect(early.namespace == current.cacheNamespace)
+
+        let model = ComposeModel(profile: early)
+        await model.start(trigger: ComposeTrigger(kind: "new"), store: store)
+        #expect(store.credentials == moved)
+        #expect(model.profile?.namespace == moved.cacheNamespace)
+        #expect(model.profile?.store === store)
+        store.keychain.delete()
+    }
+
     @Test func typingWhileASavedReplyRestoresKeepsTheSavedReply() async throws {
         let (store, dir) = Self.makeStore(host: "reply-restore.example", undoSeconds: 0)
         defer { try? FileManager.default.removeItem(at: dir) }

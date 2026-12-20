@@ -236,13 +236,13 @@ No icon stands for AI: never `sparkles`, `wand.and.stars`, `brain` or a robot (D
 
 ```
 ┌───────────────────────────────────────────────┐
-│ ( ⌕ Search                    )  ( ▦ )  ( ✎ ) │
+│ ( ⌕ Search                    )  ( ▦ )  ( ✎ ) │   ShellBottomBar, Liquid Glass
 └───────────────────────────────────────────────┘
-    Search capsule                  Boxes   Compose
+  Search capsule                   Boxes  Compose
 ```
 
-- The **Search** capsule fills the space to the left of Boxes. Tap it to open the search field and keyboard (4.12).
-- Tap **Boxes** between Search and Compose to switch lists (3.2). The button uses `square.grid.2x2` in a 52 pt glass circle.
+- **Search**: a glass capsule, 52 pt high, that fills the space left of the circles. It shows the search glyph and "Search" in `text2`. Tap opens the search sheet (4.12).
+- **Boxes** (`square.grid.2x2`): a 52 pt glass circle next to Compose, for one-handed reach (#1338). Tap opens the Boxes sheet (3.2).
 - **Compose**: a 52 pt glass circle tinted `signal`, with `square.and.pencil` in `onSignal`. Tap opens New message (4.11) with a selection haptic. Long press opens a menu: New message, and "Resume: <subject>" for the latest draft. It shows only when the server granted Send.
 - The bar is `ShellBottomBar` in a `GlassEffectContainer`, 16 pt in from each side, placed with `safeAreaInset(edge: .bottom)`.
 - **Where the bar shows.** On the Inbox home and on list pages: People, To do, Reading, Updates, Archive, Arrivals and every mailbox (`AppRoute.showsShellBar`). It hides on detail pages: a thread, a person, a to-do, a reading issue, a record, Settings, Accounts, Search and the Screener. It also hides while a mailbox is in multi-select. It slides in from the bottom and fades, in `motion.fast`.
@@ -978,7 +978,7 @@ The inline reply sits below the email on `inkLamp`. A 2 pt `signal` outline show
 
 - The same reply field appears on the person page and in a thread. It grows to eight lines as you type. During editing the bottom actions give way to **Expand** and **Send**. Expanding carries the text into the full composer.
 - A thread reply shows the recipients while editing. Expand the reply to change the recipient list or attach a file.
-- **One unsent reply per conversation.** Reopening a conversation brings the saved reply into view. A filename or count shows which files go with the reply. Tap it to review them in the full composer.
+- **One unsent reply per conversation.** Reopening a conversation brings the saved reply into view. A filename or count shows which files go with the reply. Tap it to review them in the full composer. A forward has its own draft.
 
 **New message** is a sheet at the large detent:
 
@@ -997,6 +997,7 @@ The inline reply sits below the email on `inkLamp`. A 2 pt `signal` outline show
 
 - Tap the recipients to edit them. **Next** moves through the visible address fields to Subject and then the message. **Send** and **Close** include the last typed address even if you skipped Next. Invalid addresses stay visible for correction. Send requires at least one recipient.
 - **Attachments.** Choose a file, a photo or video, or take a photo when a camera is available. Each file can be up to 25 MB. A row shows its name and upload status. Send waits for all uploads. A failed upload offers Retry and Remove.
+- **Replying offline.** If the server suggests different To or Cc addresses when the phone reconnects, compare the two lists. Choose one and tap Send again. Bcc stays as entered. Cancel keeps both options open.
 - **Durable drafts.** The draft saves locally on every pause of 600 ms and to the server after that. Closing keeps the draft, including references to uploaded files. If the server copy fails to update, the composer shows an error above Send and keeps the edits on this iPhone.
 - **Send menu** (long press Send): Send later, Send and done here. **Send later** opens the time sheet (presets plus natural language, as 4.4).
 - **Safety Check.** Before sending, the daemon's safety check runs (crate `safety`). If it finds something (an attachment mentioned but missing, a recipient outside the usual circle, reply all to many people, a gap left from Draft for me), Send opens a proof sheet listing each finding with **Fix** (jumps to it) and **Send anyway**. With no findings, Send sends.

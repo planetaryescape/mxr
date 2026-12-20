@@ -44,6 +44,8 @@ To try the app without connecting a server, tap **Try with sample mail** on the 
 - Tap a file to preview it. Touch and hold the file to share it or save it to Files.
 - Tap **Move** to move one message. Touch and hold **Move** to change where mail from that sender goes.
 
+If you start a reply offline, mxr checks the recipients when you reconnect and tap **Send**. A message can ask for replies at a different address. If the lists differ, choose **Use server list** or **Keep my list**. Check the addresses, then tap **Send** again. Your Bcc addresses stay the same.
+
 Tap a sign-in code in Inbox or Updates to copy it. The code stays on this iPhone. It leaves the clipboard after three minutes or when the code expires, whichever comes first.
 
 **Search** opens the keyboard. When offline, mxr searches the mail saved on this iPhone. Use **Boxes** between Search and Compose to switch lists.

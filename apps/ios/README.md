@@ -105,6 +105,6 @@ When archiving and exporting on a remote Mac over SSH:
 - `Config/`: App and extension entitlements (`Mxr.entitlements`, `MxrShareExtension.entitlements`) and generated `Info.plist`.
 - `Sources/MXCore/`: Keychain storage, typed API client (`MxrAPIClient.buildURL`), SSE event stream, SQLite WAL and FTS5 cache, outbox queue, HTML email canvas with tracker blocking, and bundled sample data.
 - `Sources/MXDesign/`: Four themes (Dark, Light, Eclipse, Paper), a type factory using the system font for every role, directional two-stage swipe rows, Core Haptics, Low Tide canvas, and shared controls.
-- `Sources/MXApp/`: Root app entry, `mxr://` and `mailto:` URL handling, background refresh, push registration, the single-stack shell with its bottom bar (Boxes, Search, Compose), and optimistic state store.
+- `Sources/MXApp/`: Root app entry, `mxr://` and `mailto:` URL handling, background refresh, push registration, the single-stack shell with its bottom bar (Search, Boxes, Compose), and optimistic state store.
 - `Sources/MXFeatures/`: Onboarding, Inbox home, Boxes sheet, Screener, People, Person page, To do, Updates, Arrivals, Reading, Newsletter reader, Archive, Mailbox lists, Thread reader, Compose, Search, Rules, Ask, Owed, Focus, Deliveries, Promises, Activity, Analytics, Subscriptions, and Settings.
 - [DESIGN_SPEC.md](DESIGN_SPEC.md): Full visual and interaction specification for iOS.

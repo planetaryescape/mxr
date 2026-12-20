@@ -333,7 +333,8 @@ struct HeldSendDeliveryTests {
         }
         let original = try #require(store.credentials)
         let other = original.updatingWorkspace(id: "other", generation: "2")
-        let model = ComposeModel(profile: try #require(DraftProfile(store: store)))
+        let profile = try #require(DraftProfile(store: store))
+        let model = ComposeModel(profile: profile)
         await store.api.updateCredentials(other)
         await model.start(trigger: ComposeTrigger(initialTo: "pat@example.com", initialBody: "For Pat"), store: store)
         await model.saveNow()

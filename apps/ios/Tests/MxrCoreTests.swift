@@ -24,6 +24,63 @@ struct MxrSignInCodeTests {
     }
 }
 
+struct MxrAttachmentDownloadTests {
+    private func client(host: String, limit: Int, fault: String = "") -> MxrAPIClient {
+        let bytes = Data("abcde".utf8)
+        let digest = MxrAPIClient.buildAttachmentChunkPlan(data: bytes, resourceID: "test", chunkSize: 3).sha256Hex
+        StubURLProtocol.handle(host: host) { request, _ in
+            guard let url = request.url else { return .init(status: 400, body: "{}") }
+            if url.lastPathComponent == "metadata" {
+                return .init(status: 200, body: """
+                {"message_id":"m","attachment_id":"a","filename":"note.txt","mime_type":"text/plain",
+                 "length_bytes":5,"max_chunk_bytes":\(limit),"sha256":"\(digest)"}
+                """)
+            }
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            guard let offset = Int(query.first { $0.name == "offset" }?.value ?? ""),
+                  let length = Int(query.first { $0.name == "length" }?.value ?? ""),
+                  length > 0, length <= limit, offset + length <= bytes.count else {
+                return .init(status: 422, body: "{}")
+            }
+            var part = bytes.subdata(in: offset..<(offset + length))
+            if fault == "short" { part.removeLast() }
+            if fault == "corrupt" { part[0] = 0 }
+            return .init(status: 200, body: """
+            {"message_id":"m","attachment_id":"a","offset":\(fault == "offset" ? offset + 1 : offset),"data_base64":"\(part.base64EncodedString())"}
+            """)
+        }
+        let credentials = MxrCredentials(serverURL: "https://\(host)", accessToken: "test-token", deviceName: "Test")
+        return MxrAPIClient(credentials: credentials, protocolClasses: [StubURLProtocol.self])
+    }
+
+    @Test(arguments: [262144, 3])
+    func requestsOnlyRemainingBytes(limit: Int) async throws {
+        let host = "download-\(limit).example"
+        let api = client(host: host, limit: limit)
+        let (data, filename, _) = try await api.downloadAttachment(messageID: "m", attachmentID: "a")
+        #expect(data == Data("abcde".utf8))
+        #expect(filename == "note.txt")
+        #expect(StubURLProtocol.seen(host: host).count == (limit == 3 ? 3 : 2))
+    }
+
+    @Test(arguments: ["short", "corrupt", "offset", "zero"])
+    func rejectsInvalidTransfers(fault: String) async {
+        let api = client(host: "invalid-\(fault).example", limit: fault == "zero" ? 0 : 3, fault: fault)
+        await #expect(throws: MxrAPIError.self) {
+            _ = try await api.downloadAttachment(messageID: "m", attachmentID: "a")
+        }
+    }
+
+    @Test func stagedFileGoesAwayWhenTheReaderReleasesIt() throws {
+        var item: StagedMailAttachment? = try StagedMailAttachment(data: Data("hello".utf8), name: "../plan.txt")
+        let url = try #require(item?.url)
+        #expect(url.lastPathComponent == ".._plan.txt")
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        item = nil
+        #expect(!FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
+    }
+}
+
 struct MxrWireDecodingTests {
     private func fixtureData(_ name: String) throws -> Data {
         let bundle = Bundle(for: BundleFinder.self)

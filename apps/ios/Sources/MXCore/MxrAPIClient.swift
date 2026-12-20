@@ -780,10 +780,14 @@ public actor MxrAPIClient {
             "/api/v1/mail/attachments/transfer/metadata",
             body: MetaBody(message_id: messageID, attachment_id: attachmentID)
         )
+        guard meta.message_id == messageID, meta.attachment_id == attachmentID, meta.max_chunk_bytes > 0 else {
+            throw MxrAPIError.decodingFailed("Invalid attachment details.")
+        }
         var assembled = Data()
         var offset: UInt64 = 0
-        let chunkLen = max(meta.max_chunk_bytes, 65536)
         while offset < meta.length_bytes {
+            try Task.checkCancellation()
+            let chunkLen = min(meta.max_chunk_bytes, meta.length_bytes - offset)
             let chunk: MxrAttachmentChunk = try await get(
                 "/api/v1/mail/attachments/transfer/chunk",
                 query: [
@@ -793,9 +797,16 @@ public actor MxrAPIClient {
                     URLQueryItem(name: "length", value: String(chunkLen))
                 ]
             )
-            guard let bytes = Data(base64Encoded: chunk.data_base64), !bytes.isEmpty else { break }
+            guard chunk.message_id == messageID, chunk.attachment_id == attachmentID, chunk.offset == offset,
+                  let bytes = Data(base64Encoded: chunk.data_base64), UInt64(bytes.count) == chunkLen else {
+                throw MxrAPIError.decodingFailed("Incomplete attachment. Try the download again.")
+            }
             assembled.append(bytes)
-            offset += UInt64(bytes.count)
+            offset += chunkLen
+        }
+        let digest = SHA256.hash(data: assembled).map { String(format: "%02x", $0) }.joined()
+        guard digest == meta.sha256 else {
+            throw MxrAPIError.decodingFailed("The downloaded file differs from the original. Try again.")
         }
         return (assembled, meta.filename, meta.mime_type)
     }

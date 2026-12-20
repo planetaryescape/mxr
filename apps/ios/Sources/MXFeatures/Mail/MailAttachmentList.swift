@@ -9,9 +9,10 @@ struct MailAttachmentList: View {
     let attachments: [MxrAttachmentMeta]
 
     @State private var busyAttachmentID: String?
-    @State private var previewURL: URL?
-    @State private var shareItem: MailURLItem?
-    @State private var exportURL: URL?
+    @State private var preview: StagedMailAttachment?
+    @State private var shareItem: StagedMailAttachment?
+    @State private var export: StagedMailAttachment?
+    @State private var showsExport = false
     @State private var attachmentError: String?
 
     init(messageID: String, attachments: [MxrAttachmentMeta]) {
@@ -30,7 +31,7 @@ struct MailAttachmentList: View {
             ForEach(attachments) { file in
                 Button {
                     Task {
-                        if let url = await fetch(file) { previewURL = url }
+                        preview = await fetch(file)
                     }
                 } label: {
                     HStack(spacing: MXSpace.m) {
@@ -69,14 +70,16 @@ struct MailAttachmentList: View {
                 .contextMenu {
                     Button {
                         Task {
-                            if let url = await fetch(file) { shareItem = MailURLItem(url: url) }
+                            shareItem = await fetch(file)
                         }
                     } label: {
                         Label("Share", systemImage: MXGlyph.share.systemName)
                     }
                     Button {
                         Task {
-                            if let url = await fetch(file) { exportURL = url }
+                            guard let file = await fetch(file) else { return }
+                            export = file
+                            showsExport = true
                         }
                     } label: {
                         Label("Save to Files", systemImage: MXGlyph.folder.systemName)
@@ -91,15 +94,13 @@ struct MailAttachmentList: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .quickLookPreview($previewURL)
+        .quickLookPreview(Binding(get: { preview?.url }, set: { if $0 == nil { preview = nil } }))
         .sheet(item: $shareItem) { item in
             MailShareSheet(items: [item.url])
                 .presentationDetents([.medium, .large])
         }
-        .fileMover(
-            isPresented: Binding(get: { exportURL != nil }, set: { if !$0 { exportURL = nil } }),
-            file: exportURL
-        ) { result in
+        .fileMover(isPresented: $showsExport, file: export?.url) { result in
+            export = nil
             switch result {
             case .success(let url):
                 store.showToast(UndoToastState(message: "Saved \(url.lastPathComponent) to Files", glyphName: MXGlyph.folder.systemName, canUndo: false))
@@ -108,11 +109,19 @@ struct MailAttachmentList: View {
                     attachmentError = "Could not save the file. \(error.localizedDescription)"
                 }
             }
+        } onCancellation: {
+            export = nil
+        }
+        .onChange(of: store.credentials?.cacheNamespace) { _, _ in
+            preview = nil
+            shareItem = nil
+            showsExport = false
+            export = nil
         }
     }
 
-    private func fetch(_ file: MxrAttachmentMeta) async -> URL? {
-        guard busyAttachmentID == nil else { return nil }
+    private func fetch(_ file: MxrAttachmentMeta) async -> StagedMailAttachment? {
+        guard busyAttachmentID == nil, let namespace = store.credentials?.cacheNamespace else { return nil }
         attachmentError = nil
         if store.isSampleMode {
             attachmentError = "Sample mail has no real files to open."
@@ -122,13 +131,8 @@ struct MailAttachmentList: View {
         defer { busyAttachmentID = nil }
         do {
             let (data, filename, _) = try await store.api.downloadAttachment(messageID: messageID, attachmentID: file.id)
-            let folder = FileManager.default.temporaryDirectory
-                .appendingPathComponent("mxr-attachments", isDirectory: true)
-                .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent(ThreadFiles.safeName(filename.isEmpty ? file.filename : filename))
-            try data.write(to: url, options: .atomic)
-            return url
+            guard !Task.isCancelled, namespace == store.credentials?.cacheNamespace else { return nil }
+            return try StagedMailAttachment(data: data, name: filename.isEmpty ? file.filename : filename)
         } catch {
             MXHaptics.shared.failure()
             attachmentError = "Could not open \(file.filename). \(error.localizedDescription)"
@@ -137,8 +141,31 @@ struct MailAttachmentList: View {
     }
 }
 
-private enum ThreadFiles {
-    static func safeName(_ name: String) -> String {
+final class StagedMailAttachment: Identifiable {
+    let url: URL
+    private let folder: URL
+
+    init(data: Data, name: String) throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mxr-attachments", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(Self.safeName(name))
+        do {
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw error
+        }
+        self.folder = folder
+        self.url = url
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private static func safeName(_ name: String) -> String {
         let cleaned = name
             .replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: ":", with: "_")

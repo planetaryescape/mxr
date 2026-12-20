@@ -39,19 +39,13 @@ final class UndoSendGate {
 final class DraftProfile {
     let namespace: String
     let api: MxrAPIClient
-    private let credentials: MxrCredentials
     private weak var source: AppStore?
 
     init?(store: AppStore) {
         guard !store.isSigningOut, let credentials = store.credentials else { return nil }
         self.source = store
-        self.credentials = credentials
         self.namespace = credentials.cacheNamespace
         self.api = MxrAPIClient(boundTo: credentials, sharingTransportWith: store.api)
-    }
-
-    func isSameSession(as other: MxrCredentials) -> Bool {
-        credentials.serverURL == other.serverURL && credentials.accessToken == other.accessToken
     }
 
     var store: AppStore? {
@@ -131,7 +125,6 @@ enum HeldSendDelivery {
 
     @discardableResult
     static func deliver(_ request: Request, store: AppStore) async throws -> Task<Void, Never>? {
-        await store.syncClientCredentials()
         guard let profile = DraftProfile(store: store) else { throw ComposeError.notOnServer }
         let operationID = Self.operationID(draftID: request.draftID, expectedRevision: request.expectedRevision)
         let seconds = max(store.undoSendSeconds, 0)
@@ -608,11 +601,6 @@ final class ComposeModel {
     func start(trigger: ComposeTrigger, store: AppStore, protectExistingReply: Bool = false) async {
         guard !hasStarted else { return }
         hasStarted = true
-        await store.syncClientCredentials()
-        if let current = store.credentials, let stale = profile,
-           stale.namespace != current.cacheNamespace, stale.isSameSession(as: current) {
-            profile = nil
-        }
         if profile == nil { profile = DraftProfile(store: store) }
         guard profile?.store === store else {
             saveError = "The connected mailbox changed. Reopen the draft in its original mailbox."

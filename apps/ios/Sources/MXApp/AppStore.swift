@@ -471,11 +471,6 @@ public final class AppStore {
         isSSEConnected = false
     }
 
-    func syncClientCredentials() async {
-        guard let updated = await api.currentCredentials() else { return }
-        adoptClientCredentials(updated)
-    }
-
     func adoptClientCredentials(_ updated: MxrCredentials) {
         guard !isSigningOut, let current = credentials, updated != current,
               updated.serverURL == current.serverURL, updated.accessToken == current.accessToken else { return }
@@ -587,7 +582,9 @@ public final class AppStore {
             MXNotificationManager.shared.seedDeliveredIDs(from: now, codes: cds)
             Task { await syncPushRegistration() }
 
-            await syncClientCredentials()
+            if let updated = await api.currentCredentials() {
+                adoptClientCredentials(updated)
+            }
 
             await cache.saveSnapshot(accs, key: "accounts", namespace: ns)
             await cache.saveSnapshot(fresh, key: "freshness", namespace: ns)

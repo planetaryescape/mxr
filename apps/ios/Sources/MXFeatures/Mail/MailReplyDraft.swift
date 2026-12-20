@@ -82,7 +82,7 @@ final class MailReplyDraft: Hashable {
         preparation = Task {
             await model.start(trigger: trigger, store: store, protectExistingReply: true)
             preparation = nil
-            guard model.profile?.store != nil else { return }
+            guard profile.store != nil else { return }
             if model.startedFromDraft {
                 if restoring && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     text = model.body

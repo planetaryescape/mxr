@@ -36,7 +36,12 @@ struct MailReplyScroll: ViewModifier {
         content
             .scrollDismissesKeyboard(.interactively)
             .scrollPosition($position)
-            .defaultScrollAnchor(focused ? .bottom : nil, for: .sizeChanges)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                let insets = geometry.contentInsets
+                return max(0, geometry.contentSize.height + insets.top + insets.bottom - geometry.containerSize.height)
+            } action: { previous, bottom in
+                if focused, bottom > previous { position.scrollTo(y: bottom) }
+            }
             .onChange(of: focused) { _, editing in
                 if editing { position.scrollTo(edge: .bottom) }
             }

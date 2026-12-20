@@ -137,7 +137,7 @@ struct MailAttachmentList: View {
     }
 
     private func fetch(_ file: MxrAttachmentMeta) async -> StagedMailAttachment? {
-        guard busyAttachmentID == nil, let namespace = store.credentials?.cacheNamespace else { return nil }
+        guard busyAttachmentID == nil, let profile = DraftProfile(store: store) else { return nil }
         attachmentError = nil
         if store.isSampleMode {
             attachmentError = "Sample mail has no real files to open."
@@ -146,8 +146,8 @@ struct MailAttachmentList: View {
         busyAttachmentID = file.id
         defer { busyAttachmentID = nil }
         do {
-            let (data, filename, _) = try await store.api.downloadAttachment(messageID: messageID, attachmentID: file.id)
-            guard !Task.isCancelled, namespace == store.credentials?.cacheNamespace else { return nil }
+            let (data, filename, _) = try await profile.api.downloadAttachment(messageID: messageID, attachmentID: file.id)
+            guard !Task.isCancelled, profile.store != nil else { return nil }
             return try StagedMailAttachment(data: data, name: filename.isEmpty ? file.filename : filename)
         } catch {
             MXHaptics.shared.failure()
@@ -161,10 +161,16 @@ final class StagedMailAttachment {
     let url: URL
     private let folder: URL
 
-    init(data: Data, name: String) throws {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mxr-attachments", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    private static func directory(in base: URL) -> URL {
+        base.appendingPathComponent("mxr-attachments", isDirectory: true)
+    }
+
+    static func clearTemporaryCopies(in base: URL = FileManager.default.temporaryDirectory) {
+        try? FileManager.default.removeItem(at: directory(in: base))
+    }
+
+    init(data: Data, name: String, in base: URL = FileManager.default.temporaryDirectory) throws {
+        let folder = Self.directory(in: base).appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(Self.safeName(name))
         do {

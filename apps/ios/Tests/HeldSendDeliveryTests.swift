@@ -156,10 +156,160 @@ struct HeldSendDeliveryTests {
         await model.start(trigger: ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1"), store: store)
         model.body = "Updated"
         await #expect(throws: ComposeError.self) { try await model.safetyCheck() }
-        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.path } == ["/api/v1/mail/compose/session/restore"])
+        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.path } == Array(repeating: "/api/v1/mail/compose/session/restore", count: 2))
         let saved = await store.cache.loadLocalDraft(forThread: "thr-1", namespace: namespace)
         #expect(saved?.bodyMarkdown == "Updated")
         #expect(saved?.attachmentPaths == nil)
+
+        StubURLProtocol.handle(host: host) { request, _ in
+            switch request.url?.lastPathComponent {
+            case "restore":
+                .init(status: 200, body: #"{"session":{"draftId":"draft-1","draftPath":"online.md","revision":2,"bodyMarkdown":"Before","frontmatter":{"attach":["files/plan.pdf"]}}}"#)
+            case "update":
+                .init(status: 200, body: #"{"session":{"draftId":"draft-1","draftPath":"online.md","revision":3}}"#)
+            case "safety-check":
+                .init(status: 200, body: #"{"report":{"blocked":false}}"#)
+            default:
+                .init(status: 404, body: "{}")
+            }
+        }
+        _ = try await model.safetyCheck()
+        #expect(model.body == "Updated")
+        #expect(model.uploadedAttachmentPaths == ["files/plan.pdf"])
+        #expect(model.draftPath == "online.md")
+        #expect(model.saveError == nil)
+    }
+
+    @Test func discardingAnOlderPhoneReplyLeavesTheNewerServerDraftAlone() async throws {
+        let host = "changed-legacy-draft.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let namespace = try #require(store.credentials?.cacheNamespace)
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "draft-1", namespace: namespace, accountID: "acc-1", threadID: "thr-1",
+            bodyMarkdown: "First draft", serverDraftPath: "draft-1.md", serverRevision: 2
+        ))
+        StubURLProtocol.stub(host: host, .init(status: 200, body: #"{"session":{"draftId":"draft-1","draftPath":"draft-1.md","revision":3,"bodyMarkdown":"Desktop text","frontmatter":{"attach":["files/new.pdf"]}}}"#))
+        let model = ComposeModel()
+        await model.start(trigger: ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1"), store: store)
+        #expect(model.body == "First draft")
+        model.body = "Phone text"
+        await #expect(throws: ComposeError.self) { try await model.safetyCheck() }
+        #expect(model.saveError?.contains("server draft changed") == true)
+        let saved = await store.cache.loadLocalDraft(forThread: "thr-1", namespace: namespace)
+        #expect(saved?.bodyMarkdown == "Phone text")
+        #expect(saved?.attachmentPaths == nil)
+        #expect(saved?.serverRevision == 2)
+        await model.discard()
+        let remaining = await store.cache.listLocalDrafts(namespace: namespace)
+        #expect(remaining.isEmpty)
+        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["restore", "restore"])
+    }
+
+    @Test func switchingMailboxesBeforePreparationDoesNotSaveOrSendTheReply() async throws {
+        let host = "switch-reply.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let original = try #require(store.credentials)
+        let other = original.updatingWorkspace(id: "other", generation: "2")
+        let draft = MailReplyDraft()
+        draft.update("For Pat", for: ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1"), store: store)
+        store.credentials = other
+        await store.api.updateCredentials(other)
+        await draft.save()
+        let model = try #require(draft.model)
+        await #expect(throws: ComposeError.self) { try await model.deliver(overrideToken: nil, sendAt: nil, doneHere: false) }
+        let oldRecords = await store.cache.listLocalDrafts(namespace: original.cacheNamespace)
+        let newRecords = await store.cache.listLocalDrafts(namespace: other.cacheNamespace)
+        #expect(oldRecords.isEmpty)
+        #expect(newRecords.isEmpty)
+        #expect(StubURLProtocol.seen(host: host).isEmpty)
+    }
+
+    @Test func aChangedGatewayBlocksTheBoundClientBeforeAnyUpload() async throws {
+        let host = "changed-gateway.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let profile = try #require(DraftProfile(store: store))
+        let original = try #require(store.credentials)
+        await store.api.updateCredentials(original.updatingWorkspace(id: "other", generation: "1"))
+        await #expect(throws: MxrAPIError.self) {
+            try await profile.api.uploadComposeAttachment(
+                draftPath: "draft.md", accountID: "acc-1", draftID: "draft-1",
+                filename: "plan.txt", mimeType: "text/plain", data: Data("private".utf8)
+            )
+        }
+        #expect(StubURLProtocol.seen(host: host).isEmpty)
+    }
+
+    @Test func aFilePickedDuringStartupSurvivesSessionRestoration() async throws {
+        let host = "early-file.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        StubURLProtocol.handle(host: host) { request, data in
+            let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            switch body?["operation"] as? String {
+            case "begin":
+                return .init(status: 200, body: #"{"draft_id":"draft-1","revision":1}"#)
+            case "chunk":
+                return .init(status: 200, body: #"{"ok":true}"#)
+            case "finalize":
+                return .init(status: 200, body: #"{"draft_id":"draft-1","revision":2,"path":"files/plan.txt","filename":"plan.txt","size_bytes":5}"#)
+            default:
+                return .init(status: 200, body: #"{"session":{"draftId":"draft-1","draftPath":"draft.md","revision":1,"frontmatter":{"attach":[]}}}"#)
+            }
+        }
+        let model = ComposeModel()
+        let problem = model.addAttachment(name: "plan.txt", mimeType: "text/plain", data: Data("hello".utf8))
+        #expect(problem == nil)
+        await model.start(trigger: ComposeTrigger(), store: store)
+        await model.saveNow()
+        #expect(model.uploadedAttachmentPaths == ["files/plan.txt"])
+        #expect(model.attachments.first?.data == nil)
+        #expect(StubURLProtocol.seen(host: host).filter { $0.url?.lastPathComponent == "attachment" }.count == 3)
+    }
+
+    @Test func aFailedReplacementRetainsTheLocalKeyUntilAnotherSaveSucceeds() async throws {
+        let host = "retry-draft.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let namespace = try #require(store.credentials?.cacheNamespace)
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "phone", namespace: namespace, accountID: "acc-1", threadID: "thr-1", bodyMarkdown: "Phone"
+        ))
+        await store.cache.saveLocalDraft(LocalDraftRecord(id: "online", namespace: "other", accountID: "acc-2", bodyMarkdown: "Other"))
+        StubURLProtocol.stub(host: host, .init(status: 200, body: #"{"session":{"draftId":"online","draftPath":"draft.md","revision":1}}"#))
+        let model = ComposeModel()
+        await model.start(trigger: ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1"), store: store)
+        await model.saveNow(requireServer: true)
+        #expect(model.localSaveFailed)
+        #expect(model.localDraftID == "phone")
+        let untouched = await store.cache.listLocalDrafts(namespace: "other")
+        #expect(untouched.map(\.bodyMarkdown) == ["Other"])
+        await store.cache.clearNamespace("other")
+        await model.saveNow()
+        #expect(!model.localSaveFailed)
+        #expect(model.localDraftID == "online")
+        let records = await store.cache.listLocalDrafts(namespace: namespace)
+        #expect(records.map(\.id) == ["online"])
+        await model.discard()
+        let after = await store.cache.listLocalDrafts(namespace: namespace)
+        #expect(after.isEmpty)
+    }
+
+    @Test func switchingReplyActionsCallsOutTheCurrentRecipientsWithoutChangingThem() {
+        let model = ComposeModel()
+        model.kind = "reply_all"
+        model.to = ["pat@example.com"]
+        model.cc = ["alex@example.com"]
+        model.bcc = ["copy@example.com"]
+        #expect(model.replyAudienceChange(for: "reply_all") == nil)
+        let message = model.replyAudienceChange(for: "reply")
+        #expect(message?.contains("Cc alex@example.com") == true)
+        #expect(message?.contains("Bcc copy@example.com") == true)
+        model.kind = "reply"
+        #expect(model.replyAudienceChange(for: "reply_all")?.contains("To pat@example.com") == true)
+        #expect(model.allRecipients == ["pat@example.com", "alex@example.com", "copy@example.com"])
     }
 
     @Test func sendingAnOfflineReplyStartsOneSessionAndChecksTheEditedDraft() async throws {

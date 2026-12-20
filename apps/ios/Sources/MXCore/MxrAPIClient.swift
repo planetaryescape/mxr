@@ -77,6 +77,7 @@ public actor MxrAPIClient {
     public static let protocolHeader = "x-mxr-protocol"
 
     private var credentials: MxrCredentials?
+    private let credentialSource: MxrAPIClient?
     private let session: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
@@ -84,6 +85,7 @@ public actor MxrAPIClient {
 
     public init(credentials: MxrCredentials? = nil, protocolClasses: [AnyClass]? = nil) {
         self.credentials = credentials
+        self.credentialSource = nil
         let config = URLSessionConfiguration.default
         if let protocolClasses { config.protocolClasses = protocolClasses }
         config.timeoutIntervalForRequest = 20
@@ -93,6 +95,22 @@ public actor MxrAPIClient {
         self.session = URLSession(configuration: config)
         self.decoder = MxrJSON.makeDecoder()
         self.encoder = MxrJSON.makeEncoder()
+    }
+
+    init(boundTo credentials: MxrCredentials, sharingTransportWith source: MxrAPIClient) {
+        self.credentials = credentials
+        self.credentialSource = source
+        self.session = source.session
+        self.decoder = MxrJSON.makeDecoder()
+        self.encoder = MxrJSON.makeEncoder()
+    }
+
+    private func checkBinding() async throws {
+        guard let credentialSource else { return }
+        guard let credentials, let active = await credentialSource.currentCredentials(),
+              active.cacheNamespace == credentials.cacheNamespace, active.accessToken == credentials.accessToken else {
+            throw MxrAPIError.unauthorized("The connected mailbox changed.")
+        }
     }
 
     public func updateCredentials(_ newCredentials: MxrCredentials?) {
@@ -1517,6 +1535,7 @@ public actor MxrAPIClient {
         baseHost: String,
         captureWorkspace: Bool
     ) async throws -> (Data, HTTPURLResponse) {
+        try await checkBinding()
         var req = req
         req.setValue(String(Self.expectedProtocol), forHTTPHeaderField: Self.protocolHeader)
         let data: Data
@@ -1529,7 +1548,8 @@ public actor MxrAPIClient {
         guard let http = response as? HTTPURLResponse else {
             throw MxrAPIError.unreachable(baseHost)
         }
-        if captureWorkspace,
+        try await checkBinding()
+        if captureWorkspace, credentialSource == nil,
            let wsHeader = http.value(forHTTPHeaderField: "x-mxr-workspace"),
            let wsData = wsHeader.data(using: .utf8),
            let ws = try? decoder.decode(MxrWorkspaceIdentity.self, from: wsData),

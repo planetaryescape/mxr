@@ -413,11 +413,12 @@ public struct PersonPageView: View {
     }
 
     private func expandReply(_ conversation: MxrConversationData) {
-        guard !isSending else { return }
+        guard !isSending, let namespace = store.credentials?.cacheNamespace else { return }
         replyFocused = false
         Task { [draft = reply] in
             let trigger = await draft.expand(replyTrigger(conversation))
-            guard draft === reply, !isSending, currentThreadID == conversation.thread_id else { return }
+            guard store.credentials?.cacheNamespace == namespace, !store.isSigningOut,
+                  draft === reply, !isSending, currentThreadID == conversation.thread_id else { return }
             store.activeCompose = trigger
         }
     }

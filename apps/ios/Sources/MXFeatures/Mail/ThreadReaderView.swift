@@ -841,12 +841,13 @@ public struct ThreadReaderView: View {
     }
 
     private func openCompose(kind: String) async {
-        guard let latest = messages.last, !isSendingReply else { return }
+        guard let latest = messages.last, !isSendingReply, let namespace = store.credentials?.cacheNamespace else { return }
         let threadID = currentThreadID
         let draft = reply
         let trigger = ComposeTrigger(kind: kind, messageID: latest.id, threadID: threadID)
         let expanded = kind == "forward" ? trigger : await draft.expand(trigger)
-        guard currentThreadID == threadID, reply === draft, !isSendingReply else { return }
+        guard store.credentials?.cacheNamespace == namespace, !store.isSigningOut,
+              currentThreadID == threadID, reply === draft, !isSendingReply else { return }
         replyFocused = false
         replyProof = nil
         store.activeCompose = expanded

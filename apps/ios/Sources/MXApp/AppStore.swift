@@ -133,6 +133,7 @@ public final class AppStore {
     public let sse: MxrSSEClient
 
     public var credentials: MxrCredentials?
+    private(set) var isSigningOut = false
     public var selectedAccountID: String?
 
     public var themeModeRaw: String {
@@ -402,8 +403,13 @@ public final class AppStore {
     }
 
     public func signOut() async {
+        guard !isSigningOut else { return }
+        isSigningOut = true
+        defer { isSigningOut = false }
         prefetchTask?.cancel()
         prefetchTask = nil
+        activeCompose = nil
+        dismissToast()
         await sse.stop()
         sseStarted = false
         if let creds = credentials, !creds.isSampleMode {
@@ -416,6 +422,7 @@ public final class AppStore {
         keychain.delete()
         await api.updateCredentials(nil)
         credentials = nil
+        StagedMailAttachment.clearTemporaryCopies()
         accounts = []
         selectedAccountID = nil
         freshness = nil
@@ -681,6 +688,7 @@ public final class AppStore {
         async let threadTask: MxrThreadResponse? = Self.fetchOptionalThread(api: api, threadID: threadID)
 
         let (msgs, now, inbox, dr, fresh, thread) = await (msgsTask, nowTask, inboxTask, draftsTask, freshTask, threadTask)
+        guard credentials?.cacheNamespace == ns else { return }
         if let msgs {
             messagesData = msgs
             messagesLoadFailed = false

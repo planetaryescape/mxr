@@ -8,6 +8,7 @@ struct MxrApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        StagedMailAttachment.clearTemporaryCopies()
         MxrBackgroundRefresh.register()
     }
 

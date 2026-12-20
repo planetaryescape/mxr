@@ -400,7 +400,8 @@ public actor MxrCacheStore {
         let sql = """
         INSERT INTO local_drafts (id, namespace, thread_id, payload, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5)
-        ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id, payload = excluded.payload, updated_at = excluded.updated_at;
+        ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id, payload = excluded.payload, updated_at = excluded.updated_at
+        WHERE local_drafts.namespace = excluded.namespace;
         """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
@@ -415,10 +416,16 @@ public actor MxrCacheStore {
         let bound = data.withUnsafeBytes { raw in
             sqlite3_bind_blob(stmt, 4, raw.baseAddress, size, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         }
-        guard bound == SQLITE_OK, sqlite3_bind_double(stmt, 5, draft.updatedAt.timeIntervalSince1970) == SQLITE_OK,
-              sqlite3_step(stmt) == SQLITE_DONE else { return false }
-        if let previousID, previousID != draft.id {
-            deleteLocalDraft(id: previousID)
+        guard bound == SQLITE_OK, sqlite3_bind_double(stmt, 5, draft.updatedAt.timeIntervalSince1970) == SQLITE_OK else { return false }
+        guard let previousID, previousID != draft.id else {
+            return sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db) == 1
+        }
+        guard sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
+        guard sqlite3_step(stmt) == SQLITE_DONE, sqlite3_changes(db) == 1,
+              deleteLocalDraft(id: previousID, namespace: draft.namespace),
+              sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else {
+            sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+            return false
         }
         return true
     }
@@ -461,14 +468,16 @@ public actor MxrCacheStore {
         return out
     }
 
-    public func deleteLocalDraft(id: String) {
-        guard let db else { return }
-        let sql = "DELETE FROM local_drafts WHERE id = ?1;"
+    @discardableResult
+    public func deleteLocalDraft(id: String, namespace: String) -> Bool {
+        guard let db else { return false }
+        let sql = "DELETE FROM local_drafts WHERE id = ?1 AND namespace = ?2;"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, id)
-        sqlite3_step(stmt)
+        bindText(stmt, 2, namespace)
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
     public func cacheInlineImage(_ data: Data, mimeType: String, key: String) {

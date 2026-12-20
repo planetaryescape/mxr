@@ -23,6 +23,7 @@ public struct ComposeSheetView: View {
     @State private var showsDiscardConfirm = false
     @State private var isSending = false
     @State private var sendError: String?
+    @State private var showsDraftRecipients = false
     @State private var didFinish = false
     @FocusState private var focus: ComposeField?
 
@@ -43,6 +44,13 @@ public struct ComposeSheetView: View {
     public var body: some View {
         composeWithPickers
             .modifier(ReplyRecipientReview(model: model))
+            .alert("Check who gets this reply", isPresented: $showsDraftRecipients) {
+                Button("Edit recipients") { focus = .to }
+                Button("Keep draft recipients") { focus = .body }
+                Button("Cancel", role: .cancel) { dismiss() }
+            } message: {
+                Text(model.replyAudienceChange(for: trigger.kind) ?? "")
+            }
             .onChange(of: model.cc.isEmpty) { _, empty in
                 if !empty { showsCc = true }
             }
@@ -150,7 +158,9 @@ public struct ComposeSheetView: View {
             if !trigger.initialWarnings.isEmpty {
                 sendError = trigger.initialWarnings.joined(separator: " ")
             }
-            if model.to.isEmpty {
+            if model.replyAudienceChange(for: trigger.kind) != nil {
+                showsDraftRecipients = true
+            } else if model.to.isEmpty {
                 focus = .to
             } else {
                 focus = .body
@@ -566,12 +576,14 @@ public struct ComposeSheetView: View {
         trigger.inlineReply?.returnFromComposer(isFreshEmpty ? nil : model)
         let store = store
         Task {
+            guard let profile = model.profile, profile.store === store else { return }
             if isFreshEmpty {
                 await model.discard()
             } else {
                 await model.saveNow()
+                guard profile.store != nil else { return }
                 if model.threadID != nil { store.savedReplyRevision &+= 1 }
-                if !store.isSampleMode, let drafts = try? await store.api.fetchDrafts() {
+                if !store.isSampleMode, let drafts = try? await profile.api.fetchDrafts(), profile.store != nil {
                     store.drafts = drafts
                 }
             }

@@ -73,12 +73,14 @@ final class MailReplyDraft: Hashable {
     }
 
     private func start(_ trigger: ComposeTrigger, store: AppStore) {
-        let model = ComposeModel()
+        guard let profile = DraftProfile(store: store) else { return }
+        let model = ComposeModel(profile: profile)
         self.model = model
         let restoring = text.isEmpty
         preparation = Task {
             await model.start(trigger: trigger, store: store, protectExistingReply: true)
             preparation = nil
+            guard profile.store != nil else { return }
             if model.startedFromDraft {
                 if restoring && text.isEmpty {
                     text = model.body

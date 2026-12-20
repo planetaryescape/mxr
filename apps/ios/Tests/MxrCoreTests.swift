@@ -88,6 +88,18 @@ struct MxrAttachmentDownloadTests {
         #expect(!FileManager.default.fileExists(atPath: staged.url.deletingLastPathComponent().path))
         #expect(try Data(contentsOf: other.url) == data)
     }
+
+    @Test func aFreshLaunchClearsAbandonedAttachmentsAndKeepsOtherFiles() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let data = Data("sample".utf8)
+        let item = try StagedMailAttachment(data: data, name: "sample.txt", in: root)
+        let other = root.appendingPathComponent("unrelated.txt")
+        try data.write(to: other)
+        StagedMailAttachment.clearTemporaryCopies(in: root)
+        #expect(!FileManager.default.fileExists(atPath: item.url.path))
+        #expect(try Data(contentsOf: other) == data)
+    }
 }
 
 struct MxrWireDecodingTests {

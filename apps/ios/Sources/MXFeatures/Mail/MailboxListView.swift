@@ -553,6 +553,7 @@ public struct MailboxListView: View {
 
     private func discard(_ draft: MxrDraftSummary) async {
         discardTarget = nil
+        guard let profile = DraftProfile(store: store) else { return }
         let before = store.drafts
         store.drafts.removeAll { $0.id == draft.id }
         if store.isSampleMode {
@@ -560,16 +561,18 @@ public struct MailboxListView: View {
             return
         }
         do {
-            let session = try await store.api.restoreComposeSession(draftID: draft.id)
-            await store.api.discardComposeSession(draftPath: session.draftPath, expectedRevision: session.revision)
-            if let creds = store.credentials {
-                for local in await store.cache.listLocalDrafts(namespace: creds.cacheNamespace) where local.serverDraftPath == session.draftPath {
-                    await store.cache.deleteLocalDraft(id: local.id)
-                }
+            let session = try await profile.api.restoreComposeSession(draftID: draft.id)
+            guard profile.store != nil else { return }
+            await profile.api.discardComposeSession(draftPath: session.draftPath, expectedRevision: session.revision)
+            guard profile.store != nil else { return }
+            for local in await store.cache.listLocalDrafts(namespace: profile.namespace) where local.serverDraftPath == session.draftPath {
+                await store.cache.deleteLocalDraft(id: local.id, namespace: profile.namespace)
             }
+            guard profile.store != nil else { return }
             store.showToast(UndoToastState(message: "Draft discarded", glyphName: MXGlyph.trash.systemName, canUndo: false))
-            if let fresh = try? await store.api.fetchDrafts() { store.drafts = fresh }
+            if let fresh = try? await profile.api.fetchDrafts(), profile.store != nil { store.drafts = fresh }
         } catch {
+            guard profile.store != nil else { return }
             store.drafts = before
             MXHaptics.shared.failure()
             store.showToast(UndoToastState(message: "Could not discard this draft. \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))

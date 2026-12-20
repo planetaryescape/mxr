@@ -355,17 +355,14 @@ public struct ThreadReaderView: View {
 
     private func whyHere(_ latest: MxrMessageRow) -> some View {
         let membership = modes?.modes.first
-        let glyph = membership.map { MailMode.glyph($0.mode) } ?? .inbox
-        let reason: String
-        if let membership {
-            reason = MailText.reasonPhrase(membership.reason.isEmpty ? "it belongs in \(membership.name)" : membership.reason)
-        } else {
-            reason = "arrived in Inbox"
-        }
+        let reason = membership.map { $0.reason.isEmpty ? "In \($0.name)" : $0.reason }
+            ?? store.messagesData?.your_turn.first { row in
+                row.topics.contains { $0.thread_id == latest.thread_id }
+            }?.why
         let details: String? = membership.flatMap { $0.also_in.isEmpty ? nil : "Also in \($0.also_in)" }
         return MXWhyHereLine(
-            modeGlyph: glyph,
-            reason: reason,
+            modeGlyph: membership.map { MailMode.glyph($0.mode) } ?? .messages,
+            reason: reason ?? "",
             details: details,
             onMoveEmail: actions.canTriage ? { openMove(latest, senderRule: false) } : nil,
             onMoveSender: actions.canTriage ? { openMove(latest, senderRule: true) } : nil

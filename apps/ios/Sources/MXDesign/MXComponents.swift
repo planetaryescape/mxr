@@ -1529,25 +1529,31 @@ public struct MXWhyHereLine: View {
         return text
     }
 
+    nonisolated static func displayReason(_ raw: String) -> String {
+        let text = cleanReason(raw)
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
     public var body: some View {
-        let cleaned = Self.cleanReason(reason)
-        let phrase = cleaned.hasPrefix("You ") ? "you " + cleaned.dropFirst(4) : cleaned
+        let phrase = Self.displayReason(reason)
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: MXSpace.xs))
             : AnyLayout(HStackLayout(spacing: MXSpace.s))
         VStack(alignment: .leading, spacing: MXSpace.xs) {
             layout {
-                HStack(alignment: .firstTextBaseline, spacing: MXSpace.s) {
-                    MXIcon(modeGlyph, size: .meta)
-                        .foregroundStyle(theme.text2)
-                        .accessibilityHidden(true)
-                    Text(phrase.isEmpty ? "Here by rule" : "Here because \(phrase)")
-                        .mxFont(.meta)
-                        .foregroundStyle(theme.text2)
-                        .fixedSize(horizontal: false, vertical: true)
+                if !phrase.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: MXSpace.s) {
+                        MXIcon(modeGlyph, size: .meta)
+                            .accessibilityHidden(true)
+                        Text(phrase)
+                            .mxFont(.meta)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(theme.text2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Why it’s here. \(phrase)")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
                 moveButton
             }
             if status != nil || details != nil {

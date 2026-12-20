@@ -339,6 +339,9 @@ struct MxrWireDecodingTests {
     }
 
     @Test func whyHereLineStripsDuplicatePrefixesCaseInsensitively() {
+        #expect(MXWhyHereLine.displayReason("Here because: delivery update.") == "Delivery update.")
+        #expect(MXWhyHereLine.displayReason("Pat asked you to confirm") == "Pat asked you to confirm")
+        #expect(MXWhyHereLine.displayReason("  ") == "")
         #expect(
             MXWhyHereLine.cleanReason("here because: sent by a work tool (rule).")
                 == "sent by a work tool (rule)."

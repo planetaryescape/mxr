@@ -632,7 +632,7 @@ The title names the change in words. The rows are the exact items, from the same
 │ book?                                         │
 │ Show quoted text · 12 lines                   │ quiet
 │                                               │
-│ bubble Here because Pat asked you…       Move │
+│ bubble Pat asked you to confirm…         Move │
 │ ┌─────────────────────────────────────────┐   │
 │ │ Reply to Pat…                           │   │ inkLamp, the inline reply
 │ └─────────────────────────────────────────┘   │
@@ -786,7 +786,7 @@ The title names the change in words. The rows are the exact items, from the same
 │ underlined 1 px. Images full width, square.   │
 │ …                                             │
 │ ─────────────────────────────────────────     │
-│ newspaper Here because: you subscribed in May │ WhyHereLine
+│ newspaper You subscribed in May               │ WhyHereLine
 │ Next: This Week in Rust                    ›  │
 ├───────────────────────────────────────────────┤
 │ ⏲ Later   ⤢ Let go   ⊘ Unsubscribe   →Next    │ bottom toolbar
@@ -923,7 +923,7 @@ The title names the change in words. The rows are the exact items, from the same
 │ paperclip  Q3-numbers.xlsx         84 KB      │ attachments as rows
 │ paperclip  diagram.png            1.2 MB      │
 │                                               │
-│ tray Here because: arrived in Inbox           │ WhyHereLine
+│ bubble Pat asked you to confirm by Friday     │ WhyHereLine
 │ Not sure                                 Move │
 │ ┌─────────────────────────────────────────┐   │
 │ │ Reply to all…                           │   │ inline reply

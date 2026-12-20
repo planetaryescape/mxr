@@ -32,7 +32,7 @@ mxr serve pair approve REQUEST_ID --dry-run --format json
 mxr serve pair approve REQUEST_ID --confirm --format json
 ```
 
-To try the app without connecting a server, tap **Try with sample mail** on the welcome screen.
+To try the app without connecting a server, tap **Try with sample mail** on the welcome screen. The sample mail is fictional and sends no email. To leave it, tap **Boxes** → **Connect your server** → **Leave and connect**. Changes you made to the sample mail are lost.
 
 ## Read and reply from Inbox
 
@@ -54,6 +54,30 @@ If a save fails, open the draft again on your iPhone to keep editing your copy. 
 Tap a sign-in code in Inbox or Updates to copy it. The code stays on this iPhone. It leaves the clipboard after three minutes or when the code expires, whichever comes first.
 
 **Search** opens the keyboard. When offline, mxr searches the mail saved on this iPhone. Use **Boxes** between Search and Compose to switch lists.
+
+## Open any mailbox from Boxes
+
+Inbox shows the people and items that need you. To see every message in your inbox as a list, tap **Boxes** → **All inbox**.
+
+The **Boxes** sheet holds every other list:
+
+| Section | Lists |
+|---|---|
+| Top tiles | People, To do, Updates, Reading, Archive, Arrivals |
+| **Ask** | Ask a question about your mail |
+| **Mailboxes** | All inbox, Starred, Snoozed, Reply later, Drafts, Sent, All mail, Spam, Trash, Subscriptions |
+| **Categories**, **Labels**, **Saved searches** | Shown when your accounts have them |
+| **More** | Owed, Focus, Promises, Deliveries, Activity, Analytics |
+| **You** | Accounts, Rules, Settings |
+
+Sent, Spam and Trash show when your account has those folders.
+
+Some mailboxes have their own swipe:
+
+- **Drafts**: tap a draft to open it in the composer. Swipe left and choose **Discard draft** to delete it. A draft that another device changed shows **Changed elsewhere**. A scheduled draft shows when it sends.
+- **Snoozed**: swipe left to **Wake now**.
+- **Reply later**: swipe left to **Done**.
+- **Trash** has no swipes.
 
 ## Enable instant push notifications (APNs)
 
@@ -101,7 +125,21 @@ Verify custom URL handling on a booted simulator:
 xcrun simctl openurl booted "mxr://compose"
 ```
 
-What you get: the app comes to the foreground and opens a new Compose sheet. The app also handles `mailto:`, `mxr://now`, `mxr://messages`, `mxr://todos`, and `mxr://thread/<thread_id>`.
+What you get: the app comes to the foreground and opens a new Compose sheet. The app handles these links:
+
+| Link | Opens |
+|---|---|
+| `mxr://compose` | A new message |
+| `mailto:name@example.com?subject=Hi&body=Text` | A new message with the address, subject and body filled in |
+| `mxr://now` or `mxr://inbox` | Inbox |
+| `mxr://messages` | People |
+| `mxr://todos` or `mxr://todo` | To do |
+| `mxr://reading` | Reading |
+| `mxr://search` | Search |
+| `mxr://thread/<thread_id>` | One conversation |
+| `mxr://share/<id>` | Compose with an item shared from another app |
+
+Before you connect a server or open the sample mail, the app ignores these links. A shared item waits and opens in Compose after you connect.
 
 ## Choose your swipes and select many messages
 
@@ -109,7 +147,7 @@ To change what a swipe does, tap **Boxes** in the bottom bar, then **Settings**.
 
 | Rows | Where they show | Verbs | Default (right short, right long, left short, left long) |
 |---|---|---|---|
-| Mail rows | Every mailbox, Inbox included, and server search results | Mark read or unread, Star, Done here, Snooze | Mark read or unread, Star, Done here, Snooze |
+| Mail rows | All inbox, Starred, All mail, Sent, Spam, labels, categories, saved searches and server search results | Mark read or unread, Star, Done here, Snooze | Mark read or unread, Star, Done here, Snooze |
 | Person rows | People and the Inbox home | Mark read or unread, Pin, Done here, Reply later | Mark read or unread, Pin, Done here, Reply later |
 
 Each verb works once per row. If you pick a verb for two slots, only the first slot (right short, right long, left short, then left long) keeps it. If a short slot is **None**, that side's long verb moves to the short swipe. Search results from the phone's offline index have no swipes.
@@ -124,7 +162,7 @@ To read an issue in [Marginalia](/guides/marginalia/), open the item or touch an
 
 ## Read mail offline
 
-After each refresh on Wi-Fi, mxr saves the conversations behind the first 50 rows of Inbox, People and To do. It skips this step on cellular, in Low Data Mode and on hotspots that iOS marks as expensive. You can read the saved conversations offline. Changes you make with **Done**, **Archive** or **To do** sync when you reconnect.
+After each refresh on Wi-Fi, mxr saves up to 50 conversations from Inbox, People and To do, in that order. It skips a conversation that is already saved and up to date. It skips this step on cellular, in Low Data Mode and on hotspots that iOS marks as expensive. You can read the saved conversations offline. Changes you make with **Done**, **Archive** or **To do** sync when you reconnect.
 
 When you reply offline, mxr suggests addresses from the saved message. If a mailing list or support desk asks for replies at a different address in its Reply-To header, mxr suggests that address, the same as your server. A conversation saved by an older version of the app does not include Reply-To, so mxr suggests the sender. mxr saves the conversation again when you open it while connected or when a new message arrives.
 

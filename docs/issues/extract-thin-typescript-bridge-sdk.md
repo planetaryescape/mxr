@@ -13,9 +13,11 @@ and the Node disk-discovery entrypoint (`mxr-client/node`).
 - Settled and verified the public `createMxrClient` API through `apps/web`,
   `apps/raycast`, and `scripts/check-mxr-client.sh` (`publint --strict` and
   `attw --profile esm-only`).
-- Published `mxr-client@0.1.2` publicly on npm and wired `packages/mxr-client`
-  into `release-please-config.json` (`mxr-client-v*`) and
+- Published `mxr-client@0.1.2` publicly on npm by hand and wired
+  `packages/mxr-client` into `release-please-config.json` (`mxr-client-v*`) and
   `.github/workflows/publish-packages.yml` (`publish-npm` with OIDC provenance).
+  The workflow cannot publish yet. See
+  [mxr-client-npm-publish-fails.md](mxr-client-npm-publish-fails.md).
 
 ## Remaining follow-up
 

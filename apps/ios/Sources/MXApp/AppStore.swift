@@ -129,6 +129,7 @@ public final class AppStore {
     public let keychain = KeychainStore()
     @ObservationIgnored var saveCredentialsToKeychain: (MxrCredentials) throws -> Void = { try KeychainStore().save($0) }
     @ObservationIgnored private(set) var credentialsAwaitingSave = false
+    @ObservationIgnored private var signOutGeneration = 0
     @ObservationIgnored private let credentialLogger = Logger(subsystem: "xyz.planetaryescape.Mxr", category: "credentials")
     public let cache: MxrCacheStore
     public let api: MxrAPIClient
@@ -436,6 +437,7 @@ public final class AppStore {
     public func signOut() async {
         guard !isSigningOut else { return }
         isSigningOut = true
+        signOutGeneration &+= 1
         defer { isSigningOut = false }
         prefetchTask?.cancel()
         prefetchTask = nil
@@ -511,11 +513,17 @@ public final class AppStore {
             Task { @MainActor in self?.syncClientCredentials() }
         }
         if verifyFirst {
-            if let verified = try? await api.authenticate(
+            let generation = signOutGeneration
+            let verified = try? await api.authenticate(
                 serverURL: creds.serverURL,
                 accessToken: creds.accessToken,
                 deviceName: creds.deviceName
-            ) {
+            )
+            guard generation == signOutGeneration else {
+                if credentials == nil { await api.updateCredentials(nil) }
+                return
+            }
+            if let verified {
                 credentials = verified
                 persistCredentials(verified)
             }
@@ -570,6 +578,7 @@ public final class AppStore {
             lastSyncedAt = Date()
             return
         }
+        syncClientCredentials()
         isSyncing = true
         defer { isSyncing = false }
         if messagesData == nil { messagesLoadFailed = false }

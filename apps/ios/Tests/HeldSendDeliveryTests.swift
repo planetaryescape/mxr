@@ -87,11 +87,32 @@ struct HeldSendDeliveryTests {
         #expect(store.credentialsAwaitingSave)
 
         store.saveCredentialsToKeychain = { saved.append($0) }
-        store.syncClientCredentials()
+        await store.refreshAll()
         #expect(saved == [moved])
         #expect(!store.credentialsAwaitingSave)
         store.syncClientCredentials()
         #expect(saved == [moved])
+    }
+
+    @Test func aCredentialCheckThatFinishesAfterSignOutIsDiscarded() async throws {
+        let host = "verify-signout.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let creds = try #require(store.credentials)
+        var saved: [MxrCredentials] = []
+        store.saveCredentialsToKeychain = { saved.append($0) }
+        StubURLProtocol.handle(host: host) { request, _ in
+            guard request.url?.path == "/api/v1/remote/ready" else { return .init(status: 500, body: "{}") }
+            Thread.sleep(forTimeInterval: 0.5)
+            return .init(status: 200, body: #"{"workspace":{"workspace_id":"ws-9","recovery_generation":"9"}}"#)
+        }
+        let launch = Task { await store.bootstrapAuthenticated(creds, verifyFirst: true) }
+        try await Task.sleep(for: .milliseconds(100))
+        await store.signOut()
+        await launch.value
+        #expect(store.credentials == nil)
+        #expect(saved.isEmpty)
+        #expect(store.api.currentCredentials() == nil)
     }
 
     @Test func savingCredentialsAgainReplacesTheSavedRecord() throws {

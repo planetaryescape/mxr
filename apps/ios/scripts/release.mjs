@@ -26,6 +26,12 @@ const reuse = Boolean(process.env.RELEASE_STAMP);
 
 const git = (args) => execFileSync('git', args, { cwd: iosDir, encoding: 'utf8' }).trimEnd();
 const commitFile = join(out, `Mxr-ios-${stamp}.commit`);
+function assertCleanCheckout() {
+  const changes = git(['status', '--porcelain', '--untracked-files=all', '--', ':/']);
+  if (changes) {
+    throw new Error(`Commit or remove these changes first, so the build matches its commit:\n${changes}`);
+  }
+}
 const sourceCommit = (() => {
   if (reuse) {
     const recorded = readTrimmed(commitFile);
@@ -34,13 +40,8 @@ const sourceCommit = (() => {
     }
     return recorded;
   }
-  const changes = git(['status', '--porcelain', '--', ':/']);
-  if (changes) {
-    throw new Error(`Commit or remove these changes first, so the build matches its commit:\n${changes}`);
-  }
-  const commit = git(['rev-parse', '--short=9', 'HEAD']);
-  writeFileSync(commitFile, `${commit}\n`);
-  return commit;
+  assertCleanCheckout();
+  return git(['rev-parse', '--short=9', 'HEAD']);
 })();
 const testerNotes = `${notes}\n\nBuilt from commit ${sourceCommit}.`;
 
@@ -147,6 +148,11 @@ if (!reuse) {
     `CURRENT_PROJECT_VERSION=${stamp}`,
     ...authArgs,
   ]);
+  assertCleanCheckout();
+  if (git(['rev-parse', '--short=9', 'HEAD']) !== sourceCommit) {
+    throw new Error(`The checkout moved off ${sourceCommit} during the archive. Build again from one commit.`);
+  }
+  writeFileSync(commitFile, `${sourceCommit}\n`);
 }
 
 if (!app) {

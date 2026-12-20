@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.359](https://github.com/planetaryescape/mxr/compare/v0.6.358...v0.6.359) (2026-12-20)
+
+
+### Bug Fixes
+
+* **store,daemon:** pin asks LLM candidate joins to primary keys and prevent overlapping runs ([#1343](https://github.com/planetaryescape/mxr/issues/1343)) ([ce99184](https://github.com/planetaryescape/mxr/commit/ce991846923e37742c4855bf0cea7fbd14c39cf7))
+
 ## [0.6.358](https://github.com/planetaryescape/mxr/compare/v0.6.357...v0.6.358) (2026-12-19)
 
 

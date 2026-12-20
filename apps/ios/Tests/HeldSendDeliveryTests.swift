@@ -687,13 +687,106 @@ struct HeldSendDeliveryTests {
         await store.cache.saveLocalDraft(saved)
         let model = ComposeModel()
         await model.start(trigger: ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1"), store: store)
+        model.to = ["new@example.com"]
+        model.cc = ["team@example.com"]
+        model.bcc = ["copy@example.com"]
+        model.subject = "New plan"
         model.body = "Updated"
+        model.attachments = [ComposeAttachment(
+            name: "plan.pdf", mimeType: "application/pdf", size: 80,
+            state: .uploaded(path: "files/plan.pdf", sizeBytes: 80), data: nil
+        )]
         await #expect(throws: ComposeError.self) { try await model.safetyCheck() }
         await #expect(throws: ComposeError.self) { try await model.deliver(overrideToken: nil, sendAt: nil, doneHere: false) }
         let requests = StubURLProtocol.seen(host: host).compactMap { $0.url?.path }
         #expect(requests == Array(repeating: "/api/v1/mail/compose/session/update", count: 2))
         let local = await store.cache.loadLocalDraft(forThread: "thr-1", namespace: namespace)
         #expect(local?.bodyMarkdown == "Updated")
+        #expect(local?.hasUnsyncedChanges == true)
+
+        StubURLProtocol.stub(host: host, .init(status: 200, body: """
+        {"session":{"draftId":"draft-1","draftPath":"reopened.md","revision":2,"kind":"new","draftIntent":"reply",
+        "bodyMarkdown":"Old","frontmatter":{"to":"pat@example.com","subject":"Plan","attach":["old.pdf"]}}}
+        """))
+        let reopened = ComposeModel()
+        await reopened.start(trigger: ComposeTrigger(kind: "new", draftID: "draft-1"), store: store)
+        #expect(reopened.to == ["new@example.com"])
+        #expect(reopened.cc == ["team@example.com"])
+        #expect(reopened.bcc == ["copy@example.com"])
+        #expect(reopened.subject == "New plan")
+        #expect(reopened.body == "Updated")
+        #expect(reopened.uploadedAttachmentPaths == ["files/plan.pdf"])
+        #expect(reopened.draftPath == "reopened.md")
+        #expect(reopened.kind == "reply")
+        #expect(reopened.saveError != nil)
+        StubURLProtocol.stub(host: host, .init(status: 200, body: #"{"session":{"draftId":"draft-1","draftPath":"reopened.md","revision":3}}"#))
+        await reopened.saveNow()
+        let updated = await store.cache.loadLocalDraft(forThread: "thr-1", namespace: namespace)
+        #expect(updated?.bodyMarkdown == "Updated")
+        #expect(updated?.hasUnsyncedChanges == false)
+        #expect(updated?.serverRevision == 3)
+        #expect(reopened.saveError == nil)
+    }
+
+    @Test func reopeningASyncedReplyFromDraftsShowsNewerServerEditsAndKeepsTheConversation() async throws {
+        let host = "synced-reply.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let namespace = try #require(store.credentials?.cacheNamespace)
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "draft-1", namespace: namespace, accountID: "acc-1", threadID: "thr-1",
+            replyToMessageID: "msg-1", kind: "reply", to: ["pat@example.com"], bodyMarkdown: "Old",
+            attachmentPaths: [], serverDraftPath: "draft.md", serverRevision: 2, hasUnsyncedChanges: false
+        ))
+        StubURLProtocol.handle(host: host) { request, _ in
+            if request.url?.lastPathComponent == "restore" {
+                return .init(status: 200, body: """
+                {"session":{"draftId":"draft-1","draftPath":"reply.md","revision":3,"kind":"new","draftIntent":"reply_all",
+                "bodyMarkdown":"Edited on my Mac","frontmatter":{"to":"pat@example.com","cc":"team@example.com","attach":["plan.pdf"]}}}
+                """)
+            }
+            return .init(status: 200, body: #"{"session":{"draftId":"draft-1","draftPath":"reply.md","revision":4}}"#)
+        }
+        let model = ComposeModel()
+        await model.start(trigger: ComposeTrigger(kind: "new", draftID: "draft-1"), store: store)
+        #expect(model.body == "Edited on my Mac")
+        #expect(model.cc == ["team@example.com"])
+        #expect(model.kind == "reply_all")
+        #expect(model.uploadedAttachmentPaths == ["plan.pdf"])
+        #expect(model.saveError == nil)
+        await model.saveNow()
+        let reply = MailReplyDraft()
+        await reply.restore(ComposeTrigger(kind: "reply", messageID: "msg-2", threadID: "thr-1"), store: store)
+        #expect(reply.text == "Edited on my Mac")
+        #expect(reply.model?.replyToMessageID == "msg-1")
+        #expect(reply.model?.kind == "reply_all")
+        #expect(reply.model?.cc == ["team@example.com"])
+    }
+
+    @Test func aNewerServerDraftStaysSeparateFromUnsentPhoneEdits() async throws {
+        let host = "conflicting-reply.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let namespace = try #require(store.credentials?.cacheNamespace)
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "draft-1", namespace: namespace, accountID: "acc-1", threadID: "thr-1", kind: "reply",
+            to: ["pat@example.com"], bodyMarkdown: "Phone text", attachmentPaths: [],
+            serverDraftPath: "draft.md", serverRevision: 2, hasUnsyncedChanges: true
+        ))
+        StubURLProtocol.stub(host: host, .init(status: 200, body: """
+        {"session":{"draftId":"draft-1","draftPath":"new.md","revision":3,"kind":"new","draftIntent":"reply_all",
+        "bodyMarkdown":"Desktop text","frontmatter":{"cc":"team@example.com","attach":["new.pdf"]}}}
+        """))
+        let model = ComposeModel()
+        await model.start(trigger: ComposeTrigger(kind: "new", draftID: "draft-1"), store: store)
+        #expect(model.body == "Phone text")
+        #expect(model.revision == 2)
+        #expect(model.cc.isEmpty)
+        #expect(model.uploadedAttachmentPaths.isEmpty)
+        #expect(model.saveError?.contains("server draft changed") == true)
+        await #expect(throws: ComposeError.self) { try await model.safetyCheck() }
+        await model.discard()
+        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["restore"])
     }
 
     private static func sampleMessages(threadID: String, personEmail: String) -> MxrMessagesData {

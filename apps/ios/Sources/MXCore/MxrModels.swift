@@ -3266,9 +3266,18 @@ public struct MxrComposeSession: Codable, Sendable {
     public let bodyMarkdown: String
     public let frontmatter: MxrComposeFrontmatter
     public let kind: String?
+    public let draftIntent: String?
+
+    public var composeKind: String? {
+        if let kind, !kind.isEmpty, kind != "new" { return kind }
+        switch draftIntent {
+        case "reply", "reply_all", "forward": return draftIntent
+        default: return kind
+        }
+    }
 
     enum CodingKeys: String, CodingKey {
-        case draftPath, draftId, revision, accountId, bodyMarkdown, frontmatter, kind
+        case draftPath, draftId, revision, accountId, bodyMarkdown, frontmatter, kind, draftIntent
     }
 
     public init(
@@ -3278,7 +3287,8 @@ public struct MxrComposeSession: Codable, Sendable {
         accountId: String,
         bodyMarkdown: String,
         frontmatter: MxrComposeFrontmatter,
-        kind: String? = nil
+        kind: String? = nil,
+        draftIntent: String? = nil
     ) {
         self.draftPath = draftPath
         self.draftId = draftId
@@ -3287,6 +3297,7 @@ public struct MxrComposeSession: Codable, Sendable {
         self.bodyMarkdown = bodyMarkdown
         self.frontmatter = frontmatter
         self.kind = kind
+        self.draftIntent = draftIntent
     }
 
     public init(from decoder: Decoder) throws {
@@ -3298,6 +3309,7 @@ public struct MxrComposeSession: Codable, Sendable {
         bodyMarkdown = try c.decodeIfPresent(String.self, forKey: .bodyMarkdown) ?? ""
         frontmatter = try c.decodeIfPresent(MxrComposeFrontmatter.self, forKey: .frontmatter) ?? MxrComposeFrontmatter()
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
+        draftIntent = try c.decodeIfPresent(String.self, forKey: .draftIntent)
     }
 }
 

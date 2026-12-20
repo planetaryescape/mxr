@@ -49,6 +49,8 @@ You can [write a reply offline](#read-mail-offline). When you reconnect, mxr che
 
 If mxr finds another reply with text, files or Bcc addresses, it keeps your phone’s reply separate. Check the other reply in **Drafts** before you try again.
 
+If a save fails, open the draft again on your iPhone to keep editing your copy. If the server draft has also changed, copy any text you want to keep before you choose **More** → **Discard phone copy**. Open **Drafts** again to see the server version.
+
 Tap a sign-in code in Inbox or Updates to copy it. The code stays on this iPhone. It leaves the clipboard after three minutes or when the code expires, whichever comes first.
 
 **Search** opens the keyboard. When offline, mxr searches the mail saved on this iPhone. Use **Boxes** between Search and Compose to switch lists.

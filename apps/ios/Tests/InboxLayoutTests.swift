@@ -29,6 +29,11 @@ struct InboxLayoutTests {
         #expect(MailThreadRowModel.inboxPreview("Lunch? How about noon?", subject: "Lunch?") == "How about noon?")
         #expect(MailThreadRowModel.inboxPreview("Version 1.2 ships Friday", subject: "Version 1") == "Version 1.2 ships Friday")
         #expect(MailThreadRowModel.inboxPreview("Report.", subject: "Report") == nil)
+        let subject = "Your verification code is 123456"
+        let code = "Your Acme verification code is 123456. It expires in 10 minutes."
+        #expect(MailThreadRowModel.inboxPreview(code, subject: subject, sender: "Acme Login") == "It expires in 10 minutes.")
+        #expect(MailThreadRowModel.inboxPreview(code, subject: subject, sender: "News") == code)
+        #expect(MailThreadRowModel.inboxPreview("Notes Ten queries", subject: "Notes: ten queries", sender: "Notes") == "Ten queries")
     }
 
     @Test func inboxTimesDistinguishMessagesInTheSameHourAndAcrossMidnight() throws {

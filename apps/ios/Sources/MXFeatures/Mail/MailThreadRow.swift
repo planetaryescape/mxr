@@ -196,19 +196,29 @@ struct MailThreadRowView: View {
 }
 
 extension MailThreadRowModel {
-    static func inboxPreview(_ snippet: String, subject: String) -> String? {
+    static func inboxPreview(_ snippet: String, subject: String, sender: String = "") -> String? {
         let lines = snippet.split(whereSeparator: \.isNewline)
         let text = lines.first?.trimmingCharacters(in: .whitespaces) == subject ? lines.dropFirst() : lines[...]
-        let preview = text.flatMap { $0.split(whereSeparator: \.isWhitespace) }.joined(separator: " ")
+        var preview = text.flatMap { $0.split(whereSeparator: \.isWhitespace) }.joined(separator: " ")
         guard !preview.isEmpty, preview != subject else { return nil }
-        guard !subject.isEmpty, preview.hasPrefix(subject) else { return preview }
-        let rest = preview.dropFirst(subject.count)
-        let sentence = rest.drop(while: { ".!?…:".contains($0) })
-        if sentence.isEmpty { return nil }
-        guard sentence.first?.isWhitespace == true,
-              sentence.startIndex != rest.startIndex || subject.last.map({ ".!?…:".contains($0) }) == true
-        else { return preview }
-        return String(sentence.drop(while: \.isWhitespace))
+        if !sender.isEmpty, subject.hasPrefix(sender + ": "), preview.hasPrefix(sender + " ") {
+            preview.removeFirst(sender.count + 1)
+        }
+        let punctuation = CharacterSet(charactersIn: ".!?…:")
+        let words = preview.split(separator: " ")
+        guard let stop = words.firstIndex(where: { word in
+            word.unicodeScalars.last.map(punctuation.contains) == true
+        }) else { return preview }
+        let firstSentence = words[...stop].joined(separator: " ").trimmingCharacters(in: punctuation)
+        let headline = subject.trimmingCharacters(in: punctuation)
+        if firstSentence != headline {
+            guard let name = sender.split(separator: " ").first,
+                  let extra = firstSentence.range(of: " \(name) "),
+                  firstSentence.replacingCharacters(in: extra, with: " ") == headline
+            else { return preview }
+        }
+        let rest = words.dropFirst(stop + 1)
+        return rest.isEmpty ? nil : rest.joined(separator: " ")
     }
 
     init(row: MxrMessageRow, lensKind: String, showSnippet: Bool, readOverride: Bool?, starOverride: Bool?) {
@@ -232,7 +242,7 @@ extension MailThreadRowModel {
             accountID: row.account_id,
             primary: primary,
             secondary: secondary,
-            preview: inbox && showSnippet ? Self.inboxPreview(snippet, subject: subject) : nil,
+            preview: inbox && showSnippet ? Self.inboxPreview(snippet, subject: subject, sender: primary) : nil,
             date: row.date,
             unread: readOverride.map { !$0 } ?? row.unread,
             starred: starOverride ?? row.starred,

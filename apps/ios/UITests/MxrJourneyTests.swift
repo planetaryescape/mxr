@@ -226,7 +226,7 @@ final class MxrJourneyTests: XCTestCase {
         tapWhenSettled(inboxRow)
         sleep(1)
         checkpoint("16-all-inbox", in: app)
-        let firstThread = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Pat Colleague' OR label CONTAINS[c] 'RustConf' OR label CONTAINS[c] 'Invoice'")).firstMatch
+        let firstThread = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.thread.'")).firstMatch
         if firstThread.waitForExistence(timeout: 3) {
             firstThread.tap()
             XCTAssertTrue(app.buttons["reader.reply"].waitForExistence(timeout: 5))
@@ -550,6 +550,17 @@ final class MxrJourneyTests: XCTestCase {
         XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5))
         if hasRows { XCTAssertTrue(conversation.waitForExistence(timeout: 10)) }
         capture("32-live-gateway-date-inbox")
+
+        let accounts = app.buttons["All accounts"]
+        XCTAssertTrue(accounts.waitForExistence(timeout: 5))
+        accounts.tap()
+        let account = app.buttons.matching(NSPredicate(format: "label CONTAINS '@' AND label ENDSWITH ')'")).firstMatch
+        if account.waitForExistence(timeout: 3) {
+            tapWhenSettled(account)
+            XCTAssertTrue(accounts.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(conversation.waitForExistence(timeout: 10) || app.staticTexts["Inbox is empty."].exists)
+            capture("33-live-gateway-account")
+        }
     }
 }
 

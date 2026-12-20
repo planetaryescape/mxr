@@ -92,9 +92,12 @@ renewal reviews can become tasks automatically. Newsletters, promotional and
 spam mail, cold outreach, optional invitations or referral offers, polite
 closings, support footers, automated booking or review buttons, form submission
 receipts and delivery-only signature notices stay out of Todos. When the
-`commitments` LLM feature is enabled, mxr reviews recent direct person mail in
-full context before keeping or withdrawing automatic rows; when the model is
-off, deterministic local rules run alone. When mxr upgrades its asks policy,
+`commitments` LLM feature is enabled (plus `llm.allow_cloud_relationship_data = true`
+for a cloud endpoint; see [LLM features](/guides/llm-features/)), mxr also
+reviews eligible recent direct person inbox mail (messages without a
+deterministic ask or promise, plus inbound LLM ask verdicts due for
+re-evaluation) with bounded surrounding context; when the model is off or
+blocked, deterministic local rules run alone. When mxr upgrades its asks policy,
 superseded open automatic rows withdraw automatically without changing tasks
 you edited or completed. An alert in Notices offers `t` to create a task when
 you choose; it does not automatically create one merely because it appears in

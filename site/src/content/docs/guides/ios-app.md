@@ -120,7 +120,7 @@ To select many messages in a mailbox, put two fingers on the first row and drag 
 
 Open **Boxes** → **Reading** to switch between **Tonight** and **Later**, filter by reading time (**Any time**, **3 min**, **5 min**, **10 min**, **15+ min**), or search by keyword or topic.
 
-To read an issue in [Marginalia](/guides/marginalia/), open the item or touch and hold its row and choose **Send to Marginalia**. Once sent, the same action changes to **Open in Marginalia** and the row marks itself **In Marginalia**.
+To read an issue in [Marginalia](/guides/marginalia/), open the item or touch and hold its row and choose **Send to Marginalia**. Sending keeps you in mxr and updates the button to **Open in Marginalia** while marking the row **In Marginalia**; choose **Open in Marginalia** afterward to open the article.
 
 ## Read mail offline
 

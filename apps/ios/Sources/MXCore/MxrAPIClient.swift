@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 public enum MxrAPIError: Error, LocalizedError, Sendable, Equatable {
     case invalidURL
@@ -76,7 +77,11 @@ public actor MxrAPIClient {
     public static let expectedProtocol = 39
     public static let protocolHeader = "x-mxr-protocol"
 
-    private var credentials: MxrCredentials?
+    private let credentialStorage: OSAllocatedUnfairLock<MxrCredentials?>
+    private var credentials: MxrCredentials? {
+        get { currentCredentials() }
+        set { credentialStorage.withLock { $0 = newValue } }
+    }
     private let credentialSource: MxrAPIClient?
     private let session: URLSession
     private let decoder: JSONDecoder
@@ -85,7 +90,7 @@ public actor MxrAPIClient {
     private var workspaceObserver: (@Sendable (MxrCredentials) -> Void)?
 
     public init(credentials: MxrCredentials? = nil, protocolClasses: [AnyClass]? = nil) {
-        self.credentials = credentials
+        self.credentialStorage = OSAllocatedUnfairLock(initialState: credentials)
         self.credentialSource = nil
         let config = URLSessionConfiguration.default
         if let protocolClasses { config.protocolClasses = protocolClasses }
@@ -99,16 +104,16 @@ public actor MxrAPIClient {
     }
 
     init(boundTo credentials: MxrCredentials, sharingTransportWith source: MxrAPIClient) {
-        self.credentials = credentials
+        self.credentialStorage = OSAllocatedUnfairLock(initialState: credentials)
         self.credentialSource = source
         self.session = source.session
         self.decoder = MxrJSON.makeDecoder()
         self.encoder = MxrJSON.makeEncoder()
     }
 
-    private func checkBinding() async throws {
+    private func checkBinding() throws {
         guard let credentialSource else { return }
-        guard let credentials, let active = await credentialSource.currentCredentials(),
+        guard let credentials, let active = credentialSource.currentCredentials(),
               active.cacheNamespace == credentials.cacheNamespace, active.accessToken == credentials.accessToken else {
             throw MxrAPIError.unauthorized("The connected mailbox changed.")
         }
@@ -122,8 +127,8 @@ public actor MxrAPIClient {
         workspaceObserver = observer
     }
 
-    public func currentCredentials() -> MxrCredentials? {
-        credentials
+    public nonisolated func currentCredentials() -> MxrCredentials? {
+        credentialStorage.withLock { $0 }
     }
 
     public static func normalizeBaseURL(_ raw: String) throws -> URL {
@@ -1540,7 +1545,7 @@ public actor MxrAPIClient {
         baseHost: String,
         captureWorkspace: Bool
     ) async throws -> (Data, HTTPURLResponse) {
-        try await checkBinding()
+        try checkBinding()
         var req = req
         req.setValue(String(Self.expectedProtocol), forHTTPHeaderField: Self.protocolHeader)
         let data: Data
@@ -1553,7 +1558,7 @@ public actor MxrAPIClient {
         guard let http = response as? HTTPURLResponse else {
             throw MxrAPIError.unreachable(baseHost)
         }
-        try await checkBinding()
+        try checkBinding()
         if captureWorkspace, credentialSource == nil,
            let wsHeader = http.value(forHTTPHeaderField: "x-mxr-workspace"),
            let wsData = wsHeader.data(using: .utf8),

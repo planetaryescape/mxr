@@ -25,14 +25,11 @@ final class MailReplyDraft: Hashable {
 
     func restore(_ trigger: ComposeTrigger, store: AppStore) async {
         guard model == nil, store.activeCompose == nil, let threadID = trigger.threadID,
-              let session = store.credentials, !store.isSigningOut else { return }
+              let profile = DraftProfile.openingComposer(store: store) else { return }
         restoreToken &+= 1
         let token = restoreToken
         isRestoring = true
         defer { if restoreToken == token { isRestoring = false } }
-        await store.syncClientCredentials()
-        guard !Task.isCancelled, token == restoreToken, let profile = DraftProfile(store: store),
-              profile.isSameSession(as: session) else { return }
         let saved = await store.cache.loadLocalDraft(forThread: threadID, namespace: profile.namespace)
         guard !Task.isCancelled, token == restoreToken, saved != nil, model == nil, store.activeCompose == nil,
               profile.store === store else { return }
@@ -48,7 +45,7 @@ final class MailReplyDraft: Hashable {
         if let model {
             if !isStarting { write(to: model) }
         } else if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            guard let profile = DraftProfile(store: store) else {
+            guard let profile = DraftProfile.openingComposer(store: store) else {
                 error = "The connected mailbox changed. Copy your reply before leaving."
                 return
             }
@@ -63,7 +60,7 @@ final class MailReplyDraft: Hashable {
     }
 
     func expand(_ trigger: ComposeTrigger, store: AppStore) async -> ComposeTrigger? {
-        guard let profile = model?.profile ?? DraftProfile(store: store) else { return nil }
+        guard let profile = model?.profile ?? DraftProfile.openingComposer(store: store) else { return nil }
         await preparation?.value
         guard profile.store === store else { return nil }
         var expanded = trigger

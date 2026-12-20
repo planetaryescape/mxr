@@ -25,14 +25,6 @@ enum ComposeError: LocalizedError {
     }
 }
 
-private extension ComposeTrigger {
-    var isBlankMessage: Bool {
-        kind == "new" && draftID == nil && threadID == nil && messageID == nil
-            && initialTo == nil && initialSubject == nil && initialBody == nil
-            && initialAttachments.isEmpty && sharedPayloadID == nil && inlineReply == nil
-    }
-}
-
 @MainActor
 final class UndoSendGate {
     enum State {
@@ -61,13 +53,18 @@ final class DraftProfile {
         self.api = MxrAPIClient(boundTo: credentials, sharingTransportWith: store.api)
     }
 
-    func isSameSession(as other: MxrCredentials) -> Bool {
-        credentials.serverURL == other.serverURL && credentials.accessToken == other.accessToken
+    static func openingComposer(store: AppStore) -> DraftProfile? {
+        store.syncClientCredentials()
+        return DraftProfile(store: store)
+    }
+
+    private func matches(_ current: MxrCredentials) -> Bool {
+        current.cacheNamespace == namespace && credentials.accessToken == current.accessToken
     }
 
     var store: AppStore? {
-        guard let source, !source.isSigningOut, let current = source.credentials,
-              current.cacheNamespace == namespace, isSameSession(as: current) else { return nil }
+        guard let source, !source.isSigningOut, let current = source.credentials, matches(current) else { return nil }
+        if !current.isSampleMode, let active = source.api.currentCredentials(), !matches(active) { return nil }
         return source
     }
 }
@@ -144,7 +141,6 @@ enum HeldSendDelivery {
     @discardableResult
     static func deliver(_ request: Request, store: AppStore) async throws -> Task<Void, Never>? {
         guard let profile = DraftProfile(store: store) else { throw ComposeError.notOnServer }
-        await store.syncClientCredentials()
         guard profile.store === store else { throw ComposeError.mailboxChanged }
         let operationID = Self.operationID(draftID: request.draftID, expectedRevision: request.expectedRevision)
         let seconds = max(store.undoSendSeconds, 0)
@@ -622,7 +618,7 @@ final class ComposeModel {
         guard !hasStarted else { return }
         hasStarted = true
         isStarting = true
-        if profile == nil { profile = DraftProfile(store: store) }
+        if profile == nil { profile = DraftProfile.openingComposer(store: store) }
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.performStart(trigger: trigger, store: store, protectExistingReply: protectExistingReply)
@@ -641,11 +637,6 @@ final class ComposeModel {
 
     private func performStart(trigger: ComposeTrigger, store: AppStore, protectExistingReply: Bool) async {
         defer { isStarting = false }
-        if profile?.store === store { await store.syncClientCredentials() }
-        if trigger.isBlankMessage, isEmpty, !hasAnyRecipient, let current = store.credentials, let stale = profile,
-           stale.namespace != current.cacheNamespace, stale.isSameSession(as: current) {
-            profile = DraftProfile(store: store)
-        }
         guard let profile, profile.store === store else {
             saveError = ComposeError.mailboxChanged.localizedDescription
             return

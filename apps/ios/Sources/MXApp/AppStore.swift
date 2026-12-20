@@ -471,8 +471,8 @@ public final class AppStore {
         isSSEConnected = false
     }
 
-    func syncClientCredentials() async {
-        guard let updated = await api.currentCredentials() else { return }
+    func syncClientCredentials() {
+        guard let updated = api.currentCredentials() else { return }
         adoptClientCredentials(updated)
     }
 
@@ -489,8 +489,8 @@ public final class AppStore {
             return
         }
         await api.updateCredentials(creds)
-        await api.observeWorkspaceChanges { [weak self] updated in
-            Task { @MainActor in self?.adoptClientCredentials(updated) }
+        await api.observeWorkspaceChanges { [weak self] _ in
+            Task { @MainActor in self?.syncClientCredentials() }
         }
         if verifyFirst {
             if let verified = try? await api.authenticate(
@@ -587,7 +587,7 @@ public final class AppStore {
             MXNotificationManager.shared.seedDeliveredIDs(from: now, codes: cds)
             Task { await syncPushRegistration() }
 
-            await syncClientCredentials()
+            syncClientCredentials()
 
             await cache.saveSnapshot(accs, key: "accounts", namespace: ns)
             await cache.saveSnapshot(fresh, key: "freshness", namespace: ns)

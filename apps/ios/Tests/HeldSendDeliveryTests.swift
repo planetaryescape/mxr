@@ -81,14 +81,14 @@ struct HeldSendDeliveryTests {
         let current = try #require(store.credentials)
         let moved = current.updatingWorkspace(id: "ws-2", generation: "2")
         await store.api.updateCredentials(moved)
-        let early = try #require(DraftProfile(store: store))
-        #expect(early.namespace == current.cacheNamespace)
-
-        let model = ComposeModel(profile: early)
+        #expect(store.credentials == current)
+        let model = ComposeModel()
         await model.start(trigger: ComposeTrigger(kind: "new"), store: store)
         #expect(store.credentials == moved)
         #expect(model.profile?.namespace == moved.cacheNamespace)
         #expect(model.profile?.store === store)
+        let opened = try #require(StubURLProtocol.seen(host: host).first)
+        #expect(opened.value(forHTTPHeaderField: "x-mxr-workspace") == moved.workspaceHeaderJSON)
         store.keychain.delete()
     }
 

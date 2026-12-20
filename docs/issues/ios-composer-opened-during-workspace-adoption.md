@@ -1,31 +1,25 @@
-# A composer opened while the app adopts a new workspace cannot save
+# The iPhone composer keeps the mailbox it opened with
 
-**Status:** open · **Found:** CodeRabbit review of PR #1350, 20 December 2026 · **Severity:** minor
+**Fixed in the iPhone composer.** Found during review of PR #1350 on 20 December 2026.
 
-## What happens
+The gateway can change `x-mxr-workspace` before the app refreshes the mailbox.
+In that interval, opening a composer could bind it to an old workspace. Its
+first request failed, and the phone stopped saving the draft when the app
+caught up.
 
-The root `MxrAPIClient` adopts a new workspace identity when a response
-carries a different `x-mxr-workspace` header. It then tells `AppStore`
-through `observeWorkspaceChanges`, and `AppStore.adoptClientCredentials`
-updates `credentials` on the main actor.
+## How the composer chooses a mailbox
 
-A composer opened between those two steps builds its `DraftProfile` from the
-old `AppStore.credentials`. Its bound client then fails every call with "The
-connected mailbox changed." because the root client already has the new
-identity. After `AppStore` catches up, `profile.store` returns nil, so the
-composer also stops saving on the phone. Closing and reopening the reply
-works.
+`DraftProfile.openingComposer` reads the gateway client’s current credentials
+before the editor accepts text. Opening a saved reply uses that same workspace
+to look up the local copy. Once the draft exists, a mailbox change blocks
+saves, uploads and sends. The writer can copy the text and reopen the original
+mailbox.
 
-## Why it is not fixed by rebinding
+## How to check both cases
 
-A reply started in one workspace must never be saved or sent in another.
-`switchingMailboxesBeforePreparationDoesNotSaveOrSendTheReply` in
-`apps/ios/Tests/HeldSendDeliveryTests.swift` checks this. Rebinding a
-composer to the new identity when it starts breaks that rule, because the app
-cannot tell a composer opened in the gap from one opened before the switch.
+Run `HeldSendDeliveryTests` in `apps/ios/Tests`.
 
-## Fix option
-
-Record when the root client adopted the identity and when each
-`DraftProfile` was made. When a composer starts, rebind its profile only if it
-was made after the adoption.
+- `aComposerOpenedBeforeTheStoreCatchesUpBindsToTheAdoptedWorkspace` checks the workspace on the first request.
+- `aNewReplyUsesTheGatewaysWorkspaceBeforeTheNextMailboxRefresh` checks both copies of a saved reply.
+- `switchingMailboxesBeforePreparationDoesNotSaveOrSendTheReply` checks that typing before the switch leaves both mailboxes untouched.
+- `aPreparedSendCannotFollowAWorkspaceChange` checks that a pending send makes no request to the new mailbox.

@@ -1,5 +1,6 @@
 import Foundation
 import os
+import Security
 import Testing
 @testable import Mxr
 
@@ -71,6 +72,64 @@ struct HeldSendDeliveryTests {
         store.adoptClientCredentials(otherSession)
         #expect(store.credentials == moved)
         store.keychain.delete()
+    }
+
+    @Test func aFailedCredentialSaveIsRetriedOnTheNextSync() async throws {
+        let (store, dir) = Self.makeStore(host: "credential-retry.example", undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let current = try #require(store.credentials)
+        let moved = current.updatingWorkspace(id: "ws-2", generation: "2")
+        var saved: [MxrCredentials] = []
+        store.saveCredentialsToKeychain = { _ in throw KeychainError.unexpectedStatus(errSecInteractionNotAllowed) }
+        await store.api.updateCredentials(moved)
+        store.syncClientCredentials()
+        #expect(store.credentials == moved)
+        #expect(store.credentialsAwaitingSave)
+
+        store.saveCredentialsToKeychain = { saved.append($0) }
+        await store.refreshAll()
+        #expect(saved == [moved])
+        #expect(!store.credentialsAwaitingSave)
+        store.syncClientCredentials()
+        #expect(saved == [moved])
+    }
+
+    @Test func aCredentialCheckThatFinishesAfterSignOutIsDiscarded() async throws {
+        let host = "verify-signout.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let creds = try #require(store.credentials)
+        var saved: [MxrCredentials] = []
+        store.saveCredentialsToKeychain = { saved.append($0) }
+        StubURLProtocol.handle(host: host) { request, _ in
+            guard request.url?.path == "/api/v1/remote/ready" else { return .init(status: 500, body: "{}") }
+            Thread.sleep(forTimeInterval: 0.5)
+            return .init(status: 200, body: #"{"workspace":{"workspace_id":"ws-9","recovery_generation":"9"}}"#)
+        }
+        let launch = Task { await store.bootstrapAuthenticated(creds, verifyFirst: true) }
+        try await Task.sleep(for: .milliseconds(100))
+        await store.signOut()
+        await launch.value
+        #expect(store.credentials == nil)
+        #expect(saved.isEmpty)
+        #expect(store.api.currentCredentials() == nil)
+    }
+
+    @Test func savingCredentialsAgainReplacesTheSavedRecord() throws {
+        let keychain = KeychainStore(service: "xyz.planetaryescape.Mxr.tests", account: UUID().uuidString)
+        defer { keychain.delete() }
+        let first = MxrCredentials(
+            serverURL: "https://keychain.example",
+            accessToken: "test-token",
+            deviceName: "Test",
+            workspaceID: "ws-1",
+            recoveryGeneration: "1",
+            isSampleMode: false
+        )
+        let second = first.updatingWorkspace(id: "ws-2", generation: "2")
+        try keychain.save(first)
+        try keychain.save(second)
+        #expect(keychain.load() == second)
     }
 
     @Test func aComposerOpenedBeforeTheStoreCatchesUpBindsToTheAdoptedWorkspace() async throws {

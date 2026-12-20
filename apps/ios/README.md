@@ -83,13 +83,13 @@ ASC_KEY_PATH=/path/to/AuthKey_<key-id>.p8 \
 node apps/ios/scripts/release.mjs "Short beta release notes for testers."
 ```
 
-The script refuses empty notes and notes that say "bug fixes and improvements". It then:
+The script refuses empty notes and notes that say "bug fixes and improvements". It also stops if the checkout has uncommitted or untracked changes, so the build matches a commit. It ignores the generated `Mxr.xcodeproj`, `Config/Info.plist` and `.build/`. It then:
 
 1. Registers the bundle ID if it is missing and runs `xcodegen generate`.
 2. Archives with the build number set to the current UTC time (`YYYYMMDDHHMM`, for example `202612201607`). `MARKETING_VERSION` stays as set in `project.yml`.
 3. Exports and uploads the build for internal testing only.
 4. Waits up to 60 minutes for App Store Connect to mark the build `VALID`.
-5. Writes your notes as the build's "What to Test" text (`en-GB`).
+5. Writes your notes as the build's "What to Test" text (`en-GB`), and adds a last line such as `Built from commit 22fb1b137.`
 6. Adds the build to the `Personal` internal group, and creates that group if it is missing.
 
 When `agent-work` is on `PATH`, the archive and export run through its build queue. Do not wrap the script in `agent-work run`. Time spent waiting in the queue counts toward any timeout around the command.
@@ -104,7 +104,7 @@ When `agent-work` is on `PATH`, the archive and export run through its build que
 
 release-please does not version or upload the iPhone app. A merge to `main` and a tagged mxr release leave TestFlight unchanged until someone runs this script.
 
-If you already built a signed archive and only want to upload it, set `RELEASE_STAMP=<timestamp>` and still pass the required tester notes argument:
+If you already built a signed archive and only want to upload it, set `RELEASE_STAMP=<timestamp>` and still pass the required tester notes argument. The script reads the commit it saved next to that archive (`.build/release/Mxr-ios-<timestamp>.commit`). It stops if the file is missing.
 
 ```bash
 RELEASE_STAMP=<timestamp> \

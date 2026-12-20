@@ -11,6 +11,7 @@ struct MailAttachmentList: View {
     @State private var busyAttachmentID: String?
     @State private var preview: StagedMailAttachment?
     @State private var shareItem: StagedMailAttachment?
+    @State private var showsShare = false
     @State private var export: StagedMailAttachment?
     @State private var showsExport = false
     @State private var attachmentError: String?
@@ -70,7 +71,9 @@ struct MailAttachmentList: View {
                 .contextMenu {
                     Button {
                         Task {
-                            shareItem = await fetch(file)
+                            guard let file = await fetch(file) else { return }
+                            shareItem = file
+                            showsShare = true
                         }
                     } label: {
                         Label("Share", systemImage: MXGlyph.share.systemName)
@@ -95,12 +98,14 @@ struct MailAttachmentList: View {
             }
         }
         .quickLookPreview(Binding(get: { preview?.url }, set: { if $0 == nil { preview = nil } }))
-        .sheet(item: $shareItem) { item in
-            MailShareSheet(items: [item.url])
-                .presentationDetents([.medium, .large])
+        .sheet(isPresented: $showsShare, onDismiss: finishSharing) {
+            if let shareItem {
+                MailShareSheet(items: [shareItem.url])
+                    .presentationDetents([.medium, .large])
+            }
         }
         .fileMover(isPresented: $showsExport, file: export?.url) { result in
-            export = nil
+            finishExport()
             switch result {
             case .success(let url):
                 store.showToast(UndoToastState(message: "Saved \(url.lastPathComponent) to Files", glyphName: MXGlyph.folder.systemName, canUndo: false))
@@ -110,14 +115,25 @@ struct MailAttachmentList: View {
                 }
             }
         } onCancellation: {
-            export = nil
+            finishExport()
         }
         .onChange(of: store.credentials?.cacheNamespace) { _, _ in
             preview = nil
-            shareItem = nil
+            showsShare = false
+            finishSharing()
             showsExport = false
-            export = nil
+            finishExport()
         }
+    }
+
+    private func finishSharing() {
+        shareItem?.discard()
+        shareItem = nil
+    }
+
+    private func finishExport() {
+        export?.discard()
+        export = nil
     }
 
     private func fetch(_ file: MxrAttachmentMeta) async -> StagedMailAttachment? {
@@ -141,7 +157,7 @@ struct MailAttachmentList: View {
     }
 }
 
-final class StagedMailAttachment: Identifiable {
+final class StagedMailAttachment {
     let url: URL
     private let folder: URL
 
@@ -162,6 +178,10 @@ final class StagedMailAttachment: Identifiable {
     }
 
     deinit {
+        discard()
+    }
+
+    func discard() {
         try? FileManager.default.removeItem(at: folder)
     }
 

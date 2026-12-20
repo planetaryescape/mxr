@@ -79,6 +79,15 @@ struct MxrAttachmentDownloadTests {
         item = nil
         #expect(!FileManager.default.fileExists(atPath: url.deletingLastPathComponent().path))
     }
+
+    @Test func cancellingExportRemovesOnlyTheStagedCopyWhileTheReaderIsOpen() throws {
+        let data = Data("invoice".utf8)
+        let staged = try StagedMailAttachment(data: data, name: "invoice.pdf")
+        let other = try StagedMailAttachment(data: data, name: "invoice.pdf")
+        staged.discard()
+        #expect(!FileManager.default.fileExists(atPath: staged.url.deletingLastPathComponent().path))
+        #expect(try Data(contentsOf: other.url) == data)
+    }
 }
 
 struct MxrWireDecodingTests {

@@ -789,6 +789,32 @@ struct HeldSendDeliveryTests {
         #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["restore"])
     }
 
+    @Test func aConflictDuringEditingOnlyDiscardsThePhoneCopy() async throws {
+        let host = "concurrent-draft.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let namespace = try #require(store.credentials?.cacheNamespace)
+        StubURLProtocol.handle(host: host) { request, _ in
+            if request.url?.lastPathComponent == "restore" {
+                return .init(status: 200, body: #"{"session":{"draftId":"draft-1","draftPath":"reply.md","revision":2,"bodyMarkdown":"Old"}}"#)
+            }
+            return .init(status: 409, body: #"{"error":"Newer draft","code":"draft_revision_conflict"}"#)
+        }
+        let model = ComposeModel()
+        await model.start(trigger: ComposeTrigger(kind: "new", draftID: "draft-1"), store: store)
+        model.body = "Phone edit"
+        await model.saveNow()
+        #expect(model.serverDraftChanged)
+        let saved = await store.cache.listLocalDrafts(namespace: namespace)
+        #expect(saved.first?.bodyMarkdown == "Phone edit")
+        #expect(saved.first?.hasUnsyncedChanges == true)
+        await #expect(throws: ComposeError.self) { try await model.safetyCheck() }
+        await model.discard()
+        let remaining = await store.cache.listLocalDrafts(namespace: namespace)
+        #expect(remaining.isEmpty)
+        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["restore", "update"])
+    }
+
     private static func sampleMessages(threadID: String, personEmail: String) -> MxrMessagesData {
         let topic = MxrMessagesTopic(
             account_id: "acc-1",

@@ -1001,6 +1001,8 @@ final class ComposeModel {
             if !session.accountId.isEmpty { self.serverAccountID = session.accountId }
             saveError = submitted == contents ? nil : "The draft changed while saving. Save it again before sending."
             await saveLocally()
+        } catch MxrAPIError.serverError(409, "draft_revision_conflict", _) {
+            markServerDraftChanged()
         } catch {
             saveError = "Saved on this phone. The server copy did not update."
         }

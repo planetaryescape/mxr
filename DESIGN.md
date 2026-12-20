@@ -150,6 +150,8 @@ Stack the hero at 960px and the other sections at 900px.
    changing the sample size resets the demo. Show `mxr demo stop`
    before account setup.
 
+The [review of 12 CLI sites](docs/research/cli-homepages-2026-12-20.md) explains the first-run and benchmark choices.
+
 The homepage and the daemon integration test share
 `site/scripts/demo-search-examples.json`. If the sample provider
 changes, run each command against an isolated demo. Compare the

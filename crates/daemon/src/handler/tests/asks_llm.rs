@@ -695,7 +695,13 @@ async fn overlapping_enrichment_for_same_account_skips_without_duplicate_llm_cal
 
     fx.state.asks_llm_active.lock().insert(fx.account.clone());
     let skipped = enrich_account(&fx.state, &fx.account, now).await.unwrap();
-    assert_eq!(skipped, crate::handler::asks_llm::EnrichOutcome::default());
+    assert_eq!(
+        skipped,
+        crate::handler::asks_llm::EnrichOutcome {
+            enriched: 0,
+            has_more_due: true,
+        }
+    );
     assert_eq!(llm.calls(), 0);
 
     fx.state.asks_llm_active.lock().remove(&fx.account);

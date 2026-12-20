@@ -102,7 +102,10 @@ pub(crate) async fn enrich_account_with_budget(
         return Ok(EnrichOutcome::default());
     }
     let Some(_guard) = ActiveAccountGuard::try_acquire(state, account) else {
-        return Ok(EnrichOutcome::default());
+        return Ok(EnrichOutcome {
+            enriched: 0,
+            has_more_due: true,
+        });
     };
     let since = now - Duration::days(DESK_WINDOW_DAYS);
     let candidates = state

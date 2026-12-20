@@ -146,7 +146,8 @@ if [[ "$(grep -Fc 'xcrun notarytool submit "$DMG"' <<<"$desktop_notary_block")" 
 fi
 spec_lint_block="$(sed -n '/^  spec-lint:/,$p' .github/workflows/openapi-conformance.yml)"
 if ! grep -Fq 'timeout-minutes: 20' <<<"$spec_lint_block" \
-    || ! grep -Fq 'run: schemathesis run --dry-run --validate-schema=true' <<<"$spec_lint_block"; then
+    || ! grep -Fq 'run: python3 scripts/openapi_schemathesis_lint.py .openapi/spec.json' <<<"$spec_lint_block" \
+    || ! grep -Fq 'schemathesis run --dry-run --validate-schema=true' scripts/openapi_schemathesis_lint.py; then
     echo "OpenAPI spec lint must retain validation with a 20-minute job timeout." >&2
     exit 1
 fi

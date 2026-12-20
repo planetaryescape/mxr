@@ -18,6 +18,7 @@ on:
       - "site/scripts/dump-openapi-spec.sh"
       - "site/scripts/openapi-artifact.mjs"
       - "scripts/openapi-*.test.mjs"
+      - "scripts/openapi_schemathesis_lint.py"
       - "release-please-config.json"
       - ".github/workflows/release-please.yml"
       - ".github/workflows/openapi-conformance.yml"
@@ -36,6 +37,7 @@ on:
       - "site/scripts/dump-openapi-spec.sh"
       - "site/scripts/openapi-artifact.mjs"
       - "scripts/openapi-*.test.mjs"
+      - "scripts/openapi_schemathesis_lint.py"
       - "release-please-config.json"
       - ".github/workflows/release-please.yml"
       - ".github/workflows/openapi-conformance.yml"
@@ -135,10 +137,12 @@ jobs:
           cp site/public/openapi.json .openapi/spec.json
 
       - name: Schemathesis spec lint
-        # st run with --dry-run loads + validates the spec without
-        # exercising endpoints. Route-level conformance is covered above by
-        # the fake-IPC bridge integration test.
-        run: schemathesis run --dry-run --validate-schema=true --experimental=openapi-3.1 .openapi/spec.json
+        # Dry-run loads + validates the spec without exercising endpoints.
+        # Route-level conformance is covered above by the fake-IPC bridge
+        # integration test. Process sharding keeps the same Schemathesis
+        # checks while using the runner CPUs; `--workers` is thread-based
+        # and does not speed up this Hypothesis generation.
+        run: python3 scripts/openapi_schemathesis_lint.py .openapi/spec.json
 
       - name: Upload spec artifact
         if: always()

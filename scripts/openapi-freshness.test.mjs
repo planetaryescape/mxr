@@ -16,10 +16,12 @@ test('OpenAPI CI checks the committed input before fixtures or lint copies', () 
   const fixtureRun = workflow.indexOf('run: node --test scripts/openapi-release-version.test.mjs');
   const lintCopy = workflow.indexOf('cp site/public/openapi.json .openapi/spec.json');
   assert.ok(checked >= 0 && checked < fixtureRun && fixtureRun < lintCopy);
-  for (const path of ['Cargo.toml', 'Cargo.lock', 'site/public/openapi.json', 'site/scripts/dump-openapi-spec.sh', 'site/scripts/openapi-artifact.mjs', 'scripts/openapi-*.test.mjs', 'release-please-config.json']) {
+  for (const path of ['Cargo.toml', 'Cargo.lock', 'site/public/openapi.json', 'site/scripts/dump-openapi-spec.sh', 'site/scripts/openapi-artifact.mjs', 'scripts/openapi-*.test.mjs', 'scripts/openapi_schemathesis_lint.py', 'release-please-config.json']) {
     assert.equal(workflow.split(`- "${path}"`).length - 1, 2, `${path} must select push and PR checks`);
   }
-  assert.ok(workflow.includes('schemathesis run --dry-run --validate-schema=true'));
+  const lintScript = readFileSync(join(repo, 'scripts/openapi_schemathesis_lint.py'), 'utf8');
+  assert.ok(workflow.includes('python3 scripts/openapi_schemathesis_lint.py .openapi/spec.json'));
+  assert.ok(lintScript.includes('schemathesis run --dry-run --validate-schema=true'));
   assert.ok(workflow.includes('openapi_documented_paths_are_reachable_by_documented_method'));
 });
 

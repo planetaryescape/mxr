@@ -82,6 +82,23 @@ xcrun simctl openurl booted "mxr://compose"
 
 What you get: the app comes to the foreground and opens a new Compose sheet. The app also handles `mailto:`, `mxr://now`, `mxr://messages`, `mxr://todos`, and `mxr://thread/<thread_id>`.
 
+## Choose your swipes and select many messages
+
+To change what a swipe does, tap **Boxes** in the bottom bar, then **Settings**. Under **Triage and compose**, set the four pickers in **Swipes on mail rows** and **Swipes on person rows**: **Right, short**, **Right, long**, **Left, short** and **Left, long**.
+
+| Rows | Where they show | Verbs | Default (right short, right long, left short, left long) |
+|---|---|---|---|
+| Mail rows | Every mailbox, Inbox included, and server search results | Mark read or unread, Star, Done here, Snooze | Mark read or unread, Star, Done here, Snooze |
+| Person rows | People and the Inbox home | Mark read or unread, Pin, Done here, Reply later | Mark read or unread, Pin, Done here, Reply later |
+
+Each verb works once per row. If you pick a verb for two slots, only the first slot (right short, right long, left short, then left long) keeps it. If a short slot is **None**, that side's long verb moves to the short swipe. Search results from the phone's offline index have no swipes.
+
+To select many messages in a mailbox, put two fingers on the first row and drag up or down. Every row from the first row to your fingers joins the selection, and rows you already selected stay selected. The list stops scrolling until you lift your fingers. You can also tap **⋯** and **Select**. Drafts and Snoozed offer neither.
+
+## Read mail offline
+
+After each refresh on Wi-Fi, the app saves the threads behind the top 50 rows of the Inbox home, People and To do. A cellular connection, Low Data Mode or a hotspot that iOS marks as expensive skips this step. You can open those threads later without a connection. Reply, Reply all and Forward fill in the recipients and subject from the saved thread, so you can write the reply offline. Offline, a reply goes to the sender's From address even when the message set a Reply-To, so check the recipients before you send. Sending still needs your server. Done, Archive and to-do changes made offline wait on the phone and go to the server when it is back.
+
 ## Build and test from source
 
 The iOS app lives in `apps/ios/` and requires macOS with Xcode 26 or later and `xcodegen`. Generate the project and run the unit test suite:

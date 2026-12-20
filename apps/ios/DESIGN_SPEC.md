@@ -17,7 +17,7 @@ I checked each of these in the code. The spec follows the code.
 | Overdue red follows the 27 rule that only `cue` marks due dates | Overdue shipped in `danger` red (#1296). Due today stays `cue`. | `c922c9aac`, `TodoRow.tsx` | Overdue date and checkbox ring in `danger`, sorted first. Due today in `cue`. |
 | Modes named "Notices" and "Records" | The product nouns are Updates and Archive (26, "same words"). | `GetModeGuide`, 26 mental model | The UI says Updates and Archive. This spec uses those words. |
 | Light account chips use `#ffffff` ink | `LIGHT_ACCOUNTS` ink is `#ffffff`, which breaks the "never pure white" rule. | `apps/web/src/styles/themes.ts` | iOS account chips use `#fdfeff` ink. The contrast change is under 0.05:1. Unresolved question 4 asks whether to fix the web too. |
-| The phone uses tabs and a More sheet (28, Phone) | A tab port felt no better than Gmail (BK, 17 December 2026). `MainShellView` has no `TabView`. One `NavigationStack` is rooted at `InboxHomeView`, with `ShellBottomBar` at the bottom. | `Sources/MXApp/MainShellView.swift`, Mobbin study of Spark, HEY, Apple Mail, Gmail and Notion Mail | No tab bar and no More. The bottom bar has Boxes, Search and Compose (3.1). Every place opens from the Inbox home or the Boxes sheet (3.2). |
+| The phone uses tabs and a More sheet (28, Phone) | A tab port felt no better than Gmail (BK, 17 December 2026). `MainShellView` has no `TabView`. One `NavigationStack` is rooted at `InboxHomeView`, with `ShellBottomBar` at the bottom. | `Sources/MXApp/MainShellView.swift`, Mobbin study of Spark, HEY, Apple Mail, Gmail and Notion Mail | No tab bar and no More. The bottom bar has Search, Boxes and Compose (3.1). Every place opens from the Inbox home or the Boxes sheet (3.2). |
 
 ## 1. A phone-first app with the desk's words
 
@@ -236,13 +236,13 @@ No icon stands for AI: never `sparkles`, `wand.and.stars`, `brain` or a robot (D
 
 ```
 ┌───────────────────────────────────────────────┐
-│ ( ▦ )  ( ⌕ Search                    )  ( ✎ ) │   ShellBottomBar, Liquid Glass
+│ ( ⌕ Search                    )  ( ▦ )  ( ✎ ) │   ShellBottomBar, Liquid Glass
 └───────────────────────────────────────────────┘
-  Boxes    Search capsule                Compose
+  Search capsule                   Boxes  Compose
 ```
 
-- **Boxes** (`square.grid.2x2`): a 52 pt glass circle. Tap opens the Boxes sheet (3.2).
-- **Search**: a glass capsule, 52 pt high, that fills the space between the circles. It shows the search glyph and "Search" in `text2`. Tap opens the search sheet (4.12).
+- **Search**: a glass capsule, 52 pt high, that fills the space left of the circles. It shows the search glyph and "Search" in `text2`. Tap opens the search sheet (4.12).
+- **Boxes** (`square.grid.2x2`): a 52 pt glass circle next to Compose, for one-handed reach (#1338). Tap opens the Boxes sheet (3.2).
 - **Compose**: a 52 pt glass circle tinted `signal`, with `square.and.pencil` in `onSignal`. Tap opens New message (4.11) with a selection haptic. Long press opens a menu: New message, and "Resume: <subject>" for the latest draft. It shows only when the server granted Send.
 - The bar is `ShellBottomBar` in a `GlassEffectContainer`, 16 pt in from each side, placed with `safeAreaInset(edge: .bottom)`.
 - **Where the bar shows.** On the Inbox home and on list pages: People, To do, Reading, Updates, Archive, Arrivals and every mailbox (`AppRoute.showsShellBar`). It hides on detail pages: a thread, a person, a to-do, a reading issue, a record, Settings, Accounts, Search and the Screener. It also hides while a mailbox is in multi-select. It slides in from the bottom and fades, in `motion.fast`.

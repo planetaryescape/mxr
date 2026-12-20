@@ -41,6 +41,10 @@ public struct ComposeSheetView: View {
 
     public var body: some View {
         composeWithPickers
+            .modifier(ReplyRecipientReview(model: model))
+            .onChange(of: model.cc.isEmpty) { _, empty in
+                if !empty { showsCc = true }
+            }
             .sheet(item: $proof) { item in
                 proofSheet(item)
             }

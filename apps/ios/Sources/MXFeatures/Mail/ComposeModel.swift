@@ -397,6 +397,8 @@ final class ComposeModel {
     var hasStarted = false
     var saveError: String?
     var startedFromDraft = false
+    var showsRecipientReview = false
+    private(set) var suggestedRecipients: DraftReplyRecipients?
     var attachments: [ComposeAttachment] = []
 
     @ObservationIgnored private weak var store: AppStore?
@@ -568,14 +570,15 @@ final class ComposeModel {
 
         if let draftID = trigger.draftID {
             startedFromDraft = true
-            if !creds.isSampleMode, let session = try? await store.api.restoreComposeSession(draftID: draftID) {
+            let local = await store.cache.listLocalDrafts(namespace: namespace).first { $0.id == draftID }
+            if local?.suggestedRecipients == nil, !creds.isSampleMode,
+               let session = try? await store.api.restoreComposeSession(draftID: draftID) {
                 apply(session)
                 localDraftID = session.draftId
                 enqueueInitialAttachments(trigger.initialAttachments)
                 return
             }
-            let locals = await store.cache.listLocalDrafts(namespace: namespace)
-            if let local = locals.first(where: { $0.id == draftID }) {
+            if let local {
                 apply(local)
             } else if creds.isSampleMode, let sample = store.drafts.first(where: { $0.id == draftID }) {
                 accountID = sample.account_id
@@ -708,6 +711,8 @@ final class ComposeModel {
         fromAddress = store?.account(for: accountID)?.email ?? fromAddress
         threadID = local.threadID ?? threadID
         replyToMessageID = local.replyToMessageID ?? replyToMessageID
+        kind = local.kind ?? kind
+        suggestedRecipients = local.suggestedRecipients
         to = local.to
         cc = local.cc
         bcc = local.bcc
@@ -753,6 +758,8 @@ final class ComposeModel {
             accountID: accountID,
             threadID: threadID,
             replyToMessageID: replyToMessageID,
+            kind: kind,
+            suggestedRecipients: suggestedRecipients,
             to: to,
             cc: cc,
             bcc: bcc,
@@ -776,6 +783,13 @@ final class ComposeModel {
         revision = session.revision
         serverAccountID = session.accountId
         if accountID.isEmpty { accountID = session.accountId }
+        if kind == "reply" || kind == "reply_all" {
+            let suggested = DraftReplyRecipients(to: session.frontmatter.to, cc: session.frontmatter.cc)
+            if !suggested.to.isEmpty && !suggested.matches(to: to, cc: cc) {
+                suggestedRecipients = suggested
+            }
+        }
+        saveError = nil
         await saveLocally(store, namespace: namespace, replacing: previousID)
     }
 
@@ -788,7 +802,7 @@ final class ComposeModel {
             if requireServer && !isServerBacked {
                 try await startServerDraft(store, namespace: creds.cacheNamespace)
             }
-            guard let draftPath else { return }
+            guard let draftPath, suggestedRecipients == nil else { return }
             let session = try await store.api.updateComposeSession(
                 draftPath: draftPath,
                 accountID: accountID,
@@ -828,9 +842,24 @@ final class ComposeModel {
         }
     }
 
+    func chooseReplyRecipients(useServer: Bool) {
+        guard let suggestedRecipients else { return }
+        if useServer {
+            to = suggestedRecipients.to
+            cc = suggestedRecipients.cc
+        }
+        self.suggestedRecipients = nil
+        showsRecipientReview = false
+        scheduleSave()
+    }
+
     private func saveForSend() async throws {
         await saveNow(requireServer: true)
         if let saveError { throw ComposeError.rejected(saveError) }
+        if suggestedRecipients != nil {
+            showsRecipientReview = true
+            throw ComposeError.rejected("Check the recipients, then tap Send again.")
+        }
     }
 
     func safetyCheck() async throws -> MxrSafetyReport {
@@ -929,6 +958,20 @@ enum ComposeAddress {
     }
 }
 
+extension DraftReplyRecipients {
+    func matches(to: [String], cc: [String]) -> Bool {
+        func addresses(_ values: [String]) -> Set<String> {
+            Set(values.map { ComposeAddress.bare($0).lowercased() })
+        }
+        return addresses(self.to) == addresses(to) && addresses(self.cc) == addresses(cc)
+    }
+
+    var summary: String {
+        let primary = "To \(to.joined(separator: ", "))"
+        return cc.isEmpty ? primary : primary + "\nCc \(cc.joined(separator: ", "))"
+    }
+}
+
 struct ReplyAddressing: Equatable {
     let to: [String]
     let cc: [String]
@@ -941,22 +984,25 @@ struct ReplyAddressing: Equatable {
         let recipients = message.to.map { ComposeAddress.bare($0.email) }
         let copied = message.cc.map { ComposeAddress.bare($0.email) }
         var seen = Set<String>()
-        func keep(_ list: [String]) -> [String] {
+        func keep(_ list: [String], includeOwn: Bool = false) -> [String] {
             list.filter { address in
                 let key = address.lowercased()
-                return ComposeAddress.isValid(address) && !ownAddresses.contains(key) && seen.insert(key).inserted
+                return ComposeAddress.isValid(address) && (includeOwn || !ownAddresses.contains(key)) && seen.insert(key).inserted
             }
         }
-        switch kind {
-        case "forward":
+        if kind == "forward" {
             to = []
             cc = []
-        case "reply_all":
-            to = keep(fromMe ? recipients : [sender])
-            cc = keep((fromMe ? [] : recipients) + copied)
-        default:
-            to = keep(fromMe ? recipients : [sender])
-            cc = []
+        } else if fromMe {
+            var primary = keep(recipients)
+            if primary.isEmpty { primary = keep(copied) }
+            if primary.isEmpty { primary = keep(recipients, includeOwn: true) }
+            if primary.isEmpty { primary = keep([sender], includeOwn: true) }
+            to = primary
+            cc = kind == "reply_all" ? keep(copied) : []
+        } else {
+            to = keep([sender])
+            cc = kind == "reply_all" ? keep(recipients + copied) : []
         }
         subject = Self.subject(message.subject, kind: kind)
     }

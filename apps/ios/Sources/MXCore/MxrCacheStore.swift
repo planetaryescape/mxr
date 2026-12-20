@@ -37,12 +37,19 @@ public struct CachedSearchRow: Sendable, Identifiable {
     public let unread: Bool
 }
 
+public struct DraftReplyRecipients: Codable, Sendable, Equatable {
+    public let to: [String]
+    public let cc: [String]
+}
+
 public struct LocalDraftRecord: Codable, Sendable, Identifiable {
     public let id: String
     public let namespace: String
     public let accountID: String
     public let threadID: String?
     public let replyToMessageID: String?
+    public let kind: String?
+    public let suggestedRecipients: DraftReplyRecipients?
     public let to: [String]
     public let cc: [String]
     public let bcc: [String]
@@ -59,6 +66,8 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
         accountID: String,
         threadID: String? = nil,
         replyToMessageID: String? = nil,
+        kind: String? = nil,
+        suggestedRecipients: DraftReplyRecipients? = nil,
         to: [String] = [],
         cc: [String] = [],
         bcc: [String] = [],
@@ -74,6 +83,8 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
         self.accountID = accountID
         self.threadID = threadID
         self.replyToMessageID = replyToMessageID
+        self.kind = kind
+        self.suggestedRecipients = suggestedRecipients
         self.to = to
         self.cc = cc
         self.bcc = bcc
@@ -408,15 +419,21 @@ public actor MxrCacheStore {
 
     public func loadLocalDraft(forThread threadID: String, namespace: String) -> LocalDraftRecord? {
         guard let db else { return nil }
-        let sql = "SELECT payload FROM local_drafts WHERE namespace = ?1 AND thread_id = ?2 ORDER BY updated_at DESC LIMIT 1;"
+        let sql = "SELECT payload FROM local_drafts WHERE namespace = ?1 AND thread_id = ?2 ORDER BY updated_at DESC;"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, namespace)
         bindText(stmt, 2, threadID)
-        guard sqlite3_step(stmt) == SQLITE_ROW, let bytes = sqlite3_column_blob(stmt, 0) else { return nil }
-        let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, 0)))
-        return try? MxrJSON.makeDecoder().decode(LocalDraftRecord.self, from: data)
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let bytes = sqlite3_column_blob(stmt, 0) else { continue }
+            let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, 0)))
+            if let draft = try? MxrJSON.makeDecoder().decode(LocalDraftRecord.self, from: data),
+               draft.kind == nil || draft.kind == "reply" || draft.kind == "reply_all" {
+                return draft
+            }
+        }
+        return nil
     }
 
     public func listLocalDrafts(namespace: String) -> [LocalDraftRecord] {

@@ -160,6 +160,56 @@ struct HeldSendDeliveryTests {
         #expect(local.map(\.id) == ["server"])
     }
 
+    @Test(arguments: [true, false])
+    func differentReplyToRequiresAChoiceBeforeCheckingOrSending(useServer: Bool) async throws {
+        let host = "reply-choice-\(useServer).example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let namespace = try #require(store.credentials?.cacheNamespace)
+        let trigger = ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1")
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "local", namespace: namespace, accountID: "acc-1", threadID: "thr-1",
+            replyToMessageID: "msg-1", kind: "reply_all", to: ["agent@example.com"], bcc: ["copy@example.com"],
+            bodyMarkdown: "From the train"
+        ))
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "forward", namespace: namespace, accountID: "acc-1", threadID: "thr-1", kind: "forward",
+            to: ["other@example.com"], bodyMarkdown: "For someone else"
+        ))
+        StubURLProtocol.handle(host: host) { request, _ in
+            switch request.url?.lastPathComponent {
+            case "session":
+                .init(status: 200, body: #"{"session":{"draftId":"server","draftPath":"reply.md","revision":4,"frontmatter":{"to":["desk@example.com"],"cc":["team@example.com"]}}}"#)
+            case "update":
+                .init(status: 200, body: #"{"session":{"draftId":"server","draftPath":"reply.md","revision":5}}"#)
+            case "safety-check":
+                .init(status: 200, body: #"{"report":{"blocked":false}}"#)
+            default:
+                .init(status: 404, body: "{}")
+            }
+        }
+        let reply = MailReplyDraft()
+        await reply.restore(trigger, store: store)
+        let model = try #require(reply.model)
+        #expect(model.kind == "reply_all")
+        #expect(reply.text == "From the train")
+        await #expect(throws: ComposeError.self) { try await model.safetyCheck() }
+        #expect(model.showsRecipientReview)
+        #expect(model.to == ["agent@example.com"])
+        #expect(model.suggestedRecipients?.to == ["desk@example.com"])
+        let resumed = ComposeModel()
+        await resumed.start(trigger: trigger, store: store)
+        await #expect(throws: ComposeError.self) { try await resumed.deliver(overrideToken: nil, sendAt: nil, doneHere: false) }
+        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["session"])
+        resumed.chooseReplyRecipients(useServer: useServer)
+        _ = try await resumed.safetyCheck()
+        #expect(resumed.suggestedRecipients == nil)
+        #expect(resumed.to == [useServer ? "desk@example.com" : "agent@example.com"])
+        #expect(resumed.cc == (useServer ? ["team@example.com"] : []))
+        #expect(resumed.bcc == ["copy@example.com"])
+        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["session", "update", "safety-check"])
+    }
+
     @Test func failedDraftUpdateKeepsTheEditAndStopsBeforeSafetyCheckOrSend() async throws {
         let host = "unsaved-reply.example"
         StubURLProtocol.stub(host: host, .init(status: 503, body: #"{"error":"Unavailable"}"#))

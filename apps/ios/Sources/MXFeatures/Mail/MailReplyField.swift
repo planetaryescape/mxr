@@ -1,5 +1,29 @@
 import SwiftUI
 
+struct ReplyRecipientReview: ViewModifier {
+    let model: ComposeModel?
+
+    func body(content: Content) -> some View {
+        content.alert(
+            "Which recipients should get this reply?",
+            isPresented: Binding(
+                get: { model?.showsRecipientReview == true },
+                set: { model?.showsRecipientReview = $0 }
+            ),
+            presenting: model?.suggestedRecipients
+        ) { _ in
+            Button("Use server list") { model?.chooseReplyRecipients(useServer: true) }
+            Button("Keep my list") { model?.chooseReplyRecipients(useServer: false) }
+            Button("Cancel", role: .cancel) {}
+        } message: { suggested in
+            if let model {
+                let current = DraftReplyRecipients(to: model.to, cc: model.cc)
+                Text("Your draft\n\(current.summary)\n\nServer reply list\n\(suggested.summary)\n\nChoose a list, then tap Send again.")
+            }
+        }
+    }
+}
+
 struct MailReplyScroll: ViewModifier {
     let focused: Bool
     let draft: MailReplyDraft
@@ -126,6 +150,7 @@ struct MailReplyField: View {
                 .allowsHitTesting(false)
         }
         .task(id: store.savedReplyRevision) { await draft.restore(trigger, store: store) }
+        .modifier(ReplyRecipientReview(model: draft.model))
         .animation(reduceMotion ? MXMotion.fade : MXMotion.easeOut(duration: MXMotion.base), value: editing)
     }
 

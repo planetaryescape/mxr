@@ -61,6 +61,24 @@ struct ReplyAddressingTests {
         #expect(addressing.to == ["maya@family.example"])
     }
 
+    @Test func replyToMyOwnMessageFallsBackToCcThenOriginalToThenFrom() {
+        let copied = row(sender: me, to: [me], cc: ["pat@example.com", "PAT@example.com", me])
+        let everyone = ReplyAddressing(kind: "reply_all", message: copied, ownAddresses: [me])
+        #expect(everyone.to == ["pat@example.com"])
+        #expect(everyone.cc.isEmpty)
+        let myself = row(sender: me, to: ["alias@example.com"])
+        let note = ReplyAddressing(kind: "reply", message: myself, ownAddresses: [me, "alias@example.com"])
+        #expect(note.to == ["alias@example.com"])
+        let noRecipients = row(sender: me, to: [])
+        #expect(ReplyAddressing(kind: "reply", message: noRecipients, ownAddresses: [me]).to == [me])
+    }
+
+    @Test func comparingRecipientsIgnoresLabelsCaseAndOrderButPreservesCc() {
+        let recipients = DraftReplyRecipients(to: ["Sam <sam@example.com>", "pat@example.com"], cc: ["amy@example.com"])
+        #expect(recipients.matches(to: ["Pat@example.com", "sam@example.com"], cc: ["Amy <amy@example.com>"]))
+        #expect(!recipients.matches(to: ["amy@example.com", "sam@example.com"], cc: ["pat@example.com"]))
+    }
+
     @Test func forwardLeavesRecipientsEmptyAndKeepsOnePrefix() {
         let addressing = ReplyAddressing(kind: "forward", message: row(sender: "pat@studio.example", to: [me]), ownAddresses: [me])
         #expect(addressing.to.isEmpty)

@@ -135,7 +135,7 @@ const raycast = {
   Toast: { Style: names },
   confirmAlert: async () => false,
   environment: { appearance: "dark", launchType: "userInitiated" },
-  getPreferenceValues: () => ({ dataDirectory }),
+  getPreferenceValues: () => ({ dataDirectory, replyEditor: "form" }),
   showHUD: async (text) => {
     huds.push(text);
   },
@@ -152,8 +152,10 @@ const raycast = {
   },
 };
 
+const nativeEditor = {};
 const loadModule = Module._load;
 Module._load = function (request, parent, isMain) {
+  if (request === "swift:../../ReplyComposer") return nativeEditor;
   if (request === "@raycast/api") return raycast;
   return loadModule.call(this, request, parent, isMain);
 };
@@ -251,7 +253,7 @@ const syncActions = (view) =>
   view.root.findAll((node) => node.type === "Action" && node.props.title === "Sync Now");
 
 require("./mail-list-cases.cjs")({ bridge, mount, row });
-require("./reply-cases.cjs")({ bridge, render, row });
+require("./reply-cases.cjs")({ bridge, render, row, nativeEditor, raycast, toasts: () => toasts });
 require("./widget-cases.cjs")({ bridge, mount, mounted, raycast, toasts: () => toasts });
 
 test("a custom data folder without a valid port never contacts the default mailbox", async () => {

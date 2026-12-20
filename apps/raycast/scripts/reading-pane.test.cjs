@@ -118,7 +118,7 @@ const raycast = {
     return confirmChange;
   },
   environment: { appearance: "dark", launchType: "userInitiated" },
-  getPreferenceValues: () => ({ dataDirectory }),
+  getPreferenceValues: () => ({ dataDirectory, replyEditor: "form" }),
   showToast: async () => {
     const toast = { hide: async () => undefined };
     toasts.push(toast);
@@ -128,6 +128,7 @@ const raycast = {
 
 const loadModule = Module._load;
 Module._load = function (request, parent, isMain) {
+  if (request === "swift:../../ReplyComposer") return {};
   if (request === "@raycast/api") return raycast;
   return loadModule.call(this, request, parent, isMain);
 };

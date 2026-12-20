@@ -1,6 +1,8 @@
 # Raycast sets the reply editor height from its contents
 
-**Status** Mitigated on macOS with Raycast API 2.16.0, 15 December 2026.
+**Status** The height limit still affects the optional Raycast form. The default editor opens [a resizable window](../../apps/raycast/ReplyComposer/Sources/ReplyComposer/ReplyWindow.swift) with the draft beside the original message.
+
+Choose **Reply Editor → Raycast Form** to check the workaround below. Press **⌘⇧E** to move the same reply into the larger editor.
 
 [Form.TextArea](https://developers.raycast.com/api-reference/user-interface/form) has no minimum height. An empty field measured 184 pixels high on a Retina display. A multiline placeholder made it taller until the first keystroke.
 

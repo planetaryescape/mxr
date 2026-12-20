@@ -45,7 +45,7 @@ To try the app without connecting a server, tap **Try with sample mail** on the 
 - Tap a file to preview it. Touch and hold the file to share it or save it to Files.
 - Tap **Move** to move one message. Touch and hold **Move** to change where mail from that sender goes.
 
-If you start a reply offline, mxr checks the recipients the next time you tap **Send** or attach a file while connected. A message can ask for replies at a different address. If the lists differ, check the addresses and choose **Use server list** or **Keep my list**. Your Bcc addresses stay the same. Tap **Send** again or retry the upload.
+You can [write a reply offline](#read-mail-offline). When you reconnect, mxr checks the recipients before it sends the message or uploads a file.
 
 If mxr finds another reply with text, files or Bcc addresses, it keeps your phone’s reply separate. Check the other reply in **Drafts** before you try again.
 
@@ -116,7 +116,11 @@ To select many messages in a mailbox, put two fingers on the first row and drag 
 
 ## Read mail offline
 
-After each refresh on Wi-Fi, the app saves the threads behind the top 50 rows of the Inbox home, People and To do. A cellular connection, Low Data Mode or a hotspot that iOS marks as expensive skips this step. You can open those threads later without a connection. Reply, Reply all and Forward fill in the recipients and subject from the saved thread, so you can write the reply offline. Offline, a reply goes to the sender's From address even when the message set a Reply-To, so check the recipients before you send. Sending still needs your server. Done, Archive and to-do changes made offline wait on the phone and go to the server when it is back.
+After each refresh on Wi-Fi, mxr saves the conversations behind the first 50 rows of Inbox, People and To do. It skips this step on cellular, in Low Data Mode and on hotspots that iOS marks as expensive. You can read the saved conversations offline. Changes you make with **Done**, **Archive** or **To do** sync when you reconnect.
+
+When you reply offline, mxr suggests addresses from the saved message. A mailing list or support desk may ask you to reply to a different address in its Reply-To header. The phone needs the server to check that address.
+
+Once you reconnect, tap **Send** or attach a file. If the server suggests different recipients, compare the two lists and choose **Use server list** or **Keep my list**. Your Bcc addresses stay the same. Tap **Send** again or retry the upload.
 
 ## Build and test from source
 

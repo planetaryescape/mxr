@@ -1,36 +1,35 @@
-# The iPhone's offline reply skips Reply-To and the daemon's fallbacks
+# Offline replies on iPhone can suggest From instead of Reply-To
 
-**Status:** open · **Found:** closeout check of PR #1302 against `crates/daemon/src/handler/reply_recipients.rs`, 20 December 2026 · **Severity:** should-fix
+**Open for the offline preview.** Found on 20 December 2026 while checking PR #1302 against `crates/daemon/src/handler/reply_recipients.rs`. The send check and the fallback for messages you sent are covered by PR #1350.
 
 ## What happens
 
-When the server cannot start a compose session, `ComposeModel.addressFromThread`
-fills Reply, Reply all and Forward from the cached thread. It uses
-`ReplyAddressing` in `apps/ios/Sources/MXFeatures/Mail/ComposeModel.swift`.
-That is a second copy of the daemon's `reply_recipients`, and the two differ:
+`MxrMessageRow` lacks Reply-To. When the server cannot start a compose
+session, `ReplyAddressing` in `apps/ios/Sources/MXFeatures/Mail/ComposeModel.swift`
+uses From for a message from someone else. A list or support desk can ask
+for replies at a different address. The writer sees that address only after
+reconnecting.
 
-| Case | Daemon (`reply_recipients`) | iPhone fallback (`ReplyAddressing`) |
-|---|---|---|
-| The message has a Reply-To header | Replies go to Reply-To | Replies go to From. `MxrMessageRow` has no Reply-To field. |
-| I sent it, and every To address is mine | To falls back to Cc, then the original To, then From | To is empty |
+Before sending or uploading a file, `ComposeModel.startServerDraft` compares
+To and Cc with the server's list. If they differ, the writer chooses a list
+and taps Send again or retries the upload. Bcc stays unchanged.
+`differentReplyToRequiresAChoiceBeforeCheckingOrSending` covers both choices
+in `apps/ios/Tests/HeldSendDeliveryTests.swift`.
 
-Online replies are not affected. They start a compose session on the server
-(`startComposeSession`), and the daemon fills recipients with
-`reply_recipients` (`crates/daemon/src/handler/mutations.rs`). Sample mode
-always uses the phone's fallback.
-
-## Why it matters
-
-A reply written offline to a list or a support desk can go to the wrong person.
-A reply to a note you sent yourself opens with no recipient.
+When all To addresses on a message you sent are yours, the phone now tries
+Cc, then the original To list, then From. See
+`replyToMyOwnMessageFallsBackToCcThenOriginalToThenFrom` in
+`apps/ios/Tests/SampleAndReplyTests.swift`.
 
 ## How to check
 
 1. Cache a thread whose last message has `Reply-To: desk@example.com` and
    `From: agent@example.com`.
 2. Make the compose session request fail, for example by turning off the network.
-3. Tap Reply. To shows `agent@example.com`. The daemon would use
-   `desk@example.com`.
+3. Tap Reply. To shows `agent@example.com`. The offline preview should
+   show `desk@example.com`.
+4. In a test mailbox, reconnect and tap Send. Check that the server list
+   shows `desk@example.com`. Choosing a list must leave the draft unsent.
 
 ## Fix options
 

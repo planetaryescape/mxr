@@ -73,6 +73,34 @@ struct ReplyAddressingTests {
         #expect(ReplyAddressing(kind: "reply", message: noRecipients, ownAddresses: [me]).to == [me])
     }
 
+    @Test func replyGoesToReplyToLikeTheServer() {
+        let listPost = row(sender: "author@lists.example", to: [me, "other@lists.example"], cc: ["desk@support.example"])
+        let desk = [MxrAddress(name: "Support", email: "desk@support.example")]
+        let reply = ReplyAddressing(kind: "reply", message: listPost, replyTo: desk, ownAddresses: [me])
+        #expect(reply.to == ["desk@support.example"])
+        #expect(reply.cc.isEmpty)
+        let everyone = ReplyAddressing(kind: "reply_all", message: listPost, replyTo: desk, ownAddresses: [me])
+        #expect(everyone.to == ["desk@support.example"])
+        #expect(everyone.cc == ["other@lists.example"])
+    }
+
+    @Test func replyToMyOwnMessageIgnoresReplyTo() {
+        let mine = row(sender: me, to: ["maya@family.example"])
+        let addressing = ReplyAddressing(kind: "reply_all", message: mine, replyTo: [MxrAddress(email: "noreply@lists.example")], ownAddresses: [me])
+        #expect(addressing.to == ["maya@family.example"])
+        #expect(addressing.cc.isEmpty)
+    }
+
+    @Test func messageBodyKeepsReplyToThroughTheCache() throws {
+        let json = #"{"message_id":"m1","text_plain":"Hi","attachments":[],"fetched_at":"2026-12-20T10:00:00Z","metadata":{"reply_to":[{"name":"Support","email":"desk@support.example"}],"list_id":null}}"#
+        let body = try JSONDecoder().decode(MxrMessageBody.self, from: Data(json.utf8))
+        #expect(body.reply_to.map(\.email) == ["desk@support.example"])
+        let cached = try JSONDecoder().decode(MxrMessageBody.self, from: JSONEncoder().encode(body))
+        #expect(cached.reply_to.map(\.email) == ["desk@support.example"])
+        let older = try JSONDecoder().decode(MxrMessageBody.self, from: Data(#"{"message_id":"m2","attachments":[]}"#.utf8))
+        #expect(older.reply_to.isEmpty)
+    }
+
     @Test func comparingRecipientsIgnoresLabelsCaseAndOrderButPreservesCc() {
         let recipients = DraftReplyRecipients(to: ["Sam <sam@example.com>", "pat@example.com"], cc: ["amy@example.com"])
         #expect(recipients.matches(to: ["Pat@example.com", "sam@example.com"], cc: ["Amy <amy@example.com>"]))

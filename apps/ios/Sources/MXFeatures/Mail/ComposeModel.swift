@@ -717,7 +717,8 @@ final class ComposeModel {
         let rows = thread.messages.sorted { $0.date < $1.date }
         guard let source = rows.first(where: { $0.id == trigger.messageID }) ?? rows.last else { return }
         let own = Set(store.accounts.map { ComposeAddress.bare($0.email).lowercased() })
-        let addressing = ReplyAddressing(kind: trigger.kind, message: source, ownAddresses: own)
+        let replyTo = thread.bodies.first { $0.message_id == source.id }?.reply_to ?? []
+        let addressing = ReplyAddressing(kind: trigger.kind, message: source, replyTo: replyTo, ownAddresses: own)
         if to.isEmpty { to = addressing.to }
         if cc.isEmpty { cc = addressing.cc }
         if subject.isEmpty { subject = addressing.subject }
@@ -1090,7 +1091,7 @@ struct ReplyAddressing: Equatable {
     let cc: [String]
     let subject: String
 
-    init(kind: String, message: MxrMessageRow, ownAddresses: Set<String>) {
+    init(kind: String, message: MxrMessageRow, replyTo: [MxrAddress] = [], ownAddresses: Set<String>) {
         let senderRaw = message.sender_detail.flatMap { $0.contains("@") ? $0 : nil } ?? message.sender
         let sender = ComposeAddress.bare(senderRaw)
         let fromMe = ownAddresses.contains(sender.lowercased())
@@ -1114,7 +1115,8 @@ struct ReplyAddressing: Equatable {
             to = primary
             cc = kind == "reply_all" ? keep(copied) : []
         } else {
-            to = keep([sender])
+            let replyAddress = replyTo.first.map { ComposeAddress.bare($0.email) }.flatMap { $0.isEmpty ? nil : $0 }
+            to = keep([replyAddress ?? sender], includeOwn: true)
             cc = kind == "reply_all" ? keep(recipients + copied) : []
         }
         subject = Self.subject(message.subject, kind: kind)

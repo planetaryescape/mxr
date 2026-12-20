@@ -2941,14 +2941,20 @@ public struct MxrMessageBody: Codable, Sendable, Identifiable {
     public let text_plain: String?
     public let text_html: String?
     public let attachments: [MxrAttachmentMeta]
+    public let reply_to: [MxrAddress]
 
-    enum CodingKeys: String, CodingKey { case message_id, text_plain, text_html, attachments }
+    enum CodingKeys: String, CodingKey { case message_id, text_plain, text_html, attachments, metadata }
 
-    public init(message_id: String, text_plain: String?, text_html: String?, attachments: [MxrAttachmentMeta] = []) {
+    private struct Metadata: Codable {
+        let reply_to: [MxrAddress]?
+    }
+
+    public init(message_id: String, text_plain: String?, text_html: String?, attachments: [MxrAttachmentMeta] = [], reply_to: [MxrAddress] = []) {
         self.message_id = message_id
         self.text_plain = text_plain
         self.text_html = text_html
         self.attachments = attachments
+        self.reply_to = reply_to
     }
 
     public init(from decoder: Decoder) throws {
@@ -2957,6 +2963,16 @@ public struct MxrMessageBody: Codable, Sendable, Identifiable {
         text_plain = try c.decodeIfPresent(String.self, forKey: .text_plain)
         text_html = try c.decodeIfPresent(String.self, forKey: .text_html)
         attachments = try c.decodeIfPresent([MxrAttachmentMeta].self, forKey: .attachments) ?? []
+        reply_to = (try? c.decodeIfPresent(Metadata.self, forKey: .metadata))?.reply_to ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(message_id, forKey: .message_id)
+        try c.encodeIfPresent(text_plain, forKey: .text_plain)
+        try c.encodeIfPresent(text_html, forKey: .text_html)
+        try c.encode(attachments, forKey: .attachments)
+        try c.encode(Metadata(reply_to: reply_to), forKey: .metadata)
     }
 }
 

@@ -10,10 +10,10 @@ mxr commitments --status open --format json
 mxr cat MESSAGE_ID
 ```
 
-Stored asks track promises and requests in received and sent mail without a model. The owed-reply lens separately ranks unanswered directed requests against your usual reply cadence. Both use synced local mail.
+Stored asks track promises and requests in received and sent mail starting with deterministic local rules, so they work with the model off. When the `commitments` model feature is enabled (see [LLM features](/guides/llm-features/)), the background asks judge reviews recent direct person mail in full context to refine Todos, Your turn and Waiting on rows and keep cold outreach, optional invitations and polite closings out of tasks. The owed-reply lens separately ranks unanswered directed requests against your usual reply cadence. Both use synced local mail.
 
 :::tip[The one-line mental model]
-Sent-mail asks use stored deterministic rules for owner promises and requests. Reply-only asks feed Your turn. Optional draft safety proposals are a separate feature; they do not decide automatic Todos rows.
+Stored asks run deterministic local rules first and optionally refine recent direct person mail with the `commitments` model feature. Reply-only asks feed Your turn. Optional draft safety proposals are a separate compose check; they do not create automatic Todos rows.
 :::
 
 <span id="commitments-promises-you-made"></span>

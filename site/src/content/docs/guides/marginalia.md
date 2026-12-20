@@ -48,7 +48,9 @@ Disconnecting removes the token. What you already sent stays in Marginalia.
 ## Open an item
 
 In the edition or the reader, press `O`, or choose **Open in Marginalia**
-in the reader. The web app opens a new tab; the TUI opens your browser.
+in the reader. The web app opens a new tab; the TUI opens your browser. In the
+iPhone app's **Reading** view, open an item or touch and hold a row and choose
+**Send to Marginalia** (or **Open in Marginalia** once sent).
 
 What gets sent:
 

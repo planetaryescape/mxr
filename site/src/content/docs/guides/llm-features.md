@@ -18,6 +18,7 @@ override values inherit from the base config. Each feature has its own guide:
 | `mxr draft eval` | [this page](#check-how-close-drafts-get) | replay your recent replies (`--set mine`), or grade drafts on the labelled set (`--set quick`) |
 | `mxr send --check` answer coverage | [Pre-send safety](/guides/pre-send-safety/#answer-coverage) | extract asks from thread, judge whether the draft addresses each |
 | `mxr send --check` commitment candidates | [Forgotten work](/guides/forgotten-work/#track-promises-and-requests) | extract "I'll send the deck Friday" promises from drafts |
+| stored asks judge (`commitments`) | [Act on to-dos](/guides/todos/) | review recent direct person mail in full context to separate concrete tasks, replies, promises, cold outreach and polite closings |
 | `mxr ask` | [Archive intelligence](/guides/archive-intelligence/) | retrieval-grounded answer over local mail, every claim cited |
 | `mxr decisions rebuild` | [Archive intelligence](/guides/archive-intelligence/#the-decision-log--mxr-decisions) | extract explicit decisions from threads |
 | `mxr briefing thread` / `recipient` | [Briefings and loop-in](/guides/briefings-and-loop-in/) | dormant-thread / long-gap recap from the local thread transcript or relationship baseline |
@@ -442,14 +443,12 @@ subscription.
 | `mxr triage` | When you run it | Each message it sorts |
 | Row gists | In the background, for conversations from people that a client shows, and for automated mail while the web app's Notices page or `mxr briefing gists THREAD_ID... --generate --automated` asks | That conversation's messages. Newsletters and mailing lists are never sent. With `llm.allow_cloud_relationship_data = true`, also a line counting your history with the sender (messages, usual reply time, last contact) |
 | Delivery confirmation | After sync, for mail that [arrived live](#background-ai-skips-the-mail-your-first-sync-downloaded) and that the local heuristic shortlisted as shipping, and when you run `mxr deliveries scan` | That message's sender, subject and cleaned body |
-| Relationship summaries, commitments, answer coverage, briefings, decisions, `mxr ask` | In the background or on demand | Nothing: these are refused for a cloud endpoint unless `llm.allow_cloud_relationship_data = true` |
+| Relationship summaries, commitments (draft proposals and asks judge), answer coverage, briefings, decisions, `mxr ask` | In the background or on demand | Nothing: these are refused for a cloud endpoint unless `llm.allow_cloud_relationship_data = true` |
 | Drafts | When you ask for one | The conversation being drafted. Your other emails and habits only with `llm.allow_cloud_relationship_data = true` |
 | The [assistant](/guides/assistant/) | When you send it a message | Your message, what you have open, and the mail it reads while answering (search results, threads, drafts). Refused for a cloud endpoint unless `llm.allow_cloud_relationship_data = true`, since it reads across your mailbox |
 | Records' records and answer box | After sync and on demand | Nothing: records are read by rules and schema.org markup on your machine. Only when no record matches does the answer box fall back to `mxr ask`, under that row's rule |
 
-Automatic promises and requests from [stored asks](/guides/forgotten-work/)
-use deterministic local rules. The commitments model feature covers optional
-draft proposals; it does not decide automatic Todos or Waiting on rows.
+Automatic promises and requests from [stored asks](/guides/forgotten-work/) start with deterministic local rules and keep running when the model is off. When the `commitments` model feature is enabled (and `llm.allow_cloud_relationship_data = true` for a cloud endpoint), the background asks judge also reviews recent direct person mail in full context (direction, sender history counts, headers, truncated previous message, unwrapped authored text and authored units, all wrapped as untrusted mail) to separate concrete tasks, reply requests, promises, cold outreach, optional invitations and polite closings. Optional draft commitment proposals use the same `commitments` feature override separately during compose checks.
 
 Prompts that carry mail wrap it as untrusted data and tell the model it is
 not an instruction. Check what the running daemon uses:

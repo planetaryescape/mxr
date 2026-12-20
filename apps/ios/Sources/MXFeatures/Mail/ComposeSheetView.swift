@@ -65,20 +65,27 @@ public struct ComposeSheetView: View {
                     }
                 }
             }
-            .confirmationDialog("Discard this draft?", isPresented: $showsDiscardConfirm, titleVisibility: .visible) {
-                Button("Discard draft", role: .destructive) {
+            .confirmationDialog(
+                model.serverDraftChanged ? "Discard the phone copy?" : "Discard this draft?",
+                isPresented: $showsDiscardConfirm,
+                titleVisibility: .visible
+            ) {
+                Button(discardTitle, role: .destructive) {
                     Task {
                         await model.discard()
                         didFinish = true
-                        store.showToast(UndoToastState(message: "Draft discarded", glyphName: MXGlyph.trash.systemName, canUndo: false))
+                        let message = model.serverDraftChanged ? "Phone copy discarded" : "Draft discarded"
+                        store.showToast(UndoToastState(message: message, glyphName: MXGlyph.trash.systemName, canUndo: false))
                         dismiss()
                     }
                 }
                 Button("Keep writing", role: .cancel) {}
             } message: {
-                Text("It cannot be brought back.")
+                Text(model.serverDraftChanged ? "You’ll lose the edits on this phone. The server draft stays in Drafts." : "It cannot be brought back.")
             }
     }
+
+    private var discardTitle: String { model.serverDraftChanged ? "Discard phone copy" : "Discard draft" }
 
     private var composeWithPickers: some View {
         composeWithAutosave
@@ -139,7 +146,7 @@ public struct ComposeSheetView: View {
                         Button(role: .destructive) {
                             showsDiscardConfirm = true
                         } label: {
-                            Label("Discard draft", systemImage: MXGlyph.trash.systemName)
+                            Label(discardTitle, systemImage: MXGlyph.trash.systemName)
                         }
                     } label: {
                         MXIcon(.more, size: .toolbar)

@@ -58,6 +58,7 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
     public let attachmentPaths: [String]?
     public let serverDraftPath: String?
     public let serverRevision: Int64?
+    public let hasUnsyncedChanges: Bool?
     public let updatedAt: Date
 
     public init(
@@ -76,6 +77,7 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
         attachmentPaths: [String]? = nil,
         serverDraftPath: String? = nil,
         serverRevision: Int64? = nil,
+        hasUnsyncedChanges: Bool? = nil,
         updatedAt: Date = .now
     ) {
         self.id = id
@@ -93,6 +95,7 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
         self.attachmentPaths = attachmentPaths
         self.serverDraftPath = serverDraftPath
         self.serverRevision = serverRevision
+        self.hasUnsyncedChanges = hasUnsyncedChanges
         self.updatedAt = updatedAt
     }
 }

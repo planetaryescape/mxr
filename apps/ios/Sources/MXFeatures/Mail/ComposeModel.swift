@@ -447,6 +447,7 @@ final class ComposeModel {
     var isStarting = false
     var hasStarted = false
     private var serverSaveError: String?
+    private static let pendingEditsNotice = "This phone has edits that the server hasn’t saved yet."
     private(set) var localSaveFailed = false
     var saveError: String? {
         get { localSaveFailed ? "Couldn’t save on this phone. Keep the draft open and check your storage." : serverSaveError }
@@ -466,7 +467,27 @@ final class ComposeModel {
     @ObservationIgnored private var serverAccountID: String?
     @ObservationIgnored private var sharedPayloadID: String?
     @ObservationIgnored private var hasSavedLocally = false
+    @ObservationIgnored private var syncedContents: DraftContents?
+    private(set) var serverDraftChanged = false
     private var needsAttachmentRestore = false
+
+    private struct DraftContents: Equatable {
+        let accountID: String
+        let from: String?
+        let to: [String]
+        let cc: [String]
+        let bcc: [String]
+        let subject: String
+        let body: String
+        let attachments: [String]
+    }
+
+    private var contents: DraftContents {
+        DraftContents(
+            accountID: accountID, from: fromAddress, to: to, cc: cc, bcc: bcc,
+            subject: subject, body: body, attachments: uploadedAttachmentPaths
+        )
+    }
 
     init(profile: DraftProfile? = nil) {
         self.profile = profile
@@ -569,7 +590,7 @@ final class ComposeModel {
             await saveLocally()
             return
         }
-        if needsAttachmentRestore || !isServerBacked || (serverAccountID != nil && serverAccountID != accountID) {
+        if syncedContents == nil || needsAttachmentRestore || !isServerBacked || (serverAccountID != nil && serverAccountID != accountID) {
             await performSave(requireServer: true)
             if let serverSaveError {
                 setAttachment(id, state: .failed(serverSaveError))
@@ -581,7 +602,7 @@ final class ComposeModel {
                 return
             }
         }
-        guard profile.store != nil, !needsAttachmentRestore, let draftPath, let draftID else {
+        guard profile.store != nil, !needsAttachmentRestore, !serverDraftChanged, let draftPath, let draftID else {
             setAttachment(id, state: .failed("Reconnect to upload this file."))
             return
         }
@@ -654,15 +675,13 @@ final class ComposeModel {
             startedFromDraft = true
             let local = await store.cache.listLocalDrafts(namespace: namespace).first { $0.id == draftID }
             guard profile.store != nil else { return }
-            if local?.suggestedRecipients == nil, !creds.isSampleMode,
-               let session = try? await profile.api.restoreComposeSession(draftID: draftID), profile.store != nil {
-                apply(session)
-                localDraftID = session.draftId
-                enqueueInitialAttachments(trigger.initialAttachments)
-                return
-            }
+            let canRestore = local == nil || (local?.serverDraftPath != nil && local?.suggestedRecipients == nil)
+            let session = canRestore && !creds.isSampleMode
+                ? try? await profile.api.restoreComposeSession(draftID: draftID) : nil
             guard profile.store != nil else { return }
-            if let local {
+            if let session, session.draftId == draftID, !session.draftPath.isEmpty {
+                restore(session, local: local)
+            } else if let local {
                 apply(local)
             } else if creds.isSampleMode, let sample = store.drafts.first(where: { $0.id == draftID }) {
                 accountID = sample.account_id
@@ -757,6 +776,36 @@ final class ComposeModel {
         cleanupSharedPayloadIfUploaded()
     }
 
+    private func restore(_ session: MxrComposeSession, local: LocalDraftRecord?) {
+        threadID = local?.threadID ?? threadID
+        replyToMessageID = local?.replyToMessageID ?? replyToMessageID
+        guard let local, local.hasUnsyncedChanges != false || (local.serverRevision ?? 0) > session.revision else {
+            apply(session)
+            localDraftID = session.draftId
+            return
+        }
+        apply(local)
+        guard session.revision == local.serverRevision else {
+            markServerDraftChanged()
+            return
+        }
+        draftPath = session.draftPath
+        serverAccountID = session.accountId
+        if needsAttachmentRestore {
+            restoreAttachments(session.frontmatter.attach)
+            needsAttachmentRestore = false
+        }
+        if let restoredKind = session.composeKind, !restoredKind.isEmpty, restoredKind != "new" {
+            kind = restoredKind
+        }
+        saveError = Self.pendingEditsNotice
+    }
+
+    private func markServerDraftChanged() {
+        serverDraftChanged = true
+        saveError = "The server draft changed. Copy your edits, then discard the phone copy to see the server draft."
+    }
+
     private func apply(_ session: MxrComposeSession) {
         if !session.accountId.isEmpty {
             accountID = session.accountId
@@ -772,7 +821,8 @@ final class ComposeModel {
         draftID = session.draftId
         revision = session.revision
         restoreAttachments(session.frontmatter.attach)
-        if let sessionKind = session.kind, !sessionKind.isEmpty { kind = sessionKind }
+        if let sessionKind = session.composeKind, !sessionKind.isEmpty { kind = sessionKind }
+        syncedContents = contents
     }
 
     private func restoreAttachments(_ paths: [String]) {
@@ -796,12 +846,13 @@ final class ComposeModel {
             guard profile.store != nil else { return }
             guard session.draftId == draftID, !session.draftPath.isEmpty,
                   let revision, session.revision == revision else {
-                saveError = "The server draft changed. Copy your edits before opening the newer version in Drafts."
+                markServerDraftChanged()
                 return
             }
             draftPath = session.draftPath
             restoreAttachments(session.frontmatter.attach)
             needsAttachmentRestore = false
+            serverDraftChanged = false
             saveError = nil
             await saveLocally()
         } catch {
@@ -831,7 +882,11 @@ final class ComposeModel {
             saveError = "Connect to check attachments, then try again."
         } else {
             restoreAttachments(local.attachmentPaths ?? [])
+            if isServerBacked && local.hasUnsyncedChanges == true {
+                saveError = Self.pendingEditsNotice
+            }
         }
+        if local.hasUnsyncedChanges == false { syncedContents = contents }
     }
 
     func scheduleSave() {
@@ -873,7 +928,8 @@ final class ComposeModel {
             bodyMarkdown: body,
             attachmentPaths: needsAttachmentRestore ? nil : uploadedAttachmentPaths,
             serverDraftPath: draftPath,
-            serverRevision: revision
+            serverRevision: revision,
+            hasUnsyncedChanges: syncedContents != contents
         )
         let saved = await store.cache.saveLocalDraft(record, replacing: localDraftID)
         localSaveFailed = !saved
@@ -919,30 +975,34 @@ final class ComposeModel {
         await saveLocally()
         guard profile.store != nil, !creds.isSampleMode, suggestedRecipients == nil else { return }
         if needsAttachmentRestore && requireServer { await restoreMissingAttachments() }
-        guard profile.store != nil, !needsAttachmentRestore else { return }
+        guard profile.store != nil, !needsAttachmentRestore, !serverDraftChanged else { return }
         do {
             if requireServer && !isServerBacked {
                 try await startServerDraft(profile)
             }
             guard profile.store != nil, let draftPath, suggestedRecipients == nil else { return }
+            let submitted = contents
             let session = try await profile.api.updateComposeSession(
                 draftPath: draftPath,
-                accountID: accountID,
+                accountID: submitted.accountID,
                 expectedRevision: revision,
-                from: fromAddress,
-                to: to,
-                cc: cc,
-                bcc: bcc,
-                subject: subject,
-                body: body,
-                attach: uploadedAttachmentPaths
+                from: submitted.from,
+                to: submitted.to,
+                cc: submitted.cc,
+                bcc: submitted.bcc,
+                subject: submitted.subject,
+                body: submitted.body,
+                attach: submitted.attachments
             )
             guard profile.store != nil else { return }
+            syncedContents = submitted
             revision = session.revision
             if !session.draftPath.isEmpty { self.draftPath = session.draftPath }
             if !session.accountId.isEmpty { self.serverAccountID = session.accountId }
-            saveError = nil
+            saveError = submitted == contents ? nil : "The draft changed while saving. Save it again before sending."
             await saveLocally()
+        } catch MxrAPIError.serverError(409, "draft_revision_conflict", _) {
+            markServerDraftChanged()
         } catch {
             saveError = "Saved on this phone. The server copy did not update."
         }
@@ -957,7 +1017,7 @@ final class ComposeModel {
         }
         guard let profile, let store = profile.store else { return }
         await store.cache.deleteLocalDraft(id: localDraftID, namespace: profile.namespace)
-        guard profile.store != nil, !needsAttachmentRestore else { return }
+        guard profile.store != nil, !needsAttachmentRestore, !serverDraftChanged else { return }
         if let draftPath, !store.isSampleMode {
             await profile.api.discardComposeSession(draftPath: draftPath, expectedRevision: revision)
         }
@@ -981,6 +1041,7 @@ final class ComposeModel {
     private func saveForSend() async throws {
         await saveNow(requireServer: true)
         if let serverSaveError { throw ComposeError.rejected(serverSaveError) }
+        guard !serverDraftChanged else { throw ComposeError.notOnServer }
         if suggestedRecipients != nil {
             showsRecipientReview = true
             throw ComposeError.rejected("Check the recipients, then tap Send again.")

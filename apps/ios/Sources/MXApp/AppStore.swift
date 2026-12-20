@@ -211,6 +211,7 @@ public final class AppStore {
 
     public var activeToast: UndoToastState?
     public var activeCompose: ComposeTrigger?
+    var savedReplyRevision = 0
     public var showSyncSheet: Bool = false
     public var showSearchSheet: Bool = false
     public var pendingDeepLinkRoute: AppRoute?
@@ -286,11 +287,6 @@ public final class AppStore {
     public var afterAction: AfterActionChoice { AfterActionChoice(rawValue: afterActionRaw) ?? .nextItem }
     public var htmlDefault: HTMLDefaultChoice { HTMLDefaultChoice(rawValue: htmlDefaultRaw) ?? .auto }
     public var remoteImagePolicy: RemoteImagePolicy { RemoteImagePolicy(rawValue: remoteImagePolicyRaw) ?? .ask }
-
-    public var freshCodes: [MxrOneTimeCode] {
-        let cutoff = Date().addingTimeInterval(-900)
-        return codes.filter { $0.received_at >= cutoff || $0.expires_at > Date() }
-    }
 
     public var selectedAccount: MxrAccountSummary? {
         guard let selectedAccountID else { return nil }
@@ -951,6 +947,7 @@ public final class AppStore {
     }
 
     public func showToast(_ toast: UndoToastState) {
+        if toast.canUndo { litRowID = nil }
         toastDismissTask?.cancel()
         activeToast = toast
         toastDismissTask = Task { [weak self] in

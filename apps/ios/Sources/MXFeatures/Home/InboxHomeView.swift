@@ -5,7 +5,9 @@ public struct InboxHomeView: View {
     @Environment(\.mxTheme) private var theme
     @State private var swipeCoordinator = MXSwipeCoordinator()
     @State private var screen = ModeScreenState()
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsAbout = false
+    @State private var showsCompactTitle = false
 
     private let onNavigate: (AppRoute) -> Void
     private let onManageAccounts: () -> Void
@@ -21,18 +23,12 @@ public struct InboxHomeView: View {
         rows.filter { !screen.hiddenIDs.contains($0.id) }
     }
 
-    private var headerDetail: String? {
-        guard let data = store.messagesData else { return nil }
-        let count = visible(data.your_turn).count
-        return count == 0 ? "All caught up" : "\(count) your turn"
-    }
-
     public var body: some View {
         @Bindable var sheets = screen
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ModeRootHeader("Inbox", detail: headerDetail)
-                codes
+                ModeRootHeader("Inbox")
+                ModeCodeBanners(codes: store.codes)
                 screenerBanner
                 if let data = store.messagesData {
                     yourTurn(data)
@@ -54,11 +50,36 @@ public struct InboxHomeView: View {
             .padding(.bottom, MXSpace.xxl)
             .environment(swipeCoordinator)
         }
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .refreshable { await store.triggerServerSync() }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top > MXHit.min
+        } action: { _, hidden in
+            showsCompactTitle = hidden
+        }
         .toolbar {
+            if store.isSampleMode || showsCompactTitle {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: MXSpace.s) {
+                        if store.isSampleMode {
+                            MXMailMark(size: MXSize.accountMarkHeight)
+                            Text("Sample mail")
+                                .mxFont(.meta, weight: 600)
+                                .foregroundStyle(theme.text2)
+                                .accessibilityLabel("Sample mail. Nothing here is real.")
+                        } else {
+                            Text("Inbox")
+                                .mxFont(.heading)
+                                .foregroundStyle(theme.text1)
+                        }
+                    }
+                    .lineLimit(1)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                }
+            }
             ModeRootToolbar(onManageAccounts: onManageAccounts) {
                 Button("Sync now") { Task { await store.triggerServerSync() } }
                 if !store.newSenders.isEmpty {
@@ -69,7 +90,7 @@ public struct InboxHomeView: View {
                 Button("About this page") { showsAbout = true }
             }
         }
-        .mxOfflineBanner(store.offlineBannerMessage)
+        .mxOfflineBanner(store.isSampleMode ? nil : store.offlineBannerMessage)
         .mxLowTideWork(place: "messages", hasWork: !(store.messagesData?.your_turn.isEmpty ?? true))
         .onChange(of: store.messagesData?.generated_at) { _, _ in
             screen.hiddenIDs.removeAll()
@@ -90,20 +111,6 @@ public struct InboxHomeView: View {
     }
 
     @ViewBuilder
-    private var codes: some View {
-        if !store.freshCodes.isEmpty {
-            VStack(spacing: 1) {
-                ForEach(store.freshCodes) { code in
-                    ModeCodeView(code: code, style: .banner)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
-            .padding(.horizontal, MXSpace.pageX)
-            .padding(.top, MXSpace.s)
-        }
-    }
-
-    @ViewBuilder
     private var screenerBanner: some View {
         let senders = store.newSenders
         if !senders.isEmpty {
@@ -112,13 +119,13 @@ public struct InboxHomeView: View {
             } label: {
                 HStack(spacing: MXSpace.m) {
                     HStack(spacing: -10) {
-                        ForEach(senders.prefix(3)) { item in
-                            MXAvatar(name: item.sender_name ?? item.sender_email, size: 32)
+                        ForEach(senders.prefix(typeSize.isAccessibilitySize ? 1 : 3)) { item in
+                            MXAvatar(name: item.sender_name ?? item.sender_email, size: MXSize.modeTile)
                                 .overlay(Circle().strokeBorder(theme.inkLamp, lineWidth: 2))
                         }
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(senders.count == 1 ? "1 new sender wants in" : "\(senders.count) new senders want in")
+                    VStack(alignment: .leading, spacing: MXSpace.xxs) {
+                        Text(senders.count == 1 ? "New sender" : "\(senders.count) new senders")
                             .mxFont(.bodyStrong)
                             .foregroundStyle(theme.text1)
                         Text(senders.prefix(2).map { $0.sender_name ?? $0.sender_email }.joined(separator: ", "))
@@ -127,9 +134,13 @@ public struct InboxHomeView: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: MXSpace.s)
-                    Text("Screen")
-                        .mxFont(.control, weight: 600)
-                        .foregroundStyle(theme.signal)
+                    HStack(spacing: MXSpace.xs) {
+                        if !typeSize.isAccessibilitySize && senders.count == 1 && store.hasCapability("mail_triage") {
+                            Text("Screen").mxFont(.control, weight: 600)
+                        }
+                        MXIcon(.chevronRight, size: .meta)
+                    }
+                    .foregroundStyle(theme.signal)
                 }
                 .padding(.horizontal, MXSpace.l)
                 .padding(.vertical, MXSpace.m)
@@ -140,11 +151,13 @@ public struct InboxHomeView: View {
                 )
                 .contentShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.mxRow)
+            .clipShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
             .padding(.horizontal, MXSpace.pageX)
             .padding(.top, MXSpace.s)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(senders.count == 1 ? "1 new sender wants in. Screen them." : "\(senders.count) new senders want in. Screen them.")
+            .accessibilityLabel(MailText.plural(senders.count, "new sender"))
+            .accessibilityHint("Review mail from new senders")
             .accessibilityIdentifier("inbox.screener")
         }
     }
@@ -153,19 +166,14 @@ public struct InboxHomeView: View {
     private func yourTurn(_ data: MxrMessagesData) -> some View {
         let rows = visible(data.your_turn)
         if rows.isEmpty {
-            VStack(alignment: .leading, spacing: MXSpace.xs) {
-                Text("You're all caught up.")
-                    .mxFont(.title)
-                    .foregroundStyle(theme.text1)
-                Text("No one is waiting on a reply from you.")
-                    .mxFont(.body)
-                    .foregroundStyle(theme.text2)
-            }
-            .padding(.horizontal, MXSpace.pageX)
-            .padding(.top, MXSpace.xl)
-            .accessibilityElement(children: .combine)
+            MXEmptyState(
+                title: "You're all caught up.",
+                next: "No one is waiting on a reply from you.",
+                lowTidePlace: "messages",
+                lowTideSize: .small
+            )
         } else {
-            HomeSectionTitle("Your turn")
+            HomeSectionTitle("Your turn", count: rows.count)
             ForEach(rows) { row in
                 MessagesPersonRow(row: row, screen: screen, onNavigate: onNavigate)
             }

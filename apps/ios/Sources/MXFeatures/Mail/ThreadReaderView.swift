@@ -1,4 +1,3 @@
-import QuickLook
 import SwiftUI
 import UIKit
 
@@ -28,11 +27,8 @@ public struct ThreadReaderView: View {
     @State private var safariItem: MailURLItem?
     @State private var advanceOffset: CGFloat = 0
     @State private var advanceOpacity: Double = 1
-    @State private var replyText = ""
-    @State private var replyTail = ""
-    @State private var replyModel: ComposeModel?
+    @State private var reply = MailReplyDraft()
     @State private var replyProof: ComposeProof?
-    @State private var replyError: String?
     @State private var isSendingReply = false
     @State private var showsLabels = false
     @State private var showsSource = false
@@ -59,6 +55,8 @@ public struct ThreadReaderView: View {
         self._position = State(initialValue: start)
         self._currentThreadID = State(initialValue: threadID)
     }
+
+    private var actions: ModeActions { ModeActions(store: store) }
 
     private var messages: [MxrMessageRow] {
         guard let response else { return [] }
@@ -126,10 +124,10 @@ public struct ThreadReaderView: View {
                 }
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.top, MXSpace.readerTop)
-                .padding(.bottom, 120)
+                .padding(.bottom, MXSpace.xl)
                 .modifier(MailAdvanceModifier(offset: advanceOffset, opacity: advanceOpacity))
             }
-            .scrollDismissesKeyboard(.interactively)
+            .modifier(MailReplyScroll(focused: replyFocused, draft: reply))
             .onChange(of: scrollTarget) { _, target in
                 guard let target else { return }
                 proxy.scrollTo(target, anchor: .top)
@@ -143,7 +141,7 @@ public struct ThreadReaderView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { topToolbar }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if response != nil && !replyFocused {
+            if response != nil && !replyFocused && (actions.canSend || actions.canTriage) {
                 actionPill
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -155,20 +153,9 @@ public struct ThreadReaderView: View {
         .onChange(of: store.mailRevision) { _, _ in
             Task { await refreshInPlace() }
         }
-        .onChange(of: replyText) { _, text in
-            replyTextChanged(text)
-        }
-        .onChange(of: store.activeCompose == nil) { _, closed in
-            guard closed else { return }
-            resetReply()
-            Task {
-                try? await Task.sleep(for: .milliseconds(400))
-                await prepareReplyDraft()
-            }
-        }
         .onDisappear {
-            if let replyModel {
-                Task { await replyModel.saveNow() }
+            if !isSendingReply {
+                Task { [reply] in await reply.save() }
             }
         }
         .sheet(isPresented: $showsSnooze) {
@@ -269,8 +256,10 @@ public struct ThreadReaderView: View {
             .padding(.top, MXSpace.l)
             whyHere(latest)
                 .padding(.top, MXSpace.xl)
-            quickReply(latest)
-                .padding(.top, MXSpace.l)
+            if actions.canSend {
+                quickReply(latest)
+                    .padding(.top, MXSpace.m)
+            }
         }
     }
 
@@ -283,7 +272,7 @@ public struct ThreadReaderView: View {
                 .accessibilityAddTraits(.isHeader)
             if !rows.isEmpty {
                 Text(relationshipLine(rows))
-                    .mxFont(.body)
+                    .mxFont(.control)
                     .foregroundStyle(theme.text2)
             }
         }
@@ -360,7 +349,7 @@ public struct ThreadReaderView: View {
             .frame(maxWidth: .infinity, minHeight: MXHit.min, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.mxRow)
         .accessibilityHint("Shows the whole message")
     }
 
@@ -378,93 +367,22 @@ public struct ThreadReaderView: View {
             modeGlyph: glyph,
             reason: reason,
             details: details,
-            onMoveEmail: { openMove(latest, senderRule: false) },
-            onMoveSender: { openMove(latest, senderRule: true) }
+            onMoveEmail: actions.canTriage ? { openMove(latest, senderRule: false) } : nil,
+            onMoveSender: actions.canTriage ? { openMove(latest, senderRule: true) } : nil
         )
     }
 
     private func quickReply(_ latest: MxrMessageRow) -> some View {
-        VStack(alignment: .leading, spacing: MXSpace.s) {
-            HStack(spacing: MXSpace.s) {
-                Text(replyRecipientLine(latest))
-                    .mxFont(.meta)
-                    .foregroundStyle(theme.text3)
-                    .lineLimit(1)
-                Spacer(minLength: MXSpace.s)
-                Button {
-                    Task { await openCompose(kind: replyModel?.kind ?? replyKind(latest)) }
-                } label: {
-                    MXIcon(.attachment, size: .meta)
-                        .foregroundStyle(theme.text2)
-                        .frame(width: MXHit.min, height: MXHit.min)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(replyModel?.isStarting == true || isSendingReply)
-                .accessibilityLabel("Attach files in full composer")
-                Button {
-                    Task { await openCompose(kind: replyModel?.kind ?? replyKind(latest)) }
-                } label: {
-                    MXIcon(.expand, size: .meta)
-                        .foregroundStyle(theme.text2)
-                        .frame(width: MXHit.min, height: MXHit.min)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(replyModel?.isStarting == true || isSendingReply)
-                .accessibilityLabel("Open the reply in full")
-            }
-            TextField(replyPlaceholder(latest), text: $replyText, axis: .vertical)
-                .mxFont(.reading)
-                .foregroundStyle(theme.text1)
-                .lineLimit(2...10)
-                .focused($replyFocused)
-                .disabled(isSendingReply)
-            if let status = replyStatus {
-                Text(status)
-                    .mxFont(.meta)
-                    .foregroundStyle(replyError != nil ? theme.danger : theme.text3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                HStack {
-                    Spacer()
-                    Button {
-                        Task { await sendReply() }
-                    } label: {
-                        HStack(spacing: MXSpace.xs) {
-                            if isSendingReply {
-                                ProgressView()
-                                    .tint(theme.onSignal)
-                            } else {
-                                MXIcon(.send, size: .meta)
-                            }
-                            Text("Send")
-                        }
-                    }
-                    .buttonStyle(.mxPrimary)
-                    .disabled(isSendingReply || replyModel == nil || replyModel?.isStarting == true)
-                }
-            }
-        }
-        .padding(.leading, MXSpace.m + MXSize.landingLine)
-        .padding(.trailing, MXSpace.xs)
-        .padding(.vertical, MXSpace.s)
-        .background(theme.inkLamp)
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(theme.signal)
-                .frame(width: MXSize.landingLine)
-        }
-    }
-
-    private var replyStatus: String? {
-        if let replyError { return replyError }
-        if let replyModel {
-            if replyModel.isStarting { return "Starting the reply." }
-            if let saveError = replyModel.saveError { return saveError }
-        }
-        return nil
+        MailReplyField(
+            draft: reply,
+            trigger: ComposeTrigger(kind: replyKind(latest), messageID: latest.id, threadID: currentThreadID),
+            focus: $replyFocused,
+            placeholder: replyPlaceholder(latest),
+            recipient: replyRecipientLine(latest),
+            isSending: isSendingReply,
+            expand: { Task { await openCompose(kind: reply.model?.kind ?? replyKind(latest)) } },
+            send: { Task { await sendReply() } }
+        )
     }
 
     private func replyProofSheet(_ item: ComposeProof) -> some View {
@@ -485,7 +403,7 @@ public struct ThreadReaderView: View {
             isApplying: isSendingReply,
             collapsedCount: 6,
             onApply: {
-                guard let model = replyModel else {
+                guard let model = reply.model else {
                     replyProof = nil
                     return
                 }
@@ -521,17 +439,19 @@ public struct ThreadReaderView: View {
             .disabled(position >= threadIDs.count - 1 || isActing)
             .accessibilityLabel("Next conversation")
             Menu {
-                Button {
-                    Task { await toggleStar() }
-                } label: {
-                    Label(isStarred ? "Unstar" : "Star", systemImage: (isStarred ? MXGlyph.starred : MXGlyph.star).systemName)
+                if actions.canTriage {
+                    Button {
+                        Task { await toggleStar() }
+                    } label: {
+                        Label(isStarred ? "Unstar" : "Star", systemImage: (isStarred ? MXGlyph.starred : MXGlyph.star).systemName)
+                    }
+                    Button {
+                        Task { await markUnread() }
+                    } label: {
+                        Label("Mark unread", systemImage: MXGlyph.unread.systemName)
+                    }
+                    Divider()
                 }
-                Button {
-                    Task { await markUnread() }
-                } label: {
-                    Label("Mark unread", systemImage: MXGlyph.unread.systemName)
-                }
-                Divider()
                 Button {
                     printThread()
                 } label: {
@@ -542,22 +462,24 @@ public struct ThreadReaderView: View {
                 } label: {
                     Label("Show original source", systemImage: MXGlyph.source.systemName)
                 }
-                Divider()
-                if let candidate = blockCandidate {
-                    Button(role: .destructive) {
-                        blockTarget = ThreadBlockTarget(
-                            accountID: candidate.account_id,
-                            email: ThreadPeople.email(candidate),
-                            name: candidate.sender
-                        )
-                    } label: {
-                        Label("Block sender", systemImage: MXGlyph.block.systemName)
+                if actions.canTriage {
+                    Divider()
+                    if let candidate = blockCandidate {
+                        Button(role: .destructive) {
+                            blockTarget = ThreadBlockTarget(
+                                accountID: candidate.account_id,
+                                email: ThreadPeople.email(candidate),
+                                name: candidate.sender
+                            )
+                        } label: {
+                            Label("Block sender", systemImage: MXGlyph.block.systemName)
+                        }
                     }
-                }
-                Button(role: .destructive) {
-                    Task { await trash() }
-                } label: {
-                    Label("Trash", systemImage: MXGlyph.trash.systemName)
+                    Button(role: .destructive) {
+                        Task { await trash() }
+                    } label: {
+                        Label("Trash", systemImage: MXGlyph.trash.systemName)
+                    }
                 }
             } label: {
                 MXIcon(.more, size: .toolbar)
@@ -570,65 +492,68 @@ public struct ThreadReaderView: View {
     private var actionPill: some View {
         GlassEffectContainer(spacing: MXSpace.s) {
             HStack(spacing: 0) {
-                Menu {
-                    Button {
-                        Task { await openCompose(kind: "reply_all") }
+                if actions.canSend {
+                    Menu {
+                        Button {
+                            Task { await openCompose(kind: "reply_all") }
+                        } label: {
+                            Label("Reply all", systemImage: MXGlyph.replyAll.systemName)
+                        }
+                        Button {
+                            Task { await openCompose(kind: "forward") }
+                        } label: {
+                            Label("Forward", systemImage: MXGlyph.forward.systemName)
+                        }
                     } label: {
-                        Label("Reply all", systemImage: MXGlyph.replyAll.systemName)
+                        pillLabel("Reply", glyph: .reply)
+                    } primaryAction: {
+                        Task { await openCompose(kind: "reply") }
                     }
-                    Button {
-                        Task { await openCompose(kind: "forward") }
-                    } label: {
-                        Label("Forward", systemImage: MXGlyph.forward.systemName)
-                    }
-                } label: {
-                    pillLabel("Reply", glyph: .reply)
-                } primaryAction: {
-                    Task { await openCompose(kind: "reply") }
+                    .accessibilityHint("Long press for Reply all and Forward")
+                    .accessibilityIdentifier("reader.reply")
                 }
-                .accessibilityHint("Long press for Reply all and Forward")
-                .accessibilityIdentifier("reader.reply")
+                if actions.canTriage {
+                    Button {
+                        showsSnooze = true
+                    } label: {
+                        pillLabel("Later", glyph: .snooze)
+                    }
+                    .accessibilityHint("Snooze until a time you pick")
+                    .accessibilityIdentifier("reader.later")
 
-                Button {
-                    showsSnooze = true
-                } label: {
-                    pillLabel("Later", glyph: .snooze)
-                }
-                .accessibilityHint("Snooze until a time you pick")
-                .accessibilityIdentifier("reader.later")
+                    Button {
+                        Task { await doneHere() }
+                    } label: {
+                        pillLabel("Done", glyph: .doneHere)
+                    }
+                    .accessibilityIdentifier("reader.done")
 
-                Button {
-                    Task { await doneHere() }
-                } label: {
-                    pillLabel("Done", glyph: .doneHere)
+                    Menu {
+                        Button {
+                            Task { await replyLater() }
+                        } label: {
+                            Label("Reply later", systemImage: MXGlyph.replyLater.systemName)
+                        }
+                        Button {
+                            openTodo()
+                        } label: {
+                            Label("Make a to do", systemImage: MXGlyph.todo.systemName)
+                        }
+                        Button {
+                            if let latest = messages.last { openMove(latest, senderRule: false) }
+                        } label: {
+                            Label("Move", systemImage: MXGlyph.move.systemName)
+                        }
+                        Button {
+                            showsLabels = true
+                        } label: {
+                            Label("Labels", systemImage: MXGlyph.label.systemName)
+                        }
+                    } label: {
+                        pillLabel("More", glyph: .more)
+                    }
+                    .accessibilityIdentifier("reader.more")
                 }
-                .accessibilityIdentifier("reader.done")
-
-                Menu {
-                    Button {
-                        Task { await replyLater() }
-                    } label: {
-                        Label("Reply later", systemImage: MXGlyph.replyLater.systemName)
-                    }
-                    Button {
-                        openTodo()
-                    } label: {
-                        Label("Make a to do", systemImage: MXGlyph.todo.systemName)
-                    }
-                    Button {
-                        if let latest = messages.last { openMove(latest, senderRule: false) }
-                    } label: {
-                        Label("Move", systemImage: MXGlyph.move.systemName)
-                    }
-                    Button {
-                        showsLabels = true
-                    } label: {
-                        Label("Labels", systemImage: MXGlyph.label.systemName)
-                    }
-                } label: {
-                    pillLabel("More", glyph: .more)
-                }
-                .accessibilityIdentifier("reader.more")
             }
             .buttonStyle(.plain)
             .disabled(isActing)
@@ -690,7 +615,7 @@ public struct ThreadReaderView: View {
     }
 
     private func replyRecipientLine(_ latest: MxrMessageRow) -> String {
-        if let replyModel, !replyModel.isStarting, !replyModel.allRecipients.isEmpty {
+        if let replyModel = reply.model, !reply.isStarting, !replyModel.allRecipients.isEmpty {
             let names = replyModel.allRecipients.map { ThreadPeople.firstName(ComposeAddress.bare($0)) }
             return "To \(ThreadPeople.list(names))"
         }
@@ -744,7 +669,6 @@ public struct ThreadReaderView: View {
             scrollTarget = latest.id
         }
         await markSeen(sorted, threadID: threadID)
-        await prepareReplyDraft()
         await loadModes(threadID)
     }
 
@@ -802,9 +726,7 @@ public struct ThreadReaderView: View {
     }
 
     private func move(to target: Int, in list: [String], forward: Bool) async {
-        if let replyModel {
-            await replyModel.saveNow()
-        }
+        await reply.save()
         let animator = MailAdvanceAnimator(reduceMotion: reduceMotion)
         await animator.run(offset: $advanceOffset, opacity: $advanceOpacity, forward: forward) {
             threadIDs = list
@@ -923,97 +845,30 @@ public struct ThreadReaderView: View {
     private func openCompose(kind: String) async {
         guard let latest = messages.last else { return }
         let threadID = currentThreadID
-        let pendingBody = replyModel == nil ? replyText.trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        if let replyModel {
-            await replyModel.saveNow()
-        }
+        let draft = reply
+        await draft.save()
+        guard currentThreadID == threadID, reply === draft else { return }
         replyFocused = false
         resetReply()
-        store.activeCompose = ComposeTrigger(
-            kind: kind,
-            messageID: latest.id,
-            threadID: threadID,
-            initialBody: pendingBody.isEmpty ? nil : pendingBody
-        )
+        store.activeCompose = ComposeTrigger(kind: kind, messageID: latest.id, threadID: threadID)
     }
 
     private func resetReply() {
-        replyModel = nil
-        replyTail = ""
-        replyError = nil
+        reply = MailReplyDraft()
         replyProof = nil
-        replyText = ""
-    }
-
-    private func composedBody(_ text: String) -> String {
-        replyTail.isEmpty ? text : text + "\n\n" + replyTail
-    }
-
-    private func replyTextChanged(_ text: String) {
-        replyError = nil
-        if let replyModel {
-            guard replyModel.hasStarted, !replyModel.isStarting else { return }
-            replyModel.body = composedBody(text)
-            replyModel.scheduleSave()
-        } else if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Task { await startReply() }
-        }
-    }
-
-    private func prepareReplyDraft() async {
-        guard replyModel == nil, store.activeCompose == nil, let creds = store.credentials else { return }
-        let threadID = currentThreadID
-        guard await store.cache.loadLocalDraft(forThread: threadID, namespace: creds.cacheNamespace) != nil else { return }
-        guard threadID == currentThreadID, replyModel == nil, store.activeCompose == nil else { return }
-        await startReply()
-    }
-
-    private func startReply() async {
-        guard replyModel == nil, let latest = messages.last else { return }
-        let threadID = currentThreadID
-        let model = ComposeModel()
-        replyModel = model
-        let typed = replyText
-        await model.start(
-            trigger: ComposeTrigger(
-                kind: replyKind(latest),
-                messageID: latest.id,
-                threadID: threadID,
-                initialBody: typed.isEmpty ? nil : typed
-            ),
-            store: store
-        )
-        guard replyModel === model, threadID == currentThreadID else { return }
-        if model.startedFromDraft {
-            replyTail = ""
-            if typed.isEmpty {
-                replyText = model.body
-            } else {
-                model.body = replyText
-                model.scheduleSave()
-            }
-            return
-        }
-        var serverBody = model.body
-        if !typed.isEmpty, serverBody.hasPrefix(typed) {
-            serverBody.removeFirst(typed.count)
-        }
-        replyTail = String(serverBody.drop(while: \.isNewline))
-        model.body = composedBody(replyText)
-        model.scheduleSave()
     }
 
     private func sendReply() async {
-        guard let model = replyModel, !isSendingReply, !model.isStarting else { return }
+        guard let model = reply.model, !isSendingReply, !reply.isStarting else { return }
         MXHaptics.shared.sendPressed()
-        replyError = nil
+        reply.error = nil
         let recipients = model.allRecipients
         guard !recipients.isEmpty else {
-            replyError = "This reply has no recipient. Open it in full to add one."
+            reply.error = "This reply has no recipient. Open it in full to add one."
             return
         }
         if let bad = recipients.first(where: { !ComposeAddress.isValid($0) }) {
-            replyError = "\(bad) is not a valid address."
+            reply.error = "\(bad) is not a valid address."
             return
         }
         if store.isSampleMode {
@@ -1036,7 +891,7 @@ public struct ThreadReaderView: View {
             }
         } catch {
             MXHaptics.shared.failure()
-            replyError = error.localizedDescription
+            reply.error = error.localizedDescription
             return
         }
         await deliverReply(model, overrideToken: nil)
@@ -1052,7 +907,7 @@ public struct ThreadReaderView: View {
         } catch {
             replyProof = nil
             MXHaptics.shared.failure()
-            replyError = error.localizedDescription
+            reply.error = error.localizedDescription
         }
     }
 }
@@ -1075,11 +930,6 @@ private struct ThreadMessageCard: View {
     @State private var showsShield = false
     @State private var showsLongDate = false
     @State private var canvasHeight: CGFloat = 320
-    @State private var busyAttachmentID: String?
-    @State private var previewURL: URL?
-    @State private var shareItem: MailURLItem?
-    @State private var exportURL: URL?
-    @State private var attachmentError: String?
 
     private var senderKey: String { ThreadPeople.email(row).lowercased() }
 
@@ -1121,19 +971,10 @@ private struct ThreadMessageCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: MXSpace.m) {
             header
-            if html != nil {
-                shieldChip
-                MXSegmentedControl(
-                    selection: Binding(
-                        get: { canvasMode },
-                        set: { store.setSenderCanvasOverride($0, for: senderKey) }
-                    ),
-                    segments: EmailCanvasMode.allCases.map { MXSegment($0, title: $0.label) }
-                )
-            }
+            if html != nil { shieldChip }
             messageBody
             if !attachments.isEmpty {
-                attachmentList
+                MailAttachmentList(messageID: row.id, attachments: attachments)
             }
         }
         .task(id: row.id) {
@@ -1145,24 +986,6 @@ private struct ThreadMessageCard: View {
         }
         .sheet(isPresented: $showsShield) {
             shieldSheet
-        }
-        .quickLookPreview($previewURL)
-        .sheet(item: $shareItem) { item in
-            MailShareSheet(items: [item.url])
-                .presentationDetents([.medium, .large])
-        }
-        .fileMover(
-            isPresented: Binding(get: { exportURL != nil }, set: { if !$0 { exportURL = nil } }),
-            file: exportURL
-        ) { result in
-            switch result {
-            case .success(let url):
-                store.showToast(UndoToastState(message: "Saved \(url.lastPathComponent) to Files", glyphName: MXGlyph.folder.systemName, canUndo: false))
-            case .failure(let error):
-                if (error as? CocoaError)?.code != .userCancelled {
-                    attachmentError = "Could not save the file. \(error.localizedDescription)"
-                }
-            }
         }
     }
 
@@ -1202,6 +1025,28 @@ private struct ThreadMessageCard: View {
                     }
             }
             Spacer(minLength: MXSpace.s)
+            if html != nil {
+                Menu {
+                    Picker("Message display", selection: Binding(
+                        get: { canvasMode },
+                        set: { store.setSenderCanvasOverride($0, for: senderKey) }
+                    )) {
+                        ForEach(EmailCanvasMode.allCases, id: \.self) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    MXIcon(.tune, size: .row)
+                        .foregroundStyle(theme.text2)
+                        .frame(width: MXHit.min, height: MXHit.min)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Message display")
+                .accessibilityValue(canvasMode.label)
+                .accessibilityHint("Choose a display for mail from this sender")
+                .accessibilityIdentifier("reader.display")
+            }
             if let onFold {
                 Button(action: onFold) {
                     MXIcon(.up, size: .meta)
@@ -1408,87 +1253,6 @@ private struct ThreadMessageCard: View {
         .buttonStyle(.plain)
     }
 
-    private var attachmentList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(attachments) { file in
-                Button {
-                    Task {
-                        if let url = await fetch(file) { previewURL = url }
-                    }
-                } label: {
-                    HStack(spacing: MXSpace.m) {
-                        MXIcon(file.mime_type.lowercased().hasPrefix("text/calendar") ? .calendar : .attachment, size: .row)
-                            .foregroundStyle(theme.text2)
-                        Text(file.filename.isEmpty ? "Attachment" : file.filename)
-                            .mxFont(.body)
-                            .foregroundStyle(theme.text1)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer(minLength: MXSpace.s)
-                        if busyAttachmentID == file.id {
-                            ProgressView()
-                                .tint(theme.text3)
-                        } else {
-                            Text(MailText.bytes(file.size_bytes))
-                                .mxFont(.meta)
-                                .foregroundStyle(theme.text3)
-                        }
-                    }
-                    .frame(minHeight: MXHit.min)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busyAttachmentID != nil)
-                .contextMenu {
-                    Button {
-                        Task {
-                            if let url = await fetch(file) { shareItem = MailURLItem(url: url) }
-                        }
-                    } label: {
-                        Label("Share", systemImage: MXGlyph.share.systemName)
-                    }
-                    Button {
-                        Task {
-                            if let url = await fetch(file) { exportURL = url }
-                        }
-                    } label: {
-                        Label("Save to Files", systemImage: MXGlyph.folder.systemName)
-                    }
-                }
-                .accessibilityHint("Opens a preview. Long press to share or save.")
-            }
-            if let attachmentError {
-                Text(attachmentError)
-                    .mxFont(.meta)
-                    .foregroundStyle(theme.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private func fetch(_ file: MxrAttachmentMeta) async -> URL? {
-        attachmentError = nil
-        if store.isSampleMode {
-            attachmentError = "Sample mail has no real files to open."
-            return nil
-        }
-        busyAttachmentID = file.id
-        defer { busyAttachmentID = nil }
-        do {
-            let (data, filename, _) = try await store.api.downloadAttachment(messageID: row.id, attachmentID: file.id)
-            let folder = FileManager.default.temporaryDirectory
-                .appendingPathComponent("mxr-attachments", isDirectory: true)
-                .appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let url = folder.appendingPathComponent(ThreadFiles.safeName(filename.isEmpty ? file.filename : filename))
-            try data.write(to: url, options: .atomic)
-            return url
-        } catch {
-            MXHaptics.shared.failure()
-            attachmentError = "Could not open \(file.filename). \(error.localizedDescription)"
-            return nil
-        }
-    }
 }
 
 private struct ThreadTodoTarget: Identifiable {
@@ -1553,15 +1317,5 @@ private enum ThreadSignature {
         let body = lines[..<index].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         let count = tail.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
         return (body, signature, count)
-    }
-}
-
-private enum ThreadFiles {
-    static func safeName(_ name: String) -> String {
-        let cleaned = name
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: ":", with: "_")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty || cleaned == "." || cleaned == ".." ? "attachment" : cleaned
     }
 }

@@ -35,8 +35,9 @@ public struct MXAvatar: View {
 
     public var body: some View {
         let diameter = size ?? density.avatarSize
-        let tone = (slot ?? MXAccountSlot.resolve(name)).darkColors.fill
-        let ink = theme.isDark ? tone : tone.mix(with: theme.text1, by: 0.45, in: .perceptual)
+        let palette = slot ?? MXAccountSlot.resolve(name)
+        let tone = theme.accountColors(for: palette).fill
+        let ink = tone.mix(with: theme.text1, by: theme.isIncreasedContrast ? 0.55 : 0.18, in: .perceptual)
         Text(MXInitials.from(name))
             .mxFont(diameter >= 48 ? .display : .meta, weight: 600, mono: false)
             .foregroundStyle(ink)
@@ -45,7 +46,7 @@ public struct MXAvatar: View {
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .padding(MXSpace.xxs)
             .frame(width: diameter, height: diameter)
-            .background(Circle().fill(theme.tint(tone, percent: 0.2)))
+            .background(Circle().fill(theme.tint(palette.darkColors.fill, percent: theme.isDark ? 0.32 : 0.23)))
             .accessibilityHidden(true)
     }
 }
@@ -241,7 +242,7 @@ public struct MXRow<Lead: View, Trail: View>: View {
             Text(primary)
                 .mxFont(isUnread ? .bodyStrong : .body)
                 .foregroundStyle(isUnread ? theme.text1 : theme.text2)
-                .lineLimit(primaryLineLimit)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : primaryLineLimit)
                 .truncationMode(.tail)
                 .layoutPriority(1)
             if let count, count > 1 {
@@ -284,7 +285,7 @@ public struct MXRow<Lead: View, Trail: View>: View {
                 Text(secondary)
                     .mxFont(.body)
                     .foregroundStyle(isUnread ? theme.text1 : theme.text2)
-                    .lineLimit(secondaryLineLimit)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? max(secondaryLineLimit, 3) : secondaryLineLimit)
                     .truncationMode(.tail)
             }
         }
@@ -386,13 +387,15 @@ struct MXRowAccessibility: ViewModifier {
 
 public struct MXRowButtonStyle: ButtonStyle {
     @Environment(\.mxTheme) private var theme
+    @Environment(\.mxReducesMotion) private var reduceMotion
 
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(configuration.isPressed ? theme.inkLamp : theme.inkLamp.opacity(0))
-            .animation(configuration.isPressed ? nil : MXMotion.easeOut(duration: MXMotion.fast), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .animation(configuration.isPressed || reduceMotion ? nil : MXMotion.easeOut(duration: MXMotion.fast), value: configuration.isPressed)
     }
 }
 
@@ -780,6 +783,7 @@ public struct MXSegmentedControl<Value: Hashable>: View {
 
     @Environment(\.mxTheme) private var theme
     @Environment(\.mxReducesMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Namespace private var namespace
 
     public init(selection: Binding<Value>, segments: [MXSegment<Value>]) {
@@ -788,7 +792,10 @@ public struct MXSegmentedControl<Value: Hashable>: View {
     }
 
     public var body: some View {
-        HStack(spacing: 2) {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(spacing: MXSpace.xxs))
+            : AnyLayout(HStackLayout(spacing: MXSpace.xxs))
+        layout {
             ForEach(segments) { segment in
                 let isSelected = segment.value == selection
                 Button {
@@ -798,31 +805,29 @@ public struct MXSegmentedControl<Value: Hashable>: View {
                     }
                 } label: {
                     Text(segment.title)
-                        .mxFont(.control)
+                        .mxFont(.control, weight: isSelected ? 600 : 500)
                         .foregroundStyle(isSelected ? theme.text1 : theme.text2)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                         .minimumScaleFactor(0.8)
-                        .padding(.horizontal, MXSpace.m)
-                        .frame(maxWidth: .infinity, minHeight: MXSize.segmentHeight - 4)
+                        .padding(.horizontal, MXSpace.s)
+                        .frame(maxWidth: .infinity, minHeight: MXHit.min)
                         .background {
                             if isSelected {
                                 RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
-                                    .fill(theme.signalSoft)
+                                    .fill(theme.inkDesk)
                                     .matchedGeometryEffect(id: "selection", in: namespace)
                             }
                         }
-                        .frame(minHeight: MXHit.min)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .padding(2)
+        .padding(MXSpace.xs)
         .background(
-            RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
+            RoundedRectangle(cornerRadius: MXRadius.control + MXSpace.xs, style: .continuous)
                 .fill(theme.inkFill)
-                .frame(minHeight: MXSize.segmentHeight)
         )
     }
 }
@@ -976,11 +981,11 @@ public struct MXFreshnessSubtitle: View {
             dot
             Text(state.text)
                 .foregroundStyle(state == .failing ? theme.danger : theme.text2)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
             if let detail, state != .failing {
                 Text("· \(detail)")
                     .foregroundStyle(theme.text2)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if state == .failing, let onRetry {
                 Text("·").foregroundStyle(theme.text3)
@@ -1034,46 +1039,65 @@ public struct MXRootPageHeader: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: MXSpace.xxs) {
-            HStack(alignment: .center, spacing: MXSpace.s) {
-                if let accent {
-                    MXLabelSquare(accent)
-                        .accessibilityHidden(true)
+        Group {
+            if detail == nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: MXSpace.m) {
+                        heading.fixedSize()
+                        Spacer(minLength: 0)
+                        status.fixedSize()
+                    }
+                    stackedHeader
                 }
-                Text(title)
-                    .mxFont(.largeTitle)
-                    .foregroundStyle(theme.text1)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            HStack(alignment: .center, spacing: 6) {
-                Button(action: onTapFreshness) {
-                    MXFreshnessSubtitle(freshness, detail: detail)
-                        .frame(minHeight: MXHit.min, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Shows sync status")
-                if freshness == .failing, let onRetry {
-                    Text("·")
-                        .mxFont(.meta)
-                        .foregroundStyle(theme.text3)
-                        .accessibilityHidden(true)
-                    Button("Retry", action: onRetry)
-                        .buttonStyle(.plain)
-                        .mxFont(.meta)
-                        .foregroundStyle(theme.signal)
-                        .frame(minHeight: MXHit.min)
-                        .contentShape(Rectangle())
-                }
-                Spacer(minLength: 0)
+            } else {
+                stackedHeader
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, MXSpace.pageX)
         .padding(.top, MXSpace.xs)
         .padding(.bottom, MXSpace.s)
+    }
+
+    private var heading: some View {
+        HStack(spacing: MXSpace.s) {
+            if let accent {
+                MXLabelSquare(accent)
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .mxFont(.largeTitle)
+                .foregroundStyle(theme.text1)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    private var stackedHeader: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            heading
+            status
+        }
+    }
+
+    private var status: some View {
+        HStack(spacing: MXSpace.s) {
+            Button(action: onTapFreshness) {
+                MXFreshnessSubtitle(freshness, detail: detail)
+                    .frame(minWidth: MXHit.min, minHeight: MXHit.min, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Shows sync status")
+            if freshness == .failing, let onRetry {
+                Button("Retry", action: onRetry)
+                    .buttonStyle(.plain)
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.signal)
+                    .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    .contentShape(Rectangle())
+            }
+        }
     }
 }
 
@@ -1471,6 +1495,7 @@ public struct MXWhyHereLine: View {
     private let onMoveSender: (() -> Void)?
 
     @Environment(\.mxTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showsDetails = false
 
     public init(
@@ -1506,60 +1531,84 @@ public struct MXWhyHereLine: View {
 
     public var body: some View {
         let cleaned = Self.cleanReason(reason)
+        let phrase = cleaned.hasPrefix("You ") ? "you " + cleaned.dropFirst(4) : cleaned
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: MXSpace.xs))
+            : AnyLayout(HStackLayout(spacing: MXSpace.s))
         VStack(alignment: .leading, spacing: MXSpace.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: MXSpace.s) {
-                MXIcon(modeGlyph, size: .meta)
-                    .foregroundStyle(theme.text3)
-                    .accessibilityHidden(true)
-                Text(cleaned.isEmpty ? "Here by rule" : "Here because \(cleaned)")
-                    .mxFont(.meta)
-                    .foregroundStyle(theme.text2)
-                    .fixedSize(horizontal: false, vertical: true)
+            layout {
+                HStack(alignment: .firstTextBaseline, spacing: MXSpace.s) {
+                    MXIcon(modeGlyph, size: .meta)
+                        .foregroundStyle(theme.text2)
+                        .accessibilityHidden(true)
+                    Text(phrase.isEmpty ? "Here by rule" : "Here because \(phrase)")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                moveButton
             }
-            .accessibilityElement(children: .combine)
-            HStack(spacing: MXSpace.xs) {
-                if let status {
-                    Text(status)
-                        .mxFont(.meta)
-                        .foregroundStyle(theme.text3)
-                }
-                if details != nil {
-                    Button {
-                        withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) { showsDetails.toggle() }
-                    } label: {
-                        HStack(spacing: MXSpace.xxs) {
-                            Text("Details")
-                            MXIcon(showsDetails ? .chevronDown : .chevronRight, size: .meta)
-                                .accessibilityHidden(true)
-                        }
-                        .mxFont(.meta)
+            if status != nil || details != nil {
+                HStack(spacing: MXSpace.xs) {
+                    if let status {
+                        Text(status)
+                            .mxFont(.meta)
+                            .foregroundStyle(theme.text2)
                     }
-                    .buttonStyle(MXQuietButtonStyle(tone: .faint))
-                    .accessibilityValue(Text(showsDetails ? "Shown" : "Hidden"))
+                    if details != nil {
+                        Button {
+                            withAnimation(MXMotion.fade) { showsDetails.toggle() }
+                        } label: {
+                            HStack(spacing: MXSpace.xxs) {
+                                Text("Details")
+                                MXIcon(showsDetails ? .chevronDown : .chevronRight, size: .meta)
+                                    .accessibilityHidden(true)
+                            }
+                            .mxFont(.meta)
+                        }
+                        .buttonStyle(MXQuietButtonStyle(tone: .secondary))
+                        .accessibilityValue(Text(showsDetails ? "Shown" : "Hidden"))
+                    }
                 }
-                Spacer(minLength: 0)
             }
             if showsDetails, let details {
                 Text(details)
                     .mxFont(.meta)
-                    .foregroundStyle(theme.text3)
+                    .foregroundStyle(theme.text2)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .transition(.opacity)
             }
-            if onMoveEmail != nil || onMoveSender != nil {
-                HStack(spacing: MXHit.gap) {
-                    if let onMoveEmail {
-                        MXQuietButton("Move email…", action: onMoveEmail)
-                    }
-                    if let onMoveSender {
-                        MXQuietButton("Move sender…", action: onMoveSender)
-                    }
-                }
-                .padding(.leading, -MXSpace.s)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var moveButton: some View {
+        if let onMoveEmail, let onMoveSender {
+            Menu {
+                Button("Move email…", action: onMoveEmail)
+                Button("Move sender…", action: onMoveSender)
+            } label: {
+                Text("Move")
+                    .mxFont(.control)
+                    .foregroundStyle(theme.signal)
+                    .frame(minWidth: MXHit.min, minHeight: MXHit.min)
+                    .contentShape(Rectangle())
+            } primaryAction: {
+                onMoveEmail()
+            }
+            .fixedSize()
+            .accessibilityLabel("Move email")
+            .accessibilityHint("Long press to move mail from this sender")
+            .accessibilityAction(named: "Move sender", onMoveSender)
+        } else if let onMoveEmail {
+            MXQuietButton("Move email…", action: onMoveEmail)
+        } else if let onMoveSender {
+            MXQuietButton("Move sender…", action: onMoveSender)
+        }
     }
 }
 

@@ -106,6 +106,7 @@ public struct MessagesView: View {
             .padding(.bottom, 140)
             .environment(swipeCoordinator)
         }
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .refreshable { await store.triggerServerSync() }
         .navigationTitle("")

@@ -56,7 +56,7 @@ public struct PersonPageView: View {
     @State private var loadError: String?
     @State private var doneTopicIDs: Set<String> = []
     @State private var expandedEarlier: Set<String> = []
-    @State private var replyText = ""
+    @State private var reply = MailReplyDraft()
     @State private var isSending = false
     @State private var ackProof: PersonAckProof?
     @State private var isPreparingAck = false
@@ -110,14 +110,20 @@ public struct PersonPageView: View {
                     MXSkeletonList(isLoading: true, rowCount: 5, hasLead: false) { EmptyView() }
                 }
             }
-            .padding(.bottom, 120)
+            .padding(.bottom, MXSpace.xl)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .modifier(MailReplyScroll(focused: replyFocused, draft: reply))
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { bottomBar }
+        .toolbarVisibility(replyFocused ? .hidden : .automatic, for: .bottomBar)
         .task(id: topicID) { await load() }
+        .onDisappear {
+            if !isSending {
+                Task { [reply] in await reply.save() }
+            }
+        }
         .onChange(of: store.mailRevision) { _, _ in
             Task { await load() }
         }
@@ -152,17 +158,23 @@ public struct PersonPageView: View {
     private func content(_ page: MxrPersonPageData) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: MXSpace.s) {
-                Text(page.row.title)
-                    .mxFont(.display)
-                    .foregroundStyle(theme.text1)
-                    .accessibilityAddTraits(.isHeader)
-                if !page.relationship_line.isEmpty {
-                    Text(page.relationship_line)
-                        .mxFont(.body)
-                        .foregroundStyle(theme.text2)
-                        .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .center, spacing: MXSpace.m) {
+                    MXAvatar(name: page.row.title, size: MXSize.mailMark)
+                    VStack(alignment: .leading, spacing: MXSpace.xs) {
+                        Text(page.row.title)
+                            .mxFont(.display)
+                            .foregroundStyle(theme.text1)
+                            .accessibilityAddTraits(.isHeader)
+                        if !page.relationship_line.isEmpty {
+                            Text(page.relationship_line)
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.text2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
                 topicMenu
+                    .padding(.top, MXSpace.s)
                 if let with = openTopics.first(where: { $0.thread_id == currentThreadID })?.with, !with.isEmpty {
                     Text("People: \(with.joined(separator: ", "))")
                         .mxFont(.meta)
@@ -190,34 +202,41 @@ public struct PersonPageView: View {
         let topics = openTopics
         if let current = topics.firstIndex(where: { $0.thread_id == currentThreadID }) ?? (topics.isEmpty ? nil : 0) {
             let topic = topics[current]
-            Menu {
-                ForEach(topics) { option in
-                    Button {
-                        topicID = option.thread_id
-                    } label: {
-                        if option.thread_id == topic.thread_id {
-                            Label(option.subject, systemImage: MXGlyph.check.systemName)
-                        } else {
-                            Text(option.subject)
+            if topics.count == 1 {
+                Text(topic.subject)
+                    .mxFont(.heading)
+                    .foregroundStyle(theme.text1)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                Menu {
+                    ForEach(topics) { option in
+                        Button {
+                            topicID = option.thread_id
+                        } label: {
+                            if option.thread_id == topic.thread_id {
+                                Label(option.subject, systemImage: MXGlyph.check.systemName)
+                            } else {
+                                Text(option.subject)
+                            }
                         }
                     }
-                }
-            } label: {
-                HStack(spacing: MXSpace.xs) {
-                    Text(topics.count > 1 ? "\(topic.subject) · \(current + 1) of \(topics.count)" : topic.subject)
-                        .mxFont(.control)
-                        .foregroundStyle(theme.text1)
-                        .lineLimit(1)
-                    if topics.count > 1 {
+                } label: {
+                    HStack(spacing: MXSpace.xs) {
+                        Text("\(topic.subject) · \(current + 1) of \(topics.count)")
+                            .mxFont(.heading)
+                            .foregroundStyle(theme.text1)
+                            .lineLimit(3)
+                            .multilineTextAlignment(.leading)
                         MXIcon(.chevronDown, size: .meta)
                             .foregroundStyle(theme.text3)
                     }
+                    .frame(minHeight: MXHit.min)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: MXHit.min)
-                .contentShape(Rectangle())
+                .disabled(isSending)
+                .accessibilityLabel("Topic: \(topic.subject), \(current + 1) of \(topics.count)")
             }
-            .disabled(topics.count < 2)
-            .accessibilityLabel("Topic: \(topic.subject), \(current + 1) of \(topics.count)")
         }
     }
 
@@ -247,6 +266,11 @@ public struct PersonPageView: View {
         }
         ForEach(earlier) { message in
             earlierMessage(message)
+            if expandedEarlier.contains(message.message_id), !message.attachments.isEmpty {
+                MailAttachmentList(message: message)
+                    .padding(.horizontal, MXSpace.pageX)
+                    .padding(.bottom, MXSpace.s)
+            }
             MXHairline()
         }
         if let latest = messages.last {
@@ -274,7 +298,9 @@ public struct PersonPageView: View {
                 )
                 if actions.canSend {
                     replyComposer(conversation)
-                    ackArea(conversation)
+                    if !replyFocused && reply.text.isEmpty && !reply.isStarting {
+                        ackArea(conversation)
+                    }
                 }
             }
             .padding(.horizontal, MXSpace.pageX)
@@ -360,70 +386,39 @@ public struct PersonPageView: View {
                     .mxFont(.meta)
                     .foregroundStyle(theme.text3)
             }
-            ForEach(message.attachments) { attachment in
-                HStack(spacing: MXSpace.xs) {
-                    MXIcon(.attachment, size: .meta)
-                    Text(attachment.filename)
-                        .lineLimit(1)
-                }
-                .mxFont(.meta)
-                .foregroundStyle(theme.text2)
+            if !message.attachments.isEmpty {
+                MailAttachmentList(message: message)
             }
         }
         .padding(.horizontal, MXSpace.pageX)
         .padding(.top, MXSpace.l)
     }
 
+    private func replyTrigger(_ conversation: MxrConversationData) -> ComposeTrigger {
+        ComposeTrigger(kind: "reply", messageID: conversation.composer.reply_to_message_id, threadID: conversation.thread_id)
+    }
+
     private func replyComposer(_ conversation: MxrConversationData) -> some View {
-        let canSend = !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSending
-        return HStack(alignment: .bottom, spacing: MXSpace.xs) {
-            TextField("Reply to \(firstName)…", text: $replyText, axis: .vertical)
-                .mxFont(.body)
-                .foregroundStyle(theme.text1)
-                .lineLimit(1...8)
-                .focused($replyFocused)
-                .padding(.vertical, MXSpace.m)
-                .padding(.leading, MXSpace.m)
-                .frame(minHeight: MXHit.min)
-            Button {
-                store.activeCompose = ComposeTrigger(
-                    kind: "reply",
-                    messageID: conversation.composer.reply_to_message_id,
-                    threadID: conversation.thread_id,
-                    initialBody: replyText.isEmpty ? nil : replyText
-                )
-                replyText = ""
-            } label: {
-                MXIcon(.expand, size: .row)
-                    .foregroundStyle(theme.text2)
-                    .frame(width: MXHit.min, height: MXHit.min)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open in the full composer")
-            Button {
-                sendReply(conversation)
-            } label: {
-                Group {
-                    if isSending {
-                        ProgressView().tint(theme.signal)
-                    } else {
-                        MXIcon(.send, size: .row)
-                            .foregroundStyle(canSend ? theme.signal : theme.text3)
-                    }
-                }
-                .frame(width: MXHit.min, height: MXHit.min)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSend)
-            .accessibilityLabel("Send reply")
-        }
-        .background(theme.inkLamp)
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(theme.signal)
-                .frame(width: 2)
+        MailReplyField(
+            draft: reply,
+            trigger: replyTrigger(conversation),
+            focus: $replyFocused,
+            placeholder: "Reply to \(firstName)…",
+            recipient: reply.recipientLine,
+            isSending: isSending,
+            expand: { expandReply(conversation) },
+            send: { sendReply(conversation) }
+        )
+    }
+
+    private func expandReply(_ conversation: MxrConversationData) {
+        guard !isSending else { return }
+        replyFocused = false
+        Task { [draft = reply] in
+            await draft.save()
+            guard draft === reply, currentThreadID == conversation.thread_id else { return }
+            reply = MailReplyDraft()
+            store.activeCompose = replyTrigger(conversation)
         }
     }
 
@@ -488,7 +483,7 @@ public struct PersonPageView: View {
                     Spacer()
                 }
             }
-            if conversation?.messages.last != nil {
+            if actions.canTriage, conversation?.messages.last != nil {
                 Button {
                     showsMakeTodo = true
                 } label: {
@@ -519,13 +514,7 @@ public struct PersonPageView: View {
                 }
                 if actions.canSend, let conversation {
                     Button {
-                        store.activeCompose = ComposeTrigger(
-                            kind: "reply",
-                            messageID: conversation.composer.reply_to_message_id,
-                            threadID: conversation.thread_id,
-                            initialBody: replyText.isEmpty ? nil : replyText
-                        )
-                        replyText = ""
+                        expandReply(conversation)
                     } label: {
                         Label("Reply in full composer", systemImage: MXGlyph.expand.systemName)
                     }
@@ -537,11 +526,22 @@ public struct PersonPageView: View {
         }
     }
 
+    private func showPage(_ next: MxrPersonPageData) {
+        if page?.conversation?.thread_id != next.conversation?.thread_id {
+            Task { [reply] in await reply.save() }
+            reply = MailReplyDraft()
+            replyFocused = false
+            ackProof = nil
+            expandedEarlier = []
+        }
+        page = next
+    }
+
     private func load() async {
         let requested = topicID
         if store.isSampleMode {
             if let row = sampleRow(topicID: requested) {
-                page = SampleMailboxProvider.personPage(for: row)
+                showPage(SampleMailboxProvider.personPage(for: row))
                 loadError = nil
             } else {
                 loadError = "This person is not in the sample mail."
@@ -552,7 +552,7 @@ public struct PersonPageView: View {
             let loaded = try await store.api.fetchPersonPage(person: personKey, accountID: accountID, topicID: requested)
             guard requested == topicID else { return }
             withAnimation(reduceMotion ? .linear(duration: MXMotion.fast) : MXMotion.easeOut(duration: MXMotion.base)) {
-                page = loaded
+                showPage(loaded)
             }
             loadError = nil
         } catch is CancellationError {
@@ -633,7 +633,6 @@ public struct PersonPageView: View {
     private func advance(after threadID: String) {
         doneTopicIDs.insert(threadID)
         ackProof = nil
-        replyText = ""
         guard let next = openTopics.first else {
             dismiss()
             return
@@ -728,93 +727,65 @@ public struct PersonPageView: View {
 
     private func editAck(_ proof: PersonAckProof, conversation: MxrConversationData) {
         ackProof = nil
-        replyText = proof.text
+        reply.update(proof.text, for: replyTrigger(conversation), store: store)
         replyFocused = true
     }
 
     private func sendReply(_ conversation: MxrConversationData) {
-        let text = replyText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isSending else { return }
-        MXHaptics.shared.sendPressed()
-        replyFocused = false
-        let name = personName
-        let store = self.store
-        let actions = self.actions
-        let seconds = max(store.undoSendSeconds, 0)
-        if store.isSampleMode {
-            let snapshot = store.markThreadRepliedOptimistically(threadID: conversation.thread_id)
-            ModeUndoSend.hold(
-                store: store,
-                seconds: seconds,
-                label: "Sending to \(name)",
-                onCancel: {
-                    store.restoreReplySnapshot(snapshot)
-                }
-            ) {
-                actions.toast("Sent to \(name)", glyph: MXGlyph.send.systemName)
-                await store.refreshAfterSend(threadID: conversation.thread_id)
-            }
-            advance(after: conversation.thread_id)
+        guard let model = reply.model, model.threadID == conversation.thread_id, !isSending, !reply.isStarting,
+              !reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !model.allRecipients.isEmpty, model.allRecipients.allSatisfy(ComposeAddress.isValid) else {
+            expandReply(conversation)
             return
         }
+        MXHaptics.shared.sendPressed()
+        replyFocused = false
+        reply.error = nil
         isSending = true
-        Task {
+        Task { [draft = reply] in
             defer { isSending = false }
             do {
-                let session = try await store.api.startComposeSession(
-                    kind: "reply",
-                    messageID: conversation.composer.reply_to_message_id
-                )
-                let quoted = session.bodyMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
-                let body = quoted.isEmpty ? text : "\(text)\n\n\(session.bodyMarkdown)"
-                let updated = try await store.api.updateComposeSession(
-                    draftPath: session.draftPath,
-                    accountID: session.accountId,
-                    expectedRevision: session.revision,
-                    from: session.frontmatter.from,
-                    to: session.frontmatter.to,
-                    cc: session.frontmatter.cc,
-                    bcc: session.frontmatter.bcc,
-                    subject: session.frontmatter.subject,
-                    body: body
-                )
-                let report = try await store.api.safetyCheckCompose(
-                    draftPath: updated.draftPath,
-                    accountID: updated.accountId,
-                    expectedRevision: updated.revision
-                )
-                if report.blocked || !report.warnings.isEmpty {
-                    replyText = ""
-                    store.activeCompose = ComposeTrigger(
-                        kind: "reply",
-                        messageID: conversation.composer.reply_to_message_id,
-                        threadID: conversation.thread_id,
-                        draftID: updated.draftId
-                    )
-                    return
+                if store.isSampleMode {
+                    await model.discard()
+                    holdSampleReply(conversation)
+                } else {
+                    let report = try await model.safetyCheck()
+                    guard draft === reply else { return }
+                    if report.blocked || !report.warnings.isEmpty {
+                        reply = MailReplyDraft()
+                        store.activeCompose = ComposeTrigger(
+                            kind: model.kind,
+                            messageID: model.replyToMessageID,
+                            threadID: conversation.thread_id,
+                            draftID: model.draftID
+                        )
+                        return
+                    }
+                    try await model.deliver(overrideToken: nil, sendAt: nil, doneHere: false)
                 }
-                try await HeldSendDelivery.deliver(
-                    HeldSendDelivery.Request(
-                        draftPath: updated.draftPath,
-                        draftID: updated.draftId,
-                        accountID: updated.accountId,
-                        expectedRevision: updated.revision,
-                        threadID: conversation.thread_id,
-                        replyToMessageID: conversation.composer.reply_to_message_id,
-                        reopenKind: conversation.composer.reply_all ? "reply_all" : "reply",
-                        label: name,
-                        sendingMessage: "Sending to \(name)",
-                        sentMessage: "Sent to \(name)",
-                        undoReopensCompose: true,
-                        doneHere: false
-                    ),
-                    store: store
-                )
-                replyText = ""
+                guard draft === reply else { return }
+                reply = MailReplyDraft()
                 advance(after: conversation.thread_id)
             } catch {
-                actions.failed("Could not send. Your reply is still here.")
+                MXHaptics.shared.failure()
+                draft.error = error.localizedDescription
             }
+        }
+    }
+
+    private func holdSampleReply(_ conversation: MxrConversationData) {
+        let store = self.store
+        let name = personName
+        let actions = self.actions
+        let snapshot = store.markThreadRepliedOptimistically(threadID: conversation.thread_id)
+        ModeUndoSend.hold(
+            store: store,
+            seconds: max(store.undoSendSeconds, 0),
+            label: "Sending to \(name)",
+            onCancel: { store.restoreReplySnapshot(snapshot) }
+        ) {
+            actions.toast("Sent to \(name)", glyph: MXGlyph.send.systemName)
+            await store.refreshAfterSend(threadID: conversation.thread_id)
         }
     }
 }

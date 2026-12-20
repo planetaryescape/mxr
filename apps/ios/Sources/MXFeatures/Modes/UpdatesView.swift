@@ -55,14 +55,7 @@ public struct UpdatesView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ModeRootHeader("Updates", detail: headerDetail)
-                if !store.freshCodes.isEmpty {
-                    VStack(spacing: 1) {
-                        ForEach(store.freshCodes) { code in
-                            ModeCodeView(code: code, style: .banner)
-                        }
-                    }
-                    .padding(.top, MXSpace.s)
-                }
+                ModeCodeBanners(codes: store.codes)
                 if let digest, let data = store.updatesData {
                     if digest.isEmpty {
                         MXEmptyState(

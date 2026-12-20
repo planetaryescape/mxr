@@ -80,6 +80,7 @@ public struct MainShellView: View {
             BoxesSheet(
                 onNavigate: { route in
                     showsBoxes = false
+                    store.litRowID = nil
                     path = [route]
                 },
                 onManageAccounts: {
@@ -264,6 +265,33 @@ public struct MainShellView: View {
         if path.last != route {
             path = [route]
         }
+    }
+}
+
+private struct ReturnedRowModifier: ViewModifier {
+    @Environment(AppStore.self) private var store
+    @State private var origin: CGFloat?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.litRowID) { _, _ in origin = nil }
+            .onScrollPhaseChange { _, phase, context in
+                if phase == .interacting, origin == nil, store.litRowID != nil {
+                    origin = context.geometry.contentOffset.y + context.geometry.contentInsets.top
+                }
+            }
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                guard let origin else { return false }
+                return abs(geometry.contentOffset.y + geometry.contentInsets.top - origin) > MXHit.min
+            } action: { _, moved in
+                if moved { store.litRowID = nil }
+            }
+    }
+}
+
+extension View {
+    func mxReturnedRow() -> some View {
+        modifier(ReturnedRowModifier())
     }
 }
 

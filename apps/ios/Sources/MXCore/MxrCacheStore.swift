@@ -48,6 +48,7 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
     public let bcc: [String]
     public let subject: String
     public let bodyMarkdown: String
+    public let attachmentPaths: [String]?
     public let serverDraftPath: String?
     public let serverRevision: Int64?
     public let updatedAt: Date
@@ -63,6 +64,7 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
         bcc: [String] = [],
         subject: String = "",
         bodyMarkdown: String = "",
+        attachmentPaths: [String]? = nil,
         serverDraftPath: String? = nil,
         serverRevision: Int64? = nil,
         updatedAt: Date = .now
@@ -77,6 +79,7 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
         self.bcc = bcc
         self.subject = subject
         self.bodyMarkdown = bodyMarkdown
+        self.attachmentPaths = attachmentPaths
         self.serverDraftPath = serverDraftPath
         self.serverRevision = serverRevision
         self.updatedAt = updatedAt
@@ -377,7 +380,7 @@ public actor MxrCacheStore {
         sqlite3_step(stmt)
     }
 
-    public func saveLocalDraft(_ draft: LocalDraftRecord) {
+    public func saveLocalDraft(_ draft: LocalDraftRecord, replacing previousID: String? = nil) {
         guard let db, let data = try? MxrJSON.makeEncoder().encode(draft) else { return }
         let sql = """
         INSERT INTO local_drafts (id, namespace, thread_id, payload, updated_at)
@@ -398,7 +401,9 @@ public actor MxrCacheStore {
             _ = sqlite3_bind_blob(stmt, 4, raw.baseAddress, Int32(data.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         }
         sqlite3_bind_double(stmt, 5, draft.updatedAt.timeIntervalSince1970)
-        sqlite3_step(stmt)
+        if sqlite3_step(stmt) == SQLITE_DONE, let previousID, previousID != draft.id {
+            deleteLocalDraft(id: previousID)
+        }
     }
 
     public func loadLocalDraft(forThread threadID: String, namespace: String) -> LocalDraftRecord? {

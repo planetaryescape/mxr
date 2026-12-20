@@ -73,6 +73,7 @@ public struct ArrivalsView: View {
             .padding(.bottom, 120)
             .environment(swipeCoordinator)
         }
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .refreshable {
             await store.triggerServerSync()

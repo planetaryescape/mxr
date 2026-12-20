@@ -53,6 +53,7 @@ public struct SubscriptionsView: View {
             .padding(.bottom, 140)
         }
         .environment(swipeCoordinator)
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)

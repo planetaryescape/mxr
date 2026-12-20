@@ -2,6 +2,28 @@ import Foundation
 import Testing
 @testable import Mxr
 
+struct MxrSignInCodeTests {
+    @Test func codeLeavesAtExpiryAndClipboardNeverOutlivesIt() throws {
+        let code = try #require(SampleMailboxProvider.codes().first)
+        let expiry = code.expires_at
+        #expect(code.copyDeadline(at: expiry.addingTimeInterval(-400)) == expiry.addingTimeInterval(-220))
+        #expect(code.copyDeadline(at: expiry.addingTimeInterval(-8)) == expiry)
+        #expect(code.copyDeadline(at: expiry) == nil)
+        #expect(code.copyDeadline(at: expiry.addingTimeInterval(1)) == nil)
+    }
+
+    @Test(arguments: [(false, "123456"), (true, " \n")])
+    func unavailableCodesCannotBeCopied(current: Bool, value: String) {
+        let now = Date.now
+        let code = MxrOneTimeCode(
+            code: value, current: current, expires_at: now.addingTimeInterval(60), received_at: now,
+            sender_name: "Service", sender_host: "example.com", sender_email: "service@example.com",
+            subject: "Sign in", account_id: "account", message_id: "message", thread_id: "thread"
+        )
+        #expect(code.copyDeadline(at: now) == nil)
+    }
+}
+
 struct MxrWireDecodingTests {
     private func fixtureData(_ name: String) throws -> Data {
         let bundle = Bundle(for: BundleFinder.self)

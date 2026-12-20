@@ -84,7 +84,7 @@ public enum SampleMailboxProvider {
             counterparty_email: "pat@studio.example",
             counterparty_name: "Pat Colleague",
             subject: "RustConf 2026 invite",
-            reason: "Your turn since 2h ago",
+            reason: "Pat asked you to confirm by Friday",
             since: now.addingTimeInterval(-7200),
             age_seconds: 7200,
             overdue: false,
@@ -181,7 +181,7 @@ public enum SampleMailboxProvider {
             overdue: false,
             pinned: false,
             unread: true,
-            why: "Your turn since 2h ago"
+            why: "Pat asked you to confirm by Friday"
         )
         let wendy = MxrMessagesRow(
             id: "person:wendy@platform.example",
@@ -301,7 +301,10 @@ public enum SampleMailboxProvider {
                 from: MxrAddress(name: row.title, email: row.primaryEmail),
                 from_me: false,
                 date: row.last_at,
-                text: row.preview?.text ?? "Let me know what works best for you this week."
+                text: row.preview?.text ?? "Let me know what works best for you this week.",
+                attachments: topic.thread_id == "thr-pat-rustconf" ? [
+                    MxrConversationAttachment(attachment_id: "att-1", filename: "schedule-2026.pdf", size_bytes: 86016)
+                ] : []
             )
         ]
         return MxrPersonPageData(

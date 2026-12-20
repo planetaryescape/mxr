@@ -221,6 +221,7 @@ public struct MailboxListView: View {
         }
         .scrollDisabled(rangeSelection != nil)
         .environment(swipeCoordinator)
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)

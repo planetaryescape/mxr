@@ -11,6 +11,7 @@ public struct BoxesSheet: View {
 
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     @State private var confirmsLeavingSample = false
 
@@ -111,7 +112,7 @@ public struct BoxesSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     LazyVGrid(
-                        columns: [GridItem(.flexible(), spacing: MXSpace.m), GridItem(.flexible(), spacing: MXSpace.m)],
+                        columns: Array(repeating: GridItem(.flexible(), spacing: MXSpace.m), count: typeSize.isAccessibilitySize ? 1 : 2),
                         spacing: MXSpace.m
                     ) {
                         ForEach(smartBoxes) { box in
@@ -233,7 +234,7 @@ public struct BoxesSheet: View {
                 }
                 .padding(.bottom, MXSpace.xxl)
             }
-            .background(theme.inkOverlay.ignoresSafeArea())
+            .background(theme.inkDesk.ignoresSafeArea())
             .navigationTitle("Boxes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -243,9 +244,9 @@ public struct BoxesSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(theme.inkOverlay)
+        .presentationBackground(theme.inkDesk)
         .task { await store.loadBoxCounts() }
     }
 
@@ -253,21 +254,24 @@ public struct BoxesSheet: View {
         Button {
             onNavigate(box.route)
         } label: {
-            VStack(alignment: .leading, spacing: MXSpace.m) {
-                HStack(alignment: .top) {
-                    HomeGlyphTile(glyph: box.glyph, size: 34)
+            VStack(alignment: .leading, spacing: MXSpace.s) {
+                HStack {
+                    HomeGlyphTile(glyph: box.glyph)
                     Spacer(minLength: 0)
                     if box.count > 0 {
-                        Text("\(box.count)")
+                        Text(box.count, format: .number)
                             .mxFont(.title)
                             .monospacedDigit()
                             .foregroundStyle(theme.text1)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .contentTransition(.numericText(value: Double(box.count)))
                     }
                 }
                 Text(box.title)
                     .mxFont(.bodyStrong)
                     .foregroundStyle(theme.text1)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             }
             .padding(MXSpace.m)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -277,7 +281,8 @@ public struct BoxesSheet: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.mxRow)
+        .clipShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
         .accessibilityLabel(box.count > 0 ? "\(box.title), \(box.count)" : box.title)
         .accessibilityIdentifier("boxes.\(box.id)")
     }

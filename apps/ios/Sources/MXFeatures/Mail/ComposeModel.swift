@@ -382,6 +382,9 @@ final class ComposeModel {
     var to: [String] = []
     var cc: [String] = []
     var bcc: [String] = []
+    var pendingTo = ""
+    var pendingCc = ""
+    var pendingBcc = ""
     var subject: String = ""
     var body: String = ""
     var threadID: String?
@@ -403,6 +406,7 @@ final class ComposeModel {
     @ObservationIgnored private var serverAccountID: String?
     @ObservationIgnored private var sharedPayloadID: String?
     @ObservationIgnored private var hasSavedLocally = false
+    private var needsAttachmentRestore = false
 
     var isServerBacked: Bool { draftPath != nil && draftID != nil }
 
@@ -414,6 +418,16 @@ final class ComposeModel {
 
     var allRecipients: [String] { to + cc + bcc }
 
+    var hasAnyRecipient: Bool {
+        !allRecipients.isEmpty || [pendingTo, pendingCc, pendingBcc].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    func commitRecipients() {
+        ComposeAddress.commit(&pendingTo, into: &to)
+        ComposeAddress.commit(&pendingCc, into: &cc)
+        ComposeAddress.commit(&pendingBcc, into: &bcc)
+    }
+
     var uploadedAttachmentPaths: [String] { attachments.compactMap(\.uploadedPath) }
 
     var uploadingCount: Int { attachments.filter(\.isUploading).count }
@@ -422,6 +436,7 @@ final class ComposeModel {
 
     @discardableResult
     func addAttachment(name: String, mimeType: String, data: Data) -> String? {
+        guard !needsAttachmentRestore else { return "Reconnect and reopen the draft to check its attachments." }
         guard data.count <= MxrAPIClient.maxAttachmentBytes else {
             return "\(name) is \(MailText.bytes(UInt64(data.count))). Attachments must be 25 MB or smaller."
         }
@@ -477,37 +492,21 @@ final class ComposeModel {
         }
         if creds.isSampleMode {
             setAttachment(id, state: .uploaded(path: "sample:\(item.name)", sizeBytes: item.size), dropData: true)
+            await saveLocally(store, namespace: creds.cacheNamespace)
             return
         }
-        if draftPath == nil || draftID == nil {
-            if let session = try? await store.api.startComposeSession(
-                kind: kind,
-                messageID: replyToMessageID,
-                to: to.first
-            ) {
-                let previousLocalID = localDraftID
-                draftPath = session.draftPath.isEmpty ? nil : session.draftPath
-                draftID = session.draftId
-                localDraftID = session.draftId
-                revision = session.revision
-                serverAccountID = session.accountId
-                if !session.accountId.isEmpty && accountID.isEmpty {
-                    accountID = session.accountId
-                }
-                if previousLocalID != localDraftID {
-                    await store.cache.deleteLocalDraft(id: previousLocalID)
-                }
-                await performSave()
+        if !isServerBacked || (serverAccountID != nil && serverAccountID != accountID) {
+            await performSave(requireServer: true)
+            if let saveError {
+                setAttachment(id, state: .failed(saveError))
+                return
             }
         }
         guard let draftPath, let draftID else {
-            setAttachment(id, state: .failed("This draft is only on this phone. Attachments upload once the server has it."))
+            setAttachment(id, state: .failed("Reconnect to upload this file."))
             return
         }
-        if let serverAccountID, !serverAccountID.isEmpty, serverAccountID != accountID {
-            await performSave()
-        }
-        let uploadAccountID = serverAccountID?.isEmpty == false ? serverAccountID! : accountID
+        let uploadAccountID = serverAccountID.flatMap { $0.isEmpty ? nil : $0 } ?? accountID
         do {
             let uploaded = try await store.api.uploadComposeAttachment(
                 draftPath: draftPath,
@@ -520,6 +519,7 @@ final class ComposeModel {
             revision = uploaded.revision
             if !uploaded.draft_id.isEmpty { self.draftID = uploaded.draft_id }
             setAttachment(id, state: .uploaded(path: uploaded.path, sizeBytes: uploaded.size_bytes), dropData: true)
+            await saveLocally(store, namespace: creds.cacheNamespace)
             cleanupSharedPayloadIfUploaded()
         } catch is CancellationError {
             setAttachment(id, state: .failed("Upload stopped."))
@@ -592,6 +592,15 @@ final class ComposeModel {
            let local = await store.cache.loadLocalDraft(forThread: threadID, namespace: namespace) {
             startedFromDraft = true
             apply(local)
+            if needsAttachmentRestore,
+               let session = try? await store.api.restoreComposeSession(draftID: local.id),
+               session.draftId == local.id, session.revision == local.serverRevision, !session.draftPath.isEmpty {
+                draftPath = session.draftPath
+                restoreAttachments(session.frontmatter.attach)
+                needsAttachmentRestore = false
+                saveError = nil
+                await saveLocally(store, namespace: namespace)
+            }
             if let initialBody = trigger.initialBody, !initialBody.isEmpty, !body.contains(initialBody) {
                 body = initialBody
             }
@@ -675,19 +684,21 @@ final class ComposeModel {
         draftPath = session.draftPath.isEmpty ? nil : session.draftPath
         draftID = session.draftId
         revision = session.revision
-        if !session.frontmatter.attach.isEmpty {
-            attachments = session.frontmatter.attach.map { ref in
-                let displayName = ref.split(separator: "/").last.map(String.init) ?? ref
-                return ComposeAttachment(
-                    name: displayName,
-                    mimeType: "application/octet-stream",
-                    size: 0,
-                    state: .uploaded(path: ref, sizeBytes: 0),
-                    data: nil
-                )
-            }
-        }
+        restoreAttachments(session.frontmatter.attach)
         if let sessionKind = session.kind, !sessionKind.isEmpty { kind = sessionKind }
+    }
+
+    private func restoreAttachments(_ paths: [String]) {
+        attachments = paths.map { path in
+            let name = path.hasPrefix("sample:") ? String(path.dropFirst("sample:".count)) : (path as NSString).lastPathComponent
+            return ComposeAttachment(
+                name: name,
+                mimeType: ComposeAttachment.mimeType(forFilename: name),
+                size: 0,
+                state: .uploaded(path: path, sizeBytes: 0),
+                data: nil
+            )
+        }
     }
 
     private func apply(_ local: LocalDraftRecord) {
@@ -705,6 +716,12 @@ final class ComposeModel {
         draftPath = local.serverDraftPath
         revision = local.serverRevision
         draftID = local.serverDraftPath == nil ? nil : local.id
+        needsAttachmentRestore = draftID != nil && local.attachmentPaths == nil
+        if needsAttachmentRestore {
+            saveError = "Couldn’t check the attachments. Reopen the draft when you’re online."
+        } else {
+            restoreAttachments(local.attachmentPaths ?? [])
+        }
     }
 
     func scheduleSave() {
@@ -717,23 +734,22 @@ final class ComposeModel {
         }
     }
 
-    func saveNow() async {
+    func saveNow(requireServer: Bool = false) async {
         debounceTask?.cancel()
         let previous = saveChain
         let task = Task { [weak self] in
             await previous?.value
-            await self?.performSave()
+            await self?.startTask?.value
+            await self?.performSave(requireServer: requireServer)
         }
         saveChain = task
         await task.value
     }
 
-    private func performSave() async {
-        guard let store, let creds = store.credentials else { return }
-        if isEmpty && !hasSavedLocally && !startedFromDraft { return }
+    private func saveLocally(_ store: AppStore, namespace: String, replacing previousID: String? = nil) async {
         let record = LocalDraftRecord(
             id: localDraftID,
-            namespace: creds.cacheNamespace,
+            namespace: namespace,
             accountID: accountID,
             threadID: threadID,
             replyToMessageID: replyToMessageID,
@@ -742,13 +758,37 @@ final class ComposeModel {
             bcc: bcc,
             subject: subject,
             bodyMarkdown: body,
+            attachmentPaths: needsAttachmentRestore ? nil : uploadedAttachmentPaths,
             serverDraftPath: draftPath,
             serverRevision: revision
         )
-        await store.cache.saveLocalDraft(record)
+        await store.cache.saveLocalDraft(record, replacing: previousID)
         hasSavedLocally = true
-        guard !creds.isSampleMode, let draftPath else { return }
+    }
+
+    private func startServerDraft(_ store: AppStore, namespace: String) async throws {
+        let session = try await store.api.startComposeSession(kind: kind, messageID: replyToMessageID, to: to.first)
+        guard !session.draftId.isEmpty, !session.draftPath.isEmpty else { throw ComposeError.notOnServer }
+        let previousID = localDraftID
+        draftPath = session.draftPath
+        draftID = session.draftId
+        localDraftID = session.draftId
+        revision = session.revision
+        serverAccountID = session.accountId
+        if accountID.isEmpty { accountID = session.accountId }
+        await saveLocally(store, namespace: namespace, replacing: previousID)
+    }
+
+    private func performSave(requireServer: Bool) async {
+        guard let store, let creds = store.credentials else { return }
+        if isEmpty && !hasSavedLocally && !startedFromDraft { return }
+        await saveLocally(store, namespace: creds.cacheNamespace)
+        guard !needsAttachmentRestore, !creds.isSampleMode else { return }
         do {
+            if requireServer && !isServerBacked {
+                try await startServerDraft(store, namespace: creds.cacheNamespace)
+            }
+            guard let draftPath else { return }
             let session = try await store.api.updateComposeSession(
                 draftPath: draftPath,
                 accountID: accountID,
@@ -765,21 +805,7 @@ final class ComposeModel {
             if !session.draftPath.isEmpty { self.draftPath = session.draftPath }
             if !session.accountId.isEmpty { self.serverAccountID = session.accountId }
             saveError = nil
-            let refreshed = LocalDraftRecord(
-                id: localDraftID,
-                namespace: creds.cacheNamespace,
-                accountID: accountID,
-                threadID: threadID,
-                replyToMessageID: replyToMessageID,
-                to: to,
-                cc: cc,
-                bcc: bcc,
-                subject: subject,
-                bodyMarkdown: body,
-                serverDraftPath: self.draftPath,
-                serverRevision: revision
-            )
-            await store.cache.saveLocalDraft(refreshed)
+            await saveLocally(store, namespace: creds.cacheNamespace)
         } catch {
             saveError = "Saved on this phone. The server copy did not update."
         }
@@ -802,14 +828,19 @@ final class ComposeModel {
         }
     }
 
+    private func saveForSend() async throws {
+        await saveNow(requireServer: true)
+        if let saveError { throw ComposeError.rejected(saveError) }
+    }
+
     func safetyCheck() async throws -> MxrSafetyReport {
-        await saveNow()
+        try await saveForSend()
         guard let store, let draftPath else { throw ComposeError.notOnServer }
         return try await store.api.safetyCheckCompose(draftPath: draftPath, accountID: accountID, expectedRevision: revision)
     }
 
     func deliver(overrideToken: String?, sendAt: Date?, doneHere: Bool) async throws {
-        await saveNow()
+        try await saveForSend()
         guard let store, let draftPath, let draftID else { throw ComposeError.notOnServer }
         let label = subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No subject" : subject
         let localID = localDraftID
@@ -871,6 +902,15 @@ final class ComposeModel {
 }
 
 enum ComposeAddress {
+    static func commit(_ input: inout String, into addresses: inout [String]) {
+        let address = input.trimmingCharacters(in: CharacterSet(charactersIn: " ,;\n\t"))
+        input = ""
+        guard !address.isEmpty else { return }
+        let email = bare(address).lowercased()
+        guard !addresses.contains(where: { bare($0).lowercased() == email }) else { return }
+        addresses.append(address)
+    }
+
     static func bare(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let open = trimmed.lastIndex(of: "<"), let close = trimmed.lastIndex(of: ">"), open < close {

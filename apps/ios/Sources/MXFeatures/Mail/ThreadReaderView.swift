@@ -723,6 +723,7 @@ public struct ThreadReaderView: View {
     }
 
     private func move(to target: Int, in list: [String], forward: Bool) async {
+        guard !isSendingReply else { return }
         await reply.save()
         let animator = MailAdvanceAnimator(reduceMotion: reduceMotion)
         await animator.run(offset: $advanceOffset, opacity: $advanceOpacity, forward: forward) {
@@ -840,14 +841,15 @@ public struct ThreadReaderView: View {
     }
 
     private func openCompose(kind: String) async {
-        guard let latest = messages.last else { return }
+        guard let latest = messages.last, !isSendingReply else { return }
         let threadID = currentThreadID
         let draft = reply
-        await draft.save()
-        guard currentThreadID == threadID, reply === draft else { return }
+        let trigger = ComposeTrigger(kind: kind, messageID: latest.id, threadID: threadID)
+        let expanded = kind == "forward" ? trigger : await draft.expand(trigger)
+        guard currentThreadID == threadID, reply === draft, !isSendingReply else { return }
         replyFocused = false
-        resetReply()
-        store.activeCompose = ComposeTrigger(kind: kind, messageID: latest.id, threadID: threadID)
+        replyProof = nil
+        store.activeCompose = expanded
     }
 
     private func resetReply() {
@@ -857,6 +859,10 @@ public struct ThreadReaderView: View {
 
     private func sendReply() async {
         guard let model = reply.model, !isSendingReply, !reply.isStarting else { return }
+        guard model.uploadingCount == 0, model.failedAttachments.isEmpty else {
+            await openCompose(kind: model.kind)
+            return
+        }
         MXHaptics.shared.sendPressed()
         reply.error = nil
         let recipients = model.allRecipients

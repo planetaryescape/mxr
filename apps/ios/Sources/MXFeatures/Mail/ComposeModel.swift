@@ -395,10 +395,16 @@ final class ComposeModel {
     var localDraftID: String = UUID().uuidString
     var isStarting = false
     var hasStarted = false
-    var saveError: String?
+    private var serverSaveError: String?
+    private(set) var localSaveFailed = false
+    var saveError: String? {
+        get { localSaveFailed ? "Couldn’t save on this phone. Keep the draft open and check your storage." : serverSaveError }
+        set { serverSaveError = newValue }
+    }
     var startedFromDraft = false
     var showsRecipientReview = false
     private(set) var suggestedRecipients: DraftReplyRecipients?
+    private var approvedReplyList: DraftReplyRecipients?
     var attachments: [ComposeAttachment] = []
 
     @ObservationIgnored private weak var store: AppStore?
@@ -503,6 +509,11 @@ final class ComposeModel {
                 setAttachment(id, state: .failed(saveError))
                 return
             }
+            if suggestedRecipients != nil {
+                showsRecipientReview = true
+                setAttachment(id, state: .failed("Check the recipients, then retry the upload."))
+                return
+            }
         }
         guard let draftPath, let draftID else {
             setAttachment(id, state: .failed("Reconnect to upload this file."))
@@ -536,13 +547,13 @@ final class ComposeModel {
         if dropData { attachments[index].data = nil }
     }
 
-    func start(trigger: ComposeTrigger, store: AppStore) async {
+    func start(trigger: ComposeTrigger, store: AppStore, protectExistingReply: Bool = false) async {
         guard !hasStarted else { return }
         hasStarted = true
         self.store = store
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.performStart(trigger: trigger, store: store)
+            await self.performStart(trigger: trigger, store: store, protectExistingReply: protectExistingReply)
         }
         startTask = task
         await task.value
@@ -556,7 +567,7 @@ final class ComposeModel {
         }
     }
 
-    private func performStart(trigger: ComposeTrigger, store: AppStore) async {
+    private func performStart(trigger: ComposeTrigger, store: AppStore, protectExistingReply: Bool) async {
         kind = trigger.kind
         threadID = trigger.threadID
         replyToMessageID = trigger.messageID
@@ -614,6 +625,10 @@ final class ComposeModel {
         if !creds.isSampleMode {
             do {
                 let session = try await store.api.startComposeSession(kind: trigger.kind, messageID: trigger.messageID, to: trigger.initialTo)
+                if protectExistingReply && hasSeparateReply(session) {
+                    await addressFromThread(trigger)
+                    return
+                }
                 apply(session)
                 localDraftID = session.draftId
                 if let initialSubject = trigger.initialSubject, !initialSubject.isEmpty {
@@ -769,18 +784,32 @@ final class ComposeModel {
             serverDraftPath: draftPath,
             serverRevision: revision
         )
-        await store.cache.saveLocalDraft(record, replacing: previousID)
-        hasSavedLocally = true
+        let saved = await store.cache.saveLocalDraft(record, replacing: previousID)
+        localSaveFailed = !saved
+        if saved { hasSavedLocally = true }
+    }
+
+    private func hasSeparateReply(_ session: MxrComposeSession) -> Bool {
+        guard kind == "reply" || kind == "reply_all" else { return false }
+        guard !session.bodyMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !session.frontmatter.attach.isEmpty || !session.frontmatter.bcc.isEmpty else { return false }
+        saveError = "Another reply is in Drafts. Check it before retrying. This reply stays on your phone."
+        return true
     }
 
     private func startServerDraft(_ store: AppStore, namespace: String) async throws {
         let session = try await store.api.startComposeSession(kind: kind, messageID: replyToMessageID, to: to.first)
         guard !session.draftId.isEmpty, !session.draftPath.isEmpty else { throw ComposeError.notOnServer }
-        let isReply = kind == "reply" || kind == "reply_all"
-        if isReply && (!session.bodyMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || !session.frontmatter.attach.isEmpty || !session.frontmatter.bcc.isEmpty) {
-            saveError = "Another reply is in Drafts. Check it before retrying. This reply stays on your phone."
-            return
+        guard !hasSeparateReply(session) else { return }
+        saveError = nil
+        if kind == "reply" || kind == "reply_all" {
+            let suggested = DraftReplyRecipients(to: session.frontmatter.to, cc: session.frontmatter.cc)
+            if !suggested.matches(to: to, cc: cc),
+               approvedReplyList?.matches(to: suggested.to, cc: suggested.cc) != true {
+                suggestedRecipients = suggested
+                await saveLocally(store, namespace: namespace)
+                return
+            }
         }
         let previousID = localDraftID
         draftPath = session.draftPath
@@ -789,13 +818,6 @@ final class ComposeModel {
         revision = session.revision
         serverAccountID = session.accountId
         if accountID.isEmpty { accountID = session.accountId }
-        if isReply {
-            let suggested = DraftReplyRecipients(to: session.frontmatter.to, cc: session.frontmatter.cc)
-            if !suggested.to.isEmpty && !suggested.matches(to: to, cc: cc) {
-                suggestedRecipients = suggested
-            }
-        }
-        saveError = nil
         await saveLocally(store, namespace: namespace, replacing: previousID)
     }
 
@@ -803,7 +825,7 @@ final class ComposeModel {
         guard let store, let creds = store.credentials else { return }
         if isEmpty && !hasSavedLocally && !startedFromDraft { return }
         await saveLocally(store, namespace: creds.cacheNamespace)
-        guard !needsAttachmentRestore, !creds.isSampleMode else { return }
+        guard !needsAttachmentRestore, !creds.isSampleMode, suggestedRecipients == nil else { return }
         do {
             if requireServer && !isServerBacked {
                 try await startServerDraft(store, namespace: creds.cacheNamespace)
@@ -854,6 +876,7 @@ final class ComposeModel {
             to = suggestedRecipients.to
             cc = suggestedRecipients.cc
         }
+        approvedReplyList = suggestedRecipients
         self.suggestedRecipients = nil
         showsRecipientReview = false
         scheduleSave()
@@ -973,7 +996,7 @@ extension DraftReplyRecipients {
     }
 
     var summary: String {
-        let primary = "To \(to.joined(separator: ", "))"
+        let primary = to.isEmpty ? "No To address" : "To \(to.joined(separator: ", "))"
         return cc.isEmpty ? primary : primary + "\nCc \(cc.joined(separator: ", "))"
     }
 }

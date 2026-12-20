@@ -44,7 +44,7 @@ To try the app without connecting a server, tap **Try with sample mail** on the 
 - Tap a file to preview it. Touch and hold the file to share it or save it to Files.
 - Tap **Move** to move one message. Touch and hold **Move** to change where mail from that sender goes.
 
-If you start a reply offline, mxr checks the recipients when you reconnect and tap **Send**. A message can ask for replies at a different address. If the lists differ, choose **Use server list** or **Keep my list**. Check the addresses, then tap **Send** again. Your Bcc addresses stay the same.
+If you start a reply offline, mxr checks the recipients the next time you tap **Send** or attach a file while connected. A message can ask for replies at a different address. If the lists differ, check the addresses and choose **Use server list** or **Keep my list**. Your Bcc addresses stay the same. Tap **Send** again or retry the upload.
 
 If mxr finds another reply with text, files or Bcc addresses, it keeps your phone’s reply separate. Check the other reply in **Drafts** before you try again.
 

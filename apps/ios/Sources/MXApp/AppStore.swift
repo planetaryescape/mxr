@@ -88,6 +88,7 @@ public struct ComposeTrigger: Identifiable, Hashable, Sendable {
     public let initialAttachments: [InitialComposeAttachment]
     public let initialWarnings: [String]
     public let sharedPayloadID: String?
+    var inlineReply: MailReplyDraft?
 
     public init(
         kind: String = "new",

@@ -51,6 +51,55 @@ struct HeldSendDeliveryTests {
         #expect(afterDiscard.text.isEmpty)
     }
 
+    @Test func expandingWithAnUnavailableCacheKeepsTheLiveReplyUntilDiscard() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = AppStore(cache: MxrCacheStore(directory: file), loadSavedCredentials: false)
+        store.enterSampleMode()
+        let trigger = ComposeTrigger(kind: "reply", messageID: "msg-pat-2", threadID: "thr-pat-rustconf")
+        let draft = MailReplyDraft()
+        draft.update("Thursday works.", for: trigger, store: store)
+        await draft.save()
+        let expanded = await draft.expand(trigger)
+        let model = try #require(expanded.inlineReply?.model)
+        #expect(model === draft.model)
+        #expect(model.localSaveFailed)
+        #expect(model.saveError != nil)
+        #expect(model.body == "Thursday works.")
+        await model.start(trigger: expanded, store: store)
+        model.body = "Thursday afternoon works."
+        model.cc = ["guest@example.com"]
+        expanded.inlineReply?.returnFromComposer(model)
+        #expect(draft.text == "Thursday afternoon works.")
+        #expect(draft.model?.cc == ["guest@example.com"])
+        await model.discard()
+        expanded.inlineReply?.returnFromComposer(nil)
+        #expect(draft.text.isEmpty)
+        #expect(draft.model == nil)
+    }
+
+    @Test func typingInlineDoesNotAppendOrReplaceAReplyFromAnotherDevice() async throws {
+        let host = "reply-other-device.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        StubURLProtocol.handle(host: host) { request, _ in
+            if request.url?.lastPathComponent == "session" {
+                return .init(status: 200, body: #"{"session":{"draftId":"other","draftPath":"other.md","revision":2,"bodyMarkdown":"Desktop text"}}"#)
+            }
+            return .init(status: 404, body: "{}")
+        }
+        let trigger = ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1")
+        let reply = MailReplyDraft()
+        reply.update("Phone text", for: trigger, store: store)
+        await reply.save()
+        let model = try #require(reply.model)
+        #expect(model.body == "Phone text")
+        #expect(model.draftPath == nil)
+        #expect(model.saveError?.contains("Drafts") == true)
+        #expect(!StubURLProtocol.seen(host: host).contains { $0.url?.lastPathComponent == "update" })
+    }
+
     @Test func replyKeepsUploadedFilesWhenReopenedAndSavesAnExplicitRemoval() async throws {
         let host = "draft-with-file.example"
         let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
@@ -138,7 +187,7 @@ struct HeldSendDeliveryTests {
         StubURLProtocol.handle(host: host) { request, _ in
             switch request.url?.lastPathComponent {
             case "session":
-                .init(status: 200, body: #"{"session":{"draftId":"server","draftPath":"server.md","revision":1,"accountId":"acc-1"}}"#)
+                .init(status: 200, body: #"{"session":{"draftId":"server","draftPath":"server.md","revision":1,"accountId":"acc-1","frontmatter":{"to":["pat@example.com"]}}}"#)
             case "update":
                 .init(status: 200, body: #"{"session":{"draftId":"server","draftPath":"server.md","revision":2}}"#)
             case "safety-check":
@@ -226,6 +275,10 @@ struct HeldSendDeliveryTests {
         #expect(model.showsRecipientReview)
         #expect(model.to == ["agent@example.com"])
         #expect(model.suggestedRecipients?.to == ["desk@example.com"])
+        let pending = await store.cache.loadLocalDraft(forThread: "thr-1", namespace: namespace)
+        #expect(pending?.id == "local")
+        #expect(pending?.serverDraftPath == nil)
+        #expect(pending?.serverRevision == nil)
         let resumed = ComposeModel()
         await resumed.start(trigger: trigger, store: store)
         await #expect(throws: ComposeError.self) { try await resumed.deliver(overrideToken: nil, sendAt: nil, doneHere: false) }
@@ -236,7 +289,30 @@ struct HeldSendDeliveryTests {
         #expect(resumed.to == [useServer ? "desk@example.com" : "agent@example.com"])
         #expect(resumed.cc == (useServer ? ["team@example.com"] : []))
         #expect(resumed.bcc == ["copy@example.com"])
-        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["session", "update", "safety-check"])
+        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["session", "session", "update", "safety-check"])
+    }
+
+    @Test func approvalOnlyAppliesToTheListThatWasReviewed() async throws {
+        let host = "changed-list.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let namespace = try #require(store.credentials?.cacheNamespace)
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "local", namespace: namespace, accountID: "acc-1", threadID: "thr-1",
+            replyToMessageID: "msg-1", kind: "reply", to: ["pat@example.com"], bodyMarkdown: "From the train"
+        ))
+        let model = ComposeModel()
+        await model.start(trigger: ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1"), store: store)
+        for address in ["team@example.com", "another@example.com"] {
+            StubURLProtocol.stub(host: host, .init(status: 200, body: """
+            {"session":{"draftId":"server","draftPath":"reply.md","revision":1,"frontmatter":{"to":["\(address)"]}}}
+            """))
+            await #expect(throws: ComposeError.self) { try await model.safetyCheck() }
+            #expect(model.suggestedRecipients?.to == [address])
+            #expect(model.draftPath == nil)
+            model.chooseReplyRecipients(useServer: false)
+        }
+        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["session", "session"])
     }
 
     @Test func failedDraftUpdateKeepsTheEditAndStopsBeforeSafetyCheckOrSend() async throws {

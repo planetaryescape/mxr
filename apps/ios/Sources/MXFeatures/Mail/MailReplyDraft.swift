@@ -2,7 +2,10 @@ import SwiftUI
 
 @MainActor
 @Observable
-final class MailReplyDraft {
+final class MailReplyDraft: Hashable {
+    nonisolated static func == (lhs: MailReplyDraft, rhs: MailReplyDraft) -> Bool { lhs === rhs }
+    nonisolated func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+
     private(set) var text = ""
     private(set) var model: ComposeModel?
     private var preparation: Task<Void, Never>?
@@ -49,12 +52,28 @@ final class MailReplyDraft {
         await model?.saveNow()
     }
 
+    func expand(_ trigger: ComposeTrigger) async -> ComposeTrigger {
+        await preparation?.value
+        var expanded = trigger
+        expanded.inlineReply = self
+        return expanded
+    }
+
+    func returnFromComposer(_ draft: ComposeModel?) {
+        model = draft
+        text = draft?.body ?? ""
+        tail = ""
+        edited = false
+        error = nil
+        draft?.startedFromDraft = true
+    }
+
     private func start(_ trigger: ComposeTrigger, store: AppStore) {
         let model = ComposeModel()
         self.model = model
         let restoring = text.isEmpty
         preparation = Task {
-            await model.start(trigger: trigger, store: store)
+            await model.start(trigger: trigger, store: store, protectExistingReply: true)
             preparation = nil
             if model.startedFromDraft {
                 if restoring && text.isEmpty {

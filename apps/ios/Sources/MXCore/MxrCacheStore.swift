@@ -113,6 +113,8 @@ public actor MxrCacheStore {
         if sqlite3_open_v2(dbURL.path, &handle, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK {
             self.db = handle
             Self.configureAndMigrate(handle)
+        } else if let handle {
+            sqlite3_close(handle)
         }
     }
 
@@ -391,15 +393,17 @@ public actor MxrCacheStore {
         sqlite3_step(stmt)
     }
 
-    public func saveLocalDraft(_ draft: LocalDraftRecord, replacing previousID: String? = nil) {
-        guard let db, let data = try? MxrJSON.makeEncoder().encode(draft) else { return }
+    @discardableResult
+    public func saveLocalDraft(_ draft: LocalDraftRecord, replacing previousID: String? = nil) -> Bool {
+        guard let db, let data = try? MxrJSON.makeEncoder().encode(draft),
+              let size = Int32(exactly: data.count) else { return false }
         let sql = """
         INSERT INTO local_drafts (id, namespace, thread_id, payload, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5)
         ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id, payload = excluded.payload, updated_at = excluded.updated_at;
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, draft.id)
         bindText(stmt, 2, draft.namespace)
@@ -408,13 +412,15 @@ public actor MxrCacheStore {
         } else {
             sqlite3_bind_null(stmt, 3)
         }
-        data.withUnsafeBytes { raw in
-            _ = sqlite3_bind_blob(stmt, 4, raw.baseAddress, Int32(data.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        let bound = data.withUnsafeBytes { raw in
+            sqlite3_bind_blob(stmt, 4, raw.baseAddress, size, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         }
-        sqlite3_bind_double(stmt, 5, draft.updatedAt.timeIntervalSince1970)
-        if sqlite3_step(stmt) == SQLITE_DONE, let previousID, previousID != draft.id {
+        guard bound == SQLITE_OK, sqlite3_bind_double(stmt, 5, draft.updatedAt.timeIntervalSince1970) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_DONE else { return false }
+        if let previousID, previousID != draft.id {
             deleteLocalDraft(id: previousID)
         }
+        return true
     }
 
     public func loadLocalDraft(forThread threadID: String, namespace: String) -> LocalDraftRecord? {

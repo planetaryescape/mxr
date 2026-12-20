@@ -296,6 +296,7 @@ public struct PersonPageView: View {
                         )
                     } : nil
                 )
+                .disabled(isSending)
                 if actions.canSend {
                     replyComposer(conversation)
                     if !replyFocused && reply.text.isEmpty && !reply.isStarting {
@@ -415,10 +416,9 @@ public struct PersonPageView: View {
         guard !isSending else { return }
         replyFocused = false
         Task { [draft = reply] in
-            await draft.save()
-            guard draft === reply, currentThreadID == conversation.thread_id else { return }
-            reply = MailReplyDraft()
-            store.activeCompose = replyTrigger(conversation)
+            let trigger = await draft.expand(replyTrigger(conversation))
+            guard draft === reply, !isSending, currentThreadID == conversation.thread_id else { return }
+            store.activeCompose = trigger
         }
     }
 
@@ -472,6 +472,7 @@ public struct PersonPageView: View {
                     Label("Done here", systemImage: MXGlyph.doneHere.systemName)
                         .labelStyle(.titleAndIcon)
                 }
+                .disabled(isSending)
                 Spacer()
                 if let replyTo = conversation?.composer.reply_to_message_id {
                     Button {
@@ -480,6 +481,7 @@ public struct PersonPageView: View {
                         Label("Reply later", systemImage: MXGlyph.replyLater.systemName)
                             .labelStyle(.titleAndIcon)
                     }
+                    .disabled(isSending)
                     Spacer()
                 }
             }
@@ -522,12 +524,14 @@ public struct PersonPageView: View {
             } label: {
                 MXIcon(.more, size: .toolbar)
             }
+            .disabled(isSending)
             .accessibilityLabel("More")
         }
     }
 
     private func showPage(_ next: MxrPersonPageData) {
         if page?.conversation?.thread_id != next.conversation?.thread_id {
+            guard !isSending else { return }
             Task { [reply] in await reply.save() }
             reply = MailReplyDraft()
             replyFocused = false
@@ -631,6 +635,7 @@ public struct PersonPageView: View {
     }
 
     private func advance(after threadID: String) {
+        guard !isSending, currentThreadID == threadID else { return }
         doneTopicIDs.insert(threadID)
         ackProof = nil
         guard let next = openTopics.first else {
@@ -734,7 +739,8 @@ public struct PersonPageView: View {
     private func sendReply(_ conversation: MxrConversationData) {
         guard let model = reply.model, model.threadID == conversation.thread_id, !isSending, !reply.isStarting,
               !reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        guard !model.allRecipients.isEmpty, model.allRecipients.allSatisfy(ComposeAddress.isValid) else {
+        guard !model.allRecipients.isEmpty, model.allRecipients.allSatisfy(ComposeAddress.isValid),
+              model.uploadingCount == 0, model.failedAttachments.isEmpty else {
             expandReply(conversation)
             return
         }
@@ -752,19 +758,19 @@ public struct PersonPageView: View {
                     let report = try await model.safetyCheck()
                     guard draft === reply else { return }
                     if report.blocked || !report.warnings.isEmpty {
-                        reply = MailReplyDraft()
-                        store.activeCompose = ComposeTrigger(
+                        store.activeCompose = await draft.expand(ComposeTrigger(
                             kind: model.kind,
                             messageID: model.replyToMessageID,
                             threadID: conversation.thread_id,
                             draftID: model.draftID
-                        )
+                        ))
                         return
                     }
                     try await model.deliver(overrideToken: nil, sendAt: nil, doneHere: false)
                 }
                 guard draft === reply else { return }
                 reply = MailReplyDraft()
+                isSending = false
                 advance(after: conversation.thread_id)
             } catch {
                 MXHaptics.shared.failure()

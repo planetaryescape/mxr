@@ -11,7 +11,7 @@ public struct ComposeSheetView: View {
 
     private let trigger: ComposeTrigger
 
-    @State private var model = ComposeModel()
+    @State private var model: ComposeModel
     @State private var showsCc = false
     @State private var showsBcc = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -28,6 +28,7 @@ public struct ComposeSheetView: View {
 
     public init(trigger: ComposeTrigger) {
         self.trigger = trigger
+        _model = State(initialValue: trigger.inlineReply?.model ?? ComposeModel())
     }
 
     private var navigationTitle: String {
@@ -555,10 +556,14 @@ public struct ComposeSheetView: View {
     }
 
     private func closeOut() {
-        guard !didFinish else { return }
+        guard !didFinish else {
+            trigger.inlineReply?.returnFromComposer(nil)
+            return
+        }
         model.commitRecipients()
         let model = model
         let isFreshEmpty = model.isEmpty && trigger.draftID == nil
+        trigger.inlineReply?.returnFromComposer(isFreshEmpty ? nil : model)
         let store = store
         Task {
             if isFreshEmpty {

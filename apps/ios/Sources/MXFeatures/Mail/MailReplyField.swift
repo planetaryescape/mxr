@@ -11,14 +11,17 @@ struct ReplyRecipientReview: ViewModifier {
                 set: { model?.showsRecipientReview = $0 }
             ),
             presenting: model?.suggestedRecipients
-        ) { _ in
-            Button("Use server list") { model?.chooseReplyRecipients(useServer: true) }
+        ) { suggested in
+            if !suggested.to.isEmpty || !suggested.cc.isEmpty {
+                Button("Use server list") { model?.chooseReplyRecipients(useServer: true) }
+            }
             Button("Keep my list") { model?.chooseReplyRecipients(useServer: false) }
             Button("Cancel", role: .cancel) {}
         } message: { suggested in
             if let model {
                 let current = DraftReplyRecipients(to: model.to, cc: model.cc)
-                Text("Your draft\n\(current.summary)\n\nServer reply list\n\(suggested.summary)\n\nChoose a list, then tap Send again.")
+                let next = model.failedAttachments.isEmpty ? "Tap Send again after you choose." : "Retry the upload after you choose."
+                Text("Your draft\n\(current.summary)\n\nServer reply list\n\(suggested.summary)\n\n\(next)")
             }
         }
     }

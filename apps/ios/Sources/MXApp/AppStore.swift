@@ -175,6 +175,7 @@ public final class AppStore {
     }
 
     public var accounts: [MxrAccountSummary] = []
+    public var accountAddresses: [String: [MxrAccountAddressItem]] = [:]
     public var freshness: MxrFreshnessData?
     public var rail: MxrRailData?
     public var codes: [MxrOneTimeCode] = []
@@ -301,6 +302,29 @@ public final class AppStore {
         accounts.first { $0.id == id }
     }
 
+    public func ownedAddresses(for accountID: String) -> Set<String> {
+        var raw: [String] = []
+        if !accountID.isEmpty {
+            if let primary = account(for: accountID)?.email {
+                raw.append(primary)
+            }
+            if let items = accountAddresses[accountID] {
+                raw.append(contentsOf: items.map(\.email))
+            }
+        }
+        if raw.isEmpty {
+            raw.append(contentsOf: accounts.map(\.email))
+            raw.append(contentsOf: accountAddresses.values.flatMap { $0.map(\.email) })
+        }
+        return Set(raw.map { ComposeAddress.bare($0).lowercased() }.filter { !$0.isEmpty })
+    }
+
+    public func updateAccountAddresses(_ items: [MxrAccountAddressItem], for accountID: String) async {
+        accountAddresses[accountID] = items
+        guard let creds = credentials, !creds.isSampleMode else { return }
+        await cache.saveSnapshot(accountAddresses, key: "account_addresses", namespace: creds.cacheNamespace)
+    }
+
     public func hasCapability(_ cap: String) -> Bool {
         credentials?.hasCapability(cap) ?? false
     }
@@ -342,6 +366,9 @@ public final class AppStore {
         )
         credentials = sampleCreds
         accounts = SampleMailboxProvider.accounts()
+        accountAddresses = Dictionary(
+            uniqueKeysWithValues: accounts.map { ($0.id, SampleSettingsProvider.addresses(accountID: $0.id)) }
+        )
         freshness = SampleMailboxProvider.freshness()
         codes = SampleMailboxProvider.codes()
         nowData = SampleMailboxProvider.nowData()
@@ -420,6 +447,7 @@ public final class AppStore {
         await api.updateCredentials(nil)
         credentials = nil
         accounts = []
+        accountAddresses = [:]
         selectedAccountID = nil
         freshness = nil
         nowData = nil
@@ -463,6 +491,9 @@ public final class AppStore {
     private func hydrateFromCache(namespace: String) async {
         if let snap = await cache.loadSnapshot([MxrAccountSummary].self, key: "accounts", namespace: namespace) {
             accounts = snap.value
+        }
+        if let snap = await cache.loadSnapshot([String: [MxrAccountAddressItem]].self, key: "account_addresses", namespace: namespace) {
+            accountAddresses = snap.value
         }
         if let snap = await cache.loadSnapshot(MxrFreshnessData.self, key: "freshness", namespace: namespace) {
             freshness = snap.value
@@ -622,7 +653,27 @@ public final class AppStore {
         if let r = try? await api.fetchRail() {
             rail = r
         }
+        await refreshAccountAddresses(namespace: ns)
         schedulePrefetch()
+    }
+
+    private func refreshAccountAddresses(namespace: String) async {
+        let currentAccounts = accounts
+        guard !currentAccounts.isEmpty else { return }
+        var updated = accountAddresses
+        let validIDs = Set(currentAccounts.map(\.id))
+        updated = updated.filter { validIDs.contains($0.key) }
+        var fetchedAny = false
+        for account in currentAccounts {
+            guard credentials?.cacheNamespace == namespace else { return }
+            if let items = try? await api.fetchAccountAddresses(accountID: account.id) {
+                updated[account.id] = items
+                fetchedAny = true
+            }
+        }
+        guard fetchedAny, credentials?.cacheNamespace == namespace else { return }
+        accountAddresses = updated
+        await cache.saveSnapshot(updated, key: "account_addresses", namespace: namespace)
     }
 
     public func loadMailbox(lensKind: String, labelID: String? = nil) async -> MxrMailboxResponse? {

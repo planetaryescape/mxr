@@ -97,7 +97,7 @@ To select many messages in a mailbox, put two fingers on the first row and drag 
 
 ## Read mail offline
 
-After each refresh on Wi-Fi, the app saves the threads behind the top 50 rows of the Inbox home, People and To do. A cellular connection, Low Data Mode or a hotspot that iOS marks as expensive skips this step. You can open those threads later without a connection. Reply, Reply all and Forward fill in the recipients and subject from the saved thread, so you can write the reply offline. Offline, a reply goes to the sender's From address even when the message set a Reply-To, so check the recipients before you send. Sending still needs your server. Done, Archive and to-do changes made offline wait on the phone and go to the server when it is back.
+After each refresh on Wi-Fi, the app saves the threads behind the top 50 rows of the Inbox home, People and To do. A cellular connection, Low Data Mode or a hotspot that iOS marks as expensive skips this step. You can open those threads later without a connection. Reply, Reply all and Forward fill in the recipients and subject from the saved thread, including Reply-To headers and your account's addresses, so you can write the reply offline. Sending still needs your server. Done, Archive and to-do changes made offline wait on the phone and go to the server when it is back.
 
 ## Build and test from source
 

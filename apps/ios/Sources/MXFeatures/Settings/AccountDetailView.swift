@@ -522,7 +522,9 @@ struct AccountDetailView: View {
             return
         }
         do {
-            addresses = .loaded(try await store.api.fetchAccountAddresses(accountID: account.account_id))
+            let loaded = try await store.api.fetchAccountAddresses(accountID: account.account_id)
+            addresses = .loaded(loaded)
+            await store.updateAccountAddresses(loaded, for: account.account_id)
         } catch {
             addresses = .failed(SettingsProblem(error, doing: "load addresses"))
         }

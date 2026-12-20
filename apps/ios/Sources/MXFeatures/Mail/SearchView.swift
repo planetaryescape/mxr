@@ -405,7 +405,7 @@ public struct SearchView: View {
     }
 
     private func swipeEdges(_ model: MailThreadRowModel) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
-        guard model.threadID != nil, !model.messageIDs.isEmpty else { return (nil, nil) }
+        guard !store.isSampleMode, model.threadID != nil, !model.messageIDs.isEmpty else { return (nil, nil) }
         let markRead = model.unread
         let read = MXSwipeAction(
             id: "read",

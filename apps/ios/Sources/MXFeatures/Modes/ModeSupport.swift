@@ -567,7 +567,7 @@ private struct ModeCodeView: View {
             }
             .buttonStyle(.mxRow)
             .accessibilityLabel(copied ? "Copied" : "Copy \(sender) code")
-            .accessibilityValue("Expires in \(minutes) \(minutes == 1 ? "minute" : "minutes")")
+            .accessibilityValue("\(code.code.map(String.init).joined(separator: " ")). Expires in \(minutes) \(minutes == 1 ? "minute" : "minutes")")
             .accessibilityIdentifier("mail.copyCode")
         }
         .task(id: copied) {

@@ -157,8 +157,9 @@ pub(super) fn unit_spans(text: &str) -> Vec<AskSpan> {
     let mut start = 0;
     for (at, ch) in text.char_indices() {
         let end = at + ch.len_utf8();
-        let continuation = matches!(ch, '\n' | '.' | ';' | '?')
-            && billing_continuation(&text[start..at], &text[end..], ch);
+        let continuation = ch == '\n' && wrapped_prose_continuation(text, start, at, end)
+            || matches!(ch, '\n' | '.' | ';' | '?')
+                && billing_continuation(&text[start..at], &text[end..], ch);
         let boundary = ch == '\n' && !continuation
             || ch == ';' && !continuation
             || matches!(ch, '.' | '?' | '!')
@@ -306,6 +307,42 @@ fn billing_continuation(before: &str, after: &str, separator: char) -> bool {
             .iter()
             .any(|field| after.starts_with(field))
                 && !super::candidates::restates_billing_terms(original_before, original_line))
+}
+
+fn wrapped_prose_continuation(text: &str, start: usize, at: usize, end: usize) -> bool {
+    let after = &text[end..];
+    if after.starts_with('\n') || after.starts_with("\r\n") {
+        return false;
+    }
+    let prev = text[start..at].trim_end_matches([' ', '\t', '\r']);
+    if prev.is_empty() {
+        return false;
+    }
+    let line_start = text[..at].rfind('\n').map_or(0, |index| index + 1);
+    let physical_prev_line = text[line_start..at].trim_end_matches([' ', '\t', '\r']);
+    if physical_prev_line.chars().count() < 50 || is_short_key_value_header(physical_prev_line) {
+        return false;
+    }
+    let next_line = after
+        .trim_start_matches([' ', '\t'])
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('\r');
+    if !next_line.chars().next().is_some_and(char::is_lowercase)
+        || is_short_key_value_header(next_line)
+        || next_line.starts_with("please ")
+    {
+        return false;
+    }
+    prev.chars()
+        .last()
+        .is_some_and(|ch| ch.is_alphabetic() || ch == ',')
+}
+
+fn is_short_key_value_header(line: &str) -> bool {
+    line.split_once(':')
+        .is_some_and(|(key, _)| !key.is_empty() && key.len() <= 24)
 }
 
 fn push_span(text: &str, start: usize, end: usize, spans: &mut Vec<AskSpan>) {

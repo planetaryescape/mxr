@@ -408,6 +408,8 @@ async fn asks_llm_candidates_uses_indexed_lookups_after_analyze() {
         ))
         .bind(mxr_core::assessment::CLASSIFIER_POLICY_VERSION)
         .bind(24_i64)
+        .bind(Option::<i64>::None)
+        .bind(Option::<&str>::None)
         .fetch_all(store.reader())
         .await
         .unwrap()

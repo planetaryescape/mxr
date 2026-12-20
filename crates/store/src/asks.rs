@@ -81,13 +81,13 @@ const ASKS_LLM_CANDIDATES: &str = "WITH inbox_threads AS MATERIALIZED (
                         END AS owner_sent_to,
                         COALESCE(c.total_inbound, 0) AS sender_inbound
                  FROM inbox_threads it
-                 JOIN messages m
+                 CROSS JOIN messages m
                    ON m.account_id = ?1
                   AND m.thread_id = it.thread_id
                   AND m.date >= ?3
-                 JOIN ask_view_summaries s
+                 CROSS JOIN ask_view_summaries s
                    ON s.message_id = m.id
-                  AND s.account_id = m.account_id
+                  AND +s.account_id = m.account_id
                   AND s.policy_version = ?2
                  LEFT JOIN contacts c
                    ON c.account_id = m.account_id
@@ -119,7 +119,7 @@ const ASKS_LLM_CANDIDATES: &str = "WITH inbox_threads AS MATERIALIZED (
                            json_extract(s.summary_json, '$.owner_authored') = 0
                            AND EXISTS (
                                SELECT 1 FROM mail_assessments h
-                               WHERE h.account_id = m.account_id
+                               WHERE +h.account_id = m.account_id
                                  AND h.policy_version = ?6
                                  AND json_extract(h.assessment_json, '$.home') = 'messages'
                                  AND h.message_id = m.id
@@ -131,8 +131,8 @@ const ASKS_LLM_CANDIDATES: &str = "WITH inbox_threads AS MATERIALIZED (
                            json_extract(s.summary_json, '$.owner_authored') = 1
                            AND EXISTS (
                                SELECT 1 FROM messages peer
-                               JOIN mail_assessments h
-                                 ON h.account_id = peer.account_id
+                               CROSS JOIN mail_assessments h
+                                 ON +h.account_id = peer.account_id
                                 AND h.policy_version = ?6
                                 AND json_extract(h.assessment_json, '$.home') = 'messages'
                                 AND h.message_id = peer.id
@@ -160,9 +160,9 @@ const ASKS_LLM_CANDIDATES: &str = "WITH inbox_threads AS MATERIALIZED (
                ON i.account_id = ?1
               AND i.thread_id = sl.thread_id
               AND i.effective_revision = sl.input_revision
-             JOIN mail_assessments a
+             CROSS JOIN mail_assessments a
                ON a.message_id = sl.id
-              AND a.account_id = ?1
+              AND +a.account_id = ?1
               AND a.policy_version = ?2
               AND a.input_revision = sl.input_revision
              WHERE json_extract(a.assessment_json, '$.pending_body') = 0

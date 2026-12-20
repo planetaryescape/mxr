@@ -105,13 +105,6 @@ const ASKS_LLM_CANDIDATES: &str = "WITH inbox_threads AS MATERIALIZED (
                        OR (
                            json_extract(s.summary_json, '$.llm_verdict') IN ('asks_you_to_reply', 'asks_you')
                            AND json_extract(s.summary_json, '$.owner_authored') = 0
-                           AND COALESCE(c.total_outbound, 0) = 0
-                           AND NOT EXISTS (
-                               SELECT 1 FROM messages out_m
-                               WHERE out_m.account_id = m.account_id
-                                 AND out_m.thread_id = m.thread_id
-                                 AND out_m.direction = 'outbound'
-                           )
                        )
                    )
                    AND (
@@ -172,7 +165,7 @@ const ASKS_LLM_CANDIDATES: &str = "WITH inbox_threads AS MATERIALIZED (
                        SELECT 1
                        FROM json_each(a.assessment_json, '$.units') u,
                             json_each(u.value, '$.votes') v
-                       WHERE json_extract(v.value, '$.rule') = 'llm:asks:v3'
+                       WHERE json_extract(v.value, '$.rule') = 'llm:asks:v4'
                    )
                )
                AND (
@@ -597,7 +590,7 @@ impl super::Store {
                            SELECT 1
                            FROM json_each(assessment_json, '$.units') u,
                                 json_each(u.value, '$.votes') v
-                           WHERE json_extract(v.value, '$.rule') = 'llm:asks:v3'
+                           WHERE json_extract(v.value, '$.rule') = 'llm:asks:v4'
                        )
                    )
                )",

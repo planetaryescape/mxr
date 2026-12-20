@@ -710,3 +710,171 @@ async fn overlapping_enrichment_for_same_account_skips_without_duplicate_llm_cal
     assert_eq!(llm.calls(), 1);
     assert!(!fx.state.asks_llm_active.lock().contains(&fx.account));
 }
+
+#[tokio::test]
+async fn llm_v4_upgrades_known_contact_v3_closing_invitation_and_withdraws_its_todo() {
+    let mut config = mxr_config::MxrConfig::default();
+    config.llm.enabled = true;
+    config.llm.allow_cloud_relationship_data = true;
+    let fx = Fixture::with_config(config).await;
+    let now = Utc::now();
+
+    let thread = ThreadId::new();
+    let outbound = fx
+        .message(
+            &thread,
+            ME,
+            "oliver@getrecgen.example",
+            Duration::hours(4),
+            None,
+        )
+        .await;
+    insert_body(
+        &fx,
+        &outbound.id,
+        "Hey Oliver,\nThe role is not a good match for me right now but I'll send a message out to my network.\n-BK",
+        now - Duration::hours(4),
+    )
+    .await;
+    let reply = fx
+        .message(
+            &thread,
+            "oliver@getrecgen.example",
+            ME,
+            Duration::hours(2),
+            outbound.message_id_header.as_deref(),
+        )
+        .await;
+    insert_body(
+        &fx,
+        &reply.id,
+        "Hey Bhekani,\r\n\r\nNo problem at all, hope you had a great break. Really appreciate you\r\ngetting back to me and offering to pass it on to your network, feel free to\r\nsend anyone strong straight over.\r\n\r\nWishing you a great Christmas period.",
+        now - Duration::hours(2),
+    )
+    .await;
+
+    crate::handler::assessments::materialize_threads_at(
+        &fx.state,
+        &fx.account,
+        std::slice::from_ref(&thread),
+        || async { Ok(()) },
+        now,
+    )
+    .await
+    .unwrap();
+
+    let mut v3 = fx
+        .state
+        .store
+        .asks_for_messages(&fx.account, std::slice::from_ref(&reply.id))
+        .await
+        .unwrap()
+        .remove(&reply.id)
+        .unwrap();
+    let revision = fx
+        .state
+        .store
+        .assessment_thread_revisions(&fx.account, std::slice::from_ref(&thread))
+        .await
+        .unwrap()[&thread];
+    let unit_idx = v3
+        .units
+        .iter()
+        .position(|u| {
+            v3.quote(u)
+                .is_some_and(|q| q.contains("send anyone strong straight over"))
+        })
+        .unwrap();
+    let tags = mxr_core::asks::AskTags {
+        act: mxr_core::asks::Act::Request,
+        actor: mxr_core::asks::Actor::Owner,
+        state: mxr_core::asks::AskState::Pending,
+        action: mxr_core::asks::ActionKind::Send,
+        amount: None,
+        due: None,
+        reference: None,
+    };
+    v3.units[unit_idx].votes.push(mxr_core::asks::AskVote {
+        rule: "llm:asks:v3".into(),
+        tags: tags.clone(),
+    });
+    v3.units[unit_idx].tags = Some(tags);
+    v3.units[unit_idx].answer = AskAnswer::AsksYou;
+    v3.llm_verdict = Some(AskLlmVerdict::AsksYou);
+    assert!(fx
+        .state
+        .store
+        .save_asks_llm_enrichment(&fx.account, &thread, revision, &v3.input_fingerprint, &v3)
+        .await
+        .unwrap());
+    crate::handler::assessments::replay_stored_projections(&fx.state, &fx.account, now)
+        .await
+        .unwrap();
+    let open_before = fx
+        .state
+        .store
+        .list_todos_in_state(Some(&fx.account), mxr_store::TodoState::Open, 50)
+        .await
+        .unwrap();
+    assert!(
+        open_before
+            .iter()
+            .any(|todo| todo.source_message_id.as_ref() == Some(&reply.id)),
+        "v3 asks_you created an automatic todo"
+    );
+
+    let llm = Arc::new(ScriptedLlm::new(vec![(
+        "feel free to send anyone strong straight over",
+        r#"{"verdict":"closing_acknowledgement","unit":null,"action":null}"#,
+    )]));
+    fx.state.llm.replace(llm.clone());
+
+    let upgraded = enrich_account(&fx.state, &fx.account, now).await.unwrap();
+    assert_eq!(upgraded.enriched, 1);
+    assert_eq!(llm.calls(), 1);
+    let sent_prompt = llm.requests.lock().unwrap()[0]
+        .messages
+        .iter()
+        .find(|m| m.role == mxr_llm::ChatRole::User)
+        .unwrap()
+        .content
+        .clone();
+    assert!(
+        sent_prompt.contains("AUTHORED MESSAGE (full context):"),
+        "prompt must include full unwrapped authored message context: {sent_prompt}"
+    );
+    assert!(
+        sent_prompt.contains("offering to pass it on to your network, feel free to send anyone strong straight over."),
+        "prompt must unwrap hard line breaks inside the sentence: {sent_prompt}"
+    );
+
+    crate::handler::assessments::replay_stored_projections(&fx.state, &fx.account, now)
+        .await
+        .unwrap();
+    let after = fx
+        .state
+        .store
+        .asks_for_messages(&fx.account, std::slice::from_ref(&reply.id))
+        .await
+        .unwrap();
+    assert_eq!(
+        after[&reply.id].llm_verdict,
+        Some(AskLlmVerdict::ClosingAcknowledgement)
+    );
+    assert!(after[&reply.id]
+        .units
+        .iter()
+        .all(|u| u.answer == AskAnswer::Nothing));
+    let open_after = fx
+        .state
+        .store
+        .list_todos_in_state(Some(&fx.account), mxr_store::TodoState::Open, 50)
+        .await
+        .unwrap();
+    assert!(
+        !open_after
+            .iter()
+            .any(|todo| todo.source_message_id.as_ref() == Some(&reply.id)),
+        "downgrading known-contact closing invitation to closing_acknowledgement must withdraw its automatic todo"
+    );
+}

@@ -158,7 +158,8 @@ pub(super) fn unit_spans(text: &str) -> Vec<AskSpan> {
     for (at, ch) in text.char_indices() {
         let end = at + ch.len_utf8();
         let continuation = matches!(ch, '\n' | '.' | ';' | '?')
-            && billing_continuation(&text[start..at], &text[end..], ch);
+            && billing_continuation(&text[start..at], &text[end..], ch)
+            || ch == '\n' && wrapped_prose_continuation(&text[start..at], &text[end..]);
         let boundary = ch == '\n' && !continuation
             || ch == ';' && !continuation
             || matches!(ch, '.' | '?' | '!')
@@ -306,6 +307,33 @@ fn billing_continuation(before: &str, after: &str, separator: char) -> bool {
             .iter()
             .any(|field| after.starts_with(field))
                 && !super::candidates::restates_billing_terms(original_before, original_line))
+}
+
+fn wrapped_prose_continuation(before: &str, after: &str) -> bool {
+    if after.starts_with('\n') || after.starts_with("\r\n") {
+        return false;
+    }
+    let prev = before.trim_end_matches([' ', '\t', '\r']);
+    if prev.is_empty() {
+        return false;
+    }
+    let next_line = after
+        .trim_start_matches([' ', '\t'])
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches('\r');
+    if !next_line.chars().next().is_some_and(char::is_lowercase) {
+        return false;
+    }
+    if next_line
+        .split_once(':')
+        .is_some_and(|(key, _)| !key.is_empty() && key.len() <= 24)
+    {
+        return false;
+    }
+    prev.chars().last().is_some_and(char::is_alphabetic)
+        || (prev.ends_with(',') && prev.len() >= 40)
 }
 
 fn push_span(text: &str, start: usize, end: usize, spans: &mut Vec<AskSpan>) {

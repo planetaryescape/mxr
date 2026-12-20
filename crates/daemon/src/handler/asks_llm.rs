@@ -21,20 +21,23 @@ const BATCH_CALLS: usize = 6;
 const BATCH_BUDGET: StdDuration = StdDuration::from_secs(15);
 const WORK_PAGE: u32 = 24;
 const MAX_UNIT_CHARS: usize = 600;
+const MAX_AUTHORED_MESSAGE_CHARS: usize = 2000;
 const MAX_PREDECESSOR_CHARS: usize = 600;
 const MAX_UNITS_SHOWN: usize = 40;
-const LLM_VOTE_RULE: &str = "llm:asks:v3";
+const LLM_VOTE_RULE: &str = "llm:asks:v4";
 
 const SYSTEM_PROMPT: &str = "You judge whether a direct person email contains an ask, follow-up, promise, or closing acknowledgement. \
 Output STRICT JSON only with this exact schema:\n\
 {\"verdict\":\"asks_you_to_reply|asks_you|you_promised|you_asked_them|they_promised_you|closing_acknowledgement|none\",\"unit\":0,\"action\":\"reply|send|provide|upload|sign|verify|book|attend|pay|contact|other\"}\n\n\
 Rules:\n\
+- Judge the email as a whole using AUTHORED MESSAGE first, then cite the matching unit index from AUTHORED UNITS. Never treat a wrapped line fragment out of context.\n\
 - For inbound mail (from correspondent to owner), valid verdicts are: asks_you_to_reply, asks_you, they_promised_you, closing_acknowledgement, none.\n\
 - Use asks_you_to_reply when the sender expects a reply, answer, decision, confirmation, reminder follow-up, or nudge from the owner in this conversation (for example: \"Reminder in this API link so we share with Lendsqr\", \"Checking in on this\", \"Still waiting on the link\", \"Any update?\"), even when phrased without a question mark.\n\
+- NEVER return asks_you or asks_you_to_reply for optional, open-ended, or polite invitations, referral offers, or closing remarks (for example: \"feel free to send anyone strong straight over\", \"let me know if anything comes up\", \"if anyone comes to mind, pass them along\", \"happy to chat whenever\", \"reach out if you ever need anything\", \"no pressure / no rush\"), even from a known contact or when thanking the owner for an earlier offer. Classify those as closing_acknowledgement (when wrapping up a conversation) or none.\n\
 - For a cold sender (Relationship says the owner has never written to them): unsolicited sales, recruiting, partnership, SEO/growth, marketing, or SaaS onboarding/check-in outreach is ALWAYS none, NEVER asks_you_to_reply and NEVER asks_you, even when it asks for a call, referral, reply, or action (such as \"Worth a quick chat?\", \"Send anyone strong straight over\", \"Open to exploring?\", or \"Bringing my last note back up\"). Only return asks_you_to_reply or asks_you for a cold sender when it is a genuine direct personal message, warm introduction, customer inquiry, or real administrative request.\n\
-- Use asks_you only when the sender asks the owner to complete a concrete external task with a specific action and object (for example: sign a contract, upload a document, pay an invoice) rather than a conversational reply or unsolicited pitch.\n\
+- Use asks_you only when the sender explicitly expects the owner to complete a concrete external task with a specific action and object (for example: sign a contract, upload a document, pay an invoice, send a requested file) rather than a conversational reply, unsolicited pitch, or optional \"feel free to\" remark.\n\
 - Use they_promised_you when the sender commits to doing something themselves.\n\
-- Use closing_acknowledgement for pure thanks, polite closings, or explicit no-action messages (for example: \"Perfect, thanks BK\", \"Got it\", \"Sounds good\", \"FYI, no action needed\").\n\
+- Use closing_acknowledgement for pure thanks, polite closings, seasonal wishes, or explicit no-action messages (for example: \"Perfect, thanks BK\", \"Got it\", \"Sounds good\", \"No problem at all, appreciate you getting back to me, feel free to send anyone strong over\", \"FYI, no action needed\").\n\
 - Use none for purely informational notes, unsolicited outreach, or a direct answer to the owner's previous question that introduces no new ask or follow-up.\n\
 - For outbound mail (from owner to correspondent), valid verdicts are: you_promised, you_asked_them, none. Use you_promised when the owner commits to doing something (for example: \"I'll create a link they can use\").\n\
 - Select unit as the integer index from AUTHORED UNITS that best supports the verdict. Never cite PREVIOUS MESSAGE as the unit. Use null for unit and action when verdict is closing_acknowledgement or none.\n\
@@ -141,14 +144,14 @@ pub(crate) async fn enrich_account_with_budget(
             continue;
         }
 
-        let attempt_key = format!("asks:v3:{}", candidate.message_id);
+        let attempt_key = format!("asks:v4:{}", candidate.message_id);
         if !runtime.background_attempt_due(&attempt_key, &candidate.assessment.input_fingerprint) {
             continue;
         }
 
         if calls >= max_calls || Instant::now() >= deadline {
             outcome.has_more_due = candidates[idx..].iter().any(|pending| {
-                let key = format!("asks:v3:{}", pending.message_id);
+                let key = format!("asks:v4:{}", pending.message_id);
                 runtime.background_attempt_due(&key, &pending.assessment.input_fingerprint)
             });
             break;
@@ -264,7 +267,11 @@ fn selectable_units(assessment: &AskAssessment) -> Vec<(usize, ZoneKind, String)
             if quote.is_empty() {
                 return None;
             }
-            Some((index, zone.kind, truncate(quote, MAX_UNIT_CHARS)))
+            Some((
+                index,
+                zone.kind,
+                truncate(&collapse_soft_wraps(quote), MAX_UNIT_CHARS),
+            ))
         })
         .take(MAX_UNITS_SHOWN)
         .collect()
@@ -354,6 +361,12 @@ fn build_user_prompt(
         out.push_str(prev);
         out.push('\n');
     }
+    let full_authored = authored_message_text(&candidate.assessment);
+    if !full_authored.is_empty() {
+        out.push_str("\nAUTHORED MESSAGE (full context):\n");
+        out.push_str(&truncate(&full_authored, MAX_AUTHORED_MESSAGE_CHARS));
+        out.push('\n');
+    }
     out.push_str("\nAUTHORED UNITS (select an index from this list only):\n");
     for (index, kind, text) in units {
         let label = match kind {
@@ -363,6 +376,32 @@ fn build_user_prompt(
         out.push_str(&format!("[{index}] ({label}) {text}\n"));
     }
     out
+}
+
+fn authored_message_text(assessment: &AskAssessment) -> String {
+    assessment
+        .facts
+        .zones
+        .iter()
+        .filter(|zone| zone.kind == ZoneKind::Authored)
+        .map(|zone| unwrap_paragraphs(&zone.text))
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn unwrap_paragraphs(text: &str) -> String {
+    let normalized = text.replace("\r\n", "\n");
+    normalized
+        .split("\n\n")
+        .map(collapse_soft_wraps)
+        .filter(|paragraph| !paragraph.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn collapse_soft_wraps(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn parse_verdict(raw: &str) -> Option<AskLlmVerdict> {

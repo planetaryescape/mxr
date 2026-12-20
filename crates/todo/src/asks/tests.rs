@@ -301,3 +301,36 @@ fn stored_calendar_rsvp_is_reply_provenance_and_never_an_attending_claim() {
         Some("event-uid")
     );
 }
+
+#[test]
+fn hard_wrapped_prose_stays_one_unit_while_short_greeting_still_splits() {
+    let wrapped = "Hey Bhekani,\r\n\r\nNo problem at all, hope you had a great break. Really appreciate you\r\ngetting back to me and offering to pass it on to your network, feel free to\r\nsend anyone strong straight over.";
+    let result = judge(wrapped, false);
+    let quotes: Vec<&str> = result
+        .units
+        .iter()
+        .filter(|u| result.facts.zones[u.zone].kind == ZoneKind::Authored)
+        .filter_map(|u| result.quote(u))
+        .collect();
+    assert!(
+        quotes.iter().any(|q| {
+            q.contains("Really appreciate you")
+                && q.contains("feel free to")
+                && q.contains("send anyone strong straight over.")
+        }),
+        "wrapped sentence should stay one unit: {quotes:#?}"
+    );
+    assert!(
+        !quotes.contains(&"send anyone strong straight over."),
+        "wrapped tail must not detach as a standalone imperative unit: {quotes:#?}"
+    );
+
+    let greeting = judge("Hi Alex,\nplease sign the contract.", false);
+    let greeting_quotes: Vec<&str> = greeting
+        .units
+        .iter()
+        .filter(|u| greeting.facts.zones[u.zone].kind == ZoneKind::Authored)
+        .filter_map(|u| greeting.quote(u))
+        .collect();
+    assert_eq!(greeting_quotes, ["Hi Alex,", "please sign the contract."]);
+}

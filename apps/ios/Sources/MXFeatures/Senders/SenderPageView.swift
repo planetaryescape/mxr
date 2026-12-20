@@ -58,6 +58,7 @@ public struct SenderPageView: View {
             }
             .padding(.bottom, 80)
         }
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .mxInlineTitle("Sender")
         .toolbar {

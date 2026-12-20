@@ -37,17 +37,25 @@ public struct CachedSearchRow: Sendable, Identifiable {
     public let unread: Bool
 }
 
+public struct DraftReplyRecipients: Codable, Sendable, Equatable {
+    public let to: [String]
+    public let cc: [String]
+}
+
 public struct LocalDraftRecord: Codable, Sendable, Identifiable {
     public let id: String
     public let namespace: String
     public let accountID: String
     public let threadID: String?
     public let replyToMessageID: String?
+    public let kind: String?
+    public let suggestedRecipients: DraftReplyRecipients?
     public let to: [String]
     public let cc: [String]
     public let bcc: [String]
     public let subject: String
     public let bodyMarkdown: String
+    public let attachmentPaths: [String]?
     public let serverDraftPath: String?
     public let serverRevision: Int64?
     public let updatedAt: Date
@@ -58,11 +66,14 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
         accountID: String,
         threadID: String? = nil,
         replyToMessageID: String? = nil,
+        kind: String? = nil,
+        suggestedRecipients: DraftReplyRecipients? = nil,
         to: [String] = [],
         cc: [String] = [],
         bcc: [String] = [],
         subject: String = "",
         bodyMarkdown: String = "",
+        attachmentPaths: [String]? = nil,
         serverDraftPath: String? = nil,
         serverRevision: Int64? = nil,
         updatedAt: Date = .now
@@ -72,11 +83,14 @@ public struct LocalDraftRecord: Codable, Sendable, Identifiable {
         self.accountID = accountID
         self.threadID = threadID
         self.replyToMessageID = replyToMessageID
+        self.kind = kind
+        self.suggestedRecipients = suggestedRecipients
         self.to = to
         self.cc = cc
         self.bcc = bcc
         self.subject = subject
         self.bodyMarkdown = bodyMarkdown
+        self.attachmentPaths = attachmentPaths
         self.serverDraftPath = serverDraftPath
         self.serverRevision = serverRevision
         self.updatedAt = updatedAt
@@ -99,6 +113,8 @@ public actor MxrCacheStore {
         if sqlite3_open_v2(dbURL.path, &handle, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK {
             self.db = handle
             Self.configureAndMigrate(handle)
+        } else if let handle {
+            sqlite3_close(handle)
         }
     }
 
@@ -377,15 +393,18 @@ public actor MxrCacheStore {
         sqlite3_step(stmt)
     }
 
-    public func saveLocalDraft(_ draft: LocalDraftRecord) {
-        guard let db, let data = try? MxrJSON.makeEncoder().encode(draft) else { return }
+    @discardableResult
+    public func saveLocalDraft(_ draft: LocalDraftRecord, replacing previousID: String? = nil) -> Bool {
+        guard let db, let data = try? MxrJSON.makeEncoder().encode(draft),
+              let size = Int32(exactly: data.count) else { return false }
         let sql = """
         INSERT INTO local_drafts (id, namespace, thread_id, payload, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5)
-        ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id, payload = excluded.payload, updated_at = excluded.updated_at;
+        ON CONFLICT(id) DO UPDATE SET thread_id = excluded.thread_id, payload = excluded.payload, updated_at = excluded.updated_at
+        WHERE local_drafts.namespace = excluded.namespace;
         """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, draft.id)
         bindText(stmt, 2, draft.namespace)
@@ -394,24 +413,40 @@ public actor MxrCacheStore {
         } else {
             sqlite3_bind_null(stmt, 3)
         }
-        data.withUnsafeBytes { raw in
-            _ = sqlite3_bind_blob(stmt, 4, raw.baseAddress, Int32(data.count), unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        let bound = data.withUnsafeBytes { raw in
+            sqlite3_bind_blob(stmt, 4, raw.baseAddress, size, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
         }
-        sqlite3_bind_double(stmt, 5, draft.updatedAt.timeIntervalSince1970)
-        sqlite3_step(stmt)
+        guard bound == SQLITE_OK, sqlite3_bind_double(stmt, 5, draft.updatedAt.timeIntervalSince1970) == SQLITE_OK else { return false }
+        guard let previousID, previousID != draft.id else {
+            return sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db) == 1
+        }
+        guard sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
+        guard sqlite3_step(stmt) == SQLITE_DONE, sqlite3_changes(db) == 1,
+              deleteLocalDraft(id: previousID, namespace: draft.namespace),
+              sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else {
+            sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+            return false
+        }
+        return true
     }
 
     public func loadLocalDraft(forThread threadID: String, namespace: String) -> LocalDraftRecord? {
         guard let db else { return nil }
-        let sql = "SELECT payload FROM local_drafts WHERE namespace = ?1 AND thread_id = ?2 ORDER BY updated_at DESC LIMIT 1;"
+        let sql = "SELECT payload FROM local_drafts WHERE namespace = ?1 AND thread_id = ?2 ORDER BY updated_at DESC;"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, namespace)
         bindText(stmt, 2, threadID)
-        guard sqlite3_step(stmt) == SQLITE_ROW, let bytes = sqlite3_column_blob(stmt, 0) else { return nil }
-        let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, 0)))
-        return try? MxrJSON.makeDecoder().decode(LocalDraftRecord.self, from: data)
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let bytes = sqlite3_column_blob(stmt, 0) else { continue }
+            let data = Data(bytes: bytes, count: Int(sqlite3_column_bytes(stmt, 0)))
+            if let draft = try? MxrJSON.makeDecoder().decode(LocalDraftRecord.self, from: data),
+               draft.kind == nil || draft.kind == "reply" || draft.kind == "reply_all" {
+                return draft
+            }
+        }
+        return nil
     }
 
     public func listLocalDrafts(namespace: String) -> [LocalDraftRecord] {
@@ -433,14 +468,16 @@ public actor MxrCacheStore {
         return out
     }
 
-    public func deleteLocalDraft(id: String) {
-        guard let db else { return }
-        let sql = "DELETE FROM local_drafts WHERE id = ?1;"
+    @discardableResult
+    public func deleteLocalDraft(id: String, namespace: String) -> Bool {
+        guard let db else { return false }
+        let sql = "DELETE FROM local_drafts WHERE id = ?1 AND namespace = ?2;"
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         bindText(stmt, 1, id)
-        sqlite3_step(stmt)
+        bindText(stmt, 2, namespace)
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
     public func cacheInlineImage(_ data: Data, mimeType: String, key: String) {

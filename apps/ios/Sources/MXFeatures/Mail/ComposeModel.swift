@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 enum ComposeError: LocalizedError {
     case notOnServer
+    case mailboxChanged
     case rejected(String)
     case blocked([String])
     case overrideNeedsSendNow
@@ -12,6 +13,8 @@ enum ComposeError: LocalizedError {
         switch self {
         case .notOnServer:
             return "The server is out of reach. The draft is saved on this phone."
+        case .mailboxChanged:
+            return "The connected mailbox changed. Copy your text before reopening the original mailbox."
         case .rejected(let reason):
             return reason
         case .blocked(let reasons):
@@ -33,6 +36,37 @@ final class UndoSendGate {
 
     var state: State = .pending
     var countdownTask: Task<Void, Never>?
+}
+
+@MainActor
+final class DraftProfile {
+    let namespace: String
+    let api: MxrAPIClient
+    private let credentials: MxrCredentials
+    private weak var source: AppStore?
+
+    init?(store: AppStore) {
+        guard !store.isSigningOut, let credentials = store.credentials else { return nil }
+        self.source = store
+        self.credentials = credentials
+        self.namespace = credentials.cacheNamespace
+        self.api = MxrAPIClient(boundTo: credentials, sharingTransportWith: store.api)
+    }
+
+    static func openingComposer(store: AppStore) -> DraftProfile? {
+        store.syncClientCredentials()
+        return DraftProfile(store: store)
+    }
+
+    private func matches(_ current: MxrCredentials) -> Bool {
+        current.cacheNamespace == namespace && credentials.accessToken == current.accessToken
+    }
+
+    var store: AppStore? {
+        guard let source, !source.isSigningOut, let current = source.credentials, matches(current) else { return nil }
+        if !current.isSampleMode, let active = source.api.currentCredentials(), !matches(active) { return nil }
+        return source
+    }
 }
 
 @MainActor
@@ -106,25 +140,29 @@ enum HeldSendDelivery {
 
     @discardableResult
     static func deliver(_ request: Request, store: AppStore) async throws -> Task<Void, Never>? {
+        guard let profile = DraftProfile(store: store) else { throw ComposeError.notOnServer }
+        guard profile.store === store else { throw ComposeError.mailboxChanged }
         let operationID = Self.operationID(draftID: request.draftID, expectedRevision: request.expectedRevision)
         let seconds = max(store.undoSendSeconds, 0)
 
         if seconds == 0 || request.overrideToken != nil {
-            let response = try await store.api.sendComposeSession(
+            let response = try await profile.api.sendComposeSession(
                 draftPath: request.draftPath,
                 accountID: request.accountID,
                 expectedRevision: request.expectedRevision,
                 operationID: operationID,
                 overrideSafetyToken: request.overrideToken
             )
+            guard profile.store != nil else { return nil }
             guard response.ok else {
                 throw ComposeError.rejected(
                     response.state.map { "The server did not send it: \($0)." } ?? "The server did not send it."
                 )
             }
             if let localID = request.localDraftID {
-                await store.cache.deleteLocalDraft(id: localID)
+                await store.cache.deleteLocalDraft(id: localID, namespace: profile.namespace)
             }
+            guard profile.store != nil else { return nil }
             if response.state == "waiting" {
                 store.showToast(UndoToastState(
                     message: "Waiting for the server to send \(request.label).",
@@ -143,7 +181,8 @@ enum HeldSendDelivery {
             } else {
                 store.drafts.removeAll { $0.id == request.draftID }
             }
-            await archiveIfNeeded(store: store, request: request)
+            await archiveIfNeeded(profile: profile, request: request)
+            guard profile.store != nil else { return nil }
             store.showToast(UndoToastState(
                 message: request.sentMessage,
                 glyphName: MXGlyph.send.systemName,
@@ -153,15 +192,17 @@ enum HeldSendDelivery {
             return nil
         }
 
-        try await store.api.scheduleSend(
+        try await profile.api.scheduleSend(
             draftID: request.draftID,
             sendAt: Date().addingTimeInterval(TimeInterval(seconds) + 20),
             expectedRevision: request.expectedRevision,
             undoWindow: true
         )
+        guard profile.store != nil else { return nil }
         if let localID = request.localDraftID {
-            await store.cache.deleteLocalDraft(id: localID)
+            await store.cache.deleteLocalDraft(id: localID, namespace: profile.namespace)
         }
+        guard profile.store != nil else { return nil }
         let snapshot: ReplyOptimisticSnapshot?
         if let threadID = request.threadID {
             snapshot = store.markThreadRepliedOptimistically(
@@ -175,14 +216,16 @@ enum HeldSendDelivery {
 
         let gate = UndoSendGate()
         let delay = request.undoDelayOverride ?? .seconds(seconds)
-        let countdown = Task { @MainActor [weak store] in
+        let countdown = Task { @MainActor in
             try? await Task.sleep(for: delay)
-            guard let store, !Task.isCancelled, gate.state == .pending else { return }
+            guard let store = profile.store, !Task.isCancelled, gate.state == .pending else { return }
             gate.state = .releasing
             do {
-                try await store.api.cancelScheduledSend(draftID: request.draftID, undoWindow: true)
+                try await profile.api.cancelScheduledSend(draftID: request.draftID, undoWindow: true)
+                guard profile.store != nil else { return }
             } catch MxrAPIError.serverError(let status, _, _) where status == 404 {
                 gate.state = .finished
+                guard profile.store != nil else { return }
                 if let snapshot { store.restoreReplySnapshot(snapshot) }
                 store.showToast(UndoToastState(
                     message: "Not sent. The draft is in Drafts.",
@@ -193,7 +236,9 @@ enum HeldSendDelivery {
                 return
             } catch MxrAPIError.serverError(let status, _, _) where status == 422 {
                 gate.state = .finished
-                await archiveIfNeeded(store: store, request: request)
+                guard profile.store != nil else { return }
+                await archiveIfNeeded(profile: profile, request: request)
+                guard profile.store != nil else { return }
                 store.showToast(UndoToastState(
                     message: request.sentMessage,
                     glyphName: MXGlyph.send.systemName,
@@ -203,6 +248,7 @@ enum HeldSendDelivery {
                 return
             } catch {
                 gate.state = .finished
+                guard profile.store != nil else { return }
                 store.showToast(UndoToastState(
                     message: "Waiting for the server to send \(request.label).",
                     glyphName: MXGlyph.send.systemName,
@@ -212,7 +258,7 @@ enum HeldSendDelivery {
             }
 
             do {
-                let response = try await store.api.sendComposeSession(
+                let response = try await profile.api.sendComposeSession(
                     draftPath: request.draftPath,
                     accountID: request.accountID,
                     expectedRevision: request.expectedRevision,
@@ -220,6 +266,7 @@ enum HeldSendDelivery {
                     overrideSafetyToken: nil
                 )
                 gate.state = .finished
+                guard profile.store != nil else { return }
                 guard response.ok else {
                     if let snapshot { store.restoreReplySnapshot(snapshot) }
                     MXHaptics.shared.failure()
@@ -240,7 +287,8 @@ enum HeldSendDelivery {
                     await store.refreshAfterSend(draftID: nil, threadID: request.threadID)
                     return
                 }
-                await archiveIfNeeded(store: store, request: request)
+                await archiveIfNeeded(profile: profile, request: request)
+                guard profile.store != nil else { return }
                 store.showToast(UndoToastState(
                     message: request.sentMessage,
                     glyphName: MXGlyph.send.systemName,
@@ -249,6 +297,7 @@ enum HeldSendDelivery {
                 await store.refreshAfterSend(draftID: request.draftID, threadID: request.threadID)
             } catch {
                 gate.state = .finished
+                guard profile.store != nil else { return }
                 if let snapshot { store.restoreReplySnapshot(snapshot) }
                 MXHaptics.shared.failure()
                 store.showToast(UndoToastState(
@@ -267,8 +316,8 @@ enum HeldSendDelivery {
             canUndo: true,
             duration: TimeInterval(seconds),
             isUndoSendCountdown: true
-        ) { [weak store] in
-            guard let store else { return }
+        ) {
+            guard let store = profile.store else { return }
             guard gate.state == .pending else {
                 MXHaptics.shared.failure()
                 store.showToast(UndoToastState(
@@ -281,8 +330,9 @@ enum HeldSendDelivery {
             gate.state = .cancelling
             gate.countdownTask?.cancel()
             do {
-                try await store.api.cancelScheduledSend(draftID: request.draftID, undoWindow: true)
+                try await profile.api.cancelScheduledSend(draftID: request.draftID, undoWindow: true)
                 gate.state = .finished
+                guard profile.store != nil else { return }
                 if let snapshot { store.restoreReplySnapshot(snapshot) }
                 MXHaptics.shared.undo()
                 if request.undoReopensCompose {
@@ -299,31 +349,32 @@ enum HeldSendDelivery {
                         canUndo: false
                     ))
                 }
-                Task { [weak store] in
-                    await store?.refreshAfterSend(draftID: nil, threadID: request.threadID)
+                Task {
+                    await profile.store?.refreshAfterSend(draftID: nil, threadID: request.threadID)
                 }
             } catch {
                 gate.state = .finished
+                guard profile.store != nil else { return }
                 MXHaptics.shared.failure()
                 store.showToast(UndoToastState(
                     message: "Too late to undo. \(request.label) was sent.",
                     glyphName: MXGlyph.send.systemName,
                     canUndo: false
                 ))
-                Task { [weak store] in
-                    await store?.refreshAfterSend(draftID: request.draftID, threadID: request.threadID)
+                Task {
+                    await profile.store?.refreshAfterSend(draftID: request.draftID, threadID: request.threadID)
                 }
             }
         })
         return countdown
     }
 
-    private static func archiveIfNeeded(store: AppStore, request: Request) async {
-        guard request.doneHere, let threadID = request.threadID else { return }
+    private static func archiveIfNeeded(profile: DraftProfile, request: Request) async {
+        guard let store = profile.store, request.doneHere, let threadID = request.threadID else { return }
         let known = store.messageIDs(forThread: threadID)
         let messageIDs = known.isEmpty ? [request.replyToMessageID].compactMap { $0 } : known
         if !messageIDs.isEmpty {
-            _ = try? await store.api.mutateArchive(messageIDs: messageIDs)
+            _ = try? await profile.api.mutateArchive(messageIDs: messageIDs)
         }
     }
 }
@@ -382,6 +433,9 @@ final class ComposeModel {
     var to: [String] = []
     var cc: [String] = []
     var bcc: [String] = []
+    var pendingTo = ""
+    var pendingCc = ""
+    var pendingBcc = ""
     var subject: String = ""
     var body: String = ""
     var threadID: String?
@@ -392,17 +446,31 @@ final class ComposeModel {
     var localDraftID: String = UUID().uuidString
     var isStarting = false
     var hasStarted = false
-    var saveError: String?
+    private var serverSaveError: String?
+    private(set) var localSaveFailed = false
+    var saveError: String? {
+        get { localSaveFailed ? "Couldn’t save on this phone. Keep the draft open and check your storage." : serverSaveError }
+        set { serverSaveError = newValue }
+    }
     var startedFromDraft = false
+    var showsRecipientReview = false
+    private(set) var suggestedRecipients: DraftReplyRecipients?
+    private var approvedReplyList: DraftReplyRecipients?
     var attachments: [ComposeAttachment] = []
 
-    @ObservationIgnored private weak var store: AppStore?
+    @ObservationIgnored private(set) var profile: DraftProfile?
+    private var store: AppStore? { profile?.store }
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
     @ObservationIgnored private var saveChain: Task<Void, Never>?
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var serverAccountID: String?
     @ObservationIgnored private var sharedPayloadID: String?
     @ObservationIgnored private var hasSavedLocally = false
+    private var needsAttachmentRestore = false
+
+    init(profile: DraftProfile? = nil) {
+        self.profile = profile
+    }
 
     var isServerBacked: Bool { draftPath != nil && draftID != nil }
 
@@ -413,6 +481,27 @@ final class ComposeModel {
     }
 
     var allRecipients: [String] { to + cc + bcc }
+
+    var replyRecipientSummary: String {
+        let visible = DraftReplyRecipients(to: to, cc: cc).summary
+        return bcc.isEmpty ? visible : visible + "\nBcc \(bcc.joined(separator: ", "))"
+    }
+
+    func replyAudienceChange(for requestedKind: String) -> String? {
+        guard (requestedKind == "reply" && kind == "reply_all") || (requestedKind == "reply_all" && kind == "reply") else { return nil }
+        let action = requestedKind == "reply_all" ? "Reply all" : "Reply"
+        return "You chose \(action). Your draft has its own recipient list.\n\n\(replyRecipientSummary)"
+    }
+
+    var hasAnyRecipient: Bool {
+        !allRecipients.isEmpty || [pendingTo, pendingCc, pendingBcc].contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    }
+
+    func commitRecipients() {
+        ComposeAddress.commit(&pendingTo, into: &to)
+        ComposeAddress.commit(&pendingCc, into: &cc)
+        ComposeAddress.commit(&pendingBcc, into: &bcc)
+    }
 
     var uploadedAttachmentPaths: [String] { attachments.compactMap(\.uploadedPath) }
 
@@ -471,45 +560,34 @@ final class ComposeModel {
             setAttachment(id, state: .failed("The file is no longer on this phone. Remove it and attach it again."))
             return
         }
-        guard let store, let creds = store.credentials else {
+        guard let profile, let store = profile.store, let creds = store.credentials else {
             setAttachment(id, state: .failed("Not signed in."))
             return
         }
         if creds.isSampleMode {
             setAttachment(id, state: .uploaded(path: "sample:\(item.name)", sizeBytes: item.size), dropData: true)
+            await saveLocally()
             return
         }
-        if draftPath == nil || draftID == nil {
-            if let session = try? await store.api.startComposeSession(
-                kind: kind,
-                messageID: replyToMessageID,
-                to: to.first
-            ) {
-                let previousLocalID = localDraftID
-                draftPath = session.draftPath.isEmpty ? nil : session.draftPath
-                draftID = session.draftId
-                localDraftID = session.draftId
-                revision = session.revision
-                serverAccountID = session.accountId
-                if !session.accountId.isEmpty && accountID.isEmpty {
-                    accountID = session.accountId
-                }
-                if previousLocalID != localDraftID {
-                    await store.cache.deleteLocalDraft(id: previousLocalID)
-                }
-                await performSave()
+        if needsAttachmentRestore || !isServerBacked || (serverAccountID != nil && serverAccountID != accountID) {
+            await performSave(requireServer: true)
+            if let serverSaveError {
+                setAttachment(id, state: .failed(serverSaveError))
+                return
+            }
+            if suggestedRecipients != nil {
+                showsRecipientReview = true
+                setAttachment(id, state: .failed("Check the recipients, then retry the upload."))
+                return
             }
         }
-        guard let draftPath, let draftID else {
-            setAttachment(id, state: .failed("This draft is only on this phone. Attachments upload once the server has it."))
+        guard profile.store != nil, !needsAttachmentRestore, let draftPath, let draftID else {
+            setAttachment(id, state: .failed("Reconnect to upload this file."))
             return
         }
-        if let serverAccountID, !serverAccountID.isEmpty, serverAccountID != accountID {
-            await performSave()
-        }
-        let uploadAccountID = serverAccountID?.isEmpty == false ? serverAccountID! : accountID
+        let uploadAccountID = serverAccountID.flatMap { $0.isEmpty ? nil : $0 } ?? accountID
         do {
-            let uploaded = try await store.api.uploadComposeAttachment(
+            let uploaded = try await profile.api.uploadComposeAttachment(
                 draftPath: draftPath,
                 accountID: uploadAccountID,
                 draftID: draftID,
@@ -517,9 +595,11 @@ final class ComposeModel {
                 mimeType: item.mimeType,
                 data: data
             )
+            guard profile.store != nil else { return }
             revision = uploaded.revision
             if !uploaded.draft_id.isEmpty { self.draftID = uploaded.draft_id }
             setAttachment(id, state: .uploaded(path: uploaded.path, sizeBytes: uploaded.size_bytes), dropData: true)
+            await saveLocally()
             cleanupSharedPayloadIfUploaded()
         } catch is CancellationError {
             setAttachment(id, state: .failed("Upload stopped."))
@@ -534,13 +614,14 @@ final class ComposeModel {
         if dropData { attachments[index].data = nil }
     }
 
-    func start(trigger: ComposeTrigger, store: AppStore) async {
+    func start(trigger: ComposeTrigger, store: AppStore, protectExistingReply: Bool = false) async {
         guard !hasStarted else { return }
         hasStarted = true
-        self.store = store
+        isStarting = true
+        if profile == nil { profile = DraftProfile.openingComposer(store: store) }
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.performStart(trigger: trigger, store: store)
+            await self.performStart(trigger: trigger, store: store, protectExistingReply: protectExistingReply)
         }
         startTask = task
         await task.value
@@ -554,28 +635,34 @@ final class ComposeModel {
         }
     }
 
-    private func performStart(trigger: ComposeTrigger, store: AppStore) async {
+    private func performStart(trigger: ComposeTrigger, store: AppStore, protectExistingReply: Bool) async {
+        defer { isStarting = false }
+        guard let profile, profile.store === store else {
+            saveError = ComposeError.mailboxChanged.localizedDescription
+            return
+        }
         kind = trigger.kind
         threadID = trigger.threadID
         replyToMessageID = trigger.messageID
         sharedPayloadID = trigger.sharedPayloadID
         accountID = store.selectedAccountID ?? store.accounts.first?.id ?? ""
         fromAddress = store.account(for: accountID)?.email
-        isStarting = true
-        defer { isStarting = false }
         guard let creds = store.credentials else { return }
         let namespace = creds.cacheNamespace
 
         if let draftID = trigger.draftID {
             startedFromDraft = true
-            if !creds.isSampleMode, let session = try? await store.api.restoreComposeSession(draftID: draftID) {
+            let local = await store.cache.listLocalDrafts(namespace: namespace).first { $0.id == draftID }
+            guard profile.store != nil else { return }
+            if local?.suggestedRecipients == nil, !creds.isSampleMode,
+               let session = try? await profile.api.restoreComposeSession(draftID: draftID), profile.store != nil {
                 apply(session)
                 localDraftID = session.draftId
                 enqueueInitialAttachments(trigger.initialAttachments)
                 return
             }
-            let locals = await store.cache.listLocalDrafts(namespace: namespace)
-            if let local = locals.first(where: { $0.id == draftID }) {
+            guard profile.store != nil else { return }
+            if let local {
                 apply(local)
             } else if creds.isSampleMode, let sample = store.drafts.first(where: { $0.id == draftID }) {
                 accountID = sample.account_id
@@ -590,8 +677,10 @@ final class ComposeModel {
 
         if trigger.kind == "reply" || trigger.kind == "reply_all", let threadID = trigger.threadID,
            let local = await store.cache.loadLocalDraft(forThread: threadID, namespace: namespace) {
+            guard profile.store != nil else { return }
             startedFromDraft = true
             apply(local)
+            if needsAttachmentRestore { await restoreMissingAttachments() }
             if let initialBody = trigger.initialBody, !initialBody.isEmpty, !body.contains(initialBody) {
                 body = initialBody
             }
@@ -599,9 +688,15 @@ final class ComposeModel {
             return
         }
 
+        guard profile.store != nil else { return }
         if !creds.isSampleMode {
             do {
-                let session = try await store.api.startComposeSession(kind: trigger.kind, messageID: trigger.messageID, to: trigger.initialTo)
+                let session = try await profile.api.startComposeSession(kind: trigger.kind, messageID: trigger.messageID, to: trigger.initialTo)
+                guard profile.store != nil else { return }
+                if protectExistingReply && hasSeparateReply(session) {
+                    await addressFromThread(trigger)
+                    return
+                }
                 apply(session)
                 localDraftID = session.draftId
                 if let initialSubject = trigger.initialSubject, !initialSubject.isEmpty {
@@ -633,7 +728,7 @@ final class ComposeModel {
 
     private func addressFromThread(_ trigger: ComposeTrigger) async {
         guard trigger.kind != "new", let store, let threadID = trigger.threadID,
-              let thread = await store.loadThread(threadID: threadID) else { return }
+              let thread = await store.loadThread(threadID: threadID), profile?.store != nil else { return }
         let rows = thread.messages.sorted { $0.date < $1.date }
         guard let source = rows.first(where: { $0.id == trigger.messageID }) ?? rows.last else { return }
         let own = store.ownedAddresses(for: source.account_id)
@@ -676,19 +771,42 @@ final class ComposeModel {
         draftPath = session.draftPath.isEmpty ? nil : session.draftPath
         draftID = session.draftId
         revision = session.revision
-        if !session.frontmatter.attach.isEmpty {
-            attachments = session.frontmatter.attach.map { ref in
-                let displayName = ref.split(separator: "/").last.map(String.init) ?? ref
-                return ComposeAttachment(
-                    name: displayName,
-                    mimeType: "application/octet-stream",
-                    size: 0,
-                    state: .uploaded(path: ref, sizeBytes: 0),
-                    data: nil
-                )
-            }
-        }
+        restoreAttachments(session.frontmatter.attach)
         if let sessionKind = session.kind, !sessionKind.isEmpty { kind = sessionKind }
+    }
+
+    private func restoreAttachments(_ paths: [String]) {
+        let pending = attachments.filter { $0.uploadedPath == nil }
+        attachments = paths.map { path in
+            let name = path.hasPrefix("sample:") ? String(path.dropFirst("sample:".count)) : (path as NSString).lastPathComponent
+            return ComposeAttachment(
+                name: name,
+                mimeType: ComposeAttachment.mimeType(forFilename: name),
+                size: 0,
+                state: .uploaded(path: path, sizeBytes: 0),
+                data: nil
+            )
+        } + pending
+    }
+
+    private func restoreMissingAttachments() async {
+        guard let profile, profile.store != nil, let draftID else { return }
+        do {
+            let session = try await profile.api.restoreComposeSession(draftID: draftID)
+            guard profile.store != nil else { return }
+            guard session.draftId == draftID, !session.draftPath.isEmpty,
+                  let revision, session.revision == revision else {
+                saveError = "The server draft changed. Copy your edits before opening the newer version in Drafts."
+                return
+            }
+            draftPath = session.draftPath
+            restoreAttachments(session.frontmatter.attach)
+            needsAttachmentRestore = false
+            saveError = nil
+            await saveLocally()
+        } catch {
+            saveError = "Couldn’t check attachments. Reconnect and try again."
+        }
     }
 
     private func apply(_ local: LocalDraftRecord) {
@@ -698,6 +816,8 @@ final class ComposeModel {
         fromAddress = store?.account(for: accountID)?.email ?? fromAddress
         threadID = local.threadID ?? threadID
         replyToMessageID = local.replyToMessageID ?? replyToMessageID
+        kind = local.kind ?? kind
+        suggestedRecipients = local.suggestedRecipients
         to = local.to
         cc = local.cc
         bcc = local.bcc
@@ -706,6 +826,12 @@ final class ComposeModel {
         draftPath = local.serverDraftPath
         revision = local.serverRevision
         draftID = local.serverDraftPath == nil ? nil : local.id
+        needsAttachmentRestore = draftID != nil && local.attachmentPaths == nil
+        if needsAttachmentRestore {
+            saveError = "Connect to check attachments, then try again."
+        } else {
+            restoreAttachments(local.attachmentPaths ?? [])
+        }
     }
 
     func scheduleSave() {
@@ -718,39 +844,88 @@ final class ComposeModel {
         }
     }
 
-    func saveNow() async {
+    func saveNow(requireServer: Bool = false) async {
         debounceTask?.cancel()
         let previous = saveChain
         let task = Task { [weak self] in
             await previous?.value
-            await self?.performSave()
+            await self?.startTask?.value
+            await self?.performSave(requireServer: requireServer)
         }
         saveChain = task
         await task.value
     }
 
-    private func performSave() async {
-        guard let store, let creds = store.credentials else { return }
-        if isEmpty && !hasSavedLocally && !startedFromDraft { return }
+    private func saveLocally() async {
+        guard let profile, let store = profile.store else { return }
         let record = LocalDraftRecord(
-            id: localDraftID,
-            namespace: creds.cacheNamespace,
+            id: draftID ?? localDraftID,
+            namespace: profile.namespace,
             accountID: accountID,
             threadID: threadID,
             replyToMessageID: replyToMessageID,
+            kind: kind,
+            suggestedRecipients: suggestedRecipients,
             to: to,
             cc: cc,
             bcc: bcc,
             subject: subject,
             bodyMarkdown: body,
+            attachmentPaths: needsAttachmentRestore ? nil : uploadedAttachmentPaths,
             serverDraftPath: draftPath,
             serverRevision: revision
         )
-        await store.cache.saveLocalDraft(record)
-        hasSavedLocally = true
-        guard !creds.isSampleMode, let draftPath else { return }
+        let saved = await store.cache.saveLocalDraft(record, replacing: localDraftID)
+        localSaveFailed = !saved
+        if saved {
+            localDraftID = record.id
+            hasSavedLocally = true
+        }
+    }
+
+    private func hasSeparateReply(_ session: MxrComposeSession) -> Bool {
+        guard kind == "reply" || kind == "reply_all" else { return false }
+        guard !session.bodyMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !session.frontmatter.attach.isEmpty || !session.frontmatter.bcc.isEmpty else { return false }
+        saveError = "Another reply is in Drafts. Check it before retrying. This reply stays on your phone."
+        return true
+    }
+
+    private func startServerDraft(_ profile: DraftProfile) async throws {
+        let session = try await profile.api.startComposeSession(kind: kind, messageID: replyToMessageID, to: to.first)
+        guard profile.store != nil, !session.draftId.isEmpty, !session.draftPath.isEmpty else { throw ComposeError.notOnServer }
+        guard !hasSeparateReply(session) else { return }
+        saveError = nil
+        if kind == "reply" || kind == "reply_all" {
+            let suggested = DraftReplyRecipients(to: session.frontmatter.to, cc: session.frontmatter.cc)
+            if !suggested.matches(to: to, cc: cc),
+               approvedReplyList?.matches(to: suggested.to, cc: suggested.cc) != true {
+                suggestedRecipients = suggested
+                await saveLocally()
+                return
+            }
+        }
+        draftPath = session.draftPath
+        draftID = session.draftId
+        revision = session.revision
+        serverAccountID = session.accountId
+        if accountID.isEmpty { accountID = session.accountId }
+        await saveLocally()
+    }
+
+    private func performSave(requireServer: Bool) async {
+        guard let profile, let creds = profile.store?.credentials else { return }
+        if isEmpty && !hasSavedLocally && !startedFromDraft { return }
+        await saveLocally()
+        guard profile.store != nil, !creds.isSampleMode, suggestedRecipients == nil else { return }
+        if needsAttachmentRestore && requireServer { await restoreMissingAttachments() }
+        guard profile.store != nil, !needsAttachmentRestore else { return }
         do {
-            let session = try await store.api.updateComposeSession(
+            if requireServer && !isServerBacked {
+                try await startServerDraft(profile)
+            }
+            guard profile.store != nil, let draftPath, suggestedRecipients == nil else { return }
+            let session = try await profile.api.updateComposeSession(
                 draftPath: draftPath,
                 accountID: accountID,
                 expectedRevision: revision,
@@ -762,25 +937,12 @@ final class ComposeModel {
                 body: body,
                 attach: uploadedAttachmentPaths
             )
+            guard profile.store != nil else { return }
             revision = session.revision
             if !session.draftPath.isEmpty { self.draftPath = session.draftPath }
             if !session.accountId.isEmpty { self.serverAccountID = session.accountId }
             saveError = nil
-            let refreshed = LocalDraftRecord(
-                id: localDraftID,
-                namespace: creds.cacheNamespace,
-                accountID: accountID,
-                threadID: threadID,
-                replyToMessageID: replyToMessageID,
-                to: to,
-                cc: cc,
-                bcc: bcc,
-                subject: subject,
-                bodyMarkdown: body,
-                serverDraftPath: self.draftPath,
-                serverRevision: revision
-            )
-            await store.cache.saveLocalDraft(refreshed)
+            await saveLocally()
         } catch {
             saveError = "Saved on this phone. The server copy did not update."
         }
@@ -793,25 +955,47 @@ final class ComposeModel {
             MXSharedCompose.cleanup(id: sharedID)
             sharedPayloadID = nil
         }
-        guard let store else { return }
-        await store.cache.deleteLocalDraft(id: localDraftID)
+        guard let profile, let store = profile.store else { return }
+        await store.cache.deleteLocalDraft(id: localDraftID, namespace: profile.namespace)
+        guard profile.store != nil, !needsAttachmentRestore else { return }
         if let draftPath, !store.isSampleMode {
-            await store.api.discardComposeSession(draftPath: draftPath, expectedRevision: revision)
+            await profile.api.discardComposeSession(draftPath: draftPath, expectedRevision: revision)
         }
-        if let draftID {
+        if let draftID, profile.store != nil {
             store.drafts.removeAll { $0.id == draftID }
         }
     }
 
+    func chooseReplyRecipients(useServer: Bool) {
+        guard let suggestedRecipients else { return }
+        if useServer {
+            to = suggestedRecipients.to
+            cc = suggestedRecipients.cc
+        }
+        approvedReplyList = suggestedRecipients
+        self.suggestedRecipients = nil
+        showsRecipientReview = false
+        scheduleSave()
+    }
+
+    private func saveForSend() async throws {
+        await saveNow(requireServer: true)
+        if let serverSaveError { throw ComposeError.rejected(serverSaveError) }
+        if suggestedRecipients != nil {
+            showsRecipientReview = true
+            throw ComposeError.rejected("Check the recipients, then tap Send again.")
+        }
+    }
+
     func safetyCheck() async throws -> MxrSafetyReport {
-        await saveNow()
-        guard let store, let draftPath else { throw ComposeError.notOnServer }
-        return try await store.api.safetyCheckCompose(draftPath: draftPath, accountID: accountID, expectedRevision: revision)
+        try await saveForSend()
+        guard let profile, profile.store != nil, !needsAttachmentRestore, let draftPath else { throw ComposeError.notOnServer }
+        return try await profile.api.safetyCheckCompose(draftPath: draftPath, accountID: accountID, expectedRevision: revision)
     }
 
     func deliver(overrideToken: String?, sendAt: Date?, doneHere: Bool) async throws {
-        await saveNow()
-        guard let store, let draftPath, let draftID else { throw ComposeError.notOnServer }
+        try await saveForSend()
+        guard let profile, let store = profile.store, !needsAttachmentRestore, let draftPath, let draftID else { throw ComposeError.notOnServer }
         let label = subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No subject" : subject
         let localID = localDraftID
         let reopenKind = kind
@@ -823,16 +1007,20 @@ final class ComposeModel {
         }
 
         if let sendAt {
-            try await store.api.scheduleSend(draftID: draftID, sendAt: sendAt, expectedRevision: revision, undoWindow: false)
-            await store.cache.deleteLocalDraft(id: localID)
-            store.showToast(UndoToastState(message: "Sends \(MXDate.received(sendAt)): \(label)", glyphName: MXGlyph.calendar.systemName) { [weak store] in
-                guard let store else { return }
+            try await profile.api.scheduleSend(draftID: draftID, sendAt: sendAt, expectedRevision: revision, undoWindow: false)
+            guard profile.store != nil else { return }
+            await store.cache.deleteLocalDraft(id: localID, namespace: profile.namespace)
+            guard profile.store != nil else { return }
+            store.showToast(UndoToastState(message: "Sends \(MXDate.received(sendAt)): \(label)", glyphName: MXGlyph.calendar.systemName) {
+                guard let store = profile.store else { return }
                 do {
-                    try await store.api.cancelScheduledSend(draftID: draftID, undoWindow: false)
+                    try await profile.api.cancelScheduledSend(draftID: draftID, undoWindow: false)
+                    guard profile.store != nil else { return }
                     MXHaptics.shared.undo()
                     store.activeCompose = ComposeTrigger(kind: reopenKind, messageID: reopenMessage, threadID: reopenThread, draftID: draftID)
                 } catch {
                     MXHaptics.shared.failure()
+                    guard profile.store != nil else { return }
                     store.showToast(UndoToastState(message: "Could not cancel the scheduled send. \(error.localizedDescription)", glyphName: MXGlyph.warning.systemName, canUndo: false))
                 }
             })
@@ -841,10 +1029,10 @@ final class ComposeModel {
                 let messageIDs = known.isEmpty ? [reopenMessage].compactMap { $0 } : known
                 store.removeThreadsFromMailboxes([reopenThread])
                 if !messageIDs.isEmpty {
-                    _ = try? await store.api.mutateArchive(messageIDs: messageIDs)
+                    _ = try? await profile.api.mutateArchive(messageIDs: messageIDs)
                 }
             }
-            await store.refreshAfterSend(draftID: draftID, threadID: reopenThread)
+            await profile.store?.refreshAfterSend(draftID: draftID, threadID: reopenThread)
             return
         }
 
@@ -872,6 +1060,15 @@ final class ComposeModel {
 }
 
 enum ComposeAddress {
+    static func commit(_ input: inout String, into addresses: inout [String]) {
+        let address = input.trimmingCharacters(in: CharacterSet(charactersIn: " ,;\n\t"))
+        input = ""
+        guard !address.isEmpty else { return }
+        let email = bare(address).lowercased()
+        guard !addresses.contains(where: { bare($0).lowercased() == email }) else { return }
+        addresses.append(address)
+    }
+
     static func bare(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if let open = trimmed.lastIndex(of: "<"), let close = trimmed.lastIndex(of: ">"), open < close {
@@ -887,6 +1084,20 @@ enum ComposeAddress {
               !parts[1].hasPrefix("."), !parts[1].hasSuffix("."),
               !address.contains(where: { $0.isWhitespace }) else { return false }
         return true
+    }
+}
+
+extension DraftReplyRecipients {
+    func matches(to: [String], cc: [String]) -> Bool {
+        func addresses(_ values: [String]) -> Set<String> {
+            Set(values.map { ComposeAddress.bare($0).lowercased() })
+        }
+        return addresses(self.to) == addresses(to) && addresses(self.cc) == addresses(cc)
+    }
+
+    var summary: String {
+        let primary = to.isEmpty ? "No To address" : "To \(to.joined(separator: ", "))"
+        return cc.isEmpty ? primary : primary + "\nCc \(cc.joined(separator: ", "))"
     }
 }
 

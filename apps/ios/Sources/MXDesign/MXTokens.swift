@@ -51,6 +51,9 @@ public enum MXSize {
     public static let chipHeight: CGFloat = 32
     public static let lowTide: CGFloat = 112
     public static let lowTideSmall: CGFloat = 56
+    public static let mailMark: CGFloat = 52
+    public static let modeTile: CGFloat = 36
+    public static let countHeight: CGFloat = 24
 }
 
 public enum MXMotion {

@@ -44,22 +44,57 @@ struct HomeCard<Content: View>: View {
 struct HomeGlyphTile: View {
     @Environment(\.mxTheme) private var theme
     let glyph: MXGlyph
-    var size: CGFloat = 32
+    var size: CGFloat = MXSize.modeTile
+
+    private var color: Color {
+        if theme.neutralMarks { return theme.text1 }
+        switch glyph {
+        case .todo: return theme.accountColors(for: .green).fill
+        case .updates: return theme.cue
+        case .reading: return theme.accountColors(for: .purple).fill
+        case .archive: return theme.text2
+        case .arrivals: return theme.pending
+        default: return theme.signal
+        }
+    }
 
     var body: some View {
         MXIcon(glyph, size: .row)
-            .foregroundStyle(theme.signal)
+            .symbolVariant(.fill)
+            .foregroundStyle(color)
             .frame(width: size, height: size)
             .background(
                 RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-                    .fill(theme.signalSoft)
+                    .fill(color.opacity(theme.isDark ? 0.14 : 0.09))
             )
             .accessibilityHidden(true)
     }
 }
 
+struct HomeCount: View {
+    @Environment(\.mxTheme) private var theme
+    @Environment(\.mxReducesMotion) private var reduceMotion
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            Text(count, format: .number)
+                .mxFont(.meta, weight: 600)
+                .monospacedDigit()
+                .foregroundStyle(theme.neutralMarks ? theme.text1 : theme.text2)
+                .padding(.horizontal, MXSpace.s)
+                .frame(minWidth: MXSize.countHeight, minHeight: MXSize.countHeight)
+                .background(theme.neutralMarks ? theme.inkDesk : theme.text2.opacity(0.1), in: Capsule())
+                .fixedSize()
+                .contentTransition(.numericText(value: Double(count)))
+                .animation(reduceMotion ? nil : MXMotion.easeOut(duration: MXMotion.base), value: count)
+        }
+    }
+}
+
 struct HomeBundleRow: View {
     @Environment(\.mxTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let glyph: MXGlyph
     let title: String
@@ -72,7 +107,7 @@ struct HomeBundleRow: View {
         Button(action: action) {
             HStack(spacing: MXSpace.m) {
                 HomeGlyphTile(glyph: glyph)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: MXSpace.xxs) {
                     Text(title)
                         .mxFont(.bodyStrong)
                         .foregroundStyle(theme.text1)
@@ -80,15 +115,15 @@ struct HomeBundleRow: View {
                         Text(summary)
                             .mxFont(.meta)
                             .foregroundStyle(theme.text2)
-                            .lineLimit(1)
+                            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    }
+                    if typeSize.isAccessibilitySize {
+                        HomeCount(count: count)
                     }
                 }
-                Spacer(minLength: MXSpace.s)
-                if count > 0 {
-                    Text("\(count)")
-                        .mxFont(.meta)
-                        .monospacedDigit()
-                        .foregroundStyle(theme.text2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if !typeSize.isAccessibilitySize {
+                    HomeCount(count: count)
                 }
                 MXIcon(.chevronRight, size: .meta)
                     .foregroundStyle(theme.text3)
@@ -103,7 +138,7 @@ struct HomeBundleRow: View {
         .overlay(alignment: .bottom) {
             if showsDivider {
                 MXHairline()
-                    .padding(.leading, MXSpace.l + 32 + MXSpace.m)
+                    .padding(.leading, MXSpace.l + MXSize.modeTile + MXSpace.m)
             }
         }
         .accessibilityElement(children: .combine)
@@ -114,21 +149,27 @@ struct HomeBundleRow: View {
 struct HomeSectionTitle: View {
     @Environment(\.mxTheme) private var theme
     let title: String
+    let count: Int
     let actionTitle: String?
     let action: (() -> Void)?
 
-    init(_ title: String, actionTitle: String? = nil, action: (() -> Void)? = nil) {
+    init(_ title: String, count: Int = 0, actionTitle: String? = nil, action: (() -> Void)? = nil) {
         self.title = title
+        self.count = count
         self.actionTitle = actionTitle
         self.action = action
     }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .mxFont(.title)
-                .foregroundStyle(theme.text1)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: MXSpace.s) {
+                Text(title)
+                    .mxFont(.title)
+                    .foregroundStyle(theme.text1)
+                HomeCount(count: count)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             Spacer(minLength: MXSpace.s)
             if let actionTitle, let action {
                 Button(actionTitle, action: action)

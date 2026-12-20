@@ -139,6 +139,7 @@ public struct OwedView: View {
             .padding(.bottom, 140)
             .environment(swipeCoordinator)
         }
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .refreshable { await reload() }
         .navigationTitle("")

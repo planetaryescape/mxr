@@ -8,6 +8,8 @@ public struct SearchView: View {
 
     @AppStorage("mxr.search.mode") private var modeRaw: String = SearchMode.hybrid.rawValue
 
+    @FocusState private var focused: Bool
+    @State private var hasPresented = false
     @State private var query = ""
     @State private var submittedQuery: String?
     @State private var results: [MailThreadRowModel] = []
@@ -44,13 +46,21 @@ public struct SearchView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header
-                MXSegmentedControl(
-                    selection: modeBinding,
-                    segments: SearchMode.allCases.map { MXSegment($0, title: $0.title) }
-                )
-                .accessibilityLabel("Search mode")
-                .padding(.horizontal, MXSpace.pageX)
-                .padding(.top, MXSpace.s)
+                if !searchesOnPhone {
+                    MXSegmentedControl(
+                        selection: modeBinding,
+                        segments: SearchMode.allCases.map { MXSegment($0, title: $0.title) }
+                    )
+                    .accessibilityLabel("Search mode")
+                    .padding(.horizontal, MXSpace.pageX)
+                    .padding(.top, MXSpace.s)
+                } else if !store.isSampleMode {
+                    Text("Exact search on this phone")
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text2)
+                        .padding(.horizontal, MXSpace.pageX)
+                        .padding(.vertical, MXSpace.s)
+                }
                 if let indexNotice {
                     Text(indexNotice)
                         .mxFont(.meta)
@@ -71,10 +81,18 @@ public struct SearchView: View {
         }
         .environment(swipeCoordinator)
         .scrollDismissesKeyboard(.immediately)
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, prompt: "Search mail")
+        .searchPresentationToolbarBehavior(.avoidHidingContent)
+        .searchFocused($focused)
+        .onAppear {
+            guard !hasPresented else { return }
+            hasPresented = true
+            focused = store.pendingSearchQuery == nil && submittedQuery == nil
+        }
         .onSubmit(of: .search) { run(query) }
         .task(id: store.pendingSearchQuery) {
             guard let pending = store.pendingSearchQuery else { return }
@@ -112,14 +130,19 @@ public struct SearchView: View {
         .onDisappear { searchTask?.cancel() }
     }
 
+    private var savedSearch: MxrSavedSearch? {
+        guard let submittedQuery else { return nil }
+        return store.savedSearches.first { $0.query.trimmingCharacters(in: .whitespacesAndNewlines) == submittedQuery }
+    }
+
     private var header: some View {
         VStack(alignment: .leading, spacing: MXSpace.xxs) {
-            Text("Search")
+            Text(savedSearch?.name ?? "Search")
                 .mxFont(.largeTitle)
                 .foregroundStyle(theme.text1)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if let submittedQuery {
+            if let submittedQuery, savedSearch == nil {
                 HStack(spacing: MXSpace.s) {
                     Text("Results for \"\(submittedQuery)\"")
                         .mxFont(.meta)
@@ -127,11 +150,7 @@ public struct SearchView: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: MXSpace.s)
-                    if isSaved(submittedQuery) {
-                        Text("Saved")
-                            .mxFont(.meta)
-                            .foregroundStyle(theme.text3)
-                    } else if canSaveSearch {
+                    if canSaveSearch {
                         Button(isSavingSearch ? "Saving..." : "Save search") {
                             saveName = submittedQuery
                             showsSaveSearch = true
@@ -193,7 +212,7 @@ public struct SearchView: View {
             MXEmptyState(
                 title: "Search all your mail.",
                 next: searchesOnPhone
-                    ? "Without the server, Exact search looks through what's on this phone."
+                    ? "Try a sender, a subject or a few words from a message."
                     : "Exact matches words. Meaning finds mail about the same thing."
             )
         } else {
@@ -282,9 +301,11 @@ public struct SearchView: View {
 
     @ViewBuilder
     private func resultsSection(for text: String) -> some View {
-        askRow(question: text)
-            .padding(.top, MXSpace.s)
-        MXHairline()
+        if savedSearch == nil {
+            askRow(question: text)
+                .padding(.top, MXSpace.s)
+            MXHairline()
+        }
         if let notice = phoneNotice {
             Text(notice)
                 .mxFont(.meta)
@@ -324,7 +345,7 @@ public struct SearchView: View {
     }
 
     private var phoneNotice: String? {
-        guard ranOnPhone else { return nil }
+        guard ranOnPhone, !store.isSampleMode else { return nil }
         var lines: [String] = []
         if let serverFailure {
             lines.append("The server did not answer, so this searched what's on this phone. \(serverFailure)")
@@ -348,10 +369,6 @@ public struct SearchView: View {
 
     private var canSaveSearch: Bool {
         store.isSampleMode || (!store.isOffline && store.credentials != nil)
-    }
-
-    private func isSaved(_ text: String) -> Bool {
-        store.savedSearches.contains { $0.query.trimmingCharacters(in: .whitespacesAndNewlines) == text }
     }
 
     private func saveCurrentSearch() async {
@@ -380,6 +397,7 @@ public struct SearchView: View {
     }
 
     private var emptyNext: String {
+        if store.isSampleMode { return "Try a name or subject from the sample inbox." }
         if ranOnPhone {
             return "Only mail stored on this phone was searched. Try fewer words."
         }
@@ -387,7 +405,7 @@ public struct SearchView: View {
     }
 
     private func swipeEdges(_ model: MailThreadRowModel) -> (leading: MXSwipeEdge?, trailing: MXSwipeEdge?) {
-        guard model.threadID != nil, !model.messageIDs.isEmpty else { return (nil, nil) }
+        guard !store.isSampleMode, model.threadID != nil, !model.messageIDs.isEmpty else { return (nil, nil) }
         let markRead = model.unread
         let read = MXSwipeAction(
             id: "read",
@@ -462,6 +480,7 @@ public struct SearchView: View {
             clearResults()
             return
         }
+        focused = false
         searchTask?.cancel()
         generation += 1
         let ticket = generation
@@ -492,7 +511,7 @@ public struct SearchView: View {
                 accountID: store.selectedAccountID
             )
             guard ticket == generation, !Task.isCancelled else { return }
-            let models = Self.models(from: page, showSnippet: true)
+            let models = Self.models(from: page.groups.flatMap(\.rows))
             let total = max(Int(page.total), models.count)
             show(models, total: total, onPhone: false, failure: nil)
         } catch is CancellationError {
@@ -514,6 +533,12 @@ public struct SearchView: View {
     }
 
     private func searchPhone(_ text: String) async -> [MailThreadRowModel] {
+        if store.isSampleMode {
+            let page = SampleMailboxProvider.mailbox(
+                lensKind: "saved_search", labelID: nil, savedQuery: text, accountID: store.selectedAccountID
+            )
+            return Self.models(from: page.mailbox.groups.flatMap(\.rows))
+        }
         guard let namespace = store.credentials?.cacheNamespace else { return [] }
         guard let accountID = store.selectedAccountID else {
             let rows = await store.cache.searchOffline(query: text, namespace: namespace)
@@ -532,16 +557,15 @@ public struct SearchView: View {
         }
     }
 
-    private static func models(from page: MxrSearchPage, showSnippet: Bool) -> [MailThreadRowModel] {
+    private static func models(from rows: [MxrMessageRow]) -> [MailThreadRowModel] {
         var seen = Set<String>()
-        return page.groups
-            .flatMap(\.rows)
+        return rows
             .filter { seen.insert($0.thread_id).inserted }
             .map { row in
                 MailThreadRowModel(
                     row: row,
                     lensKind: "search",
-                    showSnippet: showSnippet,
+                    showSnippet: true,
                     readOverride: nil,
                     starOverride: nil
                 )

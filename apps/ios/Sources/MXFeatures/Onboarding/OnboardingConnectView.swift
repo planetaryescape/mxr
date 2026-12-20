@@ -11,6 +11,9 @@ public struct OnboardingConnectView: View {
         case localMac
     }
 
+    private enum Field { case server, key, name }
+
+    @FocusState private var focus: Field?
     @State private var method: ConnectMethod = .accessKey
     @State private var serverURL: String = ""
     @State private var accessKey: String = ""
@@ -49,20 +52,32 @@ public struct OnboardingConnectView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: MXSpace.l) {
-                    VStack(alignment: .leading, spacing: MXSpace.xs) {
-                        Text("mxr")
-                            .mxFont(.largeTitle, weight: 800, mono: true)
-                            .foregroundStyle(theme.text1)
+                    VStack(spacing: MXSpace.m) {
+                        HStack(spacing: MXSpace.m) {
+                            MXMailMark()
+                            Text("mxr")
+                                .mxFont(.largeTitle, weight: 800, mono: true)
+                                .foregroundStyle(theme.text1)
+                                .accessibilityAddTraits(.isHeader)
+                        }
                         Text("Your mail, from your own server.")
                             .mxFont(.body)
+                            .multilineTextAlignment(.center)
                             .foregroundStyle(theme.text2)
                     }
-                    .padding(.top, MXSpace.xl)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, MXSpace.xxl)
+                    .padding(.bottom, MXSpace.l)
 
                     if let pairing = activePairing {
                         pairingWaitingView(pairing)
                     } else {
                         MXSegmentedControl(selection: $method, segments: segments)
+                            .disabled(isWorking)
+                            .onChange(of: method) { _, _ in
+                                errorMessage = nil
+                                focus = nil
+                            }
 
                         switch method {
                         case .accessKey:
@@ -79,20 +94,43 @@ public struct OnboardingConnectView: View {
                                 .foregroundStyle(theme.danger)
                         }
 
-                        MXHairline().padding(.top, MXSpace.s)
-
-                        HStack {
-                            MXQuietButton("Try with sample mail") {
-                                store.enterSampleMode()
+                        Button {
+                            focus = nil
+                            store.enterSampleMode()
+                        } label: {
+                            HStack(spacing: MXSpace.m) {
+                                HomeGlyphTile(glyph: .read)
+                                VStack(alignment: .leading, spacing: MXSpace.xxs) {
+                                    Text("Try with sample mail")
+                                        .mxFont(.bodyStrong)
+                                        .foregroundStyle(theme.text1)
+                                    Text("Explore the inbox without a server.")
+                                        .mxFont(.meta)
+                                        .foregroundStyle(theme.text2)
+                                }
+                                Spacer(minLength: 0)
+                                MXIcon(.chevronRight, size: .meta)
+                                    .foregroundStyle(theme.text2)
+                                    .accessibilityHidden(true)
                             }
-                            .padding(.leading, -MXSpace.s)
-                            Spacer()
+                            .multilineTextAlignment(.leading)
+                            .padding(MXSpace.l)
+                            .background(theme.inkLamp)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.mxRow)
+                        .clipShape(RoundedRectangle(cornerRadius: MXRadius.card))
+                        .disabled(isWorking)
+                        .accessibilityLabel("Try with sample mail")
+                        .accessibilityHint("Explore the inbox without a server")
+                        .accessibilityIdentifier("connect.sample")
+                        .padding(.top, MXSpace.l)
                     }
                 }
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.bottom, MXSpace.xxl)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(theme.inkDesk.ignoresSafeArea())
         }
         .onDisappear {
@@ -110,37 +148,37 @@ public struct OnboardingConnectView: View {
             )
 
             VStack(alignment: .leading, spacing: MXSpace.xs) {
-                HStack {
-                    Text("Access key")
-                        .mxFont(.meta)
-                        .foregroundStyle(theme.text2)
-                    Spacer()
+                Text("Access key")
+                    .mxFont(.control)
+                    .foregroundStyle(theme.text1)
+                HStack(spacing: MXSpace.xs) {
+                    SecureField("Key from your server", text: $accessKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .mxFont(.body)
+                        .foregroundStyle(theme.text1)
+                        .focused($focus, equals: .key)
+                        .submitLabel(.go)
+                        .onSubmit { connectIfReady() }
+                        .accessibilityLabel("Access key")
                     Button("Paste") {
                         if let text = UIPasteboard.general.string {
                             accessKey = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                            errorMessage = nil
+                        } else {
+                            errorMessage = "Copy an access key, then tap Paste."
                         }
                     }
-                    .mxFont(.control)
-                    .foregroundStyle(theme.signal)
+                    .buttonStyle(.mxQuiet)
                 }
+                .padding(.leading, MXSpace.m)
+                .padding(.trailing, MXSpace.xs)
+                .modifier(ConnectionFieldStyle(focused: focus == .key))
 
-                SecureField("client_id:64-hex-secret", text: $accessKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                Text("Run `mxr serve key create` on your server to get a key.")
                     .mxFont(.meta)
-                    .foregroundStyle(theme.text1)
-                    .padding(.horizontal, MXSpace.m)
-                    .frame(minHeight: MXHit.min)
-                    .background(theme.inkFill)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
-                            .strokeBorder(theme.inputBorder, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous))
-
-                Text("Run mxr serve key create on your server, then paste the key.")
-                    .mxFont(.meta)
-                    .foregroundStyle(theme.text3)
+                    .foregroundStyle(theme.text2)
+                    .padding(.top, MXSpace.xs)
 
                 if !accessKey.isEmpty, let hint = MxrAPIClient.validateAccessKeyShape(accessKey) {
                     Text(hint)
@@ -149,11 +187,20 @@ public struct OnboardingConnectView: View {
                 }
             }
 
-            MXPrimaryButton(isWorking ? "Connecting..." : "Connect", fullWidth: true) {
-                Task { await submitAccessKey() }
-            }
-            .disabled(isWorking || serverURL.trimmingCharacters(in: .whitespaces).isEmpty || accessKey.trimmingCharacters(in: .whitespaces).isEmpty)
+            MXPrimaryButton(isWorking ? "Connecting…" : "Connect", fullWidth: true, action: connectIfReady)
+                .disabled(!canConnect)
         }
+    }
+
+    private var canConnect: Bool {
+        !isWorking && !serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && MxrAPIClient.validateAccessKeyShape(accessKey) == nil
+    }
+
+    private func connectIfReady() {
+        guard canConnect else { return }
+        focus = nil
+        Task { await submitAccessKey() }
     }
 
     private var pairForm: some View {
@@ -169,7 +216,8 @@ public struct OnboardingConnectView: View {
                 label: "Name for this phone",
                 placeholder: "My iPhone",
                 text: $deviceName,
-                keyboard: .default
+                keyboard: .default,
+                field: .name
             )
 
             VStack(alignment: .leading, spacing: MXSpace.xs) {
@@ -271,26 +319,31 @@ public struct OnboardingConnectView: View {
         label: String,
         placeholder: String,
         text: Binding<String>,
-        keyboard: UIKeyboardType
+        keyboard: UIKeyboardType,
+        field: Field = .server
     ) -> some View {
         VStack(alignment: .leading, spacing: MXSpace.xs) {
             Text(label)
-                .mxFont(.meta)
-                .foregroundStyle(theme.text2)
+                .mxFont(.control)
+                .foregroundStyle(theme.text1)
             TextField(placeholder, text: text)
                 .keyboardType(keyboard)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .mxFont(.body)
                 .foregroundStyle(theme.text1)
+                .focused($focus, equals: field)
+                .submitLabel(field == .server && method != .localMac ? .next : .done)
+                .onSubmit {
+                    if field == .server && method != .localMac {
+                        focus = method == .accessKey ? .key : .name
+                    } else {
+                        focus = nil
+                    }
+                }
+                .accessibilityLabel(label)
                 .padding(.horizontal, MXSpace.m)
-                .frame(minHeight: MXHit.min)
-                .background(theme.inkFill)
-                .overlay(
-                    RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
-                        .strokeBorder(theme.inputBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous))
+                .modifier(ConnectionFieldStyle(focused: focus == field))
         }
     }
 
@@ -447,5 +500,21 @@ public struct OnboardingConnectView: View {
         Task {
             await store.api.abandonPairing(serverURL: serverURL, requestID: pairing.request_id, cleanupSecret: cleanup)
         }
+    }
+}
+
+private struct ConnectionFieldStyle: ViewModifier {
+    @Environment(\.mxTheme) private var theme
+    let focused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .frame(minHeight: MXHit.min + MXSpace.s)
+            .background(theme.inkFill, in: RoundedRectangle(cornerRadius: MXRadius.control))
+            .overlay {
+                RoundedRectangle(cornerRadius: MXRadius.control)
+                    .strokeBorder(focused ? theme.signal : theme.ruleStrong, lineWidth: focused ? MXSize.landingLine : 1)
+                    .allowsHitTesting(false)
+            }
     }
 }

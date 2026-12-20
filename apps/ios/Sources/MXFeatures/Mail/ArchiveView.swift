@@ -102,6 +102,7 @@ public struct ArchiveView: View {
         }
         .environment(swipeCoordinator)
         .scrollDismissesKeyboard(.interactively)
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)

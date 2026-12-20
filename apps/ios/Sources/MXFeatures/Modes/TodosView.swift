@@ -69,6 +69,7 @@ public struct TodosView: View {
                 }
             }
         }
+        .mxReturnedRow()
         .background(theme.inkDesk.ignoresSafeArea())
         .refreshable { await store.triggerServerSync() }
         .navigationTitle("")

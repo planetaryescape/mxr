@@ -426,13 +426,15 @@ struct ModeActions {
         }
     }
 
-    func copyCode(_ code: String) {
-        let compact = code.filter { !$0.isWhitespace }
+    func copyCode(_ code: MxrOneTimeCode) -> Bool {
+        guard let deadline = code.copyDeadline(at: .now) else { return false }
+        let compact = code.code.filter { !$0.isWhitespace }
         UIPasteboard.general.setItems(
             [[UIPasteboard.typeAutomatic: compact]],
-            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(180)]
+            options: [.localOnly: true, .expirationDate: deadline]
         )
         MXHaptics.shared.codeCopied()
+        return true
     }
 }
 
@@ -489,104 +491,127 @@ struct ModeRootHeader: View {
     }
 }
 
-struct ModeCodeView: View {
-    enum Style {
-        case row
-        case banner
+extension MxrOneTimeCode {
+    func copyDeadline(at now: Date) -> Date? {
+        guard current, now < expires_at, code.contains(where: { !$0.isWhitespace }) else { return nil }
+        return min(expires_at, now.addingTimeInterval(180))
     }
+}
 
+struct ModeCodeBanners: View {
+    let codes: [MxrOneTimeCode]
+
+    var body: some View {
+        let now = Date.now
+        let active = codes.filter { $0.copyDeadline(at: now) != nil }
+        if !active.isEmpty {
+            TimelineView(.explicit([now] + active.map(\.expires_at).sorted())) { context in
+                let visible = active.filter { $0.copyDeadline(at: max(context.date, .now)) != nil }
+                if !visible.isEmpty {
+                    HomeCard {
+                        ForEach(visible) { code in
+                            if code.id != visible.first?.id { MXHairline() }
+                            ModeCodeView(code: code)
+                        }
+                    }
+                    .padding(.top, MXSpace.s)
+                }
+            }
+        }
+    }
+}
+
+private struct ModeCodeView: View {
     let code: MxrOneTimeCode
-    let style: Style
 
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.mxReducesMotion) private var reduceMotion
     @State private var copied = false
-    @State private var resetTask: Task<Void, Never>?
+
+    private var sender: String {
+        code.sender_name.isEmpty ? code.sender_host : code.sender_name
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            switch style {
-            case .row: rowBody(now: context.date)
-            case .banner: bannerBody(now: context.date)
+            let minutes = max(1, Int(ceil(code.expires_at.timeIntervalSince(context.date) / 60)))
+            Button {
+                copied = ModeActions(store: store).copyCode(code)
+            } label: {
+                HStack(spacing: MXSpace.m) {
+                    if !typeSize.isAccessibilitySize {
+                        clock(at: context.date)
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: MXSpace.s) {
+                            source(minutes: minutes).fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 0)
+                            digits.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: MXSpace.xs) {
+                            source(minutes: minutes)
+                            digits
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    MXIcon(copied ? .check : .copy, size: .row)
+                        .foregroundStyle(theme.signal)
+                        .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                }
+                .padding(.horizontal, MXSpace.l)
+                .padding(.vertical, MXSpace.m)
+                .frame(maxWidth: .infinity, minHeight: MXHit.min, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.mxRow)
+            .accessibilityLabel(copied ? "Copied" : "Copy \(sender) code")
+            .accessibilityValue("\(code.code.map(String.init).joined(separator: " ")). Expires in \(minutes) \(minutes == 1 ? "minute" : "minutes")")
+            .accessibilityIdentifier("mail.copyCode")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAction(named: Text(copied ? "Copied" : "Copy code")) { copy() }
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { copied = false }
+        }
     }
 
-    private var spaced: String { ModeText.spacedCode(code.code) }
+    private func clock(at now: Date) -> some View {
+        let duration = max(1, code.expires_at.timeIntervalSince(code.received_at))
+        let remaining = min(1, max(0, code.expires_at.timeIntervalSince(now) / duration))
+        return ZStack {
+            Circle().stroke(theme.ruleStrong, lineWidth: MXSize.progressLine)
+            Circle()
+                .trim(from: 0, to: remaining)
+                .stroke(theme.signal, style: StrokeStyle(lineWidth: MXSize.progressLine, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            MXIcon(.trackersBlocked, size: .row)
+                .foregroundStyle(theme.signal)
+        }
+        .frame(width: MXSize.modeTile, height: MXSize.modeTile)
+        .accessibilityHidden(true)
+    }
 
-    private var codeText: some View {
-        Text(spaced)
+    private func source(minutes: Int) -> some View {
+        VStack(alignment: .leading, spacing: MXSpace.xxs) {
+            Text(sender)
+                .mxFont(.bodyStrong)
+                .foregroundStyle(theme.text1)
+                .lineLimit(2)
+            Text(copied ? "Copied" : "Sign-in code · \(minutes)m left")
+                .mxFont(.meta)
+                .foregroundStyle(copied ? theme.signal : theme.text2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var digits: some View {
+        Text(ModeText.spacedCode(code.code))
             .mxFont(.heading, mono: true)
             .monospacedDigit()
             .foregroundStyle(theme.text1)
-            .lineLimit(1)
-            .fixedSize()
-            .textSelection(.enabled)
-    }
-
-    private var copyButton: some View {
-        Button(copied ? "Copied" : "Copy", action: copy)
-            .buttonStyle(MXQuietButtonStyle(tone: copied ? .secondary : .signal))
-            .accessibilityLabel(copied ? "Copied" : "Copy \(code.sender_name) code")
-    }
-
-    private func rowBody(now: Date) -> some View {
-        HStack(alignment: .center, spacing: MXSpace.leadGap) {
-            MXIcon(.code, size: .row)
-                .foregroundStyle(theme.text2)
-                .frame(width: MXSpace.leadW)
-            Text(code.sender_name)
-                .mxFont(.body)
-                .foregroundStyle(theme.text2)
-                .lineLimit(1)
-            codeText
-            Spacer(minLength: MXSpace.s)
-            copyButton
-            MXRowTime(MXDate.compact(code.received_at, now: now))
-        }
-        .padding(.horizontal, MXSpace.rowX)
-        .frame(maxWidth: .infinity, minHeight: MXHit.min + MXSpace.s, alignment: .leading)
-    }
-
-    private func bannerBody(now: Date) -> some View {
-        let minutes = max(Int((code.expires_at.timeIntervalSince(now) / 60).rounded(.up)), 0)
-        return VStack(alignment: .leading, spacing: MXSpace.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: MXSpace.s) {
-                MXIcon(.trackersBlocked, size: .row)
-                    .foregroundStyle(theme.text2)
-                Text("\(code.sender_name) sign-in code")
-                    .mxFont(.body)
-                    .foregroundStyle(theme.text1)
-                    .lineLimit(1)
-                Spacer(minLength: MXSpace.s)
-                codeText
-            }
-            HStack(alignment: .center, spacing: MXSpace.s) {
-                Text(minutes > 0 ? "expires in \(minutes)m" : "expired")
-                    .mxFont(.meta)
-                    .foregroundStyle(minutes > 0 ? theme.text2 : theme.text3)
-                Spacer(minLength: MXSpace.s)
-                copyButton
-                    .padding(.trailing, -MXSpace.s)
-            }
-        }
-        .padding(.horizontal, MXSpace.pageX)
-        .padding(.vertical, MXSpace.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.inkLamp)
-    }
-
-    private func copy() {
-        ModeActions(store: store).copyCode(code.code)
-        copied = true
-        resetTask?.cancel()
-        resetTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            copied = false
-        }
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 

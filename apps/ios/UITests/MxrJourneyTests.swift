@@ -120,6 +120,12 @@ final class MxrJourneyTests: XCTestCase {
         app.buttons["shell.search"].tap()
         sleep(1)
         checkpoint("07-search", in: app)
+        let invoices = app.buttons["Invoices this year"]
+        XCTAssertTrue(invoices.waitForExistence(timeout: 5))
+        tapWhenSettled(invoices)
+        let invoice = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Invoice 2847'")).firstMatch
+        XCTAssertTrue(invoice.waitForExistence(timeout: 5), "The saved search should find the sample invoice")
+        checkpoint("07b-saved-search", in: app)
         closeSheet(in: app)
 
         app.buttons["shell.boxes"].tap()
@@ -131,13 +137,65 @@ final class MxrJourneyTests: XCTestCase {
         XCTAssertTrue(openBox("people", in: app))
         checkpoint("09-people", in: app)
         let patCell = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Pat Colleague'")).firstMatch
-        if patCell.waitForExistence(timeout: 3) {
-            patCell.tap()
-            sleep(1)
-            checkpoint("10-person-page", in: app)
-            tapBack(in: app)
-            sleep(1)
+        guard patCell.waitForExistence(timeout: 5) else { return XCTFail("Pat should appear in sample mail") }
+        patCell.tap()
+        let attachment = app.buttons.matching(NSPredicate(format: "label CONTAINS 'schedule-2026.pdf'")).firstMatch
+        XCTAssertTrue(attachment.waitForExistence(timeout: 5))
+        checkpoint("10-person-page", in: app)
+        tapWhenSettled(attachment)
+        XCTAssertTrue(app.staticTexts["Sample mail has no real files to open."].waitForExistence(timeout: 5))
+        let reply = app.descendants(matching: .any)["mail.replyField"]
+        tapWhenSettled(reply)
+        let draft = "Thursday works for me. I will book the train this afternoon and send you the times. Thanks for checking about the ticket!"
+        reply.typeText(draft)
+        let send = app.buttons["mail.replySend"]
+        let expand = app.buttons["Open in the full composer"]
+        XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(expand.isHittable)
+        if app.keyboards.firstMatch.exists {
+            XCTAssertLessThanOrEqual(send.frame.maxY, app.keyboards.firstMatch.frame.minY)
         }
+        checkpoint("10b-inline-reply", in: app)
+        expand.tap()
+        let message = app.textViews["Message"]
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue((message.value as? String)?.contains(draft) == true)
+        checkpoint("10c-expanded-reply", in: app)
+        tapWhenSettled(app.buttons["Close"])
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue((reply.value as? String)?.contains(draft) == true)
+        checkpoint("10d-resumed-reply", in: app)
+        tapWhenSettled(expand)
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        let update = "I can meet you at the station at noon. Let me know which platform to head to."
+        message.typeText("\n\n" + update)
+        tapWhenSettled(app.buttons["Edit To"])
+        let to = app.textFields["compose.recipient.To"]
+        XCTAssertTrue(to.waitForExistence(timeout: 5))
+        to.typeText("alex@example.com")
+        message.tap()
+        XCTAssertTrue(app.buttons["Edit To"].waitForExistence(timeout: 5))
+        XCTAssertTrue((app.buttons["Edit To"].value as? String)?.contains("alex@example.com") == true)
+        tapWhenSettled(app.buttons["Close"])
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(send.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue((reply.value as? String)?.contains(draft) == true)
+        XCTAssertTrue((reply.value as? String)?.contains(update) == true)
+        let done = app.buttons["Done here"].firstMatch
+        XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertLessThanOrEqual(max(send.frame.maxY, expand.frame.maxY), done.frame.minY)
+        checkpoint("10e-reopened-reply", in: app)
+        tapWhenSettled(expand)
+        XCTAssertTrue(message.waitForExistence(timeout: 5))
+        XCTAssertTrue((app.buttons["Edit To"].value as? String)?.contains("alex@example.com") == true)
+        app.buttons["compose.more"].tap()
+        tapWhenSettled(app.buttons["Discard draft"])
+        XCTAssertTrue(app.staticTexts["Discard this draft?"].waitForExistence(timeout: 5))
+        app.buttons["Discard draft"].tap()
+        XCTAssertTrue(message.waitForNonExistence(timeout: 5))
+        tapBack(in: app)
+        sleep(1)
 
         XCTAssertTrue(openBox("todo", in: app))
         checkpoint("11-todos", in: app)
@@ -208,7 +266,7 @@ final class MxrJourneyTests: XCTestCase {
 
     private func assertStillSignedIn(_ app: XCUIApplication, _ name: String) {
         XCTAssertEqual(app.state, .runningForeground, "\(name) closed the app")
-        XCTAssertFalse(app.buttons["Try with sample mail"].exists, "\(name) signed the phone out")
+        XCTAssertFalse(app.buttons["connect.sample"].exists, "\(name) signed the phone out")
         XCTAssertFalse(app.buttons["boxes.connectServer.confirm"].exists, "\(name) opened the prompt to leave sample mail")
     }
 
@@ -228,7 +286,7 @@ final class MxrJourneyTests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
         }
         sleep(1)
-        XCTAssertFalse(app.buttons["Try with sample mail"].exists, "Keep exploring signed the phone out")
+        XCTAssertFalse(app.buttons["connect.sample"].exists, "Keep exploring signed the phone out")
         XCTAssertTrue(app.buttons["boxes.connectServer"].exists)
         app.terminate()
     }

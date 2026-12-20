@@ -6,6 +6,28 @@ struct ReplyAddressingTests {
     private let me = "bk@studio.example"
     private let alias = "hello@studio.example"
 
+    @MainActor
+    @Test func pendingRecipientsSurviveSendAndCloseWithoutReturn() {
+        let model = ComposeModel()
+        model.to = ["Pat <pat@studio.example>"]
+        model.pendingTo = " another@studio.example, "
+        model.pendingCc = " Sam <sam@studio.example>;"
+        model.pendingBcc = "private@studio.example"
+        model.commitRecipients()
+        #expect(model.to == ["Pat <pat@studio.example>", "another@studio.example"])
+        #expect(model.cc == ["Sam <sam@studio.example>"])
+        #expect(model.bcc == ["private@studio.example"])
+        #expect(model.pendingTo.isEmpty)
+        #expect(model.pendingCc.isEmpty)
+        #expect(model.pendingBcc.isEmpty)
+
+        model.pendingTo = "PAT@studio.example"
+        model.pendingCc = "incomplete"
+        model.commitRecipients()
+        #expect(model.to.count == 2)
+        #expect(model.allRecipients.filter { !ComposeAddress.isValid($0) } == ["incomplete"])
+    }
+
     private func row(sender: String, to: [String], cc: [String] = [], subject: String = "Plan") -> MxrMessageRow {
         MxrMessageRow(
             id: "m1",
@@ -176,6 +198,12 @@ struct ReplyAddressingTests {
         #expect(fallbackOwned == ["bk@studio.example", "hello@studio.example", "bk@personal.example"])
     }
 
+
+    @Test func comparingRecipientsIgnoresLabelsCaseAndOrderButPreservesCc() {
+        let recipients = DraftReplyRecipients(to: ["Sam <sam@example.com>", "pat@example.com"], cc: ["amy@example.com"])
+        #expect(recipients.matches(to: ["Pat@example.com", "sam@example.com"], cc: ["Amy <amy@example.com>"]))
+        #expect(!recipients.matches(to: ["amy@example.com", "sam@example.com"], cc: ["pat@example.com"]))
+    }
     @Test func forwardLeavesRecipientsEmptyAndKeepsOnePrefix() {
         let addressing = ReplyAddressing(kind: "forward", message: row(sender: "pat@studio.example", to: [me]), ownAddresses: [me])
         #expect(addressing.to.isEmpty)

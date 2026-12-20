@@ -20,24 +20,33 @@ xcodegen generate
 2. Build the app for an iOS simulator:
 
 ```bash
-xcodebuild -project Mxr.xcodeproj -scheme Mxr -destination 'platform=iOS Simulator,name=iPhone 18 Pro' build
+xcodebuild -project Mxr.xcodeproj -scheme Mxr -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -jobs 5 build
 ```
 
 3. Launch the app. Enter your `mxr` server URL and paste an access key (`client_id:64-hex-secret`), request pairing from the phone and approve it on your host, or tap `Try with sample mail` to explore without a server.
 
 ## Run unit and UI tests
 
-Run `MxrTests` (unit suites covering real daemon JSON fixtures, held undo-send delivery and SSE refresh, URL path encoding, Reading item decoding, optimistic mode updates, push preferences, rules, Ask, `remote_admin` grant handling, `SharedComposeHandoff`, SQLite FTS5 caching, HTML tracker stripping, and design lint):
+Use a dedicated simulator. The UI tests clear the app’s saved credentials on that simulator and open fictional mail. Replace `iPhone 18 Pro` with the name of an installed simulator if needed.
 
 ```bash
-xcodebuild test -project Mxr.xcodeproj -scheme Mxr -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:MxrTests CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+xcodebuild test -project Mxr.xcodeproj -scheme Mxr \
+  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
+  -jobs 5 -parallel-testing-enabled NO \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+  PROVISIONING_PROFILE_SPECIFIER= SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
 ```
 
-Run the UI journey test:
+Add `-only-testing:MxrTests` for unit tests or `-only-testing:MxrUITests` for the on-screen journeys. The optional gateway test needs `TEST_RUNNER_MXR_LIVE_SERVER_URL` and `TEST_RUNNER_MXR_LIVE_ACCESS_TOKEN` in the environment. Use a test mailbox because the journey captures screenshots.
 
-```bash
-xcodebuild test -project Mxr.xcodeproj -scheme Mxr -destination 'platform=iOS Simulator,name=iPhone 18 Pro' -only-testing:MxrUITests
-```
+## Try the inbox without a server
+
+Choose **Try with sample mail** on the welcome screen. The sample inbox uses fictional messages. It sends no email.
+
+1. Open Pat Colleague under **Your turn**. Type a reply, then expand it. Check that the composer keeps your text.
+2. Tap **To** to edit recipients. Use **Next** to move through the visible fields. Close the composer to keep the draft.
+3. Open **Search** and choose **Invoices this year**. The results include invoice 2847.
+4. Use **Boxes** between Search and Compose to switch lists.
 
 ## Share into Compose and attach files
 

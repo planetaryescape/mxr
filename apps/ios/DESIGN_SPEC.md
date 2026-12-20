@@ -1,6 +1,6 @@
 # mxr for iPhone: design specification
 
-Status: build spec, 17 December 2026, revised the same day for the phone-first redesign. Source baseline: `origin/main` at `65b9a52ad`. The shell, home, Boxes, Screener, reader, type, colour and shape sections follow the `apps/ios` code of the phone-first redesign.
+The phone-first layout shipped on 17 December 2026. The 20 December pass covers Inbox, Boxes, sign-in codes, search, reading and replies. The previous TestFlight build used `12972a29d`.
 
 **The phone-first redesign replaced the web-desk port on 17 December 2026.** The first build copied the web night desk onto the phone: five tabs, a More tab, a compose float, flat ink with no cards, and the Recursive font. BK used it and found it no better than Gmail. A Mobbin study of Spark, HEY, Apple Mail, Gmail and Notion Mail set a new direction, and BK approved it: one Inbox home with bundles, a bottom Liquid Glass bar in place of tabs, a Boxes sheet in place of More, a Screener for new senders, cards for grouped content, the system font, and iOS-native colours for Dark and Light. The product meaning did not change: the modes, words, verbs and rules are the same as on the web.
 
@@ -251,7 +251,7 @@ No icon stands for AI: never `sparkles`, `wand.and.stars`, `brain` or a robot (D
 
 ### 3.2 The Boxes sheet holds every other place
 
-The Boxes sheet replaces the More tab. It is a system sheet at the medium and large detents, with a drag indicator, the title "Boxes" and **Done**.
+**Boxes** opens a system sheet with a drag indicator and **Done**. It opens at half height and expands to full height. At accessibility text sizes it opens at full height with one column.
 
 ```
 Boxes                                      Done
@@ -287,7 +287,7 @@ You
 └─────────────────────────────────────────┘
 ```
 
-- **Smart boxes.** A 2-column grid of cards on `inkLamp` with `MXRadius.card`. Each card has a 34 pt glyph tile (`signal` on `signalSoft`), the count in Title when it is above zero, and the name in Body strong. People counts your turn, To do counts what is due now, Updates counts unseen lines, Reading counts tonight's issues, and Arrivals counts what arrived since the last visit. Archive shows no count.
+- The smart boxes use two columns, or one at accessibility sizes. The sheet uses `inkDesk` so each `inkLamp` card stands out. The 36 pt icons match the Inbox bundles. People counts replies owed, To do counts items due now, Updates counts unseen items, Reading counts tonight's issues and Arrivals counts new mail since the last visit. Archive has no count.
 - **Mailboxes.** One card of 50 pt rows: All inbox (unread count), Starred, Snoozed (count), Reply later, Drafts (count), Sent, All mail, Trash. Each row has its glyph in `signal`, the name in Body, the count in Meta and a chevron.
 - **Labels.** The labels from the Inbox mailbox's sidebar, with unread counts. Hidden when there are none.
 - **Saved searches.** Each one closes the sheet, opens the search sheet and runs the saved query. Hidden when there are none.
@@ -301,19 +301,18 @@ Every root page uses one header: the system navigation bar for its buttons, and 
 ```
 ┌───────────────────────────────────────────────┐
 │ [W ▾]                                   [⋯]   │  bar: account pill leading, page menu trailing
-│ Inbox                                         │  Large title, in the page content
-│ ● 4m ago · 4 your turn                        │  freshness, then the page count
+│ Inbox                                ● 4m ago │  Long sync messages wrap below the title
 └───────────────────────────────────────────────┘
 ```
 
 - **Account pill (leading).** On the Inbox home, People, To do and Reading. The active account's mark (2.2) and a chevron. With "All accounts" it shows the marks of up to three accounts. Tap opens a menu: All accounts, each account by name and address, then "Manage accounts". The choice filters every page at once and persists.
-- **Freshness (subtitle).** One meta line, owned by `/api/v1/mail/freshness` and the SSE connection (3.6):
+- The sync button shows when mail last arrived. It sits beside the title when space permits. Pages with a summary use a second line. The state comes from `/api/v1/mail/freshness` and the live connection (3.6).
   - Live: `● 4m ago`, the dot in `signal`. "4m ago" is when mail last arrived (D119).
   - Syncing: the dot pulses at `motion.pulse`, text `Syncing`.
   - Changes waiting: `● 4m ago · 3 changes waiting` with the dot in `pending`.
   - Offline: `○ Offline · showing 21:04`, the hollow dot in `text3`.
   - Failing: `● Sync failed · Retry`, the dot and "Sync failed" in `danger`, "Retry" in `signal` as a button.
-  Tap the subtitle on any root page to open the Freshness sheet: the server, the number of waiting changes, each account's sync state, and **Sync now**.
+  Tap the sync button on any root page to open the Freshness sheet: the server, the number of waiting changes, each account's sync state, and **Sync now**.
 - **Page menu (trailing ⋯).** The page's few page-level verbs (filters, "Let go of all", Export). Nothing that belongs on a row.
 - The purpose line from `GetModeGuide` appears as the first line of each mode's empty state and in its ⋯ menu as "About this page". There is no room for it under the title on a phone (27 hides it under 640 px).
 
@@ -382,7 +381,7 @@ Each screen lists its layout at 390 pt, what the eye lands on first, the row ana
 
 **`MXSection`.** An eyebrow (`YOUR TURN`, `DUE`), optionally with `· 9 more` in `text3`, and a chevron when it folds. No boxes. A folded section is one 44 pt row: eyebrow, count, chevron.
 
-**`WhyHereLine`.** At the end of every opened item (reader, person page, update body, reading issue, record): mode glyph, `Here because <reason>`, placement status in meta (`You chose`, `Not sure`, `Provisional`, `Waiting for full email`), a disclosure for the assessment detail, and two quiet buttons **Move email…** and **Move sender…**. Each opens the Move sheet:
+**Why here.** The mode icon and reason follow the message. Status and details appear when available. Tap **Move** to move the email. Hold it for **Move sender**. VoiceOver also offers **Move sender** as a custom action. Both actions open the Move sheet.
 
 ```
 Move this email
@@ -428,10 +427,10 @@ The title names the change in words. The rows are the exact items, from the same
 ```
 ┌───────────────────────────────────────────────┐
 │                                               │
-│  mxr                       (Large title, SF Mono, heavy)
+│                 ◇ mxr                         │  Mail mark and wordmark
 │  Your mail, from your own server.             │  Body text2
 │                                               │
-│  [ Pair this phone │ Use an access key ]      │  segmented
+│  [ Use an access key │ Pair this phone ]      │  Pairing selected below
 │                                               │
 │  Server                                       │
 │  ┌─────────────────────────────────────────┐  │
@@ -448,11 +447,11 @@ The title names the change in words. The rows are the exact items, from the same
 │  ☑ Use your mail models                       │
 │                                               │
 │  [        Request access        ]             │  primary
-│  Try with sample mail                         │  quiet link
+│  Try with sample mail                       › │  Opens the sample inbox
 └───────────────────────────────────────────────┘
 ```
 
-**Pair this phone (default).**
+**Pair this phone.** Select the pairing option above the server address.
 
 1. Request access calls the gateway's `POST /api/v1/remote/pairings` with `StartPairing` (name, capabilities, mail and cleanup verifiers made on device and kept in the Keychain).
 2. The waiting screen:
@@ -476,9 +475,9 @@ The title names the change in words. The rows are the exact items, from the same
 4. Approved: a `.success` haptic, the code row turns `ok` with "Approved", then 0.6 s later the first sync screen.
 5. Rejected: `The computer turned this request down.` and **Try again**. Expired: `This request expired after 10 minutes.` and **Request again** (a fresh challenge).
 
-**Use an access key.** Server URL and Access key fields. The key field is secure, with a Paste button. Hint text: `Run mxr serve access-key on your computer, then paste the key.` Validate the shape `<client_id>:<64 hex>` as BK types and say which half is wrong. Connect calls `Authenticate`.
+**Use an access key** opens first. Enter the HTTPS server address. Run `mxr serve key create` on the server, then tap **Paste** in the key field. The key must contain a client ID, a colon and 64 hexadecimal characters. The keyboard moves from the server field to the key. **Connect** becomes available when the server field has text and the key has the right format.
 
-**Try with sample mail.** Loads a bundled demo mailbox from fixtures, with no network. Every root page shows a thin `inkRoom` banner: `Sample mail. Nothing here is real.` and **Connect your server**. Demo mode is how the screenshots in the design gate are made.
+**Try with sample mail** opens a bundled inbox without a server. A **Sample mail** label appears in the Inbox navigation bar. Other pages keep the sample mail notice. Use this mailbox for screenshots.
 
 **Local (debug builds only).** A third segment, **This Mac**, fills `http://127.0.0.1:<port>` and runs the `/api/v1/auth/local-token` handshake for the simulator.
 
@@ -501,17 +500,16 @@ The title names the change in words. The rows are the exact items, from the same
 ```
 ┌───────────────────────────────────────────────┐
 │ [W ▾]                                   [⋯]   │
-│ Inbox                                         │ Large title
-│ ● 4m ago · 4 your turn                        │ freshness, then the count
+│ Inbox                                ● 4m ago │
 │ ┌─────────────────────────────────────────┐   │
-│ │ shield GitHub sign-in code    482 913   │   │ code card, while a code is fresh
-│ │ expires in 8m                    Copy   │   │
+│ │ shield GitHub                482 913  ⧉ │   │ Tap anywhere to copy
+│ │        Sign-in code · 8m left           │   │
 │ └─────────────────────────────────────────┘   │
 │ ┌─────────────────────────────────────────┐   │
-│ │ (U)(V)(W) 3 new senders want in  Screen │   │ screener banner
+│ │ (U)(V)(W) 3 new senders               › │   │
 │ │           Uma Designer, Vic Studio      │   │
 │ └─────────────────────────────────────────┘   │
-│ Your turn                                     │ Title
+│ Your turn   4                                 │
 │ (P) Pat Colleague                        2h   │ person rows, shared with People
 │     "I asked my manager and they'll cover…"   │
 │ (W) Wendy Data                           1d   │
@@ -532,16 +530,16 @@ The title names the change in words. The rows are the exact items, from the same
 │ Recent                         See everyone   │
 │ (I) Iris Chen                            3w   │
 ├───────────────────────────────────────────────┤
-│ ( ▦ )  ( ⌕ Search                    )  ( ✎ ) │
+│ ( ⌕ Search                    )  ( ▦ )  ( ✎ ) │
 └───────────────────────────────────────────────┘
 ```
 
 - **Data.** No route of its own. It reads the store's People, Updates, Reading, Records, To do and Arrivals data and the fresh codes.
-- **Header.** "Inbox" in Large title. The subtitle is freshness, then `N your turn`, or `All caught up` when nobody waits.
-- **Code cards.** Each fresh one-time code (received in the last 15 minutes, or not yet expired), in one card with `MXRadius.card`: a shield glyph, `<source> sign-in code`, the code in SF Mono at Heading size with a thin space every 3 digits, `expires in 8m`, and **Copy**. Copy writes the code with `UIPasteboard` options `.localOnly` and `.expirationDate` 3 minutes ahead, plays `.success`, and shows `Copied` for 2 s.
-- **Screener banner.** Shows while a new sender waits (the daemon's not-sure arrivals, one per sender address). It is a card on `inkLamp`: up to three overlapped avatars, `3 new senders want in` in Body strong, the first two names in Meta, and **Screen** in `signal`. Tap opens the Screener (4.3).
+- The header shows **Inbox** and the sync time. The reply count sits beside **Your turn**. When the title scrolls away, the navigation bar shows Inbox or the sample mail label.
+- A single card groups current, unexpired sign-in codes. Each row shows the sender, time left, grouped digits and a copy icon. A ring around the shield shows the remaining time. At large text sizes, the digits move below the sender. Tap the row to copy the code without spaces. The phone shows **Copied** for two seconds. The clipboard item stays on the device and expires after three minutes or when the code expires, whichever comes first.
+- The new sender card shows one entry per address, up to three avatars and the first two names. Tap the card to open the Screener. The **Screen** label appears for a single sender when the device can triage mail. At accessibility sizes the card uses one avatar and a chevron.
 - **Your turn.** Person rows (`MessagesPersonRow`, shared with People), with the same swipes, long-press menu and tap. With nobody waiting, a Title `You're all caught up.` and a Body line `No one is waiting on a reply from you.`
-- **Bundles.** One card. Each row has a 32 pt glyph tile (`signal` on `signalSoft`), the name in Body strong, a one-line summary in Meta, the count when it is above zero, and a chevron. A bundle shows once its data has loaded.
+- The bundles share one card. Each row shows a 36 pt icon, name, summary and chevron. A badge shows a nonzero count. At accessibility sizes the summary has up to three lines and the count moves underneath.
   - Updates: the first three source names. The count is unseen lines. Opens Updates.
   - Reading: the first three sources in tonight's edition, or `Nothing new to read`. The count is tonight's issues. Opens Reading.
   - Archive: the latest record's issuer and title. The count is records coming up.
@@ -634,8 +632,7 @@ The title names the change in words. The rows are the exact items, from the same
 │ book?                                         │
 │ Show quoted text · 12 lines                   │ quiet
 │                                               │
-│ bubble Here because: your turn since Mon      │ WhyHereLine
-│ You chose · Move email… · Move sender…        │
+│ bubble Pat asked you to confirm…         Move │
 │ ┌─────────────────────────────────────────┐   │
 │ │ Reply to Pat…                           │   │ inkLamp, the inline reply
 │ └─────────────────────────────────────────┘   │
@@ -646,8 +643,8 @@ The title names the change in words. The rows are the exact items, from the same
 ```
 
 - Opens at the start of the latest message, in full. Earlier messages fold to one line each (sender, time, first words) and expand on tap. The bottom bar hides on this page; the bottom toolbar takes its place.
-- **Topic menu.** Switches between this person's open topics. The one that needs BK first is selected on open.
-- **Got it.** Tapping it shows an inline proof under the reply field, because it reaches a person: `Send "Got it, thanks." to Pat Colleague from work@…` with **Send** (primary) and **Edit** (opens the reply with that text). Send goes through the undo-send countdown (4.11).
+- A single topic shows its full subject. When several topics are open, tap the subject to switch between them.
+- **Got it** appears below an empty reply. Tap to review the acknowledgement, then send, edit or cancel it. Typing a reply hides the suggestion.
 - **After sending or done here.** The topic folds, the next topic opens, and the toast names both. When the person has nothing left, the page auto-advances to the next person with your turn (5.3), or returns to the list if Settings › Triage › After an action says so.
 - **Leaving with a draft.** The reply saves silently. The row shows `Draft:` and reopening resumes it.
 
@@ -716,8 +713,8 @@ The title names the change in words. The rows are the exact items, from the same
 │ ● 16:30 digest · 9 updates from 6 sources     │
 ├───────────────────────────────────────────────┤
 │ ┌─────────────────────────────────────────┐   │
-│ │ shield  GitHub sign-in code   482 913   │   │ pinned OTP banner, inkLamp
-│ │ expires in 8m                  [Copy]   │   │
+│ │ shield GitHub                482 913  ⧉ │   │ Tap anywhere to copy
+│ │        Sign-in code · 8m left           │   │
 │ └─────────────────────────────────────────┘   │
 │ ON THE WAY                                    │
 │ ▣  Parcel from Kestrel Books   Out for delivery│ ok when delivered
@@ -735,7 +732,7 @@ The title names the change in words. The rows are the exact items, from the same
 ```
 
 - **Data.** `/api/v1/mail/updates`, `/updates/sources`, `/updates/let-go`, `/codes`. Parcel lines come from the deliveries data the daemon already joins into the digest (one status row per delivery, v0.6.66).
-- **OTP banner.** A pinned strip on `inkLamp`, full width and square on this page, while a code is fresh. Same content and copy behaviour as the Inbox home's code cards (4.2). It leaves when the code expires.
+- Updates uses the same sign-in card, expiry and clipboard rules as Inbox (4.2).
 - **Rows.** One digest line per source. The row leads with the source's avatar (its initials, `MXAvatar`), then the source name in Body strong (unseen) or Body (seen), the update's line, time in the trail. Tap expands the update's body inline under the line in the reading voice (the web's `Space` peek), with `Open email` and the absolute arrival time. A second tap folds it.
 - **Source tuning.** Long press, or the trailing long swipe, opens **Tune GitHub**: Show as (Needs a look, Changed, Routine, Hide), Notify (Never by default, or Codes only), and Move sender to Messages or Reading. Changes apply to future mail and show in What you taught.
 - **Let go.** The whole digest goes through `MXProofSheet` listing every email by source. A single source's swipe lets go of that source's lines at once, with Undo.
@@ -789,7 +786,7 @@ The title names the change in words. The rows are the exact items, from the same
 │ underlined 1 px. Images full width, square.   │
 │ …                                             │
 │ ─────────────────────────────────────────     │
-│ newspaper Here because: you subscribed in May │ WhyHereLine
+│ newspaper You subscribed in May               │ WhyHereLine
 │ Next: This Week in Rust                    ›  │
 ├───────────────────────────────────────────────┤
 │ ⏲ Later   ⤢ Let go   ⊘ Unsubscribe   →Next    │ bottom toolbar
@@ -926,8 +923,8 @@ The title names the change in words. The rows are the exact items, from the same
 │ paperclip  Q3-numbers.xlsx         84 KB      │ attachments as rows
 │ paperclip  diagram.png            1.2 MB      │
 │                                               │
-│ tray Here because: arrived in Inbox           │ WhyHereLine
-│ Not sure · Move email… · Move sender…         │
+│ bubble Pat asked you to confirm by Friday     │ WhyHereLine
+│ Not sure                                 Move │
 │ ┌─────────────────────────────────────────┐   │
 │ │ Reply to all…                           │   │ inline reply
 │ └─────────────────────────────────────────┘   │
@@ -945,11 +942,11 @@ The title names the change in words. The rows are the exact items, from the same
   1. **Plain text and conversational HTML** (no layout tables, no background colours, at most 2 images): rendered natively from the daemon's reader text, in the reading voice, theme colours, links in `signal`. This is "Themed", the default for these.
   2. **Complex HTML** (layout tables, explicit backgrounds, or more than 2 images): a `WKWebView` canvas. In dark themes it defaults to **Light page**: the HTML on a full-bleed warm paper canvas (`#f8f5f2`, Paper's desk) with a 1 px `rule` edge above and below, and a 6% overlay of the app's desk colour to cut glare at night. Never inverted. In light themes it defaults to **Original**.
   3. **Original**: the sender's HTML on its own background, unmodified apart from blocked remote content.
-  The segmented control shows only for HTML mail. The choice is remembered per sender.
+  For HTML mail, open the display menu to choose the rendering mode. The app remembers the choice per sender.
 - **The canvas.** `WKWebView` with a non-persistent `WKWebsiteDataStore`, JavaScript off (`WKWebpagePreferences.allowsContentJavaScript = false`), a `WKContentRuleList` that blocks every remote load unless BK allowed images, and a viewport that fits the email's width to the screen. Its height follows `scrollView.contentSize` so the thread scrolls as one page. Links open in `SFSafariViewController`; `mailto:` opens compose. Long-press link previews stay native.
 - **Tracker shield.** The chip counts blocked remote loads and known tracking pixels. Tap opens a sheet listing each blocked host, then **Load images once** and **Always load images from Kestrel Books**. Remote content follows the server's `render.html_remote_content` default unless BK overrides it on the phone.
 - **Quoted text.** Collapsed to one quiet line with its line count. Signatures over 4 lines fold the same way.
-- **Attachments.** Rows after the body: glyph by type, name, size. Tap previews in Quick Look. Long press: Share, Save to Files. Inline images show in place.
+- Messages in both readers show the file name and size below the text. Tap a file to preview it in Quick Look. Hold to share it or save it to Files. Expand an earlier message to reach its attachments.
 - **Action pill.** The reader has no bottom toolbar. A floating Liquid Glass capsule sits at the bottom, 16 pt in from each side, with four equal controls, each a glyph over a Meta label, 56 pt tall:
   - **Reply.** Tap replies. Long press: Reply all, Forward.
   - **Later.** Opens the snooze sheet (presets and natural language, as in 4.4).
@@ -964,29 +961,30 @@ The title names the change in words. The rows are the exact items, from the same
 
 **Purpose.** Writing the email. The text is the one lit thing (36, rule 1).
 
-**Reply** opens inline under the message it answers (36, rule 2), on `inkLamp` with a 2 pt `signal` leading edge:
+The inline reply sits below the email on `inkLamp`. A 2 pt `signal` outline shows which reply has focus.
 
 ```
 │ Pat Lee                    Tue 21 Oct, 16:40 · 2h ago │
 │ Can you make the Thursday review?                      │
-│▌To Pat Lee · reply all                     [W] work   │ Meta; tap to open recipients
+│ To Pat Lee                                             │
 │▌                                                       │
 │▌Thursday works, any time after 2.                      │ Reading, text1
 │▌Numbers by Wednesday.|                                 │
 │▌                                                       │
-│▌▸ signature · Bhekani                                  │ folded
+│                                                       │
 │▌────────────────────────────────────────────           │
-│▌pencil.line Draft for me   paperclip   ⤢    [ Send ]   │
+│ ⤢                                            [ Send ] │
 ```
 
-- Focusing the field raises the keyboard. The thread scrolls so the cursor and Send stay in view. ⤢ moves the same reply into the full sheet with a two-line quote of the message at the top.
-- **Recipients.** One quiet line `To Pat Lee · reply all`. Tapping it opens To, Cc and Bcc as three plain rows with chips. Reply all recalculates To and Cc.
-- **One unsent reply per conversation.** Replying again resumes it.
+- The same reply field appears on the person page and in a thread. It grows to eight lines as you type. During editing the bottom actions give way to **Expand** and **Send**. Expanding carries the text into the full composer.
+- A thread reply shows the recipients while editing. Expand the reply to change the recipient list or attach a file.
+- **One unsent reply per conversation.** Reopening a conversation brings the saved reply into view. A filename or count shows which files go with the reply. Tap it to review them in the full composer. A forward has its own draft.
+- **Check a change between Reply and Reply all.** Show the saved To, Cc and Bcc lists before resuming in the full composer. Let the writer edit them, keep them or cancel.
 
 **New message** is a sheet at the large detent:
 
 ```
-  New message                                ⤢    Close
+  Close               New message                  ⋯
   ─────────────────────────────────────────────
   [W] work · bk@work.example ▾                    (only with more than one address)
   To   (A) Ann Lee ×  type a name…        Cc  Bcc
@@ -994,15 +992,15 @@ The title names the change in words. The rows are the exact items, from the same
   ─────────────────────────────────────────────
   Write your message.                             (Reading, placeholder in text3)
 
-  ▸ signature · work default
   ─────────────────────────────────────────────
-  pencil.line Draft for me   paperclip Attach   ⋯   [ Send ▾ ]
+  paperclip Attach                              [ Send ]
 ```
 
-- **Chips.** 3 pt radius, `rule` border, Meta, with the contact's initial. A chip turns `cue` outlined when the address is new to BK, `danger` when it is malformed. Contacts come from the daemon's people data.
-- **Attachments.** Attach opens Photos, Files, Camera and Scan document. Each attachment is a row with name and size above the editor's bottom bar. Over the provider's limit, the row says `Too large for Gmail (25 MB). Share a link instead?`.
-- **Draft for me** (36). Drawn only with the AI capability and a model turned on. One help line (`Draft a reply, or say what it should say`) that returns a proof: additions underlined in `signal`, cuts struck in `text3`, gaps in `cue`. Accept, Revise, Keep mine. Model text keeps a dotted `text3` underline until edited (D136). No sparkle.
-- **Durable drafts.** The draft saves locally on every pause of 600 ms and to the server after that. Saving is silent; only a failure shows, as one Meta line above Send. Closing keeps the draft.
+- Tap the recipients to edit them. **Next** moves through the visible address fields to Subject and then the message. **Send** and **Close** include the last typed address even if you skipped Next. Invalid addresses stay visible for correction. Send requires at least one recipient.
+- **Attachments.** Choose a file, a photo or video, or take a photo when a camera is available. Each file can be up to 25 MB. A row shows its name and upload status. Send waits for all uploads. A failed upload offers Retry and Remove.
+- **Replying offline.** If the server suggests different To or Cc addresses when the phone reconnects, compare the two lists. Choose one and tap Send again. Bcc stays as entered. Cancel keeps both options open.
+- **Durable drafts.** After a 600 ms pause, mxr saves edits on the phone and updates the server copy if one exists. A reply started offline stays on the phone until you send it or attach a file while connected. Closing keeps the draft and references to uploaded files. If the server copy fails to update, the composer shows an error above Send and keeps the local edits.
+- **Keep each draft in its original mailbox.** Save a replacement and remove the previous local copy in one transaction. When an older local draft lacks the attachment list, check the server revision before updating it. If the revision changed, preserve both copies and let the writer review them.
 - **Send menu** (long press Send): Send later, Send and done here. **Send later** opens the time sheet (presets plus natural language, as 4.4).
 - **Safety Check.** Before sending, the daemon's safety check runs (crate `safety`). If it finds something (an attachment mentioned but missing, a recipient outside the usual circle, reply all to many people, a gap left from Draft for me), Send opens a proof sheet listing each finding with **Fix** (jumps to it) and **Send anyway**. With no findings, Send sends.
 - **Undo send.** After Send, the sheet closes at once and the inbox updates optimistically (restoring the prior snapshot on undo or error). The toast reads `Sending in 10s` with **Undo**, and a 2 pt `signal` line along the toast's bottom drains over the window. The window is 0, 5, 10 (default) or 30 s, as on the web (`UndoSendSeconds`). On Send, the app places a daemon safety hold (`POST /api/v1/mail/scheduled-sends` with `undo_window: true`, clamped to at least 60 s on the daemon clock). When the local countdown finishes, `HeldSendDelivery` releases that hold (`DELETE /api/v1/mail/scheduled-sends/{draft_id}?undo_window=true`) and sends immediately (`POST /api/v1/mail/compose/session/send`): `404` means another client cancelled it (restore UI, do not send), `422` means the daemon already started sending (do not resend, refresh), and a network error leaves delivery to the daemon safety hold. When send completes (or when SSE delivers `OperationCompleted` for `send_recovery` or `ModesChanged`), `AppStore` refreshes and bumps `mailRevision` so open person and thread views reload in place. Undo releases the hold and reopens the draft.
@@ -1029,13 +1027,12 @@ The title names the change in words. The rows are the exact items, from the same
 └───────────────────────────────────────────────┘
 ```
 
-- **Opening it.** The Search capsule in the bottom bar opens search as a sheet with its own navigation stack and **Close**. Results push inside the sheet, so closing it returns to the page underneath. A saved search picked in the Boxes sheet opens the sheet and runs its query. `mxr://search` opens it too.
+- Tap **Search** to start typing. Selecting a saved search runs it immediately. Close returns to the underlying page.
 - **Data.** The search routes and `/saved-searches/*`, `/semantic/status`.
-- **Modes.** Exact, Hybrid and Meaning, the web's words. The default matches the server's setting. When the semantic index is not ready, Meaning stays tappable and shows `The meaning index is 64% built. Try Exact or Hybrid for now.` above the results.
-- **Tokens.** Typing `from:`, `to:`, `has:attachment`, `after:` or a mode name turns into a chip in the field (iOS search tokens). Suggestions under the field offer people and labels as tokens.
-- **Results.** A page titled with the query, rows as Inbox rows, grouped and counted in conversations (`2 conversations`). Matched words in `text1` Body strong inside the secondary line. ⋯ has **Save this search**.
-- **Offline.** Exact search runs on the local cache and says `Searching what's on this phone.` Hybrid and Meaning need the server and say so.
-- **Empty.** `No mail matches "rustconf ticket".` / `Try Meaning, or fewer words.`
+- Online search offers Exact, Hybrid and Meaning. Sample mail and offline search hide options that need a server.
+- The results show a conversation count and the same rows as Inbox. Use **Save search** beside the query when available.
+- Offline search uses the exact text index on this phone. The sample inbox also understands its saved sender and attachment filters.
+- An empty search suggests fewer words or a different search mode. Sample mail suggests a name or subject in the sample inbox.
 
 ### 4.13 Settings
 

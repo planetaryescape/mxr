@@ -7,10 +7,11 @@ public struct ComposeSheetView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private let trigger: ComposeTrigger
 
-    @State private var model = ComposeModel()
+    @State private var model: ComposeModel
     @State private var showsCc = false
     @State private var showsBcc = false
     @State private var photoItems: [PhotosPickerItem] = []
@@ -22,11 +23,13 @@ public struct ComposeSheetView: View {
     @State private var showsDiscardConfirm = false
     @State private var isSending = false
     @State private var sendError: String?
+    @State private var showsDraftRecipients = false
     @State private var didFinish = false
     @FocusState private var focus: ComposeField?
 
     public init(trigger: ComposeTrigger) {
         self.trigger = trigger
+        _model = State(initialValue: trigger.inlineReply?.model ?? ComposeModel())
     }
 
     private var navigationTitle: String {
@@ -40,6 +43,17 @@ public struct ComposeSheetView: View {
 
     public var body: some View {
         composeWithPickers
+            .modifier(ReplyRecipientReview(model: model))
+            .alert("Check who gets this reply", isPresented: $showsDraftRecipients) {
+                Button("Edit recipients") { focus = .to }
+                Button("Keep draft recipients") { focus = .body }
+                Button("Cancel", role: .cancel) { dismiss() }
+            } message: {
+                Text(model.replyAudienceChange(for: trigger.kind) ?? "")
+            }
+            .onChange(of: model.cc.isEmpty) { _, empty in
+                if !empty { showsCc = true }
+            }
             .sheet(item: $proof) { item in
                 proofSheet(item)
             }
@@ -109,9 +123,10 @@ public struct ComposeSheetView: View {
         NavigationStack {
             ScrollView {
                 composeFormContent
+                    .disabled(!model.hasStarted || model.isStarting)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(theme.inkLamp.ignoresSafeArea())
+            .background(theme.inkDesk.ignoresSafeArea())
             .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
             .mxInlineTitle(navigationTitle)
             .toolbar {
@@ -132,18 +147,21 @@ public struct ComposeSheetView: View {
                             .frame(minWidth: MXHit.min, minHeight: MXHit.min)
                     }
                     .accessibilityLabel("More")
+                    .accessibilityIdentifier("compose.more")
                 }
             }
         }
         .presentationDetents([.large])
-        .presentationBackground(theme.inkLamp)
+        .presentationBackground(theme.inkDesk)
         .interactiveDismissDisabled(isSending)
         .task {
             await model.start(trigger: trigger, store: store)
             if !trigger.initialWarnings.isEmpty {
                 sendError = trigger.initialWarnings.joined(separator: " ")
             }
-            if model.to.isEmpty {
+            if model.replyAudienceChange(for: trigger.kind) != nil {
+                showsDraftRecipients = true
+            } else if model.to.isEmpty {
                 focus = .to
             } else {
                 focus = .body
@@ -152,34 +170,45 @@ public struct ComposeSheetView: View {
     }
 
     private var composeFormContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let hasCc = showsCc || !model.cc.isEmpty
+        let hasBcc = showsBcc || !model.bcc.isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
             if store.accounts.count > 1 {
                 fromRow
                 MXHairline()
             }
-            ComposeRecipientRow(label: "To", addresses: $model.to, focus: $focus, field: .to) {
+            ComposeRecipientRow(
+                label: "To", addresses: $model.to, input: $model.pendingTo, focus: $focus,
+                field: .to, next: hasCc ? .cc : hasBcc ? .bcc : .subject
+            ) {
                 HStack(spacing: 0) {
-                    if !showsCc && model.cc.isEmpty {
+                    if !hasCc {
                         Button("Cc") { showsCc = true; focus = .cc }
                             .buttonStyle(MXQuietButtonStyle(tone: .secondary))
                     }
-                    if !showsBcc && model.bcc.isEmpty {
+                    if !hasBcc {
                         Button("Bcc") { showsBcc = true; focus = .bcc }
                             .buttonStyle(MXQuietButtonStyle(tone: .secondary))
                     }
                 }
             }
             MXHairline()
-            if showsCc || !model.cc.isEmpty {
-                ComposeRecipientRow(label: "Cc", addresses: $model.cc, focus: $focus, field: .cc) { EmptyView() }
+            if hasCc {
+                ComposeRecipientRow(
+                    label: "Cc", addresses: $model.cc, input: $model.pendingCc, focus: $focus,
+                    field: .cc, next: hasBcc ? .bcc : .subject
+                ) { EmptyView() }
                 MXHairline()
             }
-            if showsBcc || !model.bcc.isEmpty {
-                ComposeRecipientRow(label: "Bcc", addresses: $model.bcc, focus: $focus, field: .bcc) { EmptyView() }
+            if hasBcc {
+                ComposeRecipientRow(
+                    label: "Bcc", addresses: $model.bcc, input: $model.pendingBcc, focus: $focus,
+                    field: .bcc, next: .subject
+                ) { EmptyView() }
                 MXHairline()
             }
             TextField("Subject", text: $model.subject)
-                .mxFont(.body)
+                .mxFont(.heading)
                 .foregroundStyle(theme.text1)
                 .focused($focus, equals: .subject)
                 .submitLabel(.next)
@@ -213,13 +242,14 @@ public struct ComposeSheetView: View {
                 Text("From")
                     .mxFont(.meta)
                     .foregroundStyle(theme.text3)
-                    .frame(width: 40, alignment: .leading)
+                    .frame(minWidth: 40, alignment: .leading)
                 if let account = store.account(for: model.accountID) {
                     MXAccountMark(tag: account.shortTag, slot: store.accountSlot(for: account.id))
                     Text("\(account.name) · \(model.fromAddress ?? account.email)")
                         .mxFont(.body)
                         .foregroundStyle(theme.text1)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                        .truncationMode(.middle)
                 } else {
                     Text(model.fromAddress ?? "Choose an account")
                         .mxFont(.body)
@@ -338,7 +368,7 @@ public struct ComposeSheetView: View {
         case .uploading:
             return "\(MailText.bytes(attachment.size)) · Uploading"
         case .uploaded(_, let sizeBytes):
-            return MailText.bytes(sizeBytes)
+            return sizeBytes > 0 ? MailText.bytes(sizeBytes) : "Attached"
         case .failed(let reason):
             return "Did not upload. \(reason)"
         }
@@ -440,7 +470,9 @@ public struct ComposeSheetView: View {
         }
         .menuStyle(.button)
         .buttonStyle(.mxPrimary)
-        .disabled(isSending || model.isStarting || model.uploadingCount > 0)
+        .disabled(isSending || model.isStarting || model.uploadingCount > 0 || !model.hasAnyRecipient)
+        .accessibilityLabel("Send")
+        .accessibilityIdentifier("compose.send")
         .accessibilityHint("Long press for Send later")
     }
 
@@ -470,6 +502,7 @@ public struct ComposeSheetView: View {
         guard !isSending else { return }
         MXHaptics.shared.sendPressed()
         sendError = nil
+        model.commitRecipients()
         let recipients = model.allRecipients
         guard !recipients.isEmpty else {
             sendError = "Add at least one recipient."
@@ -534,16 +567,24 @@ public struct ComposeSheetView: View {
     }
 
     private func closeOut() {
-        guard !didFinish else { return }
+        guard !didFinish else {
+            trigger.inlineReply?.returnFromComposer(nil)
+            return
+        }
+        model.commitRecipients()
         let model = model
         let isFreshEmpty = model.isEmpty && trigger.draftID == nil
+        trigger.inlineReply?.returnFromComposer(isFreshEmpty ? nil : model)
         let store = store
         Task {
+            guard let profile = model.profile, profile.store === store else { return }
             if isFreshEmpty {
                 await model.discard()
             } else {
                 await model.saveNow()
-                if !store.isSampleMode, let drafts = try? await store.api.fetchDrafts() {
+                guard profile.store != nil else { return }
+                if model.threadID != nil { store.savedReplyRevision &+= 1 }
+                if !store.isSampleMode, let drafts = try? await profile.api.fetchDrafts(), profile.store != nil {
                     store.drafts = drafts
                 }
             }
@@ -711,25 +752,31 @@ struct ComposeProof: Identifiable {
 struct ComposeRecipientRow<Accessory: View>: View {
     @Environment(AppStore.self) private var store
     @Environment(\.mxTheme) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     let label: String
     @Binding var addresses: [String]
+    @Binding var input: String
     var focus: FocusState<ComposeField?>.Binding
     let field: ComposeField
+    let next: ComposeField
     @ViewBuilder let accessory: () -> Accessory
 
-    @State private var input = ""
     @State private var suggestions: [MxrContactSuggestion] = []
 
     init(
         label: String,
         addresses: Binding<[String]>,
+        input: Binding<String>,
         focus: FocusState<ComposeField?>.Binding,
         field: ComposeField,
+        next: ComposeField,
         @ViewBuilder accessory: @escaping () -> Accessory
     ) {
         self.label = label
         self._addresses = addresses
+        self._input = input
+        self.next = next
         self.focus = focus
         self.field = field
         self.accessory = accessory
@@ -737,39 +784,15 @@ struct ComposeRecipientRow<Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: MXSpace.s) {
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: MXSpace.xs))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: MXSpace.s))
+            layout {
                 Text(label)
                     .mxFont(.meta)
                     .foregroundStyle(theme.text3)
-                    .frame(width: 40, alignment: .leading)
-                    .frame(minHeight: MXHit.min)
-                MailFlowLayout {
-                    ForEach(Array(addresses.enumerated()), id: \.offset) { offset, address in
-                        chip(address, at: offset)
-                    }
-                    TextField(addresses.isEmpty ? "Type a name or address" : "", text: $input)
-                        .mxFont(.body)
-                        .foregroundStyle(theme.text1)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.emailAddress)
-                        .textContentType(.emailAddress)
-                        .submitLabel(.next)
-                        .focused(focus, equals: field)
-                        .frame(minWidth: 140, minHeight: MXHit.min)
-                        .onSubmit { commit() }
-                        .onChange(of: input) { _, value in
-                            if let last = value.last, last == "," || last == ";" || (last == " " && value.contains("@")) {
-                                commit()
-                            }
-                        }
-                        .onKeyPress(.delete) {
-                            guard input.isEmpty, !addresses.isEmpty else { return .ignored }
-                            addresses.removeLast()
-                            return .handled
-                        }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minWidth: 40, minHeight: typeSize.isAccessibilitySize ? nil : MXHit.min, alignment: .leading)
+                recipients
                 accessory()
             }
             .padding(.horizontal, MXSpace.pageX)
@@ -817,15 +840,76 @@ struct ComposeRecipientRow<Accessory: View>: View {
         }
     }
 
+    private var recipients: some View {
+        let collapsed = !addresses.isEmpty && input.isEmpty && focus.wrappedValue != field && addresses.allSatisfy(ComposeAddress.isValid)
+        return MailFlowLayout {
+            if !collapsed {
+                ForEach(Array(addresses.enumerated()), id: \.offset) { offset, address in
+                    chip(address, at: offset)
+                }
+            }
+            ZStack(alignment: .leading) {
+                TextField(addresses.isEmpty ? "Type a name or address" : "", text: $input)
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.emailAddress)
+                    .textContentType(.emailAddress)
+                    .submitLabel(.next)
+                    .focused(focus, equals: field)
+                    .frame(minHeight: MXHit.min)
+                    .accessibilityLabel(label)
+                    .onSubmit {
+                        commit()
+                        focus.wrappedValue = next
+                    }
+                    .onChange(of: input) { _, value in
+                        if let last = value.last, last == "," || last == ";" || (last == " " && value.contains("@")) {
+                            commit()
+                        }
+                    }
+                    .onKeyPress(.delete) {
+                        guard input.isEmpty, !addresses.isEmpty else { return .ignored }
+                        addresses.removeLast()
+                        return .handled
+                    }
+                    .accessibilityIdentifier("compose.recipient.\(label)")
+                    .accessibilityHidden(collapsed)
+                if collapsed { addressSummary }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var addressSummary: some View {
+        Button {
+            focus.wrappedValue = field
+        } label: {
+            HStack(spacing: MXSpace.s) {
+                if let first = addresses.first {
+                    MXAvatar(name: displayName(first), size: MXSize.countHeight)
+                }
+                Text(addresses.map(displayName).joined(separator: ", "))
+                    .mxFont(.body)
+                    .foregroundStyle(theme.text1)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: MXHit.min, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Edit \(label)")
+        .accessibilityValue(addresses.joined(separator: ", "))
+    }
+
     private func chip(_ address: String, at offset: Int) -> some View {
         let valid = ComposeAddress.isValid(address)
         let display = displayName(address)
         return HStack(spacing: MXSpace.xs) {
-            Text(MXInitials.from(display))
-                .mxFont(.meta, weight: 650)
-                .foregroundStyle(theme.text3)
+            MXAvatar(name: display, size: MXSize.countHeight)
             Text(display)
-                .mxFont(.meta)
+                .mxFont(.control)
                 .foregroundStyle(valid ? theme.text1 : theme.danger)
                 .lineLimit(1)
             Button {
@@ -833,7 +917,7 @@ struct ComposeRecipientRow<Accessory: View>: View {
             } label: {
                 MXIcon(.close, size: .meta)
                     .foregroundStyle(theme.text3)
-                    .frame(width: 24, height: 24)
+                    .frame(width: MXHit.min, height: MXHit.min)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -841,12 +925,12 @@ struct ComposeRecipientRow<Accessory: View>: View {
         }
         .padding(.leading, MXSpace.s)
         .padding(.trailing, MXSpace.xxs)
-        .frame(minHeight: MXSize.chipHeight - 4)
-        .overlay(
-            RoundedRectangle(cornerRadius: MXRadius.control, style: .continuous)
-                .strokeBorder(valid ? theme.rule : theme.danger, lineWidth: 1)
-        )
-        .padding(.vertical, 6)
+        .frame(minHeight: MXSize.chipHeight)
+        .background(theme.inkLamp, in: Capsule())
+        .overlay {
+            if !valid { Capsule().strokeBorder(theme.danger, lineWidth: 1) }
+        }
+        .frame(minHeight: MXHit.min)
         .accessibilityElement(children: .combine)
         .accessibilityValue(valid ? "" : "Not a valid address")
     }
@@ -861,19 +945,13 @@ struct ComposeRecipientRow<Accessory: View>: View {
     }
 
     private func commit() {
-        let cleaned = input.trimmingCharacters(in: CharacterSet(charactersIn: " ,;\n\t"))
-        input = ""
-        guard !cleaned.isEmpty else { return }
-        add(cleaned)
+        ComposeAddress.commit(&input, into: &addresses)
+        suggestions = []
     }
 
     private func add(_ address: String) {
-        let bare = ComposeAddress.bare(address).lowercased()
-        if !addresses.contains(where: { ComposeAddress.bare($0).lowercased() == bare }) {
-            addresses.append(address)
-        }
-        input = ""
-        suggestions = []
+        input = address
+        commit()
     }
 
     private func lookUp(_ text: String) async {

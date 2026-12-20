@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 public enum MxrAPIError: Error, LocalizedError, Sendable, Equatable {
     case invalidURL
@@ -76,14 +77,21 @@ public actor MxrAPIClient {
     public static let expectedProtocol = 39
     public static let protocolHeader = "x-mxr-protocol"
 
-    private var credentials: MxrCredentials?
+    private let credentialStorage: OSAllocatedUnfairLock<MxrCredentials?>
+    private var credentials: MxrCredentials? {
+        get { currentCredentials() }
+        set { credentialStorage.withLock { $0 = newValue } }
+    }
+    private let credentialSource: MxrAPIClient?
     private let session: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
     private var inlineETags: [String: String] = [:]
+    private var workspaceObserver: (@Sendable (MxrCredentials) -> Void)?
 
     public init(credentials: MxrCredentials? = nil, protocolClasses: [AnyClass]? = nil) {
-        self.credentials = credentials
+        self.credentialStorage = OSAllocatedUnfairLock(initialState: credentials)
+        self.credentialSource = nil
         let config = URLSessionConfiguration.default
         if let protocolClasses { config.protocolClasses = protocolClasses }
         config.timeoutIntervalForRequest = 20
@@ -95,12 +103,32 @@ public actor MxrAPIClient {
         self.encoder = MxrJSON.makeEncoder()
     }
 
+    init(boundTo credentials: MxrCredentials, sharingTransportWith source: MxrAPIClient) {
+        self.credentialStorage = OSAllocatedUnfairLock(initialState: credentials)
+        self.credentialSource = source
+        self.session = source.session
+        self.decoder = MxrJSON.makeDecoder()
+        self.encoder = MxrJSON.makeEncoder()
+    }
+
+    private func checkBinding() throws {
+        guard let credentialSource else { return }
+        guard let credentials, let active = credentialSource.currentCredentials(),
+              active.cacheNamespace == credentials.cacheNamespace, active.accessToken == credentials.accessToken else {
+            throw MxrAPIError.unauthorized("The connected mailbox changed.")
+        }
+    }
+
     public func updateCredentials(_ newCredentials: MxrCredentials?) {
         self.credentials = newCredentials
     }
 
-    public func currentCredentials() -> MxrCredentials? {
-        credentials
+    public func observeWorkspaceChanges(_ observer: (@Sendable (MxrCredentials) -> Void)?) {
+        workspaceObserver = observer
+    }
+
+    public nonisolated func currentCredentials() -> MxrCredentials? {
+        credentialStorage.withLock { $0 }
     }
 
     public static func normalizeBaseURL(_ raw: String) throws -> URL {
@@ -780,10 +808,14 @@ public actor MxrAPIClient {
             "/api/v1/mail/attachments/transfer/metadata",
             body: MetaBody(message_id: messageID, attachment_id: attachmentID)
         )
+        guard meta.message_id == messageID, meta.attachment_id == attachmentID, meta.max_chunk_bytes > 0 else {
+            throw MxrAPIError.decodingFailed("Invalid attachment details.")
+        }
         var assembled = Data()
         var offset: UInt64 = 0
-        let chunkLen = max(meta.max_chunk_bytes, 65536)
         while offset < meta.length_bytes {
+            try Task.checkCancellation()
+            let chunkLen = min(meta.max_chunk_bytes, meta.length_bytes - offset)
             let chunk: MxrAttachmentChunk = try await get(
                 "/api/v1/mail/attachments/transfer/chunk",
                 query: [
@@ -793,9 +825,16 @@ public actor MxrAPIClient {
                     URLQueryItem(name: "length", value: String(chunkLen))
                 ]
             )
-            guard let bytes = Data(base64Encoded: chunk.data_base64), !bytes.isEmpty else { break }
+            guard chunk.message_id == messageID, chunk.attachment_id == attachmentID, chunk.offset == offset,
+                  let bytes = Data(base64Encoded: chunk.data_base64), UInt64(bytes.count) == chunkLen else {
+                throw MxrAPIError.decodingFailed("Incomplete attachment. Try the download again.")
+            }
             assembled.append(bytes)
-            offset += UInt64(bytes.count)
+            offset += chunkLen
+        }
+        let digest = SHA256.hash(data: assembled).map { String(format: "%02x", $0) }.joined()
+        guard digest == meta.sha256 else {
+            throw MxrAPIError.decodingFailed("The downloaded file differs from the original. Try again.")
         }
         return (assembled, meta.filename, meta.mime_type)
     }
@@ -1506,6 +1545,7 @@ public actor MxrAPIClient {
         baseHost: String,
         captureWorkspace: Bool
     ) async throws -> (Data, HTTPURLResponse) {
+        try checkBinding()
         var req = req
         req.setValue(String(Self.expectedProtocol), forHTTPHeaderField: Self.protocolHeader)
         let data: Data
@@ -1518,13 +1558,16 @@ public actor MxrAPIClient {
         guard let http = response as? HTTPURLResponse else {
             throw MxrAPIError.unreachable(baseHost)
         }
-        if captureWorkspace,
+        try checkBinding()
+        if captureWorkspace, credentialSource == nil,
            let wsHeader = http.value(forHTTPHeaderField: "x-mxr-workspace"),
            let wsData = wsHeader.data(using: .utf8),
            let ws = try? decoder.decode(MxrWorkspaceIdentity.self, from: wsData),
            let current = credentials,
            current.workspaceID != ws.workspace_id || current.recoveryGeneration != ws.recovery_generation {
-            self.credentials = current.updatingWorkspace(id: ws.workspace_id, generation: ws.recovery_generation)
+            let updated = current.updatingWorkspace(id: ws.workspace_id, generation: ws.recovery_generation)
+            self.credentials = updated
+            workspaceObserver?(updated)
         }
         if (200...299).contains(http.statusCode) {
             return (data, http)

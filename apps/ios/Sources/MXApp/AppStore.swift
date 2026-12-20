@@ -88,6 +88,7 @@ public struct ComposeTrigger: Identifiable, Hashable, Sendable {
     public let initialAttachments: [InitialComposeAttachment]
     public let initialWarnings: [String]
     public let sharedPayloadID: String?
+    var inlineReply: MailReplyDraft?
 
     public init(
         kind: String = "new",
@@ -132,6 +133,7 @@ public final class AppStore {
     public let sse: MxrSSEClient
 
     public var credentials: MxrCredentials?
+    private(set) var isSigningOut = false
     public var selectedAccountID: String?
 
     public var themeModeRaw: String {
@@ -212,6 +214,7 @@ public final class AppStore {
 
     public var activeToast: UndoToastState?
     public var activeCompose: ComposeTrigger?
+    var savedReplyRevision = 0
     public var showSyncSheet: Bool = false
     public var showSearchSheet: Bool = false
     public var pendingDeepLinkRoute: AppRoute?
@@ -287,11 +290,6 @@ public final class AppStore {
     public var afterAction: AfterActionChoice { AfterActionChoice(rawValue: afterActionRaw) ?? .nextItem }
     public var htmlDefault: HTMLDefaultChoice { HTMLDefaultChoice(rawValue: htmlDefaultRaw) ?? .auto }
     public var remoteImagePolicy: RemoteImagePolicy { RemoteImagePolicy(rawValue: remoteImagePolicyRaw) ?? .ask }
-
-    public var freshCodes: [MxrOneTimeCode] {
-        let cutoff = Date().addingTimeInterval(-900)
-        return codes.filter { $0.received_at >= cutoff || $0.expires_at > Date() }
-    }
 
     public var selectedAccount: MxrAccountSummary? {
         guard let selectedAccountID else { return nil }
@@ -432,8 +430,13 @@ public final class AppStore {
     }
 
     public func signOut() async {
+        guard !isSigningOut else { return }
+        isSigningOut = true
+        defer { isSigningOut = false }
         prefetchTask?.cancel()
         prefetchTask = nil
+        activeCompose = nil
+        dismissToast()
         await sse.stop()
         sseStarted = false
         if let creds = credentials, !creds.isSampleMode {
@@ -446,6 +449,7 @@ public final class AppStore {
         keychain.delete()
         await api.updateCredentials(nil)
         credentials = nil
+        StagedMailAttachment.clearTemporaryCopies()
         accounts = []
         accountAddresses = [:]
         selectedAccountID = nil
@@ -467,12 +471,27 @@ public final class AppStore {
         isSSEConnected = false
     }
 
+    func syncClientCredentials() {
+        guard let updated = api.currentCredentials() else { return }
+        adoptClientCredentials(updated)
+    }
+
+    func adoptClientCredentials(_ updated: MxrCredentials) {
+        guard !isSigningOut, let current = credentials, updated != current,
+              updated.serverURL == current.serverURL, updated.accessToken == current.accessToken else { return }
+        credentials = updated
+        try? keychain.save(updated)
+    }
+
     public func bootstrapAuthenticated(_ creds: MxrCredentials, verifyFirst: Bool) async {
         if creds.isSampleMode {
             enterSampleMode()
             return
         }
         await api.updateCredentials(creds)
+        await api.observeWorkspaceChanges { [weak self] _ in
+            Task { @MainActor in self?.syncClientCredentials() }
+        }
         if verifyFirst {
             if let verified = try? await api.authenticate(
                 serverURL: creds.serverURL,
@@ -568,10 +587,7 @@ public final class AppStore {
             MXNotificationManager.shared.seedDeliveredIDs(from: now, codes: cds)
             Task { await syncPushRegistration() }
 
-            if let updated = await api.currentCredentials(), updated != credentials {
-                credentials = updated
-                try? keychain.save(updated)
-            }
+            syncClientCredentials()
 
             await cache.saveSnapshot(accs, key: "accounts", namespace: ns)
             await cache.saveSnapshot(fresh, key: "freshness", namespace: ns)
@@ -735,6 +751,7 @@ public final class AppStore {
         async let threadTask: MxrThreadResponse? = Self.fetchOptionalThread(api: api, threadID: threadID)
 
         let (msgs, now, inbox, dr, fresh, thread) = await (msgsTask, nowTask, inboxTask, draftsTask, freshTask, threadTask)
+        guard credentials?.cacheNamespace == ns else { return }
         if let msgs {
             messagesData = msgs
             messagesLoadFailed = false
@@ -1002,6 +1019,7 @@ public final class AppStore {
     }
 
     public func showToast(_ toast: UndoToastState) {
+        if toast.canUndo { litRowID = nil }
         toastDismissTask?.cancel()
         activeToast = toast
         toastDismissTask = Task { [weak self] in

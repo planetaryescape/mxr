@@ -1,22 +1,26 @@
-# Publish the TypeScript bridge client SDK (`mxr-client`)
+# Switch Raycast Store export onto the published `mxr-client` npm package
 
-**Status:** open · **Severity:** low · **Found:** 2026-12-17
+**Status:** open · **Severity:** low · **Found:** 2026-12-17 · **Updated:** 2026-12-20
 
-`packages/mxr-client` (`mxr-client`) now holds the canonical
-OpenAPI-generated bridge types (`src/generated.ts`), the runtime-agnostic
-typed client (`createMxrClient`, `BridgeRequestError`, `parseBridgeError`,
-`parseWorkspace`, `SseParser`, `subscribeBridgeEvents`, `fetchLocalToken`) and
-the Node disk-discovery entrypoint (`mxr-client/node`). Both
-`apps/web` and `apps/raycast` consume it directly in this repository.
+`packages/mxr-client` (`mxr-client`) holds the canonical OpenAPI-generated
+bridge types (`src/generated.ts`), the runtime-agnostic typed client
+(`createMxrClient`, `MxrError`, `BridgeRequestError`, `parseBridgeError`,
+`parseWorkspace`, `SseParser`, `subscribeBridgeEvents`, `fetchLocalToken`),
+and the Node disk-discovery entrypoint (`mxr-client/node`).
 
-## Remaining work before public npm release
+## Completed
 
-- Settle the public `createMxrClient` API after dogfooding in `apps/web` and
-  `apps/raycast`.
-- Flip `packages/mxr-client/package.json` from `"private": true` to public and
-  add a release/publish job.
+- Settled and verified the public `createMxrClient` API through `apps/web`,
+  `apps/raycast`, and `scripts/check-mxr-client.sh` (`publint --strict` and
+  `attw --profile esm-only`).
+- Published `mxr-client@0.1.2` publicly on npm and wired `packages/mxr-client`
+  into `release-please-config.json` (`mxr-client-v*`) and
+  `.github/workflows/publish-packages.yml` (`publish-npm` with OIDC provenance).
+
+## Remaining follow-up
+
 - Switch `apps/raycast/scripts/export-store.mjs` from vendoring
-  `src/shared/mxr-client/` to depending on the published npm package once it is
-  on npm.
+  `src/shared/mxr-client/` to depending on the published `mxr-client` npm
+  package once the Raycast Store submission updates its `package.json`.
 - Keep `crates/client` (`mxr-client`) internal (`publish = false`) and defer
   SDKs for other languages until external builders ask for them.

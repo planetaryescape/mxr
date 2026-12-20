@@ -1,5 +1,9 @@
 # mxr-client
 
+```bash
+npm install mxr-client
+```
+
 Typed TypeScript client for the mxr local HTTP bridge (`mxr-web`). Zero runtime
 dependencies. Requires Node `>=20` for `/node` helpers or any modern Fetch
 runtime (browsers, Bun, Deno, Node) for the root export.

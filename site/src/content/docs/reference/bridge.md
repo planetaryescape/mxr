@@ -796,12 +796,17 @@ websocat -H "Authorization: Bearer $MXR_TOKEN" \
   ws://mxr.localhost:$MXR_PORT/api/v1/events
 ```
 
-## TypeScript client (`packages/mxr-client`)
+## TypeScript client (`mxr-client`)
 
-The repository ships a zero-dependency TypeScript client in `packages/mxr-client`
-(`mxr-client`) used by both the web app and the Raycast
-extension. Its root export is runtime-agnostic (browser, Bun, Deno and Node) and
-its `/node` export discovers local `bridge-port` and `bridge-token` files on disk:
+```bash
+npm install mxr-client
+```
+
+Install [`mxr-client`](https://www.npmjs.com/package/mxr-client) (source in
+`packages/mxr-client`), the zero-dependency TypeScript client used by both the
+web app and the Raycast extension. Its root export is runtime-agnostic
+(browser, Bun, Deno and Node) and its `/node` export discovers local
+`bridge-port` and `bridge-token` files on disk:
 
 ```ts
 import { createLocalMxrClient } from "mxr-client/node";

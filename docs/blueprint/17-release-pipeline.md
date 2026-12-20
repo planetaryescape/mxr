@@ -368,7 +368,9 @@ Each archive contains:
 
 `github-release` does not wait on either Homebrew job. Publishing comes first, so the tap never points at a draft's assets, and a Homebrew failure never unpublishes a release. The cost is that "published" does not mean "tap updated": a release can be live while Homebrew is still on the previous version until `homebrew` succeeds.
 
-The build job has no Rust cache step: each release runs on a new tag, and a tag cannot restore another tag's cache, so it never restored one.
+The build and signed desktop jobs have no Rust cache or `cache: npm` step: each release runs on a new tag, so a tag cannot restore another tag's cache, and on the self-hosted Mac runner `~/.npm` is already warm on disk (enforced by `scripts/release_workflow_test.sh`).
+
+Independent packages under `packages/` (nine Rust crates plus `packages/mxr-client`) are versioned in `release-please-config.json` and published via `.github/workflows/publish-packages.yml`: Rust `<crate>-v*` tags publish to crates.io, and `mxr-client-v*` tags publish `mxr-client` to npm with `id-token: write` OIDC provenance.
 
 ---
 

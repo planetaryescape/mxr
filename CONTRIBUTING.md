@@ -55,9 +55,10 @@ bash scripts/release_workflow_test.sh
 `.cargo/config.toml` sets `target-dir = "target-cli"`, so every root-workspace
 `Swatinem/rust-cache@v2` step must set `workspaces: ". -> target-cli"` (or
 `". -> target-cli/llvm-cov-target"` for `coverage`) and restrict writes with
-`save-if: ${{ github.ref == 'refs/heads/main' }}`. `release.yml` and
-`desktop-signed.yml` must not use `Swatinem/rust-cache`, and `Test (fast / no semantic)`
-reuses `target-cli/debug/mxr` from `cargo nextest` instead of running `cargo build`.
+`save-if: ${{ github.ref == 'refs/heads/main' }}`. `release.yml` and `desktop-signed.yml` must not use `Swatinem/rust-cache` or
+`cache: npm` (both run on new tags and on the self-hosted Mac runner where
+`~/.npm` is already warm on disk), and `Test (fast / no semantic)` reuses
+`target-cli/debug/mxr` from `cargo nextest` instead of running `cargo build`.
 
 When adding an MCP tool, register its authority in
 `crates/assistant/src/gate.rs` and its step wording in
@@ -519,13 +520,15 @@ generated pages under `reference/cli/`.
 
 The OpenAPI generator uses Cargo when available and otherwise retains
 `site/public/openapi.json`. For prose-only work, that committed spec is enough.
-When changing HTTP routes or transported protocol types, regenerate both clients
-and run the web crate's contract tests:
+When changing HTTP routes or transported protocol types, regenerate the OpenAPI
+spec and `packages/mxr-client/src/generated.ts`, then run the SDK and web
+crate contract tests:
 
 ```bash
 site/scripts/dump-openapi-spec.sh
 npm --prefix apps/web ci
 npm --prefix apps/web run gen:types
+bash scripts/check-mxr-client.sh
 scripts/cargo-test -p mxr-web --tests
 ```
 

@@ -32,6 +32,8 @@ mxr serve pair approve REQUEST_ID --dry-run --format json
 mxr serve pair approve REQUEST_ID --confirm --format json
 ```
 
+The app saves your server URL and access key in this iPhone's keychain. They can be read after the first unlock following a restart, so background checks still run while the phone is locked. They do not move to a new phone through iCloud Keychain or a backup, so give each phone its own key or pairing. If the phone cannot save a new key, the app keeps you signed in and tries the save again on the next refresh. Signing out deletes the saved key from the phone.
+
 To try the app without connecting a server, tap **Try with sample mail** on the welcome screen. The sample mail is fictional and sends no email. To leave it, tap **Boxes** → **Connect your server** → **Leave and connect**. Changes you made to the sample mail are lost.
 
 ## Open Inbox by date

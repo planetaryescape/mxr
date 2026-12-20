@@ -129,6 +129,31 @@ module.exports = ({ bridge, render, row, nativeEditor, raycast, toasts }) => {
     await closeReply(view, calls);
   });
 
+  test("the split editor shows the full HTML-only message without loading remote images", async () => {
+    const calls = serve({
+      thread: () => ({
+        messages: source.messages,
+        bodies: [
+          {
+            message_id: "m-a",
+            text_html: '<p>Check the column.</p><script>ignored()</script><p>New totals &amp; dates</p><img src="https://tracker.example/pixel">',
+            attachments: [],
+          },
+        ],
+      }),
+    });
+    const view = await render(form());
+    await waitForView(() => assert.ok(action(view, "Write Side by Side")));
+    let input;
+    nativeEditor.editReply = async (channel) => {
+      input = await readPanel(channel);
+      return { body: "", send: false };
+    };
+    await act(async () => action(view, "Write Side by Side").onAction());
+    assert.equal(input.original, "Check the column.\n\nNew totals & dates");
+    await closeReply(view, calls);
+  });
+
   test("a send from the split editor uses the same checks and stops at an unfilled gap", async () => {
     const calls = serve();
     const view = await render(form());

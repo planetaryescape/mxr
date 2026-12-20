@@ -83,6 +83,27 @@ ASC_KEY_PATH=/path/to/AuthKey_<key-id>.p8 \
 node apps/ios/scripts/release.mjs "Short beta release notes for testers."
 ```
 
+The script refuses empty notes and notes that say "bug fixes and improvements". It then:
+
+1. Registers the bundle ID if it is missing and runs `xcodegen generate`.
+2. Archives with the build number set to the current UTC time (`YYYYMMDDHHMM`, for example `202612201607`). `MARKETING_VERSION` stays as set in `project.yml`.
+3. Exports and uploads the build for internal testing only.
+4. Waits up to 60 minutes for App Store Connect to mark the build `VALID`.
+5. Writes your notes as the build's "What to Test" text (`en-GB`).
+6. Adds the build to the `Personal` internal group, and creates that group if it is missing.
+
+When `agent-work` is on `PATH`, the archive and export run through its build queue. Do not wrap the script in `agent-work run`. Time spent waiting in the queue counts toward any timeout around the command.
+
+| Variable | Default | Use |
+|---|---|---|
+| `MXR_TESTFLIGHT_GROUP` | `Personal` | Internal group that gets the build |
+| `MXR_APP_STORE_ELIGIBLE=1` | unset | Export a build that can also go to external testers and the App Store |
+| `MXR_ARCHIVE_ONLY=1` | unset | Build the signed archive and stop before upload |
+| `MXR_BUILD_WRAPPER` | `agent-work run --` when found | Command that runs `xcodebuild`. Set `none` to run it directly |
+| `MXR_DEVELOPMENT_TEAM` | `ASC_TEAM_ID`, else `WAVMJLFY95` | Signing team |
+
+release-please does not version or upload the iPhone app. A merge to `main` and a tagged mxr release leave TestFlight unchanged until someone runs this script.
+
 If you already built a signed archive and only want to upload it, set `RELEASE_STAMP=<timestamp>` and still pass the required tester notes argument:
 
 ```bash

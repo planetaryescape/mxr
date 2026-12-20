@@ -267,6 +267,9 @@ Boxes                                      Done
 │ [doc.text]       │ │ [arrow.down]  23 │
 │ Archive          │ │ Arrivals         │
 └──────────────────┘ └──────────────────┘
+┌─────────────────────────────────────────┐
+│ ask        Ask                         › │
+└─────────────────────────────────────────┘
 Mailboxes                                      (Title)
 ┌─────────────────────────────────────────┐
 │ tray       All inbox                49 › │
@@ -276,22 +279,30 @@ Mailboxes                                      (Title)
 │ doc        Drafts                    2 › │
 │ paperplane Sent                        › │
 │ tray.full  All mail                    › │
+│ block      Spam                        › │
 │ trash      Trash                       › │
+│ subs       Subscriptions               › │
 └─────────────────────────────────────────┘
+Categories                                      one card, when the account has categories
+More                                            Owed, Focus, Promises, Deliveries, Activity, Analytics
 Labels                                          one card, 6 pt colour square before each name
 Saved searches                                  one card
 You
 ┌─────────────────────────────────────────┐
 │ person.2   Accounts                  2 › │
+│ tune       Rules                       › │
 │ gearshape  Settings                    › │
 └─────────────────────────────────────────┘
 ```
 
 - The smart boxes use two columns, or one at accessibility sizes. The sheet uses `inkDesk` so each `inkLamp` card stands out. The 36 pt icons match the Inbox bundles. People counts replies owed, To do counts items due now, Updates counts unseen items, Reading counts tonight's issues and Arrivals counts new mail since the last visit. Archive has no count.
-- **Mailboxes.** One card of 50 pt rows: All inbox (unread count), Starred, Snoozed (count), Reply later, Drafts (count), Sent, All mail, Trash. Each row has its glyph in `signal`, the name in Body, the count in Meta and a chevron.
+- **Ask.** One row under the tiles opens Ask.
+- **Mailboxes.** One card of 50 pt rows: All inbox (unread count), Starred, Snoozed (count), Reply later, Drafts (count), Sent, All mail, Spam, Trash, Subscriptions. Sent, Spam and Trash show only when the Inbox sidebar has those system labels (`BoxesSheet.mailboxEntries`). Each row has its glyph in `signal`, the name in Body, the count in Meta and a chevron.
+- **Categories.** The categories from the Inbox mailbox's sidebar, with unread counts. Hidden when there are none.
+- **More.** Owed, Focus, Promises, Deliveries, Activity and Analytics.
 - **Labels.** The labels from the Inbox mailbox's sidebar, with unread counts. Hidden when there are none.
 - **Saved searches.** Each one closes the sheet, opens the search sheet and runs the saved query. Hidden when there are none.
-- **You.** Accounts (with the number of accounts) and Settings.
+- **You.** Accounts (with the number of accounts), Rules and Settings.
 - In sample mode, a primary **Connect your server** button ends the sheet.
 
 ### 3.3 Root page header
@@ -346,7 +357,7 @@ One toast at a time, `MXUndoToast`, attached to `MainShellView` over the one nav
 These rules shape every screen, so they sit here rather than in each screen.
 
 - **Transport.** HTTPS to the server URL. Every request sends the access credential as the bearer token. The mail API is under `/api/v1/mail/...`. Changes stream over SSE from `/api/v1/events/stream`, and `/api/v1/changes` catches up from a cursor after a gap. Before writing a client call, check the handler (AGENTS.md, "Source of truth"); this spec names routes to orient the builder, not to define them.
-- **Cache.** A local SQLite store (`MxrCacheStore`, on the system SQLite3 library) keyed by server and workspace (`cacheNamespace`). It keeps a snapshot of what each screen shows: the Inbox home's data, people, to-dos, updates digest, reading edition, records and mailbox pages. A thread and its bodies are cached when BK opens it. After each refresh on a network that is not expensive or constrained (Wi-Fi, in practice), the app fetches the threads behind the top 50 rows of the Inbox home, People and To do into the cache (`AppStore+Prefetch.swift`). It skips a thread whose cached copy is newer than its row. Cold start reads the cache before the first frame.
+- **Cache.** A local SQLite store (`MxrCacheStore`, on the system SQLite3 library) keyed by server and workspace (`cacheNamespace`). It keeps a snapshot of what each screen shows: the Inbox home's data, people, to-dos, updates digest, reading edition, records and mailbox pages. A thread and its bodies are cached when BK opens it. After each refresh on a network that is not expensive or constrained (Wi-Fi, in practice), the app fetches up to 50 threads into the cache, taken in order from the Inbox home, People and To do (`AppStore+Prefetch.swift`). It skips a thread whose cached copy is newer than its row. Cold start reads the cache before the first frame.
 - **Offline.** Reading, searching the cache (Exact only) and drafting work offline. Done, Archive and to-do changes work offline and queue in an outbox with idempotency keys. Rows act at once and the freshness line counts the waiting changes. Drafts started offline stay on the phone and fill recipients from the cached thread (including `Reply-To` metadata and cached per-account addresses). Sending requires the server. Tapping Send offline keeps the draft on the phone (`ComposeError.notOnServer`). A queued change that the server rejects later comes back as a toast with the reason and the row returns to its place.
 - **Offline banner.** Under the navigation bar on root pages, as an overlay that never shifts the list: one line of meta on `inkRoom`, `Offline. Showing mail from 21:04.` A server that answers with a protocol mismatch says `This server runs an older mxr. Update it to 0.x or later.` with the version the app needs.
 - **Credentials.** In the Keychain, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, never in `UserDefaults` or the cache. Signing out runs the server's `Cleanup` with the cleanup secret, then deletes the Keychain items and the cache.
@@ -882,14 +893,14 @@ The title names the change in words. The rows are the exact items, from the same
 - **Data.** `/api/v1/mail/places/{place}`, `/places/{place}/sweep`, plus the mailbox routes in `routes_v6.rs`.
 - **Row.** Avatar, senders with count, mode marks and time in the trail, subject as the secondary line. Settings › Density › "Show snippet" adds the snippet after the subject on the same line in `text3`.
 - **One unit.** Lists count conversations, and the reader says `2 of 49` in the same unit (D132).
-- **Multi-select.** Select in the ⋯ menu selects rows, and so does a two-finger pan down the list, as in Mail: the first row under the fingers and every row the pan crosses join the selection. Drafts and Snoozed do not offer either. Selected rows show a `selection` fill and a 22 pt check in the lead. The bottom bar hides and a bottom toolbar takes its place: Done here, Mark read, the selection count (`3 selected`), and Trash. A batch of more than 10 conversations goes through the proof sheet first. A smaller batch applies at once and shows the Undo toast.
+- **Multi-select.** Select in the ⋯ menu selects rows, and so does a two-finger pan down the list, as in Mail: the first row under the fingers and every row the pan crosses join the selection. Drafts, Snoozed and Reply later do not offer either. Selected rows show a `selection` fill and a 22 pt check in the lead. The bottom bar hides and a bottom toolbar takes its place: Done here, Mark read, the selection count (`3 selected`), and Trash. A batch of more than 10 conversations goes through the proof sheet first. A smaller batch applies at once and shows the Undo toast.
 - **Starred.** Same rows, star glyph in `star`.
 - **Sent.** Row shows recipients (`To Pat, Ann`) as the primary line.
-- **Drafts.** Row primary is the recipients or `No recipients`, secondary the subject or first line, trail the last-saved time. A draft edited on two devices shows `Changed elsewhere` in `cue`. Opening it asks once: **Keep this one**, **Use the other**, or **Keep both** (the second becomes its own draft).
+- **Drafts.** Row primary is the recipients or `No recipients`, secondary the subject or first line, trail the last-saved time. A draft edited on two devices shows `Changed elsewhere` in `cue`. A scheduled draft shows `Sends` and its time. Swiping left offers Discard, which asks once. If the server draft changed while the phone held unsaved edits, the composer keeps the phone copy and blocks saving, uploads and sending. **More** → **Discard phone copy** removes only the phone copy, and the server draft stays in Drafts (`ComposeModel.markServerDraftChanged`). The **Keep this one**, **Use the other** and **Keep both** choice is not built ([issue](../../docs/issues/ios-drafts-and-trash-actions-not-built.md)).
 - **Snoozed.** Trail shows the wake time in Meta (`Fri 08:00`). Swipe offers Wake now.
-- **Reply later.** Same rows. The page's name is "Reply later" (28).
+- **Reply later.** Same rows. The page's name is "Reply later" (28). Swipe offers Done, which takes the conversation off the list.
 - **All mail.** Inbox rows with a mode mark for where each one lives.
-- **Trash.** Rows with `Deletes in 23 days` in Meta when the provider says so. **Empty trash** in ⋯ uses the proof sheet with the count and the "cannot be undone" line.
+- **Trash.** Same rows, with no swipes. The deletion date, **Empty trash**, Restore and Delete now are not built ([issue](../../docs/issues/ios-drafts-and-trash-actions-not-built.md)).
 - **Labels.** A label page is an Inbox list titled with the label, its 6 pt colour square before the title.
 - **Sweep.** Where the daemon offers a sweep for a place, ⋯ has **Clear older than…** which opens a proof sheet.
 
@@ -1081,7 +1092,9 @@ One custom row gesture, `MXSwipe`, built on a `UIPanGestureRecognizer` through `
 | Reading (issue) | Later | n/a | Let go | Unsubscribe (proof sheet) | No |
 | Archive (record) | n/a | n/a | Open email | n/a | No |
 | Drafts | n/a | n/a | Discard (asks once) | n/a | No |
-| Trash | Restore | n/a | Delete now (proof sheet) | n/a | No |
+| Snoozed | n/a | n/a | Wake now | n/a | No |
+| Reply later | n/a | n/a | Done (takes it off Reply later) | n/a | No |
+| Trash | n/a | n/a | n/a | n/a | No |
 | Arrivals, Needs sorting | Keep where it is | n/a | Move (sheet) | n/a | No |
 
 The person row (`rowEdges` in `MessagesPersonRow.swift`) drops a slot when the row lacks what the verb needs. With no message ids, Pin moves to leading short. With no address, there is no Pin. With no thread, there is no trailing edge. With no message to reply to, there is no Reply later. Without the Triage capability, the row has no swipes.

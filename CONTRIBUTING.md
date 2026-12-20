@@ -583,3 +583,17 @@ A site update can ship independently. For a binary release, review and merge
 the release-please PR. Let release-please manage versions, changelogs and
 tags. Check the [release workflow](.github/workflows/release.yml) for the
 new tag, then verify the published binaries and Homebrew update.
+
+A change that touches only `apps/ios/`, `site/` or `docs/` opens no
+release-please PR ([release scope](scripts/release_change_scope.sh)).
+
+### Ship the iPhone app
+
+The iPhone app ships to TestFlight separately. Merge to `main`, then run
+[the release script](apps/ios/scripts/release.mjs) from a clean checkout of
+that commit. The [iOS README](apps/ios/README.md#ship-to-testflight) lists the
+credentials and options.
+
+```bash
+node apps/ios/scripts/release.mjs "Specific notes for testers."
+```

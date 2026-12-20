@@ -160,6 +160,35 @@ struct HeldSendDeliveryTests {
         #expect(local.map(\.id) == ["server"])
     }
 
+    @Test(arguments: ["text", "attachment", "bcc"])
+    func reconnectKeepsAnExistingServerReplySeparate(field: String) async throws {
+        let host = "existing-reply-\(field).example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let namespace = try #require(store.credentials?.cacheNamespace)
+        await store.cache.saveLocalDraft(LocalDraftRecord(
+            id: "local", namespace: namespace, accountID: "acc-1", threadID: "thr-1",
+            replyToMessageID: "msg-1", kind: "reply", to: ["pat@example.com"], bodyMarkdown: "From my phone"
+        ))
+        let contents = switch field {
+        case "text": #""bodyMarkdown":"From the desktop""#
+        case "attachment": #""frontmatter":{"attach":["files/train.pdf"]}"#
+        default: #""frontmatter":{"bcc":["copy@example.com"]}"#
+        }
+        StubURLProtocol.stub(host: host, .init(status: 200, body: """
+        {"session":{"draftId":"server","draftPath":"reply.md","revision":3,\(contents)}}
+        """))
+        let model = ComposeModel()
+        await model.start(trigger: ComposeTrigger(kind: "reply", messageID: "msg-1", threadID: "thr-1"), store: store)
+        await #expect(throws: ComposeError.self) { try await model.safetyCheck() }
+        #expect(model.saveError?.contains("Drafts") == true)
+        #expect(model.draftPath == nil)
+        let local = await store.cache.loadLocalDraft(forThread: "thr-1", namespace: namespace)
+        #expect(local?.id == "local")
+        #expect(local?.bodyMarkdown == "From my phone")
+        #expect(StubURLProtocol.seen(host: host).compactMap { $0.url?.lastPathComponent } == ["session"])
+    }
+
     @Test(arguments: [true, false])
     func differentReplyToRequiresAChoiceBeforeCheckingOrSending(useServer: Bool) async throws {
         let host = "reply-choice-\(useServer).example"

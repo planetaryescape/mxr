@@ -776,6 +776,12 @@ final class ComposeModel {
     private func startServerDraft(_ store: AppStore, namespace: String) async throws {
         let session = try await store.api.startComposeSession(kind: kind, messageID: replyToMessageID, to: to.first)
         guard !session.draftId.isEmpty, !session.draftPath.isEmpty else { throw ComposeError.notOnServer }
+        let isReply = kind == "reply" || kind == "reply_all"
+        if isReply && (!session.bodyMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !session.frontmatter.attach.isEmpty || !session.frontmatter.bcc.isEmpty) {
+            saveError = "Another reply is in Drafts. Check it before retrying. This reply stays on your phone."
+            return
+        }
         let previousID = localDraftID
         draftPath = session.draftPath
         draftID = session.draftId
@@ -783,7 +789,7 @@ final class ComposeModel {
         revision = session.revision
         serverAccountID = session.accountId
         if accountID.isEmpty { accountID = session.accountId }
-        if kind == "reply" || kind == "reply_all" {
+        if isReply {
             let suggested = DraftReplyRecipients(to: session.frontmatter.to, cc: session.frontmatter.cc)
             if !suggested.to.isEmpty && !suggested.matches(to: to, cc: cc) {
                 suggestedRecipients = suggested

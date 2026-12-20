@@ -24,6 +24,27 @@ mkdirSync(out, { recursive: true });
 const stamp = process.env.RELEASE_STAMP ?? new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
 const reuse = Boolean(process.env.RELEASE_STAMP);
 
+const git = (args) => execFileSync('git', args, { cwd: iosDir, encoding: 'utf8' }).trimEnd();
+const commitFile = join(out, `Mxr-ios-${stamp}.commit`);
+function assertCleanCheckout() {
+  const changes = git(['status', '--porcelain', '--untracked-files=all', '--', ':/']);
+  if (changes) {
+    throw new Error(`Commit or remove these changes first, so the build matches its commit:\n${changes}`);
+  }
+}
+const sourceCommit = (() => {
+  if (reuse) {
+    const recorded = readTrimmed(commitFile);
+    if (!recorded) {
+      throw new Error(`No source commit is recorded for build ${stamp}. Build it again without RELEASE_STAMP.`);
+    }
+    return recorded;
+  }
+  assertCleanCheckout();
+  return git(['rev-parse', '--short=9', 'HEAD']);
+})();
+const testerNotes = `${notes}\n\nBuilt from commit ${sourceCommit}.`;
+
 const issuerId =
   process.env.ASC_ISSUER_ID?.trim() ||
   readTrimmed(join(homedir(), '.config', 'botroom-release', 'asc-issuer-id'));
@@ -127,6 +148,11 @@ if (!reuse) {
     `CURRENT_PROJECT_VERSION=${stamp}`,
     ...authArgs,
   ]);
+  assertCleanCheckout();
+  if (git(['rev-parse', '--short=9', 'HEAD']) !== sourceCommit) {
+    throw new Error(`The checkout moved off ${sourceCommit} during the archive. Build again from one commit.`);
+  }
+  writeFileSync(commitFile, `${sourceCommit}\n`);
 }
 
 if (!app) {
@@ -153,7 +179,7 @@ runXcodebuild(
   ],
   buildWrapper.length > 0 ? { AGENT_WORK_IDLE_SECONDS: '0' } : {},
 );
-console.log('Uploaded iOS build', stamp);
+console.log('Uploaded iOS build', stamp, 'from commit', sourceCommit);
 
 const deadline = Date.now() + 60 * 60 * 1000;
 let builds = [];
@@ -179,7 +205,7 @@ for (const build of builds) {
   if (existing) {
     must(
       await asc('PATCH', `/v1/betaBuildLocalizations/${existing.id}`, {
-        data: { type: 'betaBuildLocalizations', id: existing.id, attributes: { whatsNew: notes } },
+        data: { type: 'betaBuildLocalizations', id: existing.id, attributes: { whatsNew: testerNotes } },
       }),
       'update notes',
     );
@@ -188,7 +214,7 @@ for (const build of builds) {
       await asc('POST', '/v1/betaBuildLocalizations', {
         data: {
           type: 'betaBuildLocalizations',
-          attributes: { locale: 'en-GB', whatsNew: notes },
+          attributes: { locale: 'en-GB', whatsNew: testerNotes },
           relationships: { build: { data: { type: 'builds', id: build.id } } },
         },
       }),

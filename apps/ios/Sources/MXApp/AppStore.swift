@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftUI
 import UIKit
 
@@ -126,6 +127,10 @@ public struct ReplyOptimisticSnapshot: Sendable {
 @Observable
 public final class AppStore {
     public let keychain = KeychainStore()
+    @ObservationIgnored var saveCredentialsToKeychain: (MxrCredentials) throws -> Void = { try KeychainStore().save($0) }
+    @ObservationIgnored private(set) var credentialsAwaitingSave = false
+    @ObservationIgnored private var signOutGeneration = 0
+    @ObservationIgnored private let credentialLogger = Logger(subsystem: "xyz.planetaryescape.Mxr", category: "credentials")
     public let cache: MxrCacheStore
     public let api: MxrAPIClient
     public let networkPath = MxrNetworkPath()
@@ -432,6 +437,7 @@ public final class AppStore {
     public func signOut() async {
         guard !isSigningOut else { return }
         isSigningOut = true
+        signOutGeneration &+= 1
         defer { isSigningOut = false }
         prefetchTask?.cancel()
         prefetchTask = nil
@@ -447,6 +453,7 @@ public final class AppStore {
             MXNotificationManager.shared.resetServerRegistrationState()
         }
         keychain.delete()
+        credentialsAwaitingSave = false
         await api.updateCredentials(nil)
         credentials = nil
         StagedMailAttachment.clearTemporaryCopies()
@@ -472,15 +479,28 @@ public final class AppStore {
     }
 
     func syncClientCredentials() {
-        guard let updated = api.currentCredentials() else { return }
-        adoptClientCredentials(updated)
+        if let updated = api.currentCredentials(), adoptClientCredentials(updated) { return }
+        if credentialsAwaitingSave, let credentials { persistCredentials(credentials) }
     }
 
-    func adoptClientCredentials(_ updated: MxrCredentials) {
+    @discardableResult
+    func adoptClientCredentials(_ updated: MxrCredentials) -> Bool {
         guard !isSigningOut, let current = credentials, updated != current,
-              updated.serverURL == current.serverURL, updated.accessToken == current.accessToken else { return }
+              updated.serverURL == current.serverURL, updated.accessToken == current.accessToken else { return false }
         credentials = updated
-        try? keychain.save(updated)
+        persistCredentials(updated)
+        return true
+    }
+
+    private func persistCredentials(_ creds: MxrCredentials) {
+        guard !isSigningOut, !creds.isSampleMode else { return }
+        do {
+            try saveCredentialsToKeychain(creds)
+            credentialsAwaitingSave = false
+        } catch {
+            credentialsAwaitingSave = true
+            credentialLogger.error("Saving credentials failed and will be retried: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     public func bootstrapAuthenticated(_ creds: MxrCredentials, verifyFirst: Bool) async {
@@ -493,13 +513,19 @@ public final class AppStore {
             Task { @MainActor in self?.syncClientCredentials() }
         }
         if verifyFirst {
-            if let verified = try? await api.authenticate(
+            let generation = signOutGeneration
+            let verified = try? await api.authenticate(
                 serverURL: creds.serverURL,
                 accessToken: creds.accessToken,
                 deviceName: creds.deviceName
-            ) {
+            )
+            guard generation == signOutGeneration else {
+                if credentials == nil { await api.updateCredentials(nil) }
+                return
+            }
+            if let verified {
                 credentials = verified
-                try? keychain.save(verified)
+                persistCredentials(verified)
             }
         }
         await hydrateFromCache(namespace: (credentials ?? creds).cacheNamespace)
@@ -552,6 +578,7 @@ public final class AppStore {
             lastSyncedAt = Date()
             return
         }
+        syncClientCredentials()
         isSyncing = true
         defer { isSyncing = false }
         if messagesData == nil { messagesLoadFailed = false }

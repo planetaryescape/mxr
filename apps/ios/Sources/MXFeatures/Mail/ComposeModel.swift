@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 enum ComposeError: LocalizedError {
     case notOnServer
+    case mailboxChanged
     case rejected(String)
     case blocked([String])
     case overrideNeedsSendNow
@@ -12,6 +13,8 @@ enum ComposeError: LocalizedError {
         switch self {
         case .notOnServer:
             return "The server is out of reach. The draft is saved on this phone."
+        case .mailboxChanged:
+            return "The connected mailbox changed. Copy your text before reopening the original mailbox."
         case .rejected(let reason):
             return reason
         case .blocked(let reasons):
@@ -19,6 +22,14 @@ enum ComposeError: LocalizedError {
         case .overrideNeedsSendNow:
             return "Send later cannot skip Safety Check. Send it now, or fix what Safety Check found."
         }
+    }
+}
+
+private extension ComposeTrigger {
+    var isBlankMessage: Bool {
+        kind == "new" && draftID == nil && threadID == nil && messageID == nil
+            && initialTo == nil && initialSubject == nil && initialBody == nil
+            && initialAttachments.isEmpty && sharedPayloadID == nil && inlineReply == nil
     }
 }
 
@@ -132,8 +143,9 @@ enum HeldSendDelivery {
 
     @discardableResult
     static func deliver(_ request: Request, store: AppStore) async throws -> Task<Void, Never>? {
-        await store.syncClientCredentials()
         guard let profile = DraftProfile(store: store) else { throw ComposeError.notOnServer }
+        await store.syncClientCredentials()
+        guard profile.store === store else { throw ComposeError.mailboxChanged }
         let operationID = Self.operationID(draftID: request.draftID, expectedRevision: request.expectedRevision)
         let seconds = max(store.undoSendSeconds, 0)
 
@@ -629,13 +641,13 @@ final class ComposeModel {
 
     private func performStart(trigger: ComposeTrigger, store: AppStore, protectExistingReply: Bool) async {
         defer { isStarting = false }
-        await store.syncClientCredentials()
-        if let current = store.credentials, let stale = profile,
+        if profile?.store === store { await store.syncClientCredentials() }
+        if trigger.isBlankMessage, isEmpty, !hasAnyRecipient, let current = store.credentials, let stale = profile,
            stale.namespace != current.cacheNamespace, stale.isSameSession(as: current) {
             profile = DraftProfile(store: store)
         }
         guard let profile, profile.store === store else {
-            saveError = "The connected mailbox changed. Reopen the draft in its original mailbox."
+            saveError = ComposeError.mailboxChanged.localizedDescription
             return
         }
         kind = trigger.kind

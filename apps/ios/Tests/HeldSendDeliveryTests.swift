@@ -324,6 +324,46 @@ struct HeldSendDeliveryTests {
         #expect(StubURLProtocol.seen(host: host).isEmpty)
     }
 
+    @Test func aPrefilledMessageCannotFollowAWorkspaceChange() async throws {
+        let host = "prefilled-workspace.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer {
+            store.keychain.delete()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let original = try #require(store.credentials)
+        let other = original.updatingWorkspace(id: "other", generation: "2")
+        let model = ComposeModel(profile: try #require(DraftProfile(store: store)))
+        await store.api.updateCredentials(other)
+        await model.start(trigger: ComposeTrigger(initialTo: "pat@example.com", initialBody: "For Pat"), store: store)
+        await model.saveNow()
+        #expect(model.profile?.store == nil)
+        #expect(model.saveError != nil)
+        let records = await store.cache.listLocalDrafts(namespace: other.cacheNamespace)
+        #expect(records.isEmpty)
+        #expect(StubURLProtocol.seen(host: host).isEmpty)
+    }
+
+    @Test func aPreparedSendCannotFollowAWorkspaceChange() async throws {
+        let host = "prepared-send.example"
+        let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)
+        defer {
+            store.keychain.delete()
+            try? FileManager.default.removeItem(at: dir)
+        }
+        let original = try #require(store.credentials)
+        let request = HeldSendDelivery.Request(
+            draftPath: "draft.md", draftID: "draft-1", accountID: "acc-1", expectedRevision: 1,
+            threadID: "thr-1", replyToMessageID: "msg-1", reopenKind: "reply",
+            label: "Pat", sendingMessage: "Sending to Pat", sentMessage: "Sent to Pat"
+        )
+        await store.api.updateCredentials(original.updatingWorkspace(id: "other", generation: "2"))
+        await #expect(throws: ComposeError.self) {
+            try await HeldSendDelivery.deliver(request, store: store)
+        }
+        #expect(StubURLProtocol.seen(host: host).isEmpty)
+    }
+
     @Test func aNewReplyUsesTheGatewaysWorkspaceBeforeTheNextMailboxRefresh() async throws {
         let host = "adopted-workspace.example"
         let (store, dir) = Self.makeStore(host: host, undoSeconds: 0)

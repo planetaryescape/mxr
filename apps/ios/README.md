@@ -47,6 +47,8 @@ Choose **Try with sample mail** on the welcome screen. The sample inbox uses fic
 2. Tap **To** to edit recipients. Use **Next** to move through the visible fields. Close the composer to keep the draft.
 3. Open **Search** and choose **Invoices this year**. The results include invoice 2847.
 4. Use **Boxes** between Search and Compose to switch lists.
+5. Tap **Edit** in Boxes. Choose **By date** to open the newest conversations first. Turn off **Show mail modes** to hide the tiles, or choose **Put Inbox first** to keep the tiles and move Inbox to the top.
+6. In the date view, tap the star beside a preview. Check that the conversation stays in place. Tap the name to open the conversation and go back to see the unread dot clear. Tap the initials to select it without opening it.
 
 ## Share into Compose and attach files
 

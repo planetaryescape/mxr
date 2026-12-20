@@ -86,6 +86,7 @@ public struct InboxHomeView: View {
                     Button("Screen new senders") { onNavigate(.screener) }
                 }
                 Button("Arrivals") { onNavigate(.arrivals(initialTab: "since")) }
+                Button("Inbox and Boxes") { onNavigate(.inboxLayout) }
                 Button("Sync status") { store.showSyncSheet = true }
                 Button("About this page") { showsAbout = true }
             }

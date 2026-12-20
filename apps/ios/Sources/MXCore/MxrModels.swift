@@ -2750,13 +2750,14 @@ public struct MxrMessageRow: Codable, Sendable, Identifiable {
     public let has_attachments: Bool
     public let message_count: UInt32?
     public let message_ids: [String]?
+    public let starred_message_ids: [String]?
     public let participants: [MxrAddress]?
 
     enum CodingKeys: String, CodingKey {
         case id, kind, account_id, thread_id, provider_id, sender, sender_detail
         case subject, snippet, date, date_label, date_full, date_relative
         case to, cc, bcc, labels, unread, starred, has_attachments
-        case message_count, message_ids, participants
+        case message_count, message_ids, starred_message_ids, participants
     }
 
     public init(
@@ -2782,6 +2783,7 @@ public struct MxrMessageRow: Codable, Sendable, Identifiable {
         has_attachments: Bool = false,
         message_count: UInt32? = nil,
         message_ids: [String]? = nil,
+        starred_message_ids: [String]? = nil,
         participants: [MxrAddress]? = nil
     ) {
         self.id = id
@@ -2806,6 +2808,7 @@ public struct MxrMessageRow: Codable, Sendable, Identifiable {
         self.has_attachments = has_attachments
         self.message_count = message_count
         self.message_ids = message_ids
+        self.starred_message_ids = starred_message_ids
         self.participants = participants
     }
 
@@ -2833,6 +2836,7 @@ public struct MxrMessageRow: Codable, Sendable, Identifiable {
         has_attachments = try c.decodeIfPresent(Bool.self, forKey: .has_attachments) ?? false
         message_count = try c.decodeIfPresent(UInt32.self, forKey: .message_count)
         message_ids = try c.decodeIfPresent([String].self, forKey: .message_ids)
+        starred_message_ids = try c.decodeIfPresent([String].self, forKey: .starred_message_ids)
         participants = try c.decodeIfPresent([MxrAddress].self, forKey: .participants)
     }
 

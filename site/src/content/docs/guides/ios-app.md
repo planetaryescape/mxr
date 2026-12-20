@@ -34,16 +34,32 @@ mxr serve pair approve REQUEST_ID --confirm --format json
 
 To try the app without connecting a server, tap **Try with sample mail** on the welcome screen. The sample mail is fictional and sends no email. To leave it, tap **Boxes** → **Connect your server** → **Leave and connect**. Changes you made to the sample mail are lost.
 
+## Open Inbox by date
+
+Tap **Boxes** between Search and Compose, then tap **Edit**. You can also open **Inbox and Boxes** from Settings or the **More** menu on your starting Inbox.
+
+- Turn off **Show mail modes** to open Inbox with the newest conversations first. Boxes starts with your mailboxes. Turn modes back on to restore your previous layout.
+- To keep the modes in Boxes and start with the newest conversations, leave **Show mail modes** on and select **By date**. Select **By person** to return to the grouped Inbox.
+- Tap **Put Inbox first** to place Inbox above People and To do. You can also drag the rows into any order. The first six appear as tiles. The last appears at the top of Mailboxes. Tap **Reset order** to restore the original order.
+
+These settings apply to this device. They leave your mail, server rules and other devices unchanged.
+
 ## Read and reply from Inbox
 
-**Your turn** lists people waiting for a reply. Tap a name to open the conversation. If you have several conversations with that person, tap the subject to switch between them.
+In **By date**, each conversation shows the latest sender, the subject and a preview on separate lines. A dot marks unread mail. Today’s messages show the time they arrived. Pull down to sync. Tap the Inbox heading to check sync status. If new senders are waiting, you can review them in **More → Screen new senders**.
+
+Tap the star beside a preview to save the conversation in **Boxes → Starred**. Tap it again to remove the star. These actions require permission to manage mail.
+
+To hide message previews, turn off **Show snippet in Inbox** in Settings. Choose **Comfortable** under **Density** for a longer preview.
+
+By default, **Your turn** lists people waiting for a reply. Tap a name to open the conversation. If you have several conversations with that person, tap the subject to switch between them.
 
 - Type below the message for a quick reply. Tap the expand button to keep writing in the full composer, change recipients or attach files.
 - Close the composer to keep the reply and its uploaded files. Open the conversation to resume it.
 - If you switch between **Reply** and **Reply all** on a saved draft, check who will get the message. Choose **Edit recipients** or **Keep draft recipients**.
 - Tap a recipient to edit the address. **Next** moves through the visible recipient fields, the subject and the message.
 - Tap a file to preview it. Touch and hold the file to share it or save it to Files.
-- Tap **Move** to move one message. Touch and hold **Move** to change where mail from that sender goes.
+- With modes on, tap **Move** to move one message. Touch and hold **Move** to change where mail from that sender goes.
 
 You can [write a reply offline](#read-mail-offline). When you reconnect, mxr checks the recipients before it sends the message or uploads a file.
 
@@ -57,15 +73,15 @@ Tap a sign-in code in Inbox or Updates to copy it. The code stays on this iPhone
 
 ## Open any mailbox from Boxes
 
-Inbox shows the people and items that need you. To see every message in your inbox as a list, tap **Boxes** → **All inbox**.
+Tap **Boxes** → **Inbox** to see conversations by date.
 
-The **Boxes** sheet holds every other list:
+The default layout puts these lists in **Boxes**. [Edit Boxes](#open-inbox-by-date) to change the order or hide the mode tiles.
 
 | Section | Lists |
 |---|---|
 | Top tiles | People, To do, Updates, Reading, Archive, Arrivals |
 | **Ask** | Ask a question about your mail |
-| **Mailboxes** | All inbox, Starred, Snoozed, Reply later, Drafts, Sent, All mail, Spam, Trash, Subscriptions |
+| **Mailboxes** | Inbox, Starred, Snoozed, Reply later, Drafts, Sent, All mail, Spam, Trash, Subscriptions |
 | **Categories**, **Labels**, **Saved searches** | Shown when your accounts have them |
 | **More** | Owed, Focus, Promises, Deliveries, Activity, Analytics |
 | **You** | Accounts, Rules, Settings |
@@ -131,7 +147,7 @@ What you get: the app comes to the foreground and opens a new Compose sheet. The
 |---|---|
 | `mxr://compose` | A new message |
 | `mailto:name@example.com?subject=Hi&body=Text` | A new message with the address, subject and body filled in |
-| `mxr://now` or `mxr://inbox` | Inbox |
+| `mxr://now` or `mxr://inbox` | Inbox in your chosen layout |
 | `mxr://messages` | People |
 | `mxr://todos` or `mxr://todo` | To do |
 | `mxr://reading` | Reading |
@@ -147,12 +163,14 @@ To change what a swipe does, tap **Boxes** in the bottom bar, then **Settings**.
 
 | Rows | Where they show | Verbs | Default (right short, right long, left short, left long) |
 |---|---|---|---|
-| Mail rows | All inbox, Starred, All mail, Sent, Spam, labels, categories, saved searches and server search results | Mark read or unread, Star, Done here, Snooze | Mark read or unread, Star, Done here, Snooze |
+| Mail rows | Inbox, Starred, All mail, Sent, Spam, labels, categories, saved searches and server search results | Mark read or unread, Star, Done here, Snooze | Mark read or unread, Star, Done here, Snooze |
 | Person rows | People and the Inbox home | Mark read or unread, Pin, Done here, Reply later | Mark read or unread, Pin, Done here, Reply later |
 
 Each verb works once per row. If you pick a verb for two slots, only the first slot (right short, right long, left short, then left long) keeps it. If a short slot is **None**, that side's long verb moves to the short swipe. Search results from the phone's offline index have no swipes.
 
-To select many messages in a mailbox, put two fingers on the first row and drag up or down. Every row from the first row to your fingers joins the selection, and rows you already selected stay selected. The list stops scrolling until you lift your fingers. You can also tap **⋯** and **Select**. Drafts and Snoozed offer neither.
+In **Inbox by date**, tap the sender’s initials to select a conversation without opening it. Tap other rows to add them. Tap **Done** to cancel.
+
+To select a range in a mailbox, put two fingers on the first row and drag up or down. Rows you already selected stay selected. You can also tap **More → Select**. Selection requires permission to manage mail. Drafts, Snoozed and Reply later have no selection mode.
 
 ## Read newsletters and send to Marginalia
 
@@ -161,6 +179,8 @@ Open **Boxes** → **Reading** to switch between **Tonight** and **Later**, filt
 To read an issue in [Marginalia](/guides/marginalia/), open the item or touch and hold its row and choose **Send to Marginalia**. Sending keeps you in mxr and updates the button to **Open in Marginalia** while marking the row **In Marginalia**; choose **Open in Marginalia** afterward to open the article.
 
 ## Read mail offline
+
+mxr saves a separate Inbox list for **All accounts** and each account you open. If you switch accounts offline, you see that account’s last saved list. Open it once while connected to save it.
 
 After each refresh on Wi-Fi, mxr saves up to 50 conversations from Inbox, People and To do, in that order. It skips a conversation that is already saved and up to date. It skips this step on cellular, in Low Data Mode and on hotspots that iOS marks as expensive. You can read the saved conversations offline. Changes you make with **Done**, **Archive** or **To do** sync when you reconnect.
 

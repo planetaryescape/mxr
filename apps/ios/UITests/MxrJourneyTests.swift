@@ -46,9 +46,12 @@ final class MxrJourneyTests: XCTestCase {
         }
     }
 
-    private func launchSample(theme: String) -> XCUIApplication {
+    private func launchSample(theme: String, useSavedLayout: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-AppleLanguages", "(en)", "-mxr.themeMode", theme]
+        if !useSavedLayout {
+            app.launchArguments += ["-mxr.inboxLayout", "<dict/>"]
+        }
         app.launchEnvironment["MXR_TEST_SAMPLE_MODE"] = "1"
         app.launch()
         return app
@@ -218,9 +221,9 @@ final class MxrJourneyTests: XCTestCase {
         checkpoint("15-archive", in: app)
 
         app.buttons["shell.boxes"].tap()
-        let inboxRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH[c] 'All inbox'")).firstMatch
-        XCTAssertTrue(inboxRow.waitForExistence(timeout: 5))
-        inboxRow.tap()
+        let inboxRow = app.buttons["boxes.mailbox.inbox"]
+        XCTAssertTrue(reveal(inboxRow, in: app))
+        tapWhenSettled(inboxRow)
         sleep(1)
         checkpoint("16-all-inbox", in: app)
         let firstThread = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Pat Colleague' OR label CONTAINS[c] 'RustConf' OR label CONTAINS[c] 'Invoice'")).firstMatch
@@ -268,6 +271,140 @@ final class MxrJourneyTests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground, "\(name) closed the app")
         XCTAssertFalse(app.buttons["connect.sample"].exists, "\(name) signed the phone out")
         XCTAssertFalse(app.buttons["boxes.connectServer.confirm"].exists, "\(name) opened the prompt to leave sample mail")
+    }
+
+    func testInboxLayoutSurvivesRelaunch() {
+        continueAfterFailure = false
+        let app = launchSample(theme: "midnight", useSavedLayout: true)
+        let boxes = app.buttons["shell.boxes"]
+        let edit = app.buttons["boxes.edit"]
+        let inbox = app.buttons["boxes.mailbox.inbox"]
+        let people = app.buttons["boxes.people"]
+        let modes = app.switches["layout.modes"].firstMatch
+        let inboxFirst = app.buttons["layout.inboxFirst"]
+        let reset = app.buttons["layout.reset"]
+        let back = app.buttons["BackButton"].firstMatch
+        let byDate = app.buttons["By date"]
+        let byPerson = app.buttons["By person"]
+        func toggleModes() {
+            let control = modes.switches.firstMatch
+            tapWhenSettled(control.exists ? control : modes)
+        }
+
+        XCTAssertTrue(boxes.waitForExistence(timeout: 10))
+        boxes.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(modes.waitForExistence(timeout: 5))
+        if !byDate.exists { toggleModes() }
+        XCTAssertTrue(byDate.waitForExistence(timeout: 5))
+        if reset.exists { tapWhenSettled(reset) }
+        if !byPerson.isSelected { byPerson.tap() }
+        XCTAssertTrue(inboxFirst.waitForExistence(timeout: 5))
+        capture("layout-edit")
+        tapWhenSettled(inboxFirst)
+        XCTAssertTrue(reset.waitForExistence(timeout: 5))
+        tapWhenSettled(back)
+        XCTAssertTrue(people.waitForExistence(timeout: 5))
+        XCTAssertTrue(inbox.waitForExistence(timeout: 5))
+        XCTAssertLessThan(inbox.frame.minX, people.frame.minX)
+        capture("layout-inbox-first")
+        edit.tap()
+        XCTAssertTrue(modes.waitForExistence(timeout: 5))
+        toggleModes()
+        XCTAssertTrue(byDate.waitForNonExistence(timeout: 5))
+        capture("layout-modes-off")
+        app.terminate()
+        app.launch()
+
+        XCTAssertTrue(boxes.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["All accounts"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["More"].exists)
+        XCTAssertFalse(app.buttons["inbox.screener"].exists)
+        XCTAssertTrue(app.buttons["shell.compose"].exists)
+        XCTAssertTrue(app.buttons["shell.search"].exists)
+        let firstStar = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.star.'")).firstMatch
+        let firstThread = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.thread.'")).firstMatch
+        capture("layout-date-inbox")
+        XCTAssertTrue(firstStar.waitForExistence(timeout: 5))
+        let originalLabel = firstStar.label
+        firstStar.tap()
+        XCTAssertNotEqual(firstStar.label, originalLabel)
+        firstStar.tap()
+        XCTAssertEqual(firstStar.label, originalLabel)
+        let avatar = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.select.'")).firstMatch
+        XCTAssertGreaterThanOrEqual(avatar.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(avatar.frame.height, 44)
+        avatar.tap()
+        XCTAssertTrue(app.staticTexts["1 selected"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["shell.compose"].exists)
+        XCTAssertFalse(firstStar.exists)
+        capture("layout-select")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(firstStar.waitForExistence(timeout: 5))
+        firstThread.tap()
+        XCTAssertTrue(app.buttons["reader.reply"].waitForExistence(timeout: 5))
+        tapWhenSettled(back)
+        XCTAssertTrue(firstThread.waitForExistence(timeout: 5))
+        boxes.tap()
+        XCTAssertTrue(inbox.waitForExistence(timeout: 5))
+        XCTAssertFalse(people.exists)
+        capture("layout-mailboxes")
+        inbox.tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(back.exists)
+
+        boxes.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(modes.waitForExistence(timeout: 5))
+        toggleModes()
+        XCTAssertTrue(byDate.waitForExistence(timeout: 5))
+        XCTAssertTrue(byPerson.isSelected)
+        XCTAssertFalse(inboxFirst.exists)
+        tapWhenSettled(byDate)
+        XCTAssertTrue(byDate.isSelected)
+        tapWhenSettled(reset)
+        XCTAssertTrue(inboxFirst.waitForExistence(timeout: 5))
+        tapWhenSettled(back)
+        XCTAssertTrue(people.waitForExistence(timeout: 5))
+        closeSheet(in: app)
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["inbox.screener"].exists)
+        boxes.tap()
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        edit.tap()
+        XCTAssertTrue(byPerson.waitForExistence(timeout: 5))
+        tapWhenSettled(byPerson)
+        tapWhenSettled(back)
+        XCTAssertTrue(people.waitForExistence(timeout: 5))
+        closeSheet(in: app)
+        XCTAssertTrue(app.buttons["inbox.screener"].waitForExistence(timeout: 5))
+    }
+
+    func testInboxPreviewPrivacyAndLargeText() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["MXR_TEST_SAMPLE_MODE"] = "1"
+        let firstThread = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.thread.'")).firstMatch
+        let firstStar = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.star.'")).firstMatch
+        for (theme, preview, size) in [("light", false, "UICTContentSizeCategoryL"), ("midnight", true, "UICTContentSizeCategoryAccessibilityXL")] {
+            app.launchArguments = [
+                "-AppleLanguages", "(en)", "-mxr.themeMode", theme,
+                "-mxr.inboxLayout", "<dict><key>showsModes</key><false/></dict>",
+                "-mxr.showInboxSnippet", preview ? "<true/>" : "<false/>",
+                "-UIPreferredContentSizeCategoryName", size
+            ]
+            app.launch()
+            XCTAssertTrue(firstThread.waitForExistence(timeout: 10))
+            XCTAssertTrue(firstThread.label.contains("RustConf 2026 invite"))
+            XCTAssertEqual(firstThread.label.contains("I asked my manager"), preview)
+            XCTAssertTrue(firstStar.isHittable)
+            XCTAssertGreaterThanOrEqual(firstStar.frame.height, 44)
+            XCTAssertGreaterThanOrEqual(firstStar.frame.width, 44)
+            capture(preview ? "layout-large-type" : "layout-hidden-preview")
+            app.terminate()
+        }
     }
 
     func testLeavingSampleMailAsksFirst() {
@@ -387,18 +524,32 @@ final class MxrJourneyTests: XCTestCase {
         }
 
         let app = XCUIApplication()
+        app.launchArguments = [
+            "-mxr.inboxLayout", "<dict><key>startsByDate</key><true/></dict>",
+            "-mxr.themeMode", "midnight"
+        ]
         app.launchEnvironment["MXR_TEST_SERVER_URL"] = serverURL
         app.launchEnvironment["MXR_TEST_ACCESS_TOKEN"] = token
         app.launch()
 
         XCTAssertTrue(app.buttons["shell.boxes"].waitForExistence(timeout: 15))
-        sleep(3)
+        let conversation = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'inbox.thread.'")).firstMatch
+        let hasRows = conversation.waitForExistence(timeout: 10)
+        XCTAssertTrue(hasRows || app.staticTexts["Inbox is empty."].exists)
         XCTAssertFalse(app.staticTexts["Sample mail. Nothing here is real."].exists)
         capture("30-live-gateway-inbox")
 
         XCTAssertTrue(openBox("people", in: app))
         sleep(2)
         capture("31-live-gateway-people")
+
+        app.buttons["shell.boxes"].tap()
+        let inbox = app.buttons["boxes.mailbox.inbox"]
+        XCTAssertTrue(reveal(inbox, in: app))
+        tapWhenSettled(inbox)
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5))
+        if hasRows { XCTAssertTrue(conversation.waitForExistence(timeout: 10)) }
+        capture("32-live-gateway-date-inbox")
     }
 }
 

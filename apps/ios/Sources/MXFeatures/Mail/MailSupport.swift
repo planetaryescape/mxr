@@ -420,21 +420,33 @@ extension AppStore {
         labelID.map { "\(lensKind):\($0)" } ?? lensKind
     }
 
-    func removeThreadsFromMailboxes(_ threadIDs: Set<String>) {
+    func removeThreadsFromMailboxes(_ threadIDs: Set<String>, only mailbox: String? = nil) {
         guard !threadIDs.isEmpty else { return }
         for (key, response) in mailboxCache {
+            if let mailbox, key != mailbox, !key.hasPrefix(mailbox + ":") { continue }
+            var removed: UInt32 = 0
+            var total = response.mailbox.counts.total
+            var unread = response.mailbox.counts.unread
             let groups = response.mailbox.groups.compactMap { group -> MxrMessageGroup? in
-                let rows = group.rows.filter { !threadIDs.contains($0.thread_id) }
+                let rows = group.rows.filter { row in
+                    guard threadIDs.contains(row.thread_id) else { return true }
+                    removed += 1
+                    let messages = isSampleMode ? 1 : UInt64(row.allMessageIDs.count)
+                    total -= min(total, messages)
+                    if row.unread && unread > 0 { unread -= 1 }
+                    return false
+                }
                 return rows.isEmpty ? nil : MxrMessageGroup(id: group.id, label: group.label, rows: rows)
             }
+            guard removed > 0 else { continue }
             mailboxCache[key] = MxrMailboxResponse(
                 sidebar: response.sidebar,
                 mailbox: MxrMailboxPage(
                     lensLabel: response.mailbox.lensLabel,
                     view: response.mailbox.view,
-                    counts: response.mailbox.counts,
+                    counts: MxrMailboxCounts(unread: min(total, unread), total: total),
                     has_more: response.mailbox.has_more,
-                    next_offset: response.mailbox.next_offset,
+                    next_offset: response.mailbox.next_offset.map { $0 - min($0, removed) },
                     groups: groups
                 )
             )
@@ -442,13 +454,29 @@ extension AppStore {
     }
 
     func setThreadReadLocally(_ threadID: String, read: Bool) {
+        updateThread(threadID, unread: !read)
+    }
+
+    func setThreadStarLocally(_ threadID: String, starredIDs: [String]) {
+        if starredIDs.isEmpty { removeThreadsFromMailboxes([threadID], only: "starred") }
+        updateThread(threadID, starredIDs: starredIDs)
+    }
+
+    private func updateThread(_ threadID: String, unread: Bool? = nil, starredIDs: [String]? = nil) {
         for (key, response) in mailboxCache {
             var changed = false
+            var counts = response.mailbox.counts
             let groups = response.mailbox.groups.map { group -> MxrMessageGroup in
                 let rows = group.rows.map { row -> MxrMessageRow in
-                    guard row.thread_id == threadID, row.unread == read else { return row }
+                    guard row.thread_id == threadID else { return row }
+                    if let unread, unread != row.unread {
+                        let previous = counts.unread
+                        let increased = previous < counts.total ? previous + 1 : counts.total
+                        let updated = unread ? increased : max(previous, 1) - 1
+                        counts = MxrMailboxCounts(unread: updated, total: counts.total)
+                    }
                     changed = true
-                    return row.with(unread: !read)
+                    return row.with(unread: unread ?? row.unread, starredIDs: starredIDs)
                 }
                 return MxrMessageGroup(id: group.id, label: group.label, rows: rows)
             }
@@ -458,7 +486,7 @@ extension AppStore {
                 mailbox: MxrMailboxPage(
                     lensLabel: response.mailbox.lensLabel,
                     view: response.mailbox.view,
-                    counts: response.mailbox.counts,
+                    counts: counts,
                     has_more: response.mailbox.has_more,
                     next_offset: response.mailbox.next_offset,
                     groups: groups
@@ -508,7 +536,7 @@ extension MxrReadingItem {
 }
 
 extension MxrMessageRow {
-    func with(unread: Bool) -> MxrMessageRow {
+    func with(unread: Bool, starredIDs: [String]?) -> MxrMessageRow {
         MxrMessageRow(
             id: id,
             kind: kind,
@@ -528,10 +556,11 @@ extension MxrMessageRow {
             bcc: bcc,
             labels: labels,
             unread: unread,
-            starred: starred,
+            starred: starredIDs.map { !$0.isEmpty } ?? starred,
             has_attachments: has_attachments,
             message_count: message_count,
             message_ids: message_ids,
+            starred_message_ids: starredIDs ?? starred_message_ids,
             participants: participants
         )
     }

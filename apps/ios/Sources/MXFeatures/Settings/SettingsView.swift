@@ -14,6 +14,15 @@ public struct SettingsView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                systemRow(
+                    .boxes,
+                    title: "Inbox and Boxes",
+                    detail: store.inboxLayout.opensInbox ? "Inbox by date" : "Inbox grouped by person",
+                    route: .inboxLayout,
+                    id: "inboxLayout"
+                )
+                .padding(.vertical, MXSpace.s)
+                MXHairline()
                 MXSectionHeader("Appearance")
 
                 VStack(alignment: .leading, spacing: MXSpace.m) {

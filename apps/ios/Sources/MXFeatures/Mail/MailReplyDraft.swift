@@ -8,6 +8,7 @@ final class MailReplyDraft: Hashable {
 
     private(set) var text = ""
     private(set) var model: ComposeModel?
+    private(set) var restoreRevision = 0
     private var preparation: Task<Void, Never>?
     private var edited = false
     private var tail = ""
@@ -65,7 +66,10 @@ final class MailReplyDraft: Hashable {
         tail = ""
         edited = false
         error = nil
-        draft?.startedFromDraft = true
+        if let draft {
+            draft.startedFromDraft = true
+            restoreRevision &+= 1
+        }
     }
 
     private func start(_ trigger: ComposeTrigger, store: AppStore) {
@@ -78,6 +82,7 @@ final class MailReplyDraft: Hashable {
             if model.startedFromDraft {
                 if restoring && text.isEmpty {
                     text = model.body
+                    restoreRevision &+= 1
                     return
                 }
             } else {

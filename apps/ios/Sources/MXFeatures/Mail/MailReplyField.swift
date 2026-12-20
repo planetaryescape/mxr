@@ -40,8 +40,8 @@ struct MailReplyScroll: ViewModifier {
             .onChange(of: focused) { _, editing in
                 if editing { position.scrollTo(edge: .bottom) }
             }
-            .onChange(of: draft.model?.startedFromDraft == true && !draft.isStarting && !draft.text.isEmpty) { _, restored in
-                if restored && !focused { position.scrollTo(edge: .bottom) }
+            .onChange(of: draft.restoreRevision) {
+                if !focused { position.scrollTo(edge: .bottom) }
             }
     }
 }

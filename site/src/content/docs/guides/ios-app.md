@@ -74,7 +74,7 @@ Restart your gateway service after setting those variables, then allow notificat
 jq '.[] | {client_id, bundle_id, sandbox, updated_at}' "$MXR_APNS_DEVICES_PATH"
 ```
 
-What you get: one JSON entry per registered device showing the `client_id`, `bundle_id`, `sandbox` flag, and last update timestamp. Per-device notification filters sync through `GET` and `POST /api/v1/remote/push/preferences`: new and legacy devices default to people and to-dos only, while sign-in codes, updates, reading, and other mail stay off until you turn them on in iOS Settings. The gateway dispatches APNs alerts for three daemon events:
+What you get: one JSON entry per registered device showing the `client_id`, `bundle_id`, `sandbox` flag, and last update timestamp. Per-device notification filters sync through `GET` and `POST /api/v1/remote/push/preferences`: new and legacy devices default to people and to-dos only, while sign-in codes, updates, reading, and other mail stay off until you turn them on in **Boxes** → **Settings** → **Notifications**. The gateway dispatches APNs alerts for three daemon events:
 
 | Daemon event | Notification | Deep link |
 |---|---|---|
@@ -115,6 +115,12 @@ To change what a swipe does, tap **Boxes** in the bottom bar, then **Settings**.
 Each verb works once per row. If you pick a verb for two slots, only the first slot (right short, right long, left short, then left long) keeps it. If a short slot is **None**, that side's long verb moves to the short swipe. Search results from the phone's offline index have no swipes.
 
 To select many messages in a mailbox, put two fingers on the first row and drag up or down. Every row from the first row to your fingers joins the selection, and rows you already selected stay selected. The list stops scrolling until you lift your fingers. You can also tap **⋯** and **Select**. Drafts and Snoozed offer neither.
+
+## Read newsletters and send to Marginalia
+
+Open **Boxes** → **Reading** to switch between **Tonight** and **Later**, filter by reading time (**Any time**, **3 min**, **5 min**, **10 min**, **15+ min**), or search by keyword or topic.
+
+To read an issue in [Marginalia](/guides/marginalia/), open the item or touch and hold its row and choose **Send to Marginalia**. Sending keeps you in mxr and updates the button to **Open in Marginalia** while marking the row **In Marginalia**; choose **Open in Marginalia** afterward to open the article.
 
 ## Read mail offline
 

@@ -19,12 +19,30 @@ OIDC path. That path needs a trusted publisher on npm.
 The `planetaryescape` npm account published `mxr-client@0.1.2` by hand on
 19 December 2026 at 23:41 UTC, without provenance (`npm view mxr-client@0.1.2 dist.attestations` is empty).
 `0.1.1` was never published.
+The same hand publish created `0.0.0-stage` 75 seconds earlier. npm describes
+it as a "Temporary package placeholder for staged publishing". It is not a
+release.
+
+On 20 December an agent filled in the trusted publisher form on npmjs.com for
+the account owner. npm asked for an authenticator code twice and then
+temporarily suspended the account after a security-sensitive action. No
+publisher was saved. Wait until npm lifts the suspension, and let the account
+owner add the publisher.
 
 ## Fix
 
-1. On npmjs.com, add a trusted publisher to `mxr-client`: repository
-   `planetaryescape/mxr`, workflow `publish-packages.yml`. See
-   [npm trusted publishing](https://docs.npmjs.com/trusted-publishers).
+1. Add a trusted publisher to `mxr-client` for repository
+   `planetaryescape/mxr` and workflow `publish-packages.yml`. The job uses no
+   GitHub environment. Use the package settings on npmjs.com, or an npm with the
+   `trust` command (npm 11.18 has it), signed in as the package owner:
+
+   ```bash
+   npm trust github mxr-client --repository planetaryescape/mxr \
+     --file publish-packages.yml --allow-publish
+   npm trust list mxr-client
+   ```
+
+   See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers).
 2. Keep `id-token: write` on the job. `scripts/release_workflow_test.sh` checks it.
 3. Run the next `mxr-client-v*` tag, or dispatch **Publish Packages** for
    `mxr-client` when npm does not have the version in `packages/mxr-client/package.json` yet.

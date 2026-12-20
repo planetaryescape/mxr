@@ -443,12 +443,22 @@ public final class AppStore {
         isSSEConnected = false
     }
 
+    func adoptClientCredentials(_ updated: MxrCredentials) {
+        guard !isSigningOut, let current = credentials, updated != current,
+              updated.serverURL == current.serverURL, updated.accessToken == current.accessToken else { return }
+        credentials = updated
+        try? keychain.save(updated)
+    }
+
     public func bootstrapAuthenticated(_ creds: MxrCredentials, verifyFirst: Bool) async {
         if creds.isSampleMode {
             enterSampleMode()
             return
         }
         await api.updateCredentials(creds)
+        await api.observeWorkspaceChanges { [weak self] updated in
+            Task { @MainActor in self?.adoptClientCredentials(updated) }
+        }
         if verifyFirst {
             if let verified = try? await api.authenticate(
                 serverURL: creds.serverURL,
@@ -541,9 +551,8 @@ public final class AppStore {
             MXNotificationManager.shared.seedDeliveredIDs(from: now, codes: cds)
             Task { await syncPushRegistration() }
 
-            if let updated = await api.currentCredentials(), updated != credentials {
-                credentials = updated
-                try? keychain.save(updated)
+            if let updated = await api.currentCredentials() {
+                adoptClientCredentials(updated)
             }
 
             await cache.saveSnapshot(accs, key: "accounts", namespace: ns)

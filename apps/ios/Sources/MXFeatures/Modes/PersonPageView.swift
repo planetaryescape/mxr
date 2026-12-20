@@ -748,6 +748,7 @@ public struct PersonPageView: View {
         replyFocused = false
         reply.error = nil
         isSending = true
+        let namespace = store.credentials?.cacheNamespace
         Task { [draft = reply] in
             defer { isSending = false }
             do {
@@ -758,12 +759,15 @@ public struct PersonPageView: View {
                     let report = try await model.safetyCheck()
                     guard draft === reply else { return }
                     if report.blocked || !report.warnings.isEmpty {
-                        store.activeCompose = await draft.expand(ComposeTrigger(
+                        let trigger = await draft.expand(ComposeTrigger(
                             kind: model.kind,
                             messageID: model.replyToMessageID,
                             threadID: conversation.thread_id,
                             draftID: model.draftID
                         ))
+                        guard draft === reply, !store.isSigningOut, namespace != nil,
+                              store.credentials?.cacheNamespace == namespace else { return }
+                        store.activeCompose = trigger
                         return
                     }
                     try await model.deliver(overrideToken: nil, sendAt: nil, doneHere: false)

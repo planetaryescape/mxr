@@ -51,6 +51,53 @@ struct HeldSendDeliveryTests {
         #expect(afterDiscard.text.isEmpty)
     }
 
+    @Test func adoptingAWorkspaceKeepsComposersBoundToTheCurrentSession() throws {
+        let (store, dir) = Self.makeStore(host: "workspace-adopt.example", undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let current = try #require(store.credentials)
+        let moved = current.updatingWorkspace(id: "ws-2", generation: "2")
+        store.adoptClientCredentials(moved)
+        #expect(store.credentials == moved)
+        #expect(DraftProfile(store: store)?.namespace == moved.cacheNamespace)
+
+        let otherSession = MxrCredentials(
+            serverURL: current.serverURL,
+            accessToken: "other-token",
+            deviceName: "Test",
+            workspaceID: "ws-3",
+            recoveryGeneration: "3",
+            isSampleMode: false
+        )
+        store.adoptClientCredentials(otherSession)
+        #expect(store.credentials == moved)
+        store.keychain.delete()
+    }
+
+    @Test func typingWhileASavedReplyRestoresKeepsTheSavedReply() async throws {
+        let (store, dir) = Self.makeStore(host: "reply-restore.example", undoSeconds: 0)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        store.enterSampleMode()
+        let pat = ComposeTrigger(kind: "reply", messageID: "msg-pat-2", threadID: "thr-pat-rustconf")
+        let saved = MailReplyDraft()
+        saved.update("Thursday works.", for: pat, store: store)
+        await saved.save()
+
+        let resumed = MailReplyDraft()
+        let restoring = Task { await resumed.restore(pat, store: store) }
+        var sawRestoring = false
+        for _ in 0..<500 where !sawRestoring {
+            sawRestoring = resumed.isRestoring
+            if !sawRestoring { await Task.yield() }
+        }
+        #expect(sawRestoring)
+        resumed.update("New text", for: pat, store: store)
+        await restoring.value
+        #expect(!resumed.isRestoring)
+        #expect(resumed.text == "Thursday works.")
+        #expect(resumed.model?.body == "Thursday works.")
+        await resumed.model?.discard()
+    }
+
     @Test func expandingWithAnUnavailableCacheKeepsTheLiveReplyUntilDiscard() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try Data().write(to: file)

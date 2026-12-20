@@ -9,6 +9,7 @@ final class MailReplyDraft: Hashable {
     private(set) var text = ""
     private(set) var model: ComposeModel?
     private(set) var restoreRevision = 0
+    private(set) var isRestoring = false
     private var preparation: Task<Void, Never>?
     private var edited = false
     private var tail = ""
@@ -27,11 +28,14 @@ final class MailReplyDraft: Hashable {
         let saved = await store.cache.loadLocalDraft(forThread: threadID, namespace: namespace)
         guard !Task.isCancelled, saved != nil, model == nil, store.activeCompose == nil,
               store.credentials?.cacheNamespace == namespace else { return }
+        isRestoring = true
+        defer { isRestoring = false }
         start(trigger, store: store)
         await preparation?.value
     }
 
     func update(_ value: String, for trigger: ComposeTrigger, store: AppStore) {
+        guard !isRestoring else { return }
         edited = true
         text = value
         error = nil
@@ -71,13 +75,13 @@ final class MailReplyDraft: Hashable {
         guard let profile = DraftProfile(store: store) else { return }
         let model = ComposeModel(profile: profile)
         self.model = model
-        let restoring = text.isEmpty
+        let restoring = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         preparation = Task {
             await model.start(trigger: trigger, store: store, protectExistingReply: true)
             preparation = nil
             guard profile.store != nil else { return }
             if model.startedFromDraft {
-                if restoring && text.isEmpty {
+                if restoring && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     text = model.body
                     restoreRevision &+= 1
                     return

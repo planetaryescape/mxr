@@ -89,7 +89,7 @@ struct MailReplyField: View {
                     .foregroundStyle(theme.text1)
                     .lineLimit(1...8)
                     .focused(focus)
-                    .disabled(isSending)
+                    .disabled(isSending || draft.isRestoring)
                     .padding(.horizontal, MXSpace.m)
                     .padding(.vertical, MXSpace.s)
                     .frame(minHeight: MXHit.min)

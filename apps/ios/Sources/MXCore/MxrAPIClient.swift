@@ -82,6 +82,7 @@ public actor MxrAPIClient {
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
     private var inlineETags: [String: String] = [:]
+    private var workspaceObserver: (@Sendable (MxrCredentials) -> Void)?
 
     public init(credentials: MxrCredentials? = nil, protocolClasses: [AnyClass]? = nil) {
         self.credentials = credentials
@@ -115,6 +116,10 @@ public actor MxrAPIClient {
 
     public func updateCredentials(_ newCredentials: MxrCredentials?) {
         self.credentials = newCredentials
+    }
+
+    public func observeWorkspaceChanges(_ observer: (@Sendable (MxrCredentials) -> Void)?) {
+        workspaceObserver = observer
     }
 
     public func currentCredentials() -> MxrCredentials? {
@@ -1555,7 +1560,9 @@ public actor MxrAPIClient {
            let ws = try? decoder.decode(MxrWorkspaceIdentity.self, from: wsData),
            let current = credentials,
            current.workspaceID != ws.workspace_id || current.recoveryGeneration != ws.recovery_generation {
-            self.credentials = current.updatingWorkspace(id: ws.workspace_id, generation: ws.recovery_generation)
+            let updated = current.updatingWorkspace(id: ws.workspace_id, generation: ws.recovery_generation)
+            self.credentials = updated
+            workspaceObserver?(updated)
         }
         if (200...299).contains(http.statusCode) {
             return (data, http)

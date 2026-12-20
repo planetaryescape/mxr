@@ -56,7 +56,6 @@ struct MailReplyField: View {
     let trigger: ComposeTrigger
     let focus: FocusState<Bool>.Binding
     let placeholder: String
-    var recipient: String?
     let isSending: Bool
     let expand: () -> Void
     let send: () -> Void
@@ -76,8 +75,8 @@ struct MailReplyField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MXSpace.xs) {
-            if let recipient, editing {
-                Text(recipient)
+            if let model = draft.model, !draft.isStarting, editing {
+                Text(model.replyRecipientSummary)
                     .mxFont(.meta, weight: 600)
                     .foregroundStyle(theme.text2)
                     .fixedSize(horizontal: false, vertical: true)

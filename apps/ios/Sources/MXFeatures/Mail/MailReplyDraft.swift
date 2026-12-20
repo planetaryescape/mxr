@@ -16,11 +16,6 @@ final class MailReplyDraft: Hashable {
 
     var isStarting: Bool { preparation != nil }
 
-    var recipientLine: String? {
-        guard let recipients = model?.allRecipients, !recipients.isEmpty else { return nil }
-        return "To \(recipients.joined(separator: ", "))"
-    }
-
     var status: String? {
         if isStarting { return "Starting the reply." }
         return error ?? model?.saveError

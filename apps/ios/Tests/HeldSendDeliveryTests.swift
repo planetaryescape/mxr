@@ -303,6 +303,7 @@ struct HeldSendDeliveryTests {
         model.to = ["pat@example.com"]
         model.cc = ["alex@example.com"]
         model.bcc = ["copy@example.com"]
+        #expect(model.replyRecipientSummary == "To pat@example.com\nCc alex@example.com\nBcc copy@example.com")
         #expect(model.replyAudienceChange(for: "reply_all") == nil)
         let message = model.replyAudienceChange(for: "reply")
         #expect(message?.contains("Cc alex@example.com") == true)

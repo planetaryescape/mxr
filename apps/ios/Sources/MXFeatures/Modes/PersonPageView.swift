@@ -405,7 +405,6 @@ public struct PersonPageView: View {
             trigger: replyTrigger(conversation),
             focus: $replyFocused,
             placeholder: "Reply to \(firstName)…",
-            recipient: reply.recipientLine,
             isSending: isSending,
             expand: { expandReply(conversation) },
             send: { sendReply(conversation) }

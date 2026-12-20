@@ -466,12 +466,15 @@ final class ComposeModel {
 
     var allRecipients: [String] { to + cc + bcc }
 
+    var replyRecipientSummary: String {
+        let visible = DraftReplyRecipients(to: to, cc: cc).summary
+        return bcc.isEmpty ? visible : visible + "\nBcc \(bcc.joined(separator: ", "))"
+    }
+
     func replyAudienceChange(for requestedKind: String) -> String? {
         guard (requestedKind == "reply" && kind == "reply_all") || (requestedKind == "reply_all" && kind == "reply") else { return nil }
         let action = requestedKind == "reply_all" ? "Reply all" : "Reply"
-        let saved = DraftReplyRecipients(to: to, cc: cc).summary
-        let hidden = bcc.isEmpty ? "" : "\nBcc \(bcc.joined(separator: ", "))"
-        return "You chose \(action). Your draft has its own recipient list.\n\n\(saved)\(hidden)"
+        return "You chose \(action). Your draft has its own recipient list.\n\n\(replyRecipientSummary)"
     }
 
     var hasAnyRecipient: Bool {

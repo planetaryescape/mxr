@@ -375,7 +375,6 @@ public struct ThreadReaderView: View {
             trigger: ComposeTrigger(kind: replyKind(latest), messageID: latest.id, threadID: currentThreadID),
             focus: $replyFocused,
             placeholder: replyPlaceholder(latest),
-            recipient: replyRecipientLine(latest),
             isSending: isSendingReply,
             expand: { Task { await openCompose(kind: reply.model?.kind ?? replyKind(latest)) } },
             send: { Task { await sendReply() } }
@@ -609,17 +608,6 @@ public struct ThreadReaderView: View {
         let people = [ThreadPeople.email(latest)] + (latest.to + latest.cc).map(\.email)
         let others = Set(people.map { $0.lowercased() }).filter { !$0.isEmpty && $0 != me }
         return others.count > 1 ? "reply_all" : "reply"
-    }
-
-    private func replyRecipientLine(_ latest: MxrMessageRow) -> String {
-        if let replyModel = reply.model, !reply.isStarting, !replyModel.allRecipients.isEmpty {
-            let names = replyModel.allRecipients.map { ThreadPeople.firstName(ComposeAddress.bare($0)) }
-            return "To \(ThreadPeople.list(names))"
-        }
-        if replyKind(latest) == "reply_all" {
-            return "To everyone on this conversation"
-        }
-        return "To \(latest.sender)"
     }
 
     private func replyPlaceholder(_ latest: MxrMessageRow) -> String {

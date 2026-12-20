@@ -34,6 +34,20 @@ mxr serve pair approve REQUEST_ID --confirm --format json
 
 To try the app without connecting a server, tap **Try with sample mail** on the welcome screen.
 
+## Read and reply from Inbox
+
+**Your turn** lists people waiting for a reply. Tap a name to open the conversation. If you have several conversations with that person, tap the subject to switch between them.
+
+- Type below the message for a quick reply. Tap the expand button to keep writing in the full composer, change recipients or attach files.
+- Close the composer to keep the reply and its uploaded files. Open the conversation to resume it.
+- Tap a recipient to edit the address. **Next** moves through the visible recipient fields, the subject and the message.
+- Tap a file to preview it. Touch and hold the file to share it or save it to Files.
+- Tap **Move** to move one message. Touch and hold **Move** to change where mail from that sender goes.
+
+Tap a sign-in code in Inbox or Updates to copy it. The code stays on this iPhone. It leaves the clipboard after three minutes or when the code expires, whichever comes first.
+
+**Search** opens the keyboard. When offline, mxr searches the mail saved on this iPhone. Use **Boxes** between Search and Compose to switch lists.
+
 ## Enable instant push notifications (APNs)
 
 Without APNs credentials on your host, the iOS app still checks for new messages, due items, and sign-in codes in the background using `BGAppRefreshTask`. To receive instant APNs push alerts when mail arrives, set the APNs environment variables on the host running `mxr serve`:
@@ -84,26 +98,19 @@ What you get: the app comes to the foreground and opens a new Compose sheet. The
 
 ## Build and test from source
 
-The iOS app lives in `apps/ios/` and requires macOS with Xcode 26 or later and `xcodegen`. Generate the project and run the unit test suite:
+Use macOS with Xcode 26 or later and `xcodegen`. Choose a dedicated simulator because the UI tests clear the app’s saved credentials on it. Substitute the name of your simulator in the command.
 
 ```bash
 cd apps/ios
 xcodegen generate
 xcodebuild test -project Mxr.xcodeproj -scheme Mxr \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
-  -only-testing:MxrTests \
-  CODE_SIGNING_ALLOWED=NO SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
+  -jobs 5 -parallel-testing-enabled NO \
+  CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= \
+  PROVISIONING_PROFILE_SPECIFIER= SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
 ```
 
-What you get: `MxrTests` runs the unit test suites across `apps/ios/Tests/`, checking daemon JSON fixtures, URL path encoding, Reading item decoding, optimistic mode pruning, rules, Ask, `remote_admin` grant handling, Share Extension handoff staging, SQLite FTS5 caching, HTML tracker stripping, and design lint rules.
-
-To run the UI test suite against the simulator:
-
-```bash
-xcodebuild test -project Mxr.xcodeproj -scheme Mxr \
-  -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
-  -only-testing:MxrUITests
-```
+Add `-only-testing:MxrTests` to run just the unit tests. The UI tests use fictional mail by default. The [iOS README](https://github.com/planetaryescape/mxr/tree/main/apps/ios#run-unit-and-ui-tests) explains how to test a gateway with a separate mailbox.
 
 ## See also
 

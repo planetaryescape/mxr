@@ -114,6 +114,8 @@ pub(crate) async fn enrich_account_with_budget(
     let mut outcome = WatchOutcome::default();
     let mut cursor: Option<(i64, mxr_core::MessageId)> = None;
     let mut llm_stopped = false;
+    let mut newly_flagged_events: Vec<DaemonEvent> = Vec::new();
+    let push_window = now - Duration::hours(6);
 
     for _ in 0..MAX_WORK_PAGES {
         let candidates = state
@@ -219,6 +221,7 @@ pub(crate) async fn enrich_account_with_budget(
                 continue;
             }
 
+            let prior_was_rule = candidate.existing_source.as_deref() == Some("rule");
             let record = MessageImportance {
                 message_id: candidate.message_id.clone(),
                 account_id: candidate.account_id.clone(),
@@ -245,6 +248,21 @@ pub(crate) async fn enrich_account_with_budget(
             outcome.evaluated += 1;
             if record.breakthrough {
                 outcome.breakthroughs += 1;
+                if candidate.unread
+                    && candidate.date >= push_window
+                    && (candidate.existing_source.is_none() || (used_llm && prior_was_rule))
+                {
+                    newly_flagged_events.push(DaemonEvent::ImportantBreakthrough {
+                        account_id: candidate.account_id.clone(),
+                        message_id: candidate.message_id.clone(),
+                        thread_id: candidate.thread_id.clone(),
+                        sender_name: candidate.from_name.clone(),
+                        sender_email: candidate.from_email.clone(),
+                        subject: candidate.subject.clone(),
+                        level: record.level.as_str().to_string(),
+                        reason: record.reason.clone(),
+                    });
+                }
             }
         }
 
@@ -261,6 +279,9 @@ pub(crate) async fn enrich_account_with_budget(
                 account_id: Some(account.clone()),
             },
         );
+    }
+    for event in newly_flagged_events {
+        crate::chimes::emit_daemon_event(state, event);
     }
 
     Ok(outcome)
@@ -313,9 +334,17 @@ fn build_user_prompt(candidate: &ImportanceCandidate, body: &str) -> String {
         "first-time sender (owner never wrote)".to_string()
     };
     let home = candidate.home.as_deref().unwrap_or("unclassified");
+    let audience = if !candidate.cc_addrs.trim().is_empty() && candidate.cc_addrs.trim() != "[]" {
+        "cc_present"
+    } else if !candidate.to_addrs.trim().is_empty() && candidate.to_addrs.trim() != "[]" {
+        "direct_to"
+    } else {
+        "list_or_bcc"
+    };
     format!(
         "From: {from}\n\
          Relationship: {relationship}\n\
+         Addressing: {audience}\n\
          Current mode: {home}{}\n\
          Unread: {}\n\
          Subject: {}\n\
@@ -429,11 +458,30 @@ fn has_any_high_stakes_cue(lower: &str) -> bool {
     .any(|needle| lower.contains(needle))
 }
 
+pub(crate) fn evaluate_fast_path(
+    subject: &str,
+    snippet: &str,
+    home: Option<&str>,
+) -> Option<(ImportanceLevel, bool, String)> {
+    let (level, breakthrough, reason) = score_text_deterministic(subject, snippet, home);
+    breakthrough.then_some((level, true, reason))
+}
+
 pub(crate) fn score_deterministic(
     candidate: &ImportanceCandidate,
     body: &str,
 ) -> (ImportanceLevel, bool, String, Option<String>) {
-    let subject_lower = candidate.subject.to_ascii_lowercase();
+    let (level, breakthrough, reason) =
+        score_text_deterministic(&candidate.subject, body, candidate.home.as_deref());
+    (level, breakthrough, reason, None)
+}
+
+fn score_text_deterministic(
+    subject: &str,
+    body: &str,
+    home: Option<&str>,
+) -> (ImportanceLevel, bool, String) {
+    let subject_lower = subject.to_ascii_lowercase();
     let body_lower = truncate_chars(body, 1200).to_ascii_lowercase();
     let combined = format!("{subject_lower}\n{body_lower}");
 
@@ -451,7 +499,7 @@ pub(crate) fn score_deterministic(
     .iter()
     .any(|needle| combined.contains(needle));
 
-    let travel_subject = ["flight", "train", "boarding pass", "itinerary"]
+    let travel_subject = ["flight", "train", "boarding pass", "itinerary", "rail"]
         .iter()
         .any(|needle| combined.contains(needle));
     let travel_disruption = [
@@ -459,8 +507,10 @@ pub(crate) fn score_deterministic(
         "canceled",
         "delayed",
         "gate change",
+        "boarding gate changed",
         "rebooked",
         "schedule change",
+        "rail replacement",
     ]
     .iter()
     .any(|needle| combined.contains(needle));
@@ -469,7 +519,6 @@ pub(crate) fn score_deterministic(
             ImportanceLevel::Urgent,
             true,
             "Travel disruption or schedule change.".to_string(),
-            None,
         );
     }
 
@@ -526,10 +575,16 @@ pub(crate) fn score_deterministic(
                 "payment failed",
                 "payment declined",
                 "card declined",
+                "direct debit failed",
+                "standing order failed",
+                "chargeback",
                 "insufficient funds",
                 "overdraft",
                 "final notice",
                 "collection notice",
+                "disconnection notice",
+                "service disconnection",
+                "eviction notice",
             ],
             "Urgent payment or financial alert.",
         ),
@@ -539,8 +594,11 @@ pub(crate) fn score_deterministic(
                 "school closure",
                 "emergency closure",
                 "nursery closed",
+                "power outage",
+                "water shutoff",
+                "gas leak",
             ],
-            "School or childcare closure notice.",
+            "Emergency or closure notice.",
         ),
         (
             &[
@@ -550,6 +608,7 @@ pub(crate) fn score_deterministic(
                 "tax return rejected",
                 "visa decision",
                 "immigration decision",
+                "biometric appointment",
             ],
             "Legal, tax, or immigration notice.",
         ),
@@ -567,7 +626,7 @@ pub(crate) fn score_deterministic(
 
     for (patterns, reason) in URGENT_RULES {
         if patterns.iter().any(|p| combined.contains(p)) {
-            return (ImportanceLevel::Urgent, true, (*reason).to_string(), None);
+            return (ImportanceLevel::Urgent, true, (*reason).to_string());
         }
     }
 
@@ -576,7 +635,6 @@ pub(crate) fn score_deterministic(
             ImportanceLevel::Low,
             false,
             "Promotional message.".to_string(),
-            None,
         );
     }
 
@@ -589,6 +647,8 @@ pub(crate) fn score_deterministic(
                 "lab results",
                 "test results ready",
                 "medical results",
+                "prescription ready",
+                "referral appointment",
             ],
             "Medical or appointment update.",
         ),
@@ -612,6 +672,7 @@ pub(crate) fn score_deterministic(
                 "immediate action required",
                 "expires today",
                 "deadline today",
+                "dispute opened",
             ],
             "Time-sensitive action required.",
         ),
@@ -629,28 +690,17 @@ pub(crate) fn score_deterministic(
 
     for (patterns, reason) in IMPORTANT_RULES {
         if patterns.iter().any(|p| combined.contains(p)) {
-            return (
-                ImportanceLevel::Important,
-                true,
-                (*reason).to_string(),
-                None,
-            );
+            return (ImportanceLevel::Important, true, (*reason).to_string());
         }
     }
 
-    if candidate.home.as_deref() == Some("reading") {
-        (
-            ImportanceLevel::Low,
-            false,
-            "Reading item.".to_string(),
-            None,
-        )
+    if home == Some("reading") {
+        (ImportanceLevel::Low, false, "Reading item.".to_string())
     } else {
         (
             ImportanceLevel::Normal,
             false,
             "No urgent or high-stakes signal detected.".to_string(),
-            None,
         )
     }
 }

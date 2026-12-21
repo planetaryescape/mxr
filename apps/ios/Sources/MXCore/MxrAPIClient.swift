@@ -401,6 +401,18 @@ public actor MxrAPIClient {
         return env.now
     }
 
+    public func dismissImportance(messageIDs: [String], threadIDs: [String]) async throws {
+        struct Body: Encodable {
+            let message_ids: [String]
+            let thread_ids: [String]
+        }
+        struct Resp: Decodable { let ok: Bool? }
+        let _: Resp = try await post(
+            "/api/v1/mail/now/breakthroughs/dismiss",
+            body: Body(message_ids: messageIDs, thread_ids: threadIDs)
+        )
+    }
+
     public func fetchCodes(accountID: String? = nil, limit: Int = 5) async throws -> [MxrOneTimeCode] {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }
@@ -833,6 +845,9 @@ public actor MxrAPIClient {
         if http.statusCode == 304 { return nil }
         guard (200...299).contains(http.statusCode) else { return nil }
         if let etag = http.value(forHTTPHeaderField: "ETag") {
+            if inlineETags.count >= 200, inlineETags[cacheKey] == nil {
+                inlineETags.removeAll(keepingCapacity: true)
+            }
             inlineETags[cacheKey] = etag
         }
         let mime = http.value(forHTTPHeaderField: "Content-Type") ?? "image/png"

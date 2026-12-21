@@ -144,21 +144,20 @@ impl super::Store {
         let mut cursor = String::new();
         let mut n = 0u32;
         loop {
-            let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
             let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
                 "SELECT b.message_id, json_object('list_id', json_extract(b.metadata_json, '$.list_id'),
                     'raw_headers', substr(json_extract(b.metadata_json, '$.raw_headers'), 1, 131072)),
                     m.list_id FROM bodies b
                  JOIN messages m ON m.id = b.message_id WHERE b.message_id > ?
-                 ORDER BY b.message_id LIMIT 400",
+                 ORDER BY b.message_id LIMIT 100",
             )
             .bind(&cursor)
-            .fetch_all(&mut *tx)
+            .fetch_all(self.reader())
             .await?;
             if rows.is_empty() {
-                tx.commit().await?;
                 break;
             }
+            let mut updates: Vec<(String, String)> = Vec::new();
             for (id, json, indexed) in rows {
                 cursor.clone_from(&id);
                 let metadata: MessageMetadata = crate::decode_json(&json)?;
@@ -170,16 +169,25 @@ impl super::Store {
                 {
                     continue;
                 }
-                sqlx::query("UPDATE bodies SET metadata_json = json_set(metadata_json, '$.list_id', ?) WHERE message_id = ?")
-                    .bind(&list_id).bind(&id).execute(&mut *tx).await?;
-                sqlx::query("UPDATE messages SET list_id = ? WHERE id = ?")
-                    .bind(&list_id)
-                    .bind(&id)
-                    .execute(&mut *tx)
-                    .await?;
-                n = n.saturating_add(1);
+                updates.push((id, list_id));
             }
-            tx.commit().await?;
+            if !updates.is_empty() {
+                let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+                for (id, list_id) in updates {
+                    sqlx::query("UPDATE bodies SET metadata_json = json_set(metadata_json, '$.list_id', ?) WHERE message_id = ?")
+                        .bind(&list_id)
+                        .bind(&id)
+                        .execute(&mut *tx)
+                        .await?;
+                    sqlx::query("UPDATE messages SET list_id = ? WHERE id = ?")
+                        .bind(&list_id)
+                        .bind(&id)
+                        .execute(&mut *tx)
+                        .await?;
+                    n = n.saturating_add(1);
+                }
+                tx.commit().await?;
+            }
         }
         trace_query("analytics.backfill_list_ids", started_at, n as usize);
         Ok(n)

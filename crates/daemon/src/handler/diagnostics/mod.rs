@@ -1764,6 +1764,8 @@ pub(crate) async fn incremental_analytics_backfill(state: &AppState) -> Analytic
             }
             Err(e) => tracing::warn!("startup backfill_reply_pairs_from_messages: {e}"),
         }
+        let _ = state.store.shrink_memory().await;
+        crate::allocator::purge_unused();
         tokio::task::yield_now().await;
     }
 

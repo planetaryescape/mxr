@@ -472,6 +472,24 @@ struct MxrWireDecodingTests {
         #expect(decodedArrivals.not_sure_pending_total == 7)
     }
 
+    @MainActor
+    @Test func mailboxCacheCapsNonInboxLensesAndClearsOnMemoryWarning() {
+        let store = AppStore(loadSavedCredentials: false)
+        let page = SampleMailboxProvider.mailboxInbox()
+        store.storeMailboxPage(page, forKey: "inbox")
+        for idx in 1...6 {
+            store.storeMailboxPage(page, forKey: "label:l\(idx)")
+        }
+        #expect(store.mailboxCache["inbox"] != nil)
+        #expect(store.mailboxCache.count == 5)
+        #expect(store.mailboxCache["label:l1"] == nil)
+        #expect(store.mailboxCache["label:l6"] != nil)
+
+        store.handleMemoryWarning()
+        #expect(store.mailboxCache["inbox"] != nil)
+        #expect(store.mailboxCache.count == 1)
+    }
+
     @Test func readingItemAndMarginaliaSendDecodeServerPayload() throws {
         let raw = """
         {

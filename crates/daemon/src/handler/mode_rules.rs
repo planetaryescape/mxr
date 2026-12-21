@@ -266,8 +266,15 @@ pub(super) fn count_phrase(count: u32, one: &str, many: &str) -> String {
     }
 }
 
-pub(super) fn now_headline(day_part: &str, people: u32, due: u32) -> String {
+pub(super) fn now_headline(day_part: &str, people: u32, due: u32, breakthroughs: u32) -> String {
     let mut counts = Vec::new();
+    if breakthroughs > 0 {
+        counts.push(count_phrase(
+            breakthroughs,
+            "important email",
+            "important emails",
+        ));
+    }
     if people > 0 {
         counts.push(format!(
             "{} waiting on you",

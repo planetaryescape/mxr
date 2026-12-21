@@ -72,6 +72,7 @@ export function useDaemonEventInvalidation(): void {
             invalidateMailQueriesSoon(qc);
             break;
           case "ModesChanged":
+          case "ImportantBreakthrough":
             invalidateMailQueriesSoon(qc);
             void qc.invalidateQueries({ queryKey: ["deliveries"] });
             break;

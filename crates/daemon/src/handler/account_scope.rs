@@ -381,6 +381,14 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
             targets.extend(sender.as_ref().map(|sender| T::Account(&sender.account_id)));
             Targets(targets)
         }
+        Request::DismissImportance {
+            message_ids,
+            thread_ids,
+        } => {
+            let mut targets: Vec<_> = message_ids.iter().map(T::Message).collect();
+            targets.extend(thread_ids.iter().map(T::Thread));
+            Targets(targets)
+        }
 
         Request::DraftCompose {
             account_id,
@@ -1473,6 +1481,10 @@ pub(crate) async fn scope_event(
                 total: kept.len(),
                 envelopes: kept,
             })
+        }
+        DaemonEvent::ImportantBreakthrough { ref account_id, .. } => {
+            let allowed = account_id_allowed(state, profile, account_id).await?;
+            keep_if(allowed, event)
         }
         DaemonEvent::MessageUnsnoozed { ref message_id }
         | DaemonEvent::ReminderTriggered {

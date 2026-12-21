@@ -409,6 +409,7 @@ expression: summary
     "DetectedPromiseData",
     "DiagnosticsResponse",
     "DiscardedComposeResponse",
+    "DismissImportanceBody",
     "DoctorDataStats",
     "DoctorFinding",
     "DoctorFindingCategory",

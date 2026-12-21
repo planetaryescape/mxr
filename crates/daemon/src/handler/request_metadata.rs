@@ -251,6 +251,7 @@ pub(super) fn request_kind(req: &Request) -> &'static str {
         Request::SplitPerson { .. } => "split_person",
         Request::ListMergeSuggestions { .. } => "list_merge_suggestions",
         Request::SetModeDone { .. } => "set_mode_done",
+        Request::DismissImportance { .. } => "dismiss_importance",
         Request::GetReadingEdition { .. } => "get_reading_edition",
         Request::GetReadingItem { .. } => "get_reading_item",
         Request::SetReadingLater { .. } => "set_reading_later",

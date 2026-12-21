@@ -219,6 +219,12 @@ pub(crate) fn evict_idle_caches(state: &AppState) {
     state.history_cache.evict_idle();
     mail_kind::evict_idle_authored_cache();
     neural_mode::evict_idle();
+    {
+        let mut reply_cache = state.reply_context_cache.lock();
+        reply_cache.clear();
+        reply_cache.shrink_to_fit();
+    }
+    let _ = state.wrapped_cache_has_entries();
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1888,6 +1894,33 @@ async fn dispatch(
                     sender: sender.as_ref(),
                 },
             ))
+            .await
+        }
+        Request::DismissImportance {
+            message_ids,
+            thread_ids,
+        } => {
+            async {
+                let now = chrono::Utc::now();
+                if !message_ids.is_empty() {
+                    state
+                        .store
+                        .dismiss_importance_for_messages(message_ids, now)
+                        .await?;
+                }
+                if !thread_ids.is_empty() {
+                    state
+                        .store
+                        .dismiss_importance_for_threads(thread_ids, now)
+                        .await?;
+                }
+                state.mode_cache.note_mutation();
+                crate::chimes::emit_daemon_event(
+                    state,
+                    DaemonEvent::ModesChanged { account_id: None },
+                );
+                Ok(ResponseData::Ack)
+            }
             .await
         }
         Request::ListOneTimeCodes { account_id, limit } => {

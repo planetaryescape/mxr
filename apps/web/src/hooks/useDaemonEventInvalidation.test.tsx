@@ -77,6 +77,22 @@ describe("useDaemonEventInvalidation", () => {
     expect(invalidatedKeys()).toContain(JSON.stringify(["deliveries"]));
   });
 
+  test("important breakthrough invalidates now and deliveries immediately", () => {
+    const { emit, invalidatedKeys } = setup();
+    emit({
+      type: "ImportantBreakthrough",
+      account_id: "synthetic",
+      message_id: "msg-1",
+      thread_id: "thr-1",
+      sender_name: "Bank Alerts",
+      sender_email: "alerts@bank.example",
+      subject: "Fraud alert",
+      level: "urgent",
+      reason: "Urgent fraud alert needs review.",
+    });
+    expect(invalidatedKeys()).toContain(JSON.stringify(["deliveries"]));
+  });
+
   test("approved-send events distinguish waiting, acceptance and action required", () => {
     const { emit, invalidatedKeys } = setup();
     const identity = {

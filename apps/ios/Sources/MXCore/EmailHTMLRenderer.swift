@@ -185,6 +185,14 @@ public final class MxrCIDSchemeHandler: NSObject, WKURLSchemeHandler {
         activeTasks.removeValue(forKey: id)?.cancel()
     }
 
+    public func cancelAll() {
+        for task in activeTasks.values {
+            task.cancel()
+        }
+        activeTasks.removeAll()
+        stoppedTasks.removeAll()
+    }
+
     private func takeActivePermit(id: ObjectIdentifier) -> Bool {
         activeTasks.removeValue(forKey: id)
         return stoppedTasks.remove(id) == nil
@@ -262,6 +270,7 @@ public struct EmailHTMLWebView: UIViewRepresentable {
         config.defaultWebpagePreferences.allowsContentJavaScript = false
         let cidHandler = MxrCIDSchemeHandler(messageID: messageID, apiClient: apiClient, cache: cacheStore)
         config.setURLSchemeHandler(cidHandler, forURLScheme: "mxr-cid")
+        context.coordinator.cidHandler = cidHandler
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -271,6 +280,13 @@ public struct EmailHTMLWebView: UIViewRepresentable {
         webView.scrollView.bounces = false
         context.coordinator.observeContentSize(of: webView)
         return webView
+    }
+
+    public static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
+        coordinator.teardown()
+        webView.stopLoading()
+        webView.navigationDelegate = nil
+        webView.loadHTMLString("", baseURL: nil)
     }
 
     public func updateUIView(_ webView: WKWebView, context: Context) {
@@ -354,10 +370,18 @@ public struct EmailHTMLWebView: UIViewRepresentable {
     public final class Coordinator: NSObject, WKNavigationDelegate {
         var parent: EmailHTMLWebView
         var lastRenderKey: String = ""
+        weak var cidHandler: MxrCIDSchemeHandler?
         private var sizeObservation: NSKeyValueObservation?
 
         init(parent: EmailHTMLWebView) {
             self.parent = parent
+        }
+
+        func teardown() {
+            sizeObservation?.invalidate()
+            sizeObservation = nil
+            cidHandler?.cancelAll()
+            cidHandler = nil
         }
 
         func observeContentSize(of webView: WKWebView) {

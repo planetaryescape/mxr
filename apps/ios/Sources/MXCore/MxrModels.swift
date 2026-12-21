@@ -526,11 +526,12 @@ public struct MxrNowData: Codable, Sendable {
     public let next_at: Date?
     public let coming_up: [MxrRecordMoment]
     public let breakthroughs: [MxrNowBreakthrough]
+    public let breakthrough_total: UInt32
     public let unaccounted: MxrUnaccountedInbox?
 
     enum CodingKeys: String, CodingKey {
         case generated_at, header, headline, people, due_soon, updates, reading
-        case not_now, item_count, empty_state, next_at, coming_up, breakthroughs, unaccounted
+        case not_now, item_count, empty_state, next_at, coming_up, breakthroughs, breakthrough_total, unaccounted
     }
 
     public init(
@@ -547,6 +548,7 @@ public struct MxrNowData: Codable, Sendable {
         next_at: Date? = nil,
         coming_up: [MxrRecordMoment] = [],
         breakthroughs: [MxrNowBreakthrough] = [],
+        breakthrough_total: UInt32 = 0,
         unaccounted: MxrUnaccountedInbox? = nil
     ) {
         self.generated_at = generated_at
@@ -562,6 +564,7 @@ public struct MxrNowData: Codable, Sendable {
         self.next_at = next_at
         self.coming_up = coming_up
         self.breakthroughs = breakthroughs
+        self.breakthrough_total = max(breakthrough_total, UInt32(breakthroughs.count))
         self.unaccounted = unaccounted
     }
 
@@ -580,6 +583,7 @@ public struct MxrNowData: Codable, Sendable {
         next_at = try c.decodeIfPresent(Date.self, forKey: .next_at)
         coming_up = try c.decodeIfPresent([MxrRecordMoment].self, forKey: .coming_up) ?? []
         breakthroughs = try c.decodeIfPresent([MxrNowBreakthrough].self, forKey: .breakthroughs) ?? []
+        breakthrough_total = try c.decodeIfPresent(UInt32.self, forKey: .breakthrough_total) ?? UInt32(breakthroughs.count)
         unaccounted = try c.decodeIfPresent(MxrUnaccountedInbox.self, forKey: .unaccounted)
     }
 }

@@ -386,6 +386,7 @@ pub(super) fn classify_request(req: &Request) -> RequestClass {
         | Request::RestoreDeskThreads { .. }
         | Request::ResolveDeskItems { .. }
         | Request::SetModeDone { .. }
+        | Request::DismissImportance { .. }
         | Request::LetGoDigest { .. }
         | Request::SetUpdateSource { .. }
         | Request::MoveMessage { .. }

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { ActionKey } from "@/components/ActionKey";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -34,7 +35,7 @@ import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { rowPerson } from "@/features/desk/deskCopy";
 
-import { useNowQuery, type Now } from "./api";
+import { NOW_KEY, dismissBreakthrough, useNowQuery, type Now } from "./api";
 import { LetGoDigestDialog } from "./LetGoDigestDialog";
 import {
   itemTarget,
@@ -301,6 +302,7 @@ function NowBody({ now }: { now: Now }) {
     ...moveCommands(() => (current ? nowMoveSubject(current) : null)),
   });
 
+  const queryClient = useQueryClient();
   const breakthroughs = now.breakthroughs ?? [];
   const unaccounted = now.unaccounted ?? null;
 
@@ -350,7 +352,7 @@ function NowBody({ now }: { now: Now }) {
             <SectionHeading
               id="now-breakthrough"
               className="mx-5 mb-1 mt-4"
-              count={breakthroughs.length}
+              count={Math.max(breakthroughs.length, now.breakthrough_total ?? 0)}
             >
               Needs attention
             </SectionHeading>
@@ -358,11 +360,11 @@ function NowBody({ now }: { now: Now }) {
               {breakthroughs.map((item) => {
                 const who = item.sender_name || item.sender_email;
                 return (
-                  <li key={item.message_id}>
+                  <li key={item.message_id} className="flex items-start justify-between gap-2">
                     <Link
                       to="/m/$mailbox/$threadId"
                       params={{ mailbox: "inbox", threadId: item.thread_id }}
-                      className="flex items-start justify-between gap-3 px-3.5 py-2.5 hover:bg-ink-fill/60"
+                      className="flex min-w-0 flex-1 items-start justify-between gap-3 px-3.5 py-2.5 hover:bg-ink-fill/60"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
@@ -375,6 +377,17 @@ function NowBody({ now }: { now: Now }) {
                         <p className="type-meta mt-0.5 text-text-2">{item.why}</p>
                       </div>
                     </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void dismissBreakthrough(item.message_id, item.thread_id).then(() =>
+                          queryClient.invalidateQueries({ queryKey: NOW_KEY }),
+                        );
+                      }}
+                      className="type-meta mr-2.5 mt-2.5 shrink-0 rounded px-2 py-1 text-text-2 hover:bg-ink-fill hover:text-text-1"
+                    >
+                      Dismiss
+                    </button>
                   </li>
                 );
               })}

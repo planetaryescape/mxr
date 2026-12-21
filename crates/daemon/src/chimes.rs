@@ -130,7 +130,9 @@ pub(crate) fn playback_decision(config: &ChimeConfig, event: ChimeEvent) -> Chim
 
 pub(crate) fn event_for_daemon_event(event: &DaemonEvent) -> Option<ChimeEvent> {
     match event {
-        DaemonEvent::NewMessages { .. } => Some(ChimeEvent::NewMail),
+        DaemonEvent::NewMessages { .. } | DaemonEvent::ImportantBreakthrough { .. } => {
+            Some(ChimeEvent::NewMail)
+        }
         DaemonEvent::MessageUnsnoozed { .. } => Some(ChimeEvent::Unsnoozed),
         DaemonEvent::ReminderTriggered { .. } | DaemonEvent::ReplyLaterReturned { .. } => {
             Some(ChimeEvent::Reminder)

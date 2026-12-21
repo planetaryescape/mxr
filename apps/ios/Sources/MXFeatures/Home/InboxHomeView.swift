@@ -137,7 +137,8 @@ public struct InboxHomeView: View {
     private var breakthroughSection: some View {
         let items = breakthroughs
         if !items.isEmpty {
-            HomeSectionTitle("Needs attention", count: items.count)
+            let total = max(items.count, Int(store.nowData?.breakthrough_total ?? 0))
+            HomeSectionTitle("Needs attention", count: total)
             HomeCard {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     breakthroughRow(item, allIDs: items.map(\.thread_id), showsDivider: index < items.count - 1)
@@ -192,6 +193,14 @@ public struct InboxHomeView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.mxRow)
+        .contextMenu {
+            Button {
+                screen.hiddenIDs.insert(item.id)
+                Task { await store.dismissBreakthrough(item) }
+            } label: {
+                Label("Dismiss alert", systemImage: MXGlyph.check.systemName)
+            }
+        }
         .overlay(alignment: .bottom) {
             if showsDivider {
                 MXHairline()

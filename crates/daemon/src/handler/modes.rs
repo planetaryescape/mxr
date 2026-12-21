@@ -419,7 +419,7 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
         .iter()
         .filter(|m| inputs.detailed_asks.contains_key(&m.id))
         .count();
-    let importance = thread
+    let persisted_importance = thread
         .iter()
         .filter_map(|m| inputs.importance.get(&m.id))
         .filter(|imp| imp.dismissed_at.is_none())
@@ -432,6 +432,33 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
             source: imp.source.clone(),
             model: imp.model.clone(),
         });
+    let importance = persisted_importance.or_else(|| {
+        let newest_unscored = thread
+            .iter()
+            .filter(|m| {
+                !is_outbound(m, inputs.is_self)
+                    && !m.trashed
+                    && !m.snoozed
+                    && m.in_inbox
+                    && !inputs.importance.contains_key(&m.id)
+            })
+            .max_by_key(|m| (m.date, m.seq))?;
+        let home = inputs
+            .senders
+            .assessments
+            .get(&newest_unscored.id)
+            .map(|a| a.home.as_str());
+        let (level, breakthrough, reason) =
+            super::importance_watch::evaluate_fast_path(&newest_unscored.subject, "", home)?;
+        Some(MessageImportanceData {
+            message_id: newest_unscored.id.clone(),
+            level: level.as_str().to_string(),
+            breakthrough,
+            reason,
+            source: "rule".to_string(),
+            model: None,
+        })
+    });
     ThreadModesData {
         asks_more: detailed_ask_count > asks.len(),
         asks,

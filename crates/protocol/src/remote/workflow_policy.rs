@@ -60,6 +60,7 @@ pub fn remote_triage_allowed(request: &crate::Request) -> bool {
             | crate::Request::MoveMessage { .. }
             | crate::Request::UndoMove { .. }
             | crate::Request::SetModeDone { .. }
+            | crate::Request::DismissImportance { .. }
             | crate::Request::AckMessage { .. }
             | crate::Request::MergePeople { .. }
             | crate::Request::SplitPerson { .. }

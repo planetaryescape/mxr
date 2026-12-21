@@ -9,10 +9,7 @@ type NormalizeDaemonEvent<E> = E extends { event: infer K extends string }
   : never;
 
 /** Known daemon event variants normalized with a discriminant `type` property. */
-export type KnownDaemonEvent = Exclude<
-  NormalizeDaemonEvent<WireDaemonEvent>,
-  { type: "Unknown" }
->;
+export type KnownDaemonEvent = Exclude<NormalizeDaemonEvent<WireDaemonEvent>, { type: "Unknown" }>;
 
 /** Union of all known daemon event `type` names. */
 export type KnownDaemonEventType = KnownDaemonEvent["type"];
@@ -50,6 +47,7 @@ const KNOWN_DAEMON_EVENT_TYPES = new Set<string>([
   "ReplyLaterReturned",
   "AssistantUpdated",
   "ModesChanged",
+  "ImportantBreakthrough",
   "AccountAddressesChanged",
   "ContactsRefreshed",
 ]);

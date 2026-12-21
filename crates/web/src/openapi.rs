@@ -108,7 +108,7 @@ use utoipa::{
         mail_todo_get, mail_todos_state, mail_todo_correct, mail_todo_undo_correction, mail_todo_resolve, mail_todo_schedule, mail_todo_edit,
         mail_microsoft_todo_status, mail_microsoft_todo_link, mail_microsoft_todo_sync,
         mail_todos_catchup_get, mail_todos_catchup_set, mail_mode_guide, mail_hint_seen, mail_row_seen,
-        mail_classify_report, mail_now, mail_rail, mail_codes, mail_freshness, mail_mode_membership_get, mail_mode_membership_post, mail_mode_done,
+        mail_classify_report, mail_now, mail_now_breakthroughs_dismiss, mail_rail, mail_codes, mail_freshness, mail_mode_membership_get, mail_mode_membership_post, mail_mode_done,
         mail_people, mail_people_page, mail_people_ack, mail_people_merge, mail_people_split,
         mail_people_merge_suggestions,
         mail_records_ledger, mail_records_answer, mail_records_subscriptions, mail_record_get, mail_record_field,
@@ -2012,6 +2012,19 @@ fn mail_classify_report() {}
 )]
 #[allow(dead_code)]
 fn mail_now() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/mail/now/breakthroughs/dismiss",
+    summary = "Dismiss active importance breakthroughs without archiving their emails",
+    request_body = crate::mode_routes::DismissImportanceBody,
+    responses(
+        (status = 200, description = "Ack", body = ResponseData),
+        (status = 401, description = "Missing or invalid bridge token")
+    )
+)]
+#[allow(dead_code)]
+fn mail_now_breakthroughs_dismiss() {}
 
 #[utoipa::path(
     get,

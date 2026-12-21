@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.6.361](https://github.com/planetaryescape/mxr/compare/v0.6.360...v0.6.361) (2026-12-21)
+
+
+### Features
+
+* open a clearer iPhone Inbox by date and customize Boxes ([#1359](https://github.com/planetaryescape/mxr/issues/1359)) ([4ea949e](https://github.com/planetaryescape/mxr/commit/4ea949e2e6ace70bdb10e445d27ea34ca88ad5b1))
+* polish the iPhone inbox and protect reply drafts ([#1350](https://github.com/planetaryescape/mxr/issues/1350)) ([1bba4bc](https://github.com/planetaryescape/mxr/commit/1bba4bc4f6d50b49b898a8d10c916fac58dcfecc))
+* unify mxr logo with Terminal Mail Primitive across all surfaces ([#1363](https://github.com/planetaryescape/mxr/issues/1363)) ([9b99646](https://github.com/planetaryescape/mxr/commit/9b99646dfd35b174c686852fdde15bec8eaec0ad))
+* write Raycast replies beside the original message ([#1358](https://github.com/planetaryescape/mxr/issues/1358)) ([b19da37](https://github.com/planetaryescape/mxr/commit/b19da3749df4949921656d4b01d69675f35c2c28))
+
+
+### Bug Fixes
+
+* **ios:** keep saved credentials on keychain failure and name the commit in TestFlight notes ([#1357](https://github.com/planetaryescape/mxr/issues/1357)) ([295b901](https://github.com/planetaryescape/mxr/commit/295b90170c8861997d7103658f3ec767ddf03449))
+* **ios:** match daemon reply rules offline ([#1351](https://github.com/planetaryescape/mxr/issues/1351)) ([e1d8d6e](https://github.com/planetaryescape/mxr/commit/e1d8d6efe618520159e457b3c1b37d7fc3cac9ff))
+* keep iPhone edits when reopening a reply from Drafts ([#1353](https://github.com/planetaryescape/mxr/issues/1353)) ([22fb1b1](https://github.com/planetaryescape/mxr/commit/22fb1b13760dbb0301101fe74dfe5ce915c01f9a))
+
+
+### Performance
+
+* **ci:** shard OpenAPI Schemathesis lint across processes ([#1348](https://github.com/planetaryescape/mxr/issues/1348)) ([aa60c5d](https://github.com/planetaryescape/mxr/commit/aa60c5dbc293a42ccd490ee17623ef30203051ff))
+
+
+### Documentation
+
+* add the npm trust command and suspension to the mxr-client publish issue ([#1361](https://github.com/planetaryescape/mxr/issues/1361)) ([03d7e35](https://github.com/planetaryescape/mxr/commit/03d7e3554651a95a8a011f698b2fd5dd7b53adfc))
+* align iPhone guide, spec and release docs with the code ([#1355](https://github.com/planetaryescape/mxr/issues/1355)) ([e2f81ac](https://github.com/planetaryescape/mxr/commit/e2f81ac8e538d63548c7f6b751d2bc842768a743))
+* compare the mxr homepage with twelve CLI tools ([#1356](https://github.com/planetaryescape/mxr/issues/1356)) ([911d69f](https://github.com/planetaryescape/mxr/commit/911d69fa1d1cdd21c8bc544f0fd36084d2e33805))
+* **ios:** align DESIGN_SPEC offline send behavior with code ([#1352](https://github.com/planetaryescape/mxr/issues/1352)) ([3016337](https://github.com/planetaryescape/mxr/commit/3016337989a724bdc524114bffa3c850d48996d0))
+* **ios:** document swipes, two-finger select and offline reading, fix bar order ([#1349](https://github.com/planetaryescape/mxr/issues/1349)) ([d99352a](https://github.com/planetaryescape/mxr/commit/d99352ade0d33c859e34a929fa6a96e94c1fa00c))
+* reconcile asks LLM judge and iPhone Reading guides ([#1354](https://github.com/planetaryescape/mxr/issues/1354)) ([9371ac0](https://github.com/planetaryescape/mxr/commit/9371ac02f78cb7c62f0a6962088dc4d93db062e0))
+* say where the iPhone app keeps its access key ([#1360](https://github.com/planetaryescape/mxr/issues/1360)) ([fd56a54](https://github.com/planetaryescape/mxr/commit/fd56a54ac0fa532ba5a25a79e95302d40bb186db))
+
 ## [0.6.360](https://github.com/planetaryescape/mxr/compare/v0.6.359...v0.6.360) (2026-12-20)
 
 

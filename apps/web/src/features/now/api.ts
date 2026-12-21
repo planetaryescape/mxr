@@ -51,7 +51,7 @@ export async function fetchNow(account: string | null): Promise<Now> {
 export async function dismissBreakthrough(messageId: string, threadId: string): Promise<void> {
   await apiFetch("/api/v1/mail/now/breakthroughs/dismiss", {
     method: "POST",
-    body: JSON.stringify({ message_ids: [messageId], thread_ids: [threadId] }),
+    body: { message_ids: [messageId], thread_ids: [threadId] },
   });
 }
 

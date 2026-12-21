@@ -221,7 +221,6 @@ pub(crate) async fn enrich_account_with_budget(
                 continue;
             }
 
-            let prior_was_rule = candidate.existing_source.as_deref() == Some("rule");
             let record = MessageImportance {
                 message_id: candidate.message_id.clone(),
                 account_id: candidate.account_id.clone(),
@@ -250,7 +249,7 @@ pub(crate) async fn enrich_account_with_budget(
                 outcome.breakthroughs += 1;
                 if candidate.unread
                     && candidate.date >= push_window
-                    && (candidate.existing_source.is_none() || (used_llm && prior_was_rule))
+                    && !candidate.existing_breakthrough
                 {
                     newly_flagged_events.push(DaemonEvent::ImportantBreakthrough {
                         account_id: candidate.account_id.clone(),
@@ -732,6 +731,7 @@ mod tests {
             text_html: None,
             existing_source: None,
             existing_fingerprint: None,
+            existing_breakthrough: false,
         }
     }
 

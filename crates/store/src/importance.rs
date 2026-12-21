@@ -76,6 +76,7 @@ pub struct ImportanceCandidate {
     pub text_html: Option<String>,
     pub existing_source: Option<String>,
     pub existing_fingerprint: Option<String>,
+    pub existing_breakthrough: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,7 +171,8 @@ impl Store {
                         ELSE NULL
                     END AS text_html,
                     mi.source AS existing_source,
-                    mi.input_fingerprint AS existing_fingerprint
+                    mi.input_fingerprint AS existing_fingerprint,
+                    COALESCE(mi.breakthrough, 0) AS existing_breakthrough
              FROM labels l
              CROSS JOIN message_labels ml ON ml.label_id = l.id
              CROSS JOIN messages m ON m.id = ml.message_id
@@ -243,6 +245,7 @@ impl Store {
                 text_html: row.try_get("text_html")?,
                 existing_source: row.try_get("existing_source")?,
                 existing_fingerprint: row.try_get("existing_fingerprint")?,
+                existing_breakthrough: row.try_get::<i64, _>("existing_breakthrough")? != 0,
             });
         }
         trace_query("importance.candidates", started_at, out.len());

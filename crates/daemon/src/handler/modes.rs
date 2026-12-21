@@ -419,46 +419,56 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
         .iter()
         .filter(|m| inputs.detailed_asks.contains_key(&m.id))
         .count();
-    let persisted_importance = thread
+    let persisted_best = thread
         .iter()
         .filter_map(|m| inputs.importance.get(&m.id))
         .filter(|imp| imp.dismissed_at.is_none())
-        .max_by_key(|imp| (imp.breakthrough, imp.level, imp.updated_at))
-        .map(|imp| MessageImportanceData {
-            message_id: imp.message_id.clone(),
-            level: imp.level.as_str().to_string(),
-            breakthrough: imp.breakthrough,
-            reason: imp.reason.clone(),
-            source: imp.source.clone(),
-            model: imp.model.clone(),
-        });
-    let importance = persisted_importance.or_else(|| {
-        let newest_unscored = thread
-            .iter()
-            .filter(|m| {
-                !is_outbound(m, inputs.is_self)
-                    && !m.trashed
-                    && !m.snoozed
-                    && m.in_inbox
-                    && !inputs.importance.contains_key(&m.id)
-            })
-            .max_by_key(|m| (m.date, m.seq))?;
-        let home = inputs
-            .senders
-            .assessments
-            .get(&newest_unscored.id)
-            .map(|a| a.home.as_str());
-        let (level, breakthrough, reason) =
-            super::importance_watch::evaluate_fast_path(&newest_unscored.subject, "", home)?;
-        Some(MessageImportanceData {
-            message_id: newest_unscored.id.clone(),
-            level: level.as_str().to_string(),
-            breakthrough,
-            reason,
-            source: "rule".to_string(),
-            model: None,
+        .max_by_key(|imp| (imp.breakthrough, imp.level, imp.updated_at));
+    let fast_path = thread
+        .iter()
+        .filter(|m| {
+            !is_outbound(m, inputs.is_self)
+                && !m.trashed
+                && !m.snoozed
+                && m.in_inbox
+                && !inputs.importance.contains_key(&m.id)
         })
-    });
+        .max_by_key(|m| (m.date, m.seq))
+        .and_then(|newest_unscored| {
+            let home = inputs
+                .senders
+                .assessments
+                .get(&newest_unscored.id)
+                .map(|a| a.home.as_str());
+            let (level, breakthrough, reason) =
+                super::importance_watch::evaluate_fast_path(&newest_unscored.subject, "", home)?;
+            Some((
+                (breakthrough, level, newest_unscored.date),
+                MessageImportanceData {
+                    message_id: newest_unscored.id.clone(),
+                    level: level.as_str().to_string(),
+                    breakthrough,
+                    reason,
+                    source: "rule".to_string(),
+                    model: None,
+                },
+            ))
+        });
+    let importance = match (persisted_best, fast_path) {
+        (Some(p), Some((fp_key, fp_data))) if fp_key > (p.breakthrough, p.level, p.updated_at) => {
+            Some(fp_data)
+        }
+        (Some(p), _) => Some(MessageImportanceData {
+            message_id: p.message_id.clone(),
+            level: p.level.as_str().to_string(),
+            breakthrough: p.breakthrough,
+            reason: p.reason.clone(),
+            source: p.source.clone(),
+            model: p.model.clone(),
+        }),
+        (None, Some((_, fp_data))) => Some(fp_data),
+        (None, None) => None,
+    };
     ThreadModesData {
         asks_more: detailed_ask_count > asks.len(),
         asks,

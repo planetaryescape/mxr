@@ -298,17 +298,10 @@ async fn breakthrough_email_bypasses_updates_cut_surfaces_in_now_and_clears_when
     assert_eq!(data.breakthroughs[0].thread_id, alert.thread_id);
     assert!(!data.breakthroughs[0].why.is_empty());
 
-    let digest = crate::handler::updates::digest_at(
-        &fx.state,
-        None,
-        None,
-        false,
-        false,
-        at,
-        &utc(),
-    )
-    .await
-    .unwrap();
+    let digest =
+        crate::handler::updates::digest_at(&fx.state, None, None, false, false, at, &utc())
+            .await
+            .unwrap();
     assert!(
         digest
             .needs_a_look

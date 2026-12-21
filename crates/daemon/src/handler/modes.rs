@@ -18,8 +18,7 @@ use chrono::{DateTime, Duration, Utc};
 use futures::{StreamExt, TryStreamExt};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_protocol::{
-    DeskRowData, MessageImportanceData, ModeKindData, ResponseData, SenderKindData,
-    ThreadModesData,
+    DeskRowData, MessageImportanceData, ModeKindData, ResponseData, SenderKindData, ThreadModesData,
 };
 use mxr_store::{
     ArchiveRecord, DeskDismissal, DeskMessage, MessageImportance, ScreenerDisposition, TodoRecord,

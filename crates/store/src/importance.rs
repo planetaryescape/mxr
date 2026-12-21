@@ -177,7 +177,7 @@ impl Store {
              LEFT JOIN message_importance mi
                ON mi.message_id = m.id
              WHERE l.account_id = ?1
-               AND l.provider_id = 'INBOX'
+               AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
                AND m.account_id = ?1
                AND m.direction != 'outbound'
                AND m.date >= ?2
@@ -192,7 +192,7 @@ impl Store {
                AND (
                    mi.message_id IS NULL
                    OR mi.policy_version != ?4
-                   OR (?5 = 1 AND mi.source != 'model')
+                   OR (?5 = 1 AND mi.source != 'model' AND mi.input_fingerprint NOT LIKE '%:llm:%')
                    OR (b.message_id IS NOT NULL AND mi.input_fingerprint LIKE '%:nobod%')
                )
                AND (?6 IS NULL OR m.date < ?6 OR (m.date = ?6 AND m.id < ?7))
@@ -315,32 +315,44 @@ impl Store {
         }
         let started_at = Instant::now();
         let sql = format!(
-            "SELECT mi.message_id, mi.account_id, mi.thread_id, mi.policy_version,
-                    mi.input_fingerprint, mi.level, mi.breakthrough, mi.reason,
-                    mi.source, mi.model, mi.dismissed_at, mi.created_at, mi.updated_at,
-                    m.from_email, m.from_name, m.subject, m.date, m.flags,
-                    COALESCE(json_extract(a.assessment_json, '$.home'), 'updates') AS home
-             FROM message_importance mi
-             JOIN messages m ON m.id = mi.message_id
-             JOIN message_labels ml ON ml.message_id = m.id
-             JOIN labels l ON l.id = ml.label_id AND l.account_id = m.account_id AND l.provider_id = 'INBOX'
-             LEFT JOIN mail_assessments a
-               ON a.message_id = m.id
-              AND a.account_id = m.account_id
-              AND a.policy_version = '{classifier_policy}'
-             WHERE mi.account_id IN (SELECT value FROM json_each(?1))
-               AND mi.breakthrough = 1
-               AND mi.dismissed_at IS NULL
-               AND m.date >= ?2
-               AND (m.flags & ?3) = 0
-               AND NOT EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id)
-               AND NOT EXISTS (
-                   SELECT 1 FROM screener_decisions sd
-                   WHERE sd.account_id = m.account_id
-                     AND sd.sender_email = lower(m.from_email)
-                     AND sd.disposition = 'deny'
-               )
-             ORDER BY CASE mi.level WHEN 'urgent' THEN 0 ELSE 1 END, m.date DESC, m.id DESC
+            "WITH ranked AS (
+                SELECT mi.message_id, mi.account_id, m.thread_id AS thread_id, mi.policy_version,
+                       mi.input_fingerprint, mi.level, mi.breakthrough, mi.reason,
+                       mi.source, mi.model, mi.dismissed_at, mi.created_at, mi.updated_at,
+                       m.from_email, m.from_name, m.subject, m.date, m.flags,
+                       COALESCE(json_extract(a.assessment_json, '$.home'), 'updates') AS home,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY m.thread_id
+                           ORDER BY CASE mi.level WHEN 'urgent' THEN 0 ELSE 1 END, m.date DESC, m.id DESC
+                       ) AS rn
+                FROM message_importance mi
+                JOIN messages m ON m.id = mi.message_id
+                JOIN message_labels ml ON ml.message_id = m.id
+                JOIN labels l ON l.id = ml.label_id AND l.account_id = m.account_id AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
+                LEFT JOIN mail_assessments a
+                  ON a.message_id = m.id
+                 AND a.account_id = m.account_id
+                 AND a.policy_version = '{classifier_policy}'
+                WHERE mi.account_id IN (SELECT value FROM json_each(?1))
+                  AND mi.breakthrough = 1
+                  AND mi.dismissed_at IS NULL
+                  AND m.date >= ?2
+                  AND (m.flags & ?3) = 0
+                  AND NOT EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM screener_decisions sd
+                      WHERE sd.account_id = m.account_id
+                        AND sd.sender_email = lower(m.from_email)
+                        AND sd.disposition = 'deny'
+                  )
+             )
+             SELECT message_id, account_id, thread_id, policy_version,
+                    input_fingerprint, level, breakthrough, reason,
+                    source, model, dismissed_at, created_at, updated_at,
+                    from_email, from_name, subject, date, flags, home
+             FROM ranked
+             WHERE rn = 1
+             ORDER BY CASE level WHEN 'urgent' THEN 0 ELSE 1 END, date DESC, message_id DESC
              LIMIT ?4",
             classifier_policy = mxr_core::assessment::CLASSIFIER_POLICY_VERSION
         );
@@ -385,7 +397,13 @@ impl Store {
         let result = sqlx::query(
             "UPDATE message_importance
              SET dismissed_at = ?2, updated_at = ?2
-             WHERE thread_id IN (SELECT value FROM json_each(?1))
+             WHERE (
+                 thread_id IN (SELECT value FROM json_each(?1))
+                 OR message_id IN (
+                     SELECT id FROM messages
+                     WHERE thread_id IN (SELECT value FROM json_each(?1))
+                 )
+             )
                AND dismissed_at IS NULL",
         )
         .bind(thread_ids_json(thread_ids)?)
@@ -431,7 +449,7 @@ impl Store {
              CROSS JOIN message_labels ml ON ml.label_id = l.id
              CROSS JOIN messages m ON m.id = ml.message_id
              WHERE l.account_id IN (SELECT value FROM json_each(?1))
-               AND l.provider_id = 'INBOX'
+               AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
                AND m.account_id = l.account_id
                AND m.direction != 'outbound'
                AND (m.flags & ?2) = 0
@@ -476,7 +494,11 @@ impl Store {
                 }
             }
         }
-        trace_query("importance.unaccounted_inbox", started_at, unread_count as usize);
+        trace_query(
+            "importance.unaccounted_inbox",
+            started_at,
+            unread_count as usize,
+        );
         Ok(UnaccountedInboxSummary {
             unread_count,
             inbox_unread_total,

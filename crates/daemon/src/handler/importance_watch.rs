@@ -72,7 +72,10 @@ impl<'a> ActiveWatchGuard<'a> {
 
 impl Drop for ActiveWatchGuard<'_> {
     fn drop(&mut self) {
-        self.state.importance_watch_active.lock().remove(&self.account);
+        self.state
+            .importance_watch_active
+            .lock()
+            .remove(&self.account);
     }
 }
 
@@ -110,7 +113,7 @@ pub(crate) async fn enrich_account_with_budget(
     let mut llm_calls = 0usize;
     let mut outcome = WatchOutcome::default();
     let mut cursor: Option<(i64, mxr_core::MessageId)> = None;
-    let mut stop_paging = false;
+    let mut llm_stopped = false;
 
     for _ in 0..MAX_WORK_PAGES {
         let candidates = state
@@ -132,13 +135,15 @@ pub(crate) async fn enrich_account_with_budget(
             .last()
             .map(|c| (c.date.timestamp(), c.message_id.clone()));
 
-        for (idx, candidate) in candidates.iter().enumerate() {
+        for candidate in &candidates {
             let body = cleaned_body(candidate);
-            let fp = candidate_fingerprint(candidate, &body, llm_active);
+            let llm_fp = candidate_fingerprint(candidate, &body, llm_active);
+            let rule_fp = candidate_fingerprint(candidate, &body, false);
             let deterministic = score_deterministic(candidate, &body);
 
             let mut used_llm = false;
             let mut decision = deterministic;
+            let mut pending_success_attempt: Option<String> = None;
 
             let wants_llm = llm_active
                 && (candidate.unread || candidate.not_sure || decision.1)
@@ -146,70 +151,69 @@ pub(crate) async fn enrich_account_with_budget(
 
             if wants_llm {
                 let attempt_key = format!("importance:v1:{}", candidate.message_id);
-                if runtime.background_attempt_due(&attempt_key, &fp) {
-                    if llm_calls >= max_calls || Instant::now() >= deadline {
-                        outcome.has_more_due = candidates[idx..].iter().any(|pending| {
-                            let key = format!("importance:v1:{}", pending.message_id);
-                            let pending_body = cleaned_body(pending);
-                            let pending_fp = candidate_fingerprint(pending, &pending_body, llm_active);
-                            runtime.background_attempt_due(&key, &pending_fp)
-                        });
-                        stop_paging = true;
-                        break;
-                    }
-                    let prompt = build_user_prompt(candidate, &body);
-                    let req = CompletionRequest {
-                        max_tokens: Some(180),
-                        temperature: Some(0.0),
-                        messages: vec![
-                            ChatMessage::system(guarded_system_prompt(SYSTEM_PROMPT)),
-                            ChatMessage::user(format!(
-                                "{}\n\nReturn JSON only.",
-                                wrap_untrusted_mail(&prompt)
-                            )),
-                        ],
-                    };
-                    llm_calls += 1;
-                    match runtime.complete_background(req).await {
-                        Ok(resp) => {
-                            if let Some(parsed) = parse_llm_response(&resp.content) {
-                                runtime.record_background_attempt(&attempt_key, &fp, true);
-                                let level = parsed.0;
-                                let breakthrough = parsed.1;
-                                let reason = parsed.2;
-                                decision = (level, breakthrough, reason, Some(resp.model));
-                                used_llm = true;
-                            } else {
-                                runtime.record_background_attempt(&attempt_key, &fp, false);
+                if runtime.background_attempt_due(&attempt_key, &llm_fp) {
+                    if llm_stopped || llm_calls >= max_calls || Instant::now() >= deadline {
+                        llm_stopped = true;
+                        outcome.has_more_due = true;
+                    } else {
+                        let prompt = build_user_prompt(candidate, &body);
+                        let req = CompletionRequest {
+                            max_tokens: Some(180),
+                            temperature: Some(0.0),
+                            messages: vec![
+                                ChatMessage::system(guarded_system_prompt(SYSTEM_PROMPT)),
+                                ChatMessage::user(format!(
+                                    "{}\n\nReturn JSON only.",
+                                    wrap_untrusted_mail(&prompt)
+                                )),
+                            ],
+                        };
+                        llm_calls += 1;
+                        match runtime.complete_background(req).await {
+                            Ok(resp) => {
+                                if let Some(parsed) = parse_llm_response(&resp.content) {
+                                    let level = parsed.0;
+                                    let breakthrough = parsed.1;
+                                    let reason = parsed.2;
+                                    decision = (level, breakthrough, reason, Some(resp.model));
+                                    used_llm = true;
+                                    pending_success_attempt = Some(attempt_key);
+                                } else {
+                                    runtime.record_background_attempt(&attempt_key, &llm_fp, false);
+                                    tracing::warn!(
+                                        message = %candidate.message_id,
+                                        "importance LLM judge returned invalid JSON"
+                                    );
+                                }
+                            }
+                            Err(LlmError::Disabled | LlmError::PrivacyBlocked(_)) => {
+                                llm_stopped = true;
+                            }
+                            Err(error @ LlmError::CircuitOpen { .. }) => {
+                                runtime.record_background_failure(&attempt_key, &llm_fp, &error);
+                                llm_stopped = true;
+                            }
+                            Err(error) => {
+                                runtime.record_background_failure(&attempt_key, &llm_fp, &error);
                                 tracing::warn!(
                                     message = %candidate.message_id,
-                                    "importance LLM judge returned invalid JSON"
+                                    %error,
+                                    "importance LLM judge failed; keeping rule assessment"
                                 );
                             }
-                        }
-                        Err(LlmError::Disabled | LlmError::PrivacyBlocked(_)) => {
-                            stop_paging = true;
-                            break;
-                        }
-                        Err(error @ LlmError::CircuitOpen { .. }) => {
-                            runtime.record_background_failure(&attempt_key, &fp, &error);
-                            stop_paging = true;
-                            break;
-                        }
-                        Err(error) => {
-                            runtime.record_background_failure(&attempt_key, &fp, &error);
-                            tracing::warn!(
-                                message = %candidate.message_id,
-                                %error,
-                                "importance LLM judge failed; keeping rule assessment"
-                            );
                         }
                     }
                 }
             }
 
+            let stored_fp = if used_llm || !wants_llm {
+                llm_fp.clone()
+            } else {
+                rule_fp
+            };
+
             if !used_llm
-                && candidate.existing_fingerprint.as_deref() == Some(fp.as_str())
+                && candidate.existing_fingerprint.as_deref() == Some(stored_fp.as_str())
                 && candidate.existing_source.as_deref() == Some("rule")
             {
                 continue;
@@ -220,7 +224,7 @@ pub(crate) async fn enrich_account_with_budget(
                 account_id: candidate.account_id.clone(),
                 thread_id: candidate.thread_id.clone(),
                 policy_version: IMPORTANCE_POLICY_VERSION.to_string(),
-                input_fingerprint: fp,
+                input_fingerprint: stored_fp,
                 level: decision.0,
                 breakthrough: decision.1,
                 reason: decision.2,
@@ -235,13 +239,16 @@ pub(crate) async fn enrich_account_with_budget(
                 updated_at: now,
             };
             state.store.upsert_message_importance(&record).await?;
+            if let Some(attempt_key) = pending_success_attempt {
+                runtime.record_background_attempt(&attempt_key, &llm_fp, true);
+            }
             outcome.evaluated += 1;
             if record.breakthrough {
                 outcome.breakthroughs += 1;
             }
         }
 
-        if stop_paging || !page_full {
+        if !page_full {
             break;
         }
         cursor = next_cursor;
@@ -313,7 +320,11 @@ fn build_user_prompt(candidate: &ImportanceCandidate, body: &str) -> String {
          Unread: {}\n\
          Subject: {}\n\
          Body:\n{}",
-        if candidate.not_sure { " (uncertain)" } else { "" },
+        if candidate.not_sure {
+            " (uncertain)"
+        } else {
+            ""
+        },
         candidate.unread,
         candidate.subject.trim(),
         body
@@ -323,8 +334,8 @@ fn build_user_prompt(candidate: &ImportanceCandidate, body: &str) -> String {
 fn parse_llm_response(raw: &str) -> Option<(ImportanceLevel, bool, String)> {
     let parsed: LlmImportanceResponse = serde_json::from_str(extract_json(raw)).ok()?;
     let level = ImportanceLevel::parse(&parsed.level)?;
-    let breakthrough =
-        parsed.breakthrough && matches!(level, ImportanceLevel::Urgent | ImportanceLevel::Important);
+    let breakthrough = parsed.breakthrough
+        && matches!(level, ImportanceLevel::Urgent | ImportanceLevel::Important);
     let reason = clean_reason(&parsed.reason, level);
     Some((level, breakthrough, reason))
 }
@@ -349,8 +360,7 @@ fn extract_json(raw: &str) -> &str {
         .strip_prefix("```json")
         .or_else(|| trimmed.strip_prefix("```"))
         .and_then(|rest| rest.strip_suffix("```"))
-        .map(str::trim)
-        .unwrap_or(trimmed);
+        .map_or(trimmed, str::trim);
     match (unfenced.find('{'), unfenced.rfind('}')) {
         (Some(start), Some(end)) if start <= end => &unfenced[start..=end],
         _ => unfenced,
@@ -677,8 +687,12 @@ mod tests {
 
     #[test]
     fn deterministic_flags_flight_cancellation_and_ignores_promo() {
-        let flight = sample_candidate("Flight BA287 cancelled - rebooking options", Some("updates"));
-        let (level, breakthrough, reason, _) = score_deterministic(&flight, "Your flight was cancelled.");
+        let flight = sample_candidate(
+            "Flight BA287 cancelled - rebooking options",
+            Some("updates"),
+        );
+        let (level, breakthrough, reason, _) =
+            score_deterministic(&flight, "Your flight was cancelled.");
         assert_eq!(level, ImportanceLevel::Urgent);
         assert!(breakthrough);
         assert!(reason.contains("Travel"));

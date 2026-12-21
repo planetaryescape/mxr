@@ -175,11 +175,8 @@ where
     let asks = sender_questions(state, &snapshot, now).await?;
 
     let people = people_section(&snapshot, &asks, now, tz);
-    let people_threads: HashSet<&ThreadId> = people
-        .rows
-        .iter()
-        .map(|item| &item.row.thread_id)
-        .collect();
+    let people_threads: HashSet<&ThreadId> =
+        people.rows.iter().map(|item| &item.row.thread_id).collect();
     let breakthroughs: Vec<NowBreakthroughData> = raw_breakthroughs
         .into_iter()
         .filter(|item| !people_threads.contains(&item.importance.thread_id))

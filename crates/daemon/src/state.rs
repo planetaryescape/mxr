@@ -3274,7 +3274,7 @@ impl AppState {
                 attachment_materialization_locks: ParkingMutex::new(HashMap::new()),
                 archive_runners: ParkingMutex::new(HashSet::new()),
                 asks_llm_active: ParkingMutex::new(HashSet::new()),
-            importance_watch_active: ParkingMutex::new(HashSet::new()),
+                importance_watch_active: ParkingMutex::new(HashSet::new()),
                 provider_operation_locks: ParkingMutex::new(HashMap::new()),
                 search_reindex: TokioMutex::new(HashSet::new()),
                 forget_drain: crate::message_deletion::ForgetDrainGate::default(),

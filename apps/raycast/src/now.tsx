@@ -321,7 +321,13 @@ function Now({ launchContext }: LaunchProps<{ launchContext: { itemId: string } 
             ))}
         </List.Section>
       )}
-      {now?.unaccounted && now.unaccounted.unread_count > 0 && (
+      {now?.unaccounted &&
+        now.unaccounted.unread_count > 0 &&
+        keep(
+          `${now.unaccounted.unread_count} other unread`,
+          ...(now.unaccounted.sample_senders ?? []),
+          ...(now.unaccounted.sample_subjects ?? []),
+        ) && (
         <List.Section title="Everything Else in Inbox">
           <List.Item
             icon={Icon.Tray}

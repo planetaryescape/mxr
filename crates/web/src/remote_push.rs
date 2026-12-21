@@ -803,7 +803,7 @@ fn classify_one(
     if let Some(imp) = thread
         .importance
         .as_ref()
-        .filter(|imp| imp.breakthrough)
+        .filter(|imp| imp.breakthrough && imp.message_id == envelope.id)
     {
         out.important = true;
         out.important_reason = Some(imp.reason.clone());

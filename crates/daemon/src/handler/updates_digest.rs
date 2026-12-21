@@ -191,9 +191,7 @@ fn select(
     let picked: Vec<&Item> = items
         .iter()
         .filter(|item| {
-            (parcel_scope
-                || item.message.date <= cut_at
-                || shown.contains(&item.message.id))
+            (parcel_scope || item.message.date <= cut_at || shown.contains(&item.message.id))
                 && in_scope(item, scope, deliveries, delivery_sources)
         })
         .collect();
@@ -569,7 +567,14 @@ where
             .iter()
             .any(|m| m.item.fact.tracked.as_ref().map(|t| t.outcome) != outcome)
             || group.iter().any(|m| m.signal.is_change());
+        let has_breakthrough = group.iter().any(|m| {
+            ctx.inputs
+                .importance
+                .get(&m.item.message.id)
+                .is_some_and(|imp| imp.breakthrough && imp.dismissed_at.is_none())
+        });
         let section = match outcome {
+            _ if has_breakthrough => UpdateSectionData::NeedsALook,
             Some(TrackedOutcome::Bad) => UpdateSectionData::NeedsALook,
             _ if moved => UpdateSectionData::Changed,
             _ => {

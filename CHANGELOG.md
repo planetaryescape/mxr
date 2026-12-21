@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.363](https://github.com/planetaryescape/mxr/compare/v0.6.362...v0.6.363) (2026-12-21)
+
+
+### Features
+
+* harden importance breakthroughs and reduce daemon and iOS memory ([#1367](https://github.com/planetaryescape/mxr/issues/1367)) ([398e5c8](https://github.com/planetaryescape/mxr/commit/398e5c8a74a01e0e97d7460e2887e3a50d255ffc))
+
 ## [0.6.362](https://github.com/planetaryescape/mxr/compare/v0.6.361...v0.6.362) (2026-12-21)
 
 

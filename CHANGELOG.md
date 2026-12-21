@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.362](https://github.com/planetaryescape/mxr/compare/v0.6.361...v0.6.362) (2026-12-21)
+
+
+### Features
+
+* add cross-mode importance watch and close missed-mail visibility leaks ([#1365](https://github.com/planetaryescape/mxr/issues/1365)) ([5931dfc](https://github.com/planetaryescape/mxr/commit/5931dfc503f78e4ddee0b32d856bec0f61678dc4))
+
 ## [0.6.361](https://github.com/planetaryescape/mxr/compare/v0.6.360...v0.6.361) (2026-12-21)
 
 

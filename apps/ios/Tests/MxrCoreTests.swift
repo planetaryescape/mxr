@@ -348,7 +348,13 @@ struct MxrWireDecodingTests {
             your_turn: true,
             last_at: .now,
             preview: MxrMessagesPreview(kind: "ask", text: "Can you review this today?"),
-            topics: [MxrMessagesTopic(thread_id: "th-thabo", subject: "Review", last_at: .now, unread: true)]
+            topics: [MxrMessagesTopic(
+                account_id: "acc1",
+                thread_id: "th-thabo",
+                subject: "Review",
+                last_at: .now,
+                reply_to_message_id: "m-thabo"
+            )]
         )
         let messages = MxrMessagesData(your_turn: [extraPerson])
         let updateLine = MxrUpdateLine(
@@ -419,7 +425,7 @@ struct MxrWireDecodingTests {
         let nowJSON = """
         {
           "generated_at": "2026-12-21T12:00:00Z",
-          "people": {"rows": [], "total": 0, "split": {"direct": 0, "group": 0, "other": 0}},
+          "people": {"rows": [], "total": 0, "split": {"write_with": 0, "others": 0}},
           "due_soon": {"todos": [], "total": 0},
           "breakthroughs": [{
             "account_id": "acc1",
@@ -448,8 +454,9 @@ struct MxrWireDecodingTests {
         let decodedNow = try MxrJSON.makeDecoder().decode(MxrNowData.self, from: Data(nowJSON.utf8))
         #expect(decodedNow.breakthroughs.count == 1)
         #expect(decodedNow.breakthroughs[0].level == "urgent")
-        #expect(decodedNow.unaccounted.unread_count == 3)
-        #expect(decodedNow.unaccounted.sample_senders == ["GitLab", "Stripe"])
+        let unaccounted = try #require(decodedNow.unaccounted)
+        #expect(unaccounted.unread_count == 3)
+        #expect(unaccounted.sample_senders == ["GitLab", "Stripe"])
 
         let arrivalsJSON = """
         {

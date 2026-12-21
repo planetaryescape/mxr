@@ -2559,6 +2559,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/now/breakthroughs/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss active importance breakthroughs without archiving their emails */
+        post: operations["mail_now_breakthroughs_dismiss"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/owed": {
         parameters: {
             query?: never;
@@ -7891,6 +7908,18 @@ export interface components {
                   message_id: components["schemas"]["MessageId"];
               }
             | {
+                  account_id: components["schemas"]["AccountId"];
+                  /** @enum {string} */
+                  event: "ImportantBreakthrough";
+                  level: string;
+                  message_id: components["schemas"]["MessageId"];
+                  reason: string;
+                  sender_email: string;
+                  sender_name?: string | null;
+                  subject: string;
+                  thread_id: components["schemas"]["ThreadId"];
+              }
+            | {
                   /** @enum {string} */
                   event: "ReminderTriggered";
                   sent_message_id: components["schemas"]["MessageId"];
@@ -8203,6 +8232,10 @@ export interface components {
         };
         DiscardedComposeResponse: {
             ok: boolean;
+        };
+        DismissImportanceBody: {
+            message_ids?: string[];
+            thread_ids?: string[];
         };
         DoctorDataStats: {
             /** Format: int32 */
@@ -9904,6 +9937,8 @@ export interface components {
             why: string;
         };
         NowData: {
+            /** Format: int32 */
+            breakthrough_total?: number;
             breakthroughs?: components["schemas"]["NowBreakthroughData"][];
             coming_up?: components["schemas"]["RecordMomentData"][];
             due_soon: components["schemas"]["NowDueData"];
@@ -18925,6 +18960,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BridgeReplyNow"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_now_breakthroughs_dismiss: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissImportanceBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeReplyAck"];
                 };
             };
             401: {

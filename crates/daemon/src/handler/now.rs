@@ -175,8 +175,12 @@ where
     let asks = sender_questions(state, &snapshot, now).await?;
 
     let people = people_section(&snapshot, &asks, now, tz);
-    let people_threads: HashSet<&ThreadId> =
-        people.rows.iter().map(|item| &item.row.thread_id).collect();
+    let people_threads: HashSet<ThreadId> = people
+        .rows
+        .iter()
+        .map(|item| item.row.thread_id.clone())
+        .collect();
+    let raw_hit_cap = raw_breakthroughs.len() >= 10;
     let breakthroughs: Vec<NowBreakthroughData> = raw_breakthroughs
         .into_iter()
         .filter(|item| !people_threads.contains(&item.importance.thread_id))
@@ -196,6 +200,15 @@ where
             unread: item.unread,
         })
         .collect();
+    let breakthrough_total = if !raw_hit_cap {
+        count(breakthroughs.len())
+    } else {
+        state
+            .store
+            .count_active_breakthroughs(&accounts, now - Duration::days(30), &people_threads)
+            .await?
+            .max(count(breakthroughs.len()))
+    };
     let due_soon = due_section(&snapshot);
     let updates = updates_card(&snapshot.digest);
     let evening = now.with_timezone(tz).hour() >= EVENING_HOUR;
@@ -282,6 +295,7 @@ where
         &day_part(now, tz),
         snapshot.your_turn_total(),
         due_soon.total,
+        breakthrough_total,
     );
     tracing::debug!(
         accounts = accounts.len(),
@@ -304,6 +318,7 @@ where
         first_run,
         coming_up,
         breakthroughs,
+        breakthrough_total,
         unaccounted,
     })
 }

@@ -131,6 +131,8 @@ public actor MxrCacheStore {
         let statements = [
             "PRAGMA journal_mode = WAL;",
             "PRAGMA synchronous = NORMAL;",
+            "PRAGMA cache_size = -1024;",
+            "PRAGMA soft_heap_limit = 4194304;",
             """
             CREATE TABLE IF NOT EXISTS snapshots (
                 namespace TEXT NOT NULL,
@@ -522,6 +524,43 @@ public actor MxrCacheStore {
                 sqlite3_step(stmt)
                 sqlite3_finalize(stmt)
             }
+        }
+    }
+
+    public func pruneStorage(maxThreadSnapshots: Int = 60, maxInlineImages: Int = 120) {
+        if let db {
+            let pruneThreads = """
+                DELETE FROM snapshots
+                WHERE cache_key LIKE 'thread:%'
+                  AND rowid NOT IN (
+                      SELECT rowid FROM snapshots
+                      WHERE cache_key LIKE 'thread:%'
+                      ORDER BY updated_at DESC
+                      LIMIT \(max(10, maxThreadSnapshots))
+                  );
+                """
+            sqlite3_exec(db, pruneThreads, nil, nil, nil)
+            sqlite3_exec(db, "PRAGMA shrink_memory;", nil, nil, nil)
+        }
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(
+            at: imageCacheDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return
+        }
+        let binFiles = urls.filter { $0.pathExtension == "bin" }
+        guard binFiles.count > maxInlineImages else { return }
+        let sorted = binFiles.sorted { a, b in
+            let da = (try? a.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let db = (try? b.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return da > db
+        }
+        for stale in sorted.dropFirst(maxInlineImages) {
+            try? fm.removeItem(at: stale)
+            let meta = stale.deletingPathExtension().appendingPathExtension("mime")
+            try? fm.removeItem(at: meta)
         }
     }
 

@@ -207,7 +207,9 @@ pub(super) fn handle_daemon_event(app: &mut App, event: DaemonEvent) {
             }
         }
         DaemonEvent::ThreadGistReady { gist } => app.row_gists.put(&gist),
-        DaemonEvent::ModesChanged { .. } => app.modes_changed(),
+        DaemonEvent::ModesChanged { .. } | DaemonEvent::ImportantBreakthrough { .. } => {
+            app.modes_changed();
+        }
         DaemonEvent::AccountAddressesChanged { .. } => {
             app.modes_changed();
             app.compose.invalidate_reply_contexts();

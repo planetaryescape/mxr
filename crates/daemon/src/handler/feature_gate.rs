@@ -139,7 +139,8 @@ pub(super) fn required_feature(req: &Request) -> Option<DaemonFeature> {
         | Request::ClassifyCompare { .. }
         | Request::ClassifyEval { .. }
         | Request::ListCorrections { .. }
-        | Request::SetSenderKind { .. } => Some(DaemonFeature::Modes),
+        | Request::SetSenderKind { .. }
+        | Request::DismissImportance { .. } => Some(DaemonFeature::Modes),
 
         Request::SetModeDone { mode, .. } => Some(mode_feature(*mode)),
 

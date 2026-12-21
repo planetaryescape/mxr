@@ -76,6 +76,7 @@ pub struct ImportanceCandidate {
     pub text_html: Option<String>,
     pub existing_source: Option<String>,
     pub existing_fingerprint: Option<String>,
+    pub existing_breakthrough: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,6 +103,10 @@ fn hidden_inbound_flags() -> i64 {
         (MessageFlags::SENT | MessageFlags::TRASH | MessageFlags::SPAM | MessageFlags::DRAFT)
             .bits(),
     )
+}
+
+fn hidden_outbound_flags() -> i64 {
+    i64::from((MessageFlags::TRASH | MessageFlags::SPAM | MessageFlags::DRAFT).bits())
 }
 
 fn read_flag() -> i64 {
@@ -159,10 +164,15 @@ impl Store {
                     COALESCE(c.total_outbound, 0) AS owner_sent_to,
                     COALESCE(c.total_inbound, 0) AS sender_inbound,
                     CASE WHEN b.message_id IS NOT NULL THEN 1 ELSE 0 END AS has_body,
-                    b.text_plain,
-                    b.text_html,
+                    substr(b.text_plain, 1, 8192) AS text_plain,
+                    CASE
+                        WHEN b.text_plain IS NULL OR trim(b.text_plain) = ''
+                            THEN substr(b.text_html, 1, 32768)
+                        ELSE NULL
+                    END AS text_html,
                     mi.source AS existing_source,
-                    mi.input_fingerprint AS existing_fingerprint
+                    mi.input_fingerprint AS existing_fingerprint,
+                    COALESCE(mi.breakthrough, 0) AS existing_breakthrough
              FROM labels l
              CROSS JOIN message_labels ml ON ml.label_id = l.id
              CROSS JOIN messages m ON m.id = ml.message_id
@@ -235,6 +245,7 @@ impl Store {
                 text_html: row.try_get("text_html")?,
                 existing_source: row.try_get("existing_source")?,
                 existing_fingerprint: row.try_get("existing_fingerprint")?,
+                existing_breakthrough: row.try_get::<i64, _>("existing_breakthrough")? != 0,
             });
         }
         trace_query("importance.candidates", started_at, out.len());
@@ -323,7 +334,10 @@ impl Store {
                        COALESCE(json_extract(a.assessment_json, '$.home'), 'updates') AS home,
                        ROW_NUMBER() OVER (
                            PARTITION BY m.thread_id
-                           ORDER BY CASE mi.level WHEN 'urgent' THEN 0 ELSE 1 END, m.date DESC, m.id DESC
+                           ORDER BY CASE WHEN (m.flags & ?6) = 0 THEN 0 ELSE 1 END,
+                                    CASE mi.level WHEN 'urgent' THEN 0 ELSE 1 END,
+                                    m.date DESC,
+                                    m.id DESC
                        ) AS rn
                 FROM message_importance mi
                 JOIN messages m ON m.id = mi.message_id
@@ -345,6 +359,14 @@ impl Store {
                         AND sd.sender_email = lower(m.from_email)
                         AND sd.disposition = 'deny'
                   )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM messages r
+                      WHERE r.thread_id = m.thread_id
+                        AND r.account_id = m.account_id
+                        AND r.direction = 'outbound'
+                        AND r.date > m.date
+                        AND (r.flags & ?5) = 0
+                  )
              )
              SELECT message_id, account_id, thread_id, policy_version,
                     input_fingerprint, level, breakthrough, reason,
@@ -352,7 +374,10 @@ impl Store {
                     from_email, from_name, subject, date, flags, home
              FROM ranked
              WHERE rn = 1
-             ORDER BY CASE level WHEN 'urgent' THEN 0 ELSE 1 END, date DESC, message_id DESC
+             ORDER BY CASE WHEN (flags & ?6) = 0 THEN 0 ELSE 1 END,
+                      CASE level WHEN 'urgent' THEN 0 ELSE 1 END,
+                      date DESC,
+                      message_id DESC
              LIMIT ?4",
             classifier_policy = mxr_core::assessment::CLASSIFIER_POLICY_VERSION
         );
@@ -361,6 +386,8 @@ impl Store {
             .bind(since.timestamp())
             .bind(hidden_inbound_flags())
             .bind(i64::from(limit))
+            .bind(hidden_outbound_flags())
+            .bind(read_flag())
             .fetch_all(self.reader())
             .await?;
         let mut out = Vec::with_capacity(rows.len());
@@ -434,6 +461,56 @@ impl Store {
         Ok(result.rows_affected())
     }
 
+    pub async fn count_active_breakthroughs(
+        &self,
+        accounts: &[AccountId],
+        since: DateTime<Utc>,
+        excluded_threads: &HashSet<ThreadId>,
+    ) -> Result<u32, sqlx::Error> {
+        if accounts.is_empty() {
+            return Ok(0);
+        }
+        let excluded: Vec<ThreadId> = excluded_threads.iter().cloned().collect();
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(DISTINCT m.thread_id)
+             FROM message_importance mi
+             JOIN messages m ON m.id = mi.message_id
+             JOIN message_labels ml ON ml.message_id = m.id
+             JOIN labels l ON l.id = ml.label_id
+               AND l.account_id = m.account_id
+               AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
+             WHERE mi.account_id IN (SELECT value FROM json_each(?1))
+               AND mi.breakthrough = 1
+               AND mi.dismissed_at IS NULL
+               AND m.date >= ?2
+               AND (m.flags & ?3) = 0
+               AND m.thread_id NOT IN (SELECT value FROM json_each(?4))
+               AND NOT EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id)
+               AND NOT EXISTS (
+                   SELECT 1 FROM screener_decisions sd
+                   WHERE sd.account_id = m.account_id
+                     AND sd.sender_email = lower(m.from_email)
+                     AND sd.disposition = 'deny'
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM messages r
+                   WHERE r.thread_id = m.thread_id
+                     AND r.account_id = m.account_id
+                     AND r.direction = 'outbound'
+                     AND r.date > m.date
+                     AND (r.flags & ?5) = 0
+               )",
+        )
+        .bind(account_ids_json(accounts)?)
+        .bind(since.timestamp())
+        .bind(hidden_inbound_flags())
+        .bind(thread_ids_json(&excluded)?)
+        .bind(hidden_outbound_flags())
+        .fetch_one(self.reader())
+        .await?;
+        Ok(u32::try_from(count.max(0)).unwrap_or(u32::MAX))
+    }
+
     pub async fn count_unaccounted_inbox(
         &self,
         accounts: &[AccountId],
@@ -443,54 +520,93 @@ impl Store {
             return Ok(UnaccountedInboxSummary::default());
         }
         let started_at = Instant::now();
-        let rows = sqlx::query(
-            "SELECT m.thread_id, m.from_name, m.from_email, m.subject, MAX(m.date) AS latest_date
-             FROM labels l
-             CROSS JOIN message_labels ml ON ml.label_id = l.id
-             CROSS JOIN messages m ON m.id = ml.message_id
-             WHERE l.account_id IN (SELECT value FROM json_each(?1))
-               AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
-               AND m.account_id = l.account_id
-               AND m.direction != 'outbound'
-               AND (m.flags & ?2) = 0
-               AND (m.flags & ?3) = 0
-               AND NOT EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id)
-             GROUP BY m.thread_id
-             ORDER BY latest_date DESC",
+        let accounts_param = account_ids_json(accounts)?;
+        let visible_list: Vec<ThreadId> = visible_threads.iter().cloned().collect();
+        let visible_param = thread_ids_json(&visible_list)?;
+        let hidden = hidden_inbound_flags();
+        let read = read_flag();
+
+        let counts_row = sqlx::query(
+            "WITH unread_threads AS (
+                 SELECT DISTINCT m.thread_id
+                 FROM labels l
+                 CROSS JOIN message_labels ml ON ml.label_id = l.id
+                 CROSS JOIN messages m ON m.id = ml.message_id
+                 WHERE l.account_id IN (SELECT value FROM json_each(?1))
+                   AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
+                   AND m.account_id = l.account_id
+                   AND m.direction != 'outbound'
+                   AND (m.flags & ?2) = 0
+                   AND (m.flags & ?3) = 0
+                   AND NOT EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id)
+             )
+             SELECT
+                 COUNT(*) AS total_unread,
+                 COALESCE(SUM(CASE WHEN thread_id NOT IN (SELECT value FROM json_each(?4)) THEN 1 ELSE 0 END), 0) AS unaccounted_unread
+             FROM unread_threads",
         )
-        .bind(account_ids_json(accounts)?)
-        .bind(hidden_inbound_flags())
-        .bind(read_flag())
-        .fetch_all(self.reader())
+        .bind(&accounts_param)
+        .bind(hidden)
+        .bind(read)
+        .bind(&visible_param)
+        .fetch_one(self.reader())
         .await?;
-        let mut inbox_unread_total = 0u32;
-        let mut unread_count = 0u32;
+
+        let inbox_unread_total =
+            u32::try_from(counts_row.try_get::<i64, _>("total_unread")?.max(0)).unwrap_or(u32::MAX);
+        let unread_count =
+            u32::try_from(counts_row.try_get::<i64, _>("unaccounted_unread")?.max(0))
+                .unwrap_or(u32::MAX);
+
         let mut sample_senders = Vec::new();
         let mut sample_subjects = Vec::new();
-        let mut seen_senders = HashSet::new();
-        for row in rows {
-            let thread_id: ThreadId = decode_id(row.try_get::<&str, _>("thread_id")?)?;
-            inbox_unread_total = inbox_unread_total.saturating_add(1);
-            if visible_threads.contains(&thread_id) {
-                continue;
-            }
-            unread_count = unread_count.saturating_add(1);
-            if sample_senders.len() < 3 {
-                let name: Option<String> = row.try_get("from_name")?;
-                let email: String = row.try_get("from_email")?;
-                let label = name
-                    .map(|n| n.trim().to_string())
-                    .filter(|n| !n.is_empty())
-                    .unwrap_or(email);
-                if seen_senders.insert(label.to_ascii_lowercase()) {
-                    sample_senders.push(label);
+        if unread_count > 0 {
+            let sample_rows = sqlx::query(
+                "SELECT m.from_name, m.from_email, m.subject, MAX(m.date) AS latest_date
+                 FROM labels l
+                 CROSS JOIN message_labels ml ON ml.label_id = l.id
+                 CROSS JOIN messages m ON m.id = ml.message_id
+                 WHERE l.account_id IN (SELECT value FROM json_each(?1))
+                   AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
+                   AND m.account_id = l.account_id
+                   AND m.direction != 'outbound'
+                   AND (m.flags & ?2) = 0
+                   AND (m.flags & ?3) = 0
+                   AND m.thread_id NOT IN (SELECT value FROM json_each(?4))
+                   AND NOT EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id)
+                 GROUP BY m.thread_id
+                 ORDER BY latest_date DESC
+                 LIMIT 12",
+            )
+            .bind(&accounts_param)
+            .bind(hidden)
+            .bind(read)
+            .bind(&visible_param)
+            .fetch_all(self.reader())
+            .await?;
+
+            let mut seen_senders = HashSet::new();
+            for row in sample_rows {
+                if sample_senders.len() < 3 {
+                    let name: Option<String> = row.try_get("from_name")?;
+                    let email: String = row.try_get("from_email")?;
+                    let label = name
+                        .map(|n| n.trim().to_string())
+                        .filter(|n| !n.is_empty())
+                        .unwrap_or(email);
+                    if seen_senders.insert(label.to_ascii_lowercase()) {
+                        sample_senders.push(label);
+                    }
                 }
-            }
-            if sample_subjects.len() < 3 {
-                let subject: String = row.try_get("subject")?;
-                let trimmed = subject.trim();
-                if !trimmed.is_empty() {
-                    sample_subjects.push(trimmed.to_string());
+                if sample_subjects.len() < 3 {
+                    let subject: String = row.try_get("subject")?;
+                    let trimmed = subject.trim();
+                    if !trimmed.is_empty() {
+                        sample_subjects.push(trimmed.to_string());
+                    }
+                }
+                if sample_senders.len() >= 3 && sample_subjects.len() >= 3 {
+                    break;
                 }
             }
         }

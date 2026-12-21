@@ -248,6 +248,8 @@ public final class AppStore {
     @ObservationIgnored private var pendingStars = Set<String>()
     private var sseStarted: Bool = false
     @ObservationIgnored private var askListeners: [UUID: AsyncStream<MxrAskLiveEvent>.Continuation] = [:]
+    @ObservationIgnored private var mailboxCacheOrder: [String] = []
+    @ObservationIgnored nonisolated(unsafe) private var memoryWarningObserver: NSObjectProtocol?
 
     public init(
         api: MxrAPIClient = MxrAPIClient(),
@@ -284,6 +286,16 @@ public final class AppStore {
             self.senderCanvasOverrides = parsed
         }
 
+        self.memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleMemoryWarning()
+            }
+        }
+
         guard loadSavedCredentials else { return }
 
         if ProcessInfo.processInfo.environment["MXR_TEST_RESET_KEYCHAIN"] == "1" {
@@ -304,6 +316,12 @@ public final class AppStore {
         } else if let saved = keychain.load() {
             self.credentials = saved
             Task { await self.bootstrapAuthenticated(saved, verifyFirst: false) }
+        }
+    }
+
+    deinit {
+        if let observer = memoryWarningObserver {
+            NotificationCenter.default.removeObserver(observer)
         }
     }
 
@@ -498,6 +516,7 @@ public final class AppStore {
         recordsData = nil
         subscriptionsData = nil
         mailboxCache = [:]
+        mailboxCacheOrder = []
         drafts = []
         snoozed = []
         boxCounts = nil
@@ -786,7 +805,32 @@ public final class AppStore {
 
     var inboxPageSize: Int {
         let groups = mailboxCache["inbox"]?.mailbox.groups ?? []
-        return max(50, groups.reduce(0) { $0 + $1.rows.count })
+        return min(max(50, groups.reduce(0) { $0 + $1.rows.count }), 500)
+    }
+
+    public func storeMailboxPage(_ page: MxrMailboxResponse, forKey key: String) {
+        mailboxCache[key] = page
+        if key != "inbox" {
+            mailboxCacheOrder.removeAll { $0 == key }
+            mailboxCacheOrder.append(key)
+            while mailboxCacheOrder.count > 4 {
+                let evicted = mailboxCacheOrder.removeFirst()
+                mailboxCache.removeValue(forKey: evicted)
+            }
+        }
+    }
+
+    public func handleMemoryWarning() {
+        let inbox = mailboxCache["inbox"]
+        mailboxCache.removeAll()
+        mailboxCacheOrder.removeAll()
+        if let inbox {
+            mailboxCache["inbox"] = inbox
+        }
+        let cacheStore = self.cache
+        Task {
+            await cacheStore.pruneStorage()
+        }
     }
 
     public func loadMailbox(lensKind: String, labelID: String? = nil) async -> MxrMailboxResponse? {
@@ -794,7 +838,7 @@ public final class AppStore {
         if isSampleMode {
             let savedQuery = lensKind == "saved_search" ? savedSearches.first { $0.name == labelID }?.query : nil
             let page = SampleMailboxProvider.mailbox(lensKind: lensKind, labelID: labelID, savedQuery: savedQuery, accountID: selectedAccountID)
-            mailboxCache[key] = page
+            storeMailboxPage(page, forKey: key)
             return page
         }
         guard let creds = credentials else { return nil }
@@ -805,7 +849,7 @@ public final class AppStore {
             let resp = try await api.fetchMailbox(lensKind: lensKind, labelID: labelID, accountID: scope, limit: limit)
             guard selectedAccountID == scope, credentials?.cacheNamespace == creds.cacheNamespace else { return nil }
             if key == "inbox", inboxPageSize > limit { return mailboxCache[key] }
-            mailboxCache[key] = resp
+            storeMailboxPage(resp, forKey: key)
             await cache.saveSnapshot(resp, key: snapshotKey, namespace: creds.cacheNamespace)
             await cache.indexMessages(resp.mailbox.groups.flatMap(\.rows), namespace: creds.cacheNamespace)
             return resp
@@ -814,7 +858,7 @@ public final class AppStore {
             if mailboxCache[key] == nil,
                let saved = await cache.loadSnapshot(MxrMailboxResponse.self, key: snapshotKey, namespace: creds.cacheNamespace),
                selectedAccountID == scope, credentials?.cacheNamespace == creds.cacheNamespace, mailboxCache[key] == nil {
-                mailboxCache[key] = saved.value
+                storeMailboxPage(saved.value, forKey: key)
             }
             return mailboxCache[key]
         }
@@ -1094,6 +1138,7 @@ public final class AppStore {
                 lastErrorBanner = "Server is restarting. Reconnecting."
             } else if ev.event == "NewMessages"
                 || ev.event == "ModesChanged"
+                || ev.event == "ImportantBreakthrough"
                 || ev.event == "SyncCompleted"
                 || ev.event == "MessageUnsnoozed"
                 || (ev.event == "OperationCompleted" && (ev.operation == "send_recovery" || ev.operation == "sync")) {
@@ -1796,6 +1841,37 @@ public final class AppStore {
                 breakthroughs: now.breakthroughs,
                 unaccounted: now.unaccounted
             )
+        }
+    }
+
+    public func dismissBreakthrough(_ item: MxrNowBreakthrough) async {
+        if let now = nowData {
+            let remaining = now.breakthroughs.filter {
+                $0.message_id != item.message_id && $0.thread_id != item.thread_id
+            }
+            let nextTotal = now.breakthrough_total > 0 ? now.breakthrough_total - 1 : UInt32(remaining.count)
+            nowData = MxrNowData(
+                generated_at: now.generated_at,
+                header: now.header,
+                headline: now.headline,
+                people: now.people,
+                due_soon: now.due_soon,
+                updates: now.updates,
+                reading: now.reading,
+                not_now: now.not_now,
+                item_count: UInt32(now.people.rows.count + now.due_soon.todos.count + remaining.count),
+                empty_state: now.empty_state,
+                next_at: now.next_at,
+                coming_up: now.coming_up,
+                breakthroughs: remaining,
+                breakthrough_total: max(nextTotal, UInt32(remaining.count)),
+                unaccounted: now.unaccounted
+            )
+        }
+        guard !isSampleMode else { return }
+        try? await api.dismissImportance(messageIDs: [item.message_id], threadIDs: [item.thread_id])
+        if let fresh = try? await api.fetchNow(accountID: selectedAccountID) {
+            nowData = fresh
         }
     }
 

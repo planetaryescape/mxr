@@ -473,6 +473,7 @@ tikv-jemalloc-sys = { version = "0.8", default-features = false, features = ["ov
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 tikv-jemallocator = { version = "0.8", features = ["background_threads", "unprefixed_malloc_on_supported_platforms"] }
+tikv-jemalloc-sys = { version = "0.8", features = ["background_threads", "unprefixed_malloc_on_supported_platforms"] }
 
 [dev-dependencies]
 mail-judge = { workspace = true, features = ["training"] }

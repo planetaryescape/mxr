@@ -369,3 +369,99 @@ async fn unaccounted_inbox_reports_unread_mail_outside_visible_modes() {
         0
     );
 }
+
+#[tokio::test]
+async fn breakthrough_dismiss_reply_and_instant_fast_path_work_end_to_end() {
+    let fx = Fixture::new().await;
+    let at = today_at(18);
+    let thread_a = ThreadId::new();
+    let mut alert_a = mail(
+        &fx,
+        &thread_a,
+        "alerts@bank.example",
+        "Fraud alert: suspicious charge on your card",
+        Duration::minutes(15),
+    )
+    .await;
+    alert_a.date = at - Duration::minutes(15);
+    fx.store_envelope(&alert_a, MessageDirection::Inbound).await;
+
+    let ResponseData::ModeMembership { threads } = request(
+        &fx,
+        Request::GetModeMembership {
+            message_id: None,
+            thread_id: Some(thread_a.clone()),
+            thread_ids: vec![],
+            limit: None,
+        },
+    )
+    .await
+    else {
+        panic!("mode membership");
+    };
+    assert!(
+        threads[0]
+            .importance
+            .as_ref()
+            .is_some_and(|imp| imp.breakthrough && imp.level == "urgent"),
+        "deterministic fast path surfaces urgent breakthrough before reconciler runs"
+    );
+
+    let outcome =
+        crate::handler::importance_watch::enrich_account(&fx.state, &alert_a.account_id, at)
+            .await
+            .unwrap();
+    assert!(outcome.breakthroughs >= 1);
+
+    let now = now_at(&fx, at).await;
+    assert_eq!(now.breakthrough_total, 1);
+    assert!(
+        now.headline.contains("1 important email"),
+        "headline names breakthroughs: {}",
+        now.headline
+    );
+
+    request(
+        &fx,
+        Request::DismissImportance {
+            message_ids: vec![alert_a.id.clone()],
+            thread_ids: vec![thread_a.clone()],
+        },
+    )
+    .await;
+    let after_dismiss = now_at(&fx, at).await;
+    assert!(after_dismiss.breakthroughs.is_empty());
+    assert_eq!(after_dismiss.breakthrough_total, 0);
+
+    let thread_b = ThreadId::new();
+    let mut alert_b = mail(
+        &fx,
+        &thread_b,
+        "alerts@airline.example",
+        "Flight BA117 cancelled: rebooking options",
+        Duration::minutes(20),
+    )
+    .await;
+    alert_b.date = at - Duration::minutes(20);
+    fx.store_envelope(&alert_b, MessageDirection::Inbound).await;
+    crate::handler::importance_watch::enrich_account(&fx.state, &alert_b.account_id, at)
+        .await
+        .unwrap();
+    assert_eq!(now_at(&fx, at).await.breakthroughs.len(), 1);
+
+    let mut reply = mail(
+        &fx,
+        &thread_b,
+        ME,
+        "Re: Flight BA117 cancelled: rebooking options",
+        Duration::minutes(5),
+    )
+    .await;
+    reply.date = at - Duration::minutes(5);
+    reply.flags |= mxr_core::types::MessageFlags::SENT;
+    fx.store_envelope(&reply, MessageDirection::Outbound).await;
+    assert!(
+        now_at(&fx, at).await.breakthroughs.is_empty(),
+        "replying to a breakthrough thread clears it automatically"
+    );
+}

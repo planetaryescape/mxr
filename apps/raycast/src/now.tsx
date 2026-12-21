@@ -1,7 +1,7 @@
 import { Action, ActionPanel, Color, Icon, type LaunchProps, List } from "@raycast/api";
 import { useMailList } from "./components/useMailList";
 import { useState } from "react";
-import { getNow, markDone, tickOffTodo } from "./bridge/modes";
+import { dismissBreakthrough, getNow, markDone, tickOffTodo } from "./bridge/modes";
 import type { NowData } from "./bridge/types";
 import { AccountDropdown } from "./components/AccountDropdown";
 import { senderFace } from "./components/faces";
@@ -72,7 +72,14 @@ function Now({ launchContext }: LaunchProps<{ launchContext: { itemId: string } 
           />
         )}
       {(now?.breakthroughs ?? []).length > 0 && (
-        <List.Section title="Needs Attention">
+        <List.Section
+          title="Needs Attention"
+          subtitle={
+            (now?.breakthrough_total ?? 0) > (now?.breakthroughs?.length ?? 0)
+              ? `${now?.breakthrough_total} flagged`
+              : undefined
+          }
+        >
           {(now?.breakthroughs ?? [])
             .filter((item) => keep(item.sender_name, item.sender_email, item.subject, item.why))
             .map((item) => {
@@ -128,6 +135,14 @@ function Now({ launchContext }: LaunchProps<{ launchContext: { itemId: string } 
                             refresh: revalidate,
                           })
                         }
+                      />
+                      <Action
+                        title="Dismiss Alert"
+                        icon={Icon.BellDisabled}
+                        onAction={async () => {
+                          await dismissBreakthrough(item.message_id, item.thread_id);
+                          revalidate();
+                        }}
                       />
                       <ActionPanel.Section>
                         <SyncAction sync={sync} />
@@ -328,27 +343,27 @@ function Now({ launchContext }: LaunchProps<{ launchContext: { itemId: string } 
           ...(now.unaccounted.sample_senders ?? []),
           ...(now.unaccounted.sample_subjects ?? []),
         ) && (
-        <List.Section title="Everything Else in Inbox">
-          <List.Item
-            icon={Icon.Tray}
-            title={`${now.unaccounted.unread_count} other unread ${now.unaccounted.unread_count === 1 ? "email" : "emails"}`}
-            subtitle={
-              now.unaccounted.sample_senders && now.unaccounted.sample_senders.length > 0
-                ? now.unaccounted.sample_senders.join(", ")
-                : "Open full Inbox"
-            }
-            actions={
-              <ActionPanel>
-                <Action.Push title="Open Inbox" icon={Icon.Tray} target={<Inbox />} />
-                {open(web.inbox())}
-                <ActionPanel.Section>
-                  <SyncAction sync={sync} />
-                </ActionPanel.Section>
-              </ActionPanel>
-            }
-          />
-        </List.Section>
-      )}
+          <List.Section title="Everything Else in Inbox">
+            <List.Item
+              icon={Icon.Tray}
+              title={`${now.unaccounted.unread_count} other unread ${now.unaccounted.unread_count === 1 ? "email" : "emails"}`}
+              subtitle={
+                now.unaccounted.sample_senders && now.unaccounted.sample_senders.length > 0
+                  ? now.unaccounted.sample_senders.join(", ")
+                  : "Open full Inbox"
+              }
+              actions={
+                <ActionPanel>
+                  <Action.Push title="Open Inbox" icon={Icon.Tray} target={<Inbox />} />
+                  {open(web.inbox())}
+                  <ActionPanel.Section>
+                    <SyncAction sync={sync} />
+                  </ActionPanel.Section>
+                </ActionPanel>
+              }
+            />
+          </List.Section>
+        )}
       <SearchSection search={search} badge={badge} sync={sync} onChange={revalidate} />
     </List>
   );

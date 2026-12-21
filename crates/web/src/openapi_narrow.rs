@@ -241,6 +241,7 @@ fn response_variants_for(op_id: &str) -> Option<&'static [&'static str]> {
         "mail_mode_membership_post" => Some(&["ModeMembership"]),
         "mail_move_undo" => Some(&["MoveUndone"]),
         "mail_now" => Some(&["Now"]),
+        "mail_now_breakthroughs_dismiss" => Some(&["Ack"]),
         "mail_owed" => Some(&["OwedReplies"]),
         "mail_people" => Some(&["Messages"]),
         "mail_people_ack" => Some(&["MessagesAck"]),

@@ -252,6 +252,7 @@ pub(crate) struct RemotePushService {
     devices: RwLock<Vec<RegisteredPushDevice>>,
     signer: Option<ApnsSigner>,
     http: reqwest::Client,
+    notified_messages: std::sync::Mutex<std::collections::HashSet<(String, MessageId)>>,
 }
 
 impl RemotePushService {
@@ -288,6 +289,7 @@ impl RemotePushService {
                 .timeout(Duration::from_secs(15))
                 .build()
                 .unwrap_or_else(|_| reqwest::Client::new()),
+            notified_messages: std::sync::Mutex::new(std::collections::HashSet::new()),
         });
         if service.signer.is_some() {
             if let Ok(handle) = tokio::runtime::Handle::try_current() {
@@ -474,6 +476,21 @@ impl RemotePushService {
         }
     }
 
+    fn mark_message_notified(&self, device_token: &str, message_id: &MessageId) -> bool {
+        let Ok(mut set) = self.notified_messages.lock() else {
+            return true;
+        };
+        let key = (device_token.to_owned(), message_id.clone());
+        if set.contains(&key) {
+            return false;
+        }
+        if set.len() >= 1000 {
+            set.clear();
+        }
+        set.insert(key);
+        true
+    }
+
     async fn handle_event(&self, socket_path: &Path, event: &DaemonEvent) {
         let devices = self.devices_snapshot();
         if devices.is_empty() {
@@ -494,6 +511,23 @@ impl RemotePushService {
                 for device in &devices {
                     if let Some(payload) =
                         payload_for_classified_messages(&classified, &device.preferences)
+                    {
+                        self.dispatch_to_device(device, &payload).await;
+                        for item in &classified {
+                            if item.categories.matches(&device.preferences) {
+                                self.mark_message_notified(&device.device_token, &item.envelope.id);
+                            }
+                        }
+                    }
+                }
+            }
+            DaemonEvent::ImportantBreakthrough { message_id, .. } => {
+                let Some(payload) = payload_for_non_mail_event(event) else {
+                    return;
+                };
+                for device in &devices {
+                    if non_mail_event_allowed(event, &device.preferences)
+                        && self.mark_message_notified(&device.device_token, message_id)
                     {
                         self.dispatch_to_device(device, &payload).await;
                     }
@@ -964,6 +998,7 @@ pub(crate) fn non_mail_event_allowed(
     match event {
         DaemonEvent::ReminderTriggered { .. } => prefs.people,
         DaemonEvent::MessageUnsnoozed { .. } => prefs.people || prefs.todos,
+        DaemonEvent::ImportantBreakthrough { .. } => prefs.important,
         _ => false,
     }
 }
@@ -982,6 +1017,36 @@ pub(crate) fn payload_for_non_mail_event(event: &DaemonEvent) -> Option<PushNoti
             thread_id: None,
             deep_link: "mxr://messages".to_owned(),
         }),
+        DaemonEvent::ImportantBreakthrough {
+            thread_id,
+            sender_name,
+            sender_email,
+            subject,
+            reason,
+            ..
+        } => {
+            let sender = sender_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(sender_email.as_str());
+            let trimmed_subject = subject.trim();
+            let trimmed_reason = reason.trim();
+            let body = match (trimmed_subject.is_empty(), trimmed_reason.is_empty()) {
+                (false, false) if !trimmed_subject.eq_ignore_ascii_case(trimmed_reason) => {
+                    format!("{trimmed_subject} · {trimmed_reason}")
+                }
+                (false, _) => trimmed_subject.to_owned(),
+                (true, false) => trimmed_reason.to_owned(),
+                (true, true) => "Important email".to_owned(),
+            };
+            Some(PushNotificationPayload {
+                title: format!("Important: {sender}"),
+                body,
+                thread_id: Some(thread_id.to_string()),
+                deep_link: format!("mxr://thread/{thread_id}"),
+            })
+        }
         _ => None,
     }
 }
@@ -1321,6 +1386,36 @@ mod tests {
             &reminder_event,
             &PushNotificationPreferences {
                 people: false,
+                ..PushNotificationPreferences::default()
+            }
+        ));
+
+        let thread_id = ThreadId::new();
+        let breakthrough_event = DaemonEvent::ImportantBreakthrough {
+            account_id: mxr_core::AccountId::new(),
+            message_id: MessageId::new(),
+            thread_id: thread_id.clone(),
+            sender_name: Some("Clinic".into()),
+            sender_email: "appointments@clinic.example".into(),
+            subject: "Appointment moved to 09:00".into(),
+            level: "important".into(),
+            reason: "Clinic moved tomorrow's appointment earlier.".into(),
+        };
+        let breakthrough = payload_for_non_mail_event(&breakthrough_event).unwrap();
+        assert_eq!(breakthrough.title, "Important: Clinic");
+        assert!(breakthrough.body.contains("Appointment moved to 09:00"));
+        assert!(breakthrough
+            .body
+            .contains("Clinic moved tomorrow's appointment earlier."));
+        assert_eq!(breakthrough.deep_link, format!("mxr://thread/{thread_id}"));
+        assert!(non_mail_event_allowed(
+            &breakthrough_event,
+            &PushNotificationPreferences::default()
+        ));
+        assert!(!non_mail_event_allowed(
+            &breakthrough_event,
+            &PushNotificationPreferences {
+                important: false,
                 ..PushNotificationPreferences::default()
             }
         ));

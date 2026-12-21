@@ -2603,6 +2603,12 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sender: Option<ModeDoneSenderData>,
     },
+    DismissImportance {
+        #[serde(default)]
+        message_ids: Vec<MessageId>,
+        #[serde(default)]
+        thread_ids: Vec<ThreadId>,
+    },
     /// Messages: people you talk with, one row each, in four bands (Your
     /// turn, Pinned, Recent, Quiet), each row with its topics, a preview
     /// of what they asked and your usual pace. Your turn shares the one
@@ -3409,6 +3415,7 @@ impl Request {
             | Self::GetModeMembership { .. }
             | Self::GetThreadPreviews { .. }
             | Self::SetModeDone { .. }
+            | Self::DismissImportance { .. }
             | Self::GetArrivals { .. }
             | Self::ListArrivals { .. }
             | Self::GetArrivalModes { .. }
@@ -6644,6 +6651,17 @@ pub enum DaemonEvent {
     MessageUnsnoozed {
         message_id: MessageId,
     },
+    ImportantBreakthrough {
+        account_id: AccountId,
+        message_id: MessageId,
+        thread_id: ThreadId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sender_name: Option<String>,
+        sender_email: String,
+        subject: String,
+        level: String,
+        reason: String,
+    },
     /// A pending auto-reminder fired because its window elapsed without
     /// a reply being detected. Carries the original outbound message
     /// the user wanted to be nudged about.
@@ -6773,6 +6791,7 @@ impl DaemonEvent {
             | Self::ThreadGistReady { .. }
             | Self::ReplyLaterReturned { .. }
             | Self::ModesChanged { .. }
+            | Self::ImportantBreakthrough { .. }
             | Self::AccountAddressesChanged { .. }
             | Self::ContactsRefreshed
             | Self::Unknown => IpcCategory::CoreMail,

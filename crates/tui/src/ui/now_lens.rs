@@ -274,8 +274,15 @@ fn body_for(view: &NowView<'_>, now: &NowData, width: usize, theme: &crate::them
 
     if !now.breakthroughs.is_empty() {
         body.blank();
-        body.lines
-            .push(section("Needs attention", None, width, theme));
+        let more_flagged = (usize::try_from(now.breakthrough_total).unwrap_or(0)
+            > now.breakthroughs.len())
+        .then(|| format!("{} flagged", now.breakthrough_total));
+        body.lines.push(section(
+            "Needs attention",
+            more_flagged.as_deref(),
+            width,
+            theme,
+        ));
         for item in &now.breakthroughs {
             let selected = index == view.selected_index;
             let chip = view.account_marks.row_cell(&item.account_id, theme);
@@ -793,6 +800,7 @@ pub(crate) mod tests {
             },
             coming_up: Vec::new(),
             breakthroughs: Vec::new(),
+            breakthrough_total: 0,
             unaccounted: None,
         }
     }

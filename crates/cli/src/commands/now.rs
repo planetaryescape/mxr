@@ -182,7 +182,10 @@ fn table(now: &NowData, marks: &AccountMarks) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{}", terminal_text(&now.headline));
     if !now.breakthroughs.is_empty() {
-        section_title(&mut out, "NEEDS ATTENTION", None);
+        let more_flagged = (usize::try_from(now.breakthrough_total).unwrap_or(0)
+            > now.breakthroughs.len())
+        .then(|| format!("{} flagged", now.breakthrough_total));
+        section_title(&mut out, "NEEDS ATTENTION", more_flagged.as_deref());
         for item in &now.breakthroughs {
             let who = item.sender_name.as_deref().unwrap_or(&item.sender_email);
             let acct = if marks.shown() {

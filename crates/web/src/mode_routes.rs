@@ -324,10 +324,44 @@ async fn classify_report(
     passthrough(response)
 }
 
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(crate) struct DismissImportanceBody {
+    #[serde(default)]
+    #[schema(value_type = Vec<String>)]
+    message_ids: Vec<mxr_core::id::MessageId>,
+    #[serde(default)]
+    #[schema(value_type = Vec<String>)]
+    thread_ids: Vec<ThreadId>,
+}
+
+async fn dismiss_breakthroughs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<DismissImportanceBody>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    if body.message_ids.is_empty() && body.thread_ids.is_empty() {
+        return Err(BridgeError::BadRequest(
+            "name message_ids or thread_ids".into(),
+        ));
+    }
+    let response = dispatch(
+        &state,
+        &headers,
+        None,
+        Request::DismissImportance {
+            message_ids: body.message_ids,
+            thread_ids: body.thread_ids,
+        },
+    )
+    .await?;
+    passthrough(response)
+}
+
 pub(crate) fn extend_mail(router: Router<AppState>) -> Router<AppState> {
     router
         .route("/classify/report", get(classify_report))
         .route("/now", get(get_now))
+        .route("/now/breakthroughs/dismiss", post(dismiss_breakthroughs))
         .route("/rail", get(get_rail))
         .route("/codes", get(get_codes))
         .route("/modes/guide", get(get_guide))

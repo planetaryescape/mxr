@@ -6558,6 +6558,38 @@
         }
       }
     },
+    "/api/v1/mail/now/breakthroughs/dismiss": {
+      "post": {
+        "tags": [],
+        "summary": "Dismiss active importance breakthroughs without archiving their emails",
+        "operationId": "mail_now_breakthroughs_dismiss",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissImportanceBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Ack",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeReplyAck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
     "/api/v1/mail/owed": {
       "get": {
         "tags": [],
@@ -23760,6 +23792,54 @@
           },
           {
             "type": "object",
+            "required": [
+              "account_id",
+              "message_id",
+              "thread_id",
+              "sender_email",
+              "subject",
+              "level",
+              "reason",
+              "event"
+            ],
+            "properties": {
+              "account_id": {
+                "$ref": "#/components/schemas/AccountId"
+              },
+              "event": {
+                "type": "string",
+                "enum": [
+                  "ImportantBreakthrough"
+                ]
+              },
+              "level": {
+                "type": "string"
+              },
+              "message_id": {
+                "$ref": "#/components/schemas/MessageId"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "sender_email": {
+                "type": "string"
+              },
+              "sender_name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "subject": {
+                "type": "string"
+              },
+              "thread_id": {
+                "$ref": "#/components/schemas/ThreadId"
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "A pending auto-reminder fired because its window elapsed without\na reply being detected. Carries the original outbound message\nthe user wanted to be nudged about.",
             "required": [
               "sent_message_id",
@@ -25099,6 +25179,23 @@
         "properties": {
           "ok": {
             "type": "boolean"
+          }
+        }
+      },
+      "DismissImportanceBody": {
+        "type": "object",
+        "properties": {
+          "message_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "thread_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -32166,6 +32263,11 @@
           "first_run"
         ],
         "properties": {
+          "breakthrough_total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
           "breakthroughs": {
             "type": "array",
             "items": {
@@ -46008,6 +46110,32 @@
                 "type": "array",
                 "items": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "DismissImportance"
+                ]
+              },
+              "message_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MessageId"
+                }
+              },
+              "thread_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ThreadId"
                 }
               }
             }

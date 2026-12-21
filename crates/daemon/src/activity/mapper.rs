@@ -1019,6 +1019,7 @@ pub fn map_request(
         | Request::GetFreshness { .. }
         | Request::GetModeMembership { .. }
         | Request::SetModeDone { .. }
+        | Request::DismissImportance { .. }
         | Request::ListOneTimeCodes { .. }
         | Request::GetUpdatesDigest { .. }
         | Request::LetGoDigest { .. }

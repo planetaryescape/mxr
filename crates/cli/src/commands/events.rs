@@ -35,7 +35,10 @@ pub fn event_matches_type(event: &DaemonEvent, event_type: Option<&str>) -> bool
         ),
         "mutation" => matches!(event, DaemonEvent::MutationReconciliationFailed { .. }),
         "gist" => matches!(event, DaemonEvent::ThreadGistReady { .. }),
-        "modes" => matches!(event, DaemonEvent::ModesChanged { .. }),
+        "modes" => matches!(
+            event,
+            DaemonEvent::ModesChanged { .. } | DaemonEvent::ImportantBreakthrough { .. }
+        ),
         "assistant" => matches!(event, DaemonEvent::AssistantUpdated { .. }),
         "error" => matches!(
             event,
@@ -73,6 +76,14 @@ pub fn render_event(event: &DaemonEvent, format: OutputFormat) -> anyhow::Result
             }
             DaemonEvent::MessageUnsnoozed { message_id } => {
                 format!("snooze message_unsnoozed={message_id}")
+            }
+            DaemonEvent::ImportantBreakthrough {
+                message_id,
+                level,
+                reason,
+                ..
+            } => {
+                format!("modes important_breakthrough={message_id} level={level} {reason}")
             }
             DaemonEvent::ReminderTriggered { sent_message_id } => {
                 format!("reminder reminder_triggered={sent_message_id}")

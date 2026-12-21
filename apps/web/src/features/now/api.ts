@@ -31,6 +31,7 @@ export interface UnaccountedInbox {
 
 export type Now = Schemas["NowData"] & {
   breakthroughs?: NowBreakthrough[];
+  breakthrough_total?: number;
   unaccounted?: UnaccountedInbox | null;
 };
 export type NowPerson = Schemas["NowPersonData"];
@@ -45,6 +46,13 @@ export async function fetchNow(account: string | null): Promise<Now> {
   const query = account ? `?account=${encodeURIComponent(account)}` : "";
   const answer = await apiFetch<NowResponse>(`/api/v1/mail/now${query}`);
   return answer.now;
+}
+
+export async function dismissBreakthrough(messageId: string, threadId: string): Promise<void> {
+  await apiFetch("/api/v1/mail/now/breakthroughs/dismiss", {
+    method: "POST",
+    body: { message_ids: [messageId], thread_ids: [threadId] },
+  });
 }
 
 export function useNowQuery() {

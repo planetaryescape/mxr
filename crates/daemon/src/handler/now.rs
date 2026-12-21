@@ -167,7 +167,7 @@ where
         async {
             state
                 .store
-                .list_active_breakthroughs(&accounts, now - Duration::days(30), 10)
+                .list_active_breakthroughs(&accounts, now, 10)
                 .await
                 .map_err(HandlerError::from)
         },
@@ -205,7 +205,7 @@ where
     } else {
         state
             .store
-            .count_active_breakthroughs(&accounts, now - Duration::days(30), &people_threads)
+            .count_active_breakthroughs(&accounts, now, &people_threads)
             .await?
             .max(count(breakthroughs.len()))
     };

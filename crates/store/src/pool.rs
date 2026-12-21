@@ -1483,6 +1483,10 @@ const MIGRATIONS: &[Migration] = &[
     ]) },
     Migration { version: 132, name: "ask_summary_llm_verdict", kind: MigrationKind::Sql(include_str!("../migrations/132_ask_summary_llm_verdict.sql")) },
     Migration { version: 133, name: "message_importance", kind: MigrationKind::Sql(include_str!("../migrations/133_message_importance.sql")) },
+    Migration { version: 134, name: "importance_act_by", kind: MigrationKind::Composite(&[
+        MigrationStep::AddColumn { table: "message_importance", column: "act_by_at", sql: "ALTER TABLE message_importance ADD COLUMN act_by_at INTEGER" },
+        MigrationStep::Sql(include_str!("../migrations/134_importance_act_by.sql")),
+    ]) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2348,7 +2352,7 @@ pub(crate) mod tests {
                 (83..=106)
                     .chain([
                         108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
-                        123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133
+                        123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134
                     ])
                     .collect::<Vec<_>>(),
                 "from {from}"

@@ -196,7 +196,7 @@ where
     let items = items_for(state, placed, tz).await?;
     let ids: Vec<_> = items.iter().map(|item| item.message.id.clone()).collect();
     let filed = state.store.externally_filed_messages(None, &ids).await?;
-    let importance = state.store.importance_for_messages(&ids).await?;
+    let importance = state.store.importance_for_messages(&ids, now).await?;
     let histories = histories(state, &items, tz).await?;
     let mut sources = HashMap::new();
     let mut todos: Vec<TodoRecord> = Vec::new();

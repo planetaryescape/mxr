@@ -132,7 +132,10 @@ Use Todos for deadlines, Newsletters for reading and Records for receipts.
 | Let an agent draft a reply for review | [Agent setup](https://mxr.sh/getting-started/agent-quick-start/), [MCP tools](https://mxr.sh/reference/mcp/) and [CLI skill](packaging/agent-skill/mxr/SKILL.md) |
 
 You can search synced mail offline. Sending mail, syncing changes
-and fetching uncached attachments need a connection. If you give an external
+and fetching uncached attachments need a connection. By default, mxr fetches an
+attachment when you open it. To keep all attachments on your machine, set
+[`general.auto_download_attachments`](https://mxr.sh/reference/config/#auto_download_attachments).
+If you give an external
 agent access, its host can receive mail content.
 [Read about privacy and storage](https://mxr.sh/guides/security-and-privacy/).
 

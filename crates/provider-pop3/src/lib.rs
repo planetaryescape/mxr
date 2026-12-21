@@ -90,6 +90,10 @@ impl MailSyncProvider for Pop3Provider {
         }
     }
 
+    fn exclusive_session(&self) -> bool {
+        true
+    }
+
     fn describe_cursor(&self, cursor: &SyncCursor) -> String {
         if cursor.is_empty() {
             return "initial".to_string();

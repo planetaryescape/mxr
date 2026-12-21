@@ -114,6 +114,15 @@ model = "gemma4:latest"
     }
 
     #[test]
+    fn attachments_download_on_open_unless_the_config_asks_for_all_of_them() {
+        let default = load_config_from_str("[general]\nsync_interval = 60\n").expect("config");
+        assert!(!default.general.auto_download_attachments);
+        let on =
+            load_config_from_str("[general]\nauto_download_attachments = true\n").expect("config");
+        assert!(on.general.auto_download_attachments);
+    }
+
+    #[test]
     fn env_override_sync_interval() {
         let tmp = TempDir::new().expect("create temp dir");
         let config_path = tmp.path().join("config.toml");

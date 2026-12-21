@@ -2009,6 +2009,19 @@ impl AppState {
         lock.lock_owned().await
     }
 
+    pub(crate) fn try_acquire_provider_operation(
+        &self,
+        account_id: &AccountId,
+    ) -> Option<OwnedMutexGuard<()>> {
+        self.provider_operation_locks
+            .lock()
+            .entry(account_id.clone())
+            .or_insert_with(|| Arc::new(TokioMutex::new(())))
+            .clone()
+            .try_lock_owned()
+            .ok()
+    }
+
     pub(crate) async fn acquire_attachment_materialization(
         &self,
         message_id: &mxr_core::MessageId,

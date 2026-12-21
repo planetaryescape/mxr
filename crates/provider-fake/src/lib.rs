@@ -138,6 +138,8 @@ pub struct FakeProvider {
     mutations: Mutex<Vec<RecordedMutation>>,
     attachment_fetch_count: AtomicUsize,
     attachment_fetch_gate: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+    failing_attachment: Mutex<Option<String>>,
+    attachment_rate_limits: Mutex<(u32, u64)>,
     /// Phase 3.1: when set, `idle_watch` returns a watcher that emits a
     /// notification each time `idle_trigger.notify_one()` is called.
     /// Tests use this to simulate server-pushed EXISTS / EXPUNGE events.
@@ -205,6 +207,22 @@ impl FakeProvider {
             .expect("fake provider attachment gate mutex should not be poisoned") =
             Some((Arc::clone(&started), Arc::clone(&released)));
         (started, released)
+    }
+
+    pub fn fail_attachment_fetches_of(&self, provider_attachment_id: Option<&str>) {
+        *self
+            .failing_attachment
+            .lock()
+            .expect("fake provider failing attachment mutex should not be poisoned") =
+            provider_attachment_id.map(str::to_string);
+    }
+
+    pub fn rate_limit_next_attachment_fetches(&self, times: u32, retry_after_secs: u64) {
+        *self
+            .attachment_rate_limits
+            .lock()
+            .expect("fake provider attachment rate limit mutex should not be poisoned") =
+            (times, retry_after_secs);
     }
 
     fn labels_guard(&self) -> std::sync::MutexGuard<'_, Vec<Label>> {
@@ -349,6 +367,8 @@ impl FakeProvider {
             mutations: Mutex::new(Vec::new()),
             attachment_fetch_count: AtomicUsize::new(0),
             attachment_fetch_gate: Mutex::new(None),
+            failing_attachment: Mutex::new(None),
+            attachment_rate_limits: Mutex::new((0, 0)),
             idle_trigger: None,
             server_drafts_fail: AtomicBool::new(false),
             label_changes_fail: AtomicBool::new(false),
@@ -610,9 +630,31 @@ impl MailSyncProvider for FakeProvider {
     async fn fetch_attachment(
         &self,
         _provider_message_id: &str,
-        _provider_attachment_id: &str,
+        provider_attachment_id: &str,
     ) -> Result<Vec<u8>, MxrError> {
         self.attachment_fetch_count.fetch_add(1, Ordering::SeqCst);
+        {
+            let mut limits = self
+                .attachment_rate_limits
+                .lock()
+                .expect("fake provider attachment rate limit mutex should not be poisoned");
+            if limits.0 > 0 {
+                limits.0 -= 1;
+                return Err(MxrError::RateLimited {
+                    retry_after_secs: limits.1,
+                    detail: None,
+                });
+            }
+        }
+        if self
+            .failing_attachment
+            .lock()
+            .expect("fake provider failing attachment mutex should not be poisoned")
+            .as_deref()
+            == Some(provider_attachment_id)
+        {
+            return Err(MxrError::Provider("attachment fetch refused".into()));
+        }
         let gate = self
             .attachment_fetch_gate
             .lock()

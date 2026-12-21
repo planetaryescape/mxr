@@ -125,6 +125,7 @@ hook_timeout = 30                  # seconds; max time a shell hook may run
 safety_policy = "full"             # full | restricted | draft-only | read-only
 attachment_dir = "~/mxr/attachments" # optional internal attachment cache override
 download_dir = "~/Downloads"        # default destination for user-initiated saves
+auto_download_attachments = false  # true: keep every attachment on this machine
 
 [render]
 html_command = "w3m -dump"         # how plain-text HTML view is rendered
@@ -247,8 +248,9 @@ use_tls = true
 | `default_account` | string | first enabled | Account selected when commands omit `--account` |
 | `sync_interval` | integer (seconds) | `60` | Delay between completed syncs and the next poll, with a minimum of 30 seconds |
 | `hook_timeout` | integer (seconds) | `30` | Max wall-time for a shell hook |
-| `attachment_dir` | path | `<data_dir>/attachments` | Internal cache for opened/inline attachments |
+| `attachment_dir` | path | `<data_dir>/attachments` | Internal cache for opened, inline and automatically downloaded attachments |
 | `download_dir` | path | platform downloads dir | Default destination for user-initiated attachment saves |
+| `auto_download_attachments` | bool | `false` | Download the attachments of all synced mail in the background — see below |
 | `safety_policy` | enum | `full` | Daemon-wide guardrail — see below |
 
 The daemon cannot fetch mail while the computer sleeps. On macOS and Linux,
@@ -256,6 +258,40 @@ sleep counts toward the next poll or retry. If a poll is overdue when the
 computer wakes, the daemon checks it within two seconds of resuming. The
 network and provider still need to be available. Failed syncs use a separate
 retry delay. IMAP IDLE notifications can trigger an earlier sync.
+
+### `auto_download_attachments`
+
+By default mxr downloads an attachment when you open or save it. Records
+downloads the PDFs of [record emails](#records) earlier. To keep every
+attachment on your machine:
+
+```bash
+mxr config set general.auto_download_attachments true
+mxr restart
+```
+
+The daemon then downloads the attachments of all synced mail into
+`attachment_dir`, for every account that syncs. **Mail that was already synced
+is included.** The newest mail comes first. After an attachment is downloaded,
+it opens without a connection.
+
+- Spam, trash and images inside messages are included. There is no limit on the
+  size of one file or on the total. Backups made with mxr include the files.
+- Downloads run one at a time and stop while the account syncs. They also wait
+  while its last sync failed, or when the provider sends a rate limit. A large
+  mailbox can take hours or days.
+- Downloads stop when less than 2 GiB would stay free on the disk. The event log
+  records this, and downloads continue when there is space.
+- A failed download does not stop sync or other downloads. mxr tries it again
+  after 10 minutes, then waits longer each time, up to one day.
+- After a restart, mxr continues with the attachments that are not on disk yet.
+- When a message is deleted, mxr removes its files. If you delete files from the
+  cache yourself, mxr downloads them again after the next restart.
+- When [semantic search](/guides/semantic-search/) is on, the text of these
+  attachments is indexed.
+
+If you set the key back to `false` and restart the daemon, new downloads stop.
+Files that are already on disk stay there.
 
 ### `safety_policy`
 

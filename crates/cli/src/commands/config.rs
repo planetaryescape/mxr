@@ -108,6 +108,9 @@ fn get_config_value(config: &mxr_config::MxrConfig, key: &str) -> anyhow::Result
         "general.sync_interval" => Ok(config.general.sync_interval.to_string()),
         "general.hook_timeout" => Ok(config.general.hook_timeout.to_string()),
         "general.attachment_dir" => Ok(config.general.attachment_dir.display().to_string()),
+        "general.auto_download_attachments" => {
+            Ok(config.general.auto_download_attachments.to_string())
+        }
         "render.html_command" => Ok(config
             .render
             .html_command
@@ -162,7 +165,7 @@ fn get_config_value(config: &mxr_config::MxrConfig, key: &str) -> anyhow::Result
         "logging.event_retention_days" => Ok(config.logging.event_retention_days.to_string()),
         "appearance.theme" => Ok(config.appearance.theme.clone()),
         key if mxr_config::RETIRED_CONFIG_KEYS.contains(&key) => anyhow::bail!(retired_key_message(key)),
-        _ => anyhow::bail!("Unknown config key: {key}\n\nAvailable keys:\n  general.editor, general.default_account, general.sync_interval, general.hook_timeout, general.attachment_dir\n  render.html_command, render.reader_mode, render.show_reader_stats, render.html_remote_content\n  search.default_sort, search.max_results, search.semantic.enabled\n  llm.enabled, llm.base_url, llm.model, llm.compose.model, llm.models, llm.api_key_env, llm.context_window, llm.request_timeout_secs, llm.allow_cloud_relationship_data, llm.fallback.model\n  snooze.enabled, snooze.morning_hour, snooze.evening_hour, snooze.weekend_day, snooze.weekend_hour\n  modes.enabled, modes.archive_on_last_done, messages.enabled, todos.enabled, notices.enabled, newsletters.enabled, records.enabled\n  deliveries.enabled, reminders.enabled, screener.enabled, relationships.enabled, assistant.enabled, humanizer.enabled, safety.enabled, activity.enabled\n  logging.level, logging.max_size_mb, logging.max_files, logging.stderr, logging.event_retention_days\n  appearance.theme"),
+        _ => anyhow::bail!("Unknown config key: {key}\n\nAvailable keys:\n  general.editor, general.default_account, general.sync_interval, general.hook_timeout, general.attachment_dir, general.auto_download_attachments\n  render.html_command, render.reader_mode, render.show_reader_stats, render.html_remote_content\n  search.default_sort, search.max_results, search.semantic.enabled\n  llm.enabled, llm.base_url, llm.model, llm.compose.model, llm.models, llm.api_key_env, llm.context_window, llm.request_timeout_secs, llm.allow_cloud_relationship_data, llm.fallback.model\n  snooze.enabled, snooze.morning_hour, snooze.evening_hour, snooze.weekend_day, snooze.weekend_hour\n  modes.enabled, modes.archive_on_last_done, messages.enabled, todos.enabled, notices.enabled, newsletters.enabled, records.enabled\n  deliveries.enabled, reminders.enabled, screener.enabled, relationships.enabled, assistant.enabled, humanizer.enabled, safety.enabled, activity.enabled\n  logging.level, logging.max_size_mb, logging.max_files, logging.stderr, logging.event_retention_days\n  appearance.theme"),
     }
 }
 
@@ -187,6 +190,9 @@ fn set_config_value(
         }
         "general.attachment_dir" => {
             config.general.attachment_dir = std::path::PathBuf::from(value);
+        }
+        "general.auto_download_attachments" => {
+            config.general.auto_download_attachments = parse_bool(value)?;
         }
         "render.html_command" => config.render.html_command = Some(value.to_string()),
         "render.reader_mode" => {
@@ -376,6 +382,18 @@ fn parse_bool(value: &str) -> anyhow::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sets_automatic_attachment_downloads() {
+        let key = "general.auto_download_attachments";
+        let mut config = mxr_config::MxrConfig::default();
+        assert_eq!(get_config_value(&config, key).expect("default"), "false");
+
+        set_config_value(&mut config, key, "true", &|_| Ok(())).expect("set");
+
+        assert_eq!(get_config_value(&config, key).expect("set value"), "true");
+        assert!(set_config_value(&mut config, key, "sometimes", &|_| Ok(())).is_err());
+    }
 
     #[test]
     fn sets_llm_config_values() {

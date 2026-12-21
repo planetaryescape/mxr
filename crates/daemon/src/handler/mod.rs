@@ -140,6 +140,7 @@ mod signatures;
 mod snippets;
 mod status_helpers;
 mod store_compaction;
+pub(crate) use store_compaction::available_disk_bytes;
 mod suggest_recipients;
 pub(crate) mod summarize;
 mod sweep_job;
@@ -3069,7 +3070,7 @@ async fn materialize_attachment_file(
     }
 }
 
-pub(super) enum Materialized {
+pub(crate) enum Materialized {
     Written {
         file: mxr_protocol::AttachmentFile,
         bytes: u64,
@@ -3078,7 +3079,7 @@ pub(super) enum Materialized {
     TooLarge { bytes: u64 },
 }
 
-pub(super) async fn materialize_attachment_capped(
+pub(crate) async fn materialize_attachment_capped(
     state: &AppState,
     message_id: &mxr_core::MessageId,
     attachment_id: &mxr_core::AttachmentId,
@@ -3177,6 +3178,7 @@ pub(super) async fn materialize_attachment_capped(
     };
     if !recorded {
         let _ = tokio::fs::remove_file(&path).await;
+        let _ = tokio::fs::remove_dir(&target_dir).await;
         return Err(mxr_core::MxrError::NotFound(format!(
             "attachment {attachment_id}"
         )));

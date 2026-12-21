@@ -17,8 +17,12 @@ use crate::state::AppState;
 use chrono::{DateTime, Duration, Utc};
 use futures::{StreamExt, TryStreamExt};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
-use mxr_protocol::{DeskRowData, ModeKindData, ResponseData, SenderKindData, ThreadModesData};
-use mxr_store::{ArchiveRecord, DeskDismissal, DeskMessage, ScreenerDisposition, TodoRecord};
+use mxr_protocol::{
+    DeskRowData, MessageImportanceData, ModeKindData, ResponseData, SenderKindData, ThreadModesData,
+};
+use mxr_store::{
+    ArchiveRecord, DeskDismissal, DeskMessage, MessageImportance, ScreenerDisposition, TodoRecord,
+};
 use std::collections::{HashMap, HashSet};
 
 pub(super) const fn is_early(mode: ModeKindData) -> bool {
@@ -86,6 +90,7 @@ async fn place_threads_with_evidence(
     let externally_filed = store
         .externally_filed_messages(Some(account_id), &message_ids)
         .await?;
+    let importance = store.importance_for_messages(&message_ids).await?;
     let mut senders = Senders::load(state, account_id, &messages).await?;
     let mut detailed_asks = HashMap::new();
     if include_evidence {
@@ -208,6 +213,7 @@ async fn place_threads_with_evidence(
             evidence_limit,
             written_to: &written_to,
             externally_filed: &externally_filed,
+            importance: &importance,
             is_self: &is_self,
             now,
         });
@@ -240,6 +246,7 @@ struct PlaceInputs<'a> {
     evidence_limit: Option<usize>,
     written_to: &'a HashSet<String>,
     externally_filed: &'a HashMap<mxr_core::MessageId, DateTime<Utc>>,
+    importance: &'a HashMap<mxr_core::MessageId, MessageImportance>,
     is_self: &'a dyn Fn(&str) -> bool,
     now: DateTime<Utc>,
 }
@@ -412,6 +419,19 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
         .iter()
         .filter(|m| inputs.detailed_asks.contains_key(&m.id))
         .count();
+    let importance = thread
+        .iter()
+        .filter_map(|m| inputs.importance.get(&m.id))
+        .filter(|imp| imp.dismissed_at.is_none())
+        .max_by_key(|imp| (imp.breakthrough, imp.level, imp.updated_at))
+        .map(|imp| MessageImportanceData {
+            message_id: imp.message_id.clone(),
+            level: imp.level.as_str().to_string(),
+            breakthrough: imp.breakthrough,
+            reason: imp.reason.clone(),
+            source: imp.source.clone(),
+            model: imp.model.clone(),
+        });
     ThreadModesData {
         asks_more: detailed_ask_count > asks.len(),
         asks,
@@ -434,6 +454,7 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
         held_by,
         in_inbox: thread.iter().any(|m| m.in_inbox && !m.trashed),
         new_sender: new_sender(inputs),
+        importance,
     }
 }
 

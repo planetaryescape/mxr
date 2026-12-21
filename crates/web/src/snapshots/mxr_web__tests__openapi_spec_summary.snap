@@ -1,5 +1,6 @@
 ---
 source: crates/web/src/tests.rs
+assertion_line: 939
 expression: summary
 ---
 {
@@ -553,6 +554,7 @@ expression: summary
     "MessageGroupView",
     "MessageId",
     "MessageIdsRequest",
+    "MessageImportanceData",
     "MessageLabelView",
     "MessageLayoutData",
     "MessageMetadata",
@@ -598,6 +600,7 @@ expression: summary
     "NotificationChimeSoundData",
     "NotificationChimesData",
     "NotificationChimesPatchData",
+    "NowBreakthroughData",
     "NowData",
     "NowDueData",
     "NowPeopleData",
@@ -924,6 +927,7 @@ expression: summary
     "TriageVerdictData",
     "TrimmedData",
     "TuiKeysData",
+    "UnaccountedInboxData",
     "UndoMutationBody",
     "UndoPreview",
     "UndoPreviewTarget",

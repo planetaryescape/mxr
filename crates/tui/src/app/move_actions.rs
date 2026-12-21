@@ -104,6 +104,10 @@ impl App {
                     question.message_id.clone(),
                     name(question.sender_name.as_ref(), &question.sender_email),
                 )),
+                NowRow::Breakthrough(item) => Some((
+                    item.message_id.clone(),
+                    name(item.sender_name.as_ref(), &item.sender_email),
+                )),
                 NowRow::Person(person) => Some((
                     person.row.message_id.clone(),
                     name(
@@ -168,6 +172,13 @@ impl App {
                 NowRow::Todo(_) => Some(ModeKindData::Todo),
                 NowRow::Reading(_) => Some(ModeKindData::Reading),
                 NowRow::NotSure(question) => Some(question.mode),
+                NowRow::Breakthrough(item) => Some(match item.home.as_str() {
+                    "messages" => ModeKindData::Messages,
+                    "todos" | "todo" => ModeKindData::Todo,
+                    "reading" => ModeKindData::Reading,
+                    "archive" => ModeKindData::Archive,
+                    _ => ModeKindData::Updates,
+                }),
                 NowRow::Arrivals(_) | NowRow::Updates(_) => None,
             };
         }

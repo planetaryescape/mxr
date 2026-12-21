@@ -89,6 +89,7 @@ impl App {
             NowRow::NotSure(question) => {
                 Some((question.message_id.clone(), question.account_id.clone()))
             }
+            NowRow::Breakthrough(item) => Some((item.message_id.clone(), item.account_id.clone())),
             _ => None,
         }
     }

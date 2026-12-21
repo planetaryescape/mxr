@@ -1,13 +1,14 @@
 use mxr_core::id::ThreadId;
 use mxr_protocol::{
-    ArrivalsData, ModeGuideData, NotSureData, NowData, NowPersonData, NowReadingPickData,
-    NowTodoData, NowUpdatesCardData, UpdatesLetGoData,
+    ArrivalsData, ModeGuideData, NotSureData, NowBreakthroughData, NowData, NowPersonData,
+    NowReadingPickData, NowTodoData, NowUpdatesCardData, UpdatesLetGoData,
 };
 
 #[derive(Debug, Clone, Copy)]
 pub enum NowRow<'a> {
     Arrivals(&'a ArrivalsData),
     NotSure(&'a NotSureData),
+    Breakthrough(&'a NowBreakthroughData),
     Person(&'a NowPersonData),
     Todo(&'a NowTodoData),
     Updates(&'a NowUpdatesCardData),
@@ -19,6 +20,7 @@ impl NowRow<'_> {
         match self {
             Self::Arrivals(_) => ARRIVALS_WHY,
             Self::NotSure(question) => &question.line,
+            Self::Breakthrough(item) => &item.why,
             Self::Person(person) => &person.why,
             Self::Todo(todo) => &todo.why,
             Self::Updates(card) => &card.headline,
@@ -47,6 +49,7 @@ impl NowPageState {
         let Some(now) = &self.now else {
             return rows;
         };
+        rows.extend(now.breakthroughs.iter().map(NowRow::Breakthrough));
         rows.extend(now.people.rows.iter().map(NowRow::Person));
         rows.extend(now.due_soon.todos.iter().map(NowRow::Todo));
         rows.extend(now.updates.iter().map(NowRow::Updates));
@@ -88,6 +91,8 @@ impl NowPageState {
         let Some(now) = self.now.as_mut() else {
             return;
         };
+        now.breakthroughs
+            .retain(|item| &item.thread_id != thread_id);
         now.people
             .rows
             .retain(|person| &person.row.thread_id != thread_id);
@@ -101,7 +106,8 @@ impl NowPageState {
         {
             now.reading = None;
         }
-        let shown = now.people.rows.len()
+        let shown = now.breakthroughs.len()
+            + now.people.rows.len()
             + now.due_soon.todos.len()
             + usize::from(now.updates.is_some())
             + usize::from(now.reading.is_some());

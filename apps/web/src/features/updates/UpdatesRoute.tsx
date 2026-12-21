@@ -154,10 +154,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   );
   const memberThreads = useMemo(
     () =>
-      [...new Set(rows.flatMap((row) => (row.line.latest_thread_id ? [row.line.latest_thread_id] : [])))].slice(
-        0,
-        100,
-      ),
+      [
+        ...new Set(
+          rows.flatMap((row) => (row.line.latest_thread_id ? [row.line.latest_thread_id] : [])),
+        ),
+      ].slice(0, 100),
     [rows],
   );
   const memberships = useThreadModesMap(memberThreads).data;
@@ -529,19 +530,30 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
               data-testid="updates-since"
               className="mx-5 mt-5 border-t border-dashed border-border pt-2 text-xs text-muted-foreground"
             >
-              <p className="flex flex-wrap items-baseline justify-between gap-2">
-                <span>{digest.since.label}</span>
-                <span className="tabular-nums">{digest.since.message_count} so far</span>
-              </p>
-              <p className="mt-0.5 text-foreground/80">
-                {digest.since.lines
-                  .map((line) =>
-                    line.count > 1
-                      ? `${displaySourceName(line.source_name)} (${line.count})`
-                      : displaySourceName(line.source_name),
-                  )
-                  .join(", ")}
-              </p>
+              <details className="group/since">
+                <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-2 hover:text-foreground">
+                  <span>{digest.since.label}</span>
+                  <span className="tabular-nums">{digest.since.message_count} so far</span>
+                </summary>
+                <ul className="mt-2 space-y-1">
+                  {digest.since.lines.map((line) => (
+                    <li key={line.id}>
+                      <button
+                        type="button"
+                        onClick={() => openEmail(line)}
+                        disabled={!line.latest_thread_id}
+                        className="flex w-full items-baseline justify-between gap-2 rounded px-1 py-1 text-left text-foreground/90 hover:bg-ink-fill/50 disabled:opacity-60"
+                      >
+                        <span className="min-w-0 truncate">
+                          <span className="font-medium">{displaySourceName(line.source_name)}</span>
+                          {line.count > 1 ? ` (${line.count})` : ""}
+                          {line.fact ? ` · ${line.fact}` : ""}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </details>
             </section>
           ) : null}
           {digest.expired_line ? (

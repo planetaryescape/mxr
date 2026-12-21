@@ -106,6 +106,7 @@ pub(crate) fn arrivals(not_sure: Vec<NotSureData>) -> ArrivalsData {
         not_sure_hint: (!not_sure.is_empty()).then(|| {
             mxr_protocol::arrivals_copy::NOT_SURE_HINT.to_string()
         }),
+        not_sure_pending_total: u32::try_from(not_sure.len()).unwrap_or(u32::MAX),
         not_sure,
         track_record: Some("Last week mxr sorted 310 emails; you moved 2.".into()),
         never_bury: mxr_protocol::arrivals_copy::NEVER_BURY.into(),

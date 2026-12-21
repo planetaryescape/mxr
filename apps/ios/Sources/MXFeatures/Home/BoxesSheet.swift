@@ -39,8 +39,8 @@ public struct BoxesSheet: View {
     private func shortcut(_ item: InboxShortcut) -> Box {
         let badge: Int = switch item {
         case .people: store.messagesData?.your_turn.count ?? 0
-        case .todo: store.todosData?.now.count ?? 0
-        case .updates: store.updatesUnseenCount
+        case .todo: (store.todosData?.now.count ?? 0) + Int(store.todosData?.catchup_count ?? 0)
+        case .updates: store.updatesUnseenCount + store.updatesPendingSinceCount
         case .reading: store.tonightReading.count
         case .archive: 0
         case .arrivals: Int(store.arrivalsData?.total ?? 0)

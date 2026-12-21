@@ -54,6 +54,7 @@ export interface Arrivals {
   clear_line?: string | null;
   latest_at?: string | null;
   not_sure?: NotSure[];
+  not_sure_pending_total?: number;
   not_sure_line?: string | null;
   not_sure_hint?: string | null;
   track_record?: string | null;

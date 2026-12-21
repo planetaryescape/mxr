@@ -525,10 +525,12 @@ public struct MxrNowData: Codable, Sendable {
     public let empty_state: String?
     public let next_at: Date?
     public let coming_up: [MxrRecordMoment]
+    public let breakthroughs: [MxrNowBreakthrough]
+    public let unaccounted: MxrUnaccountedInbox?
 
     enum CodingKeys: String, CodingKey {
         case generated_at, header, headline, people, due_soon, updates, reading
-        case not_now, item_count, empty_state, next_at, coming_up
+        case not_now, item_count, empty_state, next_at, coming_up, breakthroughs, unaccounted
     }
 
     public init(
@@ -543,7 +545,9 @@ public struct MxrNowData: Codable, Sendable {
         item_count: UInt32 = 0,
         empty_state: String? = nil,
         next_at: Date? = nil,
-        coming_up: [MxrRecordMoment] = []
+        coming_up: [MxrRecordMoment] = [],
+        breakthroughs: [MxrNowBreakthrough] = [],
+        unaccounted: MxrUnaccountedInbox? = nil
     ) {
         self.generated_at = generated_at
         self.header = header
@@ -557,6 +561,8 @@ public struct MxrNowData: Codable, Sendable {
         self.empty_state = empty_state
         self.next_at = next_at
         self.coming_up = coming_up
+        self.breakthroughs = breakthroughs
+        self.unaccounted = unaccounted
     }
 
     public init(from decoder: Decoder) throws {
@@ -573,6 +579,108 @@ public struct MxrNowData: Codable, Sendable {
         empty_state = try c.decodeIfPresent(String.self, forKey: .empty_state)
         next_at = try c.decodeIfPresent(Date.self, forKey: .next_at)
         coming_up = try c.decodeIfPresent([MxrRecordMoment].self, forKey: .coming_up) ?? []
+        breakthroughs = try c.decodeIfPresent([MxrNowBreakthrough].self, forKey: .breakthroughs) ?? []
+        unaccounted = try c.decodeIfPresent(MxrUnaccountedInbox.self, forKey: .unaccounted)
+    }
+}
+
+public struct MxrNowBreakthrough: Codable, Sendable, Identifiable {
+    public var id: String { message_id }
+    public let account_id: String
+    public let message_id: String
+    public let thread_id: String
+    public let sender_email: String
+    public let sender_name: String?
+    public let subject: String
+    public let date: Date
+    public let home: String
+    public let level: String
+    public let why: String
+    public let source: String
+    public let model: String?
+    public let unread: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case account_id, message_id, thread_id, sender_email, sender_name, subject, date
+        case home, level, why, source, model, unread
+    }
+
+    public init(
+        account_id: String,
+        message_id: String,
+        thread_id: String,
+        sender_email: String,
+        sender_name: String? = nil,
+        subject: String,
+        date: Date = .now,
+        home: String = "updates",
+        level: String = "important",
+        why: String,
+        source: String = "model",
+        model: String? = nil,
+        unread: Bool = true
+    ) {
+        self.account_id = account_id
+        self.message_id = message_id
+        self.thread_id = thread_id
+        self.sender_email = sender_email
+        self.sender_name = sender_name
+        self.subject = subject
+        self.date = date
+        self.home = home
+        self.level = level
+        self.why = why
+        self.source = source
+        self.model = model
+        self.unread = unread
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        account_id = try c.decodeIfPresent(String.self, forKey: .account_id) ?? ""
+        message_id = try c.decodeIfPresent(String.self, forKey: .message_id) ?? UUID().uuidString
+        thread_id = try c.decodeIfPresent(String.self, forKey: .thread_id) ?? ""
+        sender_email = try c.decodeIfPresent(String.self, forKey: .sender_email) ?? ""
+        sender_name = try c.decodeIfPresent(String.self, forKey: .sender_name)
+        subject = try c.decodeIfPresent(String.self, forKey: .subject) ?? ""
+        date = try c.decodeIfPresent(Date.self, forKey: .date) ?? .now
+        home = try c.decodeIfPresent(String.self, forKey: .home) ?? "updates"
+        level = try c.decodeIfPresent(String.self, forKey: .level) ?? "important"
+        why = try c.decodeIfPresent(String.self, forKey: .why) ?? ""
+        source = try c.decodeIfPresent(String.self, forKey: .source) ?? "rule"
+        model = try c.decodeIfPresent(String.self, forKey: .model)
+        unread = try c.decodeIfPresent(Bool.self, forKey: .unread) ?? true
+    }
+}
+
+public struct MxrUnaccountedInbox: Codable, Sendable {
+    public let unread_count: UInt32
+    public let inbox_unread_total: UInt32
+    public let sample_senders: [String]
+    public let sample_subjects: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case unread_count, inbox_unread_total, sample_senders, sample_subjects
+    }
+
+    public init(
+        unread_count: UInt32 = 0,
+        inbox_unread_total: UInt32 = 0,
+        sample_senders: [String] = [],
+        sample_subjects: [String] = []
+    ) {
+        self.unread_count = unread_count
+        self.inbox_unread_total = inbox_unread_total
+        self.sample_senders = sample_senders
+        self.sample_subjects = sample_subjects
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        unread_count = try c.decodeIfPresent(UInt32.self, forKey: .unread_count) ?? 0
+        inbox_unread_total = try c.decodeIfPresent(UInt32.self, forKey: .inbox_unread_total) ?? 0
+        sample_senders = try c.decodeIfPresent([String].self, forKey: .sample_senders) ?? []
+        sample_subjects = try c.decodeIfPresent([String].self, forKey: .sample_subjects) ?? []
     }
 }
 
@@ -1453,6 +1561,37 @@ public struct MxrUpdatesEnvelope: Codable, Sendable {
     public let digest: MxrUpdatesDigestData
 }
 
+public struct MxrUpdatesSince: Codable, Sendable {
+    public let label: String
+    public let message_count: UInt32
+    public let source_count: UInt32
+    public let lines: [MxrUpdateLine]
+
+    enum CodingKeys: String, CodingKey {
+        case label, message_count, source_count, lines
+    }
+
+    public init(
+        label: String = "",
+        message_count: UInt32 = 0,
+        source_count: UInt32 = 0,
+        lines: [MxrUpdateLine] = []
+    ) {
+        self.label = label
+        self.message_count = message_count
+        self.source_count = source_count
+        self.lines = lines
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? ""
+        message_count = try c.decodeIfPresent(UInt32.self, forKey: .message_count) ?? 0
+        source_count = try c.decodeIfPresent(UInt32.self, forKey: .source_count) ?? 0
+        lines = try c.decodeIfPresent([MxrUpdateLine].self, forKey: .lines) ?? []
+    }
+}
+
 public struct MxrUpdatesDigestData: Codable, Sendable {
     public let generated_at: Date
     public let header: String
@@ -1463,14 +1602,18 @@ public struct MxrUpdatesDigestData: Codable, Sendable {
     public let needs_a_look: [MxrUpdateLine]
     public let changed: [MxrUpdateLine]
     public let routine: [MxrUpdateLine]
+    public let since: MxrUpdatesSince
     public let hidden_line: String?
+    public let expired_line: String?
+    public let expired_count: UInt32
     public let let_go_line: String?
     public let selection_token: String
     public let empty_state: String?
 
     enum CodingKeys: String, CodingKey {
         case generated_at, header, cut, headline, message_count, source_count
-        case needs_a_look, changed, routine, hidden_line, let_go_line, selection_token, empty_state
+        case needs_a_look, changed, routine, since, hidden_line, expired_line, expired_count
+        case let_go_line, selection_token, empty_state
     }
 
     public init(
@@ -1483,7 +1626,10 @@ public struct MxrUpdatesDigestData: Codable, Sendable {
         needs_a_look: [MxrUpdateLine] = [],
         changed: [MxrUpdateLine] = [],
         routine: [MxrUpdateLine] = [],
+        since: MxrUpdatesSince = MxrUpdatesSince(),
         hidden_line: String? = nil,
+        expired_line: String? = nil,
+        expired_count: UInt32 = 0,
         let_go_line: String? = nil,
         selection_token: String = "",
         empty_state: String? = nil
@@ -1497,7 +1643,10 @@ public struct MxrUpdatesDigestData: Codable, Sendable {
         self.needs_a_look = needs_a_look
         self.changed = changed
         self.routine = routine
+        self.since = since
         self.hidden_line = hidden_line
+        self.expired_line = expired_line
+        self.expired_count = expired_count
         self.let_go_line = let_go_line
         self.selection_token = selection_token
         self.empty_state = empty_state
@@ -1514,7 +1663,10 @@ public struct MxrUpdatesDigestData: Codable, Sendable {
         needs_a_look = try c.decodeIfPresent([MxrUpdateLine].self, forKey: .needs_a_look) ?? []
         changed = try c.decodeIfPresent([MxrUpdateLine].self, forKey: .changed) ?? []
         routine = try c.decodeIfPresent([MxrUpdateLine].self, forKey: .routine) ?? []
+        since = try c.decodeIfPresent(MxrUpdatesSince.self, forKey: .since) ?? MxrUpdatesSince()
         hidden_line = try c.decodeIfPresent(String.self, forKey: .hidden_line)
+        expired_line = try c.decodeIfPresent(String.self, forKey: .expired_line)
+        expired_count = try c.decodeIfPresent(UInt32.self, forKey: .expired_count) ?? 0
         let_go_line = try c.decodeIfPresent(String.self, forKey: .let_go_line)
         selection_token = try c.decodeIfPresent(String.self, forKey: .selection_token) ?? ""
         empty_state = try c.decodeIfPresent(String.self, forKey: .empty_state)
@@ -2303,7 +2455,131 @@ public struct MxrArrivalsEnvelope: Codable, Sendable {
     public let arrivals: MxrArrivalsData
 }
 
+public struct MxrClassificationReport: Codable, Sendable {
+    public let fallback: UInt32
+    public let pending_body: UInt32
+    public let truncated: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case fallback, pending_body, truncated
+    }
+
+    public init(fallback: UInt32 = 0, pending_body: UInt32 = 0, truncated: Bool = false) {
+        self.fallback = fallback
+        self.pending_body = pending_body
+        self.truncated = truncated
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        fallback = try c.decodeIfPresent(UInt32.self, forKey: .fallback) ?? 0
+        pending_body = try c.decodeIfPresent(UInt32.self, forKey: .pending_body) ?? 0
+        truncated = try c.decodeIfPresent(Bool.self, forKey: .truncated) ?? false
+    }
+}
+
+public struct MxrScreenerQueueEnvelope: Codable, Sendable {
+    public let kind: String?
+    public let entries: [MxrScreenerQueueEntry]
+}
+
+public struct MxrScreenerQueueEntry: Codable, Sendable, Identifiable {
+    public var id: String { "\(account_id):\(sender_email.lowercased())" }
+    public let account_id: String
+    public let sender_email: String
+    public let display_name: String?
+    public let message_count: UInt32
+    public let latest_subject: String
+    public let latest_at: Date
+
+    enum CodingKeys: String, CodingKey {
+        case account_id, sender_email, display_name, message_count, latest_subject, latest_at
+    }
+
+    public init(
+        account_id: String = "",
+        sender_email: String,
+        display_name: String? = nil,
+        message_count: UInt32 = 1,
+        latest_subject: String = "",
+        latest_at: Date = .now
+    ) {
+        self.account_id = account_id
+        self.sender_email = sender_email
+        self.display_name = display_name
+        self.message_count = message_count
+        self.latest_subject = latest_subject
+        self.latest_at = latest_at
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        account_id = try c.decodeIfPresent(String.self, forKey: .account_id) ?? ""
+        sender_email = try c.decodeIfPresent(String.self, forKey: .sender_email) ?? ""
+        display_name = try c.decodeIfPresent(String.self, forKey: .display_name)
+        message_count = try c.decodeIfPresent(UInt32.self, forKey: .message_count) ?? 1
+        latest_subject = try c.decodeIfPresent(String.self, forKey: .latest_subject) ?? ""
+        latest_at = try c.decodeIfPresent(Date.self, forKey: .latest_at) ?? .now
+    }
+
+    public func withAccountID(_ accountID: String) -> MxrScreenerQueueEntry {
+        MxrScreenerQueueEntry(
+            account_id: accountID,
+            sender_email: sender_email,
+            display_name: display_name,
+            message_count: message_count,
+            latest_subject: latest_subject,
+            latest_at: latest_at
+        )
+    }
+}
+
+public struct MxrTodoCatchupEnvelope: Codable, Sendable {
+    public let kind: String?
+    public let catchup: MxrTodoCatchupData
+}
+
+public struct MxrTodoCatchupData: Codable, Sendable {
+    public let title: String
+    public let why: String
+    public let window_days: UInt32
+    public let todos: [MxrTodoItem]
+    public let overflow_count: UInt32
+    public let already_over_line: String?
+
+    enum CodingKeys: String, CodingKey {
+        case title, why, window_days, todos, overflow_count, already_over_line
+    }
+
+    public init(
+        title: String = "",
+        why: String = "",
+        window_days: UInt32 = 14,
+        todos: [MxrTodoItem] = [],
+        overflow_count: UInt32 = 0,
+        already_over_line: String? = nil
+    ) {
+        self.title = title
+        self.why = why
+        self.window_days = window_days
+        self.todos = todos
+        self.overflow_count = overflow_count
+        self.already_over_line = already_over_line
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        why = try c.decodeIfPresent(String.self, forKey: .why) ?? ""
+        window_days = try c.decodeIfPresent(UInt32.self, forKey: .window_days) ?? 14
+        todos = try c.decodeIfPresent([MxrTodoItem].self, forKey: .todos) ?? []
+        overflow_count = try c.decodeIfPresent(UInt32.self, forKey: .overflow_count) ?? 0
+        already_over_line = try c.decodeIfPresent(String.self, forKey: .already_over_line)
+    }
+}
+
 public struct MxrArrivalsData: Codable, Sendable {
+    public let classification_report: MxrClassificationReport?
     public let generated_at: Date
     public let since: Date
     public let until: Date
@@ -2313,15 +2589,17 @@ public struct MxrArrivalsData: Codable, Sendable {
     public let line: String
     public let clear_line: String?
     public let not_sure: [MxrNotSureItem]
+    public let not_sure_pending_total: UInt32
     public let not_sure_line: String?
     public let never_bury: String
 
     enum CodingKeys: String, CodingKey {
-        case generated_at, since, until, since_label, total, counts, line
-        case clear_line, not_sure, not_sure_line, never_bury
+        case classification_report, generated_at, since, until, since_label, total, counts, line
+        case clear_line, not_sure, not_sure_pending_total, not_sure_line, never_bury
     }
 
     public init(
+        classification_report: MxrClassificationReport? = nil,
         generated_at: Date = .now,
         since: Date = .now,
         until: Date = .now,
@@ -2331,9 +2609,11 @@ public struct MxrArrivalsData: Codable, Sendable {
         line: String = "",
         clear_line: String? = nil,
         not_sure: [MxrNotSureItem] = [],
+        not_sure_pending_total: UInt32 = 0,
         not_sure_line: String? = nil,
         never_bury: String = ""
     ) {
+        self.classification_report = classification_report
         self.generated_at = generated_at
         self.since = since
         self.until = until
@@ -2343,12 +2623,14 @@ public struct MxrArrivalsData: Codable, Sendable {
         self.line = line
         self.clear_line = clear_line
         self.not_sure = not_sure
+        self.not_sure_pending_total = not_sure_pending_total
         self.not_sure_line = not_sure_line
         self.never_bury = never_bury
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        classification_report = try c.decodeIfPresent(MxrClassificationReport.self, forKey: .classification_report)
         generated_at = try c.decodeIfPresent(Date.self, forKey: .generated_at) ?? .now
         since = try c.decodeIfPresent(Date.self, forKey: .since) ?? .now
         until = try c.decodeIfPresent(Date.self, forKey: .until) ?? .now
@@ -2358,6 +2640,7 @@ public struct MxrArrivalsData: Codable, Sendable {
         line = try c.decodeIfPresent(String.self, forKey: .line) ?? ""
         clear_line = try c.decodeIfPresent(String.self, forKey: .clear_line)
         not_sure = try c.decodeIfPresent([MxrNotSureItem].self, forKey: .not_sure) ?? []
+        not_sure_pending_total = try c.decodeIfPresent(UInt32.self, forKey: .not_sure_pending_total) ?? UInt32(not_sure.count)
         not_sure_line = try c.decodeIfPresent(String.self, forKey: .not_sure_line)
         never_bury = try c.decodeIfPresent(String.self, forKey: .never_bury) ?? ""
     }

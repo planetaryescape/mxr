@@ -15184,6 +15184,11 @@
             ],
             "description": "\"2 emails I wasn't sure about. Where should these go?\""
           },
+          "not_sure_pending_total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
           "since": {
             "type": "string",
             "format": "date-time",
@@ -30020,6 +30025,40 @@
           }
         }
       },
+      "MessageImportanceData": {
+        "type": "object",
+        "description": "Every mode one thread is in, returned by `Request::GetModeMembership`.",
+        "required": [
+          "message_id",
+          "level",
+          "breakthrough",
+          "reason",
+          "source"
+        ],
+        "properties": {
+          "breakthrough": {
+            "type": "boolean"
+          },
+          "level": {
+            "type": "string"
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
       "MessageLabelView": {
         "type": "object",
         "required": [
@@ -32051,6 +32090,69 @@
           }
         }
       },
+      "NowBreakthroughData": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "message_id",
+          "thread_id",
+          "sender_email",
+          "subject",
+          "date",
+          "home",
+          "level",
+          "why",
+          "source"
+        ],
+        "properties": {
+          "account_id": {
+            "$ref": "#/components/schemas/AccountId"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "home": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sender_email": {
+            "type": "string"
+          },
+          "sender_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "thread_id": {
+            "$ref": "#/components/schemas/ThreadId"
+          },
+          "unread": {
+            "type": "boolean"
+          },
+          "why": {
+            "type": "string"
+          }
+        }
+      },
       "NowData": {
         "type": "object",
         "description": "Returned by `Request::GetNow`.",
@@ -32064,6 +32166,12 @@
           "first_run"
         ],
         "properties": {
+          "breakthroughs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NowBreakthroughData"
+            }
+          },
           "coming_up": {
             "type": "array",
             "items": {
@@ -32127,6 +32235,16 @@
               {
                 "$ref": "#/components/schemas/NowReadingPickData",
                 "description": "From 17:00 local time only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unaccounted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UnaccountedInboxData"
               },
               {
                 "type": "null"
@@ -53997,7 +54115,6 @@
       },
       "ThreadModesData": {
         "type": "object",
-        "description": "Every mode one thread is in, returned by `Request::GetModeMembership`.",
         "required": [
           "account_id",
           "thread_id",
@@ -54047,6 +54164,16 @@
               "$ref": "#/components/schemas/ModeKindData"
             },
             "description": "The modes keeping it in the provider's inbox: Inbox's \"held by\nTodos\" chip. Records never holds."
+          },
+          "importance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MessageImportanceData"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "in_inbox": {
             "type": "boolean",
@@ -55718,6 +55845,37 @@
           "name": {
             "type": "string",
             "description": "The TUI action its dispatcher returns."
+          }
+        }
+      },
+      "UnaccountedInboxData": {
+        "type": "object",
+        "required": [
+          "unread_count",
+          "inbox_unread_total"
+        ],
+        "properties": {
+          "inbox_unread_total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "sample_senders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sample_subjects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "unread_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },

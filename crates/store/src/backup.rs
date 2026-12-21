@@ -143,6 +143,7 @@ const TABLES: &[&str] = &[
     "restored_draft_holds",
     "restored_intentions",
     "todo_resolution_queue",
+    "message_importance",
 ];
 
 pub fn checked_relative(value: &str) -> BackupResult<PathBuf> {
@@ -330,7 +331,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=132).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=133).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -398,6 +399,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         )
         .execute(expected.writer())
         .await?;
+    }
+    if manifest.schema_version < 133 {
+        sqlx::raw_sql("DROP TABLE message_importance;")
+            .execute(expected.writer())
+            .await?;
     }
     if (102..132).contains(&manifest.schema_version) {
         sqlx::raw_sql(PRE_ASK_SUMMARY_LLM_VERDICT)
@@ -823,7 +829,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=132).contains(&version) {
+    if !(80..=133).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [

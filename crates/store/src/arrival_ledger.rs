@@ -722,6 +722,39 @@ impl super::Store {
         rows.iter().map(decode_row).collect()
     }
 
+    pub async fn count_pending_not_sure_arrivals(
+        &self,
+        accounts: &[AccountId],
+        since: DateTime<Utc>,
+        until: DateTime<Utc>,
+    ) -> Result<u32, sqlx::Error> {
+        if accounts.is_empty() {
+            return Ok(0);
+        }
+        let sql = format!(
+            "SELECT COUNT(*) FROM arrivals a
+             JOIN messages m ON m.id = a.message_id
+             WHERE a.account_id IN (SELECT value FROM json_each(?1))
+               AND a.first_seen_at >= ?2 AND a.first_seen_at < ?3
+               AND (a.not_sure IS NOT NULL OR EXISTS (
+                   SELECT 1 FROM mail_assessments assessment WHERE assessment.message_id = a.message_id
+                   AND assessment.policy_version = '{policy}'
+                   AND json_extract(assessment.assessment_json, '$.not_sure') IS NOT NULL))
+               AND NOT EXISTS (
+                   SELECT 1 FROM mode_corrections c
+                   WHERE c.message_id = a.message_id AND c.undone_at IS NULL
+               )",
+            policy = mxr_core::assessment::CLASSIFIER_POLICY_VERSION
+        );
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(account_ids_json(accounts)?)
+            .bind(since.timestamp())
+            .bind(until.timestamp())
+            .fetch_one(self.reader())
+            .await?;
+        Ok(u32::try_from(count.max(0)).unwrap_or(u32::MAX))
+    }
+
     /// When the newest arrival was first seen.
     pub async fn latest_arrival_at(
         &self,

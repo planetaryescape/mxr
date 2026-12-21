@@ -29,7 +29,9 @@ public struct ArrivalsView: View {
     @State private var screen = ModeScreenState()
     @State private var tab: Pane
     @State private var list: MxrArrivalListData?
+    @State private var listLimit = 200
     @State private var listFailed = false
+    @State private var markedVisit = false
     @State private var expandedBuckets: Set<String> = []
     @State private var undoneCorrections: Set<Int64> = []
     @State private var undoingCorrection: Int64?
@@ -59,7 +61,7 @@ public struct ArrivalsView: View {
                 ModeRootHeader("Arrivals", detail: arrivals.map { "since \($0.since_label)" })
                 MXSegmentedControl(selection: $tab, segments: [
                     MXSegment(Pane.since, title: "Since last visit"),
-                    MXSegment(Pane.sorting, title: needsSorting.isEmpty ? "Needs sorting" : "Needs sorting · \(needsSorting.count)"),
+                    MXSegment(Pane.sorting, title: store.needsSortingCount == 0 ? "Needs sorting" : "Needs sorting · \(store.needsSortingCount)"),
                     MXSegment(Pane.taught, title: "What you taught")
                 ])
                 .padding(.horizontal, MXSpace.pageX)
@@ -81,6 +83,9 @@ public struct ArrivalsView: View {
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await markArrivalsVisited()
+        }
         .task(id: arrivals?.generated_at) {
             screen.hiddenIDs.removeAll()
             await loadList()
@@ -111,6 +116,14 @@ public struct ArrivalsView: View {
                     .accessibilityAddTraits(.isHeader)
                 ForEach(arrivals.counts.filter { $0.count > 0 }) { count in
                     bucket(count)
+                }
+                if let list, Int(list.total) > list.items.count, listLimit < 1000 {
+                    MXSecondaryButton("Show more arrivals (\(list.items.count) of \(list.total))", fullWidth: true) {
+                        listLimit = min(listLimit + 200, 1000)
+                        Task { await loadList() }
+                    }
+                    .padding(.horizontal, MXSpace.pageX)
+                    .padding(.top, MXSpace.m)
                 }
                 if listFailed {
                     Text("Could not load the emails behind these counts. Pull to try again.")
@@ -203,9 +216,16 @@ public struct ArrivalsView: View {
                     .padding(.horizontal, MXSpace.pageX)
                     .padding(.top, MXSpace.l)
             }
-            MXSectionHeader("Needs sorting", count: items.count)
+            MXSectionHeader("Needs sorting", count: max(items.count, store.needsSortingCount))
             ForEach(items) { item in
                 sortingRow(item, actions: actions)
+            }
+            if store.needsSortingCount > items.count {
+                Text("\(store.needsSortingCount - items.count) more older uncertain emails wait in Inbox.")
+                    .mxFont(.meta)
+                    .foregroundStyle(theme.text3)
+                    .padding(.horizontal, MXSpace.pageX)
+                    .padding(.top, MXSpace.m)
             }
         }
     }
@@ -395,10 +415,18 @@ public struct ArrivalsView: View {
         }
     }
 
+    private func markArrivalsVisited() async {
+        guard !markedVisit, !store.isSampleMode, !store.isOffline else { return }
+        markedVisit = true
+        if let fresh = try? await store.api.fetchArrivals(accountID: store.selectedAccountID, markSeen: true) {
+            store.arrivalsData = fresh
+        }
+    }
+
     private func loadList() async {
         guard !store.isSampleMode, let arrivals, arrivals.total > 0 else { return }
         do {
-            list = try await store.api.fetchArrivalsList(accountID: store.selectedAccountID)
+            list = try await store.api.fetchArrivalsList(accountID: store.selectedAccountID, limit: listLimit)
             listFailed = false
         } catch is CancellationError {
             return

@@ -12,6 +12,11 @@ enum NowTarget {
         message_id: MessageId,
         mode: ModeKindData,
     },
+    Breakthrough {
+        thread_id: ThreadId,
+        message_id: MessageId,
+        mode: ModeKindData,
+    },
     Person {
         thread_id: ThreadId,
         message_id: MessageId,
@@ -36,6 +41,16 @@ impl From<NowRow<'_>> for NowTarget {
                 thread_id: question.thread_id.clone(),
                 message_id: question.message_id.clone(),
                 mode: question.mode,
+            },
+            NowRow::Breakthrough(item) => Self::Breakthrough {
+                thread_id: item.thread_id.clone(),
+                message_id: item.message_id.clone(),
+                mode: match item.home.as_str() {
+                    "messages" => ModeKindData::Messages,
+                    "todos" | "todo" => ModeKindData::Todo,
+                    "reading" => ModeKindData::Reading,
+                    _ => ModeKindData::Updates,
+                },
             },
             NowRow::Person(person) => Self::Person {
                 thread_id: person.row.thread_id.clone(),
@@ -170,6 +185,7 @@ impl App {
             NowTarget::Arrivals => self.apply(Action::OpenArrivals),
             NowTarget::Person { thread_id, .. } if !email => self.open_messages_thread(thread_id),
             NowTarget::Person { message_id, .. }
+            | NowTarget::Breakthrough { message_id, .. }
             | NowTarget::Reading { message_id, .. }
             | NowTarget::NotSure { message_id, .. } => {
                 self.mailbox.pending_invite_open = Some(message_id);
@@ -203,6 +219,9 @@ impl App {
                 self.status_message = Some("Records has no done: records stay filed.".into());
             }
             NowTarget::NotSure {
+                thread_id, mode, ..
+            }
+            | NowTarget::Breakthrough {
                 thread_id, mode, ..
             } => {
                 self.queue_mode_done(mode, thread_id);

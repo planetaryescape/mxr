@@ -38,6 +38,9 @@ fn render(now: &NowData, format: OutputFormat, marks: &AccountMarks) -> anyhow::
         OutputFormat::Jsonl => items_jsonl(now)?,
         OutputFormat::Ids => {
             let mut out = String::new();
+            for item in &now.breakthroughs {
+                let _ = writeln!(out, "{}", item.thread_id);
+            }
             for row in &now.people.rows {
                 let _ = writeln!(out, "{}", row.row.thread_id);
             }
@@ -59,6 +62,11 @@ fn render(now: &NowData, format: OutputFormat, marks: &AccountMarks) -> anyhow::
 /// One line per item on Now, each tagged with its section, in order.
 fn items_jsonl(now: &NowData) -> anyhow::Result<String> {
     let mut out = String::new();
+    for item in &now.breakthroughs {
+        let mut value = serde_json::to_value(item)?;
+        tag(&mut value, "breakthrough");
+        let _ = writeln!(out, "{}", serde_json::to_string(&value)?);
+    }
     for row in &now.people.rows {
         let mut value = serde_json::to_value(row)?;
         tag(&mut value, "people");
@@ -91,6 +99,16 @@ fn tag(value: &mut serde_json::Value, section: &str) {
 fn csv(now: &NowData) -> String {
     use super::owed::csv_escape;
     let mut out = String::from("section,id,title,why\n");
+    for item in &now.breakthroughs {
+        let who = item.sender_name.as_deref().unwrap_or(&item.sender_email);
+        let _ = writeln!(
+            out,
+            "breakthrough,{},{},{}",
+            item.thread_id,
+            csv_escape(who),
+            csv_escape(&item.why)
+        );
+    }
     for row in &now.people.rows {
         let who = row
             .row
@@ -136,12 +154,59 @@ fn section_title(out: &mut String, title: &str, more: Option<&str>) {
     };
 }
 
+fn format_unaccounted(now: &NowData) -> Option<String> {
+    let u = now.unaccounted.as_ref()?;
+    if u.unread_count == 0 {
+        return None;
+    }
+    let noun = if u.unread_count == 1 {
+        "email"
+    } else {
+        "emails"
+    };
+    if u.sample_senders.is_empty() {
+        Some(format!(
+            "Everything else in Inbox: {} unread {noun}.",
+            u.unread_count
+        ))
+    } else {
+        Some(format!(
+            "Everything else in Inbox: {} unread {noun} ({}).",
+            u.unread_count,
+            u.sample_senders.join(", ")
+        ))
+    }
+}
+
 fn table(now: &NowData, marks: &AccountMarks) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{}", terminal_text(&now.headline));
+    if !now.breakthroughs.is_empty() {
+        section_title(&mut out, "NEEDS ATTENTION", None);
+        for item in &now.breakthroughs {
+            let who = item.sender_name.as_deref().unwrap_or(&item.sender_email);
+            let acct = if marks.shown() {
+                format!("{:<4} ", marks.cell(&item.account_id))
+            } else {
+                String::new()
+            };
+            let _ = writeln!(
+                out,
+                "  {acct}{:<22}  {}",
+                terminal_text(&super::owed::truncate(who, 22)),
+                terminal_text(&item.subject)
+            );
+            let _ = writeln!(out, "    {}", terminal_text(&item.why));
+        }
+    }
     if let Some(empty) = &now.empty_state {
-        let _ = writeln!(out, "\n{}", terminal_text(empty));
-        return out;
+        if now.breakthroughs.is_empty() {
+            let _ = writeln!(out, "\n{}", terminal_text(empty));
+            if let Some(line) = format_unaccounted(now) {
+                let _ = writeln!(out, "\n{}", terminal_text(&line));
+            }
+            return out;
+        }
     }
     if !now.people.rows.is_empty() {
         section_title(&mut out, "PEOPLE", now.people.more_line.as_deref());
@@ -228,6 +293,9 @@ fn table(now: &NowData, marks: &AccountMarks) -> String {
     }
     if let Some(not_now) = &now.not_now {
         let _ = writeln!(out, "\n{not_now}");
+    }
+    if let Some(line) = format_unaccounted(now) {
+        let _ = writeln!(out, "\n{}", terminal_text(&line));
     }
     out
 }

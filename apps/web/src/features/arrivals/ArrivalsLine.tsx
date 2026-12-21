@@ -21,7 +21,10 @@ export function ArrivalsView({
   arrivals: Arrivals;
   nowWaiting: boolean;
 }) {
-  const notSureCount = arrivals.not_sure?.length ?? 0;
+  const notSureCount = Math.max(
+    arrivals.not_sure?.length ?? 0,
+    arrivals.not_sure_pending_total ?? 0,
+  );
   const received = arrivals.counts.filter((count) => count.count > 0).map((count) => count.label);
   return (
     <div className="shrink-0 border-b border-rule-soft px-5 py-2">
@@ -37,7 +40,9 @@ export function ArrivalsView({
           />
           <span className="min-w-0">
             {arrivals.total > 0
-              ? [`Since ${arrivals.since_label}: ${arrivals.total} arrived`, ...received].join(" · ")
+              ? [`Since ${arrivals.since_label}: ${arrivals.total} arrived`, ...received].join(
+                  " · ",
+                )
               : arrivals.line}
             {notSureCount > 0 ? (
               <span className="text-cue">

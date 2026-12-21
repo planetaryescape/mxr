@@ -18,6 +18,7 @@ public struct UpdatesView: View {
     @State private var screen = ModeScreenState()
     @State private var expandedIDs: Set<String> = []
     @State private var routineFolded = true
+    @State private var sinceFolded = false
     @State private var showsLetGoProof = false
     @State private var isLettingGo = false
     @State private var showsAbout = false
@@ -57,13 +58,20 @@ public struct UpdatesView: View {
                 ModeRootHeader("Updates", detail: headerDetail)
                 ModeCodeBanners(codes: store.codes)
                 if let digest, let data = store.updatesData {
-                    if digest.isEmpty {
+                    if digest.isEmpty && data.since.lines.isEmpty {
                         MXEmptyState(
                             title: emptyTitle(data),
                             next: data.cut.next_label.isEmpty ? nil : "Next digest at \(data.cut.next_label).",
                             lowTidePlace: "updates"
                         )
                     } else {
+                        if digest.isEmpty {
+                            MXEmptyState(
+                                title: emptyTitle(data),
+                                next: data.cut.next_label.isEmpty ? nil : "Next digest at \(data.cut.next_label).",
+                                lowTidePlace: "updates"
+                            )
+                        }
                         sections(digest, data: data, actions: actions)
                     }
                 } else if loadFailed {
@@ -172,6 +180,19 @@ public struct UpdatesView: View {
                 ForEach(digest.routine) { line in lineRow(line, actions: actions) }
             }
         }
+        if !data.since.lines.isEmpty {
+            let title = data.since.label.isEmpty ? "Arriving for \(data.cut.next_label)" : data.since.label
+            MXSectionHeader(
+                title,
+                count: Int(data.since.message_count),
+                isFolded: sinceFolded
+            ) {
+                withAnimation(MXMotion.easeOut(duration: MXMotion.fast)) { sinceFolded.toggle() }
+            }
+            if !sinceFolded {
+                ForEach(data.since.lines) { line in lineRow(line, actions: actions) }
+            }
+        }
         if let hidden = data.hidden_line, !hidden.isEmpty {
             Text(hidden)
                 .mxFont(.meta)
@@ -179,7 +200,14 @@ public struct UpdatesView: View {
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.top, MXSpace.m)
         }
-        if actions.canTriage {
+        if let expired = data.expired_line, !expired.isEmpty {
+            Text(expired)
+                .mxFont(.meta)
+                .foregroundStyle(theme.text3)
+                .padding(.horizontal, MXSpace.pageX)
+                .padding(.top, MXSpace.xs)
+        }
+        if actions.canTriage && !digest.isEmpty {
             MXHairline()
                 .padding(.horizontal, MXSpace.pageX)
                 .padding(.top, MXSpace.xl)

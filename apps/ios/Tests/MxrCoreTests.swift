@@ -286,6 +286,7 @@ struct MxrWireDecodingTests {
         let defaults = MXNotificationPreferences()
         #expect(defaults.peopleEnabled)
         #expect(defaults.todosEnabled)
+        #expect(defaults.importantEnabled)
         #expect(!defaults.codesEnabled)
         #expect(!defaults.updatesEnabled)
         #expect(!defaults.readingEnabled)
@@ -294,6 +295,7 @@ struct MxrWireDecodingTests {
         let custom = MXNotificationPreferences(
             peopleEnabled: true,
             todosEnabled: false,
+            importantEnabled: false,
             codesEnabled: true,
             updatesEnabled: true,
             readingEnabled: false,
@@ -303,6 +305,7 @@ struct MxrWireDecodingTests {
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Bool]
         #expect(json?["people"] == true)
         #expect(json?["todos"] == false)
+        #expect(json?["important"] == false)
         #expect(json?["codes"] == true)
         #expect(json?["updates"] == true)
         #expect(json?["reading"] == false)
@@ -315,10 +318,158 @@ struct MxrWireDecodingTests {
         let decodedPartial = try JSONDecoder().decode(MXNotificationPreferences.self, from: partial)
         #expect(decodedPartial.peopleEnabled)
         #expect(decodedPartial.todosEnabled)
+        #expect(decodedPartial.importantEnabled)
         #expect(!decodedPartial.codesEnabled)
         #expect(decodedPartial.updatesEnabled)
         #expect(!decodedPartial.readingEnabled)
         #expect(!decodedPartial.otherMailEnabled)
+    }
+
+    @Test func notificationCandidatesCoverBreakthroughsUpdatesReadingOtherMailAndOverflowPeople() {
+        let breakthrough = MxrNowBreakthrough(
+            account_id: "acc1",
+            message_id: "m-flight",
+            thread_id: "th-flight",
+            sender_email: "alerts@airline.example",
+            sender_name: "Lufthansa",
+            subject: "Flight LH402 cancelled",
+            why: "Flight cancellation needs rebooking"
+        )
+        let now = MxrNowData(
+            breakthroughs: [breakthrough],
+            unaccounted: MxrUnaccountedInbox(unread_count: 1, inbox_unread_total: 2, sample_senders: ["Other"])
+        )
+        let extraPerson = MxrMessagesRow(
+            id: "person:extra",
+            account_id: "acc1",
+            band: "your_turn",
+            title: "Thabo",
+            person: MxrPersonRef(id: "p-extra", name: "Thabo", addresses: ["thabo@example.com"]),
+            your_turn: true,
+            last_at: .now,
+            preview: MxrMessagesPreview(kind: "ask", text: "Can you review this today?"),
+            topics: [MxrMessagesTopic(
+                account_id: "acc1",
+                thread_id: "th-thabo",
+                subject: "Review",
+                last_at: .now,
+                reply_to_message_id: "m-thabo"
+            )]
+        )
+        let messages = MxrMessagesData(your_turn: [extraPerson])
+        let updateLine = MxrUpdateLine(
+            id: "u-since",
+            section: "routine",
+            account_id: "acc1",
+            source_key: "ci.example",
+            source_name: "CI",
+            fact: "Deploy succeeded",
+            count: 1,
+            message_ids: ["m-ci"],
+            thread_ids: ["th-ci"],
+            latest_message_id: "m-ci",
+            latest_thread_id: "th-ci",
+            unread: true
+        )
+        let updates = MxrUpdatesDigestData(
+            since: MxrUpdatesSince(label: "Arriving for 16:30", message_count: 1, source_count: 1, lines: [updateLine])
+        )
+        let readingItem = MxrReadingItem(
+            item_key: "issue:r1",
+            account_id: "acc1",
+            message_id: "m-read",
+            thread_id: "th-read",
+            title: "Weekly Essay",
+            source: "Substack",
+            sender_email: "news@substack.example"
+        )
+        let reading = MxrReadingEditionData(
+            bands: [MxrReadingBandGroup(band: "today", label: "Today", items: [readingItem])]
+        )
+        let otherRow = MxrMessageRow(
+            id: "m-other",
+            account_id: "acc1",
+            thread_id: "th-other",
+            sender: "Support",
+            subject: "Case update",
+            snippet: "We updated your case",
+            date: .now,
+            unread: true
+        )
+
+        let all = MXNotificationManager.collectNewCandidates(
+            from: now,
+            messages: messages,
+            updates: updates,
+            reading: reading,
+            inboxRows: [otherRow],
+            preferences: MXNotificationPreferences(
+                peopleEnabled: true,
+                todosEnabled: false,
+                importantEnabled: true,
+                codesEnabled: false,
+                updatesEnabled: true,
+                readingEnabled: true,
+                otherMailEnabled: true
+            ),
+            seenIDs: []
+        )
+        #expect(all.contains(where: { $0.category == "important" && $0.id == "important:m-flight" }))
+        #expect(all.contains(where: { $0.category == "person" && $0.id == "person:th-thabo" }))
+        #expect(all.contains(where: { $0.category == "update" && $0.id == "update:u-since" }))
+        #expect(all.contains(where: { $0.category == "reading" && $0.id == "reading:issue:r1" }))
+        #expect(all.contains(where: { $0.category == "other" && $0.id == "other:th-other" }))
+    }
+
+    @Test func newSafetyNetPayloadsDecodeLiveShapes() throws {
+        let nowJSON = """
+        {
+          "generated_at": "2026-12-21T12:00:00Z",
+          "people": {"rows": [], "total": 0, "split": {"write_with": 0, "others": 0}},
+          "due_soon": {"todos": [], "total": 0},
+          "breakthroughs": [{
+            "account_id": "acc1",
+            "message_id": "m1",
+            "thread_id": "th1",
+            "sender_email": "alerts@bank.example",
+            "sender_name": "Bank",
+            "subject": "Fraud alert",
+            "date": "2026-12-21T11:55:00Z",
+            "home": "updates",
+            "level": "urgent",
+            "why": "Possible unauthorised transaction",
+            "source": "rule",
+            "unread": true
+          }],
+          "unaccounted": {
+            "unread_count": 3,
+            "inbox_unread_total": 5,
+            "sample_senders": ["GitLab", "Stripe"],
+            "sample_subjects": ["Invoice"]
+          },
+          "headline": "1 important email",
+          "item_count": 1
+        }
+        """
+        let decodedNow = try MxrJSON.makeDecoder().decode(MxrNowData.self, from: Data(nowJSON.utf8))
+        #expect(decodedNow.breakthroughs.count == 1)
+        #expect(decodedNow.breakthroughs[0].level == "urgent")
+        let unaccounted = try #require(decodedNow.unaccounted)
+        #expect(unaccounted.unread_count == 3)
+        #expect(unaccounted.sample_senders == ["GitLab", "Stripe"])
+
+        let arrivalsJSON = """
+        {
+          "generated_at": "2026-12-21T12:00:00Z",
+          "since": "2026-12-21T00:00:00Z",
+          "until": "2026-12-21T12:00:00Z",
+          "total": 4,
+          "not_sure": [],
+          "not_sure_pending_total": 7
+        }
+        """
+        let decodedArrivals = try MxrJSON.makeDecoder().decode(MxrArrivalsData.self, from: Data(arrivalsJSON.utf8))
+        #expect(decodedArrivals.not_sure_pending_total == 7)
     }
 
     @Test func readingItemAndMarginaliaSendDecodeServerPayload() throws {

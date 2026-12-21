@@ -3,6 +3,7 @@ import SwiftUI
 public struct TodosView: View {
     private enum Fold: String {
         case comingUp
+        case whenever
         case later
         case done
     }
@@ -11,6 +12,7 @@ public struct TodosView: View {
         let overdue: [MxrTodoItem]
         let today: [MxrTodoItem]
         let comingUp: [MxrTodoItem]
+        let whenever: [MxrTodoItem]
         let later: [MxrTodoItem]
         let done: [MxrTodoItem]
 
@@ -23,6 +25,9 @@ public struct TodosView: View {
     @State private var screen = ModeScreenState()
     @State private var folded: Set<Fold> = [.later, .done]
     @State private var showsAbout = false
+    @State private var showsCatchup = false
+    @State private var catchupData: MxrTodoCatchupData?
+    @State private var isLoadingCatchup = false
 
     private let onNavigate: (AppRoute) -> Void
     private let onManageAccounts: () -> Void
@@ -39,7 +44,8 @@ public struct TodosView: View {
             overdue: data.now.filter(\.overdue).sorted(by: byTime),
             today: data.now.filter { !$0.overdue }.sorted(by: byTime),
             comingUp: data.coming_up.flatMap(\.todos).sorted(by: byTime),
-            later: (data.later + data.whenever).sorted(by: byTime),
+            whenever: data.whenever,
+            later: data.later.sorted(by: byTime),
             done: data.done_this_week
         )
     }
@@ -88,6 +94,9 @@ public struct TodosView: View {
                 Task { await actions.scheduleTodo(todo, at: date, label: label) }
             }
         }
+        .sheet(isPresented: $showsCatchup) {
+            catchupSheet(actions: actions)
+        }
         .alert("About this page", isPresented: $showsAbout) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -102,6 +111,40 @@ public struct TodosView: View {
 
     @ViewBuilder
     private func sections(_ runway: Runway, actions: ModeActions) -> some View {
+        let catchupCount = Int(store.todosData?.catchup_count ?? 0)
+        if catchupCount > 0 {
+            Button {
+                showsCatchup = true
+                Task { await loadCatchup() }
+            } label: {
+                HStack(spacing: MXSpace.m) {
+                    HomeGlyphTile(glyph: .todo)
+                    VStack(alignment: .leading, spacing: MXSpace.xxs) {
+                        Text("\(MailText.plural(catchupCount, "older task")) to review")
+                            .mxFont(.bodyStrong)
+                            .foregroundStyle(theme.text1)
+                        Text("Decide what to keep or let go from catch-up.")
+                            .mxFont(.meta)
+                            .foregroundStyle(theme.text2)
+                    }
+                    Spacer(minLength: MXSpace.s)
+                    MXIcon(.chevronRight, size: .meta)
+                        .foregroundStyle(theme.signal)
+                }
+                .padding(.horizontal, MXSpace.l)
+                .padding(.vertical, MXSpace.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous)
+                        .fill(theme.inkLamp)
+                )
+            }
+            .buttonStyle(.mxRow)
+            .clipShape(RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous))
+            .padding(.horizontal, MXSpace.pageX)
+            .padding(.top, MXSpace.s)
+            .accessibilityIdentifier("todos.catchupBanner")
+        }
         if !runway.hasWork {
             MXEmptyState(
                 title: emptyTitle(for: runway),
@@ -118,6 +161,7 @@ public struct TodosView: View {
             ForEach(runway.today) { todo in openRow(todo, actions: actions) }
         }
         foldable(.comingUp, title: "Coming up", items: runway.comingUp, actions: actions)
+        foldable(.whenever, title: "Undated", items: runway.whenever, actions: actions)
         foldable(.later, title: "Later", items: runway.later, actions: actions)
         if !runway.done.isEmpty {
             MXSectionHeader("Done", count: runway.done.count, isFolded: folded.contains(.done)) {
@@ -130,7 +174,7 @@ public struct TodosView: View {
     }
 
     private func emptyTitle(for runway: Runway) -> String {
-        if !runway.comingUp.isEmpty || !runway.later.isEmpty {
+        if !runway.comingUp.isEmpty || !runway.whenever.isEmpty || !runway.later.isEmpty {
             return "Nothing due today."
         }
         if let empty = store.todosData?.empty_state, !empty.isEmpty { return empty }
@@ -145,11 +189,103 @@ public struct TodosView: View {
             }
             return "Next: \(first.title)."
         }
+        if !runway.whenever.isEmpty {
+            return "\(MailText.plural(runway.whenever.count, "undated task")) below."
+        }
         if !runway.later.isEmpty {
             let count = runway.later.count
             return "\(count) \(count == 1 ? "item" : "items") in Later."
         }
         return nil
+    }
+
+    @ViewBuilder
+    private func catchupSheet(actions: ModeActions) -> some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: MXSpace.m) {
+                    if isLoadingCatchup && catchupData == nil {
+                        ProgressView().tint(theme.text3)
+                            .frame(maxWidth: .infinity, minHeight: 160)
+                    } else if let catchup = catchupData, !catchup.todos.isEmpty {
+                        if !catchup.why.isEmpty {
+                            Text(catchup.why)
+                                .mxFont(.meta)
+                                .foregroundStyle(theme.text2)
+                                .padding(.horizontal, MXSpace.pageX)
+                        }
+                        ForEach(catchup.todos) { todo in
+                            VStack(alignment: .leading, spacing: MXSpace.s) {
+                                Text(ModeTodoDue.primary(todo))
+                                    .mxFont(.bodyStrong)
+                                    .foregroundStyle(theme.text1)
+                                if let secondary = ModeTodoDue.secondary(todo) {
+                                    Text(secondary)
+                                        .mxFont(.meta)
+                                        .foregroundStyle(theme.text2)
+                                }
+                                if actions.canTriage {
+                                    HStack(spacing: MXSpace.s) {
+                                        MXQuietButton("Keep", glyph: .check, tone: .signal) {
+                                            Task { await decideCatchup(decision: "keep", ids: [todo.id], actions: actions) }
+                                        }
+                                        MXQuietButton("Let go", glyph: .letGo, tone: .secondary) {
+                                            Task { await decideCatchup(decision: "let_go", ids: [todo.id], actions: actions) }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(MXSpace.m)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: MXRadius.card, style: .continuous)
+                                    .fill(theme.inkLamp)
+                            )
+                            .padding(.horizontal, MXSpace.pageX)
+                        }
+                        if actions.canTriage {
+                            MXSecondaryButton("Let go of all", glyph: .letGo, fullWidth: true) {
+                                Task { await decideCatchup(decision: "let_go_all", ids: [], actions: actions) }
+                            }
+                            .padding(.horizontal, MXSpace.pageX)
+                        }
+                    } else {
+                        MXEmptyState(title: "Catch-up is clear.")
+                    }
+                }
+                .padding(.vertical, MXSpace.l)
+            }
+            .background(theme.inkDesk.ignoresSafeArea())
+            .mxInlineTitle("Catch up")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showsCatchup = false }
+                        .foregroundStyle(theme.signal)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func loadCatchup() async {
+        guard !store.isSampleMode else { return }
+        isLoadingCatchup = true
+        defer { isLoadingCatchup = false }
+        catchupData = try? await store.api.fetchTodoCatchup(accountID: store.selectedAccountID)
+    }
+
+    private func decideCatchup(decision: String, ids: [String], actions: ModeActions) async {
+        guard !store.isSampleMode else { return }
+        do {
+            try await store.api.setTodoCatchup(accountID: store.selectedAccountID, decision: decision, todoIDs: ids)
+            await loadCatchup()
+            await store.refreshAll()
+            if catchupData?.todos.isEmpty ?? true {
+                showsCatchup = false
+            }
+        } catch {
+            actions.failed("Could not update catch-up right now.")
+        }
     }
 
     @ViewBuilder

@@ -428,6 +428,7 @@ mod tests {
             clear_line: None,
             latest_at: None,
             not_sure: Vec::new(),
+            not_sure_pending_total: 0,
             not_sure_line: None,
             not_sure_hint: None,
             track_record: Some("Last week mxr sorted 3 emails; you moved 1.".into()),

@@ -31,6 +31,7 @@ impl App {
             let message_id = match self.selected_now_row()? {
                 NowRow::Person(person) => person.row.message_id.clone(),
                 NowRow::NotSure(question) => question.message_id.clone(),
+                NowRow::Breakthrough(item) => item.message_id.clone(),
                 NowRow::Reading(pick) => pick.message_id.clone(),
                 NowRow::Todo(todo) => todo.todo.source_message_id.clone()?,
                 NowRow::Arrivals(_) | NowRow::Updates(_) => return None,

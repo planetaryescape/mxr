@@ -356,6 +356,11 @@ where
     });
 
     let not_sure = not_sure_today(state, &accounts, now, tz).await?;
+    let not_sure_pending_total = state
+        .store
+        .count_pending_not_sure_arrivals(&accounts, now - Duration::days(14), until)
+        .await?
+        .max(u32::try_from(not_sure.len()).unwrap_or(u32::MAX));
     let not_sure_line = match not_sure.len() {
         0 => None,
         1 => Some("1 email I wasn't sure about. Where should it go?".to_string()),
@@ -391,6 +396,7 @@ where
         latest_at,
         not_sure_hint: (!not_sure.is_empty()).then(|| arrivals_copy::NOT_SURE_HINT.to_string()),
         not_sure,
+        not_sure_pending_total,
         not_sure_line,
         track_record,
         never_bury: arrivals_copy::NEVER_BURY.to_string(),

@@ -503,10 +503,11 @@ struct SettingsNotificationsSection: View {
                     }
                 default:
                     if notifications.isAuthorized {
-                        Text("By default, mxr only notifies you for people and to-dos. Turn on more categories below.")
+                        Text("By default, mxr notifies you for important mail, people, and to-dos. Turn on more categories below.")
                             .mxFont(.meta)
                             .foregroundStyle(theme.text3)
                             .fixedSize(horizontal: false, vertical: true)
+                        toggleRow("Important mail", detail: "Urgent and high-stakes mail from any mode", isOn: $notifications.importantEnabled)
                         toggleRow("People and messages", detail: "Direct emails waiting on you", isOn: $notifications.peopleEnabled)
                         toggleRow("To-dos", detail: "Due, overdue, and reminder items", isOn: $notifications.todosEnabled)
                         toggleRow("Sign-in codes", detail: "One-time verification codes", isOn: $notifications.codesEnabled)

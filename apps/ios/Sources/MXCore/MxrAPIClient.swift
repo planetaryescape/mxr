@@ -430,6 +430,16 @@ public actor MxrAPIClient {
         let _: Resp = try await post(path, body: Body(account_id: accountID, email: email))
     }
 
+    public func fetchScreenerQueue(accountID: String, limit: Int = 100, allSenders: Bool = false) async throws -> [MxrScreenerQueueEntry] {
+        var query = [
+            URLQueryItem(name: "account_id", value: accountID),
+            URLQueryItem(name: "limit", value: String(limit))
+        ]
+        if allSenders { query.append(URLQueryItem(name: "all_senders", value: "true")) }
+        let env: MxrScreenerQueueEnvelope = try await get("/api/v1/mail/screener/queue", query: query)
+        return env.entries.map { $0.withAccountID(accountID) }
+    }
+
     public func setScreenerDecision(accountID: String, senderEmail: String, disposition: String) async throws {
         struct Body: Encodable { let account_id: String; let sender_email: String; let disposition: String }
         struct Resp: Decodable { let kind: String?; let ok: Bool? }
@@ -468,6 +478,35 @@ public actor MxrAPIClient {
         if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }
         let env: MxrTodoRunwayEnvelope = try await get("/api/v1/mail/todos", query: query)
         return env.runway
+    }
+
+    public func fetchTodoCatchup(accountID: String? = nil) async throws -> MxrTodoCatchupData {
+        var query: [URLQueryItem] = []
+        if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }
+        let env: MxrTodoCatchupEnvelope = try await get("/api/v1/mail/todos/catchup", query: query)
+        return env.catchup
+    }
+
+    public func setTodoCatchup(accountID: String? = nil, decision: String, todoIDs: [String] = []) async throws {
+        struct DecisionPayload: Encodable {
+            let decision: String
+            let todo_ids: [String]?
+        }
+        struct Body: Encodable {
+            let account_id: String?
+            let decision: DecisionPayload
+            let dry_run: Bool
+        }
+        struct Resp: Decodable { let kind: String? }
+        let ids: [String]? = decision == "let_go_all" ? nil : todoIDs
+        let _: Resp = try await post(
+            "/api/v1/mail/todos/catchup",
+            body: Body(
+                account_id: accountID,
+                decision: DecisionPayload(decision: decision, todo_ids: ids),
+                dry_run: false
+            )
+        )
     }
 
     public func setTodoState(todoIDs: [String], action: String, dryRun: Bool = false) async throws -> MxrTodoChangeData {
@@ -660,14 +699,15 @@ public actor MxrAPIClient {
         return env.answer
     }
 
-    public func fetchArrivals(accountID: String? = nil) async throws -> MxrArrivalsData {
+    public func fetchArrivals(accountID: String? = nil, markSeen: Bool = false) async throws -> MxrArrivalsData {
         var query: [URLQueryItem] = []
         if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }
+        if markSeen { query.append(URLQueryItem(name: "mark_seen", value: "true")) }
         let env: MxrArrivalsEnvelope = try await get("/api/v1/mail/arrivals", query: query)
         return env.arrivals
     }
 
-    public func fetchArrivalsList(bucket: String? = nil, accountID: String? = nil, limit: Int = 100) async throws -> MxrArrivalListData {
+    public func fetchArrivalsList(bucket: String? = nil, accountID: String? = nil, limit: Int = 200) async throws -> MxrArrivalListData {
         var query = [URLQueryItem(name: "limit", value: String(limit))]
         if let bucket { query.append(URLQueryItem(name: "bucket", value: bucket)) }
         if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }

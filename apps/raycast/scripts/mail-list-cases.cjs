@@ -7,6 +7,8 @@ const { default: Messages } = require("../src/messages.tsx");
 const { default: Inbox } = require("../src/inbox.tsx");
 const { default: Archive } = require("../src/archive.tsx");
 const { default: Todo } = require("../src/todo.tsx");
+const { default: Now } = require("../src/now.tsx");
+const { default: Updates } = require("../src/updates.tsx");
 
 const items = (view) => view.root.findAllByType("List.Item");
 const list = (view) => view.root.findByType("List").props;
@@ -162,9 +164,96 @@ module.exports = ({ bridge, mount, row }) => {
     const rows = items(view);
     assert.equal(rows[0]?.props.title, "Pay levy invoice");
     assert.equal(rows[1]?.props.title, "Fix failed payment");
-    const overdueTag = rows[0]?.props.accessories?.find((a) => a.tag?.value === "was due Sun 1 Nov");
+    const overdueTag = rows[0]?.props.accessories?.find(
+      (a) => a.tag?.value === "was due Sun 1 Nov",
+    );
     assert.equal(overdueTag?.tag?.color, "Red");
     const inTimeText = rows[1]?.props.accessories?.find((a) => a.text === "act now");
     assert.ok(inTimeText);
+  });
+
+  test("Now gives flagged messages their own row ids so a widget still opens the People row", async () => {
+    const flagged = (message_id) => ({
+      message_id,
+      thread_id: "t1",
+      account_id: "work",
+      sender_name: "Sam",
+      sender_email: "sam@example.test",
+      subject: "Contract",
+      why: "Needs a signature today",
+      level: "urgent",
+      home: "messages",
+      date: "2026-11-10T09:00:00Z",
+    });
+    bridge((url) => {
+      assert.equal(url.pathname, "/api/v1/mail/now");
+      return Response.json({
+        now: {
+          item_count: 1,
+          breakthroughs: [flagged("m1"), flagged("m2")],
+          breakthrough_total: 2,
+          people: {
+            rows: [
+              {
+                why: "Sam asked you a question",
+                row: {
+                  thread_id: "t1",
+                  message_id: "m2",
+                  account_id: "work",
+                  counterparty_name: "Sam",
+                  counterparty_email: "sam@example.test",
+                  subject: "Contract",
+                  since: "2026-11-10T09:00:00Z",
+                  overdue: false,
+                },
+              },
+            ],
+          },
+          due_soon: { todos: [] },
+          coming_up: [],
+        },
+      });
+    });
+    const view = await mount(createElement(Now, { launchContext: { itemId: "t1" } }));
+    await waitForView(() => assert.equal(items(view).length, 3));
+    const ids = items(view).map((node) => node.props.id);
+    assert.equal(new Set(ids).size, 3);
+    assert.equal(list(view).selectedItemId, "t1");
+    assert.equal(ids.indexOf("t1"), 2);
+  });
+
+  test("Notices offers Let Go of This Digest only on mail in the digest", async () => {
+    const line = (id, source_name) => ({
+      id,
+      account_id: "work",
+      source_name,
+      sender_email: "bot@example.test",
+      fact: "Run failed",
+      count: 1,
+      latest_at: "2026-11-10T09:00:00Z",
+      latest_thread_id: id,
+      thread_ids: [id],
+    });
+    bridge((url) => {
+      assert.equal(url.pathname, "/api/v1/mail/updates");
+      return Response.json({
+        digest: {
+          needs_a_look: [],
+          changed: [],
+          routine: [line("old", "In digest")],
+          since: { label: "Since 9:00", lines: [line("new", "New arrival")] },
+        },
+      });
+    });
+    const view = await mount(createElement(Updates));
+    await waitForView(() => assert.equal(items(view).length, 2));
+    const actions = (title) =>
+      items(view)
+        .find((node) => node.props.title === title)
+        .findAllByType("Action")
+        .map((node) => node.props.title);
+    assert.ok(actions("In digest").includes("Let Go of This Digest"));
+    assert.ok(!actions("New arrival").includes("Let Go of This Digest"));
+    assert.ok(actions("New arrival").includes("Done Here"));
   });
 };

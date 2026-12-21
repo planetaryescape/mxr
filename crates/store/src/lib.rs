@@ -56,6 +56,11 @@ pub use asks_timezone::{AsksOffset, AsksTimezone};
 mod asks_commitments;
 mod asks_todos;
 pub use asks::{asks_context_token, AskFreshness, AskSummary, AsksLlmCandidate};
+mod importance;
+pub use importance::{
+    ActiveBreakthrough, ImportanceCandidate, ImportanceLevel, MessageImportance,
+    UnaccountedInboxSummary,
+};
 pub use compaction::StoreSpace;
 mod assessment_authority;
 mod assessments;

@@ -673,6 +673,16 @@ pub(crate) async fn reconciler_loop(
                     tracing::warn!(account = %account.id, %error, "asks LLM enrichment pending");
                 }
             }
+            match super::importance_watch::enrich_account(&state, &account.id, chrono::Utc::now())
+                .await
+            {
+                Ok(watched) => {
+                    did_work |= watched.evaluated > 0 || watched.has_more_due;
+                }
+                Err(error) => {
+                    tracing::warn!(account = %account.id, %error, "importance watch pending");
+                }
+            }
             account_state.push((account, since, settled));
         }
         for (account, since, settled) in account_state {

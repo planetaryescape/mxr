@@ -449,6 +449,21 @@ async fn run(state: &AppState, mut plans: Vec<Plan>) -> HandlerResult {
         }
     }
 
+    if !put_away_failed {
+        let done_threads: Vec<ThreadId> = plans
+            .iter()
+            .filter(|plan| plan.error.is_none())
+            .map(|plan| plan.thread_id.clone())
+            .collect();
+        if let Err(error) = state
+            .store
+            .dismiss_importance_for_threads(&done_threads, Utc::now())
+            .await
+        {
+            tracing::warn!(%error, "could not dismiss breakthrough importance for done threads");
+        }
+    }
+
     let mut changed_accounts: HashSet<AccountId> = snapshots
         .iter()
         .map(|snapshot| snapshot.account_id.clone())

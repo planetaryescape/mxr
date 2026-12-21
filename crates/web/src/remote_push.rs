@@ -40,6 +40,8 @@ pub(crate) struct PushNotificationPreferences {
     pub people: bool,
     #[serde(default = "default_true")]
     pub todos: bool,
+    #[serde(default = "default_true")]
+    pub important: bool,
     #[serde(default)]
     pub codes: bool,
     #[serde(default)]
@@ -55,6 +57,7 @@ impl Default for PushNotificationPreferences {
         Self {
             people: true,
             todos: true,
+            important: true,
             codes: false,
             updates: false,
             reading: false,
@@ -654,6 +657,8 @@ pub(crate) async fn unregister_push(
 pub(crate) struct PushMessageCategories {
     pub people: bool,
     pub todo: bool,
+    pub important: bool,
+    pub important_reason: Option<String>,
     pub code: Option<String>,
     pub updates: bool,
     pub reading: bool,
@@ -664,6 +669,7 @@ impl PushMessageCategories {
     fn matches(&self, prefs: &PushNotificationPreferences) -> bool {
         (self.people && prefs.people)
             || (self.todo && prefs.todos)
+            || (self.important && prefs.important)
             || (self.code.is_some() && prefs.codes)
             || (self.updates && prefs.updates)
             || (self.reading && prefs.reading)
@@ -794,6 +800,15 @@ fn classify_one(
         out.todo = true;
     }
 
+    if let Some(imp) = thread
+        .importance
+        .as_ref()
+        .filter(|imp| imp.breakthrough)
+    {
+        out.important = true;
+        out.important_reason = Some(imp.reason.clone());
+    }
+
     if let Some(assessment) = assessment {
         apply_home_label(&assessment.home, &assessment.who, &mut out);
         if let Some(second) = assessment.also.as_ref() {
@@ -860,6 +875,32 @@ pub(crate) fn payload_for_classified_messages(
         } else {
             first.envelope.subject.clone()
         };
+        let matched_by_important_only = first.categories.important
+            && prefs.important
+            && !(first.categories.people && prefs.people)
+            && !(first.categories.todo && prefs.todos);
+        if matched_by_important_only {
+            let reason = first
+                .categories
+                .important_reason
+                .as_deref()
+                .map(str::trim)
+                .filter(|r| !r.is_empty());
+            let important_body = match (body.trim().is_empty(), reason) {
+                (false, Some(why)) if !body.eq_ignore_ascii_case(why) => {
+                    format!("{body} · {why}")
+                }
+                (false, _) => body,
+                (true, Some(why)) => why.to_owned(),
+                (true, None) => "Important email".to_owned(),
+            };
+            return Some(PushNotificationPayload {
+                title: format!("Important: {sender}"),
+                body: important_body,
+                thread_id: Some(first.envelope.thread_id.to_string()),
+                deep_link: format!("mxr://thread/{}", first.envelope.thread_id),
+            });
+        }
         let matched_by_todo_only =
             first.categories.todo && prefs.todos && !(first.categories.people && prefs.people);
         if matched_by_todo_only {
@@ -1016,6 +1057,7 @@ mod tests {
         assert_eq!(default_prefs, PushNotificationPreferences::default());
         assert!(default_prefs.people);
         assert!(default_prefs.todos);
+        assert!(default_prefs.important);
         assert!(!default_prefs.codes);
         assert!(!default_prefs.updates);
         assert!(!default_prefs.reading);
@@ -1076,7 +1118,7 @@ mod tests {
         let service = RemotePushService::new(&socket);
         let prefs = service.preferences_for_client("legacy-phone", Some(&token));
         assert_eq!(prefs, PushNotificationPreferences::default());
-        assert!(prefs.people && prefs.todos);
+        assert!(prefs.people && prefs.todos && prefs.important);
         assert!(!prefs.codes && !prefs.updates && !prefs.reading && !prefs.other_mail);
     }
 
@@ -1178,9 +1220,40 @@ mod tests {
         assert_eq!(todo_payload.title, "To-do from Billing");
         assert_eq!(todo_payload.deep_link, "mxr://todos");
 
+        let flight = test_envelope("Lufthansa", "Flight LH402 cancelled", MessageFlags::empty());
+        let breakthrough_msg = vec![ClassifiedPushMessage {
+            envelope: flight.clone(),
+            categories: PushMessageCategories {
+                updates: true,
+                important: true,
+                important_reason: Some("Flight cancellation needs rebooking".into()),
+                ..Default::default()
+            },
+        }];
+        let important_payload =
+            payload_for_classified_messages(&breakthrough_msg, &defaults).unwrap();
+        assert_eq!(important_payload.title, "Important: Lufthansa");
+        assert!(important_payload
+            .body
+            .contains("Flight cancellation needs rebooking"));
+        assert_eq!(
+            important_payload.deep_link,
+            format!("mxr://thread/{}", flight.thread_id)
+        );
+
+        let muted_important = PushNotificationPreferences {
+            important: false,
+            ..defaults.clone()
+        };
+        assert_eq!(
+            payload_for_classified_messages(&breakthrough_msg, &muted_important),
+            None
+        );
+
         let muted_all = PushNotificationPreferences {
             people: false,
             todos: false,
+            important: false,
             ..defaults
         };
         assert_eq!(

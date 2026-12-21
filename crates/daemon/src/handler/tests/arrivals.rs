@@ -906,6 +906,10 @@ async fn not_sure_asks_at_most_three_a_day_by_the_local_day() {
         ids[1..4].to_vec(),
         "today's first three, in arrival order"
     );
+    assert_eq!(
+        asked.not_sure_pending_total, 5,
+        "tracks all pending uncertain items across days and beyond the daily cap"
+    );
 
     let kept = move_with(&fx, &ids[1], ModeKindData::Updates, false, Some("not_sure")).await;
     assert_eq!(kept.copy, "Kept in Notices.");
@@ -919,6 +923,7 @@ async fn not_sure_asks_at_most_three_a_day_by_the_local_day() {
         .map(|q| q.message_id.clone())
         .collect();
     assert_eq!(shown, ids[2..4].to_vec());
+    assert_eq!(after.not_sure_pending_total, 4);
     assert_eq!(
         after.not_sure_line.as_deref(),
         Some("2 emails I wasn't sure about. Where should these go?")
@@ -928,6 +933,7 @@ async fn not_sure_asks_at_most_three_a_day_by_the_local_day() {
         .await
         .unwrap();
     assert!(next_day.not_sure.is_empty());
+    assert_eq!(next_day.not_sure_pending_total, 4);
 }
 
 #[tokio::test]

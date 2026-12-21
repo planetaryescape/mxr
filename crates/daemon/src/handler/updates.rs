@@ -196,6 +196,7 @@ where
     let items = items_for(state, placed, tz).await?;
     let ids: Vec<_> = items.iter().map(|item| item.message.id.clone()).collect();
     let filed = state.store.externally_filed_messages(None, &ids).await?;
+    let importance = state.store.importance_for_messages(&ids).await?;
     let histories = histories(state, &items, tz).await?;
     let mut sources = HashMap::new();
     let mut todos: Vec<TodoRecord> = Vec::new();
@@ -256,6 +257,7 @@ where
     let parcel_notes = super::alert_todos::parcel_notes(state, &deliveries, now).await;
     let (digest, selection) = updates_digest::compose(&DigestInputs {
         filed: &filed,
+        importance: &importance,
         items: &items,
         histories: &histories,
         sources: &sources,

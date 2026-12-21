@@ -12,24 +12,22 @@ public struct ScreenerView: View {
     @Environment(\.mxReducesMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
 
-    @State private var senders: [MxrNotSureItem]?
+    @State private var senders: [MxrScreenerQueueEntry]?
     @State private var index = 0
-    @State private var snippets: [String: String] = [:]
-    @State private var blockTarget: MxrNotSureItem?
+    @State private var blockTarget: MxrScreenerQueueEntry?
     @State private var isBlocking = false
     @State private var letInCount = 0
 
     private let destinations: [Destination] = [
-        Destination(id: "updates", title: "Updates", glyph: .updates),
-        Destination(id: "reading", title: "Reading", glyph: .reading),
-        Destination(id: "archive", title: "Archive", glyph: .archive)
+        Destination(id: "paper_trail", title: "Updates", glyph: .updates),
+        Destination(id: "feed", title: "Reading", glyph: .reading)
     ]
 
     public init() {}
 
-    private var queue: [MxrNotSureItem] { senders ?? [] }
+    private var queue: [MxrScreenerQueueEntry] { senders ?? [] }
 
-    private var current: MxrNotSureItem? {
+    private var current: MxrScreenerQueueEntry? {
         queue.indices.contains(index) ? queue[index] : nil
     }
 
@@ -57,7 +55,6 @@ public struct ScreenerView: View {
         .onAppear {
             if senders == nil { senders = store.newSenders }
         }
-        .task(id: current?.id) { await loadSnippet() }
         .sheet(item: $blockTarget) { item in
             blockProof(item)
         }
@@ -71,11 +68,14 @@ public struct ScreenerView: View {
         )
     }
 
-    private func displayName(_ item: MxrNotSureItem) -> String {
-        item.sender_name ?? item.sender_email
+    private func displayName(_ item: MxrScreenerQueueEntry) -> String {
+        if let name = item.display_name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return name
+        }
+        return item.sender_email
     }
 
-    private func senderCard(_ item: MxrNotSureItem) -> some View {
+    private func senderCard(_ item: MxrScreenerQueueEntry) -> some View {
         VStack(alignment: .leading, spacing: MXSpace.xl) {
             VStack(alignment: .leading, spacing: MXSpace.l) {
                 HStack(spacing: MXSpace.m) {
@@ -86,7 +86,7 @@ public struct ScreenerView: View {
                             .foregroundStyle(theme.text1)
                             .lineLimit(2)
                             .accessibilityAddTraits(.isHeader)
-                        if item.sender_name != nil {
+                        if item.display_name != nil {
                             Text(item.sender_email)
                                 .mxFont(.meta)
                                 .foregroundStyle(theme.text2)
@@ -97,18 +97,15 @@ public struct ScreenerView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: MXSpace.s) {
-                    Text(item.subject)
+                    Text(item.latest_subject.isEmpty ? "(no subject)" : item.latest_subject)
                         .mxFont(.bodyStrong)
                         .foregroundStyle(theme.text1)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let snippet = snippets[item.message_id], !snippet.isEmpty {
-                        Text(snippet)
-                            .mxFont(.body)
-                            .foregroundStyle(theme.text2)
-                            .lineLimit(5)
-                    }
+                    Text(metaLine(item))
+                        .mxFont(.meta)
+                        .foregroundStyle(theme.text2)
                 }
-                Text(reasonLine(item))
+                Text("First-time sender waiting for your decision.")
                     .mxFont(.meta)
                     .foregroundStyle(theme.text3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -137,7 +134,7 @@ public struct ScreenerView: View {
                         .accessibilityIdentifier("screener.out")
 
                         Button {
-                            route(item, to: "messages")
+                            decide(item, disposition: "allow")
                         } label: {
                             Label("Let in", systemImage: MXGlyph.check.systemName)
                         }
@@ -152,9 +149,9 @@ public struct ScreenerView: View {
                     HStack(spacing: MXSpace.s) {
                         ForEach(destinations) { destination in
                             Button {
-                                route(item, to: destination.id)
+                                decide(item, disposition: destination.id)
                             } label: {
-                                MXFilterChipLabel(title: destination.title, isOn: item.mode == destination.id, glyph: destination.glyph)
+                                MXFilterChipLabel(title: destination.title, isOn: false, glyph: destination.glyph)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Send \(displayName(item)) to \(destination.title)")
@@ -171,9 +168,9 @@ public struct ScreenerView: View {
         .padding(.top, MXSpace.l)
     }
 
-    private func reasonLine(_ item: MxrNotSureItem) -> String {
-        let reason = ModeText.reason(item.line)
-        return reason.isEmpty ? "First email from this address." : reason
+    private func metaLine(_ item: MxrScreenerQueueEntry) -> String {
+        let count = MailText.plural(Int(item.message_count), "message")
+        return "\(count) · \(MXDate.compact(item.latest_at))"
     }
 
     private var finished: some View {
@@ -194,16 +191,16 @@ public struct ScreenerView: View {
         return "\(letInCount) let in. \(others) sent elsewhere or screened out."
     }
 
-    private func route(_ item: MxrNotSureItem, to mode: String) {
+    private func decide(_ item: MxrScreenerQueueEntry, disposition: String) {
         MXHaptics.shared.screeningChoice()
-        if mode == "messages" { letInCount += 1 }
+        if disposition == "allow" { letInCount += 1 }
         let store = self.store
         let name = displayName(item)
         Task {
-            await store.moveMessage(
-                messageID: item.message_id,
-                toMode: mode,
-                senderRule: true,
+            await store.screenSender(
+                accountID: item.account_id,
+                senderEmail: item.sender_email,
+                disposition: disposition,
                 label: name
             )
         }
@@ -216,12 +213,12 @@ public struct ScreenerView: View {
         }
     }
 
-    private func blockProof(_ item: MxrNotSureItem) -> some View {
+    private func blockProof(_ item: MxrScreenerQueueEntry) -> some View {
         let name = displayName(item)
         return MXProofSheet(
             title: "Screen out \(name)",
-            explanation: "Future mail from \(item.sender_email) skips your Inbox and every box. This email leaves the Screener.",
-            items: [MXProofItem(id: item.message_id, primary: name, secondary: item.subject)],
+            explanation: "Future mail from \(item.sender_email) skips your Inbox and every box. This sender leaves the Screener.",
+            items: [MXProofItem(id: item.id, primary: name, secondary: item.latest_subject)],
             applyTitle: "Screen out",
             isApplying: isBlocking,
             onApply: { Task { await block(item) } },
@@ -229,26 +226,18 @@ public struct ScreenerView: View {
         )
     }
 
-    private func block(_ item: MxrNotSureItem) async {
+    private func block(_ item: MxrScreenerQueueEntry) async {
         guard !isBlocking else { return }
         isBlocking = true
-        await store.blockSender(
+        await store.screenSender(
             accountID: item.account_id,
             senderEmail: item.sender_email,
+            disposition: "deny",
             label: displayName(item)
         )
         isBlocking = false
         blockTarget = nil
         MXHaptics.shared.screeningChoice()
         advance()
-    }
-
-    private func loadSnippet() async {
-        guard let item = current, snippets[item.message_id] == nil else { return }
-        guard let thread = await store.loadThread(threadID: item.thread_id) else { return }
-        let message = thread.messages.first { $0.id == item.message_id } ?? thread.messages.first
-        let body = thread.bodies.first { $0.message_id == item.message_id }?.text_plain
-        let text = message?.snippet.isEmpty == false ? message?.snippet : body.map { ModeText.firstLines($0, count: 4) }
-        snippets[item.message_id] = text ?? ""
     }
 }

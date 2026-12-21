@@ -21,6 +21,7 @@ public struct MXNotificationCandidate: Sendable, Equatable {
 public struct MXNotificationPreferences: Codable, Sendable, Equatable {
     public var peopleEnabled: Bool
     public var todosEnabled: Bool
+    public var importantEnabled: Bool
     public var codesEnabled: Bool
     public var updatesEnabled: Bool
     public var readingEnabled: Bool
@@ -29,6 +30,7 @@ public struct MXNotificationPreferences: Codable, Sendable, Equatable {
     enum CodingKeys: String, CodingKey {
         case peopleEnabled = "people"
         case todosEnabled = "todos"
+        case importantEnabled = "important"
         case codesEnabled = "codes"
         case updatesEnabled = "updates"
         case readingEnabled = "reading"
@@ -38,6 +40,7 @@ public struct MXNotificationPreferences: Codable, Sendable, Equatable {
     public init(
         peopleEnabled: Bool = true,
         todosEnabled: Bool = true,
+        importantEnabled: Bool = true,
         codesEnabled: Bool = false,
         updatesEnabled: Bool = false,
         readingEnabled: Bool = false,
@@ -45,6 +48,7 @@ public struct MXNotificationPreferences: Codable, Sendable, Equatable {
     ) {
         self.peopleEnabled = peopleEnabled
         self.todosEnabled = todosEnabled
+        self.importantEnabled = importantEnabled
         self.codesEnabled = codesEnabled
         self.updatesEnabled = updatesEnabled
         self.readingEnabled = readingEnabled
@@ -55,6 +59,7 @@ public struct MXNotificationPreferences: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.peopleEnabled = try container.decodeIfPresent(Bool.self, forKey: .peopleEnabled) ?? true
         self.todosEnabled = try container.decodeIfPresent(Bool.self, forKey: .todosEnabled) ?? true
+        self.importantEnabled = try container.decodeIfPresent(Bool.self, forKey: .importantEnabled) ?? true
         self.codesEnabled = try container.decodeIfPresent(Bool.self, forKey: .codesEnabled) ?? false
         self.updatesEnabled = try container.decodeIfPresent(Bool.self, forKey: .updatesEnabled) ?? false
         self.readingEnabled = try container.decodeIfPresent(Bool.self, forKey: .readingEnabled) ?? false
@@ -77,6 +82,9 @@ public final class MXNotificationManager {
     }
     public var todosEnabled: Bool {
         didSet { UserDefaults.standard.set(todosEnabled, forKey: Keys.todosEnabled) }
+    }
+    public var importantEnabled: Bool {
+        didSet { UserDefaults.standard.set(importantEnabled, forKey: Keys.importantEnabled) }
     }
     public var codesEnabled: Bool {
         didSet { UserDefaults.standard.set(codesEnabled, forKey: Keys.codesEnabled) }
@@ -113,6 +121,7 @@ public final class MXNotificationManager {
     private enum Keys {
         static let peopleEnabled = "mxr.notify.people"
         static let todosEnabled = "mxr.notify.todos"
+        static let importantEnabled = "mxr.notify.important"
         static let codesEnabled = "mxr.notify.codes"
         static let updatesEnabled = "mxr.notify.updates"
         static let readingEnabled = "mxr.notify.reading"
@@ -125,6 +134,7 @@ public final class MXNotificationManager {
         let d = UserDefaults.standard
         self.peopleEnabled = d.object(forKey: Keys.peopleEnabled) as? Bool ?? true
         self.todosEnabled = d.object(forKey: Keys.todosEnabled) as? Bool ?? true
+        self.importantEnabled = d.object(forKey: Keys.importantEnabled) as? Bool ?? true
         self.codesEnabled = d.object(forKey: Keys.codesEnabled) as? Bool ?? false
         self.updatesEnabled = d.object(forKey: Keys.updatesEnabled) as? Bool ?? false
         self.readingEnabled = d.object(forKey: Keys.readingEnabled) as? Bool ?? false
@@ -136,6 +146,7 @@ public final class MXNotificationManager {
         MXNotificationPreferences(
             peopleEnabled: peopleEnabled,
             todosEnabled: todosEnabled,
+            importantEnabled: importantEnabled,
             codesEnabled: codesEnabled,
             updatesEnabled: updatesEnabled,
             readingEnabled: readingEnabled,
@@ -285,10 +296,15 @@ public final class MXNotificationManager {
     public nonisolated static func collectNewCandidates(
         from now: MxrNowData,
         codes: [MxrOneTimeCode] = [],
+        messages: MxrMessagesData? = nil,
+        updates: MxrUpdatesDigestData? = nil,
+        reading: MxrReadingEditionData? = nil,
+        inboxRows: [MxrMessageRow] = [],
         preferences: MXNotificationPreferences,
         seenIDs: Set<String>
     ) -> [MXNotificationCandidate] {
         var candidates: [MXNotificationCandidate] = []
+        var coveredThreads = Set<String>()
         if preferences.codesEnabled {
             for code in codes {
                 let id = "code:\(code.message_id)"
@@ -303,25 +319,60 @@ public final class MXNotificationManager {
                 ))
             }
         }
-        if preferences.peopleEnabled {
-            for item in now.people.rows {
-                let row = item.row
-                let id = "person:\(row.thread_id)"
+        if preferences.importantEnabled {
+            for item in now.breakthroughs {
+                coveredThreads.insert(item.thread_id)
+                let id = "important:\(item.message_id)"
                 guard !seenIDs.contains(id) else { continue }
-                let sender = row.counterparty_name?.isEmpty == false ? (row.counterparty_name ?? row.counterparty_email) : row.counterparty_email
-                let body = row.subject.isEmpty ? row.reason : row.subject
+                let sender = item.sender_name?.isEmpty == false ? (item.sender_name ?? item.sender_email) : item.sender_email
+                let detail = item.why.isEmpty ? item.subject : item.why
                 candidates.append(MXNotificationCandidate(
                     id: id,
                     title: sender,
-                    body: body.isEmpty ? "Waiting on your reply" : body,
-                    deepLink: "mxr://thread/\(row.thread_id)",
-                    category: "person"
+                    body: detail.isEmpty ? "Important email" : detail,
+                    deepLink: "mxr://thread/\(item.thread_id)",
+                    category: "important"
                 ))
+            }
+        }
+        if preferences.peopleEnabled {
+            if let messages, !messages.your_turn.isEmpty {
+                for row in messages.your_turn {
+                    guard let tid = row.primaryThreadID, !tid.isEmpty else { continue }
+                    coveredThreads.insert(tid)
+                    let id = "person:\(tid)"
+                    guard !seenIDs.contains(id) else { continue }
+                    let body = row.preview?.text ?? row.topics.first?.subject ?? "Waiting on your reply"
+                    candidates.append(MXNotificationCandidate(
+                        id: id,
+                        title: row.title,
+                        body: body.isEmpty ? "Waiting on your reply" : body,
+                        deepLink: "mxr://thread/\(tid)",
+                        category: "person"
+                    ))
+                }
+            } else {
+                for item in now.people.rows {
+                    let row = item.row
+                    coveredThreads.insert(row.thread_id)
+                    let id = "person:\(row.thread_id)"
+                    guard !seenIDs.contains(id) else { continue }
+                    let sender = row.counterparty_name?.isEmpty == false ? (row.counterparty_name ?? row.counterparty_email) : row.counterparty_email
+                    let body = row.subject.isEmpty ? row.reason : row.subject
+                    candidates.append(MXNotificationCandidate(
+                        id: id,
+                        title: sender,
+                        body: body.isEmpty ? "Waiting on your reply" : body,
+                        deepLink: "mxr://thread/\(row.thread_id)",
+                        category: "person"
+                    ))
+                }
             }
         }
         if preferences.todosEnabled {
             for item in now.due_soon.todos {
                 let todo = item.todo
+                if let tid = todo.thread_id { coveredThreads.insert(tid) }
                 guard todo.overdue || todo.when_label.localizedCaseInsensitiveContains("today") else { continue }
                 let id = "todo:\(todo.id)"
                 guard !seenIDs.contains(id) else { continue }
@@ -335,26 +386,117 @@ public final class MXNotificationManager {
                 ))
             }
         }
+        if preferences.updatesEnabled, let updates {
+            let lines = updates.needs_a_look + updates.changed + updates.routine + updates.since.lines
+            for line in lines where line.unread ?? true {
+                if let tid = line.latest_thread_id { coveredThreads.insert(tid) }
+                let id = "update:\(line.id)"
+                guard !seenIDs.contains(id) else { continue }
+                let link = line.latest_thread_id.map { "mxr://thread/\($0)" } ?? "mxr://now"
+                candidates.append(MXNotificationCandidate(
+                    id: id,
+                    title: line.source_name,
+                    body: line.fact.isEmpty ? "New update" : line.fact,
+                    deepLink: link,
+                    category: "update"
+                ))
+            }
+        }
+        if preferences.readingEnabled, let reading {
+            let items = reading.bands.flatMap(\.items).filter { !$0.on_later && !$0.opened }
+            for item in items {
+                coveredThreads.insert(item.thread_id)
+                let id = "reading:\(item.item_key)"
+                guard !seenIDs.contains(id) else { continue }
+                candidates.append(MXNotificationCandidate(
+                    id: id,
+                    title: item.source.isEmpty ? item.sender_email : item.source,
+                    body: item.title.isEmpty ? "New issue" : item.title,
+                    deepLink: "mxr://reading",
+                    category: "reading"
+                ))
+            }
+        }
+        if preferences.otherMailEnabled {
+            for row in inboxRows where row.unread {
+                guard !coveredThreads.contains(row.thread_id) else { continue }
+                let id = "other:\(row.thread_id)"
+                guard !seenIDs.contains(id) else { continue }
+                let sender = row.sender.isEmpty ? (row.sender_detail ?? "New email") : row.sender
+                let body = row.subject.isEmpty ? row.snippet : row.subject
+                candidates.append(MXNotificationCandidate(
+                    id: id,
+                    title: sender,
+                    body: body.isEmpty ? "New email" : body,
+                    deepLink: "mxr://thread/\(row.thread_id)",
+                    category: "other"
+                ))
+            }
+        }
         return candidates
     }
 
-    public func seedDeliveredIDs(from now: MxrNowData, codes: [MxrOneTimeCode] = []) {
+    public func seedDeliveredIDs(
+        from now: MxrNowData,
+        codes: [MxrOneTimeCode] = [],
+        messages: MxrMessagesData? = nil,
+        updates: MxrUpdatesDigestData? = nil,
+        reading: MxrReadingEditionData? = nil,
+        inboxRows: [MxrMessageRow] = []
+    ) {
         var seen = loadDeliveredIDs()
         for code in codes { seen.insert("code:\(code.message_id)") }
+        for item in now.breakthroughs { seen.insert("important:\(item.message_id)") }
         for item in now.people.rows { seen.insert("person:\(item.row.thread_id)") }
+        if let messages {
+            for row in messages.your_turn {
+                if let tid = row.primaryThreadID, !tid.isEmpty {
+                    seen.insert("person:\(tid)")
+                }
+            }
+        }
         for item in now.due_soon.todos { seen.insert("todo:\(item.todo.id)") }
+        if let updates {
+            for line in updates.needs_a_look + updates.changed + updates.routine + updates.since.lines {
+                seen.insert("update:\(line.id)")
+            }
+        }
+        if let reading {
+            for item in reading.bands.flatMap(\.items) {
+                seen.insert("reading:\(item.item_key)")
+            }
+        }
+        for row in inboxRows where row.unread {
+            seen.insert("other:\(row.thread_id)")
+        }
         saveDeliveredIDs(seen)
     }
 
-    public func processBackgroundNow(_ now: MxrNowData, codes: [MxrOneTimeCode] = []) async {
+    public func processBackgroundNow(
+        _ now: MxrNowData,
+        codes: [MxrOneTimeCode] = [],
+        messages: MxrMessagesData? = nil,
+        updates: MxrUpdatesDigestData? = nil,
+        reading: MxrReadingEditionData? = nil,
+        inboxRows: [MxrMessageRow] = []
+    ) async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
             return
         }
         var seen = loadDeliveredIDs()
-        let fresh = Self.collectNewCandidates(from: now, codes: codes, preferences: preferences, seenIDs: seen)
+        let fresh = Self.collectNewCandidates(
+            from: now,
+            codes: codes,
+            messages: messages,
+            updates: updates,
+            reading: reading,
+            inboxRows: inboxRows,
+            preferences: preferences,
+            seenIDs: seen
+        )
         guard !fresh.isEmpty else { return }
-        for item in fresh.prefix(4) {
+        for item in fresh.prefix(6) {
             let content = UNMutableNotificationContent()
             content.title = item.title
             content.body = item.body

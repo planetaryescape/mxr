@@ -202,6 +202,7 @@ public final class AppStore {
     public var codes: [MxrOneTimeCode] = []
     public var nowData: MxrNowData?
     public var arrivalsData: MxrArrivalsData?
+    public var screenerQueue: [MxrScreenerQueueEntry] = []
     public var sampleScreenedSenders: Set<String> = []
     public var messagesData: MxrMessagesData?
     public var todosData: MxrTodoRunwayData?
@@ -392,6 +393,16 @@ public final class AppStore {
         codes = SampleMailboxProvider.codes()
         nowData = SampleMailboxProvider.nowData()
         arrivalsData = SampleMailboxProvider.arrivals()
+        screenerQueue = (arrivalsData?.not_sure ?? []).map {
+            MxrScreenerQueueEntry(
+                account_id: $0.account_id,
+                sender_email: $0.sender_email,
+                display_name: $0.sender_name,
+                message_count: 1,
+                latest_subject: $0.subject,
+                latest_at: Date()
+            )
+        }
         sampleScreenedSenders = []
         messagesData = SampleMailboxProvider.messages()
         todosData = SampleMailboxProvider.todos()
@@ -479,6 +490,7 @@ public final class AppStore {
         freshness = nil
         nowData = nil
         arrivalsData = nil
+        screenerQueue = []
         messagesData = nil
         todosData = nil
         updatesData = nil
@@ -565,6 +577,9 @@ public final class AppStore {
         }
         if let snap = await cache.loadSnapshot(MxrArrivalsData.self, key: "arrivals", namespace: namespace) {
             arrivalsData = snap.value
+        }
+        if let snap = await cache.loadSnapshot([MxrScreenerQueueEntry].self, key: "screener_queue", namespace: namespace) {
+            screenerQueue = snap.value
         }
         if let snap = await cache.loadSnapshot(MxrMessagesData.self, key: "messages", namespace: namespace) {
             messagesData = snap.value
@@ -706,11 +721,44 @@ public final class AppStore {
         if let corr = try? await api.fetchCorrections(accountID: scope) {
             corrections = corr
         }
+        await refreshScreenerQueue(scope: scope, namespace: ns)
         if let r = try? await api.fetchRail() {
             rail = r
         }
+        if let now = nowData {
+            let inboxRows = mailboxCache["inbox"]?.mailbox.groups.flatMap(\.rows) ?? []
+            MXNotificationManager.shared.seedDeliveredIDs(
+                from: now,
+                codes: codes,
+                messages: messagesData,
+                updates: updatesData,
+                reading: readingData,
+                inboxRows: inboxRows
+            )
+        }
         await refreshAccountAddresses(namespace: ns)
         schedulePrefetch()
+    }
+
+    private func refreshScreenerQueue(scope: String?, namespace: String) async {
+        let targetAccounts = scope.map { [$0] } ?? accounts.filter(\.enabled).map(\.id)
+        guard !targetAccounts.isEmpty else {
+            screenerQueue = []
+            return
+        }
+        var collected: [MxrScreenerQueueEntry] = []
+        var fetchedAny = false
+        for accountID in targetAccounts {
+            guard credentials?.cacheNamespace == namespace, selectedAccountID == scope else { return }
+            if let entries = try? await api.fetchScreenerQueue(accountID: accountID, limit: 100) {
+                collected.append(contentsOf: entries)
+                fetchedAny = true
+            }
+        }
+        guard fetchedAny, credentials?.cacheNamespace == namespace, selectedAccountID == scope else { return }
+        collected.sort { $0.latest_at > $1.latest_at }
+        screenerQueue = collected
+        await cache.saveSnapshot(collected, key: "screener_queue", namespace: namespace)
     }
 
     private func refreshAccountAddresses(namespace: String) async {
@@ -966,10 +1014,12 @@ public final class AppStore {
                 updates: now.updates,
                 reading: now.reading,
                 not_now: now.not_now,
-                item_count: UInt32(filteredPeople.count + now.due_soon.todos.count),
+                item_count: UInt32(filteredPeople.count + now.due_soon.todos.count + now.breakthroughs.filter { $0.thread_id != threadID }.count),
                 empty_state: now.empty_state,
                 next_at: now.next_at,
-                coming_up: now.coming_up
+                coming_up: now.coming_up,
+                breakthroughs: now.breakthroughs.filter { $0.thread_id != threadID },
+                unaccounted: now.unaccounted
             )
         }
         if removeFromMailboxes {
@@ -1331,6 +1381,28 @@ public final class AppStore {
         }
     }
 
+    public func screenSender(accountID: String, senderEmail: String, disposition: String, label: String) async {
+        let lowered = senderEmail.lowercased()
+        screenerQueue.removeAll {
+            $0.account_id == accountID && $0.sender_email.lowercased() == lowered
+        }
+        if isSampleMode {
+            sampleScreenedSenders.insert(lowered)
+            let verb = disposition == "deny" ? "Screened out" : "Updated"
+            showToast(UndoToastState(message: "\(verb) \(label)", glyphName: "checkmark", canUndo: false))
+            return
+        }
+        do {
+            try await api.setScreenerDecision(accountID: accountID, senderEmail: senderEmail, disposition: disposition)
+            let verb = disposition == "deny" ? "Screened out" : "Saved choice for"
+            showToast(UndoToastState(message: "\(verb) \(label)", glyphName: "checkmark", canUndo: false))
+            await refreshAll()
+        } catch {
+            showToast(UndoToastState(message: "Could not screen \(label).", glyphName: "exclamationmark.triangle", canUndo: false))
+            await refreshAll()
+        }
+    }
+
     public func blockSender(accountID: String, senderEmail: String, label: String) async {
         if isSampleMode {
             sampleScreenedSenders.insert(senderEmail.lowercased())
@@ -1482,7 +1554,10 @@ public final class AppStore {
             needs_a_look: nextNeeds,
             changed: nextChanged,
             routine: nextRoutine,
+            since: digest.since,
             hidden_line: digest.hidden_line,
+            expired_line: digest.expired_line,
+            expired_count: digest.expired_count,
             let_go_line: digest.let_go_line,
             selection_token: digest.selection_token,
             empty_state: digest.empty_state
@@ -1527,7 +1602,10 @@ public final class AppStore {
             needs_a_look: digest.needs_a_look.map(transform),
             changed: digest.changed.map(transform),
             routine: digest.routine.map(transform),
+            since: digest.since,
             hidden_line: digest.hidden_line,
+            expired_line: digest.expired_line,
+            expired_count: digest.expired_count,
             let_go_line: digest.let_go_line,
             selection_token: digest.selection_token,
             empty_state: digest.empty_state
@@ -1603,7 +1681,10 @@ public final class AppStore {
             needs_a_look: nextNeeds,
             changed: nextChanged,
             routine: nextRoutine,
+            since: digest.since,
             hidden_line: digest.hidden_line,
+            expired_line: digest.expired_line,
+            expired_count: digest.expired_count,
             let_go_line: digest.let_go_line,
             selection_token: digest.selection_token,
             empty_state: digest.empty_state
@@ -1652,10 +1733,12 @@ public final class AppStore {
                 updates: now.updates,
                 reading: now.reading?.thread_id == threadID ? nil : now.reading,
                 not_now: now.not_now,
-                item_count: UInt32(filteredPeople.count + now.due_soon.todos.count),
+                item_count: UInt32(filteredPeople.count + now.due_soon.todos.count + now.breakthroughs.filter { $0.thread_id != threadID }.count),
                 empty_state: now.empty_state,
                 next_at: now.next_at,
-                coming_up: now.coming_up
+                coming_up: now.coming_up,
+                breakthroughs: now.breakthroughs.filter { $0.thread_id != threadID },
+                unaccounted: now.unaccounted
             )
         }
         if let msgs = messagesData {
@@ -1706,10 +1789,12 @@ public final class AppStore {
                 updates: now.updates,
                 reading: now.reading,
                 not_now: now.not_now,
-                item_count: UInt32(now.people.rows.count + filtered.count),
+                item_count: UInt32(now.people.rows.count + filtered.count + now.breakthroughs.count),
                 empty_state: now.empty_state,
                 next_at: now.next_at,
-                coming_up: now.coming_up
+                coming_up: now.coming_up,
+                breakthroughs: now.breakthroughs,
+                unaccounted: now.unaccounted
             )
         }
     }

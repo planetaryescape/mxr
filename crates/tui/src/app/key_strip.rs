@@ -33,7 +33,9 @@ impl App {
             "now" => match self.selected_now_row()? {
                 NowRow::Person(_) => ("now.person", Vec::new()),
                 NowRow::Updates(_) => ("now.updates", Vec::new()),
-                NowRow::Todo(_) | NowRow::Reading(_) => ("now.item", Vec::new()),
+                NowRow::Todo(_) | NowRow::Reading(_) | NowRow::Breakthrough(_) => {
+                    ("now.item", Vec::new())
+                }
                 NowRow::Arrivals(_) | NowRow::NotSure(_) => return None,
             },
             "messages" if self.selected_messages_row().is_some() => ("messages", Vec::new()),

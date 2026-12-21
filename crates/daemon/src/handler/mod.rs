@@ -76,6 +76,7 @@ mod gist_numbers;
 mod helpers;
 mod home_projection;
 mod humanizer;
+pub(crate) mod importance_watch;
 mod job_activity;
 mod job_records;
 pub(crate) mod job_recovery;

@@ -5,7 +5,34 @@ import type { components } from "@/api/generated";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
 type Schemas = components["schemas"];
-export type Now = Schemas["NowData"];
+
+export interface NowBreakthrough {
+  account_id: string;
+  message_id: string;
+  thread_id: string;
+  sender_email: string;
+  sender_name?: string | null;
+  subject: string;
+  date: string;
+  home: string;
+  level: string;
+  why: string;
+  source: string;
+  model?: string | null;
+  unread?: boolean;
+}
+
+export interface UnaccountedInbox {
+  unread_count: number;
+  inbox_unread_total: number;
+  sample_senders?: string[];
+  sample_subjects?: string[];
+}
+
+export type Now = Schemas["NowData"] & {
+  breakthroughs?: NowBreakthrough[];
+  unaccounted?: UnaccountedInbox | null;
+};
 export type NowPerson = Schemas["NowPersonData"];
 export type NowTodo = Schemas["NowTodoData"];
 export type NowUpdatesCard = Schemas["NowUpdatesCardData"];

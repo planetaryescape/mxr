@@ -151,6 +151,18 @@ pub struct ScreenerChoiceData {
 /// Every mode one thread is in, returned by `Request::GetModeMembership`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MessageImportanceData {
+    pub message_id: MessageId,
+    pub level: String,
+    pub breakthrough: bool,
+    pub reason: String,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct ThreadModesData {
     /// Additional stored asks can be inspected through their source messages.
     #[serde(default)]
@@ -181,6 +193,8 @@ pub struct ThreadModesData {
     pub in_inbox: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new_sender: Option<ScreenerQuestionData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub importance: Option<MessageImportanceData>,
 }
 
 /// Every thread of one sender's in a mode, for done on a sender's row.

@@ -144,6 +144,38 @@ pub struct NowReadingPickData {
     pub why: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NowBreakthroughData {
+    pub account_id: AccountId,
+    pub message_id: MessageId,
+    pub thread_id: ThreadId,
+    pub sender_email: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_name: Option<String>,
+    pub subject: String,
+    pub date: chrono::DateTime<chrono::Utc>,
+    pub home: String,
+    pub level: String,
+    pub why: String,
+    pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub unread: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UnaccountedInboxData {
+    pub unread_count: u32,
+    pub inbox_unread_total: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sample_senders: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sample_subjects: Vec<String>,
+}
+
 /// Returned by `Request::GetNow`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -181,4 +213,8 @@ pub struct NowData {
     /// at most three. One line on Now, never a badge.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub coming_up: Vec<RecordMomentData>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breakthroughs: Vec<NowBreakthroughData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unaccounted: Option<UnaccountedInboxData>,
 }

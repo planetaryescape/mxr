@@ -70,7 +70,7 @@ public struct MessagesView: View {
         filterKey.isActive ? filtered : store.messagesData
     }
 
-    private var newSenders: [MxrNotSureItem] { store.newSenders }
+    private var newSenders: [MxrScreenerQueueEntry] { store.newSenders }
 
     private var headerDetail: String? {
         guard let data = store.messagesData else { return nil }

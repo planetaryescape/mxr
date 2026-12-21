@@ -122,13 +122,29 @@ enum MxrBackgroundRefresh {
         guard let creds = KeychainStore().load(), !creds.isSampleMode else {
             return true
         }
+        let prefs = await MXNotificationManager.shared.preferences
         let client = MxrAPIClient(credentials: creds)
         async let nowTask = try? client.fetchNow()
         async let codesTask = (try? client.fetchCodes()) ?? []
+        async let messagesTask: MxrMessagesData? = prefs.peopleEnabled ? (try? client.fetchMessages()) : nil
+        async let updatesTask: MxrUpdatesDigestData? = prefs.updatesEnabled ? (try? client.fetchUpdates()) : nil
+        async let readingTask: MxrReadingEditionData? = prefs.readingEnabled ? (try? client.fetchReading()) : nil
+        async let inboxTask: MxrMailboxResponse? = prefs.otherMailEnabled ? (try? client.fetchMailbox(lensKind: "inbox", limit: 30)) : nil
         if let now = await nowTask {
             let codes = await codesTask
+            let messages = await messagesTask
+            let updates = await updatesTask
+            let reading = await readingTask
+            let inboxRows = (await inboxTask)?.mailbox.groups.flatMap(\.rows) ?? []
             guard !Task.isCancelled else { return false }
-            await MXNotificationManager.shared.processBackgroundNow(now, codes: codes)
+            await MXNotificationManager.shared.processBackgroundNow(
+                now,
+                codes: codes,
+                messages: messages,
+                updates: updates,
+                reading: reading,
+                inboxRows: inboxRows
+            )
         }
         return !Task.isCancelled
     }

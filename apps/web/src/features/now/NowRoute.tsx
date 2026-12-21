@@ -301,7 +301,10 @@ function NowBody({ now }: { now: Now }) {
     ...moveCommands(() => (current ? nowMoveSubject(current) : null)),
   });
 
-  if (items.length === 0) {
+  const breakthroughs = now.breakthroughs ?? [];
+  const unaccounted = now.unaccounted ?? null;
+
+  if (items.length === 0 && breakthroughs.length === 0) {
     return <NowEmpty now={now} finished={finished} />;
   }
 
@@ -341,6 +344,42 @@ function NowBody({ now }: { now: Now }) {
           <p data-testid="now-first-run" className="mx-5 mt-3 text-sm text-muted-foreground">
             Sorting your mail, newest first. Now fills in within a few minutes.
           </p>
+        ) : null}
+        {breakthroughs.length > 0 ? (
+          <section aria-labelledby="now-breakthrough" data-testid="now-section-breakthrough">
+            <SectionHeading
+              id="now-breakthrough"
+              className="mx-5 mb-1 mt-4"
+              count={breakthroughs.length}
+            >
+              Needs attention
+            </SectionHeading>
+            <ul className="mx-5 mb-3 divide-y divide-rule-soft rounded-md border border-rule-soft bg-ink-lamp">
+              {breakthroughs.map((item) => {
+                const who = item.sender_name || item.sender_email;
+                return (
+                  <li key={item.message_id}>
+                    <Link
+                      to="/m/$mailbox/$threadId"
+                      params={{ mailbox: "inbox", threadId: item.thread_id }}
+                      className="flex items-start justify-between gap-3 px-3.5 py-2.5 hover:bg-ink-fill/60"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-semibold text-text-1">{who}</span>
+                          <span className="type-meta shrink-0 uppercase text-cue">
+                            {item.level === "urgent" ? "Urgent" : "Important"}
+                          </span>
+                        </div>
+                        <p className="truncate text-sm text-text-1">{item.subject}</p>
+                        <p className="type-meta mt-0.5 text-text-2">{item.why}</p>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         ) : null}
         <ModeColumns split={(people.length > 0 || due.length > 0) && Boolean(card || pick)}>
           <div className="min-w-0">
@@ -435,6 +474,20 @@ function NowBody({ now }: { now: Now }) {
             </Link>
           </p>
         ) : null}
+        {unaccounted && unaccounted.unread_count > 0 ? (
+          <p data-testid="now-unaccounted" className="type-meta mx-5 mt-3 text-text-2">
+            <Link
+              to="/m/$mailbox"
+              params={{ mailbox: "inbox" }}
+              className="hover:text-text-1 hover:underline"
+            >
+              Everything else in Inbox: {unaccounted.unread_count} unread
+              {unaccounted.sample_senders && unaccounted.sample_senders.length > 0
+                ? ` (${unaccounted.sample_senders.join(", ")})`
+                : ""}
+            </Link>
+          </p>
+        ) : null}
       </ModeFrame>
       {now.updates ? (
         <LetGoDigestDialog card={now.updates} open={letGo} onOpenChange={setLetGo} />
@@ -449,6 +502,7 @@ function NowEmpty({ now, finished }: { now: Now; finished: boolean }) {
       <PageEmpty framed glyph="now" title="Sorting your mail" body={now.empty_state ?? undefined} />
     );
   }
+  const unaccounted = now.unaccounted;
   return (
     <PageEmpty
       framed
@@ -457,7 +511,25 @@ function NowEmpty({ now, finished }: { now: Now; finished: boolean }) {
       title={now.empty_state ?? "Clear."}
       body={
         <>
-          New mail still arrives in the inbox: <ActionKey id="nav.inbox" />.
+          {unaccounted && unaccounted.unread_count > 0 ? (
+            <>
+              <Link
+                to="/m/$mailbox"
+                params={{ mailbox: "inbox" }}
+                className="underline hover:text-text-1"
+              >
+                {unaccounted.unread_count} other unread{" "}
+                {unaccounted.unread_count === 1 ? "email waits" : "emails wait"} in Inbox
+              </Link>
+              {unaccounted.sample_senders && unaccounted.sample_senders.length > 0
+                ? ` (${unaccounted.sample_senders.join(", ")}). `
+                : ". "}
+            </>
+          ) : (
+            <>
+              New mail still arrives in the inbox: <ActionKey id="nav.inbox" />.
+            </>
+          )}
         </>
       }
     />

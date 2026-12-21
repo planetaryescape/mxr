@@ -1,12 +1,29 @@
 import SwiftUI
 
 extension AppStore {
-    var newSenders: [MxrNotSureItem] {
+    var newSenders: [MxrScreenerQueueEntry] {
+        var seen = Set<String>()
+        return screenerQueue.filter { item in
+            if let scope = selectedAccountID, !item.account_id.isEmpty, item.account_id != scope {
+                return false
+            }
+            let email = item.sender_email.lowercased()
+            return !(isSampleMode && sampleScreenedSenders.contains(email))
+                && seen.insert("\(item.account_id):\(email)").inserted
+        }
+    }
+
+    var needsSortingItems: [MxrNotSureItem] {
         var seen = Set<String>()
         return (arrivalsData?.not_sure ?? []).filter { item in
             let email = item.sender_email.lowercased()
-            return !(isSampleMode && sampleScreenedSenders.contains(email)) && seen.insert(email).inserted
+            return !(isSampleMode && sampleScreenedSenders.contains(email))
+                && seen.insert(item.message_id).inserted
         }
+    }
+
+    var needsSortingCount: Int {
+        max(needsSortingItems.count, Int(arrivalsData?.not_sure_pending_total ?? 0))
     }
 
     var tonightReading: [MxrReadingItem] {
@@ -17,6 +34,10 @@ extension AppStore {
         guard let data = updatesData else { return 0 }
         let lines = data.needs_a_look + data.changed + data.routine
         return lines.filter { $0.unread ?? false }.count
+    }
+
+    var updatesPendingSinceCount: Int {
+        Int(updatesData?.since.message_count ?? 0)
     }
 }
 

@@ -1,4 +1,4 @@
-use mxr_protocol::{ArrivalsData, NowData, NowPersonData, NowTodoData};
+use mxr_protocol::{ArrivalsData, NowBreakthroughData, NowData, NowPersonData, NowTodoData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 
@@ -101,6 +101,49 @@ pub(crate) fn marker(selected: bool) -> &'static str {
     } else {
         "  "
     }
+}
+
+fn breakthrough_line(
+    item: &NowBreakthroughData,
+    selected: bool,
+    width: usize,
+    theme: &crate::theme::Theme,
+    chip: Option<Vec<Span<'static>>>,
+) -> Line<'static> {
+    let who = one_line(
+        item.sender_name
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(&item.sender_email),
+    );
+    let badge = if item.level == "urgent" {
+        "URGENT"
+    } else {
+        "IMPORTANT"
+    };
+    let avail = width.saturating_sub(2 + badge.len() + 2);
+    let who_width = (avail / 3).clamp(8, 22).min(avail);
+    let subject_width = avail.saturating_sub(who_width + 2);
+    let subject = truncate(&one_line(&item.subject), subject_width);
+    let mut spans = vec![
+        Span::raw(marker(selected)),
+        Span::styled(
+            format!("{:<who_width$}  ", truncate(&who, who_width)),
+            Style::default()
+                .fg(theme.text_primary)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("{subject:<subject_width$} "),
+            Style::default().fg(theme.text_secondary),
+        ),
+    ];
+    spans.extend(chip.unwrap_or_default());
+    spans.push(Span::styled(
+        badge.to_string(),
+        Style::default().fg(theme.accent),
+    ));
+    Line::from(spans)
 }
 
 fn person_line(
@@ -226,6 +269,22 @@ fn body_for(view: &NowView<'_>, now: &NowData, width: usize, theme: &crate::them
                     body.text(line, secondary);
                 }
             }
+        }
+    }
+
+    if !now.breakthroughs.is_empty() {
+        body.blank();
+        body.lines
+            .push(section("Needs attention", None, width, theme));
+        for item in &now.breakthroughs {
+            let selected = index == view.selected_index;
+            let chip = view.account_marks.row_cell(&item.account_id, theme);
+            let row_width = width.saturating_sub(view.account_marks.column_width());
+            body.select(
+                breakthrough_line(item, selected, row_width, theme, chip),
+                selected,
+            );
+            index += 1;
         }
     }
 
@@ -356,6 +415,31 @@ fn body_for(view: &NowView<'_>, now: &NowData, width: usize, theme: &crate::them
     if let Some(not_now) = &now.not_now {
         body.blank();
         body.text(one_line(not_now), muted);
+    }
+    if let Some(unaccounted) = now
+        .unaccounted
+        .as_ref()
+        .filter(|item| item.unread_count > 0)
+    {
+        body.blank();
+        let noun = if unaccounted.unread_count == 1 {
+            "email"
+        } else {
+            "emails"
+        };
+        let line = if unaccounted.sample_senders.is_empty() {
+            format!(
+                "Everything else in Inbox: {} unread {noun}.",
+                unaccounted.unread_count
+            )
+        } else {
+            format!(
+                "Everything else in Inbox: {} unread {noun} ({}).",
+                unaccounted.unread_count,
+                unaccounted.sample_senders.join(", ")
+            )
+        };
+        body.text(one_line(&line), secondary);
     }
     if let Some(track) = arrivals.and_then(|a| a.track_record.as_ref()) {
         body.blank();
@@ -534,6 +618,7 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &NowView<'_>, theme: &crate::th
             NowRow::Person(_) | NowRow::Todo(_) | NowRow::Reading(_) => {
                 format!("Here because: {}", one_line(row.why()))
             }
+            NowRow::Breakthrough(_) => format!("Important: {}", one_line(row.why())),
             _ => one_line(row.why()),
         })
         .unwrap_or_default();
@@ -707,6 +792,8 @@ pub(crate) mod tests {
                 reached: None,
             },
             coming_up: Vec::new(),
+            breakthroughs: Vec::new(),
+            unaccounted: None,
         }
     }
 

@@ -210,6 +210,8 @@ pub struct ArrivalsData {
     /// At most three a day.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_sure: Vec<NotSureData>,
+    #[serde(default)]
+    pub not_sure_pending_total: u32,
     /// "2 emails I wasn't sure about. Where should these go?"
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_sure_line: Option<String>,

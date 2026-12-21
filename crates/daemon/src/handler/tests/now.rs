@@ -268,3 +268,111 @@ async fn the_updates_card_is_the_latest_cut_with_what_needs_a_look_first() {
         .collect();
     assert!(shown.iter().all(|id| in_cut.contains(*id)));
 }
+
+#[tokio::test]
+async fn breakthrough_email_bypasses_updates_cut_surfaces_in_now_and_clears_when_done() {
+    let fx = Fixture::new().await;
+    let at = today_at(18);
+    let thread = ThreadId::new();
+    let mut alert = mail(
+        &fx,
+        &thread,
+        "notifications@airline.example",
+        "Flight LH402 cancelled: action required",
+        Duration::minutes(20),
+    )
+    .await;
+    alert.date = at - Duration::minutes(20);
+    fx.store_envelope(&alert, MessageDirection::Inbound).await;
+
+    let account_id = alert.account_id.clone();
+    let outcome = crate::handler::importance_watch::enrich_account(&fx.state, &account_id, at)
+        .await
+        .unwrap();
+    assert!(outcome.evaluated >= 1);
+    assert!(outcome.breakthroughs >= 1);
+
+    let data = now_at(&fx, at).await;
+    assert_eq!(data.breakthroughs.len(), 1);
+    assert_eq!(data.breakthroughs[0].message_id, alert.id);
+    assert_eq!(data.breakthroughs[0].thread_id, alert.thread_id);
+    assert!(!data.breakthroughs[0].why.is_empty());
+
+    let digest = crate::handler::updates::digest_at(
+        &fx.state,
+        None,
+        None,
+        false,
+        false,
+        at,
+        &utc(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        digest
+            .needs_a_look
+            .iter()
+            .any(|line| line.message_ids.contains(&alert.id)),
+        "high-importance mail arriving after the 16:30 cut breaks into needs_a_look"
+    );
+
+    request(
+        &fx,
+        Request::SetModeDone {
+            mode: mxr_protocol::ModeKindData::Updates,
+            thread_ids: vec![alert.thread_id.clone()],
+            dry_run: false,
+            todo_ids: vec![],
+            sender: None,
+        },
+    )
+    .await;
+
+    let after = now_at(&fx, at).await;
+    assert!(
+        after.breakthroughs.is_empty(),
+        "marking the thread done dismisses its breakthrough"
+    );
+}
+
+#[tokio::test]
+async fn unaccounted_inbox_reports_unread_mail_outside_visible_modes() {
+    let fx = Fixture::new().await;
+    let at = today_at(18);
+    let thread = ThreadId::new();
+    let mut quiet_update = mail(
+        &fx,
+        &thread,
+        "notifications@ci.example",
+        "Nightly build summary",
+        Duration::minutes(25),
+    )
+    .await;
+    quiet_update.date = at - Duration::minutes(25);
+    fx.store_envelope(&quiet_update, MessageDirection::Inbound)
+        .await;
+
+    let data = now_at(&fx, at).await;
+    assert!(data.breakthroughs.is_empty());
+    let unaccounted = data.unaccounted.as_ref().expect("unaccounted summary");
+    assert!(unaccounted.unread_count >= 1);
+    assert!(unaccounted.inbox_unread_total >= 1);
+    assert!(unaccounted
+        .sample_senders
+        .iter()
+        .any(|s| s.contains("ci.example")));
+
+    quiet_update.flags |= mxr_core::MessageFlags::READ;
+    fx.store_envelope(&quiet_update, MessageDirection::Inbound)
+        .await;
+
+    let after_read = now_at(&fx, at).await;
+    assert_eq!(
+        after_read
+            .unaccounted
+            .as_ref()
+            .map_or(0, |u| u.unread_count),
+        0
+    );
+}

@@ -163,10 +163,12 @@ struct ModeActions {
                 updates: now.updates,
                 reading: now.reading,
                 not_now: now.not_now,
-                item_count: UInt32(now.people.rows.count + due.count),
+                item_count: UInt32(now.people.rows.count + due.count + now.breakthroughs.count),
                 empty_state: now.empty_state,
                 next_at: now.next_at,
-                coming_up: now.coming_up
+                coming_up: now.coming_up,
+                breakthroughs: now.breakthroughs,
+                unaccounted: now.unaccounted
             )
         }
     }
@@ -258,7 +260,10 @@ struct ModeActions {
             needs_a_look: nextNeeds,
             changed: nextChanged,
             routine: nextRoutine,
+            since: digest.since,
             hidden_line: digest.hidden_line,
+            expired_line: digest.expired_line,
+            expired_count: digest.expired_count,
             let_go_line: digest.let_go_line,
             selection_token: digest.selection_token,
             empty_state: digest.empty_state

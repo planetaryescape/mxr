@@ -5762,6 +5762,8 @@ export interface components {
             not_sure?: components["schemas"]["NotSureData"][];
             not_sure_hint?: string | null;
             not_sure_line?: string | null;
+            /** Format: int32 */
+            not_sure_pending_total?: number;
             /** Format: date-time */
             since: string;
             since_label: string;
@@ -9421,6 +9423,14 @@ export interface components {
         MessageIdsRequest: {
             message_ids: string[];
         };
+        MessageImportanceData: {
+            breakthrough: boolean;
+            level: string;
+            message_id: components["schemas"]["MessageId"];
+            model?: string | null;
+            reason: string;
+            source: string;
+        };
         MessageLabelView: {
             color?: string | null;
             id: string;
@@ -9877,7 +9887,24 @@ export interface components {
              */
             volume: number | null;
         };
+        NowBreakthroughData: {
+            account_id: components["schemas"]["AccountId"];
+            /** Format: date-time */
+            date: string;
+            home: string;
+            level: string;
+            message_id: components["schemas"]["MessageId"];
+            model?: string | null;
+            sender_email: string;
+            sender_name?: string | null;
+            source: string;
+            subject: string;
+            thread_id: components["schemas"]["ThreadId"];
+            unread?: boolean;
+            why: string;
+        };
         NowData: {
+            breakthroughs?: components["schemas"]["NowBreakthroughData"][];
             coming_up?: components["schemas"]["RecordMomentData"][];
             due_soon: components["schemas"]["NowDueData"];
             empty_state?: string | null;
@@ -9893,6 +9920,7 @@ export interface components {
             not_now?: string | null;
             people: components["schemas"]["NowPeopleData"];
             reading?: components["schemas"]["NowReadingPickData"] | null;
+            unaccounted?: components["schemas"]["UnaccountedInboxData"] | null;
             updates?: components["schemas"]["NowUpdatesCardData"] | null;
         };
         NowDueData: {
@@ -12809,6 +12837,7 @@ export interface components {
             assessments?: components["schemas"]["MailAssessment"][];
             done_in?: components["schemas"]["ModeKindData"][];
             held_by?: components["schemas"]["ModeKindData"][];
+            importance?: components["schemas"]["MessageImportanceData"] | null;
             in_inbox: boolean;
             modes: components["schemas"]["ModeMembershipData"][];
             new_sender?: components["schemas"]["ScreenerQuestionData"] | null;
@@ -13169,6 +13198,14 @@ export interface components {
             contexts: string[];
             keys: string[];
             name: string;
+        };
+        UnaccountedInboxData: {
+            /** Format: int32 */
+            inbox_unread_total: number;
+            sample_senders?: string[];
+            sample_subjects?: string[];
+            /** Format: int32 */
+            unread_count: number;
         };
         UndoMutationBody: {
             mutation_id: string;

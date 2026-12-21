@@ -14,9 +14,10 @@ use chrono::{DateTime, Duration, Local, TimeZone, Timelike, Utc};
 use mxr_core::id::{AccountId, ThreadId};
 use mxr_core::MessageFlags;
 use mxr_protocol::{
-    now_copy, DeskLaneKind, DeskRowData, ModeKindData, NowData, NowDueData, NowPeopleData,
-    NowPersonData, NowReadingPickData, NowTodoData, NowUpdateSourceData, NowUpdatesCardData,
-    ResponseData, ScreenerQuestionData, TodoData, TodoNextData, UpdatesDigestData, NOW_SECTION_CAP,
+    now_copy, DeskLaneKind, DeskRowData, ModeKindData, NowBreakthroughData, NowData, NowDueData,
+    NowPeopleData, NowPersonData, NowReadingPickData, NowTodoData, NowUpdateSourceData,
+    NowUpdatesCardData, ResponseData, ScreenerQuestionData, TodoData, TodoNextData,
+    UnaccountedInboxData, UpdatesDigestData, NOW_SECTION_CAP,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -159,14 +160,45 @@ where
 {
     let started = std::time::Instant::now();
     let accounts = scoped_cached_accounts(state, account_id).await?;
-    let (snapshot, coming_up, first_run) = tokio::try_join!(
+    let (snapshot, coming_up, first_run, raw_breakthroughs) = tokio::try_join!(
         snapshot(state, account_id, &accounts, now, tz),
         super::records::coming_up(state, &accounts, now, NOW_SECTION_CAP),
         super::todos::first_run(state, account_id),
+        async {
+            state
+                .store
+                .list_active_breakthroughs(&accounts, now - Duration::days(30), 10)
+                .await
+                .map_err(HandlerError::from)
+        },
     )?;
     let asks = sender_questions(state, &snapshot, now).await?;
 
     let people = people_section(&snapshot, &asks, now, tz);
+    let people_threads: HashSet<&ThreadId> = people
+        .rows
+        .iter()
+        .map(|item| &item.row.thread_id)
+        .collect();
+    let breakthroughs: Vec<NowBreakthroughData> = raw_breakthroughs
+        .into_iter()
+        .filter(|item| !people_threads.contains(&item.importance.thread_id))
+        .map(|item| NowBreakthroughData {
+            account_id: item.importance.account_id,
+            message_id: item.importance.message_id,
+            thread_id: item.importance.thread_id,
+            sender_email: item.sender_email,
+            sender_name: item.sender_name,
+            subject: item.subject,
+            date: item.date,
+            home: item.home,
+            level: item.importance.level.as_str().to_string(),
+            why: item.importance.reason,
+            source: item.importance.source,
+            model: item.importance.model,
+            unread: item.unread,
+        })
+        .collect();
     let due_soon = due_section(&snapshot);
     let updates = updates_card(&snapshot.digest);
     let evening = now.with_timezone(tz).hour() >= EVENING_HOUR;
@@ -186,8 +218,49 @@ where
         })
         .flatten();
 
+    let mut visible_threads: HashSet<ThreadId> = HashSet::new();
+    for row in &snapshot.turn.rows {
+        visible_threads.insert(row.thread_id.clone());
+    }
+    for item in &breakthroughs {
+        visible_threads.insert(item.thread_id.clone());
+    }
+    for todo in &snapshot.due_now {
+        if let Some(tid) = &todo.thread_id {
+            visible_threads.insert(tid.clone());
+        }
+    }
+    for line in snapshot
+        .digest
+        .needs_a_look
+        .iter()
+        .chain(&snapshot.digest.changed)
+        .chain(&snapshot.digest.routine)
+    {
+        for tid in &line.thread_ids {
+            visible_threads.insert(tid.clone());
+        }
+        if let Some(tid) = &line.latest_thread_id {
+            visible_threads.insert(tid.clone());
+        }
+    }
+    for item in &snapshot.inbox.reading {
+        visible_threads.insert(item.message.thread_id.clone());
+    }
+    let unaccounted_summary = state
+        .store
+        .count_unaccounted_inbox(&accounts, &visible_threads)
+        .await?;
+    let unaccounted = Some(UnaccountedInboxData {
+        unread_count: unaccounted_summary.unread_count,
+        inbox_unread_total: unaccounted_summary.inbox_unread_total,
+        sample_senders: unaccounted_summary.sample_senders,
+        sample_subjects: unaccounted_summary.sample_subjects,
+    });
+
     let item_count = count(
-        people.rows.len()
+        breakthroughs.len()
+            + people.rows.len()
             + due_soon.todos.len()
             + usize::from(updates.is_some())
             + usize::from(reading.is_some()),
@@ -233,6 +306,8 @@ where
         next_at,
         first_run,
         coming_up,
+        breakthroughs,
+        unaccounted,
     })
 }
 

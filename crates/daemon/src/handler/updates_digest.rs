@@ -8,7 +8,7 @@ use mxr_protocol::{
     UpdateSourceSettingData, UpdateTrackerData, UpdatesCutData, UpdatesDigestData,
     UpdatesSinceData,
 };
-use mxr_store::{Delivery, PlaceMessage, TodoRecord, UpdateSourceRow};
+use mxr_store::{Delivery, MessageImportance, PlaceMessage, TodoRecord, UpdateSourceRow};
 use mxr_updates::{
     cuts::{digest_title, time_label},
     delta, signal, Cuts, Delta, Fact, FactSource, History, Quoted, Signal, TrackedOutcome,
@@ -103,6 +103,7 @@ impl Histories {
 
 pub(super) struct DigestInputs<'a, Tz: TimeZone> {
     pub filed: &'a HashMap<MessageId, DateTime<Utc>>,
+    pub importance: &'a HashMap<MessageId, MessageImportance>,
     pub items: &'a [Item],
     pub histories: &'a Histories,
     pub sources: &'a HashMap<(AccountId, String), UpdateSourceRow>,
@@ -190,7 +191,9 @@ fn select(
     let picked: Vec<&Item> = items
         .iter()
         .filter(|item| {
-            (parcel_scope || item.message.date <= cut_at)
+            (parcel_scope
+                || item.message.date <= cut_at
+                || shown.contains(&item.message.id))
                 && in_scope(item, scope, deliveries, delivery_sources)
         })
         .collect();
@@ -461,6 +464,17 @@ where
     let account = &message.account_id;
     let setting = setting_of(ctx.inputs.sources, account, &fact.source_key);
     let source = if newest.item.corrected { "you" } else { "rule" };
+    let breakthrough_why = members
+        .iter()
+        .filter_map(|m| ctx.inputs.importance.get(&m.item.message.id))
+        .find(|imp| imp.breakthrough && imp.dismissed_at.is_none())
+        .map(|imp| format!("Important: {} ({}).", imp.reason, imp.source));
+    let why = breakthrough_why.unwrap_or_else(|| {
+        format!(
+            "Here because: {} ({source}). In the {} digest.",
+            newest.item.reason, ctx.digest_label
+        )
+    });
     Some(UpdateLineData {
         id,
         section,
@@ -507,10 +521,7 @@ where
         todo_suggestion,
         auto_todo,
         todo_title: fact.todo_title.clone(),
-        why: format!(
-            "Here because: {} ({source}). In the {} digest.",
-            newest.item.reason, ctx.digest_label
-        ),
+        why,
         setting,
         suggestion: None,
         provenance: provenance(fact, lead.delta.as_ref(), ctx.inputs.tz),
@@ -1047,6 +1058,13 @@ where
             continue;
         }
         let (mut signal, found) = inputs.histories.score(item, tz);
+        let is_breakthrough = inputs
+            .importance
+            .get(&item.message.id)
+            .is_some_and(|imp| imp.breakthrough && imp.dismissed_at.is_none());
+        if is_breakthrough {
+            signal = Signal::NeedsYou;
+        }
         let fresh_from = if item.message.date <= window.at {
             window.previous
         } else {
@@ -1060,7 +1078,7 @@ where
             signal,
             delta: found,
         };
-        if item.message.date <= window.at {
+        if item.message.date <= window.at || is_breakthrough {
             digest_scored.push(scored);
         } else {
             since_scored.push(scored);

@@ -172,55 +172,65 @@ module.exports = ({ bridge, mount, row }) => {
     assert.ok(inTimeText);
   });
 
-  test("Now gives flagged messages their own row ids so a widget still opens the People row", async () => {
-    const flagged = (message_id) => ({
-      message_id,
-      thread_id: "t1",
-      account_id: "work",
-      sender_name: "Sam",
-      sender_email: "sam@example.test",
-      subject: "Contract",
-      why: "Needs a signature today",
-      level: "urgent",
-      home: "messages",
-      date: "2026-11-10T09:00:00Z",
-    });
-    bridge((url) => {
-      assert.equal(url.pathname, "/api/v1/mail/now");
-      return Response.json({
-        now: {
-          item_count: 1,
-          breakthroughs: [flagged("m1"), flagged("m2")],
-          breakthrough_total: 2,
-          people: {
-            rows: [
-              {
-                why: "Sam asked you a question",
-                row: {
-                  thread_id: "t1",
-                  message_id: "m2",
-                  account_id: "work",
-                  counterparty_name: "Sam",
-                  counterparty_email: "sam@example.test",
-                  subject: "Contract",
-                  since: "2026-11-10T09:00:00Z",
-                  overdue: false,
-                },
-              },
-            ],
-          },
-          due_soon: { todos: [] },
-          coming_up: [],
-        },
-      });
-    });
-    const view = await mount(createElement(Now, { launchContext: { itemId: "t1" } }));
-    await waitForView(() => assert.equal(items(view).length, 3));
-    const ids = items(view).map((node) => node.props.id);
-    assert.equal(new Set(ids).size, 3);
-    assert.equal(list(view).selectedItemId, "t1");
-    assert.equal(ids.indexOf("t1"), 2);
+  const flagged = (message_id) => ({
+    message_id,
+    thread_id: "t1",
+    account_id: "work",
+    sender_name: "Sam",
+    sender_email: "sam@example.test",
+    subject: "Contract",
+    why: "Needs a signature today",
+    level: "urgent",
+    home: "messages",
+    date: "2026-11-10T09:00:00Z",
   });
+  const person = {
+    why: "Sam asked you a question",
+    row: {
+      thread_id: "t1",
+      message_id: "m2",
+      account_id: "work",
+      counterparty_name: "Sam",
+      counterparty_email: "sam@example.test",
+      subject: "Contract",
+      since: "2026-11-10T09:00:00Z",
+      overdue: false,
+    },
+  };
+  for (const [name, people, itemId, expected] of [
+    ["the People row when its conversation is also flagged", [person], "t1", "t1"],
+    ["the flagged row once its conversation leaves People", [], "t1", "breakthrough-m1"],
+    ["a to-do by its own id", [], "todo1", "todo1"],
+  ]) {
+    test(`Show in Now selects ${name}`, async () => {
+      bridge((url) => {
+        assert.equal(url.pathname, "/api/v1/mail/now");
+        return Response.json({
+          now: {
+            item_count: 1,
+            breakthroughs: [flagged("m1"), flagged("m2")],
+            breakthrough_total: 2,
+            people: { rows: people },
+            due_soon: {
+              todos: [
+                {
+                  why: "Due today",
+                  todo: { id: "todo1", account_id: "work", title: "Sign", when_label: "today" },
+                },
+              ],
+            },
+            coming_up: [],
+          },
+        });
+      });
+      const view = await mount(createElement(Now, { launchContext: { itemId } }));
+      await waitForView(() => assert.equal(items(view).length, 3 + people.length));
+      const ids = items(view).map((node) => node.props.id);
+      assert.equal(new Set(ids).size, ids.length);
+      assert.equal(list(view).selectedItemId, expected);
+      assert.ok(ids.includes(expected));
+    });
+  }
 
   test("Notices offers Let Go of This Digest only on mail in the digest", async () => {
     const line = (id, source_name) => ({

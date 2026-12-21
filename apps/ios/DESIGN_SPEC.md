@@ -1206,39 +1206,38 @@ With a keyboard attached (iPad later, Magic Keyboard on iPhone now), the web key
 
 ### 6.1 The mark
 
-The iOS icon is the mxr mark already shipped as `site/public/apple-touch-icon.png`: a cyan diamond outline on deep navy, a pale fader line across its middle and a yellow knob at the centre. It reads as a mixer fader ("mxr" is said "mixer") and as the lamp on the desk. I measured the shipped 180 px icon and scaled it to the 1024 px master below, rounding to whole pixels.
+The unified mxr mark across iOS, macOS, Raycast, the web app and `mxr.sh` is the Terminal Mail Primitive: a dark rounded mail packet with a crisp envelope flap crease, a luminous prompt chevron (`>`), a pale cursor bar (`_`) and an amber cue node at the flap apex. It represents email infrastructure and programmable mail. `scripts/generate-brand-icons.mjs` generates every raster asset and favicon from one geometry, and `MXMailMark.swift` draws the same geometry in SwiftUI using active theme tokens.
 
-### 6.2 Geometry (1024 × 1024 master, full bleed, the system applies the mask)
+### 6.2 Geometry (1024 × 1024 master on a 120 × 120 normalized grid, full bleed)
 
 | Element | Geometry | Notes |
 |---|---|---|
-| Background | Square 0,0 to 1024,1024 | Flat, no gradient, no texture |
-| Diamond | A square rotated 45°, centred at (512, 512). Outer vertices at (512, 122), (902, 512), (512, 902), (122, 512): outer diagonal 780 px (76.2%). Stroke 54 px measured perpendicular to the edge, drawn inward, so inner vertices sit 76 px inside the outer ones. Miter joins. | Crisp corners, matching mxr's square geometry |
-| Fader line | Horizontal, from x 301 to x 723 including its round caps (422 px), centred on y 512, 46 px thick, round caps | |
-| Knob | Circle at (512, 512), radius 64 px | Sits on top of the line, no ring |
-| Safe area | Everything sits inside the central 780 px, so the iOS squircle mask never clips the diamond's vertices | Check at 1024, 180, 120, 87 and 58 px |
+| Background | Full-bleed square 0,0 to 120,120 | Linear dark slate gradient on Any, Eclipse and Paper; transparent on Dark and Tinted |
+| Packet | Rounded rect at (16, 25), size 88 × 70, radius 14, stroke 2.9 | Fits inside the central 73.3% safe zone so the iOS squircle mask never clips it |
+| Flap crease | Path `(16, 27.5) → (60, 58.5) → (104, 27.5)`, stroke 3.0, clipped to the packet | Terminates flush against the packet border |
+| Prompt chevron | Path `(32, 50) → (49.5, 63) → (32, 76)`, stroke 8.6, round caps and join | Carries the theme's signal colour |
+| Cursor bar | Pill at (58.5, 69.5), size 26 × 7.6, radius 3.8 | Carries the theme's primary ink |
+| Apex node | Circle at (60, 58.5), radius 4.7 | Carries the theme's cue accent at the flap apex |
 
 ### 6.3 Variants for `Assets.xcassets/AppIcon.appiconset`
 
 One 1024 × 1024 PNG per appearance (`"idiom": "universal"`, `"platform": "ios"`, `"size": "1024x1024"`), with `appearances` set to none, `dark` and `tinted`.
 
-| Variant | Background | Diamond | Fader line | Knob |
-|---|---|---|---|---|
-| Any (light home screen) | `#071522` (brand ink, DESIGN.md) | `#57d5ff` | `#f4f9fc` | `#ffd166` |
-| Dark | Transparent (iOS supplies its dark backdrop) | `#5cd5fc` (the night desk's signal) | `#a6b2bf` (the night desk's text 2, dimmer at night) | `#f8ca65` (the night desk's cue) |
-| Tinted | Transparent | Grey `#cccccc` | Grey `#8c8c8c` | Grey `#f2f2f2` (brightest, so the tint lands on the knob) |
+| Variant | Background | Packet | Chevron | Cursor | Apex node |
+|---|---|---|---|---|---|
+| Any (light home screen) | `#142133` → `#070d16` | `#1f2e44` → `#101927`, stroke `#435e82` | `#6ce0ff` → `#2885f5` | `#f4f9fc` | `#ffd166` |
+| Dark | Transparent (iOS supplies its dark backdrop) | `#1c2b40` at 28%, stroke `#4c6d96` | `#6ce0ff` → `#43b7fa` | `#d0dce8` | `#f8ca65` |
+| Tinted | Transparent | No fill, stroke `#9c9c9c`, crease `#808080` | `#e6e6e6` → `#d4d4d4` | `#c2c2c2` | `#f2f2f2` |
 
-The tinted variant is pure neutral grey, so the system's tint replaces the hue and the luminance order (knob, diamond, line) carries the mark.
+The tinted variant uses pure neutral greys so the system tint replaces the hue cleanly while luminance carries the prompt and apex node.
 
-For the iOS 26 Liquid Glass treatment, also export the four elements as separate layers (background, diamond, line, knob) in SVG for Icon Composer (`AppIcon.icon`). Turn glass on for the diamond, line and knob, keep the background flat. When the project builds with Xcode 26, the `.icon` file is the primary icon and the asset catalog is the fallback.
+### 6.4 Alternate icons (Settings › Appearance › App icon)
 
-### 6.4 Alternate icons (optional, Settings › Appearance › App icon)
-
-| Name | Background | Diamond | Line | Knob |
-|---|---|---|---|---|
-| Midnight (default) | as Any above | | | |
-| Paper | `#f8f5f2` | `#aa3a18` | `#28221a` | `#7a5400` |
-| Eclipse | `#0a090e` | `#ed9ee5` | `#aaa9b0` | `#f8ca65` |
+| Name | Background | Packet | Chevron | Cursor | Apex node |
+|---|---|---|---|---|---|
+| Midnight (default) | as Any above | | | | |
+| Paper | `#f8f5f2` → `#ede6dc` | `#2c251d` → `#1e1913`, stroke `#473d30` | `#f3986c` → `#d95d2b` | `#f8f5f2` | `#f5b544` |
+| Eclipse | `#14111e` → `#06050a` | `#211c30` → `#13101c`, stroke `#523e6b` | `#f5b2ee` → `#d97fd0` | `#e4e2ec` | `#f8ca65` |
 
 ### 6.5 Launch screen
 

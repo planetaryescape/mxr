@@ -45,9 +45,17 @@ function isActive(item: (typeof navLinks)[number]) {
     <div class="title-wrapper sl-flex">
       <a href="/" class="mxr-brand" aria-label="mxr home">
         <svg class="mxr-brand-mark" width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="7" fill="var(--ink-soft)" stroke="var(--rule)" stroke-width="1.5" />
-          <path d="M16 5.5 L26.5 16 L16 26.5 L5.5 16 Z" fill="var(--signal)" />
-          <circle cx="16" cy="16" r="3.2" fill="var(--quiet)" />
+          <defs>
+            <clipPath id="mxr-hdr-pkt"><rect x="3" y="5.5" width="26" height="21" rx="4.2" /></clipPath>
+          </defs>
+          <rect width="32" height="32" rx="7" fill="var(--ink-soft)" stroke="var(--rule)" stroke-width="1.2" />
+          <g clip-path="url(#mxr-hdr-pkt)">
+            <path d="M3 6.4 L16 15.3 L29 6.4" fill="none" stroke="var(--rule)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+          <rect x="3" y="5.5" width="26" height="21" rx="4.2" fill="none" stroke="var(--rule)" stroke-width="1.5" />
+          <path d="M8.1 13.1 L13.6 17.1 L8.1 21.1" fill="none" stroke="var(--signal)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+          <rect x="16" y="18.8" width="8.2" height="2.9" rx="1.45" fill="var(--paper)" />
+          <circle cx="16" cy="15.3" r="1.45" fill="var(--quiet)" />
         </svg>
         <span class="mxr-brand-word">mxr</span>
       </a>

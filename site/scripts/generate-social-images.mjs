@@ -8,10 +8,19 @@ const envelope = await sharp(fileURLToPath(new URL('../public/programmable-mail.
 
 const og = `
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <clipPath id="og-pkt"><rect x="64" y="61" width="46" height="36" rx="7"/></clipPath>
+  </defs>
   <rect width="1200" height="630" fill="#071522"/>
-  <path d="m82 62 19 19-19 19-19-19Z" fill="none" stroke="#57d5ff" stroke-width="4"/>
-  <circle cx="82" cy="81" r="4" fill="#ffd166"/>
-  <text x="117" y="92" fill="#f4f9fc" font-family="monospace" font-size="32" font-weight="700">mxr.sh</text>
+  <rect x="64" y="61" width="46" height="36" rx="7" fill="#13263a"/>
+  <g clip-path="url(#og-pkt)">
+    <path d="M64 62.5 L87 78 L110 62.5" fill="none" stroke="#4f719c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <rect x="64" y="61" width="46" height="36" rx="7" fill="none" stroke="#435e82" stroke-width="2.4"/>
+  <path d="M73 74 L82.5 81 L73 88" fill="none" stroke="#57d5ff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="87" y="84" width="14" height="4.4" rx="2.2" fill="#f4f9fc"/>
+  <circle cx="87" cy="78" r="2.6" fill="#ffd166"/>
+  <text x="124" y="91" fill="#f4f9fc" font-family="monospace" font-size="32" font-weight="700">mxr.sh</text>
   <g font-family="sans-serif">
     <g font-size="74" font-weight="800" letter-spacing="-3">
       <text x="60" y="227" fill="#fff9e9">Make your email</text>
@@ -27,11 +36,31 @@ const og = `
 </svg>`;
 
 const icon = `
-<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">
-  <rect width="180" height="180" rx="36" fill="#071522"/>
-  <path d="M90 28 152 90 90 152 28 90Z" fill="none" stroke="#57d5ff" stroke-width="9"/>
-  <circle cx="90" cy="90" r="12" fill="#ffd166"/>
-  <path d="M57 90H77M103 90H123" stroke="#f4f9fc" stroke-width="8" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="at-bg" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0%" stop-color="#142133"/>
+      <stop offset="100%" stop-color="#070d16"/>
+    </linearGradient>
+    <linearGradient id="at-shell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1f2e44"/>
+      <stop offset="100%" stop-color="#101927"/>
+    </linearGradient>
+    <linearGradient id="at-prompt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#6ce0ff"/>
+      <stop offset="100%" stop-color="#2885f5"/>
+    </linearGradient>
+    <clipPath id="at-pkt"><rect x="16" y="25" width="88" height="70" rx="14"/></clipPath>
+  </defs>
+  <rect width="120" height="120" fill="url(#at-bg)"/>
+  <rect x="16" y="25" width="88" height="70" rx="14" fill="url(#at-shell)"/>
+  <g clip-path="url(#at-pkt)">
+    <path d="M16 27.5 L60 58.5 L104 27.5" fill="none" stroke="#4f719c" stroke-width="3.0" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <rect x="16" y="25" width="88" height="70" rx="14" fill="none" stroke="#435e82" stroke-width="2.9"/>
+  <path d="M32 50 L49.5 63 L32 76" fill="none" stroke="url(#at-prompt)" stroke-width="8.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="58.5" y="69.5" width="26" height="7.6" rx="3.8" fill="#f4f9fc"/>
+  <circle cx="60" cy="58.5" r="4.7" fill="#ffd166"/>
 </svg>`;
 
 await Promise.all([

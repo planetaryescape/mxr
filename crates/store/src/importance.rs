@@ -1,7 +1,7 @@
 use crate::{
     decode_id, decode_optional_timestamp, decode_timestamp, encode_json, trace_query, Store,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::MessageFlags;
 use sqlx::Row;
@@ -15,6 +15,10 @@ pub enum ImportanceLevel {
     Important,
     Urgent,
 }
+
+pub const UNDATED_ALERT_DAYS: i64 = 7;
+pub const ACT_BY_LEAD_DAYS: i64 = 14;
+pub const URGENT_WITHIN_HOURS: i64 = 48;
 
 impl ImportanceLevel {
     pub const fn as_str(self) -> &'static str {
@@ -49,6 +53,7 @@ pub struct MessageImportance {
     pub reason: String,
     pub source: String,
     pub model: Option<String>,
+    pub act_by_at: Option<DateTime<Utc>>,
     pub dismissed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -113,6 +118,41 @@ fn read_flag() -> i64 {
     i64::from(MessageFlags::READ.bits())
 }
 
+fn live_alert(now: DateTime<Utc>) -> String {
+    format!(
+        "(mi.breakthrough = 1
+          AND mi.dismissed_at IS NULL
+          AND CASE
+              WHEN mi.act_by_at IS NULL THEN (m.flags & {read}) = 0 AND m.date >= {oldest}
+              ELSE mi.act_by_at BETWEEN {now_at} AND {latest}
+          END
+          AND NOT EXISTS (
+              SELECT 1 FROM message_importance newer_mi
+              JOIN messages newer ON newer.id = newer_mi.message_id
+              WHERE newer_mi.account_id = mi.account_id
+                AND newer_mi.breakthrough = 1
+                AND newer.from_email = m.from_email
+                AND newer.subject = m.subject
+                AND (newer.date, newer.id) > (m.date, m.id)
+          ))",
+        read = read_flag(),
+        oldest = (now - Duration::days(UNDATED_ALERT_DAYS)).timestamp(),
+        now_at = now.timestamp(),
+        latest = (now + Duration::days(ACT_BY_LEAD_DAYS)).timestamp(),
+    )
+}
+
+fn level_now(now: DateTime<Utc>) -> String {
+    format!(
+        "CASE
+             WHEN mi.breakthrough = 0 OR mi.act_by_at IS NULL THEN mi.level
+             WHEN mi.act_by_at <= {soon} THEN 'urgent'
+             ELSE 'important'
+         END",
+        soon = (now + Duration::hours(URGENT_WITHIN_HOURS)).timestamp(),
+    )
+}
+
 fn account_ids_json(accounts: &[AccountId]) -> Result<String, sqlx::Error> {
     encode_json(&accounts.iter().map(AccountId::as_str).collect::<Vec<_>>())
 }
@@ -139,6 +179,7 @@ fn decode_importance(row: &sqlx::sqlite::SqliteRow) -> Result<MessageImportance,
         reason: row.try_get("reason")?,
         source: row.try_get("source")?,
         model: row.try_get("model")?,
+        act_by_at: decode_optional_timestamp(row.try_get("act_by_at")?)?,
         dismissed_at: decode_optional_timestamp(row.try_get("dismissed_at")?)?,
         created_at: decode_timestamp(row.try_get("created_at")?)?,
         updated_at: decode_timestamp(row.try_get("updated_at")?)?,
@@ -259,8 +300,8 @@ impl Store {
         sqlx::query(
             "INSERT INTO message_importance (
                 message_id, account_id, thread_id, policy_version, input_fingerprint,
-                level, breakthrough, reason, source, model, dismissed_at, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                level, breakthrough, reason, source, model, act_by_at, dismissed_at, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(message_id) DO UPDATE SET
                 policy_version = excluded.policy_version,
                 input_fingerprint = excluded.input_fingerprint,
@@ -269,6 +310,7 @@ impl Store {
                 reason = excluded.reason,
                 source = excluded.source,
                 model = excluded.model,
+                act_by_at = excluded.act_by_at,
                 updated_at = excluded.updated_at",
         )
         .bind(record.message_id.as_str())
@@ -281,6 +323,7 @@ impl Store {
         .bind(&record.reason)
         .bind(&record.source)
         .bind(&record.model)
+        .bind(record.act_by_at.map(|dt| dt.timestamp()))
         .bind(record.dismissed_at.map(|dt| dt.timestamp()))
         .bind(record.created_at.timestamp())
         .bind(record.updated_at.timestamp())
@@ -292,20 +335,26 @@ impl Store {
     pub async fn importance_for_messages(
         &self,
         ids: &[MessageId],
+        now: DateTime<Utc>,
     ) -> Result<HashMap<MessageId, MessageImportance>, sqlx::Error> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
         let started_at = Instant::now();
-        let rows = sqlx::query(
-            "SELECT message_id, account_id, thread_id, policy_version, input_fingerprint,
-                    level, breakthrough, reason, source, model, dismissed_at, created_at, updated_at
-             FROM message_importance
-             WHERE message_id IN (SELECT value FROM json_each(?1))",
-        )
-        .bind(ids_json(ids)?)
-        .fetch_all(self.reader())
-        .await?;
+        let sql = format!(
+            "SELECT mi.message_id, mi.account_id, mi.thread_id, mi.policy_version,
+                    mi.input_fingerprint, {level} AS level, {live} AS breakthrough, mi.reason,
+                    mi.source, mi.model, mi.act_by_at, mi.dismissed_at, mi.created_at, mi.updated_at
+             FROM message_importance mi
+             JOIN messages m ON m.id = mi.message_id
+             WHERE mi.message_id IN (SELECT value FROM json_each(?1))",
+            level = level_now(now),
+            live = live_alert(now),
+        );
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(ids_json(ids)?)
+            .fetch_all(self.reader())
+            .await?;
         let mut out = HashMap::with_capacity(rows.len());
         for row in rows {
             let item = decode_importance(&row)?;
@@ -318,7 +367,7 @@ impl Store {
     pub async fn list_active_breakthroughs(
         &self,
         accounts: &[AccountId],
-        since: DateTime<Utc>,
+        now: DateTime<Utc>,
         limit: u32,
     ) -> Result<Vec<ActiveBreakthrough>, sqlx::Error> {
         if accounts.is_empty() || limit == 0 {
@@ -328,14 +377,14 @@ impl Store {
         let sql = format!(
             "WITH ranked AS (
                 SELECT mi.message_id, mi.account_id, m.thread_id AS thread_id, mi.policy_version,
-                       mi.input_fingerprint, mi.level, mi.breakthrough, mi.reason,
-                       mi.source, mi.model, mi.dismissed_at, mi.created_at, mi.updated_at,
+                       mi.input_fingerprint, {level} AS level, mi.breakthrough, mi.reason,
+                       mi.source, mi.model, mi.act_by_at, mi.dismissed_at, mi.created_at, mi.updated_at,
                        m.from_email, m.from_name, m.subject, m.date, m.flags,
                        COALESCE(json_extract(a.assessment_json, '$.home'), 'updates') AS home,
                        ROW_NUMBER() OVER (
                            PARTITION BY m.thread_id
-                           ORDER BY CASE WHEN (m.flags & ?6) = 0 THEN 0 ELSE 1 END,
-                                    CASE mi.level WHEN 'urgent' THEN 0 ELSE 1 END,
+                           ORDER BY CASE WHEN (m.flags & ?5) = 0 THEN 0 ELSE 1 END,
+                                    CASE {level} WHEN 'urgent' THEN 0 ELSE 1 END,
                                     m.date DESC,
                                     m.id DESC
                        ) AS rn
@@ -348,10 +397,8 @@ impl Store {
                  AND a.account_id = m.account_id
                  AND a.policy_version = '{classifier_policy}'
                 WHERE mi.account_id IN (SELECT value FROM json_each(?1))
-                  AND mi.breakthrough = 1
-                  AND mi.dismissed_at IS NULL
-                  AND m.date >= ?2
-                  AND (m.flags & ?3) = 0
+                  AND {live}
+                  AND (m.flags & ?2) = 0
                   AND NOT EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id)
                   AND NOT EXISTS (
                       SELECT 1 FROM screener_decisions sd
@@ -365,25 +412,26 @@ impl Store {
                         AND r.account_id = m.account_id
                         AND r.direction = 'outbound'
                         AND r.date > m.date
-                        AND (r.flags & ?5) = 0
+                        AND (r.flags & ?4) = 0
                   )
              )
              SELECT message_id, account_id, thread_id, policy_version,
                     input_fingerprint, level, breakthrough, reason,
-                    source, model, dismissed_at, created_at, updated_at,
+                    source, model, act_by_at, dismissed_at, created_at, updated_at,
                     from_email, from_name, subject, date, flags, home
              FROM ranked
              WHERE rn = 1
-             ORDER BY CASE WHEN (flags & ?6) = 0 THEN 0 ELSE 1 END,
+             ORDER BY CASE WHEN (flags & ?5) = 0 THEN 0 ELSE 1 END,
                       CASE level WHEN 'urgent' THEN 0 ELSE 1 END,
                       date DESC,
                       message_id DESC
-             LIMIT ?4",
-            classifier_policy = mxr_core::assessment::CLASSIFIER_POLICY_VERSION
+             LIMIT ?3",
+            classifier_policy = mxr_core::assessment::CLASSIFIER_POLICY_VERSION,
+            level = level_now(now),
+            live = live_alert(now),
         );
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(account_ids_json(accounts)?)
-            .bind(since.timestamp())
             .bind(hidden_inbound_flags())
             .bind(i64::from(limit))
             .bind(hidden_outbound_flags())
@@ -464,14 +512,14 @@ impl Store {
     pub async fn count_active_breakthroughs(
         &self,
         accounts: &[AccountId],
-        since: DateTime<Utc>,
+        now: DateTime<Utc>,
         excluded_threads: &HashSet<ThreadId>,
     ) -> Result<u32, sqlx::Error> {
         if accounts.is_empty() {
             return Ok(0);
         }
         let excluded: Vec<ThreadId> = excluded_threads.iter().cloned().collect();
-        let count: i64 = sqlx::query_scalar(
+        let sql = format!(
             "SELECT COUNT(DISTINCT m.thread_id)
              FROM message_importance mi
              JOIN messages m ON m.id = mi.message_id
@@ -480,11 +528,9 @@ impl Store {
                AND l.account_id = m.account_id
                AND (l.role = 'inbox' OR upper(l.provider_id) = 'INBOX')
              WHERE mi.account_id IN (SELECT value FROM json_each(?1))
-               AND mi.breakthrough = 1
-               AND mi.dismissed_at IS NULL
-               AND m.date >= ?2
-               AND (m.flags & ?3) = 0
-               AND m.thread_id NOT IN (SELECT value FROM json_each(?4))
+               AND {live}
+               AND (m.flags & ?2) = 0
+               AND m.thread_id NOT IN (SELECT value FROM json_each(?3))
                AND NOT EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id)
                AND NOT EXISTS (
                    SELECT 1 FROM screener_decisions sd
@@ -498,16 +544,17 @@ impl Store {
                      AND r.account_id = m.account_id
                      AND r.direction = 'outbound'
                      AND r.date > m.date
-                     AND (r.flags & ?5) = 0
+                     AND (r.flags & ?4) = 0
                )",
-        )
-        .bind(account_ids_json(accounts)?)
-        .bind(since.timestamp())
-        .bind(hidden_inbound_flags())
-        .bind(thread_ids_json(&excluded)?)
-        .bind(hidden_outbound_flags())
-        .fetch_one(self.reader())
-        .await?;
+            live = live_alert(now),
+        );
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(account_ids_json(accounts)?)
+            .bind(hidden_inbound_flags())
+            .bind(thread_ids_json(&excluded)?)
+            .bind(hidden_outbound_flags())
+            .fetch_one(self.reader())
+            .await?;
         Ok(u32::try_from(count.max(0)).unwrap_or(u32::MAX))
     }
 
@@ -621,5 +668,130 @@ impl Store {
             sample_senders,
             sample_subjects,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_fixtures::{test_account, TestEnvelopeBuilder};
+    use chrono::TimeZone;
+    use mxr_core::types::MessageDirection;
+
+    struct Fixture {
+        store: Store,
+        account: AccountId,
+        now: DateTime<Utc>,
+    }
+
+    impl Fixture {
+        async fn new() -> Self {
+            let store = Store::in_memory().await.unwrap();
+            let account = test_account();
+            store.insert_account(&account).await.unwrap();
+            Self {
+                store,
+                account: account.id,
+                now: Utc.with_ymd_and_hms(2026, 12, 21, 12, 0, 0).unwrap(),
+            }
+        }
+
+        async fn alert(
+            &self,
+            subject: &str,
+            days_old: i64,
+            read: bool,
+            act_by_days: Option<i64>,
+        ) -> MessageId {
+            let mut envelope = TestEnvelopeBuilder::new()
+                .account_id(self.account.clone())
+                .flags(if read {
+                    MessageFlags::READ
+                } else {
+                    MessageFlags::empty()
+                })
+                .build();
+            envelope.provider_id = format!("{subject}-{days_old}");
+            envelope.subject = subject.to_string();
+            envelope.date = self.now - Duration::days(days_old);
+            let id = self
+                .store
+                .upsert_envelope_with_direction(&envelope, MessageDirection::Inbound)
+                .await
+                .unwrap();
+            self.store
+                .upsert_message_importance(&MessageImportance {
+                    message_id: id.clone(),
+                    account_id: self.account.clone(),
+                    thread_id: envelope.thread_id,
+                    policy_version: "test".into(),
+                    input_fingerprint: "test".into(),
+                    level: ImportanceLevel::Important,
+                    breakthrough: true,
+                    reason: "Because.".into(),
+                    source: "model".into(),
+                    model: None,
+                    act_by_at: act_by_days.map(|days| self.now + Duration::days(days)),
+                    dismissed_at: None,
+                    created_at: self.now,
+                    updated_at: self.now,
+                })
+                .await
+                .unwrap();
+            id
+        }
+
+        async fn view(&self, id: &MessageId) -> MessageImportance {
+            self.store
+                .importance_for_messages(std::slice::from_ref(id), self.now)
+                .await
+                .unwrap()
+                .remove(id)
+                .unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn an_undated_alert_ends_when_read_or_after_a_week() {
+        let fx = Fixture::new().await;
+        let fresh = fx.alert("Fresh", 6, false, None).await;
+        let stale = fx.alert("Stale", 8, false, None).await;
+        let read = fx.alert("Read", 1, true, None).await;
+        assert!(fx.view(&fresh).await.breakthrough);
+        assert!(!fx.view(&stale).await.breakthrough);
+        assert!(!fx.view(&read).await.breakthrough);
+    }
+
+    #[tokio::test]
+    async fn a_dated_alert_shows_only_in_the_two_weeks_before_its_date() {
+        let fx = Fixture::new().await;
+        let far = fx.alert("Far", 1, false, Some(15)).await;
+        let near = fx.alert("Near", 20, true, Some(10)).await;
+        let tomorrow = fx.alert("Tomorrow", 20, true, Some(1)).await;
+        let past = fx.alert("Past", 3, false, Some(-1)).await;
+        assert!(!fx.view(&far).await.breakthrough);
+        assert!(fx.view(&near).await.breakthrough);
+        assert_eq!(fx.view(&near).await.level, ImportanceLevel::Important);
+        assert!(fx.view(&tomorrow).await.breakthrough);
+        assert_eq!(fx.view(&tomorrow).await.level, ImportanceLevel::Urgent);
+        assert!(!fx.view(&past).await.breakthrough);
+    }
+
+    #[tokio::test]
+    async fn a_repeat_replaces_the_alert_before_it_even_once_dismissed() {
+        let fx = Fixture::new().await;
+        let older = fx.alert("Calls failing", 2, false, None).await;
+        let newer = fx.alert("Calls failing", 1, false, None).await;
+        let other = fx.alert("Disk full", 3, false, None).await;
+        assert!(!fx.view(&older).await.breakthrough);
+        assert!(fx.view(&newer).await.breakthrough);
+        assert!(fx.view(&other).await.breakthrough);
+
+        fx.store
+            .dismiss_importance_for_messages(std::slice::from_ref(&newer), fx.now)
+            .await
+            .unwrap();
+        assert!(!fx.view(&newer).await.breakthrough);
+        assert!(!fx.view(&older).await.breakthrough);
     }
 }

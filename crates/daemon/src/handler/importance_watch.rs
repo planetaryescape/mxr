@@ -1,6 +1,6 @@
 use super::HandlerError;
 use crate::state::AppState;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, Local, NaiveDate, NaiveTime, TimeZone, Utc};
 use mxr_core::AccountId;
 use mxr_llm::{
     guarded_system_prompt, wrap_untrusted_mail, ChatMessage, CompletionRequest, LlmError,
@@ -8,12 +8,14 @@ use mxr_llm::{
 };
 use mxr_protocol::DaemonEvent;
 use mxr_reader::{clean, ReaderConfig};
-use mxr_store::{ImportanceCandidate, ImportanceLevel, MessageImportance};
+use mxr_store::{
+    ImportanceCandidate, ImportanceLevel, MessageImportance, ACT_BY_LEAD_DAYS, URGENT_WITHIN_HOURS,
+};
 use serde::Deserialize;
 use std::time::Duration as StdDuration;
 use tokio::time::Instant;
 
-pub(crate) const IMPORTANCE_POLICY_VERSION: &str = "imp-v1";
+pub(crate) const IMPORTANCE_POLICY_VERSION: &str = "imp-v2";
 const WATCH_WINDOW_DAYS: i64 = 30;
 const BATCH_CALLS: usize = 8;
 const BATCH_BUDGET: StdDuration = StdDuration::from_secs(15);
@@ -22,19 +24,32 @@ const MAX_WORK_PAGES: usize = 8;
 const MAX_BODY_CHARS: usize = 2000;
 const MAX_REASON_CHARS: usize = 180;
 
-const SYSTEM_PROMPT: &str = "You watch all incoming inbox email across every category (people, updates, newsletters, receipts, and unclassified mail) to make sure nothing genuinely important or time-sensitive slips through the cracks.\n\
+const SYSTEM_PROMPT: &str = "You guard the one alert list that interrupts a busy person. Almost every email must stay out of it: expect about 1 in 100 to qualify, and most days to have none. A false alarm costs trust, and every email you keep out is still visible in its normal place.\n\
 Output STRICT JSON only with this exact schema:\n\
-{\"level\":\"urgent|important|normal|low\",\"breakthrough\":true|false,\"reason\":\"one short plain-English sentence naming the concrete stakes\"}\n\n\
-Rules:\n\
-- Judge real-world consequence, urgency, and personal relevance, not the email's format or category.\n\
-- Use urgent + breakthrough:true when missing the email today carries immediate harm or tight deadlines: flight or train cancellation or schedule change, account lock or suspension or security breach, failed payment or fraud alert, medical or school or family emergency, legal or tax or immigration deadline, domain or certificate expiry, or a critical personal update.\n\
-- Use important + breakthrough:true when the email has real stakes the user would regret missing even if it is automated, unclassified, or asks no direct question: a substantive email from a real person sharing important news, a job or contract or offer update, an unexpected billing or policy change, a changed appointment or booking, or a high-value unclassified notice.\n\
-- Use normal + breakthrough:false for ordinary updates, routine confirmations, regular newsletters, social notifications, or casual non-urgent messages.\n\
-- Use low + breakthrough:false for promotions, marketing offers, sales, cold outreach, routine CI passes, and bulk digests.\n\
-- Never set breakthrough:true for marketing urgency like 'sale ends tonight', 'last chance to save', or promotional reminders.\n\
-- Never set breakthrough:true when level is normal or low.\n\
-- Keep reason under 140 characters, specific to this email, plain English, no exclamation marks.\n\
-- Return JSON only.";
+{\"kind\":\"code|access_notice|security_incident|own_system_failing|receipt|money_problem|policy_update|service_notice|report|offer|travel_change|deadline|health_family|legal_official|conversation|other\",\"owner_must_act\":true|false,\"harm_if_missed\":\"none|minor|serious\",\"act_by\":\"YYYY-MM-DD or null\",\"reason\":\"one short plain-English sentence\"}\n\
+\n\
+kind, pick the closest:\n\
+- code: verification codes, passcodes, magic links, verify-your-email requests.\n\
+- access_notice: a routine record that something was done on an account: new sign-in, new device, new key or token, app connected, permission requested, password or photo changed, package published.\n\
+- security_incident: the sender itself says there was a compromise, blocked an attack, exposed a secret or password, or locked the account. A routine sign-in notice with \"if this wasn't you\" is access_notice.\n\
+- own_system_failing: monitoring says an app, site, or job the owner runs is broken for its users now. A failed build, test, or code check is report.\n\
+- receipt: payment, booking, order, refund, compensation, or transfer that worked or was approved.\n\
+- money_problem: a payment that failed, a debt, or a charge the sender itself flags as suspicious.\n\
+- policy_update: terms, privacy, price, rate, tariff, plan, or feature changes.\n\
+- service_notice: another company's outages, maintenance, deprecations, product or vendor security news, routine progress updates.\n\
+- report: scheduled or automated reports, metrics, scores, digests, newsletters.\n\
+- offer: marketing, rewards, upgrades, recruiters, sales.\n\
+- travel_change: the owner's own trip was cancelled, moved, or disrupted. Check-in reminders are other.\n\
+- deadline: something the owner holds will lapse or be lost on a date.\n\
+- health_family: medical, school, childcare, or family matters.\n\
+- legal_official: courts, tax, immigration, government, insurers, solicitors.\n\
+- conversation: a person writing about work or life.\n\
+\n\
+owner_must_act is true only when the email itself shows that this owner has to do a specific thing. Reviewing, checking, being aware, or \"if this wasn't you\" is not an action. Something already handled, optional, or addressed to someone else is false.\n\
+harm_if_missed is serious only for real loss that is hard to undo. Serious: a failed or missed payment on a loan, card, instalment plan, rent, mortgage, insurance, or utility; the owner's flight or main travel moved or cancelled; suspicious activity or a compromise on an account that holds the owner's money, email, identity, or code; a leaked password or key; a domain about to lapse or just lapsed; a production system the owner runs that is failing; a deadline on a contract, tender, or legal, tax, immigration, medical, or insurance matter. Minor: subscriptions, free tiers, rewards, parking, small bookings, routine bills not yet overdue, software updates, sign-in setup, or a breach that exposed only contact details. Never speculate: if the harm depends on something the email does not say happened, it is not serious.\n\
+act_by is the date the email gives for acting, or null. Resolve relative dates against Received.\n\
+reason names what the owner must do and by when, under 140 characters, or for anything else what the email is. No exclamation marks.\n\
+Return JSON only.";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct WatchOutcome {
@@ -43,13 +58,83 @@ pub(crate) struct WatchOutcome {
     pub has_more_due: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum StakesKind {
+    Code,
+    AccessNotice,
+    SecurityIncident,
+    OwnSystemFailing,
+    Receipt,
+    MoneyProblem,
+    PolicyUpdate,
+    ServiceNotice,
+    Report,
+    Offer,
+    TravelChange,
+    Deadline,
+    HealthFamily,
+    LegalOfficial,
+    Conversation,
+    #[serde(other)]
+    Other,
+}
+
+impl StakesKind {
+    const fn may_interrupt(self) -> bool {
+        !matches!(
+            self,
+            Self::Code
+                | Self::AccessNotice
+                | Self::Receipt
+                | Self::PolicyUpdate
+                | Self::ServiceNotice
+                | Self::Report
+                | Self::Offer
+        )
+    }
+
+    const fn is_already_happening(self) -> bool {
+        matches!(
+            self,
+            Self::SecurityIncident
+                | Self::OwnSystemFailing
+                | Self::MoneyProblem
+                | Self::TravelChange
+        )
+    }
+
+    const fn matters_without_an_action(self) -> bool {
+        matches!(self, Self::SecurityIncident | Self::TravelChange)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Harm {
+    None,
+    Minor,
+    Serious,
+}
+
 #[derive(Debug, Deserialize)]
-struct LlmImportanceResponse {
-    level: String,
+struct Verdict {
+    kind: StakesKind,
+    owner_must_act: bool,
+    harm_if_missed: Harm,
     #[serde(default)]
-    breakthrough: bool,
+    act_by: Option<String>,
     #[serde(default)]
     reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Decision {
+    level: ImportanceLevel,
+    breakthrough: bool,
+    reason: String,
+    model: Option<String>,
+    act_by_at: Option<DateTime<Utc>>,
 }
 
 struct ActiveWatchGuard<'a> {
@@ -77,6 +162,11 @@ impl Drop for ActiveWatchGuard<'_> {
             .lock()
             .remove(&self.account);
     }
+}
+
+pub(crate) fn judge_ready(state: &AppState) -> bool {
+    let pinned = state.llm.for_feature(LlmFeature::Commitments).pin();
+    pinned.is_configured() && pinned.blocked_reason().is_none()
 }
 
 pub(crate) async fn enrich_account(
@@ -141,43 +231,32 @@ pub(crate) async fn enrich_account_with_budget(
             let body = cleaned_body(candidate);
             let llm_fp = candidate_fingerprint(candidate, &body, llm_active);
             let rule_fp = candidate_fingerprint(candidate, &body, false);
-            let deterministic = score_deterministic(candidate, &body);
+            let deterministic = score_subject(&candidate.subject, candidate.home.as_deref());
 
             let mut used_llm = false;
             let mut decision = deterministic;
+            let mut deferred = false;
             let mut pending_success_attempt: Option<String> = None;
 
             let wants_llm = llm_active
-                && (candidate.unread || candidate.not_sure || decision.1)
+                && (candidate.unread || candidate.not_sure || decision.breakthrough)
                 && !is_obvious_bulk_promo(candidate, &body);
 
             if wants_llm {
                 let attempt_key = format!("importance:v1:{}", candidate.message_id);
                 if runtime.background_attempt_due(&attempt_key, &llm_fp) {
-                    if llm_stopped || llm_calls >= max_calls || Instant::now() >= deadline {
-                        llm_stopped = true;
+                    let out_of_budget = llm_calls >= max_calls || Instant::now() >= deadline;
+                    if llm_stopped || out_of_budget {
                         outcome.has_more_due = true;
+                        deferred = !llm_stopped;
                     } else {
-                        let prompt = build_user_prompt(candidate, &body);
-                        let req = CompletionRequest {
-                            max_tokens: Some(180),
-                            temperature: Some(0.0),
-                            messages: vec![
-                                ChatMessage::system(guarded_system_prompt(SYSTEM_PROMPT)),
-                                ChatMessage::user(format!(
-                                    "{}\n\nReturn JSON only.",
-                                    wrap_untrusted_mail(&prompt)
-                                )),
-                            ],
-                        };
+                        let req = judge_request(candidate, &body);
                         llm_calls += 1;
                         match runtime.complete_background(req).await {
                             Ok(resp) => {
-                                if let Some(parsed) = parse_llm_response(&resp.content) {
-                                    let level = parsed.0;
-                                    let breakthrough = parsed.1;
-                                    let reason = parsed.2;
-                                    decision = (level, breakthrough, reason, Some(resp.model));
+                                if let Some(verdict) = parse_verdict(&resp.content) {
+                                    decision = decide(&verdict, candidate.date, now, &Local);
+                                    decision.model = Some(resp.model);
                                     used_llm = true;
                                     pending_success_attempt = Some(attempt_key);
                                 } else {
@@ -208,6 +287,10 @@ pub(crate) async fn enrich_account_with_budget(
                 }
             }
 
+            if deferred {
+                continue;
+            }
+
             let stored_fp = if used_llm || !wants_llm {
                 llm_fp.clone()
             } else {
@@ -227,15 +310,16 @@ pub(crate) async fn enrich_account_with_budget(
                 thread_id: candidate.thread_id.clone(),
                 policy_version: IMPORTANCE_POLICY_VERSION.to_string(),
                 input_fingerprint: stored_fp,
-                level: decision.0,
-                breakthrough: decision.1,
-                reason: decision.2,
+                level: decision.level,
+                breakthrough: decision.breakthrough,
+                reason: decision.reason,
                 source: if used_llm {
                     "model".to_string()
                 } else {
                     "rule".to_string()
                 },
-                model: decision.3,
+                model: decision.model,
+                act_by_at: decision.act_by_at,
                 dismissed_at: None,
                 created_at: now,
                 updated_at: now,
@@ -250,6 +334,9 @@ pub(crate) async fn enrich_account_with_budget(
                 if candidate.unread
                     && candidate.date >= push_window
                     && !candidate.existing_breakthrough
+                    && record
+                        .act_by_at
+                        .is_none_or(|at| at <= now + Duration::days(ACT_BY_LEAD_DAYS))
                 {
                     newly_flagged_events.push(DaemonEvent::ImportantBreakthrough {
                         account_id: candidate.account_id.clone(),
@@ -314,6 +401,20 @@ fn candidate_fingerprint(candidate: &ImportanceCandidate, body: &str, llm_active
     format!("{digest}:{mode_tag}:{body_tag}")
 }
 
+fn judge_request(candidate: &ImportanceCandidate, body: &str) -> CompletionRequest {
+    CompletionRequest {
+        max_tokens: Some(220),
+        temperature: Some(0.0),
+        messages: vec![
+            ChatMessage::system(guarded_system_prompt(SYSTEM_PROMPT)),
+            ChatMessage::user(format!(
+                "{}\n\nReturn JSON only.",
+                wrap_untrusted_mail(&build_user_prompt(candidate, body))
+            )),
+        ],
+    }
+}
+
 fn build_user_prompt(candidate: &ImportanceCandidate, body: &str) -> String {
     let from = match candidate.from_name.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => format!("{name} <{}>", candidate.from_email),
@@ -341,11 +442,11 @@ fn build_user_prompt(candidate: &ImportanceCandidate, body: &str) -> String {
         "list_or_bcc"
     };
     format!(
-        "From: {from}\n\
+        "Received: {received}\n\
+         From: {from}\n\
          Relationship: {relationship}\n\
          Addressing: {audience}\n\
          Current mode: {home}{}\n\
-         Unread: {}\n\
          Subject: {}\n\
          Body:\n{}",
         if candidate.not_sure {
@@ -353,19 +454,57 @@ fn build_user_prompt(candidate: &ImportanceCandidate, body: &str) -> String {
         } else {
             ""
         },
-        candidate.unread,
         candidate.subject.trim(),
-        body
+        body,
+        received = candidate.date.with_timezone(&Local).format("%Y-%m-%d %A"),
     )
 }
 
-fn parse_llm_response(raw: &str) -> Option<(ImportanceLevel, bool, String)> {
-    let parsed: LlmImportanceResponse = serde_json::from_str(extract_json(raw)).ok()?;
-    let level = ImportanceLevel::parse(&parsed.level)?;
-    let breakthrough = parsed.breakthrough
-        && matches!(level, ImportanceLevel::Urgent | ImportanceLevel::Important);
-    let reason = clean_reason(&parsed.reason, level);
-    Some((level, breakthrough, reason))
+fn parse_verdict(raw: &str) -> Option<Verdict> {
+    serde_json::from_str(extract_json(raw)).ok()
+}
+
+fn decide<Tz: TimeZone>(
+    verdict: &Verdict,
+    received: DateTime<Utc>,
+    now: DateTime<Utc>,
+    tz: &Tz,
+) -> Decision {
+    let act_by_at = verdict
+        .act_by
+        .as_deref()
+        .and_then(|raw| NaiveDate::parse_from_str(raw.trim(), "%Y-%m-%d").ok())
+        .and_then(|date| {
+            tz.from_local_datetime(&date.and_time(NaiveTime::from_hms_opt(23, 59, 59)?))
+                .latest()
+        })
+        .map(|at| at.with_timezone(&Utc))
+        .filter(|at| *at >= received);
+    let breakthrough = (verdict.owner_must_act || verdict.kind.matters_without_an_action())
+        && verdict.harm_if_missed == Harm::Serious
+        && verdict.kind.may_interrupt();
+    let level = if breakthrough {
+        let urgent = match act_by_at {
+            Some(at) => at <= now + Duration::hours(URGENT_WITHIN_HOURS),
+            None => verdict.kind.is_already_happening(),
+        };
+        if urgent {
+            ImportanceLevel::Urgent
+        } else {
+            ImportanceLevel::Important
+        }
+    } else if matches!(verdict.kind, StakesKind::Offer | StakesKind::Report) {
+        ImportanceLevel::Low
+    } else {
+        ImportanceLevel::Normal
+    };
+    Decision {
+        level,
+        breakthrough,
+        reason: clean_reason(&verdict.reason, level),
+        model: None,
+        act_by_at,
+    }
 }
 
 fn clean_reason(raw: &str, level: ImportanceLevel) -> String {
@@ -459,248 +598,88 @@ fn has_any_high_stakes_cue(lower: &str) -> bool {
 
 pub(crate) fn evaluate_fast_path(
     subject: &str,
-    snippet: &str,
     home: Option<&str>,
 ) -> Option<(ImportanceLevel, bool, String)> {
-    let (level, breakthrough, reason) = score_text_deterministic(subject, snippet, home);
-    breakthrough.then_some((level, true, reason))
+    let decision = score_subject(subject, home);
+    decision
+        .breakthrough
+        .then_some((decision.level, true, decision.reason))
 }
 
-pub(crate) fn score_deterministic(
-    candidate: &ImportanceCandidate,
-    body: &str,
-) -> (ImportanceLevel, bool, String, Option<String>) {
-    let (level, breakthrough, reason) =
-        score_text_deterministic(&candidate.subject, body, candidate.home.as_deref());
-    (level, breakthrough, reason, None)
-}
-
-fn score_text_deterministic(
-    subject: &str,
-    body: &str,
-    home: Option<&str>,
-) -> (ImportanceLevel, bool, String) {
-    let subject_lower = subject.to_ascii_lowercase();
-    let body_lower = truncate_chars(body, 1200).to_ascii_lowercase();
-    let combined = format!("{subject_lower}\n{body_lower}");
-
-    let is_promo = [
-        "% off",
-        "save up to",
-        "promo code",
-        "coupon",
-        "flash sale",
-        "shop now",
-        "black friday",
-        "cyber monday",
-        "free shipping",
-    ]
-    .iter()
-    .any(|needle| combined.contains(needle));
-
-    let travel_subject = ["flight", "train", "boarding pass", "itinerary", "rail"]
-        .iter()
-        .any(|needle| combined.contains(needle));
-    let travel_disruption = [
-        "cancelled",
-        "canceled",
-        "delayed",
-        "gate change",
-        "boarding gate changed",
-        "rebooked",
-        "schedule change",
-        "rail replacement",
-    ]
-    .iter()
-    .any(|needle| combined.contains(needle));
-    if travel_subject && travel_disruption && !is_promo {
-        return (
-            ImportanceLevel::Urgent,
-            true,
-            "Travel disruption or schedule change.".to_string(),
-        );
-    }
-
-    const URGENT_RULES: &[(&[&str], &str)] = &[
-        (
-            &[
-                "flight cancelled",
-                "flight canceled",
-                "flight delayed",
-                "gate change",
-                "train cancelled",
-                "train canceled",
-                "booking cancelled",
-                "booking canceled",
-                "rebooked on",
-                "schedule change for your flight",
-            ],
-            "Travel disruption or schedule change.",
-        ),
-        (
-            &[
-                "suspicious sign-in",
-                "suspicious login",
-                "unauthorized access",
-                "unauthorised access",
-                "unusual sign-in",
-                "unusual login",
-                "security breach",
-                "password was changed",
-                "two-factor authentication disabled",
-                "mfa disabled",
-                "account compromised",
-            ],
-            "Account security alert.",
-        ),
+fn score_subject(subject: &str, home: Option<&str>) -> Decision {
+    const URGENT_SUBJECTS: &[(&[&str], &str)] = &[
         (
             &[
                 "account suspended",
                 "account has been suspended",
                 "account locked",
-                "account will be closed",
-                "account termination",
-                "service suspended",
-                "access revoked",
+                "account has been locked",
+                "account compromised",
+                "security breach",
             ],
-            "Account suspension or access lock warning.",
+            "Your account is locked, suspended, or compromised.",
         ),
         (
             &[
                 "fraud alert",
                 "suspicious charge",
-                "unrecognized charge",
-                "unrecognised charge",
                 "payment failed",
                 "payment declined",
                 "card declined",
                 "direct debit failed",
                 "standing order failed",
-                "chargeback",
-                "insufficient funds",
-                "overdraft",
                 "final notice",
-                "collection notice",
                 "disconnection notice",
-                "service disconnection",
                 "eviction notice",
             ],
-            "Urgent payment or financial alert.",
+            "A payment failed or your bank flagged a problem.",
         ),
         (
             &[
                 "school closed",
                 "school closure",
-                "emergency closure",
                 "nursery closed",
-                "power outage",
-                "water shutoff",
                 "gas leak",
             ],
             "Emergency or closure notice.",
         ),
         (
-            &[
-                "court summons",
-                "subpoena",
-                "jury summons",
-                "tax return rejected",
-                "visa decision",
-                "immigration decision",
-                "biometric appointment",
-            ],
-            "Legal, tax, or immigration notice.",
-        ),
-        (
-            &[
-                "delivery failed",
-                "unable to deliver",
-                "customs hold",
-                "delivery exception",
-                "returned to sender",
-            ],
-            "Delivery problem needs action.",
+            &["court summons", "subpoena", "jury summons"],
+            "Legal notice.",
         ),
     ];
-
-    for (patterns, reason) in URGENT_RULES {
-        if patterns.iter().any(|p| combined.contains(p)) {
-            return (ImportanceLevel::Urgent, true, (*reason).to_string());
+    let subject = subject.to_ascii_lowercase();
+    let words: Vec<&str> = subject
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .collect();
+    let has_word = |wanted: &[&str]| words.iter().any(|word| wanted.contains(word));
+    let urgent = |reason: &str| Decision {
+        level: ImportanceLevel::Urgent,
+        breakthrough: true,
+        reason: reason.to_string(),
+        model: None,
+        act_by_at: None,
+    };
+    if home != Some("reading") {
+        if has_word(&["flight", "train"]) && has_word(&["cancelled", "canceled"]) {
+            return urgent("Your flight or train was cancelled.");
+        }
+        for (patterns, reason) in URGENT_SUBJECTS {
+            if patterns.iter().any(|pattern| subject.contains(pattern)) {
+                return urgent(reason);
+            }
         }
     }
-
-    if is_promo {
-        return (
-            ImportanceLevel::Low,
-            false,
-            "Promotional message.".to_string(),
-        );
-    }
-
-    const IMPORTANT_RULES: &[(&[&str], &str)] = &[
-        (
-            &[
-                "appointment cancelled",
-                "appointment canceled",
-                "appointment rescheduled",
-                "lab results",
-                "test results ready",
-                "medical results",
-                "prescription ready",
-                "referral appointment",
-            ],
-            "Medical or appointment update.",
-        ),
-        (
-            &[
-                "domain expires",
-                "domain will expire",
-                "certificate expires",
-                "ssl certificate expired",
-                "api key expires",
-                "token expires",
-            ],
-            "Domain, certificate, or credential expiry warning.",
-        ),
-        (
-            &[
-                "past due",
-                "overdue invoice",
-                "overdue balance",
-                "action required within",
-                "immediate action required",
-                "expires today",
-                "deadline today",
-                "dispute opened",
-            ],
-            "Time-sensitive action required.",
-        ),
-        (
-            &[
-                "production outage",
-                "service outage",
-                "sev1",
-                "sev-1",
-                "major incident",
-            ],
-            "Service outage or major incident.",
-        ),
-    ];
-
-    for (patterns, reason) in IMPORTANT_RULES {
-        if patterns.iter().any(|p| combined.contains(p)) {
-            return (ImportanceLevel::Important, true, (*reason).to_string());
-        }
-    }
-
-    if home == Some("reading") {
-        (ImportanceLevel::Low, false, "Reading item.".to_string())
-    } else {
-        (
-            ImportanceLevel::Normal,
-            false,
-            "No urgent or high-stakes signal detected.".to_string(),
-        )
+    Decision {
+        level: if home == Some("reading") {
+            ImportanceLevel::Low
+        } else {
+            ImportanceLevel::Normal
+        },
+        breakthrough: false,
+        reason: "No high-stakes subject found.".to_string(),
+        model: None,
+        act_by_at: None,
     }
 }
 
@@ -735,44 +714,167 @@ mod tests {
         }
     }
 
-    #[test]
-    fn deterministic_flags_flight_cancellation_and_ignores_promo() {
-        let flight = sample_candidate(
-            "Flight BA287 cancelled - rebooking options",
-            Some("updates"),
-        );
-        let (level, breakthrough, reason, _) =
-            score_deterministic(&flight, "Your flight was cancelled.");
-        assert_eq!(level, ImportanceLevel::Urgent);
-        assert!(breakthrough);
-        assert!(reason.contains("Travel"));
+    fn received() -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap()
+    }
 
-        let promo = sample_candidate("Flash sale: 50% off expires today!", Some("reading"));
-        let (level, breakthrough, _, _) = score_deterministic(&promo, "Use promo code SAVE50 now.");
-        assert_eq!(level, ImportanceLevel::Low);
-        assert!(!breakthrough);
+    fn decide_json(json: &str) -> Decision {
+        decide(
+            &parse_verdict(json).expect("valid verdict"),
+            received(),
+            received(),
+            &Utc,
+        )
+    }
+
+    fn verdict(kind: &str, must_act: bool, harm: &str, act_by: &str) -> Decision {
+        decide_json(&format!(
+            r#"{{"kind":"{kind}","owner_must_act":{must_act},"harm_if_missed":"{harm}","act_by":{act_by},"reason":"Because."}}"#
+        ))
     }
 
     #[test]
-    fn llm_parser_rejects_breakthrough_on_normal_or_low() {
-        let parsed = parse_llm_response(
-            r#"```json
-            {"level":"normal","breakthrough":true,"reason":"Routine digest"}
-            ```"#,
-        )
-        .expect("valid json");
-        assert_eq!(parsed.0, ImportanceLevel::Normal);
-        assert!(!parsed.1);
+    fn only_a_required_action_with_serious_harm_interrupts() {
+        assert!(verdict("deadline", true, "serious", "null").breakthrough);
+        assert!(!verdict("deadline", false, "serious", "null").breakthrough);
+        assert!(!verdict("deadline", true, "minor", "null").breakthrough);
+        assert!(!verdict("deadline", true, "none", "null").breakthrough);
+    }
 
-        let urgent = parse_llm_response(
-            r#"{"level":"important","breakthrough":true,"reason":"Your clinic moved tomorrow's appointment to 09:00."}"#,
-        )
-        .expect("valid json");
-        assert_eq!(urgent.0, ImportanceLevel::Important);
-        assert!(urgent.1);
+    #[test]
+    fn a_moved_trip_or_a_compromise_interrupts_without_an_action() {
+        assert!(verdict("travel_change", false, "serious", "null").breakthrough);
+        assert!(verdict("security_incident", false, "serious", "null").breakthrough);
+        assert!(!verdict("security_incident", false, "minor", "null").breakthrough);
+    }
+
+    #[test]
+    fn routine_kinds_never_interrupt_however_serious_the_model_calls_them() {
+        for kind in [
+            "code",
+            "access_notice",
+            "receipt",
+            "policy_update",
+            "service_notice",
+            "report",
+            "offer",
+        ] {
+            assert!(
+                !verdict(kind, true, "serious", "null").breakthrough,
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn urgent_means_happening_now_or_due_within_two_days() {
+        let level = |kind, act_by| verdict(kind, true, "serious", act_by).level;
+        assert_eq!(level("travel_change", "null"), ImportanceLevel::Urgent);
+        assert_eq!(level("legal_official", "null"), ImportanceLevel::Important);
         assert_eq!(
-            urgent.2,
-            "Your clinic moved tomorrow's appointment to 09:00."
+            level("legal_official", "\"2026-12-02\""),
+            ImportanceLevel::Urgent
         );
+        assert_eq!(
+            level("money_problem", "\"2026-12-20\""),
+            ImportanceLevel::Important
+        );
+    }
+
+    #[test]
+    fn a_date_before_the_email_arrived_is_not_a_deadline() {
+        assert_eq!(
+            verdict("deadline", true, "serious", "\"2026-11-20\"").act_by_at,
+            None
+        );
+        assert_eq!(
+            verdict("deadline", true, "serious", "\"2026-12-01\"").act_by_at,
+            Some(Utc.with_ymd_and_hms(2026, 12, 1, 23, 59, 59).unwrap())
+        );
+    }
+
+    #[test]
+    fn a_fenced_reply_parses_and_an_incomplete_one_does_not() {
+        assert!(parse_verdict(
+            "```json\n{\"kind\":\"newly_invented\",\"owner_must_act\":false,\"harm_if_missed\":\"none\"}\n```"
+        )
+        .is_some_and(|v| v.kind == StakesKind::Other));
+        assert!(parse_verdict(r#"{"level":"urgent","breakthrough":true}"#).is_none());
+    }
+
+    #[test]
+    fn subject_rules_flag_real_trouble_and_ignore_lookalikes() {
+        let alerts = |subject, home| evaluate_fast_path(subject, home).is_some();
+        assert!(alerts("Flight BA287 cancelled", Some("updates")));
+        assert!(alerts("Payment failed for your mortgage", None));
+        assert!(!alerts("Training session cancelled", Some("updates")));
+        assert!(!alerts("Final notice: 50% off", Some("reading")));
+        assert!(!alerts("New sign-in to your account", Some("updates")));
+        assert!(!alerts("Your certificate expires today", Some("updates")));
+    }
+
+    #[derive(Deserialize)]
+    struct EvalMail {
+        date: i64,
+        from_name: Option<String>,
+        from_email: String,
+        to_addrs: String,
+        cc_addrs: String,
+        subject: String,
+        snippet: String,
+        home: Option<String>,
+        owner_sent_to: i64,
+        sender_inbound: i64,
+        text_plain: Option<String>,
+        text_html: Option<String>,
+    }
+
+    #[tokio::test]
+    #[ignore = "sends the mail in MXR_IMPORTANCE_EVAL to the configured model"]
+    async fn eval_judge_on_exported_mail() {
+        use futures::StreamExt;
+        let input = std::env::var("MXR_IMPORTANCE_EVAL").expect("path to JSONL mail");
+        let config = mxr_config::load_config().expect("config");
+        let runtime =
+            crate::state::build_llm_runtime(&config.llm).for_feature(LlmFeature::Commitments);
+        let mails = std::fs::read_to_string(&input).expect("eval mail");
+        let judged: Vec<serde_json::Value> = futures::stream::iter(mails.lines())
+            .map(|line| {
+                let runtime = &runtime;
+                async move {
+                    let mail: EvalMail = serde_json::from_str(line).expect("eval row");
+                    let mut candidate = sample_candidate(&mail.subject, mail.home.as_deref());
+                    candidate.date = DateTime::from_timestamp(mail.date, 0).expect("date");
+                    candidate.from_name = mail.from_name;
+                    candidate.from_email = mail.from_email;
+                    candidate.to_addrs = mail.to_addrs;
+                    candidate.cc_addrs = mail.cc_addrs;
+                    candidate.snippet = mail.snippet;
+                    candidate.owner_sent_to = mail.owner_sent_to;
+                    candidate.sender_inbound = mail.sender_inbound;
+                    candidate.text_plain = mail.text_plain;
+                    candidate.text_html = mail.text_html;
+                    let request = judge_request(&candidate, &cleaned_body(&candidate));
+                    let reply = runtime.complete(request).await;
+                    let raw = reply
+                        .as_ref()
+                        .map(|r| r.content.clone())
+                        .unwrap_or_default();
+                    let decision =
+                        parse_verdict(&raw).map(|v| decide(&v, candidate.date, Utc::now(), &Local));
+                    serde_json::json!({
+                        "breakthrough": decision.as_ref().map(|d| d.breakthrough),
+                        "level": decision.as_ref().map(|d| d.level.as_str()),
+                        "act_by": decision.and_then(|d| d.act_by_at).map(|at| at.timestamp()),
+                        "raw": raw,
+                        "error": reply.err().map(|e| e.to_string()),
+                    })
+                }
+            })
+            .buffered(8)
+            .collect()
+            .await;
+        let lines: Vec<String> = judged.iter().map(ToString::to_string).collect();
+        std::fs::write(format!("{input}.judged"), lines.join("\n")).expect("write verdicts");
     }
 }

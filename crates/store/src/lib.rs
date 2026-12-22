@@ -62,7 +62,7 @@ mod importance;
 pub use compaction::StoreSpace;
 pub use importance::{
     ActiveBreakthrough, ImportanceCandidate, ImportanceLevel, MessageImportance,
-    UnaccountedInboxSummary,
+    UnaccountedInboxSummary, ACT_BY_LEAD_DAYS, UNDATED_ALERT_DAYS, URGENT_WITHIN_HOURS,
 };
 mod assessment_authority;
 mod assessments;

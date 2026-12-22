@@ -535,7 +535,7 @@ pub(crate) fn base_llm_config(config: &mxr_config::LlmConfig) -> mxr_config::Eff
     }
 }
 
-fn build_llm_runtime(config: &mxr_config::LlmConfig) -> Arc<mxr_llm::LlmRuntime> {
+pub(crate) fn build_llm_runtime(config: &mxr_config::LlmConfig) -> Arc<mxr_llm::LlmRuntime> {
     let health = mxr_llm::RouteHealth::default();
     let runtime = Arc::new(mxr_llm::LlmRuntime::with_route_health(
         Arc::new(mxr_llm::NoopProvider),

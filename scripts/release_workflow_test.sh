@@ -227,4 +227,14 @@ if ! jq -e '
     exit 1
 fi
 
+crates_io_job="$(sed -n '/^  crates-io:/,/^  homebrew:/p' "$workflow")"
+if [[ -z "$crates_io_job" ]]; then
+    echo "Release workflow must define the crates-io publish job." >&2
+    exit 1
+fi
+if ! grep -Fq 'RUSTC_WRAPPER: ""' <<<"$crates_io_job" && ! grep -Fq 'mozilla-actions/sccache-action' <<<"$crates_io_job"; then
+    echo "The crates-io job inherits RUSTC_WRAPPER=sccache from the workflow and must either clear RUSTC_WRAPPER or install sccache." >&2
+    exit 1
+fi
+
 echo "release_workflow_test: ok"

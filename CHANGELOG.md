@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.365](https://github.com/planetaryescape/mxr/compare/v0.6.364...v0.6.365) (2026-12-22)
+
+
+### Features
+
+* add a full Rust SDK, move the TUI onto it and publish it to crates.io ([#1375](https://github.com/planetaryescape/mxr/issues/1375)) ([8cc56d8](https://github.com/planetaryescape/mxr/commit/8cc56d83d0e5cac7bcd3752cb9af53486a367976))
+* show the launch film on the homepage ([#1377](https://github.com/planetaryescape/mxr/issues/1377)) ([3a17784](https://github.com/planetaryescape/mxr/commit/3a177844130f3be9790b7e9d28809f20af839849))
+
+
+### Bug Fixes
+
+* **ci:** skip Raycast macOS job on release-please version bumps ([#1378](https://github.com/planetaryescape/mxr/issues/1378)) ([55d6479](https://github.com/planetaryescape/mxr/commit/55d647948ed6d6bd8d37507cac13952d460cdd36))
+
 ## [0.6.364](https://github.com/planetaryescape/mxr/compare/v0.6.363...v0.6.364) (2026-12-22)
 
 

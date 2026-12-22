@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/planetaryescape/mxr/compare/mxr-client-v0.1.5...mxr-client-v0.1.6) (2026-12-22)
+
+
+### Features
+
+* add a full Rust SDK, move the TUI onto it and publish it to crates.io ([#1375](https://github.com/planetaryescape/mxr/issues/1375)) ([8cc56d8](https://github.com/planetaryescape/mxr/commit/8cc56d83d0e5cac7bcd3752cb9af53486a367976))
+
 ## [0.1.5](https://github.com/planetaryescape/mxr/compare/mxr-client-v0.1.4...mxr-client-v0.1.5) (2026-12-22)
 
 

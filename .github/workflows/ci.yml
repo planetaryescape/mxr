@@ -461,6 +461,8 @@ jobs:
 
   raycast:
     name: Raycast Typecheck and Tests
+    # ray build compiles the AppKit ReplyComposer Swift package, so this job
+    # needs macOS with Xcode 26. macos-latest currently maps to the same image.
     runs-on: macos-26
     needs: changes
     # It imports the web app's generated bridge types, so any web change can break it.

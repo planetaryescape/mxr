@@ -32,51 +32,48 @@ const SubscriptionRow = memo(function SubscriptionRow({
       data-id={subscription.id}
       data-status={subscription.status}
       aria-current={focused ? "true" : undefined}
-      className={cn(
-        "mx-2 rounded-md text-sm",
-        focused ? "bg-accent" : "hover:bg-accent/60",
-      )}
+      className={cn("mx-2 rounded-md text-sm", focused ? "bg-accent" : "hover:bg-accent/60")}
     >
       <button
         type="button"
         onClick={() => onSelect(subscription)}
         className="block w-full rounded-md px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 @2xl:grid-cols-[minmax(0,1fr)_7.5rem_6rem_12rem]">
-        <span
-          className={cn(
-            "min-w-0 truncate font-medium",
-            ended ? "text-muted-foreground" : "text-foreground",
-          )}
-        >
-          {subscription.title}
-          {subscription.confirmed ? null : (
-            <span className="font-normal text-muted-foreground"> · seen twice</span>
-          )}
-        </span>
-        <span
-          data-testid="subscription-amount"
-          className="inline-flex items-center justify-end gap-1.5 font-mono tabular-nums text-foreground"
-        >
-          {subscription.amount && subscriptionAmountUnchecked(subscription) ? (
-            <OpenDot label="amount unchecked" />
-          ) : null}
-          {subscription.amount?.display ?? ""}
-        </span>
-        <span className="hidden text-muted-foreground @2xl:block">
-          {subscription.cadence_label}
-        </span>
-        <span
-          data-testid="subscription-when"
-          className={cn(
-            "col-span-2 text-xs @2xl:col-span-1 @2xl:text-right",
-            subscription.status === "overdue" ? "text-warning" : "text-muted-foreground",
-          )}
-        >
-          <span className="@2xl:hidden">{subscription.cadence_label} · </span>
-          {whenLabel(subscription)}
-        </span>
-      </div>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 @2xl:grid-cols-[minmax(0,1fr)_7.5rem_6rem_12rem]">
+          <span
+            className={cn(
+              "min-w-0 truncate font-medium",
+              ended ? "text-muted-foreground" : "text-foreground",
+            )}
+          >
+            {subscription.title}
+            {subscription.confirmed ? null : (
+              <span className="font-normal text-muted-foreground"> · seen twice</span>
+            )}
+          </span>
+          <span
+            data-testid="subscription-amount"
+            className="inline-flex items-center justify-end gap-1.5 font-mono tabular-nums text-foreground"
+          >
+            {subscription.amount && subscriptionAmountUnchecked(subscription) ? (
+              <OpenDot label="amount unchecked" />
+            ) : null}
+            {subscription.amount?.display ?? ""}
+          </span>
+          <span className="hidden text-muted-foreground @2xl:block">
+            {subscription.cadence_label}
+          </span>
+          <span
+            data-testid="subscription-when"
+            className={cn(
+              "col-span-2 text-xs @2xl:col-span-1 @2xl:text-right",
+              subscription.status === "overdue" ? "text-warning" : "text-muted-foreground",
+            )}
+          >
+            <span className="@2xl:hidden">{subscription.cadence_label} · </span>
+            {whenLabel(subscription)}
+          </span>
+        </div>
       </button>
     </li>
   );

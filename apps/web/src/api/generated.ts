@@ -1,1 +1,1 @@
-export type * from "../../../../packages/mxr-client/src/generated";
+export type * from "mxr-client/generated";

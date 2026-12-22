@@ -32,7 +32,7 @@ vi.mock("@/features/mail-actions/mailQueryInvalidation", () => ({
 const apiFetch = vi.hoisted(() => vi.fn<(path: string, init?: unknown) => Promise<unknown>>());
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch,
+  ...(await import("@/test/bridge")).mockBridge(apiFetch),
 }));
 const answerLookups = (threads: unknown[]) =>
   apiFetch.mockResolvedValue({ kind: "ModeMembership", threads });

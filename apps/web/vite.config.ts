@@ -12,12 +12,17 @@ import { mxrVersion } from "./scripts/mxr-version";
 import { keymapModules } from "./src/lib/actions/keymapPlugin";
 import { pwaOptions } from "./src/lib/pwaConfig";
 
-const BRIDGE_TARGET = resolveLocalBridgeUrlSync({
-  instance: process.env.MXR_INSTANCE?.trim() || "mxr-dev",
-});
-const BRIDGE_WS_TARGET = BRIDGE_TARGET.replace(/^http/, "ws");
+function bridgeProxy() {
+  const target = resolveLocalBridgeUrlSync({
+    instance: process.env.MXR_INSTANCE?.trim() || "mxr-dev",
+  });
+  return {
+    "/api": { target, changeOrigin: true, secure: false },
+    "/api/v1/events": { target: target.replace(/^http/, "ws"), ws: true, changeOrigin: true },
+  };
+}
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   define: {
     MXR_BUILD_VERSION: JSON.stringify(mxrVersion()),
   },
@@ -73,17 +78,6 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    proxy: {
-      "/api": {
-        target: BRIDGE_TARGET,
-        changeOrigin: true,
-        secure: false,
-      },
-      "/api/v1/events": {
-        target: BRIDGE_WS_TARGET,
-        ws: true,
-        changeOrigin: true,
-      },
-    },
+    proxy: command === "serve" ? bridgeProxy() : undefined,
   },
-});
+}));

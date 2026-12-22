@@ -18,11 +18,17 @@ and the Node disk-discovery entrypoint (`mxr-client/node`).
   `.github/workflows/publish-packages.yml` (`publish-npm` with OIDC provenance),
   and verified automated OIDC publishing with `mxr-client@0.1.6` (run
   `51107571467`).
+- Rebuilt the Raycast extension on the public entry points and fixed the gaps
+  it found: `connectMxr()` follows a paired host, the types require a workspace
+  where the bridge does, and a chosen profile never falls back to another one.
+- Moved every daemon call in the web app, which the desktop app also shows, to the
+  client. That added mailbox tracking, stream control, the WebSocket fallback,
+  `sendBefore`, `mapError` and typed replies for the routes that lacked them.
 
 ## Remaining follow-up
 
-- Switch `apps/raycast/scripts/export-store.mjs` from vendoring
-  `src/shared/mxr-client/` to depending on the published `mxr-client` npm
-  package once the Raycast Store submission updates its `package.json`.
+- `apps/raycast/scripts/export-store.mjs` now depends on the `mxr-client` npm
+  version in `packages/mxr-client/package.json`. The next Store export needs the
+  release after `0.1.6` on npm. Until then `npm install` stops the export.
 - Keep `crates/client` (`mxr-client`) internal (`publish = false`) and defer
   SDKs for other languages until external builders ask for them.

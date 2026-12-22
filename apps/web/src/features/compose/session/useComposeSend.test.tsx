@@ -82,6 +82,7 @@ test("a deferred approved send shows waiting without claiming sent, archiving, o
   const retryAt = "2026-10-26T12:15:00Z";
   vi.mocked(sendComposeSession).mockResolvedValue({
     ok: true,
+    draft_id: "waiting-draft",
     state: "waiting",
     operation_id: "waiting-draft:2",
     retry_at: retryAt,

@@ -2,12 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { tryLocalHandshake } from "@/lib/localHandshake";
 
-import {
-  apiFetch,
-  BridgeRequestError,
-  DaemonUnavailableError,
-  onDaemonReachability,
-} from "./client";
+import { BridgeRequestError, DaemonUnavailableError, mxr, onDaemonReachability } from "./client";
 
 vi.mock("@/lib/localHandshake", () => ({
   tryLocalHandshake: vi.fn<() => Promise<string>>(async () => "test-token"),
@@ -42,7 +37,7 @@ function respond(
   );
 }
 
-describe("apiFetch failure reporting", () => {
+describe("bridge failure reporting", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -59,7 +54,9 @@ describe("apiFetch failure reporting", () => {
       "application/json",
     );
 
-    const error = await apiFetch("/api/v1/mail/status").catch((thrown: unknown) => thrown);
+    const error = await mxr()
+      .get("/api/v1/admin/status")
+      .catch((thrown: unknown) => thrown);
 
     expect(error).toBeInstanceOf(BridgeRequestError);
     const bridgeError = error as BridgeRequestError;
@@ -79,7 +76,9 @@ describe("telling a stopped daemon from a failed request", () => {
       vi.fn(async () => Response.json({ saved: true }, { headers: { "x-mxr-offline": "1" } })),
     );
     try {
-      await expect(apiFetch("/api/v1/mail/threads/saved")).resolves.toEqual({ saved: true });
+      await expect(
+        mxr().get("/api/v1/mail/threads/{thread_id}", { params: { path: { thread_id: "saved" } } }),
+      ).resolves.toEqual({ saved: true });
       expect(heard).toEqual([false]);
     } finally {
       off();
@@ -91,7 +90,9 @@ describe("telling a stopped daemon from a failed request", () => {
   });
 
   async function failure(): Promise<unknown> {
-    return apiFetch("/api/v1/mail/desk").catch((thrown: unknown) => thrown);
+    return mxr()
+      .get("/api/v1/mail/desk")
+      .catch((thrown: unknown) => thrown);
   }
 
   test("no response at all, the bridge unable to reach the socket, or an empty 5xx from a proxy", async () => {
@@ -152,12 +153,11 @@ describe("request deadline", () => {
     });
 
     await expect(
-      apiFetch("/api/v1/mail/mutations/undo", {
-        method: "POST",
-        expiresAt: Date.now() + 1,
+      mxr().post("/api/v1/mail/mutations/undo", {
+        sendBefore: Date.now() + 1,
         body: { mutation_id: "mutation-1" },
       }),
-    ).rejects.toThrow("The request deadline has passed.");
+    ).rejects.toThrow("The time to send this request has passed.");
     expect(send).toHaveBeenCalledTimes(1);
   });
 });

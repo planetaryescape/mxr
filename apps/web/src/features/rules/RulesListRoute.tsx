@@ -183,7 +183,7 @@ export function RulesListRoute() {
 }
 
 function ruleName(rule: RuleListItem): string {
-  return String(rule.name ?? rule.id ?? rule.rule ?? "unnamed");
+  return rule.name || rule.id;
 }
 
 function ruleForm(rule: RuleListItem): RuleForm {

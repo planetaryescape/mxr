@@ -24,7 +24,7 @@ export function useMessageParcel(messageId: string): Delivery | undefined {
 function byMessage(deliveries: readonly Delivery[]): ParcelsByMessage {
   const parcels = new Map<string, Delivery>();
   for (const delivery of deliveries) {
-    for (const id of delivery.message_ids) {
+    for (const id of delivery.message_ids ?? []) {
       if (!parcels.has(id)) parcels.set(id, delivery);
     }
   }

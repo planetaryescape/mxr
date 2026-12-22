@@ -13,6 +13,8 @@ beforeEach(() => {
 
 test("an explicit unchanged review permits a fresh attempt only after proven non-acceptance", () => {
   const prior = {
+    account_id: "account-1",
+    draft_id: "draft",
     identity: { operation_id: "draft:1", expected_revision: 1 },
     state: "not_accepted" as const,
     local_message_id: null,

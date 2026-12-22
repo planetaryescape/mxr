@@ -3,7 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { SettingRow } from "./settingsParts";
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import { FactList, PageError, PageSkeleton } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,31 +17,16 @@ import { fetchAccounts } from "@/features/accounts/api";
 import { formatRelative, plural } from "@/lib/format";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
-interface UserVoiceProfile {
-  account_id: string;
-  formality_score: number;
-  avg_sentence_len: number;
-  msg_count_used: number;
-  register_modes?: Array<{
-    register: string;
-    formality_score: number;
-    avg_sentence_len: number;
-    exemplar_message_ids?: string[];
-  }>;
-  computed_at: string;
-}
-
 function fetchVoice(accountId: string) {
-  return apiFetch<{ profile: UserVoiceProfile }>(
-    `/api/v1/platform/voice?account_id=${encodeURIComponent(accountId)}`,
-  );
+  return mxr().get("/api/v1/platform/voice", {
+    params: { query: { account_id: accountId } },
+  });
 }
 
 function rebuildVoice(accountId: string) {
-  return apiFetch<{ profile: UserVoiceProfile }>(
-    `/api/v1/platform/voice/rebuild?account_id=${encodeURIComponent(accountId)}`,
-    { method: "POST" },
-  );
+  return mxr().post("/api/v1/platform/voice/rebuild", {
+    params: { query: { account_id: accountId } },
+  });
 }
 
 export function VoiceSection() {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -23,7 +23,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const fetchMock = vi.hoisted(() => vi.fn<(path: string, opts?: unknown) => Promise<unknown>>());
-vi.mock("@/api/client", () => ({ apiFetch: fetchMock }));
+vi.mock("@/api/client", async () => (await import("@/test/bridge")).mockBridge(fetchMock));
 vi.mock("sonner", () => ({
   toast: {
     success: vi.fn<(...args: unknown[]) => void>(),
@@ -59,12 +59,14 @@ describe("Not sure", () => {
     openSortingDetails();
     fireEvent.click(screen.getAllByTestId("not-sure-messages")[0]!);
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/mail/messages/msg-1/move", {
-      method: "POST",
-      body: { mode: "messages", sender: false, dry_run: false, source: "not_sure" },
-    });
     expect(screen.getAllByTestId("not-sure-row")).toHaveLength(1);
     expect(screen.queryByTestId("not-sure-hint")).toBeNull();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/mail/messages/msg-1/move", {
+        method: "POST",
+        body: { mode: "messages", sender: false, dry_run: false, source: "not_sure" },
+      }),
+    );
 
     const ask = await screen.findByTestId("not-sure-sender-ask");
     expect(ask).toHaveTextContent("Always for Maya Ortiz?");
@@ -73,11 +75,13 @@ describe("Not sure", () => {
       outcome: outcome({ to: "messages", sender: true, ask_sender: null }),
     });
     fireEvent.keyDown(ask, { key: "Enter" });
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/mail/messages/msg-1/move", {
-      method: "POST",
-      body: { mode: "messages", sender: true, dry_run: false },
-    });
     expect(screen.queryByTestId("not-sure-sender-ask")).toBeNull();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith("/api/v1/mail/messages/msg-1/move", {
+        method: "POST",
+        body: { mode: "messages", sender: true, dry_run: false },
+      }),
+    );
   });
 });
 

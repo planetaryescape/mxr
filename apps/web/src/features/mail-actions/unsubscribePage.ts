@@ -7,7 +7,7 @@ export function openUnsubscribePage(url: string): void {
 }
 
 export function openPreviewedPage(
-  preview: { open_url?: string | null } | undefined,
+  preview: { open_url?: string | null } | null | undefined,
 ): string | undefined {
   const url = preview?.open_url;
   if (!url) return undefined;

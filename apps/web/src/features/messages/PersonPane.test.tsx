@@ -12,7 +12,7 @@ import { PersonPane, type PersonPaneProps } from "./PersonPane";
 const http = vi.hoisted(() => ({ send: vi.fn<(path: string) => Promise<unknown>>() }));
 vi.mock("@/api/client", async (original) => ({
   ...(await original<typeof import("@/api/client")>()),
-  apiFetch: http.send,
+  ...(await import("@/test/bridge")).mockBridge(http.send),
 }));
 vi.mock("@/components/ModeFrame", () => ({
   ModeFrame: ({ children }: { children: ReactNode }) => <div>{children}</div>,

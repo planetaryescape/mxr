@@ -99,7 +99,9 @@ const purgePreview = (method: UnsubscribeMethod, token: string | null = "tok") =
   ok: true,
   result: {
     address: "digest@growth.example",
-    status: "preview",
+    status: "preview" as const,
+    dry_run: true,
+    query: "from:digest@growth.example",
     method,
     message_count: 11,
     archived_count: 0,

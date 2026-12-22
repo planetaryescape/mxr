@@ -38,7 +38,7 @@ export function useCloseDelivery() {
   const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
   return useMutation({
     mutationKey: CLOSE_KEY,
-    mutationFn: ({ delivery, as }: Close) =>
+    mutationFn: ({ delivery, as }: Close): Promise<unknown> =>
       as === "delivered" ? resolveDelivery(delivery.id) : dismissDelivery(delivery.id),
     onMutate: async (close) => {
       const claim = claimUndo({ touchesMail: false });

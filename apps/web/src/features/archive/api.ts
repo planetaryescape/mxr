@@ -1,6 +1,6 @@
 import { keepPreviousData, type Query, useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -19,13 +19,6 @@ export type RecordMonth = Schemas["RecordMonthData"];
 export type RecordSubscriptions = Schemas["RecordSubscriptionsData"];
 export type RecordSubscription = Schemas["RecordSubscriptionData"];
 
-type Ledger = Extract<Schemas["ResponseData"], { kind: "RecordLedger" }>;
-type One = Extract<Schemas["ResponseData"], { kind: "Record" }>;
-type Answer = Extract<Schemas["ResponseData"], { kind: "RecordAnswer" }>;
-type Change = Extract<Schemas["ResponseData"], { kind: "RecordChange" }>;
-type Export = Extract<Schemas["ResponseData"], { kind: "RecordExport" }>;
-type Subscriptions = Extract<Schemas["ResponseData"], { kind: "RecordSubscriptions" }>;
-
 export const RECORDS_KEY = ["records"] as const;
 
 const ACCOUNT_KEY_INDEX = RECORDS_KEY.length + 1;
@@ -41,23 +34,20 @@ export function ledgerQuery(
   account: string | null,
   filter: RecordFilter,
   page: { limit?: number; offset?: number } = {},
-): string {
-  const query = new URLSearchParams();
-  if (account) query.set("account", account);
-  if (filter.kinds?.length) query.set("kind", filter.kinds.join(","));
-  if (filter.issuer) query.set("issuer", filter.issuer);
-  if (filter.year != null) query.set("year", String(filter.year));
-  if (filter.min_amount_minor != null)
-    query.set("min_amount_minor", String(filter.min_amount_minor));
-  if (filter.max_amount_minor != null)
-    query.set("max_amount_minor", String(filter.max_amount_minor));
-  if (filter.has_pdf != null) query.set("has_pdf", String(filter.has_pdf));
-  if (filter.checked != null) query.set("checked", String(filter.checked));
-  if (filter.group_id) query.set("group", filter.group_id);
-  if (page.limit != null) query.set("limit", String(page.limit));
-  if (page.offset != null) query.set("offset", String(page.offset));
-  const text = query.toString();
-  return text ? `?${text}` : "";
+) {
+  return {
+    account: account || undefined,
+    kind: filter.kinds?.join(",") || undefined,
+    issuer: filter.issuer || undefined,
+    year: filter.year ?? undefined,
+    min_amount_minor: filter.min_amount_minor ?? undefined,
+    max_amount_minor: filter.max_amount_minor ?? undefined,
+    has_pdf: filter.has_pdf ?? undefined,
+    checked: filter.checked ?? undefined,
+    group: filter.group_id || undefined,
+    limit: page.limit,
+    offset: page.offset,
+  };
 }
 
 export async function fetchLedger(
@@ -65,9 +55,9 @@ export async function fetchLedger(
   filter: RecordFilter,
   limit?: number,
 ): Promise<RecordLedger> {
-  const answer = await apiFetch<Ledger>(
-    `/api/v1/mail/records${ledgerQuery(account, filter, { limit })}`,
-  );
+  const answer = await mxr().get("/api/v1/mail/records", {
+    params: { query: ledgerQuery(account, filter, { limit }) },
+  });
   return answer.ledger;
 }
 
@@ -84,8 +74,9 @@ export function useLedger(filter: RecordFilter, limit?: number, enabled = true) 
 }
 
 export async function fetchSubscriptions(account: string | null): Promise<RecordSubscriptions> {
-  const query = account ? `?${new URLSearchParams({ account }).toString()}` : "";
-  const answer = await apiFetch<Subscriptions>(`/api/v1/mail/records/subscriptions${query}`);
+  const answer = await mxr().get("/api/v1/mail/records/subscriptions", {
+    params: { query: { account: account || undefined } },
+  });
   return answer.subscriptions;
 }
 
@@ -102,7 +93,9 @@ export function useSubscriptions(enabled = true) {
 }
 
 export async function fetchRecord(id: string): Promise<RecordData> {
-  const answer = await apiFetch<One>(`/api/v1/mail/records/${encodeURIComponent(id)}`);
+  const answer = await mxr().get("/api/v1/mail/records/{record_id}", {
+    params: { path: { record_id: id } },
+  });
   return answer.record;
 }
 
@@ -126,11 +119,17 @@ export async function fetchAnswer(
   fallback: boolean,
   page: AnswerListPage = {},
 ): Promise<RecordAnswer> {
-  const params = new URLSearchParams({ q: query, fallback: String(fallback) });
-  if (account) params.set("account", account);
-  if (page.list) params.set("list", "true");
-  if (page.limit != null) params.set("list_limit", String(page.limit));
-  const answer = await apiFetch<Answer>(`/api/v1/mail/records/answer?${params.toString()}`);
+  const answer = await mxr().get("/api/v1/mail/records/answer", {
+    params: {
+      query: {
+        q: query,
+        fallback,
+        account: account || undefined,
+        list: page.list || undefined,
+        list_limit: page.limit,
+      },
+    },
+  });
   return answer.answer;
 }
 
@@ -148,37 +147,49 @@ export function useAnswer(query: string, fallback = false, page: AnswerListPage 
   });
 }
 
-async function change(path: string, body: unknown, expiresAt?: number): Promise<RecordChange> {
-  const answer = await apiFetch<Change>(path, { method: "POST", body, expiresAt });
-  return answer.change;
-}
-
-export function setRecordField(
+export async function setRecordField(
   id: string,
   edit: RecordEdit,
-  options: { dryRun?: boolean; applyToSender?: boolean; expiresAt?: number } = {},
-) {
-  return change(
-    `/api/v1/mail/records/${encodeURIComponent(id)}/field`,
-    {
+  options: {
+    dryRun?: boolean;
+    applyToSender?: boolean;
+    expiresAt?: number;
+  } = {},
+): Promise<RecordChange> {
+  const answer = await mxr().post("/api/v1/mail/records/{record_id}/field", {
+    params: { path: { record_id: id } },
+    sendBefore: options.expiresAt,
+    body: {
       edit,
       apply_to_sender: options.applyToSender ?? false,
       dry_run: options.dryRun ?? false,
     },
-    options.expiresAt,
-  );
+  });
+  return answer.change;
 }
 
-export function dismissRecords(ids: string[], restore = false, dryRun = false, expiresAt?: number) {
-  return change(
-    "/api/v1/mail/records/dismiss",
-    { record_ids: ids, restore, dry_run: dryRun },
-    expiresAt,
-  );
+export async function dismissRecords(
+  ids: string[],
+  restore = false,
+  dryRun = false,
+  expiresAt?: number,
+): Promise<RecordChange> {
+  const answer = await mxr().post("/api/v1/mail/records/dismiss", {
+    sendBefore: expiresAt,
+    body: { record_ids: ids, restore, dry_run: dryRun },
+  });
+  return answer.change;
 }
 
-export function fileRecord(messageId: string, dryRun: boolean, kind?: RecordKind) {
-  return change("/api/v1/mail/records/file", { message_id: messageId, kind, dry_run: dryRun });
+export async function fileRecord(
+  messageId: string,
+  dryRun: boolean,
+  kind?: RecordKind,
+): Promise<RecordChange> {
+  const answer = await mxr().post("/api/v1/mail/records/file", {
+    body: { message_id: messageId, kind, dry_run: dryRun },
+  });
+  return answer.change;
 }
 
 export async function exportRecords(
@@ -186,8 +197,7 @@ export async function exportRecords(
   filter: RecordFilter,
   dryRun: boolean,
 ): Promise<RecordExport> {
-  const answer = await apiFetch<Export>("/api/v1/mail/records/export", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/records/export", {
     body: { account_id: account ?? undefined, filter, dry_run: dryRun },
   });
   return answer.export;

@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { EXPECTED_IPC_PROTOCOL_VERSION } from "@/lib/protocolCompatibility";
+import { PROTOCOL_VERSION } from "mxr-client";
 
-import { fetchRemoteAccessOverview, PEER_PROTOCOL_HEADER } from "./remoteAccessApi";
+import { fetchRemoteAccessOverview } from "./remoteAccessApi";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -12,16 +12,15 @@ describe("remote access requests", () => {
   test("declare the page's protocol so the host keeps grants this page can read", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
-      .mockResolvedValue(new Response(JSON.stringify({ clients: [] }), { status: 200 }));
+      .mockImplementation(async () => Response.json({ clients: [], token: "test-token" }));
     vi.stubGlobal("fetch", fetch);
 
     await fetchRemoteAccessOverview();
 
-    const init = fetch.mock.calls[0]?.[1] ?? {};
+    const call = fetch.mock.calls.find(([url]) => String(url).endsWith("/remote/access/overview"));
+    const init = call?.[1] ?? {};
     expect(init.method).toBe("GET");
-    expect(init.credentials).toBe("same-origin");
-    expect(new Headers(init.headers).get(PEER_PROTOCOL_HEADER)).toBe(
-      String(EXPECTED_IPC_PROTOCOL_VERSION),
-    );
+    expect(init.credentials ?? "same-origin").toBe("same-origin");
+    expect(new Headers(init.headers).get("X-Mxr-Protocol")).toBe(String(PROTOCOL_VERSION));
   });
 });

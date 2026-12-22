@@ -1,21 +1,19 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { MODE_GUIDE_ROOT, type ModeGuide } from "@/features/modes/api";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
 type Schemas = components["schemas"];
 export type Hint = Schemas["HintData"];
-type ModeGuides = Extract<Schemas["ResponseData"], { kind: "ModeGuides" }>;
-type HintSeen = Extract<Schemas["ResponseData"], { kind: "HintSeen" }>;
 
 export async function postNextTimeSeen(actionId: string): Promise<boolean> {
-  const answer = await apiFetch<HintSeen>(
-    `/api/v1/mail/hints/${encodeURIComponent(`next-time.${actionId}`)}`,
-    { method: "POST", body: { seen: true } },
-  );
-  return answer.newly_seen;
+  const answer = await mxr().post("/api/v1/mail/hints/{hint}", {
+    params: { path: { hint: `next-time.${actionId}` } },
+    body: { seen: true },
+  });
+  return answer.kind === "HintSeen" && answer.newly_seen;
 }
 
 function cachedGuides(qc: QueryClient): [readonly unknown[], ModeGuide][] {
@@ -49,11 +47,11 @@ export async function postHintSeen(id: string): Promise<void> {
   const qc = getActiveQueryClient();
   if (qc) writeSeen(qc, id, true);
   try {
-    const answer = await apiFetch<ModeGuides>(`/api/v1/mail/hints/${encodeURIComponent(id)}`, {
-      method: "POST",
+    const answer = await mxr().post("/api/v1/mail/hints/{hint}", {
+      params: { path: { hint: id } },
       body: { seen: true },
     });
-    if (!qc) return;
+    if (!qc || answer.kind !== "ModeGuides") return;
     for (const [key, cached] of cachedGuides(qc)) {
       const fresh = answer.guides.find((guide) => guide.mode === cached.mode);
       if (fresh) qc.setQueryData(key, fresh);

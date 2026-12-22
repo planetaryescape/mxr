@@ -16,9 +16,7 @@ const accountsApi = vi.hoisted(() => ({
   setDefaultAccount: vi.fn<(key: string) => Promise<unknown>>(),
 }));
 
-vi.mock("@/api/client", () => ({
-  apiFetch: api.fetch,
-}));
+vi.mock("@/api/client", async () => (await import("@/test/bridge")).mockBridge(api.fetch));
 
 vi.mock("@/features/accounts/api", () => ({
   fetchAccounts: accountsApi.fetchAccounts,

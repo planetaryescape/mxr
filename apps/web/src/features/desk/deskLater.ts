@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
@@ -12,7 +12,6 @@ import type { Desk, DeskLaneKind } from "./api";
 import { useDeskDone } from "./deskDone";
 
 type Schemas = components["schemas"];
-type ThreadsDeferred = Extract<Schemas["ResponseData"], { kind: "ThreadsDeferred" }>;
 export type DeferKind = Schemas["DeferKindData"];
 
 export function deferredMessage(kinds: readonly DeferKind[], choice: TimeChoice): string {
@@ -50,8 +49,7 @@ export async function deferThreadsAt(
   useDeskDone.getState().hide(unique);
   const claim = claimUndo();
   try {
-    const result = await apiFetch<ThreadsDeferred>("/api/v1/mail/desk/later", {
-      method: "POST",
+    const result = await mxr().post("/api/v1/mail/desk/later", {
       body: { thread_ids: unique, until },
     });
     const set = result.items.flatMap((item) => (item.error || !item.kind ? [] : [item.kind]));

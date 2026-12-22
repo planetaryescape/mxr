@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { apiFetchBlob } from "@/api/client";
+import { mxr } from "@/api/client";
 
 export function inlineImageSources(html: string): string[] {
   if (typeof DOMParser === "undefined") return [];
@@ -44,10 +44,14 @@ export function useInlineImages(messageId: string | undefined, html: string | nu
     queryFn: async ({ signal }) => {
       const settled = await Promise.allSettled(
         sources.map(async (source) => {
-          const blob = await apiFetchBlob(
-            `/api/v1/mail/messages/${encodeURIComponent(messageId ?? "")}/inline-image?source=${encodeURIComponent(source)}`,
-            { signal },
-          );
+          const blob = await mxr().get("/api/v1/mail/messages/{message_id}/inline-image", {
+            params: {
+              path: { message_id: messageId ?? "" },
+              query: { source },
+            },
+            parseAs: "blob",
+            signal,
+          });
           return [source, await toDataUri(blob)] as const;
         }),
       );

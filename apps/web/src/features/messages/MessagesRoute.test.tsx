@@ -33,8 +33,9 @@ const http = vi.hoisted(() => ({
 }));
 vi.mock("@/api/client", async (original) => ({
   ...(await original<typeof import("@/api/client")>()),
-  apiFetch: (path: string, options?: { body?: { thread_ids?: string[] } }) =>
-    http.send(path, options),
+  ...(await import("@/test/bridge")).mockBridge(
+    (path: string, options?: { body?: { thread_ids?: string[] } }) => http.send(path, options),
+  ),
 }));
 vi.mock("@/components/ui/resizable", () => ({
   ResizablePanelGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,

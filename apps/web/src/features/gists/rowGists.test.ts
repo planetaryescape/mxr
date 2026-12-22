@@ -5,9 +5,11 @@ import type { DaemonEvent } from "@/api/events";
 const apiFetch = vi.fn<(path: string, opts?: unknown) => Promise<unknown>>();
 let emit: (event: DaemonEvent) => void = () => {};
 let setStatus: (status: { state: string }) => void = () => {};
-vi.mock("@/api/client", () => ({
-  apiFetch: (path: string, opts?: unknown) => apiFetch(path, opts),
-}));
+vi.mock("@/api/client", async () =>
+  (await import("@/test/bridge")).mockBridge((path: string, opts?: unknown) =>
+    apiFetch(path, opts),
+  ),
+);
 vi.mock("@/lib/ws", () => ({
   daemonEvents: {
     subscribe: (handler: (event: DaemonEvent) => void) => {

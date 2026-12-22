@@ -2,7 +2,11 @@ import { ModeColumns, ModeFrame } from "@/components/ModeFrame";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Skeleton, SkeletonBar, SkeletonRow, type SkeletonRowProps } from "@/components/Skeleton";
 
-function Rows({ count, spaced = false, ...row }: { count: number; spaced?: boolean } & SkeletonRowProps) {
+function Rows({
+  count,
+  spaced = false,
+  ...row
+}: { count: number; spaced?: boolean } & SkeletonRowProps) {
   return (
     <ul className={`grid grid-cols-[minmax(0,1fr)]${spaced ? " gap-0.5" : ""}`}>
       {Array.from({ length: count }, (_, index) => (
@@ -32,7 +36,10 @@ export function NowSkeleton({ shown }: { shown: boolean }) {
     <Skeleton shown={shown} label="Loading Now" className="min-h-0 flex-1 overflow-hidden pb-6">
       <ModeFrame width="wide">
         <Summary headline />
-        <div data-testid="now-arrivals-placeholder" className="shrink-0 border-b border-rule-soft px-5 py-2">
+        <div
+          data-testid="now-arrivals-placeholder"
+          className="shrink-0 border-b border-rule-soft px-5 py-2"
+        >
           <span className="type-meta flex h-4 items-center">
             <SkeletonBar className="w-2/5" />
           </span>

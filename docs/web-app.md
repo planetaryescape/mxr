@@ -161,6 +161,7 @@ never receive it, so a browser cannot cache it.
 
 Dev: `cd apps/web && npm run dev` (Vite on 5173) proxies `/api` and the event
 socket to the bridge found through `MXR_BRIDGE_URL` or the `bridge-port` file.
+Without either, Vite stops with `bridge_port_not_found`. Start the daemon first.
 
 ## Routes
 

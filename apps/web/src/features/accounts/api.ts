@@ -1,80 +1,40 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
-import type { RuntimeAccount } from "@/features/compose/api";
 
-export interface AccountConfig {
-  key: string;
-  name: string;
-  email: string;
-  enabled: boolean;
-  is_default: boolean;
-  sync?: unknown;
-  send?: unknown;
-}
+export type AccountConfig = components["schemas"]["AccountConfigData"];
 
-export interface AccountAddress {
-  email: string;
-  is_primary?: boolean;
-  created_at?: string;
-}
-
-export interface AuthSession {
-  session_id: string;
-  state: "starting" | "waiting_for_user" | "authorized" | "failed" | "cancelled" | string;
-  auth_url?: string;
-  user_code?: string;
-  verification_uri?: string;
-  poll_interval_secs?: number;
-  message?: string;
-  error?: string;
-}
+export type AuthSession = components["schemas"]["AuthSessionData"];
 
 export function fetchAccounts() {
-  return apiFetch<{ accounts: RuntimeAccount[] }>("/api/v1/platform/accounts");
+  return mxr().get("/api/v1/platform/accounts");
 }
 
 export function testAccount(account: AccountConfig) {
-  return apiFetch<{ result: { ok: boolean; summary: string; [key: string]: unknown } }>(
-    "/api/v1/platform/accounts/test",
-    {
-      method: "POST",
-      body: account,
-    },
-  );
+  return mxr().post("/api/v1/platform/accounts/test", { body: account });
 }
 
 export function upsertAccount(account: AccountConfig) {
-  return apiFetch<{ result: { ok: boolean; summary: string; [key: string]: unknown } }>(
-    "/api/v1/platform/accounts/upsert",
-    {
-      method: "POST",
-      body: account,
-    },
-  );
+  return mxr().post("/api/v1/platform/accounts/upsert", { body: account });
 }
 
 export function setDefaultAccount(key: string) {
-  return apiFetch<unknown>("/api/v1/platform/accounts/default", { method: "POST", body: { key } });
+  return mxr().post("/api/v1/platform/accounts/default", { body: { key } });
 }
 
-export function repairAccount(account: AccountConfig): Promise<{ ok: boolean }> {
-  return apiFetch<{ ok: boolean }>("/api/v1/platform/accounts/repair", {
-    method: "POST",
-    body: account,
-  });
+export function repairAccount(account: AccountConfig) {
+  return mxr().post("/api/v1/platform/accounts/repair", { body: account });
 }
 
 export function disableAccount(key: string) {
-  return apiFetch<unknown>(`/api/v1/platform/accounts/${encodeURIComponent(key)}/disable`, {
-    method: "POST",
+  return mxr().post("/api/v1/platform/accounts/{key}/disable", {
+    params: { path: { key } },
   });
 }
 
 export function removeAccount(key: string, purgeLocalData = false) {
-  return apiFetch<unknown>(
-    `/api/v1/platform/accounts/${encodeURIComponent(key)}?purge_local_data=${purgeLocalData}`,
-    { method: "DELETE" },
-  );
+  return mxr().del("/api/v1/platform/accounts/{key}", {
+    params: { path: { key }, query: { purge_local_data: purgeLocalData } },
+  });
 }
 
 function authFlowForAccount(account: AccountConfig): "auto" | "device" {
@@ -83,58 +43,53 @@ function authFlowForAccount(account: AccountConfig): "auto" | "device" {
 }
 
 export function startAuthSession(account: AccountConfig, reauthorize = false) {
-  return apiFetch<{ session: AuthSession }>("/api/v1/platform/auth/sessions/start", {
-    method: "POST",
+  return mxr().post("/api/v1/platform/auth/sessions/start", {
     body: { account, reauthorize, flow: authFlowForAccount(account) },
   });
 }
 
 export function fetchAuthSession(sessionId: string) {
-  return apiFetch<{ session: AuthSession }>(
-    `/api/v1/platform/auth/sessions/${encodeURIComponent(sessionId)}`,
-  );
+  return mxr().get("/api/v1/platform/auth/sessions/{session_id}", {
+    params: { path: { session_id: sessionId } },
+  });
 }
 
 export function completeAuthSession(sessionId: string) {
-  return apiFetch<{ session: AuthSession }>(
-    `/api/v1/platform/auth/sessions/${encodeURIComponent(sessionId)}/complete`,
-    {
-      method: "POST",
-      body: { save_account: true },
-    },
-  );
+  return mxr().post("/api/v1/platform/auth/sessions/{session_id}/complete", {
+    params: { path: { session_id: sessionId } },
+    body: { save_account: true },
+  });
 }
 
 export function cancelAuthSession(sessionId: string) {
-  return apiFetch<unknown>(
-    `/api/v1/platform/auth/sessions/${encodeURIComponent(sessionId)}/cancel`,
-    { method: "POST" },
-  );
+  return mxr().post("/api/v1/platform/auth/sessions/{session_id}/cancel", {
+    params: { path: { session_id: sessionId } },
+  });
 }
 
 export function fetchAccountAddresses(accountId: string) {
-  return apiFetch<{ addresses: AccountAddress[] }>(
-    `/api/v1/platform/accounts/${accountId}/addresses`,
-  );
+  return mxr().get("/api/v1/platform/accounts/{account_id}/addresses", {
+    params: { path: { account_id: accountId } },
+  });
 }
 
 export function addAccountAddress(accountId: string, email: string, primary = false) {
-  return apiFetch<unknown>(`/api/v1/platform/accounts/${accountId}/addresses`, {
-    method: "POST",
+  return mxr().post("/api/v1/platform/accounts/{account_id}/addresses", {
+    params: { path: { account_id: accountId } },
     body: { email, primary },
   });
 }
 
 export function removeAccountAddress(accountId: string, email: string) {
-  return apiFetch<unknown>(`/api/v1/platform/accounts/${accountId}/addresses/remove`, {
-    method: "POST",
+  return mxr().post("/api/v1/platform/accounts/{account_id}/addresses/remove", {
+    params: { path: { account_id: accountId } },
     body: { email },
   });
 }
 
 export function setPrimaryAccountAddress(accountId: string, email: string) {
-  return apiFetch<unknown>(`/api/v1/platform/accounts/${accountId}/addresses/primary`, {
-    method: "POST",
+  return mxr().post("/api/v1/platform/accounts/{account_id}/addresses/primary", {
+    params: { path: { account_id: accountId } },
     body: { email },
   });
 }
@@ -259,11 +214,8 @@ export interface AccountIdentityInput {
 }
 
 export function setAccountIdentity(key: string, identity: AccountIdentityInput) {
-  return apiFetch<{
-    kind: "AccountOperation";
-    result: components["schemas"]["AccountOperationResult"];
-  }>(`/api/v1/platform/accounts/${encodeURIComponent(key)}/identity`, {
-    method: "POST",
+  return mxr().post("/api/v1/platform/accounts/{key}/identity", {
+    params: { path: { key } },
     body: identity,
   });
 }

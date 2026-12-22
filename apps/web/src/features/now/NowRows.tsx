@@ -218,7 +218,10 @@ export const TodoRow = memo(function TodoRow({
       time={
         <span
           data-testid="now-due"
-          className={cn("whitespace-nowrap", todo.overdue ? "text-danger" : dueByToday(todo) && "text-cue")}
+          className={cn(
+            "whitespace-nowrap",
+            todo.overdue ? "text-danger" : dueByToday(todo) && "text-cue",
+          )}
         >
           {todo.when_label}
         </span>

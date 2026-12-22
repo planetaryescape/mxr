@@ -6,15 +6,14 @@ import { onlineManager, type Query, type QueryClient } from "@tanstack/react-que
 import { toast } from "sonner";
 
 import {
-  apiFetch,
   BridgeRequestError,
   DaemonUnavailableError,
+  mxr,
   onDaemonReachability,
 } from "@/api/client";
 import { daemonEvents } from "@/lib/ws";
 import { useConnectionStore } from "@/state/connectionStore";
 
-const PROBE_PATH = "/api/v1/admin/status";
 const PROBE_MIN_DELAY_MS = 1_000;
 const PROBE_MAX_DELAY_MS = 8_000;
 
@@ -59,7 +58,8 @@ function scheduleProbe(): void {
 }
 
 export function probeDaemon(): Promise<void> {
-  probing ??= apiFetch(PROBE_PATH)
+  probing ??= mxr()
+    .get("/api/v1/admin/status")
     .then(
       () => undefined,
       (error: unknown) => {

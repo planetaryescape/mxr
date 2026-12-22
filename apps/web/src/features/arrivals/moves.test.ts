@@ -7,7 +7,7 @@ import { outcome } from "./testing";
 import { resetHintsForTests } from "./useTrustHint";
 
 const fetchMock = vi.hoisted(() => vi.fn<(path: string, opts?: unknown) => Promise<unknown>>());
-vi.mock("@/api/client", () => ({ apiFetch: fetchMock }));
+vi.mock("@/api/client", async () => (await import("@/test/bridge")).mockBridge(fetchMock));
 
 interface ToastOptions {
   description?: string;

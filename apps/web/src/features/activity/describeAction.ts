@@ -49,10 +49,11 @@ export function describeAction(action: string): string {
 }
 
 export function isRecordingPaused(
-  marker: { action: string; context: Record<string, unknown> | null } | undefined,
+  marker: { action: string; context?: unknown } | undefined,
   now: number,
 ): boolean {
   if (marker?.action !== "activity.paused") return false;
-  const until = marker.context?.until;
-  return typeof until === "number" ? until > now : true;
+  const { context } = marker;
+  if (typeof context !== "object" || context === null || !("until" in context)) return true;
+  return typeof context.until === "number" ? context.until > now : true;
 }

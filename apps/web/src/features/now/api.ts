@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -38,19 +38,19 @@ export type NowPerson = Schemas["NowPersonData"];
 export type NowTodo = Schemas["NowTodoData"];
 export type NowUpdatesCard = Schemas["NowUpdatesCardData"];
 export type NowReadingPick = Schemas["NowReadingPickData"];
-type NowResponse = Extract<Schemas["ResponseData"], { kind: "Now" }>;
 
 export const NOW_KEY = ["now"] as const;
 
 export async function fetchNow(account: string | null): Promise<Now> {
-  const query = account ? `?account=${encodeURIComponent(account)}` : "";
-  const answer = await apiFetch<NowResponse>(`/api/v1/mail/now${query}`);
-  return answer.now;
+  return (
+    await mxr().get("/api/v1/mail/now", {
+      params: { query: { account: account || undefined } },
+    })
+  ).now;
 }
 
 export async function dismissBreakthrough(messageId: string, threadId: string): Promise<void> {
-  await apiFetch("/api/v1/mail/now/breakthroughs/dismiss", {
-    method: "POST",
+  await mxr().post("/api/v1/mail/now/breakthroughs/dismiss", {
     body: { message_ids: [messageId], thread_ids: [threadId] },
   });
 }

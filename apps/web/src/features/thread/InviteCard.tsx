@@ -201,11 +201,7 @@ interface ResponseStateRowProps {
 
 function ResponseStateRow({ text, hint, tone }: ResponseStateRowProps): React.ReactElement {
   const toneClass =
-    tone === "success"
-      ? "text-success"
-      : tone === "warning"
-        ? "text-warning"
-        : "text-danger";
+    tone === "success" ? "text-success" : tone === "warning" ? "text-warning" : "text-danger";
   return (
     <div role="status" aria-live="polite">
       <p className={cn("text-sm font-semibold", toneClass)}>{text}</p>

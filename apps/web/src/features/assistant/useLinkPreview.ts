@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import type { AssistantLink } from "./links";
@@ -8,12 +8,9 @@ import type { AssistantLink } from "./links";
 type Schemas = components["schemas"];
 export type ThreadPreview = Schemas["ThreadPreviewData"];
 export type PersonProfile = Schemas["PersonPageData"];
-type PreviewsResponse = Extract<Schemas["ResponseData"], { kind: "ThreadPreviews" }>;
-type PageResponse = Extract<Schemas["ResponseData"], { kind: "PersonPage" }>;
 
 export async function fetchThreadPreview(threadId: string): Promise<ThreadPreview | null> {
-  const answer = await apiFetch<PreviewsResponse>("/api/v1/mail/threads/previews", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/threads/previews", {
     body: { thread_ids: [threadId] },
   });
   return answer.previews[0] ?? null;
@@ -23,9 +20,11 @@ export async function fetchPersonProfile(
   account: string | null,
   person: string,
 ): Promise<PersonProfile> {
-  const params = new URLSearchParams({ person, conversation: "false" });
-  if (account) params.set("account", account);
-  const answer = await apiFetch<PageResponse>(`/api/v1/mail/people/page?${params.toString()}`);
+  const answer = await mxr().get("/api/v1/mail/people/page", {
+    params: {
+      query: { person, conversation: false, account: account || undefined },
+    },
+  });
   return answer.page;
 }
 

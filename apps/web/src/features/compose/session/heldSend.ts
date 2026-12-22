@@ -1,4 +1,4 @@
-import { BridgeRequestError } from "@/api/client";
+import { BridgeRequestError, UnauthorizedError } from "@/api/client";
 import type { WorkspaceBinding } from "@/lib/workspaceOwner";
 
 import { holdSend, releaseHeldSend } from "../api";
@@ -17,9 +17,8 @@ export interface HeldSend {
 }
 
 function refusedBy(error: unknown): number | null {
-  return error instanceof BridgeRequestError && error.status >= 400 && error.status < 500
-    ? error.status
-    : null;
+  if (!(error instanceof BridgeRequestError) || error instanceof UnauthorizedError) return null;
+  return error.status >= 400 && error.status < 500 ? error.status : null;
 }
 
 export function holdInDaemon(input: {

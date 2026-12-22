@@ -104,7 +104,7 @@ export interface MailboxResponse extends ShellResponse {
     has_more?: boolean;
     next_offset?: number | null;
     groups: MessageGroupView[];
-    degraded?: SearchDegraded;
+    degraded?: SearchDegraded | null;
   };
 }
 
@@ -180,7 +180,7 @@ export interface CalendarMetadataView {
 export interface MessageMetadataView {
   calendar?: CalendarMetadataView | null;
   list_id?: string | null;
-  auth_results?: string | null;
+  auth_results?: string[];
   content_language?: string[] | null;
   text_plain_format?: unknown;
   text_plain_source?: string | null;
@@ -236,12 +236,13 @@ export interface MutationResult {
   skipped: number;
   failed: number;
   accounts?: AccountMutationResult[];
-  mutation_id?: string;
+  mutation_id?: string | null;
   undo_ids?: string[];
 }
 
 export interface MutationResponse {
   ok: boolean;
   error?: string;
-  result?: MutationResult;
+  result?: MutationResult | null;
+  unexpected?: string | null;
 }

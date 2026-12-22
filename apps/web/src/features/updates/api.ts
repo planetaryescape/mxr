@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRef } from "react";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { keepDigestOrder } from "./digestOrder";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -34,13 +34,14 @@ export async function fetchDigest(
   account: string | null,
   markSeen: boolean,
 ): Promise<UpdatesDigest> {
-  const query = new URLSearchParams();
-  if (account) query.set("account", account);
-  if (markSeen) query.set("mark_seen", "true");
-  const text = query.toString();
-  const answer = await apiFetch<{ kind?: unknown }>(
-    `/api/v1/mail/updates${text ? `?${text}` : ""}`,
-  );
+  const answer = await mxr().get("/api/v1/mail/updates", {
+    params: {
+      query: {
+        account: account || undefined,
+        mark_seen: markSeen || undefined,
+      },
+    },
+  });
   return expectKind<Digest>(answer, "UpdatesDigest").digest;
 }
 
@@ -62,9 +63,9 @@ export function useDigest() {
 }
 
 export async function fetchCodes(account: string | null, limit = 5): Promise<OneTimeCode[]> {
-  const query = new URLSearchParams({ limit: String(limit) });
-  if (account) query.set("account", account);
-  const answer = await apiFetch<{ kind?: unknown }>(`/api/v1/mail/codes?${query}`);
+  const answer = await mxr().get("/api/v1/mail/codes", {
+    params: { query: { limit, account: account || undefined } },
+  });
   return expectKind<Codes>(answer, "OneTimeCodes").codes;
 }
 
@@ -102,8 +103,7 @@ export interface LetGoInput {
 }
 
 export async function letGoRequest(input: LetGoInput): Promise<UpdatesLetGo> {
-  const answer = await apiFetch<{ kind?: unknown }>("/api/v1/mail/updates/let-go", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/updates/let-go", {
     body: {
       account_id: input.account ?? undefined,
       cut: input.cut,
@@ -122,9 +122,8 @@ export async function setSourceRequest(input: {
   dryRun?: boolean;
   expiresAt?: number;
 }): Promise<UpdateSourceChange> {
-  const answer = await apiFetch<{ kind?: unknown }>("/api/v1/mail/updates/sources", {
-    method: "POST",
-    expiresAt: input.expiresAt,
+  const answer = await mxr().post("/api/v1/mail/updates/sources", {
+    sendBefore: input.expiresAt,
     body: {
       account_id: input.accountId,
       source: input.source,

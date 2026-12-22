@@ -4,33 +4,25 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDelete, Field } from "./settingsParts";
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import { PageError, PageSkeleton, RuledList } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
-interface Snippet {
-  name: string;
-  body: string;
-  vars?: string[];
-  updated_at?: string;
-}
-
 export function SnippetsSection() {
   const qc = useQueryClient();
   const snippets = useQuery({
     queryKey: ["snippets"],
-    queryFn: () => apiFetch<{ snippets: Snippet[] }>("/api/v1/mail/snippets"),
+    queryFn: () => mxr().get("/api/v1/mail/snippets"),
   });
   const snippetsHeld = useHeldPending(snippets.isPending);
   const [name, setName] = useState("");
   const [body, setBody] = useState("");
   const save = useMutation({
     mutationFn: () =>
-      apiFetch<unknown>("/api/v1/mail/snippets", {
-        method: "POST",
+      mxr().post("/api/v1/mail/snippets", {
         body: { name: name.trim(), body, vars: [] },
       }),
     onSuccess: () => {
@@ -43,8 +35,8 @@ export function SnippetsSection() {
   });
   const remove = useMutation({
     mutationFn: (snippet: string) =>
-      apiFetch<unknown>(`/api/v1/mail/snippets/${encodeURIComponent(snippet)}`, {
-        method: "DELETE",
+      mxr().del("/api/v1/mail/snippets/{name}", {
+        params: { path: { name: snippet } },
       }),
     onSuccess: (_result, snippet) => {
       toast.success(`Deleted ;${snippet}`);

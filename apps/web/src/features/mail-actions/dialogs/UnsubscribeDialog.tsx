@@ -55,9 +55,11 @@ export function UnsubscribeDialog({
   const unsubscribeOnly = () => {
     if (!target.primary) return;
     onClose();
-    unsubscribeFromSender({ messageId: target.primary.id, archive: false })
+    unsubscribeFromSender({ messageId: target.primary.id })
       .then((response) => announceUnsubscribed(sender.name ?? address, response.open_url))
-      .catch((error: Error) => toast.error("Unsubscribe not finished", { description: error.message }));
+      .catch((error: Error) =>
+        toast.error("Unsubscribe not finished", { description: error.message }),
+      );
   };
 
   const unsubscribeAndArchive = () => {
@@ -87,7 +89,9 @@ export function UnsubscribeDialog({
         remindUnopenedPage(sender.name ?? address, page, opened);
         void invalidateMailQueries();
       })
-      .catch((error: Error) => toast.error("Unsubscribe not finished", { description: error.message }));
+      .catch((error: Error) =>
+        toast.error("Unsubscribe not finished", { description: error.message }),
+      );
   };
 
   return (

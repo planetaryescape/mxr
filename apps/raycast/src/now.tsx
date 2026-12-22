@@ -40,11 +40,16 @@ function Now({ launchContext }: LaunchProps<{ launchContext: { itemId: string } 
       />
     );
   const now: NowData | undefined = data;
+  const itemId = launchContext?.itemId;
+  const flagged = now?.people.rows.some(({ row }) => row.thread_id === itemId)
+    ? undefined
+    : now?.breakthroughs?.find((item) => item.thread_id === itemId);
+  const selectedItemId = flagged ? `breakthrough-${flagged.message_id}` : itemId;
 
   return (
     <List
       isLoading={isLoading || search.isLoading || sync.syncing}
-      selectedItemId={now ? launchContext?.itemId : undefined}
+      selectedItemId={now ? selectedItemId : undefined}
       searchBarPlaceholder="Filter Now and search all mail"
       searchBarAccessory={<AccountDropdown onChange={setAccount} />}
       actions={
@@ -94,7 +99,7 @@ function Now({ launchContext }: LaunchProps<{ launchContext: { itemId: string } 
               return (
                 <List.Item
                   key={`breakthrough-${item.message_id}`}
-                  id={item.thread_id}
+                  id={`breakthrough-${item.message_id}`}
                   icon={senderFace(item.sender_name, item.sender_email)}
                   title={item.sender_name ?? item.sender_email}
                   subtitle={item.subject}

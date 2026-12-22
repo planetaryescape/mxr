@@ -1,6 +1,6 @@
 //! Keep recovery identities when a selection changes after a request reached its owner.
-use crate::{ClientError, Response, ResponseData};
-use mxr_protocol::{ArchiveWorkspaceData, IpcErrorKind, Request};
+use crate::ClientError;
+use mxr_protocol::{ArchiveWorkspaceData, IpcErrorKind, Request, Response, ResponseData};
 use serde_json::{json, Value};
 
 pub(super) fn identity(request: &Request, owner: Option<&ArchiveWorkspaceData>) -> Value {

@@ -61,7 +61,7 @@ receipt on a guess.
 
 The TUI sends Microsoft requests through `ipc_call` (`crates/tui/src/runner.rs`
 L2492), which queues them on the shared serial IPC worker. The worker allows each
-request 60 seconds (`crates/tui/src/ipc.rs` L18) and reconnects without replay
+request 60 seconds (`crates/client/src/session.rs`, `DEFAULT_TIMEOUT`) and reconnects without replay
 after a timeout. A slow sync delays every request queued behind it. Durable
 receipts still protect writes.
 

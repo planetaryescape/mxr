@@ -1,8 +1,11 @@
 use super::*;
 use crate::app::state::{UpdatesRow, UpdatesTuneMenu};
-use mxr_protocol::{UpdateLineData, UpdateSignalData, UpdateSourceSettingData, UpdatesDigestData};
+use mxr_client::types::{
+    UpdateLineData, UpdateSignalData, UpdateSourceSettingData, UpdatesDigestData,
+};
+use mxr_client::{ops, Command};
 
-pub(crate) const UPDATES_MODE: &str = mxr_protocol::UPDATES_GUIDE.mode;
+pub(crate) const UPDATES_MODE: &str = mxr_client::types::UPDATES_GUIDE.mode;
 
 pub(crate) const TUNE_CHOICES: [(UpdateSourceSettingData, &str); 4] = [
     (UpdateSourceSettingData::EveryDigest, "every digest"),
@@ -99,7 +102,7 @@ impl App {
     pub(crate) fn set_updates_digest(
         &mut self,
         digest: UpdatesDigestData,
-        guide: Option<mxr_protocol::ModeGuideData>,
+        guide: Option<mxr_client::types::ModeGuideData>,
     ) {
         let page = &mut self.mailbox.updates_page;
         page.digest = Some(digest);
@@ -168,13 +171,13 @@ impl App {
             self.clamp_updates_selection();
             let (account_id, source_key) = source.unzip();
             self.queue_mutation(
-                Request::LetGoDigest {
+                Command::LetGoDigest(ops::LetGoDigest {
                     account_id,
                     cut: Some(preview.cut_at),
                     source_key,
                     selection_token: Some(preview.selection_token),
                     dry_run: false,
-                },
+                }),
                 MutationEffect::ModeDone(String::new()),
                 "Letting go...".into(),
             );
@@ -196,7 +199,7 @@ impl App {
     pub(crate) fn show_updates_let_go_preview(
         &mut self,
         source: Option<(mxr_core::id::AccountId, String)>,
-        preview: mxr_protocol::UpdatesLetGoData,
+        preview: mxr_client::types::UpdatesLetGoData,
     ) {
         self.status_message = None;
         if preview.message_ids.is_empty() {
@@ -248,14 +251,14 @@ impl App {
         };
         let title = crate::ui::sanitize::one_line(&line.todo_title);
         self.queue_mutation(
-            Request::CreateTodo {
+            Command::CreateTodo(ops::CreateTodo {
                 message_id,
                 title: line.todo_title.clone(),
                 kind: None,
                 due: None,
                 time_zone: None,
                 dry_run: false,
-            },
+            }),
             MutationEffect::ModeDone(format!("Added to Todos: {title}. g x")),
             "Adding to Todos...".into(),
         );
@@ -287,10 +290,10 @@ impl App {
         };
         let pinned = !line.latest_message_pinned;
         self.queue_mutation(
-            Request::PinMessages {
+            Command::PinMessages(ops::PinMessages {
                 message_ids: vec![message_id.clone()],
                 pinned,
-            },
+            }),
             MutationEffect::UpdatesPin {
                 message_id,
                 prior_pinned: line.latest_message_pinned,
@@ -331,12 +334,12 @@ impl App {
             return;
         }
         self.queue_mutation(
-            Request::SetUpdateSource {
+            Command::SetUpdateSource(ops::SetUpdateSource {
                 account_id: Some(menu.account_id),
                 source: menu.source_key,
                 setting: *setting,
                 dry_run: false,
-            },
+            }),
             MutationEffect::ModeDone(String::new()),
             "Tuning...".into(),
         );
@@ -376,7 +379,7 @@ impl App {
         }
     }
 
-    pub(crate) fn copy_latest_code(&mut self, codes: &[mxr_protocol::OneTimeCodeData]) {
+    pub(crate) fn copy_latest_code(&mut self, codes: &[mxr_client::types::OneTimeCodeData]) {
         match codes.iter().find(|code| code.current) {
             Some(code) => {
                 let from = named(&code.sender_name, &code.sender_email);
@@ -435,13 +438,13 @@ impl App {
         }
         if let Some(revision) = &line.seen_revision {
             self.queue_mutation(
-                Request::SetModeRowSeen {
+                Command::SetModeRowSeen(ops::SetModeRowSeen {
                     account_id: line.account_id.clone(),
-                    mode: mxr_protocol::ModeKindData::Updates,
+                    mode: mxr_client::types::ModeKindData::Updates,
                     row_id: line.id.clone(),
                     revision: revision.clone(),
                     dry_run: false,
-                },
+                }),
                 MutationEffect::ModeDone(String::new()),
                 String::new(),
             );

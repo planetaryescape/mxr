@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 #[test]
 fn stale_body_response_does_not_clobber_current_view() {
@@ -234,24 +235,27 @@ fn proof_accept_calls_apply_then_reloads_the_draft_for_safety_review() {
     let queued = app.take_pending_platform_dispatch();
     assert_eq!(queued.len(), 1);
     assert!(
-        matches!(queued[0].prelude.as_slice(), [Request::ApplyComposeProposal { proposal_id, .. }] if proposal_id == "proposal-1")
+        matches!(queued[0].prelude.as_slice(), [Command::ApplyComposeProposal(ops::ApplyComposeProposal { proposal_id, .. })] if proposal_id == "proposal-1")
     );
-    assert!(matches!(queued[0].request, Request::GetDraft { .. }));
+    assert!(matches!(
+        queued[0].request,
+        Command::GetDraft(ops::GetDraft { .. })
+    ));
     assert!(queued[0].compose_assist_accept.is_some());
     assert_eq!(queued[0].title, "Accepting writing proof");
 }
 
-fn test_compose_proposal() -> mxr_protocol::ComposeProposalData {
-    mxr_protocol::ComposeProposalData {
+fn test_compose_proposal() -> mxr_client::types::ComposeProposalData {
+    mxr_client::types::ComposeProposalData {
         proposal_id: "proposal-1".into(),
-        action: mxr_protocol::AssistActionData::Polish,
+        action: mxr_client::types::AssistActionData::Polish,
         base: "base".into(),
         text: "Original text, made clearer.".into(),
         changes: vec![],
         gaps: vec![],
-        provenance: mxr_protocol::DraftProvenanceData {
+        provenance: mxr_client::types::DraftProvenanceData {
             model: "test".into(),
-            locality: mxr_protocol::AiLocalityData::Local,
+            locality: mxr_client::types::AiLocalityData::Local,
             history_used: false,
             voice_examples: vec![],
             conversation: vec![],

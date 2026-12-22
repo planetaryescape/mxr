@@ -195,10 +195,10 @@ Small sets and relevance scoring use Tantivy’s `TermSetQuery`. The [comparison
 **Rejected**: the old loop that skipped frames with id other than 1 and kept reading, which risks hanging. The case is unreachable today (one request per connection, id pinned).
 **Where**: crates/mcp/src/lib.rs, request/response loop.
 
-### Workspace crates are seams, not library APIs
-**Chosen**: mxr ships via Homebrew, GitHub Releases and `cargo install --git`, not crates.io. The internal `mxr-*` crates are organisational seams, not library APIs.
-**Rejected**: publishing each crate with its own semver contract.
-**Where**: tests/workspace_boundaries.rs (the publish-flag check). See AGENTS.md.
+### crates.io carries the Rust SDK and nothing else from the workspace
+**Chosen**: the mxr app ships via Homebrew, GitHub Releases and `cargo install --git`. crates.io gets `mxr-client` and the four crates it depends on: `mxr-core`, `mxr-config`, `mxr-protocol` and `mxr-transport`. Each release publishes all five at the workspace version, and the uploaded manifests pin each other exactly, because the four have no stable API. The other workspace crates stay unpublished.
+**Rejected**: publishing each crate with its own semver contract. Loose version requirements between the five, which would let Cargo pair an SDK with a newer protocol crate that it does not compile against. Exact pins in the workspace manifest, which release-please would have to rewrite.
+**Where**: scripts/publish_crates.sh; `.github/workflows/release.yml` job `crates-io`; tests/workspace_boundaries.rs (the publish checks).
 
 ### Subscription amounts within a small fraction are the same price
 **Chosen**: charges whose amounts are within a fixed fraction count as one price (card FX and rounding), and a price rise or cut counts as plausible within 60%.

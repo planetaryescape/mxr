@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::state::NotNowTarget;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(crate) fn not_now_target(&self) -> Option<NotNowTarget> {
@@ -173,10 +174,10 @@ impl App {
         match target {
             NotNowTarget::Mail { message_id } | NotNowTarget::Reading { message_id, .. } => {
                 self.queue_mutation(
-                    Request::Snooze {
+                    Command::Snooze(ops::Snooze {
                         message_id,
                         wake_at: at,
-                    },
+                    }),
                     MutationEffect::StatusOnly(format!(
                         "Snoozed until {}",
                         at.with_timezone(&chrono::Local).format("%a %b %e %H:%M")
@@ -187,23 +188,23 @@ impl App {
             NotNowTarget::Conversation { thread_id, .. } => {
                 self.remove_desk_thread(&thread_id);
                 self.queue_mutation(
-                    Request::DeferThreads {
+                    Command::DeferThreads(ops::DeferThreads {
                         thread_ids: vec![thread_id],
                         until: at,
                         dry_run: false,
-                    },
+                    }),
                     MutationEffect::RefreshPlaces("Time set. Press u to undo".into()),
                     "Setting the time...".into(),
                 );
             }
             NotNowTarget::Todo { todo_id } => {
                 self.queue_mutation(
-                    Request::ScheduleTodo {
+                    Command::ScheduleTodo(ops::ScheduleTodo {
                         todo_id,
                         when: Some(at.to_rfc3339()),
                         time_zone: None,
                         dry_run: false,
-                    },
+                    }),
                     MutationEffect::Todo("Scheduled. It shows up then".into()),
                     "Saving...".into(),
                 );

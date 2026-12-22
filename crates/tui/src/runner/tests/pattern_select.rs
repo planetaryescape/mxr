@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::bulk_preview::request_message_ids;
+use mxr_client::{ops, Command};
 use std::collections::HashSet;
 
 fn press(app: &mut App, c: char) {
@@ -100,9 +101,10 @@ fn preview_strips_terminal_controls_from_mail_text() {
     let mut app = mail_list_app(2);
     app.mailbox.envelopes[0].subject = "Hi \x1b[2J\x07there".into();
     app.mailbox.envelopes[0].from.name = Some("Eve\x1b]0;x\x07".into());
-    let request = Request::mutation(MutationCommand::Trash {
+    let request = ops::Mutation::new(MutationCommand::Trash {
         message_ids: vec![app.mailbox.envelopes[0].id.clone()],
-    });
+    })
+    .into();
 
     let row = &app.bulk_preview(&request).rows[0];
 
@@ -136,10 +138,10 @@ fn confirm_queues_exactly_the_previewed_ids() {
 
     assert_eq!(app.pending_mutation_queue.len(), 1);
     let queued = app.pending_mutation_queue[0].request.clone();
-    let Request::Mutation {
+    let Command::Mutation(ops::Mutation {
         mutation: MutationCommand::Archive { message_ids },
         ..
-    } = queued
+    }) = queued
     else {
         panic!("expected an archive request");
     };
@@ -195,7 +197,7 @@ fn preview_matches_the_request_for_every_bulk_command() {
         },
     ];
     for command in commands {
-        let request = Request::mutation(command);
+        let request = ops::Mutation::new(command).into();
         assert_eq!(request_message_ids(&request), ids);
         let preview = app.bulk_preview(&request);
         assert_eq!(

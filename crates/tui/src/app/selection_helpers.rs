@@ -164,7 +164,7 @@ impl App {
             .get(self.mailbox.selected_index)
     }
 
-    pub fn selected_invite(&self) -> Option<&mxr_protocol::CalendarInviteData> {
+    pub fn selected_invite(&self) -> Option<&mxr_client::types::CalendarInviteData> {
         self.mailbox
             .calendar_invites_page
             .entries
@@ -223,7 +223,7 @@ impl App {
         self.rules.page.rules.get(self.rules.page.selected_index)
     }
 
-    pub fn selected_account(&self) -> Option<&mxr_protocol::AccountSummaryData> {
+    pub fn selected_account(&self) -> Option<&mxr_client::types::AccountSummaryData> {
         self.accounts
             .page
             .accounts

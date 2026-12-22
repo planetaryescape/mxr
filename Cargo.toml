@@ -373,7 +373,7 @@ libc = "0.2"
 mail-judge = { workspace = true, features = ["serde"] }
 mail-signs = { workspace = true }
 mxr-cli = { workspace = true }
-mxr-client = { workspace = true }
+mxr-client = { workspace = true, features = ["internal"] }
 mxr-compose = { workspace = true }
 mxr-composer = { workspace = true }
 mxr-config = { workspace = true }

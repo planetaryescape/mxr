@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(super) fn close_transient_modals(&mut self) {
@@ -157,21 +158,21 @@ impl App {
                 match retained {
                     Ok(operation) => {
                         let request = if matches!(action, Action::SubmitArchiveOperation(_)) {
-                            mxr_protocol::Request::SubmitArchive {
+                            Command::SubmitArchive(ops::SubmitArchive {
                                 identity: operation.identity,
                                 review_id: operation.review_id,
-                                mutation: mxr_protocol::MutationCommand::Archive {
+                                mutation: mxr_client::types::MutationCommand::Archive {
                                     message_ids: operation
                                         .items
                                         .into_iter()
                                         .map(|item| item.message_id)
                                         .collect(),
                                 },
-                            }
+                            })
                         } else {
-                            mxr_protocol::Request::GetArchiveOperation {
+                            Command::GetArchiveOperation(ops::GetArchiveOperation {
                                 identity: operation.identity,
-                            }
+                            })
                         };
                         self.queue_platform_request(
                             request,
@@ -187,14 +188,14 @@ impl App {
             Action::CheckLastSendOutcome => {
                 if let Some((account_id, identity)) = self.compose.last_send_identity.clone() {
                     self.queue_platform_request(
-                        mxr_protocol::Request::GetSendOutcome {
+                        Command::GetSendOutcome(ops::GetSendOutcome {
                             account_id,
                             operation_id: self
                                 .compose
                                 .last_send_query
                                 .clone()
                                 .unwrap_or(identity.operation_id),
-                        },
+                        }),
                         "Send outcome",
                         "Checking send outcome...",
                     );
@@ -206,12 +207,12 @@ impl App {
                 self.compose.send_recovery_preview = None;
                 if let Some((account_id, identity)) = self.compose.last_send_identity.clone() {
                     self.queue_platform_request(
-                        mxr_protocol::Request::RecoverSendOutcome {
+                        Command::RecoverSendOutcome(ops::RecoverSendOutcome {
                             account_id,
                             operation_id: identity.operation_id,
                             dry_run: true,
                             expected_evidence_sha256: None,
-                        },
+                        }),
                         "Send recovery preview",
                         "Checking retained local cooldown evidence; no mail will be sent...",
                     );
@@ -224,12 +225,12 @@ impl App {
                     self.compose.send_recovery_preview.take()
                 {
                     self.queue_platform_request(
-                        mxr_protocol::Request::RecoverSendOutcome {
+                        Command::RecoverSendOutcome(ops::RecoverSendOutcome {
                             account_id,
                             operation_id,
                             dry_run: false,
                             expected_evidence_sha256: Some(evidence),
-                        },
+                        }),
                         "Resume original approved send",
                         "Resuming the previewed operation without creating a new send identity...",
                     );
@@ -287,7 +288,7 @@ impl App {
                     self.user_sync_pending = true;
                     self.user_sync_acknowledgements_pending += 1;
                     self.queue_mutation(
-                        Request::SyncAll,
+                        Command::SyncAll(ops::SyncAll),
                         MutationEffect::StatusOnly(String::new()),
                         "Syncing...".into(),
                     );

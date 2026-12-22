@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 #[test]
 fn paired_remote_open_does_not_auto_mark_unread_message_read() {
@@ -161,13 +162,13 @@ fn auth_required_form_generates_secret_refs_from_account_key() {
 
     let pending = app.accounts.pending_test.take().unwrap();
     match pending.sync.unwrap() {
-        mxr_protocol::AccountSyncConfigData::Imap { password_ref, .. } => {
+        mxr_client::types::AccountSyncConfigData::Imap { password_ref, .. } => {
             assert_eq!(password_ref, "mxr/work-imap");
         }
         other => panic!("expected imap config, got {other:?}"),
     }
     match pending.send.unwrap() {
-        mxr_protocol::AccountSendConfigData::Smtp { password_ref, .. } => {
+        mxr_client::types::AccountSendConfigData::Smtp { password_ref, .. } => {
             assert_eq!(password_ref, "mxr/work-smtp");
         }
         other => panic!("expected smtp config, got {other:?}"),
@@ -262,17 +263,19 @@ fn visual_line_selection_expands_thread_rows_not_flat_envelope_indices() {
 
 #[test]
 fn recoverable_archive_never_automatically_creates_a_retry_identity() {
-    assert!(!super::super::mutation_can_auto_retry(&Request::mutation(
-        MutationCommand::Archive {
+    assert!(!super::super::mutation_can_auto_retry(
+        &ops::Mutation::new(MutationCommand::Archive {
             message_ids: vec![MessageId::new()]
-        }
-    )));
-    assert!(super::super::mutation_can_auto_retry(&Request::mutation(
-        MutationCommand::SetRead {
+        })
+        .into()
+    ));
+    assert!(super::super::mutation_can_auto_retry(
+        &ops::Mutation::new(MutationCommand::SetRead {
             message_ids: vec![MessageId::new()],
             read: true
-        }
-    )));
+        })
+        .into()
+    ));
 }
 
 #[test]
@@ -289,7 +292,7 @@ fn archive_preview_retains_selection_without_queueing_a_mutation() {
 
 #[test]
 fn partial_archive_error_keeps_undo_for_confirmed_completed_items() {
-    use mxr_protocol::{
+    use mxr_client::types::{
         ArchiveIdentityData, ArchiveItemData, ArchiveItemStateData, ArchiveOperationData,
         ArchiveWorkspaceData,
     };
@@ -413,7 +416,7 @@ fn undo_waits_for_the_newest_change_when_an_older_one_answers_late() {
     app.run_undo_when_settled();
     assert!(matches!(
         &app.pending_mutation_queue[0].request,
-        Request::UndoMutation { mutation_id } if mutation_id == "newer"
+        Command::UndoMutation(ops::UndoMutation { mutation_id }) if mutation_id == "newer"
     ));
 }
 
@@ -436,7 +439,7 @@ fn an_older_changes_late_answer_does_not_replace_the_newer_undo() {
 
     assert!(matches!(
         &app.pending_mutation_queue[0].request,
-        Request::UndoMutation { mutation_id } if mutation_id == "newer"
+        Command::UndoMutation(ops::UndoMutation { mutation_id }) if mutation_id == "newer"
     ));
 }
 

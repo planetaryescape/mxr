@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command, Error, Reply};
 
 #[test]
 fn send_key_is_ignored_for_unchanged_draft_confirmation() {
@@ -89,7 +90,7 @@ fn send_key_uses_pending_compose_account() {
         .first()
         .map(|queued| &queued.request)
     {
-        Some(Request::SendDraft { draft, .. }) => {
+        Some(Command::SendDraft(ops::SendDraft { draft, .. })) => {
             assert_eq!(draft.account_id, pending_account_id);
         }
         other => panic!("Expected SendDraft request, got {other:?}"),
@@ -142,7 +143,7 @@ fn send_at_prompt_saves_draft_then_schedules_send() {
     assert_eq!(queue.len(), 1);
     assert_eq!(queue[0].prelude.len(), 1);
     let draft_id = match &queue[0].prelude[0] {
-        Request::SaveDraft { draft } => {
+        Command::SaveDraft(ops::SaveDraft { draft }) => {
             assert_eq!(draft.account_id, pending_account_id);
             assert_eq!(draft.subject, "Scheduled hello");
             assert_eq!(
@@ -154,12 +155,12 @@ fn send_at_prompt_saves_draft_then_schedules_send() {
         other => panic!("Expected SaveDraft prelude, got {other:?}"),
     };
     match &queue[0].request {
-        Request::ScheduleSend {
+        Command::ScheduleSend(ops::ScheduleSend {
             managed_attachments_reviewed: true,
             draft_id: scheduled_id,
             send_at,
             ..
-        } => {
+        }) => {
             assert_eq!(scheduled_id, &draft_id);
             assert!(*send_at > chrono::Utc::now());
         }
@@ -196,12 +197,12 @@ fn test_draft(subject: &str) -> Draft {
 fn test_draft_account(
     account_id: AccountId,
     supports_server_drafts: bool,
-) -> mxr_protocol::AccountSummaryData {
-    let capabilities = mxr_protocol::AccountCapabilitiesData {
+) -> mxr_client::types::AccountSummaryData {
+    let capabilities = mxr_client::types::AccountCapabilitiesData {
         supports_server_drafts,
         ..Default::default()
     };
-    mxr_protocol::AccountSummaryData {
+    mxr_client::types::AccountSummaryData {
         identity: None,
         account_id,
         key: Some("work".into()),
@@ -212,8 +213,8 @@ fn test_draft_account(
         send_kind: Some("gmail".into()),
         enabled: true,
         is_default: true,
-        source: mxr_protocol::AccountSourceData::Runtime,
-        editable: mxr_protocol::AccountEditModeData::RuntimeOnly,
+        source: mxr_client::types::AccountSourceData::Runtime,
+        editable: mxr_client::types::AccountEditModeData::RuntimeOnly,
         sync: None,
         send: None,
         capabilities,
@@ -435,11 +436,11 @@ fn diagnostics_recovery_keys_preview_and_confirm_the_same_workspace_owner() {
     );
     app.apply(Action::PreviewRecoveryActivation);
     let Some((
-        Request::ActivateRecovery {
+        Command::ActivateRecovery(ops::ActivateRecovery {
             expected_workspace,
             dry_run: true,
             ..
-        },
+        }),
         owner,
     )) = app.diagnostics.pending_recovery_request.take()
     else {
@@ -448,11 +449,11 @@ fn diagnostics_recovery_keys_preview_and_confirm_the_same_workspace_owner() {
     assert_eq!(expected_workspace, owner);
     app.apply_recovery_preview_result(
         owner.clone(),
-        Request::ActivateRecovery {
+        Command::ActivateRecovery(ops::ActivateRecovery {
             expected_workspace: owner.clone(),
             source_owner_stopped: true,
             dry_run: true,
-        },
+        }),
         mxr_core::RecoveryActionData {
             status: paused_status,
             prepared_draft: None,
@@ -472,11 +473,11 @@ fn diagnostics_recovery_keys_preview_and_confirm_the_same_workspace_owner() {
     );
     app.apply(Action::ConfirmRecoveryActivation);
     let Some((
-        Request::ActivateRecovery {
+        Command::ActivateRecovery(ops::ActivateRecovery {
             expected_workspace,
             source_owner_stopped: true,
             dry_run: false,
-        },
+        }),
         confirm_owner,
     )) = app.diagnostics.pending_recovery_request.take()
     else {
@@ -526,12 +527,12 @@ fn diagnostics_recovery_keys_preview_and_confirm_the_same_workspace_owner() {
     };
     app.apply_recovery_preview_result(
         owner.clone(),
-        Request::PrepareRecoveredDraft {
+        Command::PrepareRecoveredDraft(ops::PrepareRecoveredDraft {
             draft_id: draft_id.clone(),
             expected_revision: 7,
             expected_workspace: owner.clone(),
             dry_run: true,
-        },
+        }),
         mxr_core::RecoveryActionData {
             status: activated_status,
             prepared_draft: Some(prepared_draft),
@@ -559,12 +560,12 @@ fn diagnostics_recovery_keys_preview_and_confirm_the_same_workspace_owner() {
 
     app.apply(Action::ConfirmRecoveredDraft);
     let Some((
-        Request::PrepareRecoveredDraft {
+        Command::PrepareRecoveredDraft(ops::PrepareRecoveredDraft {
             draft_id: confirmed_draft_id,
             expected_revision,
             expected_workspace,
             dry_run: false,
-        },
+        }),
         confirmed_owner,
     )) = app.diagnostics.pending_recovery_request.take()
     else {
@@ -588,7 +589,7 @@ fn diagnostics_recovery_keys_preview_and_confirm_the_same_workspace_owner() {
 fn diagnostics_refuses_draft_confirmation_after_original_revision_changes() {
     let mut app = App::new();
     app.screen = Screen::Diagnostics;
-    let owner = mxr_protocol::ArchiveWorkspaceData {
+    let owner = mxr_client::types::ArchiveWorkspaceData {
         workspace_id: "workspace-a".into(),
         recovery_generation: "generation-2".into(),
     };
@@ -662,10 +663,10 @@ fn bulk_archive_requires_confirmation_before_queueing() {
     assert!(app.pending_mutation_queue.is_empty());
     match app.modals.pending_bulk_confirm.as_ref() {
         Some(confirm) => match &confirm.request {
-            Request::Mutation {
+            Command::Mutation(ops::Mutation {
                 mutation: MutationCommand::Archive { message_ids },
                 ..
-            } => {
+            }) => {
                 assert_eq!(message_ids.len(), 3);
             }
             other => panic!("Expected Archive bulk request, got {other:?}"),
@@ -688,10 +689,10 @@ fn snooze_action_opens_modal_then_queues_request() {
     assert!(!app.modals.snooze_panel.visible);
     assert_eq!(app.pending_mutation_queue.len(), 1);
     match &app.pending_mutation_queue[0].request {
-        Request::Snooze {
+        Command::Snooze(ops::Snooze {
             message_id,
             wake_at,
-        } => {
+        }) => {
             assert_eq!(message_id, &app.mailbox.envelopes[0].id);
             assert!(*wake_at > chrono::Utc::now());
         }
@@ -699,11 +700,11 @@ fn snooze_action_opens_modal_then_queues_request() {
     }
 }
 
-fn pending_session() -> mxr_protocol::AuthSessionData {
-    mxr_protocol::AuthSessionData {
-        session_id: mxr_protocol::AuthSessionId("test-session".into()),
-        state: mxr_protocol::AuthSessionStateData::WaitingForUser,
-        flow: mxr_protocol::AuthFlowData::Device,
+fn pending_session() -> mxr_client::types::AuthSessionData {
+    mxr_client::types::AuthSessionData {
+        session_id: mxr_client::types::AuthSessionId("test-session".into()),
+        state: mxr_client::types::AuthSessionStateData::WaitingForUser,
+        flow: mxr_client::types::AuthFlowData::Device,
         account_key: "test-key".into(),
         auth_url: None,
         user_code: Some("ABC-DEF".into()),
@@ -715,11 +716,11 @@ fn pending_session() -> mxr_protocol::AuthSessionData {
     }
 }
 
-fn authorized_session() -> mxr_protocol::AuthSessionData {
-    mxr_protocol::AuthSessionData {
-        session_id: mxr_protocol::AuthSessionId("test-session".into()),
-        state: mxr_protocol::AuthSessionStateData::Authorized,
-        flow: mxr_protocol::AuthFlowData::Device,
+fn authorized_session() -> mxr_client::types::AuthSessionData {
+    mxr_client::types::AuthSessionData {
+        session_id: mxr_client::types::AuthSessionId("test-session".into()),
+        state: mxr_client::types::AuthSessionStateData::Authorized,
+        flow: mxr_client::types::AuthFlowData::Device,
         account_key: "test-key".into(),
         auth_url: None,
         user_code: None,
@@ -731,28 +732,15 @@ fn authorized_session() -> mxr_protocol::AuthSessionData {
     }
 }
 
-fn session_response(session: mxr_protocol::AuthSessionData) -> mxr_protocol::Response {
-    mxr_protocol::Response::Ok {
-        data: mxr_protocol::ResponseData::AuthSession { session },
-    }
-}
-
-fn fake_ipc_channel() -> (
-    tokio::sync::mpsc::UnboundedSender<crate::ipc::IpcRequest>,
-    tokio::sync::mpsc::UnboundedReceiver<crate::ipc::IpcRequest>,
-) {
-    tokio::sync::mpsc::unbounded_channel()
-}
-
 #[tokio::test(start_paused = true)]
 async fn auth_session_poller_retries_after_transient_error() {
     use crate::async_result::AsyncResult;
     use tokio::sync::mpsc;
 
-    let (ipc_tx, mut ipc_rx) = fake_ipc_channel();
+    let (mxr, mut daemon) = mxr_client::testing::daemon();
     let (result_tx, mut result_rx) = mpsc::unbounded_channel::<AsyncResult>();
 
-    let account = mxr_protocol::AccountConfigData {
+    let account = mxr_client::types::AccountConfigData {
         color: None,
         tag: None,
         key: "test".into(),
@@ -764,23 +752,26 @@ async fn auth_session_poller_retries_after_transient_error() {
         is_default: false,
     };
 
-    let start_resp = session_response(pending_session());
     tokio::spawn(async move {
-        let req = ipc_rx.recv().await.unwrap();
-        let _ = req.reply.send(Ok(start_resp));
+        let call = daemon.next_call().await.unwrap();
+        call.reply(Reply::AuthSession {
+            session: pending_session(),
+        });
         tokio::time::advance(std::time::Duration::from_secs(2)).await;
 
-        let req = ipc_rx.recv().await.unwrap();
-        let _ = req
-            .reply
-            .send(Err(mxr_core::MxrError::Ipc("transient".into())));
+        let call = daemon.next_call().await.unwrap();
+        call.fail(Error::Disconnected {
+            message: "transient".into(),
+        });
         tokio::time::advance(std::time::Duration::from_secs(2)).await;
 
-        let req = ipc_rx.recv().await.unwrap();
-        let _ = req.reply.send(Ok(session_response(authorized_session())));
+        let call = daemon.next_call().await.unwrap();
+        call.reply(Reply::AuthSession {
+            session: authorized_session(),
+        });
     });
 
-    super::super::spawn_outlook_auth_session(&ipc_tx, result_tx, account, false).await;
+    super::super::spawn_outlook_auth_session(&mxr, result_tx, account, false).await;
 
     let mut got_auth_session = false;
     while let Ok(result) = result_rx.try_recv() {
@@ -799,10 +790,10 @@ async fn auth_session_poller_aborts_after_max_consecutive_failures() {
     use crate::async_result::AsyncResult;
     use tokio::sync::mpsc;
 
-    let (ipc_tx, mut ipc_rx) = fake_ipc_channel();
+    let (mxr, mut daemon) = mxr_client::testing::daemon();
     let (result_tx, mut result_rx) = mpsc::unbounded_channel::<AsyncResult>();
 
-    let account = mxr_protocol::AccountConfigData {
+    let account = mxr_client::types::AccountConfigData {
         color: None,
         tag: None,
         key: "test".into(),
@@ -815,19 +806,21 @@ async fn auth_session_poller_aborts_after_max_consecutive_failures() {
     };
 
     tokio::spawn(async move {
-        let req = ipc_rx.recv().await.unwrap();
-        let _ = req.reply.send(Ok(session_response(pending_session())));
+        let call = daemon.next_call().await.unwrap();
+        call.reply(Reply::AuthSession {
+            session: pending_session(),
+        });
 
         for _ in 0..5u32 {
             tokio::time::advance(std::time::Duration::from_secs(2)).await;
-            let req = ipc_rx.recv().await.unwrap();
-            let _ = req
-                .reply
-                .send(Err(mxr_core::MxrError::Ipc("persistent".into())));
+            let call = daemon.next_call().await.unwrap();
+            call.fail(Error::Disconnected {
+                message: "persistent".into(),
+            });
         }
     });
 
-    super::super::spawn_outlook_auth_session(&ipc_tx, result_tx, account, false).await;
+    super::super::spawn_outlook_auth_session(&mxr, result_tx, account, false).await;
 
     let mut got_account_op_err = false;
     while let Ok(result) = result_rx.try_recv() {

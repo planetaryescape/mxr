@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(super) fn apply_saved_search_action(&mut self, action: Action) {
@@ -39,21 +40,21 @@ impl App {
         }
     }
 
-    pub(crate) fn queue_saved_search_dispatch(&mut self, mut requests: Vec<mxr_protocol::Request>) {
+    pub(crate) fn queue_saved_search_dispatch(&mut self, mut requests: Vec<mxr_client::Command>) {
         self.modals
             .pending_saved_search_dispatch
             .append(&mut requests);
     }
 
-    pub(crate) fn take_pending_saved_search_dispatch(&mut self) -> Vec<mxr_protocol::Request> {
+    pub(crate) fn take_pending_saved_search_dispatch(&mut self) -> Vec<mxr_client::Command> {
         std::mem::take(&mut self.modals.pending_saved_search_dispatch)
     }
 
     pub fn confirm_pending_saved_search_delete(&mut self) -> Option<String> {
         let name = self.modals.pending_saved_search_delete_confirm.take()?;
-        self.queue_saved_search_dispatch(vec![mxr_protocol::Request::DeleteSavedSearch {
-            name: name.clone(),
-        }]);
+        self.queue_saved_search_dispatch(vec![Command::DeleteSavedSearch(
+            ops::DeleteSavedSearch { name: name.clone() },
+        )]);
         Some(name)
     }
 

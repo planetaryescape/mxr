@@ -3,6 +3,7 @@ use crate::app::state::{
     AnalyticsFilterField, AnalyticsFilterModalState, ContactsMode, StorageMode, WrappedWindow,
 };
 use chrono::{Datelike, TimeZone, Utc};
+use mxr_client::{ops, Command};
 
 impl App {
     pub(super) fn apply_analytics_action(&mut self, action: Action) {
@@ -234,9 +235,13 @@ impl App {
                     return;
                 };
                 let query = match self.analytics.search_aggregation_group_by {
-                    mxr_protocol::SearchAggregationGroupBy::From => format!("from:{}", row.key),
-                    mxr_protocol::SearchAggregationGroupBy::List => format!("list:{}", row.key),
-                    mxr_protocol::SearchAggregationGroupBy::Category => {
+                    mxr_client::types::SearchAggregationGroupBy::From => {
+                        format!("from:{}", row.key)
+                    }
+                    mxr_client::types::SearchAggregationGroupBy::List => {
+                        format!("list:{}", row.key)
+                    }
+                    mxr_client::types::SearchAggregationGroupBy::Category => {
                         format!("category:{}", row.key)
                     }
                 };
@@ -334,71 +339,81 @@ impl App {
         self.apply(Action::SubmitSearch);
     }
 
-    pub(crate) fn analytics_request_for_active_view(&self) -> Option<mxr_protocol::Request> {
+    pub(crate) fn analytics_request_for_active_view(&self) -> Option<mxr_client::Command> {
         match self.analytics.view {
             AnalyticsView::Storage => match self.analytics.storage_mode {
-                StorageMode::Breakdown => Some(mxr_protocol::Request::ListStorageBreakdown {
-                    account_id: None,
-                    group_by: self.analytics.storage_group_by,
-                    limit: 100,
-                }),
-                StorageMode::LargestMessages => Some(mxr_protocol::Request::ListLargestMessages {
-                    account_id: None,
-                    since_days: self.analytics.largest_since_days,
-                    limit: self.analytics.largest_limit,
-                }),
+                StorageMode::Breakdown => {
+                    Some(Command::ListStorageBreakdown(ops::ListStorageBreakdown {
+                        account_id: None,
+                        group_by: self.analytics.storage_group_by,
+                        limit: 100,
+                    }))
+                }
+                StorageMode::LargestMessages => {
+                    Some(Command::ListLargestMessages(ops::ListLargestMessages {
+                        account_id: None,
+                        since_days: self.analytics.largest_since_days,
+                        limit: self.analytics.largest_limit,
+                    }))
+                }
             },
-            AnalyticsView::StaleThreads => Some(mxr_protocol::Request::ListStaleThreads {
+            AnalyticsView::StaleThreads => Some(Command::ListStaleThreads(ops::ListStaleThreads {
                 account_id: None,
                 perspective: self.analytics.stale_perspective,
                 older_than_days: self.analytics.stale_older_than_days,
                 within_days: self.analytics.stale_within_days,
                 limit: 100,
-            }),
+            })),
             AnalyticsView::Contacts => match self.analytics.contacts_mode {
-                ContactsMode::Asymmetry => Some(mxr_protocol::Request::ListContactAsymmetry {
-                    account_id: None,
-                    min_inbound: self.analytics.asymmetry_min_inbound,
-                    limit: 100,
-                }),
-                ContactsMode::Decay => Some(mxr_protocol::Request::ListContactDecay {
+                ContactsMode::Asymmetry => {
+                    Some(Command::ListContactAsymmetry(ops::ListContactAsymmetry {
+                        account_id: None,
+                        min_inbound: self.analytics.asymmetry_min_inbound,
+                        limit: 100,
+                    }))
+                }
+                ContactsMode::Decay => Some(Command::ListContactDecay(ops::ListContactDecay {
                     account_id: None,
                     threshold_days: self.analytics.decay_threshold_days,
                     max_lookback_days: self.analytics.decay_max_lookback_days,
                     limit: 100,
-                }),
+                })),
             },
             AnalyticsView::CadenceDrift => self
                 .default_account_id()
                 .cloned()
-                .map(|account_id| mxr_protocol::Request::ListCadenceDrift { account_id }),
-            AnalyticsView::ResponseTime => Some(mxr_protocol::Request::ListResponseTime {
+                .map(|account_id| Command::ListCadenceDrift(ops::ListCadenceDrift { account_id })),
+            AnalyticsView::ResponseTime => Some(Command::ListResponseTime(ops::ListResponseTime {
                 account_id: None,
                 direction: self.analytics.response_time_direction,
                 counterparty: self.analytics.response_time_counterparty.clone(),
                 since_days: self.analytics.response_time_since_days,
-            }),
-            AnalyticsView::Subscriptions => Some(mxr_protocol::Request::ListSubscriptions {
-                account_id: None,
-                limit: self.analytics.subscriptions_limit,
-                all_accounts: false,
-            }),
-            AnalyticsView::SearchAggregation => Some(mxr_protocol::Request::SearchAggregation {
-                query: self.analytics.search_aggregation_query.clone(),
-                account_id: None,
-                mode: Some(mxr_core::types::SearchMode::Lexical),
-                group_by: self.analytics.search_aggregation_group_by,
-                limit: Some(self.analytics.search_aggregation_limit),
-            }),
+            })),
+            AnalyticsView::Subscriptions => {
+                Some(Command::ListSubscriptions(ops::ListSubscriptions {
+                    account_id: None,
+                    limit: self.analytics.subscriptions_limit,
+                    all_accounts: false,
+                }))
+            }
+            AnalyticsView::SearchAggregation => {
+                Some(Command::SearchAggregation(ops::SearchAggregation {
+                    query: self.analytics.search_aggregation_query.clone(),
+                    account_id: None,
+                    mode: Some(mxr_core::types::SearchMode::Lexical),
+                    group_by: self.analytics.search_aggregation_group_by,
+                    limit: Some(self.analytics.search_aggregation_limit),
+                }))
+            }
             AnalyticsView::Wrapped => {
                 let (since_unix, until_unix, label) =
                     wrapped_window_to_request(self.analytics.wrapped_window);
-                Some(mxr_protocol::Request::Wrapped {
+                Some(Command::Wrapped(ops::Wrapped {
                     account_id: None,
                     since_unix,
                     until_unix,
                     label,
-                })
+                }))
             }
         }
     }
@@ -611,9 +626,9 @@ fn apply_filter_modal_fields(
             }
             state.search_aggregation_query = query.into();
             state.search_aggregation_group_by = match get(1).trim().to_ascii_lowercase().as_str() {
-                "from" => mxr_protocol::SearchAggregationGroupBy::From,
-                "list" => mxr_protocol::SearchAggregationGroupBy::List,
-                "category" => mxr_protocol::SearchAggregationGroupBy::Category,
+                "from" => mxr_client::types::SearchAggregationGroupBy::From,
+                "list" => mxr_client::types::SearchAggregationGroupBy::List,
+                "category" => mxr_client::types::SearchAggregationGroupBy::Category,
                 other => return Err(format!("invalid group_by: {other}")),
             };
             state.search_aggregation_limit = parse_u32(get(2), "limit")?;

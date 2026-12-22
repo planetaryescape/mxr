@@ -8,7 +8,7 @@ pub fn draw(
     frame: &mut Frame,
     area: Rect,
     state: &AccountsPageState,
-    sync_statuses: &[mxr_protocol::AccountSyncStatus],
+    sync_statuses: &[mxr_client::types::AccountSyncStatus],
     theme: &crate::theme::Theme,
     account_marks: &crate::ui::account_mark::AccountMarks,
 ) {
@@ -29,9 +29,9 @@ pub fn draw(
             let sync = account.sync_kind.as_deref().unwrap_or("none");
             let send = account.send_kind.as_deref().unwrap_or("none");
             let source = match account.source {
-                mxr_protocol::AccountSourceData::Runtime => "runtime",
-                mxr_protocol::AccountSourceData::Config => "config",
-                mxr_protocol::AccountSourceData::Both => "both",
+                mxr_client::types::AccountSourceData::Runtime => "runtime",
+                mxr_client::types::AccountSourceData::Config => "config",
+                mxr_client::types::AccountSourceData::Both => "both",
             };
             let badges = [
                 if account.is_default {
@@ -99,13 +99,13 @@ pub fn draw(
 
     let mut detail_lines = if let Some(account) = state.accounts.get(state.selected_index) {
         let editability = match account.editable {
-            mxr_protocol::AccountEditModeData::Full => "full",
-            mxr_protocol::AccountEditModeData::RuntimeOnly => "runtime-only",
+            mxr_client::types::AccountEditModeData::Full => "full",
+            mxr_client::types::AccountEditModeData::RuntimeOnly => "runtime-only",
         };
         let source = match account.source {
-            mxr_protocol::AccountSourceData::Runtime => "runtime",
-            mxr_protocol::AccountSourceData::Config => "config",
-            mxr_protocol::AccountSourceData::Both => "runtime + config",
+            mxr_client::types::AccountSourceData::Runtime => "runtime",
+            mxr_client::types::AccountSourceData::Config => "config",
+            mxr_client::types::AccountSourceData::Both => "runtime + config",
         };
         vec![
             Line::from(vec![
@@ -135,7 +135,7 @@ pub fn draw(
                 "Auth: {}",
                 if account.sync.as_ref().is_some_and(|sync| matches!(
                     sync,
-                    mxr_protocol::AccountSyncConfigData::Gmail { .. }
+                    mxr_client::types::AccountSyncConfigData::Gmail { .. }
                 )) {
                     "gmail configured"
                 } else {
@@ -454,12 +454,13 @@ fn build_fields(form: &crate::app::AccountFormState) -> Vec<(&'static str, Strin
             fields.push((
                 "Credential source",
                 match form.gmail_credential_source {
-                    mxr_protocol::GmailCredentialSourceData::Bundled => "Bundled".to_string(),
-                    mxr_protocol::GmailCredentialSourceData::Custom => "Custom".to_string(),
+                    mxr_client::types::GmailCredentialSourceData::Bundled => "Bundled".to_string(),
+                    mxr_client::types::GmailCredentialSourceData::Custom => "Custom".to_string(),
                 },
                 false,
             ));
-            if form.gmail_credential_source == mxr_protocol::GmailCredentialSourceData::Custom {
+            if form.gmail_credential_source == mxr_client::types::GmailCredentialSourceData::Custom
+            {
                 fields.push(("Client ID", form.gmail_client_id.clone(), true));
                 fields.push(("Client Secret", mask(&form.gmail_client_secret), true));
             }
@@ -589,7 +590,7 @@ fn account_field_help_text(label: &str) -> &'static str {
 }
 
 fn format_account_result_lines(
-    result: Option<&mxr_protocol::AccountOperationResult>,
+    result: Option<&mxr_client::types::AccountOperationResult>,
 ) -> Vec<Line<'static>> {
     let Some(result) = result else {
         return Vec::new();
@@ -635,7 +636,7 @@ fn account_operation_status_line(
 
 fn account_result_hint_lines(
     form: &crate::app::AccountFormState,
-    result: Option<&mxr_protocol::AccountOperationResult>,
+    result: Option<&mxr_client::types::AccountOperationResult>,
     theme: &crate::theme::Theme,
 ) -> Vec<Line<'static>> {
     let Some(result) = result else {
@@ -688,7 +689,7 @@ fn push_unique_hint(hints: &mut Vec<String>, hint: Option<String>) {
     }
 }
 
-fn account_result_has_details(result: Option<&mxr_protocol::AccountOperationResult>) -> bool {
+fn account_result_has_details(result: Option<&mxr_client::types::AccountOperationResult>) -> bool {
     let Some(result) = result else {
         return false;
     };
@@ -770,7 +771,7 @@ fn server_result_hint(service: &str, detail: &str, auth_required: bool) -> Optio
     })
 }
 
-fn format_step(label: &str, step: &mxr_protocol::AccountOperationStep) -> String {
+fn format_step(label: &str, step: &mxr_client::types::AccountOperationStep) -> String {
     format!(
         "{label}: {} - {}",
         if step.ok { "ok" } else { "failed" },
@@ -940,7 +941,7 @@ fn draw_resume_new_account_draft_modal(
 fn draw_device_code_overlay(
     frame: &mut Frame,
     area: Rect,
-    session: &mxr_protocol::AuthSessionData,
+    session: &mxr_client::types::AuthSessionData,
     theme: &crate::theme::Theme,
 ) {
     let popup = centered_rect(66, 50, area);
@@ -1016,8 +1017,8 @@ mod tests {
     use mxr_test_support::render_to_string;
     use ratatui::layout::Rect;
 
-    fn fake_account(name: &str) -> mxr_protocol::AccountSummaryData {
-        mxr_protocol::AccountSummaryData {
+    fn fake_account(name: &str) -> mxr_client::types::AccountSummaryData {
+        mxr_client::types::AccountSummaryData {
             identity: None,
             account_id: mxr_core::AccountId::new(),
             key: Some("user".into()),
@@ -1028,8 +1029,8 @@ mod tests {
             send_kind: Some("smtp".into()),
             enabled: true,
             is_default: false,
-            source: mxr_protocol::AccountSourceData::Config,
-            editable: mxr_protocol::AccountEditModeData::Full,
+            source: mxr_client::types::AccountSourceData::Config,
+            editable: mxr_client::types::AccountEditModeData::Full,
             sync: None,
             send: None,
             capabilities: Default::default(),
@@ -1037,10 +1038,10 @@ mod tests {
     }
 
     fn fake_status(
-        account: &mxr_protocol::AccountSummaryData,
+        account: &mxr_client::types::AccountSummaryData,
         healthy: bool,
-    ) -> mxr_protocol::AccountSyncStatus {
-        mxr_protocol::AccountSyncStatus {
+    ) -> mxr_client::types::AccountSyncStatus {
+        mxr_client::types::AccountSyncStatus {
             account_id: account.account_id.clone(),
             account_name: account.name.clone(),
             last_attempt_at: None,

@@ -189,7 +189,7 @@ impl App {
         });
     }
 
-    pub fn resolve_attachment_file(&mut self, file: &mxr_protocol::AttachmentFile) {
+    pub fn resolve_attachment_file(&mut self, file: &mxr_client::types::AttachmentFile) {
         let path = std::path::PathBuf::from(&file.path);
         for attachment in &mut self.mailbox.attachment_panel.attachments {
             if attachment.id == file.attachment_id {

@@ -1,43 +1,26 @@
-use crate::ipc::{ipc_call, IpcRequest};
-use mxr_core::{AccountId, MxrError};
-use mxr_protocol::{
+use crate::ipc::ipc_call;
+use mxr_client::types::{
     AccountConfigData, AccountEditModeData, AccountSendConfigData, AccountSourceData,
-    AccountSummaryData, AccountSyncConfigData, Request, Response, ResponseData,
+    AccountSummaryData, AccountSyncConfigData,
 };
-use tokio::sync::mpsc;
+use mxr_client::{ops, Mxr};
+use mxr_core::{AccountId, MxrError};
 
 pub(crate) async fn load_accounts_page_accounts(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
 ) -> Result<Vec<AccountSummaryData>, MxrError> {
-    match ipc_call(bg, Request::ListAccounts).await {
-        Ok(Response::Ok {
-            data: ResponseData::Accounts { accounts },
-        }) if !accounts.is_empty() => Ok(accounts),
-        Ok(
-            Response::Ok {
-                data: ResponseData::Accounts { .. },
-            }
-            | Response::Error { .. },
-        )
-        | Err(_) => load_config_account_summaries(bg).await,
-        Ok(_) => Err(MxrError::Ipc("unexpected response".into())),
+    match ipc_call(bg, ops::ListAccounts).await {
+        Ok(accounts) if !accounts.is_empty() => Ok(accounts),
+        Ok(_) | Err(_) => load_config_account_summaries(bg).await,
     }
 }
 
-async fn load_config_account_summaries(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
-) -> Result<Vec<AccountSummaryData>, MxrError> {
-    let resp = ipc_call(bg, Request::ListAccountsConfig).await?;
-    match resp {
-        Response::Ok {
-            data: ResponseData::AccountsConfig { accounts },
-        } => Ok(accounts
-            .into_iter()
-            .map(account_config_to_summary)
-            .collect()),
-        Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-        _ => Err(MxrError::Ipc("unexpected response".into())),
-    }
+async fn load_config_account_summaries(bg: &Mxr) -> Result<Vec<AccountSummaryData>, MxrError> {
+    Ok(ipc_call(bg, ops::ListAccountsConfig)
+        .await?
+        .into_iter()
+        .map(account_config_to_summary)
+        .collect())
 }
 
 fn account_config_to_summary(account: AccountConfigData) -> AccountSummaryData {

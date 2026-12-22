@@ -94,7 +94,7 @@ async fn preview_transfer_rejects_changed_session_without_consuming_original_rev
         for _ in 0..7 {
             let (stream, _) = listener.accept().await.expect("accept");
             let mut framed = Framed::new(stream, IpcCodec::new());
-            crate::tests::accept_declaration(&mut framed).await;
+            crate::connection::tests::accept_declaration(&mut framed).await;
         }
     });
     let mut previous = IpcConnection::connect_with(&transport.connector(), ClientKind::Tui)
@@ -175,7 +175,7 @@ async fn portable_upload_rejects_old_daemon_before_opening_client_file() {
     let server = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.expect("accept");
         let mut framed = Framed::new(stream, IpcCodec::new());
-        crate::tests::accept_declaration(&mut framed).await;
+        crate::connection::tests::accept_declaration(&mut framed).await;
         while let Some(Ok(message)) = framed.next().await {
             let IpcPayload::Request(request) = message.payload else {
                 continue;
@@ -231,7 +231,7 @@ async fn portable_upload_sends_bounded_bytes_and_preserves_selected_send_identit
     let server = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.expect("accept");
         let mut framed = Framed::new(stream, IpcCodec::new());
-        crate::tests::accept_declaration(&mut framed).await;
+        crate::connection::tests::accept_declaration(&mut framed).await;
         let mut stored: Option<Draft> = None;
         let mut declaration: Option<DraftAttachment> = None;
         while let Some(Ok(message)) = framed.next().await {
@@ -380,7 +380,7 @@ async fn remote_preview_uses_declarations_without_upload_and_changed_bytes_fail_
     let server = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.expect("accept");
         let mut framed = Framed::new(stream, IpcCodec::new());
-        crate::tests::accept_declaration(&mut framed).await;
+        crate::connection::tests::accept_declaration(&mut framed).await;
         let mut requests = Vec::new();
         while let Some(Ok(message)) = framed.next().await {
             assert!(matches!(

@@ -1538,7 +1538,7 @@ pub(crate) async fn scope_event(
             let allowed = account_id_allowed(state, profile, account_id).await?;
             keep_if(allowed, event)
         }
-        DaemonEvent::ContactsRefreshed => Some(DaemonEvent::ContactsRefreshed),
+        DaemonEvent::ContactsRefreshed | DaemonEvent::MailChanged => Some(event),
         DaemonEvent::Unknown => None,
         DaemonEvent::MutationReconciliationFailed { .. } => None,
         DaemonEvent::ServerStopping { .. } => Some(event),

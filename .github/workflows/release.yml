@@ -479,6 +479,21 @@ jobs:
             bash ./scripts/publish_github_release.sh "${GITHUB_REF_NAME}" CHANGELOG_RELEASE.md
           fi
 
+  crates-io:
+    name: Rust SDK on crates.io
+    runs-on: ubuntu-24.04
+    needs: [plan, github-release]
+    if: needs.plan.outputs.cli_changed == 'true' && needs.github-release.result == 'success'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Publish mxr-client and the crates it needs
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: bash ./scripts/publish_crates.sh
+
   # The tap update runs on Linux: a macOS runner that is cancelled before it gets
   # a machine (seen 2026-11-04) must not leave Homebrew a release behind.
   # It runs after github-release because the formula points at the published

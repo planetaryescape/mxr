@@ -8027,6 +8027,10 @@ export interface components {
               }
             | {
                   /** @enum {string} */
+                  event: "MailChanged";
+              }
+            | {
+                  /** @enum {string} */
                   event: "Unknown";
               };
         /** @enum {string} */

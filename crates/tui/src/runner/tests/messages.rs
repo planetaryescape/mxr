@@ -2,7 +2,8 @@ use super::*;
 use crate::app::ComposeAction;
 use crate::runner::list_messages_request;
 use crate::ui::messages_lens::tests::{page, populated, samir_page};
-use mxr_protocol::{AckPlanData, ModeKindData};
+use mxr_client::types::{AckPlanData, ModeKindData};
+use mxr_client::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {
@@ -10,7 +11,7 @@ fn press(app: &mut App, code: KeyCode) {
     }
 }
 
-fn queued(app: &App) -> Vec<Request> {
+fn queued(app: &App) -> Vec<Command> {
     app.pending_mutation_queue
         .iter()
         .map(|queued| queued.request.clone())
@@ -78,7 +79,7 @@ fn a_second_e_before_the_next_page_arrives_sends_nothing_again() {
     press(&mut app, KeyCode::Char('e'));
     let dones = queued(&app)
         .into_iter()
-        .filter(|request| matches!(request, Request::SetModeDone { .. }))
+        .filter(|request| matches!(request, Command::SetModeDone(ops::SetModeDone { .. })))
         .count();
     assert_eq!(dones, 1, "the page on screen is the one just done");
 }
@@ -108,7 +109,7 @@ fn got_it_previews_counts_down_and_sends_exactly_that_text() {
     assert!(
         matches!(
             sent.as_slice(),
-            [Request::AckMessage { dry_run: false, expect_text: Some(text), thread_id, .. }]
+            [Command::AckMessage(ops::AckMessage { dry_run: false, expect_text: Some(text), thread_id, .. })]
                 if *text == preview.text && *thread_id == preview.thread_id
         ),
         "{sent:?}"
@@ -159,7 +160,7 @@ fn e_is_done_in_messages_for_the_open_topic() {
     assert!(
         matches!(
             sent.as_slice(),
-            [Request::SetModeDone { thread_ids, mode: ModeKindData::Messages, dry_run: false, .. }]
+            [Command::SetModeDone(ops::SetModeDone { thread_ids, mode: ModeKindData::Messages, dry_run: false, .. })]
                 if *thread_ids == vec![thread.clone()]
         ),
         "{sent:?}"
@@ -177,7 +178,7 @@ fn r_on_a_conversation_with_an_unsent_reply_continues_that_draft() {
         .and_then(|page| page.conversation.clone())
         .unwrap();
     let mut data = populated();
-    data.your_turn[0].draft = Some(mxr_protocol::MessagesRowDraftData {
+    data.your_turn[0].draft = Some(mxr_client::types::MessagesRowDraftData {
         draft_id: mxr_core::id::DraftId::new(),
         thread_id: conversation.thread_id.clone(),
         text: "Thursday at ten works".into(),
@@ -203,7 +204,7 @@ fn r_on_a_conversation_with_an_unsent_reply_continues_that_draft() {
     let mut data = populated();
     let other = data.your_turn[0].topics[1].thread_id.clone();
     assert_ne!(other, conversation.thread_id);
-    data.your_turn[0].draft = Some(mxr_protocol::MessagesRowDraftData {
+    data.your_turn[0].draft = Some(mxr_client::types::MessagesRowDraftData {
         draft_id: mxr_core::id::DraftId::new(),
         thread_id: other,
         text: "For the launch checklist".into(),
@@ -332,7 +333,7 @@ fn a_preview_nobody_asked_for_registers_nothing() {
     assert!(app.mailbox.messages_page.ack.is_none());
 }
 
-fn page_of(row: &mxr_protocol::MessagesRowData) -> mxr_protocol::PersonPageData {
+fn page_of(row: &mxr_client::types::MessagesRowData) -> mxr_client::types::PersonPageData {
     let mut page = samir_page();
     let topic = row.topics[0].clone();
     let conversation = page.conversation.as_mut().unwrap();
@@ -343,7 +344,7 @@ fn page_of(row: &mxr_protocol::MessagesRowData) -> mxr_protocol::PersonPageData 
     page
 }
 
-fn answer(app: &mut App, page: mxr_protocol::PersonPageData) {
+fn answer(app: &mut App, page: mxr_client::types::PersonPageData) {
     let (row_id, topic) = app.mailbox.messages_page.pending_person.take().unwrap();
     app.set_person_page(row_id, topic, page);
 }
@@ -355,7 +356,7 @@ fn selected_row_id(app: &App) -> Option<String> {
 fn dones(app: &App) -> usize {
     queued(app)
         .into_iter()
-        .filter(|request| matches!(request, Request::SetModeDone { .. }))
+        .filter(|request| matches!(request, Command::SetModeDone(ops::SetModeDone { .. })))
         .count()
 }
 
@@ -412,7 +413,7 @@ fn ctrl_f_picks_unread_and_the_list_request_carries_it() {
     );
     assert!(matches!(
         list_messages_request(filter),
-        Request::ListMessages { turn: None, filter: sent, .. } if sent.unread && !sent.past_pace
+        ops::ListMessages { turn: None, filter: sent, .. } if sent.unread && !sent.past_pace
     ));
 
     press(&mut app, KeyCode::Enter);

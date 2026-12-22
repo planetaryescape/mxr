@@ -153,6 +153,7 @@ pub(crate) fn event_for_daemon_event(event: &DaemonEvent) -> Option<ChimeEvent> 
         | DaemonEvent::ModesChanged { .. }
         | DaemonEvent::AccountAddressesChanged { .. }
         | DaemonEvent::ContactsRefreshed
+        | DaemonEvent::MailChanged
         | DaemonEvent::Unknown
         | DaemonEvent::AssistantUpdated { .. } => None,
     }

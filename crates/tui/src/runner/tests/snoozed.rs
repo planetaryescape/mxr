@@ -1,5 +1,6 @@
 use super::*;
 use chrono::{Duration, Utc};
+use mxr_client::{ops, Command};
 
 fn press(app: &mut App, c: char) {
     let modifiers = if c.is_ascii_uppercase() {
@@ -27,7 +28,7 @@ fn screen(app: &mut App) -> String {
         .join("\n")
 }
 
-fn queued(app: &App) -> Vec<Request> {
+fn queued(app: &App) -> Vec<Command> {
     app.pending_mutation_queue
         .iter()
         .map(|queued| queued.request.clone())
@@ -127,7 +128,7 @@ fn w_wakes_every_snoozed_message_in_the_lit_conversation() {
     let woken: Vec<MessageId> = queued(&app)
         .into_iter()
         .map(|request| match request {
-            Request::Unsnooze { message_id } => message_id,
+            Command::Unsnooze(ops::Unsnooze { message_id }) => message_id,
             other => panic!("expected unsnooze, got {other:?}"),
         })
         .collect();
@@ -152,10 +153,10 @@ fn the_lists_mail_keys_act_on_the_lit_snoozed_conversation() {
         .as_ref()
         .expect("the archive preview");
     match &confirm.request {
-        Request::Mutation {
+        Command::Mutation(ops::Mutation {
             mutation: MutationCommand::Archive { message_ids },
             ..
-        } => assert_eq!(
+        }) => assert_eq!(
             message_ids,
             &thread.iter().map(|env| env.id.clone()).collect::<Vec<_>>()
         ),

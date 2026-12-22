@@ -300,6 +300,9 @@ pub async fn run_daemon_with_overrides(bridge_overrides: BridgeOverrides) -> any
         ));
         state.register_background_task("contacts_refreshed_announcer", announcer_handle);
 
+        let mail_changed_handle = tokio::spawn(loops::mail_changed_announcer(state.clone()));
+        state.register_background_task("mail_changed_announcer", mail_changed_handle);
+
         let wrapped_warmer_state = state.clone();
         let wrapped_warmer_shutdown = state.shutdown_receiver();
         let wrapped_warmer_handle = tokio::spawn(loops::wrapped_warmer_loop(

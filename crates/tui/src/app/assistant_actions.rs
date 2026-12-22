@@ -4,11 +4,12 @@
 //! conversation's text says.
 
 use super::*;
-use mxr_protocol::{
+use mxr_client::types::{
     AssistantAnswerData, AssistantConversationData, AssistantDecisionData,
     AssistantDecisionKindData, AssistantLinkData, AssistantPendingData, AssistantProgressData,
     AssistantStatusData, AssistantViewContextData,
 };
+use mxr_client::{ops, Command, Reply};
 use ratatui::crossterm::event::KeyEvent;
 
 const HISTORY_LIMIT: u32 = 30;
@@ -293,10 +294,10 @@ impl App {
                     self.assistant.error = None;
                     self.assistant.queue(
                         AssistantCall::DeletePreview,
-                        Request::DeleteAssistantConversation {
+                        Command::DeleteAssistantConversation(ops::DeleteAssistantConversation {
                             conversation_id,
                             dry_run: true,
-                        },
+                        }),
                     );
                 }
             }
@@ -336,10 +337,10 @@ impl App {
                 self.assistant.error = None;
                 self.assistant.queue(
                     AssistantCall::SetModel,
-                    Request::SetAssistantModel {
+                    Command::SetAssistantModel(ops::SetAssistantModel {
                         model,
                         dry_run: false,
-                    },
+                    }),
                 );
             }
             KeyCode::Esc | KeyCode::Char('q') => {
@@ -361,10 +362,10 @@ impl App {
                     self.assistant.prompt = None;
                     self.assistant.queue(
                         AssistantCall::Delete,
-                        Request::DeleteAssistantConversation {
+                        Command::DeleteAssistantConversation(ops::DeleteAssistantConversation {
                             conversation_id,
                             dry_run: false,
-                        },
+                        }),
                     );
                 }
                 ConfirmKey::Keep => self.assistant.prompt = None,
@@ -497,10 +498,10 @@ impl App {
         self.assistant.error = None;
         self.assistant.queue(
             AssistantCall::Conversation,
-            Request::AssistantDecide {
+            Command::AssistantDecide(ops::AssistantDecide {
                 conversation_id,
                 decisions: vec![AssistantDecisionData { call_id, decision }],
-            },
+            }),
         );
     }
 
@@ -513,11 +514,11 @@ impl App {
         let assistant = &mut self.assistant;
         assistant.queue(
             AssistantCall::Conversation,
-            Request::AssistantSend {
+            Command::AssistantSend(ops::AssistantSend {
                 conversation_id: assistant.conversation_id.clone(),
                 message: message.clone(),
                 context,
-            },
+            }),
         );
         assistant.input.clear();
         assistant.input_sent = Some(message);
@@ -556,7 +557,7 @@ impl App {
         if let Some(conversation_id) = self.assistant.conversation_id.clone() {
             self.assistant.queue(
                 AssistantCall::Conversation,
-                Request::AssistantCancel { conversation_id },
+                Command::AssistantCancel(ops::AssistantCancel { conversation_id }),
             );
         }
     }
@@ -567,7 +568,7 @@ impl App {
             assistant.open = true;
             assistant.queue(
                 AssistantCall::Availability,
-                Request::GetAssistantAvailability,
+                Command::GetAssistantAvailability(ops::GetAssistantAvailability),
             );
             assistant.refetch();
         }
@@ -622,9 +623,9 @@ impl App {
                 });
                 self.assistant.queue(
                     AssistantCall::List,
-                    Request::ListAssistantConversations {
+                    Command::ListAssistantConversations(ops::ListAssistantConversations {
                         limit: Some(HISTORY_LIMIT),
-                    },
+                    }),
                 );
             }
             Action::OpenAssistantModels => {
@@ -636,8 +637,10 @@ impl App {
                     loading: true,
                     ..AssistantModelsState::default()
                 });
-                self.assistant
-                    .queue(AssistantCall::Models, Request::GetAssistantModels);
+                self.assistant.queue(
+                    AssistantCall::Models,
+                    Command::GetAssistantModels(ops::GetAssistantModels),
+                );
             }
             Action::ToggleAssistantTrust => {
                 let Some(conversation) = self.assistant.conversation.as_ref() else {
@@ -649,10 +652,10 @@ impl App {
                 let conversation_id = conversation.id.clone();
                 self.assistant.queue(
                     AssistantCall::Conversation,
-                    Request::SetAssistantAutoApprove {
+                    Command::SetAssistantAutoApprove(ops::SetAssistantAutoApprove {
                         conversation_id,
                         enabled,
-                    },
+                    }),
                 );
                 self.status_message = Some(if enabled {
                     "Reversible changes will run without asking in this conversation".into()
@@ -673,10 +676,10 @@ impl App {
                 self.assistant.focus = AssistantFocus::Pane;
                 self.assistant.queue(
                     AssistantCall::DeletePreview,
-                    Request::DeleteAssistantConversation {
+                    Command::DeleteAssistantConversation(ops::DeleteAssistantConversation {
                         conversation_id,
                         dry_run: true,
-                    },
+                    }),
                 );
             }
             _ => {}
@@ -763,14 +766,14 @@ impl App {
     pub(crate) fn apply_assistant_result(
         &mut self,
         call: AssistantCall,
-        result: Result<ResponseData, MxrError>,
+        result: Result<Reply, MxrError>,
     ) {
         if let AssistantCall::Refetch { conversation_id } = &call {
             let again = self.assistant.refetch_settled();
             let current = self.assistant.conversation_id.as_deref() == Some(conversation_id);
             if current {
                 match result {
-                    Ok(ResponseData::AssistantConversation { conversation }) => {
+                    Ok(Reply::AssistantConversation { conversation }) => {
                         self.settle_assistant_conversation(conversation);
                     }
                     Ok(_) => {}
@@ -783,25 +786,19 @@ impl App {
             return;
         }
         match (call, result) {
-            (
-                AssistantCall::Availability,
-                Ok(ResponseData::AssistantAvailability { availability }),
-            ) => {
+            (AssistantCall::Availability, Ok(Reply::AssistantAvailability { availability })) => {
                 if !availability.available && self.assistant.focus == AssistantFocus::Input {
                     self.assistant.focus = AssistantFocus::Pane;
                 }
                 self.assistant.availability = Some(availability);
             }
-            (
-                AssistantCall::Conversation,
-                Ok(ResponseData::AssistantConversation { conversation }),
-            ) => {
+            (AssistantCall::Conversation, Ok(Reply::AssistantConversation { conversation })) => {
                 self.assistant.sending = false;
                 self.assistant.busy = false;
                 self.assistant.input_sent = None;
                 self.settle_assistant_conversation(conversation);
             }
-            (AssistantCall::Models, Ok(ResponseData::AssistantModels { models })) => {
+            (AssistantCall::Models, Ok(Reply::AssistantModels { models })) => {
                 if let Some(picker) = self.assistant.models.as_mut() {
                     picker.loading = false;
                     picker.selected = models
@@ -812,7 +809,7 @@ impl App {
                     picker.models = Some(models);
                 }
             }
-            (AssistantCall::SetModel, Ok(ResponseData::AssistantModelChange { change })) => {
+            (AssistantCall::SetModel, Ok(Reply::AssistantModelChange { change })) => {
                 self.assistant.models = None;
                 let current = change.models.current.clone().unwrap_or_default();
                 let label = change
@@ -827,10 +824,10 @@ impl App {
                 )));
                 self.assistant.queue(
                     AssistantCall::Availability,
-                    Request::GetAssistantAvailability,
+                    Command::GetAssistantAvailability(ops::GetAssistantAvailability),
                 );
             }
-            (AssistantCall::List, Ok(ResponseData::AssistantConversations { conversations })) => {
+            (AssistantCall::List, Ok(Reply::AssistantConversations { conversations })) => {
                 if let Some(list) = self.assistant.list.as_mut() {
                     list.loading = false;
                     list.selected = conversations
@@ -842,7 +839,7 @@ impl App {
                     list.conversations = conversations;
                 }
             }
-            (AssistantCall::DeletePreview, Ok(ResponseData::AssistantDelete { delete })) => {
+            (AssistantCall::DeletePreview, Ok(Reply::AssistantDelete { delete })) => {
                 let open = self.assistant.conversation_id.as_deref()
                     == Some(delete.conversation_id.as_str());
                 let listed = self.assistant.list.as_ref().is_some_and(|list| {
@@ -857,7 +854,7 @@ impl App {
                     ));
                 }
             }
-            (AssistantCall::Delete, Ok(ResponseData::AssistantDelete { delete })) => {
+            (AssistantCall::Delete, Ok(Reply::AssistantDelete { delete })) => {
                 if delete.deleted {
                     if self.assistant.conversation_id.as_deref()
                         == Some(delete.conversation_id.as_str())

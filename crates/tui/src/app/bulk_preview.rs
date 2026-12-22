@@ -1,10 +1,11 @@
 use super::*;
 use crate::ui::sanitize::one_line;
-use mxr_protocol::MutationCommand;
+use mxr_client::types::MutationCommand;
+use mxr_client::{ops, Command};
 use std::collections::HashSet;
 
-pub(crate) fn request_message_ids(request: &Request) -> Vec<MessageId> {
-    let Request::Mutation { mutation, .. } = request else {
+pub(crate) fn request_message_ids(request: &Command) -> Vec<MessageId> {
+    let Command::Mutation(ops::Mutation { mutation, .. }) = request else {
         return Vec::new();
     };
     let ids = match mutation {
@@ -22,7 +23,7 @@ pub(crate) fn request_message_ids(request: &Request) -> Vec<MessageId> {
 }
 
 impl App {
-    pub(crate) fn bulk_preview(&self, request: &Request) -> BulkPreview {
+    pub(crate) fn bulk_preview(&self, request: &Command) -> BulkPreview {
         let wanted: HashSet<MessageId> = request_message_ids(request).into_iter().collect();
         let source: &[Envelope] = if self.screen == Screen::Search {
             &self.search.page.results

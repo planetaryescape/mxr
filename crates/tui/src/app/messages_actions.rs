@@ -7,10 +7,11 @@ use crate::app::state::{
 };
 use crate::ui::messages_lens::topic_label;
 use chrono::Offset as _;
+use mxr_client::types::{AckPlanData, MessagesData, MessagesRowData, ModeKindData, PersonPageData};
+use mxr_client::{ops, Command};
 use mxr_core::id::ThreadId;
-use mxr_protocol::{AckPlanData, MessagesData, MessagesRowData, ModeKindData, PersonPageData};
 
-pub(crate) const MESSAGES_MODE: &str = mxr_protocol::MESSAGES_GUIDE.mode;
+pub(crate) const MESSAGES_MODE: &str = mxr_client::types::MESSAGES_GUIDE.mode;
 
 pub(crate) struct MessagesTopic {
     pub account_id: mxr_core::AccountId,
@@ -45,9 +46,9 @@ impl App {
                 self.cancel_messages_ack();
                 let next = match self.mailbox.messages_page.filter.turn {
                     None => 1,
-                    Some(mxr_protocol::MessagesTurnData::All) => 2,
-                    Some(mxr_protocol::MessagesTurnData::Mine) => 3,
-                    Some(mxr_protocol::MessagesTurnData::Theirs) => 0,
+                    Some(mxr_client::types::MessagesTurnData::All) => 2,
+                    Some(mxr_client::types::MessagesTurnData::Mine) => 3,
+                    Some(mxr_client::types::MessagesTurnData::Theirs) => 0,
                 };
                 self.apply_messages_filter_choice(next);
             }
@@ -60,14 +61,14 @@ impl App {
         self.enter_mode_view(MailboxView::People);
         let page = &mut self.mailbox.messages_page;
         page.focus = MessagesFocus::List;
-        if page.filter != mxr_protocol::MessagesFilterData::default() {
+        if page.filter != mxr_client::types::MessagesFilterData::default() {
             page.messages = None;
             page.page = None;
             page.page_for = None;
             page.pending_person = None;
             page.person_target = None;
         }
-        page.filter = mxr_protocol::MessagesFilterData::default();
+        page.filter = mxr_client::types::MessagesFilterData::default();
         page.pending_refresh = true;
         self.mailbox.pending_rail_refresh = true;
     }
@@ -124,7 +125,7 @@ impl App {
     pub(crate) fn set_messages(
         &mut self,
         messages: MessagesData,
-        guide: Option<mxr_protocol::ModeGuideData>,
+        guide: Option<mxr_client::types::ModeGuideData>,
     ) {
         let page = &mut self.mailbox.messages_page;
         if messages.filter != page.filter {
@@ -293,7 +294,7 @@ impl App {
         let row = self.selected_messages_row()?;
         let who = row.person.as_ref().map_or_else(
             || row.title.clone(),
-            mxr_protocol::PersonRefData::first_name,
+            mxr_client::types::PersonRefData::first_name,
         );
         let page = self.mailbox.messages_page.page_for_row(row);
         if let Some(conversation) = page.and_then(|page| page.conversation.as_ref()) {
@@ -335,7 +336,7 @@ impl App {
                     .map(|c| {
                         c.messages
                             .iter()
-                            .filter(|m| m.layout == mxr_protocol::MessageLayoutData::Letter)
+                            .filter(|m| m.layout == mxr_client::types::MessageLayoutData::Letter)
                             .map(|m| m.message_id.clone())
                             .collect()
                     })
@@ -374,7 +375,7 @@ impl App {
         let to = plan
             .to
             .first()
-            .map(|address| mxr_protocol::first_name(address.name.as_deref(), &address.email))
+            .map(|address| mxr_client::types::first_name(address.name.as_deref(), &address.email))
             .unwrap_or_default();
         let send_at = now + std::time::Duration::from_secs(u64::from(plan.countdown_seconds));
         self.mailbox.messages_page.ack = Some(AckCountdown { plan, to, send_at });
@@ -398,12 +399,12 @@ impl App {
         }
         self.mailbox.messages_page.mark_done(&ack.plan.thread_id);
         self.queue_mutation(
-            Request::AckMessage {
+            Command::AckMessage(ops::AckMessage {
                 thread_id: ack.plan.thread_id.clone(),
                 dry_run: false,
                 expect_text: Some(ack.plan.text.clone()),
                 preview_token: ack.plan.preview_token.clone(),
-            },
+            }),
             MutationEffect::Messages(format!(
                 "Sent got it to {}",
                 crate::ui::sanitize::one_line(&ack.to)
@@ -484,7 +485,7 @@ impl App {
         let open: std::collections::HashSet<&ThreadId> = row
             .topics
             .iter()
-            .filter(|t| t.state != mxr_protocol::TopicStateData::Done)
+            .filter(|t| t.state != mxr_client::types::TopicStateData::Done)
             .map(|t| &t.thread_id)
             .collect();
         let still_open = |id: &ThreadId| *id != topic.thread_id && open.contains(&id);
@@ -541,21 +542,21 @@ impl App {
         let label = crate::ui::sanitize::one_line(person.label());
         let (request, status) = if row.pinned {
             (
-                Request::UnwatchCadence {
+                Command::UnwatchCadence(ops::UnwatchCadence {
                     account_id,
                     email: person.id.clone(),
-                },
+                }),
                 format!("Unpinned {label}"),
             )
         } else {
             (
-                Request::WatchCadence {
+                Command::WatchCadence(ops::WatchCadence {
                     account_id,
                     email: person.id.clone(),
                     expected_days: None,
                     note: None,
                     allow_list_sender: false,
-                },
+                }),
                 format!("Pinned {label}"),
             )
         };
@@ -657,12 +658,12 @@ impl App {
         let previous_view = page.filter.turn;
         match cursor {
             0 => page.filter.turn = None,
-            1 => page.filter.turn = Some(mxr_protocol::MessagesTurnData::All),
-            2 => page.filter.turn = Some(mxr_protocol::MessagesTurnData::Mine),
-            3 => page.filter.turn = Some(mxr_protocol::MessagesTurnData::Theirs),
+            1 => page.filter.turn = Some(mxr_client::types::MessagesTurnData::All),
+            2 => page.filter.turn = Some(mxr_client::types::MessagesTurnData::Mine),
+            3 => page.filter.turn = Some(mxr_client::types::MessagesTurnData::Theirs),
             4 => page.filter.unread = !page.filter.unread,
             5 => page.filter.past_pace = !page.filter.past_pace,
-            6 => page.filter = mxr_protocol::MessagesFilterData::default(),
+            6 => page.filter = mxr_client::types::MessagesFilterData::default(),
             _ => return,
         }
         if previous_view != page.filter.turn {

@@ -1,6 +1,7 @@
 use super::*;
 use crate::action::{action_allowed_in_context, UiContext};
 use crate::app::{AccountFormMode, AnalyticsView, AssistantFocus, RulesPanel, StorageMode};
+use mxr_client::{ops, Command};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
@@ -281,7 +282,7 @@ fn every_screen_with_keys_is_probed() {
 
 #[test]
 fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
-    use mxr_protocol::{DeliveryData, Request};
+    use mxr_client::types::DeliveryData;
     let mut app = App::new();
     let parcel = |name: &str| DeliveryData {
         id: mxr_core::DeliveryId::new(),
@@ -316,7 +317,7 @@ fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
     let dismiss = app.pending_delivery_change.take().expect("a dismiss");
     assert!(matches!(
         &dismiss.request,
-        Request::DismissDelivery { delivery_id } if *delivery_id == rows[1].id
+        Command::DismissDelivery(ops::DismissDelivery { delivery_id }) if *delivery_id == rows[1].id
     ));
     app.delivery_changed(dismiss, Ok(()), Ok(rows[..1].to_vec()));
 
@@ -324,7 +325,7 @@ fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
     let reopen = app.pending_delivery_change.take().expect("a reopen");
     assert!(matches!(
         &reopen.request,
-        Request::ReopenDelivery { delivery_id } if *delivery_id == rows[1].id
+        Command::ReopenDelivery(ops::ReopenDelivery { delivery_id }) if *delivery_id == rows[1].id
     ));
     app.delivery_changed(
         reopen,

@@ -2,13 +2,14 @@ use super::input::plain_or_shift;
 use super::key_dispatch::DefinedKey;
 use super::*;
 use crate::app::state::{TodoListFetch, TodoPanel, TodoPromptKind, TodoPromptState};
-use mxr_protocol::{
+use mxr_client::types::{
     TodoCatchupDecisionData, TodoChangeData, TodoData, TodoEditData, TodoStateActionData,
 };
+use mxr_client::{ops, Command, Reply};
 
 const CORRECT_REASONS: usize = 4;
 
-pub(crate) const TODO_MODE: &str = mxr_protocol::TODO_GUIDE.mode;
+pub(crate) const TODO_MODE: &str = mxr_client::types::TODO_GUIDE.mode;
 
 impl App {
     pub(super) fn apply_todo_action(&mut self, action: Action) {
@@ -39,13 +40,17 @@ impl App {
             Action::TodoSendToMicrosoft => self.microsoft_todo_request(false),
             Action::TodoSyncMicrosoft => self.microsoft_todo_request(true),
             Action::TodoConfirmResolution => {
-                self.resolve_selected_suggestion(mxr_protocol::TodoResolutionActionData::Accept);
+                self.resolve_selected_suggestion(
+                    mxr_client::types::TodoResolutionActionData::Accept,
+                );
             }
             Action::TodoDismissResolution => {
-                self.resolve_selected_suggestion(mxr_protocol::TodoResolutionActionData::Dismiss);
+                self.resolve_selected_suggestion(
+                    mxr_client::types::TodoResolutionActionData::Dismiss,
+                );
             }
             Action::TodoUndoResolution => {
-                self.resolve_selected_suggestion(mxr_protocol::TodoResolutionActionData::Undo);
+                self.resolve_selected_suggestion(mxr_client::types::TodoResolutionActionData::Undo);
             }
             Action::TodoOpenExpired => self.show_todo_panel(TodoPanel::Expired),
             Action::TodoOpenCatchup => self.show_todo_panel(TodoPanel::Catchup),
@@ -80,7 +85,8 @@ impl App {
         page.microsoft_preview = None;
         page.microsoft_sync_preview = None;
         if !page.microsoft_busy {
-            page.pending_microsoft = Some(mxr_protocol::Request::GetMicrosoftTodoStatus);
+            page.pending_microsoft =
+                Some(Command::GetMicrosoftTodoStatus(ops::GetMicrosoftTodoStatus));
             page.microsoft_busy = true;
         }
     }
@@ -91,7 +97,7 @@ impl App {
             && self.mailbox.active_pane == ActivePane::MailList
     }
 
-    pub(crate) fn help_mode_guide(&self) -> Option<&mxr_protocol::ModeGuideData> {
+    pub(crate) fn help_mode_guide(&self) -> Option<&mxr_client::types::ModeGuideData> {
         if self.screen != Screen::Mailbox {
             return None;
         }
@@ -116,8 +122,8 @@ impl App {
 
     pub(crate) fn set_todo_runway(
         &mut self,
-        runway: mxr_protocol::TodoRunwayData,
-        guide: Option<mxr_protocol::ModeGuideData>,
+        runway: mxr_client::types::TodoRunwayData,
+        guide: Option<mxr_client::types::ModeGuideData>,
     ) {
         let page = &mut self.mailbox.todo_page;
         page.expired_on_open = page.expired_on_open.max(runway.expired_since_last_looked);
@@ -133,7 +139,7 @@ impl App {
         self.clamp_todo_cursor();
     }
 
-    pub(crate) fn set_todo_catchup(&mut self, catchup: mxr_protocol::TodoCatchupData) {
+    pub(crate) fn set_todo_catchup(&mut self, catchup: mxr_client::types::TodoCatchupData) {
         self.mailbox.todo_page.catchup = Some(catchup);
         self.clamp_todo_cursor();
     }
@@ -203,12 +209,12 @@ impl App {
         self.mailbox.todo_page.pending_resolution = Some((
             todo.id.clone(),
             resolution.id.clone(),
-            mxr_protocol::TodoResolutionActionData::Preview,
+            mxr_client::types::TodoResolutionActionData::Preview,
         ));
         self.status_message = Some("Checking this exact email and to-do…".into());
     }
 
-    fn resolve_selected_suggestion(&mut self, action: mxr_protocol::TodoResolutionActionData) {
+    fn resolve_selected_suggestion(&mut self, action: mxr_client::types::TodoResolutionActionData) {
         let selected = self
             .mailbox
             .todo_page
@@ -220,10 +226,10 @@ impl App {
                     todo.resolution
                         .as_ref()
                         .filter(|resolution| match action {
-                            mxr_protocol::TodoResolutionActionData::Undo => {
+                            mxr_client::types::TodoResolutionActionData::Undo => {
                                 resolution.status == "accepted"
                             }
-                            mxr_protocol::TodoResolutionActionData::Dismiss => {
+                            mxr_client::types::TodoResolutionActionData::Dismiss => {
                                 resolution.status == "pending"
                             }
                             _ => false,
@@ -235,12 +241,12 @@ impl App {
             return;
         };
         self.queue_mutation(
-            Request::ResolveTodoSuggestion {
+            Command::ResolveTodoSuggestion(ops::ResolveTodoSuggestion {
                 todo_id,
                 suggestion_id,
                 action,
                 dry_run: false,
-            },
+            }),
             MutationEffect::Todo("Resolution updated".into()),
             "Updating…".into(),
         );
@@ -322,13 +328,13 @@ impl App {
         }
         if let Some(revision) = &todo.seen_revision {
             self.queue_mutation(
-                Request::SetModeRowSeen {
+                Command::SetModeRowSeen(ops::SetModeRowSeen {
                     account_id: todo.account_id.clone(),
-                    mode: mxr_protocol::ModeKindData::Todo,
+                    mode: mxr_client::types::ModeKindData::Todo,
                     row_id: todo.id.clone(),
                     revision: revision.clone(),
                     dry_run: false,
-                },
+                }),
                 MutationEffect::ModeDone(String::new()),
                 String::new(),
             );
@@ -352,11 +358,11 @@ impl App {
         };
         self.remove_todo_rows(std::slice::from_ref(&todo.id));
         self.queue_mutation(
-            Request::SetTodoState {
+            Command::SetTodoState(ops::SetTodoState {
                 todo_ids: vec![todo.id],
                 action,
                 dry_run: false,
-            },
+            }),
             MutationEffect::Todo(status),
             progress.into(),
         );
@@ -516,9 +522,9 @@ impl App {
         let request = match &prompt.kind {
             TodoPromptKind::Correct { todo_id } => {
                 let reason = match input.as_str() {
-                    "1" => mxr_protocol::TodoCorrectionData::NotATodo,
-                    "2" => mxr_protocol::TodoCorrectionData::NotMine,
-                    "3" => mxr_protocol::TodoCorrectionData::AlreadyDone,
+                    "1" => mxr_client::types::TodoCorrectionData::NotATodo,
+                    "2" => mxr_client::types::TodoCorrectionData::NotMine,
+                    "3" => mxr_client::types::TodoCorrectionData::AlreadyDone,
                     "4" => {
                         let todo_id = todo_id.clone();
                         prompt.kind = TodoPromptKind::Edit { todo_id };
@@ -534,28 +540,28 @@ impl App {
                     }
                 };
                 (
-                    Request::CorrectTodo {
+                    Command::CorrectTodo(ops::CorrectTodo {
                         time_zone: None,
                         todo_id: todo_id.clone(),
                         reason,
                         edits: vec![],
                         dry_run: false,
-                    },
+                    }),
                     "Correction saved".into(),
                 )
             }
             TodoPromptKind::Edit { todo_id } => match input.split_once('=') {
                 Some((field, value)) if !field.trim().is_empty() => (
-                    Request::CorrectTodo {
+                    Command::CorrectTodo(ops::CorrectTodo {
                         time_zone: None,
-                        reason: mxr_protocol::TodoCorrectionData::WrongDetails,
+                        reason: mxr_client::types::TodoCorrectionData::WrongDetails,
                         todo_id: todo_id.clone(),
                         edits: vec![TodoEditData {
                             field: field.trim().to_string(),
                             value: value.trim().to_string(),
                         }],
                         dry_run: false,
-                    },
+                    }),
                     format!("Changed {}. The row is yours now", field.trim()),
                 ),
                 _ => {
@@ -570,20 +576,20 @@ impl App {
                     return;
                 }
                 (
-                    Request::CreateTodo {
+                    Command::CreateTodo(ops::CreateTodo {
                         message_id: message_id.clone(),
                         title: input,
                         kind: None,
                         due: None,
                         time_zone: None,
                         dry_run: false,
-                    },
+                    }),
                     "Added to Todos (g x)".to_string(),
                 )
             }
         };
         let (request, status) = request;
-        let retain = matches!(request, Request::CorrectTodo { .. });
+        let retain = matches!(request, Command::CorrectTodo(ops::CorrectTodo { .. }));
         let id = self.queue_mutation(request, MutationEffect::Todo(status), "Saving...".into());
         if retain {
             if let Some(prompt) = self.mailbox.todo_page.prompt.as_mut() {
@@ -613,11 +619,11 @@ impl App {
         };
         self.remove_todo_rows(std::slice::from_ref(&todo.id));
         self.queue_mutation(
-            Request::SetTodoCatchup {
+            Command::SetTodoCatchup(ops::SetTodoCatchup {
                 account_id: None,
                 decision,
                 dry_run: false,
-            },
+            }),
             MutationEffect::Todo(status),
             "Saving...".into(),
         );
@@ -640,11 +646,11 @@ impl App {
         self.remove_todo_rows(&todo_ids);
         let count = todo_ids.len();
         self.queue_mutation(
-            Request::SetTodoCatchup {
+            Command::SetTodoCatchup(ops::SetTodoCatchup {
                 account_id: None,
                 decision: TodoCatchupDecisionData::LetGo { todo_ids },
                 dry_run: false,
-            },
+            }),
             MutationEffect::Todo(format!("Let go of {count}. They're in the Expired list")),
             "Letting go...".into(),
         );
@@ -833,42 +839,42 @@ impl App {
                     preview.results.iter().any(|item| item.todo_id == todo.id)
                 }) && page.microsoft_sync_review_visible.replace(false)
                     && page.panel == TodoPanel::Runway;
-            mxr_protocol::Request::SyncMicrosoftTodos {
+            Command::SyncMicrosoftTodos(ops::SyncMicrosoftTodos {
                 account_id: Some(todo.account_id.clone()),
                 todo_id: Some(todo.id),
                 dry_run: !confirmed,
-            }
+            })
         } else if let Some(preview) = preview.filter(|preview| preview.state == "preview") {
-            mxr_protocol::Request::SendTodoToMicrosoft {
+            Command::SendTodoToMicrosoft(ops::SendTodoToMicrosoft {
                 account_id: Some(todo.account_id.clone()),
                 todo_id: todo.id,
                 dry_run: false,
                 fingerprint: Some(preview.fingerprint.clone()),
-            }
+            })
         } else {
-            mxr_protocol::Request::SendTodoToMicrosoft {
+            Command::SendTodoToMicrosoft(ops::SendTodoToMicrosoft {
                 account_id: Some(todo.account_id.clone()),
                 todo_id: todo.id,
                 dry_run: true,
                 fingerprint: None,
-            }
+            })
         });
         page.microsoft_busy = true;
     }
 
-    pub(crate) fn microsoft_todo_answer(&mut self, answer: mxr_protocol::ResponseData) {
+    pub(crate) fn microsoft_todo_answer(&mut self, answer: mxr_client::Reply) {
         self.mailbox.todo_page.microsoft_busy = false;
         match answer {
-            mxr_protocol::ResponseData::MicrosoftTodoStatus { status } => {
+            Reply::MicrosoftTodoStatus { status } => {
                 self.mailbox.todo_page.microsoft_status = Some(status);
             }
-            mxr_protocol::ResponseData::MicrosoftTodoSend { result } => {
+            Reply::MicrosoftTodoSend { result } => {
                 self.mailbox.todo_page.microsoft_scroll = 0;
                 self.mailbox.todo_page.microsoft_review_visible.set(false);
                 self.status_message = Some(result.summary.clone());
                 self.mailbox.todo_page.microsoft_preview = Some(result);
             }
-            mxr_protocol::ResponseData::MicrosoftTodoSync { sync } => {
+            Reply::MicrosoftTodoSync { sync } => {
                 self.mailbox
                     .todo_page
                     .microsoft_sync_review_visible

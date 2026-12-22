@@ -1,11 +1,12 @@
 use super::*;
+use mxr_client::{ops, Command};
 
-pub(super) fn archive_request_ids(request: &Request) -> Option<&[MessageId]> {
+pub(super) fn archive_request_ids(request: &Command) -> Option<&[MessageId]> {
     match request {
-        Request::Mutation {
+        Command::Mutation(ops::Mutation {
             mutation: MutationCommand::Archive { message_ids },
             ..
-        } => Some(message_ids),
+        }) => Some(message_ids),
         _ => None,
     }
 }

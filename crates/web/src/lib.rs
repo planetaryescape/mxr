@@ -2884,6 +2884,7 @@ fn map_bridge_error(error: ClientError) -> BridgeError {
         ClientError::Closed => BridgeError::Ipc("connection closed".into()),
         ClientError::Io(source) => BridgeError::Ipc(source.to_string()),
         ClientError::DaemonIncompatible { message } => BridgeError::Ipc(message),
+        error @ ClientError::SelectionChanged => BridgeError::Ipc(error.to_string()),
         ClientError::UnexpectedFrame {
             is_response: false, ..
         } => BridgeError::UnexpectedResponse,

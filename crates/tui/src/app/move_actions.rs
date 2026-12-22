@@ -3,10 +3,11 @@ use super::*;
 use crate::app::state::{
     ArrivalsListFetch, ArrivalsListState, MoveMenu, MoveOption, NowRow, SenderAsk, UpdatesRow,
 };
-use mxr_protocol::{
+use mxr_client::types::{
     ArrivalBucketData, ArrivalItemData, ArrivalListData, ArrivalsData, ModeKindData,
     MoveOutcomeData, SenderKindData,
 };
+use mxr_client::{ops, Command};
 
 pub(crate) const fn new_sender_key(kind: SenderKindData) -> char {
     match kind {
@@ -280,11 +281,11 @@ impl App {
             answer.label
         );
         self.queue_mutation(
-            Request::SetSenderKind {
+            Command::SetSenderKind(ops::SetSenderKind {
                 account_id: question.account_id.clone(),
                 sender_email: question.sender_email.clone(),
                 kind: Some(kind),
-            },
+            }),
             MutationEffect::ModeDone(status),
             "Saving...".into(),
         );
@@ -322,13 +323,13 @@ impl App {
             format!("Moving to {}...", mode.name())
         };
         self.queue_mutation(
-            Request::MoveMessage {
+            Command::MoveMessage(ops::MoveMessage {
                 message_id,
                 mode,
                 sender,
                 dry_run: false,
                 source: not_sure.then(|| "not_sure".to_string()),
-            },
+            }),
             MutationEffect::ModeDone(String::new()),
             status,
         );

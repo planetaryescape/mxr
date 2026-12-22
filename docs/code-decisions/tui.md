@@ -56,7 +56,7 @@ Paths are relative to the repository root.
 
 ### Reply-context prewarm runs on its own daemon connection
 **Chosen**: the prewarm opens a short-lived socket. The daemon moves plain text straight into the reply. It caches up to 64 rendered HTML quotes of at most 64 KiB each. The TUI applies the same limit to each quote in 32 reply pairs. A larger quote still reaches a waiting composer in full. A later keypress fetches it again.
-**Rejected**: the shared IPC worker, which handles one request at a time and would queue the prewarm ahead of the keypress.
+**Rejected**: the shared session, which handles one request at a time and would queue the prewarm ahead of the keypress.
 **Where**: crates/tui/src/runner.rs (prewarm block in the main loop), crates/tui/src/compose_flow.rs (`fetch_reply_context`).
 
 ### Saved-search edits queue [Delete, Create] and refresh on the next dispatcher tick
@@ -103,11 +103,6 @@ Paths are relative to the repository root.
 **Rejected**: leaving the partial file, which would make the retry ask to overwrite a file the user never saw.
 **Where**: crates/tui/src/export_output.rs, the file-writing function.
 
-### IPC requests have a timeout and a timed-out connection is dropped
-**Chosen**: the worker bounds every request, drops the connection after a timeout and reconnects, and leaves other in-flight reads cancellable. A mutation is never discarded, because cancellation cannot show whether it applied.
-**Rejected**: no bound (a daemon that accepts and never replies parks the worker); keeping the old connection (a late reply would be attributed to the next request).
-**Where**: crates/tui/src/ipc.rs, the request loop; crates/tui/src/client.rs, `map_request_error` (an unexpected frame is an error, not skipped).
-
 ### Mail-controlled text is sanitized at the render boundary
 **Chosen**: C0/DEL/C1 controls and bidi-override characters are stripped from senders, subjects and bodies just before they become spans; `\n` and `\t` stay.
 **Where**: crates/tui/src/ui/sanitize.rs, `sanitize_for_display`; callers in message_view.rs, mail_list.rs, desk_lens.rs, focus_lens.rs, bulk_preview.rs.
@@ -145,14 +140,14 @@ Paths are relative to the repository root.
 **Where**: crates/tui/src/app/pending_optimistic.rs; crates/tui/src/runner.rs, label envelope and mutation-result handling.
 
 ### The connection watchdog times the whole outage and refreshes by refetch
-**Chosen**: the IPC worker re-emits `Reconnecting` with a fresh `since` on every failed retry; the TUI keeps the first so the watchdog times the whole outage, and `Connected` clears it. Five seconds before the error modal matches `START_DAEMON_TIMEOUT`. No replay exists for events missed while disconnected, so the authoritative views are refetched without replacing private compose ownership. A background retry never takes the keyboard; a sync the user asked for gets one status line naming the account. Errors never stack modals; a second error goes to the log.
+**Chosen**: the SDK session keeps one `since` for every failed retry of an outage, so the watchdog times the whole outage, and `Connected` clears it. Five seconds before the error modal matches `START_TIMEOUT` in crates/client/src/session/launch.rs. No replay exists for events missed while disconnected, so the authoritative views are refetched without replacing private compose ownership. A background retry never takes the keyboard; a sync the user asked for gets one status line naming the account. Errors never stack modals; a second error goes to the log. The event loop wakes when the dialog is due, and a dismissed dialog stays closed until the next outage.
 **Rejected**: restarting the outage clock on each retry (the modal would never open during a long outage); replaying missed events (none exist).
 **Where**: crates/tui/src/app/mod.rs (`set_connection_state`, `report_error`, connection constants); crates/tui/src/daemon_events.rs.
 
-### The IPC client has no timeout of its own; the worker owns timeout and reconnect
-**Chosen**: `client.rs` stays a plain awaited exchange. The worker bounds every request (`IPC_REQUEST_TIMEOUT`), drops the connection after a timeout and reconnects. Initial connect retries forever, reports state transitions and answers queued requests with an error so the mutation queue does not stall. An unexpected frame id is an error, not skipped. Cancelled filter and person reads never block the current selection, but a mutation is never discarded, because cancellation cannot show whether it applied. Slow LLM work uses dedicated connections, so the bound can be generous.
-**Rejected**: a timeout in the client (two owners of reconnect policy); skipping rogue frames (the worker would park); exiting the worker on a failed first connect (the UI hung at "connecting").
-**Where**: crates/tui/src/client.rs; crates/tui/src/ipc.rs (worker loop, `IPC_REQUEST_TIMEOUT`, `ipc_call_dedicated`).
+### The TUI reaches the daemon only through the public Rust SDK
+**Chosen**: the TUI depends on `mxr-client` without its `internal` feature and never names the protocol crate. The SDK session owns the connection, timeout, reconnect and safe retry. The TUI keeps one rule of its own: private work runs in the workspace that owns it, from the retained send record or the queued command. The first connection must work, because the CLI starts the daemon before the TUI opens.
+**Rejected**: A TUI connection worker beside the SDK, which gives reconnect policy two owners.
+**Where**: crates/tui/src/ipc.rs (`connect`, `ipc_try`, `command_owner`); crates/client/src/session/worker.rs.
 
 ### Sync requests coalesce until the daemon answers, and background syncs are acked early
 **Chosen**: a second SyncAll click coalesces only while the first has not been answered; the daemon acks as soon as the sync starts, so a backfill longer than the client's 60-second IPC timeout does not time out the request. Progress arrives as `OperationProgress` events and the list refreshes on `SyncCompleted`. Events that race the acknowledgement are deferred until the daemon names the accounts of this request.

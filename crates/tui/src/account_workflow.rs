@@ -1,11 +1,11 @@
-use crate::ipc::{ipc_call, IpcRequest};
+use crate::ipc::ipc_call;
+use mxr_client::types::{
+    AccountConfigData, AccountOperationResult, AccountSyncConfigData, AuthSessionData,
+    AuthSessionId,
+};
+use mxr_client::{ops, Mxr, Operation};
 use mxr_config::socket_path as config_socket_path;
 use mxr_core::MxrError;
-use mxr_protocol::{
-    AccountConfigData, AccountOperationResult, AccountSyncConfigData, AuthSessionData,
-    AuthSessionId, Request, Response, ResponseData,
-};
-use tokio::sync::mpsc;
 
 pub(crate) fn selected_daemon_target() -> anyhow::Result<mxr_client::SelectedDaemonTarget> {
     mxr_client::SelectedDaemonTarget::resolve(config_socket_path(), || {
@@ -15,68 +15,38 @@ pub(crate) fn selected_daemon_target() -> anyhow::Result<mxr_client::SelectedDae
 }
 
 pub(crate) async fn request_account_operation(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
-    request: Request,
+    bg: &Mxr,
+    request: impl Operation<Output = AccountOperationResult>,
 ) -> Result<AccountOperationResult, MxrError> {
-    let resp = ipc_call(bg, request).await;
-    match resp {
-        Ok(Response::Ok {
-            data: ResponseData::AccountOperation { result },
-        }) => Ok(result),
-        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-        Err(e) => Err(e),
-        _ => Err(MxrError::Ipc(
-            "unexpected response to account operation".into(),
-        )),
-    }
+    ipc_call(bg, request).await
 }
 
 pub(crate) async fn ipc_start_auth_session(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     account: AccountConfigData,
     reauthorize: bool,
 ) -> Result<AuthSessionData, MxrError> {
-    let resp = ipc_call(
+    ipc_call(
         bg,
-        Request::StartAuthSession {
+        ops::StartAuthSession {
             account,
             reauthorize,
-            flow: mxr_protocol::AuthFlowData::Device,
+            flow: mxr_client::types::AuthFlowData::Device,
             redirect_port: None,
         },
     )
-    .await;
-    match resp {
-        Ok(Response::Ok {
-            data: ResponseData::AuthSession { session },
-        }) => Ok(session),
-        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-        Err(e) => Err(e),
-        _ => Err(MxrError::Ipc(
-            "unexpected response to StartAuthSession".into(),
-        )),
-    }
+    .await
 }
 
 pub(crate) async fn ipc_get_auth_session(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     session_id: AuthSessionId,
 ) -> Result<AuthSessionData, MxrError> {
-    let resp = ipc_call(bg, Request::GetAuthSession { session_id }).await;
-    match resp {
-        Ok(Response::Ok {
-            data: ResponseData::AuthSession { session },
-        }) => Ok(session),
-        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-        Err(e) => Err(e),
-        _ => Err(MxrError::Ipc(
-            "unexpected response to GetAuthSession".into(),
-        )),
-    }
+    ipc_call(bg, ops::GetAuthSession { session_id }).await
 }
 
 pub(crate) async fn run_account_save_workflow(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     account: AccountConfigData,
 ) -> Result<AccountOperationResult, MxrError> {
     let mut result = if matches!(
@@ -89,7 +59,7 @@ pub(crate) async fn run_account_save_workflow(
     ) {
         request_account_operation(
             bg,
-            Request::AuthorizeAccountConfig {
+            ops::AuthorizeAccountConfig {
                 account: account.clone(),
                 reauthorize: false,
             },
@@ -105,7 +75,7 @@ pub(crate) async fn run_account_save_workflow(
 
     let save_result = request_account_operation(
         bg,
-        Request::UpsertAccountConfig {
+        ops::UpsertAccountConfig {
             account: account.clone(),
         },
     )
@@ -116,25 +86,25 @@ pub(crate) async fn run_account_save_workflow(
         return Ok(result);
     }
 
-    let test_result = request_account_operation(bg, Request::TestAccountConfig { account }).await?;
+    let test_result = request_account_operation(bg, ops::TestAccountConfig { account }).await?;
     merge_account_operation_result(&mut result, test_result);
 
     Ok(result)
 }
 
 pub(crate) async fn run_post_auth_save_workflow(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     account: AccountConfigData,
 ) -> Result<AccountOperationResult, MxrError> {
     let mut result = empty_account_operation_result();
-    result.auth = Some(mxr_protocol::AccountOperationStep {
+    result.auth = Some(mxr_client::types::AccountOperationStep {
         ok: true,
         detail: String::new(),
     });
 
     let save_result = request_account_operation(
         bg,
-        Request::UpsertAccountConfig {
+        ops::UpsertAccountConfig {
             account: account.clone(),
         },
     )
@@ -145,7 +115,7 @@ pub(crate) async fn run_post_auth_save_workflow(
         return Ok(result);
     }
 
-    let test_result = request_account_operation(bg, Request::TestAccountConfig { account }).await?;
+    let test_result = request_account_operation(bg, ops::TestAccountConfig { account }).await?;
     merge_account_operation_result(&mut result, test_result);
 
     Ok(result)

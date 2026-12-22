@@ -6,7 +6,7 @@ use super::assistant_describe::{
 use super::sanitize::{one_line, strip_control_chars, truncate};
 use crate::app::{AssistantFocus, AssistantPrompt, AssistantState};
 use crate::theme::Theme;
-use mxr_protocol::{
+use mxr_client::types::{
     AssistantCallStateData, AssistantItemData, AssistantOutcomeData, AssistantPendingData,
     AssistantProgressData, AssistantStatusData, AssistantStepTitleData,
 };
@@ -1192,7 +1192,7 @@ fn age(seconds: i64) -> String {
 mod tests {
     use super::*;
     use crate::app::AssistantState;
-    use mxr_protocol::{AssistantAvailabilityData, AssistantConversationData};
+    use mxr_client::types::{AssistantAvailabilityData, AssistantConversationData};
     use mxr_test_support::render_to_string;
     use serde_json::json;
 
@@ -1416,7 +1416,7 @@ mod tests {
                     model: None,
                     leaves_machine: None,
                     failed_call_ids: Vec::new(),
-                    rows: vec![mxr_protocol::AssistantReadoutRowData {
+                    rows: vec![mxr_client::types::AssistantReadoutRowData {
                         account_id: None,
                         title: hostile.into(),
                         detail: Some(hostile.into()),

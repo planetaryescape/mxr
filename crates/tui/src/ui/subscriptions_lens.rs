@@ -1,4 +1,4 @@
-use mxr_protocol::{RecordSubscriptionData, RecordSubscriptionsData};
+use mxr_client::types::{RecordSubscriptionData, RecordSubscriptionsData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 

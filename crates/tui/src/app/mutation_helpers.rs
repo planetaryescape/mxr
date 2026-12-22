@@ -1,9 +1,10 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 pub(super) struct BulkActionRequest {
     pub title: String,
     pub detail: String,
-    pub request: Request,
+    pub request: Command,
     pub effect: MutationEffect,
     pub optimistic_effect: Option<MutationEffect>,
     pub status_message: String,
@@ -376,10 +377,10 @@ impl App {
                 }
                 if let (Some(sent_message_id), Some(remind_at)) = (sent_message_id, remind_at) {
                     self.queue_mutation(
-                        Request::SetAutoReminder {
+                        Command::SetAutoReminder(ops::SetAutoReminder {
                             sent_message_id,
                             remind_at,
-                        },
+                        }),
                         MutationEffect::StatusOnly("Reminder set".into()),
                         "Setting reminder...".into(),
                     );
@@ -390,7 +391,7 @@ impl App {
 
     pub(super) fn queue_mutation(
         &mut self,
-        request: Request,
+        request: Command,
         effect: MutationEffect,
         status_message: String,
     ) -> MutationId {
@@ -399,7 +400,7 @@ impl App {
 
     pub(super) fn queue_best_effort_mutation(
         &mut self,
-        request: Request,
+        request: Command,
         effect: MutationEffect,
         status_message: String,
     ) -> MutationId {
@@ -408,23 +409,23 @@ impl App {
 
     fn queue_mutation_with_policy(
         &mut self,
-        request: Request,
+        request: Command,
         effect: MutationEffect,
         status_message: String,
         best_effort: bool,
     ) -> MutationId {
         let id = self.mutation_id_generator.next_id();
         let request = match request {
-            Request::Mutation {
+            Command::Mutation(ops::Mutation {
                 mutation,
                 client_correlation_id: _,
-            } => Request::Mutation {
+            }) => Command::Mutation(ops::Mutation {
                 mutation,
                 client_correlation_id: Some(id.raw().to_string()),
-            },
+            }),
             other => other,
         };
-        let retained_owner = crate::send_recovery_state::owner_for_request(&request)
+        let retained_owner = crate::send_recovery_state::owner_for_command(&request)
             .ok()
             .flatten();
         if matches!(

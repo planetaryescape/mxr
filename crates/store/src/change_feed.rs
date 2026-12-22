@@ -57,6 +57,7 @@ pub struct ChangeFeed {
     seq: AtomicU64,
     label_inputs: AtomicU64,
     reply_pair_inputs: AtomicU64,
+    mail_changed: tokio::sync::Notify,
     /// Milliseconds after `started` of the latest counted commit.
     last_ms: AtomicU64,
     started: Instant,
@@ -68,6 +69,7 @@ impl Default for ChangeFeed {
             seq: AtomicU64::new(0),
             label_inputs: AtomicU64::new(0),
             reply_pair_inputs: AtomicU64::new(0),
+            mail_changed: tokio::sync::Notify::new(),
             last_ms: AtomicU64::new(0),
             started: Instant::now(),
         }
@@ -88,6 +90,13 @@ impl ChangeFeed {
     pub fn quiet_for(&self) -> Duration {
         let last = Duration::from_millis(self.last_ms.load(Ordering::Acquire));
         self.started.elapsed().saturating_sub(last)
+    }
+
+    /// Wait until a commit changes a message, or the labels on one. Commits
+    /// that land while nobody waits end the next wait at once. Serves one
+    /// waiter.
+    pub async fn mail_changed(&self) {
+        self.mail_changed.notified().await;
     }
 
     pub(crate) fn label_inputs(&self) -> u64 {
@@ -138,6 +147,7 @@ impl ChangeFeed {
             let changes = on_commit.swap(0, Ordering::AcqRel);
             if changes & LABEL_INPUTS != 0 {
                 feed.label_inputs.fetch_add(1, Ordering::AcqRel);
+                feed.mail_changed.notify_one();
             }
             if changes & REPLY_PAIR_INPUTS != 0 {
                 feed.reply_pair_inputs.fetch_add(1, Ordering::AcqRel);

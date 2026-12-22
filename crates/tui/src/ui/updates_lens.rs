@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use mxr_protocol::{
+use mxr_client::types::{
     UpdateLineData, UpdateSectionData, UpdatesDigestData, UpdatesLetGoData, UPDATES_GUIDE,
 };
 use ratatui::prelude::*;
@@ -380,7 +380,7 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &UpdatesView<'_>, theme: &crate
                 .as_ref()
                 .map(|digest| digest.header.as_str())
         })
-        .unwrap_or(mxr_protocol::updates_copy::HEADER);
+        .unwrap_or(mxr_client::types::updates_copy::HEADER);
     let block = Block::bordered()
         .title(format!(" Notices \u{2500} {} ", one_line(header)))
         .border_type(BorderType::Rounded)
@@ -538,11 +538,11 @@ fn draw_tune_menu(
 pub(crate) mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
-    use mxr_core::id::{AccountId, MessageId, ThreadId};
-    use mxr_protocol::{
+    use mxr_client::types::{
         UpdateDeltaData, UpdateLinkData, UpdateSignalData, UpdateSourceSettingData,
         UpdateTrackerData, UpdatesCutData, UpdatesSinceData,
     };
+    use mxr_core::id::{AccountId, MessageId, ThreadId};
     use mxr_test_support::render_to_string;
 
     fn fixture_now() -> chrono::DateTime<Utc> {
@@ -648,7 +648,7 @@ pub(crate) mod tests {
             step: Some(2),
             detail: Some("Expected by Thu 8 Oct \u{b7} DHL".into()),
             delivery_id: Some("d1".into()),
-            items: vec![mxr_protocol::DeliveryItemData {
+            items: vec![mxr_client::types::DeliveryItemData {
                 name: "Notebook".into(),
                 quantity: Some(1),
             }],
@@ -685,7 +685,7 @@ pub(crate) mod tests {
         .collect();
         UpdatesDigestData {
             generated_at: Utc.with_ymd_and_hms(2026, 10, 7, 10, 0, 0).unwrap(),
-            header: mxr_protocol::updates_copy::HEADER.into(),
+            header: mxr_client::types::updates_copy::HEADER.into(),
             cut: cut(),
             headline: "2 need a look, 2 changed. 22 routine from 6 sources.".into(),
             message_count: 26,
@@ -735,7 +735,7 @@ pub(crate) mod tests {
         })
     }
 
-    fn seen_guide() -> mxr_protocol::ModeGuideData {
+    fn seen_guide() -> mxr_client::types::ModeGuideData {
         UPDATES_GUIDE.to_data(
             |_| Some(Utc.with_ymd_and_hms(2026, 10, 1, 0, 0, 0).unwrap()),
             &mxr_keymap::guide_key,

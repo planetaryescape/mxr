@@ -1,8 +1,9 @@
 use super::*;
 use crate::app::state::{PassMenu, RecordFixPrompt, RECORD_KIND_CHIPS};
-use mxr_protocol::{RecordData, RecordEditData, RecordUndoData};
+use mxr_client::types::{RecordData, RecordEditData, RecordUndoData};
+use mxr_client::{ops, Command};
 
-pub(crate) const ARCHIVE_MODE: &str = mxr_protocol::ARCHIVE_GUIDE.mode;
+pub(crate) const ARCHIVE_MODE: &str = mxr_client::types::ARCHIVE_GUIDE.mode;
 
 fn copy_to_clipboard(text: &str) {
     #[cfg(all(not(test), target_os = "macos"))]
@@ -115,8 +116,8 @@ impl App {
 
     pub(crate) fn set_records_ledger(
         &mut self,
-        ledger: mxr_protocol::RecordLedgerData,
-        guide: Option<mxr_protocol::ModeGuideData>,
+        ledger: mxr_client::types::RecordLedgerData,
+        guide: Option<mxr_client::types::ModeGuideData>,
     ) {
         let page = &mut self.mailbox.records_page;
         page.ledger = Some(ledger);
@@ -131,7 +132,7 @@ impl App {
         }
     }
 
-    pub(crate) fn set_records_answer(&mut self, answer: mxr_protocol::RecordAnswerData) {
+    pub(crate) fn set_records_answer(&mut self, answer: mxr_client::types::RecordAnswerData) {
         let asked = self.mailbox.records_page.query.trim();
         if !asked.is_empty() && answer.query != asked {
             return;
@@ -168,7 +169,10 @@ impl App {
         self.status_message = Some(format!("Listing all {} matches…", answer.matching));
     }
 
-    pub(crate) fn set_record_subscriptions(&mut self, data: mxr_protocol::RecordSubscriptionsData) {
+    pub(crate) fn set_record_subscriptions(
+        &mut self,
+        data: mxr_client::types::RecordSubscriptionsData,
+    ) {
         self.mailbox.records_page.subscriptions = Some(data);
         if self.mailbox.records_page.showing_subscriptions() {
             self.mailbox.selected_index = self
@@ -178,7 +182,9 @@ impl App {
         }
     }
 
-    pub(crate) fn selected_subscription(&self) -> Option<&mxr_protocol::RecordSubscriptionData> {
+    pub(crate) fn selected_subscription(
+        &self,
+    ) -> Option<&mxr_client::types::RecordSubscriptionData> {
         let page = &self.mailbox.records_page;
         if !page.showing_subscriptions() {
             return None;
@@ -455,12 +461,12 @@ impl App {
             return;
         }
         self.queue_mutation(
-            Request::SetRecordField {
+            Command::SetRecordField(ops::SetRecordField {
                 record_id: record.id,
                 edit: RecordEditData::ConfirmAll,
                 apply_to_sender: false,
                 dry_run: false,
-            },
+            }),
             MutationEffect::Records(String::new()),
             "Marking checked...".into(),
         );
@@ -483,11 +489,11 @@ impl App {
             .selected_index
             .min(self.mailbox.records_page.row_count().saturating_sub(1));
         self.queue_mutation(
-            Request::DismissRecord {
+            Command::DismissRecord(ops::DismissRecord {
                 record_ids: vec![record.id],
                 restore: false,
                 dry_run: false,
-            },
+            }),
             MutationEffect::Records(String::new()),
             "Taking it out of Records...".into(),
         );
@@ -507,9 +513,8 @@ impl App {
             .or_else(|| record.issuer.clone())
             .unwrap_or_default();
         let lead = match record.kind {
-            mxr_protocol::RecordKindData::Warranty | mxr_protocol::RecordKindData::Order => {
-                "Claim warranty for"
-            }
+            mxr_client::types::RecordKindData::Warranty
+            | mxr_client::types::RecordKindData::Order => "Claim warranty for",
             _ => "Follow up on",
         };
         self.mailbox.todo_page.prompt = Some(crate::app::TodoPromptState::new(
@@ -522,11 +527,11 @@ impl App {
         match undo.kind.as_str() {
             "restore" | "dismiss" => {
                 self.queue_mutation(
-                    Request::DismissRecord {
+                    Command::DismissRecord(ops::DismissRecord {
                         record_ids: undo.record_ids,
                         restore: undo.kind == "restore",
                         dry_run: false,
-                    },
+                    }),
                     MutationEffect::Records(String::new()),
                     status,
                 );
@@ -535,14 +540,14 @@ impl App {
                 for record_id in &undo.record_ids {
                     for field in &undo.fields {
                         self.queue_mutation(
-                            Request::SetRecordField {
+                            Command::SetRecordField(ops::SetRecordField {
                                 record_id: record_id.clone(),
                                 edit: RecordEditData::Clear {
                                     field: field.clone(),
                                 },
                                 apply_to_sender: false,
                                 dry_run: false,
-                            },
+                            }),
                             MutationEffect::Records(String::new()),
                             status.clone(),
                         );
@@ -574,11 +579,11 @@ impl App {
                 let message_id = menu.message_id.clone();
                 self.mailbox.records_page.pass_menu = None;
                 self.queue_mutation(
-                    Request::FileRecord {
+                    Command::FileRecord(ops::FileRecord {
                         message_id,
                         kind: None,
                         dry_run: false,
-                    },
+                    }),
                     MutationEffect::Records(String::new()),
                     "Filing in Records...".into(),
                 );
@@ -591,7 +596,7 @@ impl App {
         }
     }
 
-    pub(crate) fn show_file_preview(&mut self, preview: mxr_protocol::RecordChangeData) {
+    pub(crate) fn show_file_preview(&mut self, preview: mxr_client::types::RecordChangeData) {
         self.status_message = None;
         if let Some(menu) = self.mailbox.records_page.pass_menu.as_mut() {
             menu.preview = Some(preview);
@@ -628,12 +633,12 @@ impl App {
                     let record_id = prompt.record_id.clone();
                     self.mailbox.records_page.prompt = None;
                     self.queue_mutation(
-                        Request::SetRecordField {
+                        Command::SetRecordField(ops::SetRecordField {
                             record_id,
                             edit,
                             apply_to_sender: false,
                             dry_run: false,
-                        },
+                        }),
                         MutationEffect::Records(String::new()),
                         "Saving...".into(),
                     );
@@ -662,7 +667,7 @@ impl App {
         }
     }
 
-    pub(crate) fn show_fix_preview(&mut self, preview: mxr_protocol::RecordChangeData) {
+    pub(crate) fn show_fix_preview(&mut self, preview: mxr_client::types::RecordChangeData) {
         if let Some(prompt) = self.mailbox.records_page.prompt.as_mut() {
             prompt.preview = Some(preview);
         }
@@ -675,7 +680,7 @@ impl App {
         }
     }
 
-    pub(crate) fn show_export(&mut self, export: mxr_protocol::RecordExportData) {
+    pub(crate) fn show_export(&mut self, export: mxr_client::types::RecordExportData) {
         self.status_message = None;
         if export.dry_run {
             self.mailbox.records_page.export_preview = Some(export);

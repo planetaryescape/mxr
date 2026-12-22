@@ -1,6 +1,6 @@
 use super::account_mark::AccountMarks;
 use super::desk_lens::short_duration;
-use mxr_protocol::{OwedReplyRowData, PeopleSplitData};
+use mxr_client::types::{OwedReplyRowData, PeopleSplitData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 

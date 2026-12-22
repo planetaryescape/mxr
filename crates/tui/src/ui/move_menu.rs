@@ -99,9 +99,9 @@ pub fn draw_arrivals_list(
         || "Everything that arrived".to_string(),
         |bucket| match (bucket.mode(), bucket) {
             (Some(mode), _) => format!("Arrived in {}", mode.name()),
-            (None, mxr_protocol::ArrivalBucketData::Spam) => "In Spam".to_string(),
-            (None, mxr_protocol::ArrivalBucketData::Trash) => "In Trash".to_string(),
-            (None, mxr_protocol::ArrivalBucketData::ScreenedOut) => "Screened out".to_string(),
+            (None, mxr_client::types::ArrivalBucketData::Spam) => "In Spam".to_string(),
+            (None, mxr_client::types::ArrivalBucketData::Trash) => "In Trash".to_string(),
+            (None, mxr_client::types::ArrivalBucketData::ScreenedOut) => "Screened out".to_string(),
             (None, _) => "Still sorting".to_string(),
         },
     );
@@ -192,8 +192,8 @@ pub fn draw_arrivals_list(
 mod tests {
     use super::*;
     use chrono::Utc;
+    use mxr_client::types::{ArrivalBucketData, ArrivalItemData, ArrivalListData};
     use mxr_core::id::{AccountId, MessageId, ThreadId};
-    use mxr_protocol::{ArrivalBucketData, ArrivalItemData, ArrivalListData};
     use mxr_test_support::render_to_string;
 
     fn item(subject: &str) -> ArrivalItemData {

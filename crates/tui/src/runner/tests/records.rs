@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::records_lens::tests::{apple, dell, lisbon_answer, page};
-use mxr_protocol::{RecordChangeData, RecordEditData, RecordUndoData};
+use mxr_client::types::{RecordChangeData, RecordEditData, RecordUndoData};
+use mxr_client::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {
@@ -20,7 +21,7 @@ fn typed(app: &mut App, text: &str) {
     }
 }
 
-fn queued(app: &App) -> Vec<Request> {
+fn queued(app: &App) -> Vec<Command> {
     app.pending_mutation_queue
         .iter()
         .map(|queued| queued.request.clone())
@@ -75,7 +76,7 @@ fn x_takes_a_record_out_at_once_and_u_brings_it_back() {
     press_shifted(&mut app, 'X');
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::DismissRecord { record_ids, restore: false, dry_run: false }]
+        [Command::DismissRecord(ops::DismissRecord { record_ids, restore: false, dry_run: false })]
             if record_ids == &["rec_dell".to_string()]
     ));
     assert_eq!(app.mailbox.records_page.rows()[0].id, "rec_apple");
@@ -84,7 +85,7 @@ fn x_takes_a_record_out_at_once_and_u_brings_it_back() {
         dry_run: false,
         action: "dismiss".into(),
         records: Vec::new(),
-        message: mxr_protocol::archive_copy::NOT_A_RECORD.into(),
+        message: mxr_client::types::archive_copy::NOT_A_RECORD.into(),
         undo: Some(RecordUndoData {
             kind: "restore".into(),
             record_ids: vec!["rec_dell".into()],
@@ -97,7 +98,7 @@ fn x_takes_a_record_out_at_once_and_u_brings_it_back() {
     press(&mut app, KeyCode::Char('u'));
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::DismissRecord { record_ids, restore: true, .. }]
+        [Command::DismissRecord(ops::DismissRecord { record_ids, restore: true, .. })]
             if record_ids == &["rec_dell".to_string()]
     ));
 }
@@ -108,7 +109,7 @@ fn the_export_previews_and_enter_writes_it() {
     app.apply(Action::RecordsExport);
     assert_eq!(app.mailbox.records_page.pending_export, Some(false));
     app.mailbox.records_page.pending_export = None;
-    app.show_export(mxr_protocol::RecordExportData {
+    app.show_export(mxr_client::types::RecordExportData {
         dry_run: true,
         rows: 2,
         totals: Vec::new(),
@@ -156,7 +157,7 @@ fn comma_previews_a_fix_before_applying_exactly_it() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::SetRecordField { record_id, edit: applied, dry_run: false, .. }]
+        [Command::SetRecordField(ops::SetRecordField { record_id, edit: applied, dry_run: false, .. })]
             if record_id == "rec_dell" && *applied == edit
     ));
     assert!(app.mailbox.records_page.prompt.is_none());
@@ -192,7 +193,7 @@ fn pass_to_a_mode_previews_filing_then_files_it() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::FileRecord { message_id: filed, kind: None, dry_run: false }] if *filed == message_id
+        [Command::FileRecord(ops::FileRecord { message_id: filed, kind: None, dry_run: false })] if *filed == message_id
     ));
     assert!(app.mailbox.records_page.pass_menu.is_none());
 }

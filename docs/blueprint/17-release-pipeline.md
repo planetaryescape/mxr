@@ -3,7 +3,7 @@
 > This document covers the full CI/CD pipeline: PR checks, release automation, scoped binary builds, Homebrew, changelog generation, and docs build checks.
 
 > **Current state note (`v0.6.297`)**
-> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh): artifact-affecting tags build macOS Apple Silicon, macOS Intel (`x86_64-apple-darwin`, with `--features web-ui` and without `semantic-local`), and Linux x86_64 CLI archives plus self-contained signed and notarised macOS DMGs and signed Tauri updater archives (`latest.json` plus `.app.tar.gz` and `.sig`), upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap (formula and cask for both Apple silicon and Intel); docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) and skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .` (with optional `cargo install --path crates/chime-player --locked` for notification chimes); crates.io publication is no longer part of the current release model. The web app is embedded into the CLI release binary. The docs site is built in CI on `site/` changes and deployed separately via Cloudflare Pages Direct Upload (`mxr-mail`, `cf pages deployments create`), not by Vercel or the release workflow. Public macOS releases pass `require_signed_notarized: true` to `desktop-signed.yml`, failing unless Developer ID signing, Apple notarisation, stapling, `spctl` acceptance, `scripts/verify_macos_dylibs.sh`, and signed updater artifacts all pass. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
+> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh): artifact-affecting tags build macOS Apple Silicon, macOS Intel (`x86_64-apple-darwin`, with `--features web-ui` and without `semantic-local`), and Linux x86_64 CLI archives plus self-contained signed and notarised macOS DMGs and signed Tauri updater archives (`latest.json` plus `.app.tar.gz` and `.sig`), upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap (formula and cask for both Apple silicon and Intel); docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) and skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .` (with optional `cargo install --path crates/chime-player --locked` for notification chimes); crates.io carries only the Rust SDK: the `crates-io` job runs [scripts/publish_crates.sh](../../scripts/publish_crates.sh) after the GitHub Release is published and uploads `mxr-client` with `mxr-core`, `mxr-config`, `mxr-protocol` and `mxr-transport`. The app is not published there. The web app is embedded into the CLI release binary. The docs site is built in CI on `site/` changes and deployed separately via Cloudflare Pages Direct Upload (`mxr-mail`, `cf pages deployments create`), not by Vercel or the release workflow. Public macOS releases pass `require_signed_notarized: true` to `desktop-signed.yml`, failing unless Developer ID signing, Apple notarisation, stapling, `spctl` acceptance, `scripts/verify_macos_dylibs.sh`, and signed updater artifacts all pass. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
 
 ---
 
@@ -193,6 +193,7 @@ A run that fails before publication leaves a draft. A re-run on an already publi
 | `plan`, `release-smoke` or a `build-binaries` leg fails | Tag and draft release exist; no assets; not visible, not Latest. The previous release stays Latest. | Fix forward, then re-run the failed jobs (`gh run rerun <id> --failed`). If the cause is in the code, ship a fix as the next version (release-please opens the next PR); the stale draft can be deleted with `gh release delete vX.Y.Z` (never `--cleanup-tag`: tags are release-please's). |
 | Upload or the asset check in `github-release` fails | Draft with zero or some assets; not visible. | Re-run the failed job. Upload uses `--clobber` and only ever touches a draft, so it converges. |
 | `gh release edit --draft=false` fails | Draft with all assets. | Re-run the failed job. |
+| `crates-io` fails | Release is published. Some or none of the five crates are on crates.io at this version. | Re-run the failed `crates-io` job. It skips the versions that are already there. |
 | `homebrew` fails | Release is published with all assets and Latest; tap is stale. | Re-run the failed `homebrew` job. It only reads the artifacts and the published release. |
 | `homebrew-verify` fails or is cancelled | Release is published and the tap is updated; only the macOS install check did not finish. | Re-run the failed `homebrew-verify` job alone (`gh run rerun <id> --failed`). It pushes nothing. |
 | A full workflow re-run after a successful publish | Nothing is written: the script sees a published release, confirms its asset names and sizes, and compares the published `.sha256` contents with this run's rebuilt ones. A mismatch (the rebuilt tarball differs) fails the job so Homebrew is not updated from checksums that do not match the published tarballs. A published release that is missing assets is never modified; ship a new version. | None needed when it passes. |
@@ -210,7 +211,7 @@ If no `release.yml` run exists for a tag, dispatch it on the existing tag (`gh w
 
 ## Historical crates.io publishing
 
-This section is retained as historical context from the earlier release design. It is not the current `mxr` release model.
+This section is retained as historical context from the earlier release design. It is not the current `mxr` release model, which publishes only the Rust SDK.
 
 ### Workspace publish order
 
@@ -648,6 +649,7 @@ Check the response headers against the [docs site configuration](19-addendum-doc
 | Secret | Purpose |
 |---|---|
 | `RELEASE_PLEASE_TOKEN` | PAT with `contents:write` + `workflows` so release-please tag pushes trigger `release.yml`. When it expires, `release-please.yml` fails on `main` and release PRs stop updating; rotate it. Never populate it from `gh auth token`. |
+| `CARGO_REGISTRY_TOKEN` | crates.io token that publishes the Rust SDK crates (`release.yml`) and the packages under `packages/` (`publish-packages.yml`). It needs the publish-new and publish-update scopes. |
 | `HOMEBREW_TAP_TOKEN` | GitHub PAT with push access to the homebrew-tap repo |
 | `OUTLOOK_CLIENT_ID` | Optional bundled Outlook OAuth app client id compiled into release artifacts. |
 | `APPLE_CERT_P12_BASE64` | Optional Developer ID Application cert exported as `.p12`, then `base64 -i cert.p12 \| pbcopy`. When absent, macOS release artifacts ship unsigned. |
@@ -696,7 +698,7 @@ the tag (for example `v0.5.47`) matches `workspace.package.version` in
    a. Verify tag version matches Cargo.toml version
    b. If artifacts changed, build Linux x86_64 (`ubuntu-24.04`), macOS Apple Silicon (`mxr-builder`), and macOS Intel (`x86_64-apple-darwin`) CLI binaries plus the macOS desktop DMGs (`desktop` and `desktop-intel` calling `desktop-signed.yml` on `mxr-builder`)
    c. If artifacts changed, generate SHA256 checksums, upload binaries, desktop DMGs, updater archives, and checksums to the draft release, verify them, and publish it as Latest with the changelog (docs-only or version-only tags publish the release without binary assets and with `--latest=false`)
-   d. If artifacts changed, update Homebrew formula and desktop cask (after publication)
+   d. If artifacts changed, update Homebrew formula and desktop cask, and publish the Rust SDK to crates.io (after publication)
 7. Done. Users can now:
    - cargo install --git https://github.com/planetaryescape/mxr --tag vX.Y.Z --locked mxr
    - brew install planetaryescape/mxr/mxr

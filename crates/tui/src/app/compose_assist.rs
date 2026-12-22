@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(super) fn handle_compose_assist_key(
@@ -22,22 +23,22 @@ impl App {
                         let text = mxr_compose::body_regions::split_body(&review.pending.body)
                             .text
                             .to_string();
-                        let request = Request::ComposeAssist {
-                            draft: mxr_protocol::DraftTargetData::Stored {
+                        let request = Command::ComposeAssist(ops::ComposeAssist {
+                            draft: mxr_client::types::DraftTargetData::Stored {
                                 draft_id: review.pending.draft_id(),
                             },
                             text,
                             selection: None,
                             action: Some(proposal_action),
                             instruction: Some(instruction),
-                            adjust: mxr_protocol::AssistAdjustData::default(),
+                            adjust: mxr_client::types::AssistAdjustData::default(),
                             model: review
                                 .proposal_models
                                 .get(review.current_index)
                                 .cloned()
                                 .flatten(),
                             revise: Some(proposal_id),
-                        };
+                        });
                         self.queue_platform_request(
                             request,
                             "Writing proof",
@@ -95,7 +96,7 @@ impl App {
                     }
                     let pending = review.pending.clone();
                     self.queue_platform_request(
-                        Request::GetComposeModels,
+                        Command::GetComposeModels(ops::GetComposeModels),
                         "Choose a writing model",
                         "Loading compose models...",
                     );
@@ -129,11 +130,11 @@ impl App {
                         let pending = review.pending;
                         let draft_id = pending.draft_id();
                         self.queue_platform_request_after(
-                            vec![Request::ApplyComposeProposal {
+                            vec![Command::ApplyComposeProposal(ops::ApplyComposeProposal {
                                 proposal_id: proposal.proposal_id,
                                 draft_id: draft_id.clone(),
-                            }],
-                            Request::GetDraft { draft_id },
+                            })],
+                            Command::GetDraft(ops::GetDraft { draft_id }),
                             "Accepting writing proof",
                             "Applying the proposal and rechecking send safety...",
                         );
@@ -287,18 +288,18 @@ impl App {
                         let text = mxr_compose::body_regions::split_body(&review.pending.body)
                             .text
                             .to_string();
-                        let request = Request::ComposeAssist {
-                            draft: mxr_protocol::DraftTargetData::Stored {
+                        let request = Command::ComposeAssist(ops::ComposeAssist {
+                            draft: mxr_client::types::DraftTargetData::Stored {
                                 draft_id: review.pending.draft_id(),
                             },
                             text,
                             selection: None,
                             action: Some(proposal.action),
                             instruction: None,
-                            adjust: mxr_protocol::AssistAdjustData::default(),
+                            adjust: mxr_client::types::AssistAdjustData::default(),
                             model: model.clone(),
                             revise: None,
-                        };
+                        });
                         self.queue_platform_request(
                             request,
                             "Writing proof",

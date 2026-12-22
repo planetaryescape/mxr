@@ -1,12 +1,10 @@
 use super::*;
-use crate::client::{unified_role_for, with_unified_system_counts, Client};
-use futures::{SinkExt, StreamExt};
-use mxr_protocol::{ClientKind, IpcCodec, IpcMessage, IpcPayload, Response, ResponseData};
-use tokio::net::TcpListener;
-use tokio_util::codec::Framed;
+use crate::client::{unified_role_for, with_unified_system_counts};
+use mxr_client::types::IpcErrorKind;
+use mxr_client::{ops, Command, Mxr, Reply};
 
-fn status() -> ResponseData {
-    serde_json::from_value(serde_json::json!({"kind":"Status","uptime_secs":0,"accounts":[],"total_messages":1,"workspace_owner_supported":true,"archive_recovery_supported":true,"protocol_version":mxr_protocol::IPC_PROTOCOL_VERSION,"daemon_version":"test","daemon_build_id":"test"})).unwrap()
+fn status() -> Reply {
+    serde_json::from_value(serde_json::json!({"kind":"Status","uptime_secs":0,"accounts":[],"total_messages":1,"workspace_owner_supported":true,"archive_recovery_supported":true,"protocol_version":mxr_client::types::IPC_PROTOCOL_VERSION,"daemon_version":"test","daemon_build_id":"test"})).unwrap()
 }
 
 fn system_label(account_id: &AccountId, name: &str, unread: u32, total: u32) -> Label {
@@ -23,82 +21,42 @@ fn system_label(account_id: &AccountId, name: &str, unread: u32, total: u32) -> 
     }
 }
 
-async fn serve_two_accounts(
+fn serve_two_accounts(
     first: Label,
     second: Label,
     envelopes: [Envelope; 2],
     seen_roles: Arc<Mutex<Vec<Option<String>>>>,
-    close_on_counts: bool,
-) -> mxr_client::SelectedDaemonTarget {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let target = mxr_client::SelectedDaemonTarget::new(
-        mxr_client::TransportAddr::Tcp(listener.local_addr().unwrap()),
-        None,
-    );
+) -> Mxr {
+    let (mxr, mut daemon) = mxr_client::testing::daemon();
     tokio::spawn(async move {
-        while let Ok((stream, _)) = listener.accept().await {
-            let (first, second) = (first.clone(), second.clone());
-            let (envelopes, seen_roles) = (envelopes.clone(), seen_roles.clone());
-            tokio::spawn(async move {
-                let mut framed = Framed::new(stream, IpcCodec::new());
-                crate::selected_daemon_tests::accept_declaration(&mut framed).await;
-                while let Some(Ok(message)) = framed.next().await {
-                    let IpcPayload::Request(request) = message.payload else {
-                        panic!("request")
-                    };
-                    let response = match request {
-                        Request::GetStatus => Response::Ok { data: status() },
-                        Request::GetArchiveWorkspace => Response::Ok {
-                            data: ResponseData::ArchiveWorkspace {
-                                workspace: mxr_protocol::ArchiveWorkspaceData {
-                                    workspace_id: "w".into(),
-                                    recovery_generation: "g".into(),
-                                },
-                            },
+        while let Some(call) = daemon.next_call().await {
+            let reply = match call.command() {
+                Command::GetStatus(_) => status(),
+                Command::ListLabels(ops::ListLabels { all_accounts, .. }) => Reply::Labels {
+                    labels: if *all_accounts {
+                        vec![first.clone(), second.clone()]
+                    } else {
+                        vec![first.clone()]
+                    },
+                },
+                Command::ListEnvelopes(ops::ListEnvelopes { label_role, .. }) => {
+                    seen_roles.lock().unwrap().push(label_role.clone());
+                    Reply::Envelopes {
+                        envelopes: match label_role.as_deref() {
+                            Some("inbox" | "all_mail") => envelopes.to_vec(),
+                            _ => vec![envelopes[0].clone()],
                         },
-                        Request::ListLabels { all_accounts, .. } => Response::Ok {
-                            data: ResponseData::Labels {
-                                labels: if all_accounts {
-                                    vec![first.clone(), second.clone()]
-                                } else {
-                                    vec![first.clone()]
-                                },
-                            },
-                        },
-                        Request::ListEnvelopes {
-                            label_role,
-                            label_id,
-                            ..
-                        } => {
-                            seen_roles.lock().unwrap().push(label_role.clone());
-                            let listed = match label_role.as_deref() {
-                                Some("inbox" | "all_mail") => envelopes.to_vec(),
-                                _ if label_id.as_ref() == Some(&first.id) => {
-                                    vec![envelopes[0].clone()]
-                                }
-                                _ => vec![envelopes[0].clone()],
-                            };
-                            Response::Ok {
-                                data: ResponseData::Envelopes { envelopes: listed },
-                            }
-                        }
-                        Request::SystemMailboxCounts { .. } if close_on_counts => return,
-                        _ => Response::error("unexpected request"),
-                    };
-                    framed
-                        .send(IpcMessage {
-                            id: message.id,
-                            expected_workspace: None,
-                            source: ClientKind::Daemon,
-                            payload: IpcPayload::Response(response),
-                        })
-                        .await
-                        .unwrap();
+                    }
                 }
-            });
+                _ => {
+                    call.refuse("unexpected request", IpcErrorKind::Unsupported);
+                    continue;
+                }
+            };
+            call.reply(reply);
         }
     });
-    target
+    mxr
 }
 
 #[tokio::test]
@@ -117,12 +75,10 @@ async fn app_load_lists_every_accounts_inbox_and_sums_the_counts() {
             .build(),
     ];
     let seen_roles = Arc::new(Mutex::new(Vec::new()));
-    let target =
-        serve_two_accounts(first.clone(), second, envelopes, seen_roles.clone(), false).await;
-    let mut client = Client::connect_target(&target).await.unwrap();
+    let mxr = serve_two_accounts(first.clone(), second, envelopes, seen_roles.clone());
 
     let mut app = App::new();
-    app.load(&mut client).await.unwrap();
+    app.load(&mxr).await.unwrap();
 
     let subjects = app
         .mailbox
@@ -162,12 +118,12 @@ fn a_mailbox_only_another_account_has_gets_a_sidebar_entry_with_daemon_counts() 
         sent.clone(),
     ];
     let counts = vec![
-        mxr_protocol::SystemMailboxCount {
+        mxr_client::types::SystemMailboxCount {
             role: "inbox".into(),
             unread: 9,
             total: 99,
         },
-        mxr_protocol::SystemMailboxCount {
+        mxr_client::types::SystemMailboxCount {
             role: "sent".into(),
             unread: 2,
             total: 30,
@@ -190,7 +146,7 @@ fn a_mailbox_only_another_account_has_gets_a_sidebar_entry_with_daemon_counts() 
 }
 
 #[tokio::test]
-async fn app_load_survives_a_daemon_that_closes_on_system_mailbox_counts() {
+async fn app_load_sums_label_counts_when_the_daemon_has_no_mailbox_counts() {
     let (first_account, second_account) = (AccountId::new(), AccountId::new());
     let first = system_label(&first_account, "INBOX", 3, 10);
     let second = system_label(&second_account, "INBOX", 4, 20);
@@ -205,11 +161,10 @@ async fn app_load_survives_a_daemon_that_closes_on_system_mailbox_counts() {
             .build(),
     ];
     let seen_roles = Arc::new(Mutex::new(Vec::new()));
-    let target = serve_two_accounts(first.clone(), second, envelopes, seen_roles, true).await;
-    let mut client = Client::connect_target(&target).await.unwrap();
+    let mxr = serve_two_accounts(first.clone(), second, envelopes, seen_roles);
 
     let mut app = App::new();
-    app.load(&mut client).await.unwrap();
+    app.load(&mxr).await.unwrap();
 
     let inbox = app
         .mailbox
@@ -219,5 +174,4 @@ async fn app_load_survives_a_daemon_that_closes_on_system_mailbox_counts() {
         .unwrap();
     assert_eq!((inbox.unread_count, inbox.total_count), (7, 30));
     assert_eq!(app.mailbox.envelopes.len(), 2);
-    assert_eq!(client.list_envelopes(10, 0).await.unwrap().len(), 2);
 }

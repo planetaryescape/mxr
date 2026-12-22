@@ -320,6 +320,7 @@ impl RemoteAuthority {
             }
             ClientError::Closed
             | ClientError::Io(_)
+            | ClientError::SelectionChanged
             | ClientError::Connect { .. }
             | ClientError::Transport(_) => {
                 self.invalidate_all();

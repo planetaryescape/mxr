@@ -146,7 +146,6 @@
   "crates/tui/src/app/bulk_preview.rs": 2,
   "crates/tui/src/app/input.rs": 7,
   "crates/tui/src/app/mod.rs": 2,
-  "crates/tui/src/compose_flow.rs": 2,
   "crates/tui/src/daemon_events.rs": 2,
   "crates/tui/src/export_output.rs": 2,
   "crates/tui/src/runner.rs": 5,

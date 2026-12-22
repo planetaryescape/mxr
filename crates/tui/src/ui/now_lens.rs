@@ -1,4 +1,4 @@
-use mxr_protocol::{ArrivalsData, NowBreakthroughData, NowData, NowPersonData, NowTodoData};
+use mxr_client::types::{ArrivalsData, NowBreakthroughData, NowData, NowPersonData, NowTodoData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 
@@ -258,7 +258,7 @@ fn body_for(view: &NowView<'_>, now: &NowData, width: usize, theme: &crate::them
             let empty = one_line(empty);
             let empty = match arrivals.and_then(|a| a.clear_line.as_ref()) {
                 Some(_) => empty
-                    .strip_prefix(mxr_protocol::now_copy::CLEAR)
+                    .strip_prefix(mxr_client::types::now_copy::CLEAR)
                     .map_or(empty.as_str(), str::trim)
                     .to_string(),
                 None => empty,
@@ -548,7 +548,7 @@ fn keys_line(page: &NowPageState, width: usize) -> String {
             .iter()
             .map(|key| (key.key.clone(), key.verb.clone()))
             .collect(),
-        None => mxr_protocol::NOW_GUIDE
+        None => mxr_client::types::NOW_GUIDE
             .keys
             .iter()
             .filter_map(|(id, verb)| Some((mxr_keymap::guide_key(id)?, (*verb).to_string())))
@@ -579,7 +579,7 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &NowView<'_>, theme: &crate::th
         .as_ref()
         .map(|guide| guide.header.as_str())
         .or_else(|| view.page.now.as_ref().map(|now| now.header.as_str()))
-        .unwrap_or(mxr_protocol::now_copy::HEADER);
+        .unwrap_or(mxr_client::types::now_copy::HEADER);
     let block = Block::bordered()
         .title(format!(" Now \u{2500} {} ", one_line(header)))
         .border_type(BorderType::Rounded)
@@ -658,11 +658,11 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &NowView<'_>, theme: &crate::th
 pub(crate) mod tests {
     use super::*;
     use chrono::Utc;
-    use mxr_core::id::{AccountId, MessageId, ThreadId};
-    use mxr_protocol::{
+    use mxr_client::types::{
         DeskLaneKind, DeskRowData, NowDueData, NowPeopleData, NowUpdatesCardData,
         ScreenerChoiceData, ScreenerQuestionData, SenderKindData, TodoFirstRunData, NOW_GUIDE,
     };
+    use mxr_core::id::{AccountId, MessageId, ThreadId};
     use mxr_test_support::render_to_string;
 
     fn fixture_now() -> chrono::DateTime<Utc> {
@@ -737,7 +737,7 @@ pub(crate) mod tests {
                     iris,
                 ],
                 total: 11,
-                split: mxr_protocol::PeopleSplitData {
+                split: mxr_client::types::PeopleSplitData {
                     write_with: 7,
                     others: 4,
                 },
@@ -771,7 +771,7 @@ pub(crate) mod tests {
                 headline: "1 needs a look, 2 changed. 23 routine from 9 sources.".into(),
                 lines: {
                     use crate::ui::updates_lens::tests::line;
-                    use mxr_protocol::UpdateSectionData;
+                    use mxr_client::types::UpdateSectionData;
                     let mut google = line(
                         UpdateSectionData::NeedsALook,
                         "Google",

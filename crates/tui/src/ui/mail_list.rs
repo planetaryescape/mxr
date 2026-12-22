@@ -695,9 +695,9 @@ mod tests {
         enabled: bool,
         color: mxr_core::AccountColor,
         tag: &str,
-    ) -> (AccountId, mxr_protocol::AccountSummaryData) {
+    ) -> (AccountId, mxr_client::types::AccountSummaryData) {
         let account_id = AccountId::new();
-        let summary = mxr_protocol::AccountSummaryData {
+        let summary = mxr_client::types::AccountSummaryData {
             account_id: account_id.clone(),
             key: Some(key.into()),
             name: key.into(),
@@ -707,12 +707,12 @@ mod tests {
             send_kind: None,
             enabled,
             is_default: false,
-            source: mxr_protocol::AccountSourceData::Config,
-            editable: mxr_protocol::AccountEditModeData::Full,
+            source: mxr_client::types::AccountSourceData::Config,
+            editable: mxr_client::types::AccountEditModeData::Full,
             sync: None,
             send: None,
             capabilities: Default::default(),
-            identity: Some(mxr_protocol::AccountIdentityData {
+            identity: Some(mxr_client::types::AccountIdentityData {
                 color,
                 tag: tag.into(),
             }),

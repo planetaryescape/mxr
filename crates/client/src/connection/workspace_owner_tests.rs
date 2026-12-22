@@ -63,7 +63,7 @@ async fn fixture() -> (
     let server = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.expect("accept");
         let mut framed = Framed::new(stream, IpcCodec::new());
-        crate::tests::accept_declaration(&mut framed).await;
+        crate::connection::tests::accept_declaration(&mut framed).await;
         while let Some(Ok(message)) = framed.next().await {
             let IpcPayload::Request(request) = &message.payload else {
                 continue;
@@ -83,15 +83,31 @@ async fn fixture() -> (
                     ResponseData::Draft { draft }
                 }
                 Request::DeleteDraft { .. } => ResponseData::Ack,
+                Request::Ping => ResponseData::Pong,
                 other => panic!("unexpected {other:?}"),
             };
             server_seen.lock().expect("seen").push(message.clone());
+            let wrong_owner = message
+                .expected_workspace
+                .as_ref()
+                .is_some_and(|named| named != &*server_owner.lock().expect("owner"));
+            let response = if wrong_owner {
+                Response::Error {
+                    message: "another workspace".into(),
+                    kind: IpcErrorKind::InvalidRequest,
+                    code: "workspace_conflict".into(),
+                    retryable: false,
+                    details: None,
+                }
+            } else {
+                Response::Ok { data }
+            };
             framed
                 .send(IpcMessage {
                     expected_workspace: None,
                     id: message.id,
                     source: ClientKind::Daemon,
-                    payload: IpcPayload::Response(Response::Ok { data }),
+                    payload: IpcPayload::Response(response),
                 })
                 .await
                 .expect("reply");
@@ -163,6 +179,32 @@ async fn changed_owner_refuses_before_reading_or_uploading_private_attachment() 
         message.payload,
         IpcPayload::Request(Request::GetStatus | Request::GetArchiveWorkspace)
     )));
+    drop(connection);
+    server.await.expect("server");
+}
+
+#[tokio::test]
+async fn a_verified_workspace_needs_one_trip_and_the_daemon_still_refuses_a_change() {
+    let (mut connection, current, seen, server) = fixture().await;
+    let original = connection.capture_workspace().await.expect("capture");
+    let before = seen.lock().expect("seen").len();
+    for _ in 0..3 {
+        connection
+            .request_owned(Request::Ping, &original)
+            .await
+            .expect("ping");
+    }
+    assert_eq!(seen.lock().expect("seen").len(), before + 3);
+
+    *current.lock().expect("owner") = owner();
+    let error = connection
+        .request_response_owned(Request::Ping, Some(&original), |_| {}, None)
+        .await
+        .expect_err("the daemon refuses");
+    assert!(
+        matches!(error, ClientError::Daemon { ref code, .. } if code == "workspace_conflict"),
+        "{error:?}"
+    );
     drop(connection);
     server.await.expect("server");
 }

@@ -1,8 +1,8 @@
-use mxr_core::id::MessageId;
-use mxr_protocol::{
+use mxr_client::types::{
     ModeGuideData, TodoCatchupData, TodoChangeData, TodoData, TodoResolutionActionData,
     TodoRunwayData,
 };
+use mxr_core::id::MessageId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TodoPanel {
@@ -78,10 +78,10 @@ pub struct TodoPageState {
     pub pending_catchup_preview: bool,
     pub pending_resolution: Option<(String, String, TodoResolutionActionData)>,
     pub resolution_preview: Option<(String, String, TodoChangeData)>,
-    pub microsoft_status: Option<mxr_protocol::MicrosoftTodoStatusData>,
-    pub microsoft_preview: Option<mxr_protocol::MicrosoftTodoSendData>,
-    pub microsoft_sync_preview: Option<mxr_protocol::MicrosoftTodoSyncData>,
-    pub pending_microsoft: Option<mxr_protocol::Request>,
+    pub microsoft_status: Option<mxr_client::types::MicrosoftTodoStatusData>,
+    pub microsoft_preview: Option<mxr_client::types::MicrosoftTodoSendData>,
+    pub microsoft_sync_preview: Option<mxr_client::types::MicrosoftTodoSyncData>,
+    pub pending_microsoft: Option<mxr_client::Command>,
     pub microsoft_busy: bool,
     pub microsoft_review_visible: std::cell::Cell<bool>,
     pub microsoft_sync_review_visible: std::cell::Cell<bool>,

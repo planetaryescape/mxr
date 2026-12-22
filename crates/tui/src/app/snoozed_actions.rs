@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(super) fn apply_snoozed_action(&mut self, action: Action) {
@@ -97,7 +98,7 @@ impl App {
                 String::new()
             };
             self.queue_mutation(
-                Request::Unsnooze { message_id },
+                Command::Unsnooze(ops::Unsnooze { message_id }),
                 MutationEffect::StatusOnly(done),
                 "Waking...".into(),
             );
@@ -122,10 +123,10 @@ impl App {
         let snapshot = self.snapshot_for_effect(&effect);
         self.apply_local_mutation_effect(&effect);
         let mutation_id = self.queue_mutation(
-            Request::SetReplyLater {
+            Command::SetReplyLater(ops::SetReplyLater {
                 message_id: envelope.id,
                 flag: false,
-            },
+            }),
             effect,
             "Taking it out of the queue...".into(),
         );

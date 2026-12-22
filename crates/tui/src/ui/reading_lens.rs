@@ -1,4 +1,4 @@
-use mxr_protocol::{
+use mxr_client::types::{
     ReadingBandData, ReadingItemData, ReadingParagraphData, ReadingUnsubscribeData,
 };
 use ratatui::prelude::*;
@@ -247,7 +247,7 @@ fn edition_body(view: &ReadingLensView<'_>, width: usize, theme: &crate::theme::
         }
         if band_index == 0 && edition.left_off_here {
             body.lines.push(Line::from(""));
-            let label = format!(" {} ", mxr_protocol::reading_copy::LEFT_OFF);
+            let label = format!(" {} ", mxr_client::types::reading_copy::LEFT_OFF);
             let side = text_width.saturating_sub(label.chars().count()) / 2;
             body.text(
                 format!(
@@ -314,7 +314,10 @@ fn later_body(
         body.text(truncate(&one_line(&item.why), text_width), muted);
         if item.still_want_it {
             body.text(
-                format!("{} b lets it go", mxr_protocol::reading_copy::STILL_WANT_IT),
+                format!(
+                    "{} b lets it go",
+                    mxr_client::types::reading_copy::STILL_WANT_IT
+                ),
                 Style::default().fg(theme.accent),
             );
         }
@@ -620,7 +623,7 @@ pub fn draw(
     let header = page
         .guide
         .as_ref()
-        .map_or(mxr_protocol::reading_copy::HEADER, |guide| {
+        .map_or(mxr_client::types::reading_copy::HEADER, |guide| {
             guide.header.as_str()
         });
     let later = page
@@ -806,7 +809,7 @@ fn draw_confirm(
                     Style::default().fg(theme.text_secondary),
                 )),
                 Line::from(Span::styled(
-                    format!("  {}", mxr_protocol::reading_copy::UNSUBSCRIBE_IRREVERSIBLE),
+                    format!("  {}", mxr_client::types::reading_copy::UNSUBSCRIBE_IRREVERSIBLE),
                     Style::default().fg(theme.warning),
                 )),
                 Line::from(""),

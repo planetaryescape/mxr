@@ -127,8 +127,8 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &ScreenerModalState, theme: &T
 mod tests {
     use super::*;
     use chrono::Utc;
+    use mxr_client::types::ScreenerQueueEntryData;
     use mxr_core::AccountId;
-    use mxr_protocol::ScreenerQueueEntryData;
     use mxr_test_support::render_to_string;
 
     fn entry(email: &str, display: Option<&str>, count: u32) -> ScreenerQueueEntryData {

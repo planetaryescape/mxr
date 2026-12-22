@@ -1,7 +1,8 @@
 use super::*;
 use crate::app::TodoPanel;
 use crate::ui::todo_lens::tests::{council_tax, page, runway, todo};
-use mxr_protocol::{ResponseData, TodoCatchupDecisionData, TodoChangeData, TodoStateActionData};
+use mxr_client::types::{TodoCatchupDecisionData, TodoChangeData, TodoStateActionData};
+use mxr_client::{ops, Command, Reply};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {
@@ -15,7 +16,7 @@ fn press_shifted(app: &mut App, c: char) {
     }
 }
 
-fn queued(app: &App) -> Vec<Request> {
+fn queued(app: &App) -> Vec<Command> {
     app.pending_mutation_queue
         .iter()
         .map(|queued| queued.request.clone())
@@ -41,7 +42,7 @@ fn todo_app(hints_seen: bool) -> App {
 
 fn attach_resolution(app: &mut App, status: &str) {
     let mut row = app.mailbox.todo_page.runway.as_ref().unwrap().now[0].clone();
-    row.resolution = Some(mxr_protocol::TodoResolutionData {
+    row.resolution = Some(mxr_client::types::TodoResolutionData {
         id: "resolution-1".into(),
         message_id: mxr_core::id::MessageId::new(),
         thread_id: mxr_core::id::ThreadId::new(),
@@ -60,8 +61,8 @@ fn attach_resolution(app: &mut App, status: &str) {
 #[test]
 fn microsoft_sync_preview_must_be_rendered_on_the_runway_before_confirmation() {
     let mut app = todo_app(true);
-    app.microsoft_todo_answer(ResponseData::MicrosoftTodoStatus {
-        status: mxr_protocol::MicrosoftTodoStatusData {
+    app.microsoft_todo_answer(Reply::MicrosoftTodoStatus {
+        status: mxr_client::types::MicrosoftTodoStatusData {
             installed: true,
             install_url: "https://example.test".into(),
             hint: "installed".into(),
@@ -71,21 +72,24 @@ fn microsoft_sync_preview_must_be_rendered_on_the_runway_before_confirmation() {
     app.apply(Action::TodoSyncMicrosoft);
     assert!(matches!(
         app.mailbox.todo_page.pending_microsoft.take(),
-        Some(Request::SyncMicrosoftTodos { dry_run: true, .. })
+        Some(Command::SyncMicrosoftTodos(ops::SyncMicrosoftTodos {
+            dry_run: true,
+            ..
+        }))
     ));
     press(&mut app, KeyCode::Char('3'));
     assert_eq!(app.mailbox.todo_page.panel, TodoPanel::Expired);
     app.mailbox.todo_page.expired = vec![council_tax()];
-    let fields = mxr_protocol::MicrosoftTodoFieldsData {
+    let fields = mxr_client::types::MicrosoftTodoFieldsData {
         title: "Pay changed title".into(),
         due: None,
         scheduled: None,
         completed: false,
     };
-    let answer = ResponseData::MicrosoftTodoSync {
-        sync: mxr_protocol::MicrosoftTodoSyncData {
+    let answer = Reply::MicrosoftTodoSync {
+        sync: mxr_client::types::MicrosoftTodoSyncData {
             dry_run: true,
-            results: vec![mxr_protocol::MicrosoftTodoSyncItemData {
+            results: vec![mxr_client::types::MicrosoftTodoSyncItemData {
                 todo_id: id.clone(),
                 state: "changes".into(),
                 summary: "Review pending changes".into(),
@@ -99,7 +103,10 @@ fn microsoft_sync_preview_must_be_rendered_on_the_runway_before_confirmation() {
     app.apply(Action::TodoSyncMicrosoft);
     assert!(matches!(
         app.mailbox.todo_page.pending_microsoft.take(),
-        Some(Request::SyncMicrosoftTodos { dry_run: true, .. })
+        Some(Command::SyncMicrosoftTodos(ops::SyncMicrosoftTodos {
+            dry_run: true,
+            ..
+        }))
     ));
     app.mailbox.todo_page.panel = TodoPanel::Runway;
     app.microsoft_todo_answer(answer.clone());
@@ -127,7 +134,10 @@ fn microsoft_sync_preview_must_be_rendered_on_the_runway_before_confirmation() {
     app.apply(Action::TodoSyncMicrosoft);
     assert!(matches!(
         app.mailbox.todo_page.pending_microsoft.take(),
-        Some(Request::SyncMicrosoftTodos { dry_run: true, .. })
+        Some(Command::SyncMicrosoftTodos(ops::SyncMicrosoftTodos {
+            dry_run: true,
+            ..
+        }))
     ));
     app.microsoft_todo_answer(answer);
     let visible = render_review(&app, 16);
@@ -135,7 +145,7 @@ fn microsoft_sync_preview_must_be_rendered_on_the_runway_before_confirmation() {
     assert!(visible.contains("After sync: Pay changed title"));
     press(&mut app, KeyCode::Enter);
     assert!(
-        matches!(app.mailbox.todo_page.pending_microsoft.take(), Some(Request::SyncMicrosoftTodos { todo_id: Some(actual), dry_run: false, .. }) if actual == id)
+        matches!(app.mailbox.todo_page.pending_microsoft.take(), Some(Command::SyncMicrosoftTodos(ops::SyncMicrosoftTodos { todo_id: Some(actual), dry_run: false, .. })) if actual == id)
     );
 }
 
@@ -144,7 +154,7 @@ fn resolution_requires_preview_and_explicit_accept_and_opens_exact_source() {
     let mut app = todo_app(true);
     let source_id = mxr_core::id::MessageId::new();
     let mut row = app.mailbox.todo_page.runway.as_ref().unwrap().now[0].clone();
-    row.resolution = Some(mxr_protocol::TodoResolutionData {
+    row.resolution = Some(mxr_client::types::TodoResolutionData {
         id: "resolution-1".into(),
         message_id: source_id.clone(),
         thread_id: mxr_core::id::ThreadId::new(),
@@ -199,11 +209,11 @@ fn resolution_requires_preview_and_explicit_accept_and_opens_exact_source() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::ResolveTodoSuggestion {
-            action: mxr_protocol::TodoResolutionActionData::Accept,
+        [Command::ResolveTodoSuggestion(ops::ResolveTodoSuggestion {
+            action: mxr_client::types::TodoResolutionActionData::Accept,
             dry_run: false,
             ..
-        }]
+        })]
     ));
 }
 
@@ -253,7 +263,7 @@ fn e_ticks_off_at_once_and_u_puts_it_back() {
     press(&mut app, KeyCode::Char('e'));
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::SetTodoState { todo_ids, action: TodoStateActionData::Done, dry_run: false }]
+        [Command::SetTodoState(ops::SetTodoState { todo_ids, action: TodoStateActionData::Done, dry_run: false })]
             if todo_ids == &["todo_1".to_string()]
     ));
     assert_eq!(
@@ -286,10 +296,10 @@ fn e_ticks_off_at_once_and_u_puts_it_back() {
     press(&mut app, KeyCode::Char('u'));
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::SetTodoState {
+        [Command::SetTodoState(ops::SetTodoState {
             action: TodoStateActionData::Undo,
             ..
-        }]
+        })]
     ));
 }
 
@@ -302,11 +312,11 @@ fn x_chooses_a_durable_correction_before_changing_the_row() {
     press(&mut app, KeyCode::Char('2'));
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::CorrectTodo {
-            reason: mxr_protocol::TodoCorrectionData::NotMine,
+        [Command::CorrectTodo(ops::CorrectTodo {
+            reason: mxr_client::types::TodoCorrectionData::NotMine,
             dry_run: false,
             ..
-        }]
+        })]
     ));
 }
 
@@ -325,7 +335,7 @@ fn not_now_schedules_a_typed_time_as_previewed() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::ScheduleTodo { when: Some(when), .. }] if *when == previewed.to_rfc3339()
+        [Command::ScheduleTodo(ops::ScheduleTodo { when: Some(when), .. })] if *when == previewed.to_rfc3339()
     ));
 }
 
@@ -350,13 +360,13 @@ fn comma_edits_a_field_and_refuses_a_line_without_equals() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::CorrectTodo {
+        [Command::CorrectTodo(ops::CorrectTodo {
             todo_id,
-            reason: mxr_protocol::TodoCorrectionData::WrongDetails,
+            reason: mxr_client::types::TodoCorrectionData::WrongDetails,
             edits,
             dry_run: false,
             ..
-        }] if todo_id == "todo_1" && edits.len() == 1
+        })] if todo_id == "todo_1" && edits.len() == 1
             && edits[0].field == "due" && edits[0].value == "fri"
     ));
     assert_eq!(
@@ -382,7 +392,7 @@ fn comma_edits_a_field_and_refuses_a_line_without_equals() {
     press(&mut app, KeyCode::Char('u'));
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::UndoTodoCorrection { todo_id, correction_id, dry_run: false }]
+        [Command::UndoTodoCorrection(ops::UndoTodoCorrection { todo_id, correction_id, dry_run: false })]
             if todo_id == "todo_1" && correction_id == "correction-1"
     ));
 }
@@ -407,7 +417,7 @@ fn t_on_a_conversation_makes_a_to_do_titled_from_the_sender() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::CreateTodo { message_id, title, dry_run: false, .. }]
+        [Command::CreateTodo(ops::CreateTodo { message_id, title, dry_run: false, .. })]
             if *message_id == target.id && title.starts_with("Reply to")
     ));
 }
@@ -425,7 +435,7 @@ fn the_catch_up_keeps_lets_go_and_lets_go_of_exactly_the_preview() {
         todo("todo_a", "Sign Tenancy renewal"),
         todo("todo_b", "Pay water bill"),
     ];
-    app.set_todo_catchup(mxr_protocol::TodoCatchupData {
+    app.set_todo_catchup(mxr_client::types::TodoCatchupData {
         title: "Catch up: 2 things".into(),
         why: String::new(),
         window_days: 14,
@@ -433,7 +443,7 @@ fn the_catch_up_keeps_lets_go_and_lets_go_of_exactly_the_preview() {
         overflow_count: 0,
         already_over: Vec::new(),
         already_over_line: None,
-        first_run: mxr_protocol::TodoFirstRunData {
+        first_run: mxr_client::types::TodoFirstRunData {
             complete: true,
             scanned: 1,
             reached: None,
@@ -442,7 +452,7 @@ fn the_catch_up_keeps_lets_go_and_lets_go_of_exactly_the_preview() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::SetTodoCatchup { decision: TodoCatchupDecisionData::Keep { todo_ids }, dry_run: false, .. }]
+        [Command::SetTodoCatchup(ops::SetTodoCatchup { decision: TodoCatchupDecisionData::Keep { todo_ids }, dry_run: false, .. })]
             if todo_ids == &["todo_a".to_string()]
     ));
     app.pending_mutation_queue.clear();
@@ -465,7 +475,7 @@ fn the_catch_up_keeps_lets_go_and_lets_go_of_exactly_the_preview() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::SetTodoCatchup { decision: TodoCatchupDecisionData::LetGo { todo_ids }, dry_run: false, .. }]
+        [Command::SetTodoCatchup(ops::SetTodoCatchup { decision: TodoCatchupDecisionData::LetGo { todo_ids }, dry_run: false, .. })]
             if todo_ids == &["todo_b".to_string()]
     ));
     press(&mut app, KeyCode::Esc);

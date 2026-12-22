@@ -1,146 +1,102 @@
-use crate::ipc::{ipc_call, IpcRequest};
+use crate::ipc::{ipc_call, ipc_try};
+use mxr_client::types::IpcErrorKind;
+use mxr_client::{ops, Error, Mxr};
 use mxr_core::{AccountId, DraftId, MxrError, SendIdentity, SendOutcomeState};
-use mxr_protocol::{Request, Response, ResponseData};
-use tokio::sync::mpsc;
 
 pub(crate) async fn reviewed_send_identity(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     account_id: &AccountId,
     draft_id: &DraftId,
     identity: &SendIdentity,
 ) -> Result<SendIdentity, MxrError> {
-    match ipc_call(
+    let outcome = ipc_call(
         bg,
-        Request::GetSendOutcome {
+        ops::GetSendOutcome {
             account_id: account_id.clone(),
             operation_id: identity.operation_id.clone(),
         },
     )
-    .await?
+    .await?;
+    let Some(prior) = outcome else {
+        return Ok(identity.clone());
+    };
+    if prior.account_id != *account_id || prior.draft_id != *draft_id || prior.identity != *identity
     {
-        Response::Ok {
-            data: ResponseData::SendOutcome { outcome: None },
-        } => Ok(identity.clone()),
-        Response::Ok {
-            data: ResponseData::SendOutcome {
-                outcome: Some(prior),
-            },
-        } => {
-            if prior.account_id != *account_id
-                || prior.draft_id != *draft_id
-                || prior.identity != *identity
-            {
-                return Err(MxrError::Ipc(
-                    "Send identity conflicts with its reviewed command".into(),
-                ));
-            }
-            match prior.state {
-                SendOutcomeState::Waiting => Err(MxrError::Ipc("Approved send is waiting for the provider and will retry automatically; do not start another send".into())),
-                SendOutcomeState::Unknown => Err(MxrError::Ipc(
-                    "Acceptance uncertain; check the send outcome and do not resend".into(),
-                )),
-                SendOutcomeState::Accepted => Err(MxrError::Ipc(
-                    "Provider already accepted this send; inspect the retained outcome".into(),
-                )),
-                SendOutcomeState::NotAccepted => Ok(SendIdentity {
-                    operation_id: format!(
-                        "{}:{}:retry:{}",
-                        draft_id,
-                        identity.expected_revision,
-                        DraftId::new()
-                    ),
-                    expected_revision: identity.expected_revision,
-                }),
-            }
-        }
-        Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-        _ => Err(MxrError::Ipc("Unexpected send outcome response".into())),
+        return Err(MxrError::Ipc(
+            "Send identity conflicts with its reviewed command".into(),
+        ));
+    }
+    match prior.state {
+        SendOutcomeState::Waiting => Err(MxrError::Ipc("Approved send is waiting for the provider and will retry automatically; do not start another send".into())),
+        SendOutcomeState::Unknown => Err(MxrError::Ipc(
+            "Acceptance uncertain; check the send outcome and do not resend".into(),
+        )),
+        SendOutcomeState::Accepted => Err(MxrError::Ipc(
+            "Provider already accepted this send; inspect the retained outcome".into(),
+        )),
+        SendOutcomeState::NotAccepted => Ok(SendIdentity {
+            operation_id: format!(
+                "{}:{}:retry:{}",
+                draft_id,
+                identity.expected_revision,
+                DraftId::new()
+            ),
+            expected_revision: identity.expected_revision,
+        }),
     }
 }
 
 pub(crate) async fn prepare_reviewed_send(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     draft: mxr_core::Draft,
     identity: SendIdentity,
 ) -> Result<(mxr_core::Draft, SendIdentity), MxrError> {
     let reviewed = reviewed_send_identity(bg, &draft.account_id, &draft.id, &identity).await?;
-    match ipc_call(
+    let saved = ipc_try(
         bg,
-        Request::GetDraft {
+        ops::GetDraft {
             draft_id: draft.id.clone(),
         },
     )
-    .await?
-    {
-        Response::Ok {
-            data: ResponseData::Draft { draft: stored },
-        } => {
+    .await;
+    let (draft, mut selected) = match saved {
+        Ok(stored) => {
             if stored.account_id != draft.account_id {
                 return Err(MxrError::Ipc(
                     "Reviewed draft belongs to another account".into(),
                 ));
             }
-            if stored.revision != draft.revision {
-                if stored.revision > draft.revision && same_reviewed_content(&stored, &draft)? {
-                    let revision = stored.revision.ok_or_else(|| {
-                        MxrError::Ipc("Saved draft has no reviewed revision".into())
-                    })?;
-                    let mut selected = SendIdentity::for_revision(&stored.id, revision);
-                    if reviewed != identity {
-                        selected
-                            .operation_id
-                            .push_str(&format!(":retry:{}", DraftId::new()));
-                    }
-                    return Ok((stored, selected));
-                }
+            let draft = if stored.revision == draft.revision {
+                ipc_call(bg, ops::UpdateDraft { draft }).await?
+            } else if stored.revision > draft.revision && same_reviewed_content(&stored, &draft)? {
+                stored
+            } else {
                 return Err(MxrError::Ipc(
                     "Reviewed draft revision is stale. Your file is preserved; compare it with the saved canonical draft before continuing. Reopening alone cannot reconcile different text.".into(),
                 ));
-            }
-            match ipc_call(bg, Request::UpdateDraft { draft }).await? {
-                Response::Ok {
-                    data: ResponseData::Draft { draft },
-                } => {
-                    let revision = draft.revision.ok_or_else(|| {
-                        MxrError::Ipc("Saved draft has no reviewed revision".into())
-                    })?;
-                    let mut selected = SendIdentity::for_revision(&draft.id, revision);
-                    if reviewed != identity {
-                        selected
-                            .operation_id
-                            .push_str(&format!(":retry:{}", DraftId::new()));
-                    }
-                    Ok((draft, selected))
-                }
-                Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-                _ => Err(MxrError::Ipc(
-                    "Unexpected conditional draft save response".into(),
-                )),
-            }
+            };
+            let revision = draft
+                .revision
+                .ok_or_else(|| MxrError::Ipc("Saved draft has no reviewed revision".into()))?;
+            let selected = SendIdentity::for_revision(&draft.id, revision);
+            (draft, selected)
         }
-        Response::Error {
-            kind: mxr_protocol::IpcErrorKind::NotFound,
+        Err(Error::Daemon {
+            kind: IpcErrorKind::NotFound,
             ..
-        } => match ipc_call(bg, Request::SaveDraft { draft }).await? {
-            Response::Ok {
-                data: ResponseData::Draft { draft },
-            } => {
-                let mut selected = SendIdentity::for_draft(&draft);
-                if reviewed != identity {
-                    selected
-                        .operation_id
-                        .push_str(&format!(":retry:{}", DraftId::new()));
-                }
-                Ok((draft, selected))
-            }
-            Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-            _ => Err(MxrError::Ipc(
-                "Unexpected portable attachment save response".into(),
-            )),
-        },
-        Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-        _ => Err(MxrError::Ipc("Unexpected reviewed draft response".into())),
+        }) => {
+            let draft = ipc_call(bg, ops::SaveDraft { draft }).await?;
+            let selected = SendIdentity::for_draft(&draft);
+            (draft, selected)
+        }
+        Err(error) => return Err(error.into()),
+    };
+    if reviewed != identity {
+        selected
+            .operation_id
+            .push_str(&format!(":retry:{}", DraftId::new()));
     }
+    Ok((draft, selected))
 }
 
 fn same_reviewed_content(
@@ -160,34 +116,28 @@ fn same_reviewed_content(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mxr_client::testing::{FakeCall, FakeDaemon};
+    use mxr_client::types::ArchiveWorkspaceData;
+    use mxr_client::{Command, Reply};
     use mxr_core::DraftSendOutcome;
 
-    async fn next_owned_request(rx: &mut mpsc::UnboundedReceiver<IpcRequest>) -> IpcRequest {
-        loop {
-            let request = rx.recv().await.unwrap();
-            if matches!(request.request, Request::GetArchiveWorkspace) {
-                request
-                    .reply
-                    .send(Ok(Response::Ok {
-                        data: ResponseData::ArchiveWorkspace {
-                            workspace: mxr_protocol::ArchiveWorkspaceData {
-                                workspace_id: "fixture-workspace".into(),
-                                recovery_generation: "fixture-generation".into(),
-                            },
-                        },
-                    }))
-                    .unwrap();
-                continue;
-            }
-            assert_eq!(
-                request.expected_workspace,
-                Some(mxr_protocol::ArchiveWorkspaceData {
-                    workspace_id: "fixture-workspace".into(),
-                    recovery_generation: "fixture-generation".into(),
-                })
-            );
-            return request;
+    fn fixture_daemon() -> (Mxr, FakeDaemon) {
+        let (mxr, daemon) = mxr_client::testing::daemon();
+        daemon.set_workspace(fixture_workspace());
+        (mxr, daemon)
+    }
+
+    fn fixture_workspace() -> ArchiveWorkspaceData {
+        ArchiveWorkspaceData {
+            workspace_id: "fixture-workspace".into(),
+            recovery_generation: "fixture-generation".into(),
         }
+    }
+
+    async fn next_owned_call(daemon: &mut FakeDaemon) -> FakeCall {
+        let call = daemon.next_call().await.unwrap();
+        assert_eq!(call.workspace(), Some(&fixture_workspace()));
+        call
     }
 
     #[tokio::test]
@@ -201,7 +151,7 @@ mod tests {
             SendOutcomeState::Unknown,
             SendOutcomeState::Accepted,
         ] {
-            let (tx, mut rx) = mpsc::unbounded_channel::<IpcRequest>();
+            let (mxr, mut daemon) = fixture_daemon();
             let reply = DraftSendOutcome {
                 identity: identity.clone(),
                 draft_id: draft.clone(),
@@ -213,19 +163,17 @@ mod tests {
                 recovery: None,
             };
             let server = tokio::spawn(async move {
-                let request = next_owned_request(&mut rx).await;
-                assert!(matches!(request.request, Request::GetSendOutcome { .. }));
-                request
-                    .reply
-                    .send(Ok(Response::Ok {
-                        data: ResponseData::SendOutcome {
-                            outcome: Some(reply),
-                        },
-                    }))
-                    .unwrap();
-                assert!(rx.try_recv().is_err());
+                let request = next_owned_call(&mut daemon).await;
+                assert!(matches!(
+                    request.command(),
+                    Command::GetSendOutcome(ops::GetSendOutcome { .. })
+                ));
+                request.reply(Reply::SendOutcome {
+                    outcome: Some(reply),
+                });
+                assert!(daemon.try_next_call().is_none());
             });
-            let result = reviewed_send_identity(&tx, &account, &draft, &identity).await;
+            let result = reviewed_send_identity(&mxr, &account, &draft, &identity).await;
             match state {
                 SendOutcomeState::NotAccepted => {
                     let retry = result.unwrap();
@@ -244,7 +192,7 @@ mod tests {
         let draft = reviewed_fixture();
         let identity = SendIdentity::for_draft(&draft);
         for (stored_revision, matching_content) in [(1, false), (2, false), (2, true)] {
-            let (tx, mut rx) = mpsc::unbounded_channel::<IpcRequest>();
+            let (mxr, mut daemon) = fixture_daemon();
             let mut stored = draft.clone();
             if !matching_content {
                 stored.subject = "Rejected subject".into();
@@ -261,41 +209,35 @@ mod tests {
                 recovery: None,
             };
             let server = tokio::spawn(async move {
-                let query = next_owned_request(&mut rx).await;
-                assert!(matches!(query.request, Request::GetSendOutcome { .. }));
-                query
-                    .reply
-                    .send(Ok(Response::Ok {
-                        data: ResponseData::SendOutcome {
-                            outcome: Some(proof),
-                        },
-                    }))
-                    .unwrap();
-                let get = next_owned_request(&mut rx).await;
-                assert!(matches!(get.request, Request::GetDraft { .. }));
-                get.reply
-                    .send(Ok(Response::Ok {
-                        data: ResponseData::Draft { draft: stored },
-                    }))
-                    .unwrap();
+                let query = next_owned_call(&mut daemon).await;
+                assert!(matches!(
+                    query.command(),
+                    Command::GetSendOutcome(ops::GetSendOutcome { .. })
+                ));
+                query.reply(Reply::SendOutcome {
+                    outcome: Some(proof),
+                });
+                let get = next_owned_call(&mut daemon).await;
+                assert!(matches!(
+                    get.command(),
+                    Command::GetDraft(ops::GetDraft { .. })
+                ));
+                get.reply(Reply::Draft { draft: stored });
                 if stored_revision == 1 {
-                    let update = next_owned_request(&mut rx).await;
-                    let Request::UpdateDraft { mut draft } = update.request else {
+                    let update = next_owned_call(&mut daemon).await;
+                    let Command::UpdateDraft(ops::UpdateDraft { mut draft }) =
+                        update.command().clone()
+                    else {
                         panic!("expected conditional update")
                     };
                     assert_eq!(draft.subject, "Corrected subject");
                     assert_eq!(draft.revision, Some(1));
                     draft.revision = Some(2);
-                    update
-                        .reply
-                        .send(Ok(Response::Ok {
-                            data: ResponseData::Draft { draft },
-                        }))
-                        .unwrap();
+                    update.reply(Reply::Draft { draft });
                 }
-                assert!(rx.try_recv().is_err());
+                assert!(daemon.try_next_call().is_none());
             });
-            let result = prepare_reviewed_send(&tx, draft.clone(), identity.clone()).await;
+            let result = prepare_reviewed_send(&mxr, draft.clone(), identity.clone()).await;
             if stored_revision == 1 || matching_content {
                 let (saved, operation) = result.unwrap();
                 assert_eq!(saved.id, draft.id);
@@ -347,36 +289,28 @@ mod tests {
                 rfc2822_message_id: None,
                 recovery: None,
             });
-            let (tx, mut rx) = mpsc::unbounded_channel::<IpcRequest>();
+            let (mxr, mut daemon) = fixture_daemon();
             let server = tokio::spawn(async move {
-                let query = next_owned_request(&mut rx).await;
-                assert!(matches!(query.request, Request::GetSendOutcome { .. }));
-                query
-                    .reply
-                    .send(Ok(Response::Ok {
-                        data: ResponseData::SendOutcome { outcome: proof },
-                    }))
-                    .unwrap();
-                let get = next_owned_request(&mut rx).await;
-                assert!(matches!(get.request, Request::GetDraft { .. }));
-                get.reply
-                    .send(Ok(Response::error_kinded(
-                        "Draft missing",
-                        mxr_protocol::IpcErrorKind::NotFound,
-                    )))
-                    .unwrap();
-                let save = next_owned_request(&mut rx).await;
-                let Request::SaveDraft { draft } = save.request else {
+                let query = next_owned_call(&mut daemon).await;
+                assert!(matches!(
+                    query.command(),
+                    Command::GetSendOutcome(ops::GetSendOutcome { .. })
+                ));
+                query.reply(Reply::SendOutcome { outcome: proof });
+                let get = next_owned_call(&mut daemon).await;
+                assert!(matches!(
+                    get.command(),
+                    Command::GetDraft(ops::GetDraft { .. })
+                ));
+                get.refuse("Draft missing", IpcErrorKind::NotFound);
+                let save = next_owned_call(&mut daemon).await;
+                let Command::SaveDraft(ops::SaveDraft { draft }) = save.command().clone() else {
                     panic!("expected draft recreation");
                 };
-                save.reply
-                    .send(Ok(Response::Ok {
-                        data: ResponseData::Draft { draft },
-                    }))
-                    .unwrap();
-                assert!(rx.try_recv().is_err());
+                save.reply(Reply::Draft { draft });
+                assert!(daemon.try_next_call().is_none());
             });
-            let (saved, operation) = prepare_reviewed_send(&tx, draft, identity.clone())
+            let (saved, operation) = prepare_reviewed_send(&mxr, draft, identity.clone())
                 .await
                 .unwrap();
             assert_eq!(operation.expected_revision, saved.revision.unwrap());
@@ -396,50 +330,48 @@ mod tests {
     async fn send_recovers_its_committed_edit_after_update_reply_loss() {
         let draft = reviewed_fixture();
         let identity = SendIdentity::for_draft(&draft);
-        let (tx, mut rx) = mpsc::unbounded_channel::<IpcRequest>();
+        let (mxr, mut daemon) = fixture_daemon();
         let stored = draft.clone();
         let server = tokio::spawn(async move {
             let mut stored = stored;
             for attempt in 0..2 {
-                let outcome = next_owned_request(&mut rx).await;
-                assert!(matches!(outcome.request, Request::GetSendOutcome { .. }));
-                outcome
-                    .reply
-                    .send(Ok(Response::Ok {
-                        data: ResponseData::SendOutcome { outcome: None },
-                    }))
-                    .unwrap();
-                let get = next_owned_request(&mut rx).await;
-                assert!(matches!(get.request, Request::GetDraft { .. }));
-                get.reply
-                    .send(Ok(Response::Ok {
-                        data: ResponseData::Draft {
-                            draft: stored.clone(),
-                        },
-                    }))
-                    .unwrap();
+                let outcome = next_owned_call(&mut daemon).await;
+                assert!(matches!(
+                    outcome.command(),
+                    Command::GetSendOutcome(ops::GetSendOutcome { .. })
+                ));
+                outcome.reply(Reply::SendOutcome { outcome: None });
+                let get = next_owned_call(&mut daemon).await;
+                assert!(matches!(
+                    get.command(),
+                    Command::GetDraft(ops::GetDraft { .. })
+                ));
+                get.reply(Reply::Draft {
+                    draft: stored.clone(),
+                });
                 if attempt == 0 {
-                    let update = next_owned_request(&mut rx).await;
-                    let Request::UpdateDraft { mut draft } = update.request else {
+                    let update = next_owned_call(&mut daemon).await;
+                    let Command::UpdateDraft(ops::UpdateDraft { mut draft }) =
+                        update.command().clone()
+                    else {
                         panic!("expected reviewed edit")
                     };
                     draft.revision = Some(2);
                     stored = draft;
-                    update
-                        .reply
-                        .send(Err(MxrError::Ipc("connection closed after update".into())))
-                        .unwrap();
+                    update.fail(Error::Disconnected {
+                        message: "connection closed after update".into(),
+                    });
                 }
             }
             assert!(
-                rx.try_recv().is_err(),
+                daemon.try_next_call().is_none(),
                 "recovery must not edit or submit again"
             );
         });
-        assert!(prepare_reviewed_send(&tx, draft.clone(), identity.clone())
+        assert!(prepare_reviewed_send(&mxr, draft.clone(), identity.clone())
             .await
             .is_err());
-        let (recovered, selected) = prepare_reviewed_send(&tx, draft.clone(), identity)
+        let (recovered, selected) = prepare_reviewed_send(&mxr, draft.clone(), identity)
             .await
             .unwrap();
         assert_eq!(recovered.id, draft.id);

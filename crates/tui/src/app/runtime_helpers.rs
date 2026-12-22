@@ -1,24 +1,33 @@
 use super::*;
 use crate::async_result::StatusSnapshot;
+use mxr_client::{ops, replies, Mxr};
 
 impl App {
-    pub async fn load(&mut self, client: &mut Client) -> Result<(), MxrError> {
-        self.mailbox.labels = client.list_labels().await?;
-        self.mailbox.all_envelopes = client.list_envelopes(5000, 0).await?;
-        self.load_initial_mailbox(client).await?;
+    pub async fn load(&mut self, mxr: &Mxr) -> Result<(), MxrError> {
+        self.mailbox.labels = crate::client::load_labels(mxr).await?;
+        self.mailbox.all_envelopes = mxr
+            .call(ops::ListEnvelopes {
+                label_id: None,
+                account_id: None,
+                limit: 5000,
+                offset: 0,
+                label_role: crate::client::all_mail_role(),
+            })
+            .await?;
+        self.load_initial_mailbox(mxr).await?;
         if self.is_paired_remote_read_only() {
             self.queue_body_window();
             return Ok(());
         }
-        self.load_sidebar_and_status(client).await;
+        self.load_sidebar_and_status(mxr).await;
         Ok(())
     }
 
     /// Startup for a session that opens on Now. The two mail lists cost about
     /// a second on a large mailbox and Now does not show them, so they load in
     /// the background after the Now request.
-    pub async fn load_for_now(&mut self, client: &mut Client) -> Result<(), MxrError> {
-        self.mailbox.labels = client.list_labels().await?;
+    pub async fn load_for_now(&mut self, mxr: &Mxr) -> Result<(), MxrError> {
+        self.mailbox.labels = crate::client::load_labels(mxr).await?;
         self.mailbox.startup_inbox_label = self
             .mailbox
             .labels
@@ -27,33 +36,29 @@ impl App {
             .map(|label| label.id.clone());
         self.mailbox.sidebar_selected = 0;
         self.mailbox.startup_mail_lists_deferred = true;
-        self.load_sidebar_and_status(client).await;
+        self.load_sidebar_and_status(mxr).await;
         Ok(())
     }
 
-    async fn load_sidebar_and_status(&mut self, client: &mut Client) {
+    async fn load_sidebar_and_status(&mut self, mxr: &Mxr) {
         self.mailbox.pending_commitment_counts_refresh = true;
-        self.mailbox.saved_searches = client.list_saved_searches().await.unwrap_or_default();
-        self.set_subscriptions(client.list_subscriptions(500).await.unwrap_or_default());
-        if let Ok(Response::Ok {
-            data:
-                ResponseData::Status {
-                    uptime_secs,
-                    daemon_pid,
-                    accounts,
-                    total_messages,
-                    sync_statuses,
-                    degraded,
-                    ..
-                },
-        }) = client.raw_request(Request::GetStatus).await
+        self.mailbox.saved_searches = mxr.call(ops::ListSavedSearches).await.unwrap_or_default();
+        self.set_subscriptions(
+            mxr.call(ops::ListSubscriptions::new().limit(500))
+                .await
+                .unwrap_or_default(),
+        );
+        if let Ok(replies::Status {
+            uptime_secs,
+            daemon_pid,
+            accounts,
+            total_messages,
+            sync_statuses,
+            degraded,
+            ..
+        }) = mxr.call(ops::GetStatus).await
         {
-            let freshness = match client.raw_request(FRESHNESS_REQUEST).await {
-                Ok(Response::Ok {
-                    data: ResponseData::Freshness { freshness },
-                }) => Some(freshness),
-                _ => None,
-            };
+            let freshness = mxr.call(FRESHNESS_REQUEST).await.ok();
             self.apply_status_snapshot(StatusSnapshot {
                 uptime_secs,
                 daemon_pid,
@@ -67,10 +72,7 @@ impl App {
         self.queue_body_window();
     }
 
-    pub(super) async fn load_initial_mailbox(
-        &mut self,
-        client: &mut Client,
-    ) -> Result<(), MxrError> {
+    pub(super) async fn load_initial_mailbox(&mut self, mxr: &Mxr) -> Result<(), MxrError> {
         let Some(inbox_id) = self
             .mailbox
             .labels
@@ -83,45 +85,30 @@ impl App {
             return Ok(());
         };
 
-        match client
-            .raw_request(Request::ListEnvelopes {
+        let inbox = mxr
+            .call(ops::ListEnvelopes {
                 label_id: Some(inbox_id.clone()),
                 account_id: None,
                 limit: 5000,
                 offset: 0,
                 label_role: crate::client::unified_role_for(&self.mailbox.labels, &inbox_id),
             })
-            .await
-        {
-            Ok(Response::Ok {
-                data: ResponseData::Envelopes { envelopes },
-            }) => {
+            .await;
+        match inbox {
+            Ok(envelopes) => {
                 self.mailbox.envelopes = envelopes;
                 self.mailbox.active_label = Some(inbox_id);
                 self.mailbox.pending_active_label = None;
                 self.mailbox.pending_label_fetch = None;
                 self.mailbox.sidebar_selected = 0;
-                Ok(())
-            }
-            Ok(Response::Error { message, .. }) => {
-                self.mailbox.envelopes = self.all_mail_envelopes();
-                self.mailbox.active_label = None;
-                self.status_message = Some(format!("Inbox load failed: {message}"));
-                Ok(())
-            }
-            Ok(_) => {
-                self.mailbox.envelopes = self.all_mail_envelopes();
-                self.mailbox.active_label = None;
-                self.status_message = Some("Inbox load failed: unexpected response".into());
-                Ok(())
             }
             Err(error) => {
                 self.mailbox.envelopes = self.all_mail_envelopes();
                 self.mailbox.active_label = None;
                 self.status_message = Some(format!("Inbox load failed: {error}"));
-                Ok(())
             }
         }
+        Ok(())
     }
 
     pub(crate) fn apply_status_snapshot(&mut self, snapshot: StatusSnapshot) {
@@ -211,6 +198,9 @@ impl App {
             timeout = timeout.min(Duration::from_secs(1));
         }
 
+        if let Some(due) = self.outage_report_due() {
+            timeout = timeout.min(due.saturating_duration_since(now));
+        }
         if let Some(expires_in) = self.toasts.next_expiry(now) {
             timeout = timeout.min(expires_in);
         }
@@ -255,6 +245,34 @@ fn next_countdown_tick(started_at: Instant, now: Instant) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_idle_app_wakes_for_the_outage_dialog_even_while_retries_report() {
+        let mut app = App::new();
+        let since = Instant::now();
+        let minute = Duration::from_secs(60);
+        for second in [0, 2, 4] {
+            app.set_connection_state(crate::app::ConnectionState::Reconnecting {
+                since,
+                reason: "connection refused".into(),
+            });
+            assert_eq!(
+                app.next_background_timeout_at(minute, since + Duration::from_secs(second)),
+                Duration::from_secs(5 - second)
+            );
+        }
+        let due = since + Duration::from_secs(5);
+        app.tick_connection_state(due);
+        assert!(app.modals.error.is_some());
+
+        app.modals.error = None;
+        app.tick_connection_state(due + Duration::from_secs(1));
+        assert!(
+            app.modals.error.is_none(),
+            "a dismissed dialog stays closed"
+        );
+        assert_eq!(app.next_background_timeout_at(minute, due), minute);
+    }
 
     #[test]
     fn background_timeout_refreshes_undo_countdown_and_clears_expired_undo() {

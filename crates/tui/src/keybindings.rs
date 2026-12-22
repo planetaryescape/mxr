@@ -1,5 +1,5 @@
 use crate::action::{Action, PatternKind};
-use mxr_protocol::CalendarInviteActionData;
+use mxr_client::types::CalendarInviteActionData;
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};

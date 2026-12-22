@@ -248,6 +248,9 @@ fn map_request_error(error: ClientError) -> anyhow::Error {
                 anyhow::anyhow!("{text}")
             }
         }
+        error @ ClientError::SelectionChanged => {
+            anyhow::anyhow!("{}", describe_ipc_failure(&error.to_string()))
+        }
         ClientError::UnexpectedFrame {
             frame_id,
             expected_id,

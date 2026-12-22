@@ -1,8 +1,9 @@
-use mxr_protocol::{
+use mxr_client::types::{
     AssistantAvailabilityData, AssistantConversationData, AssistantConversationSummaryData,
     AssistantDeleteData, AssistantItemData, AssistantLinkData, AssistantModelsData,
-    AssistantPendingData, AssistantProgressData, AssistantStatusData, Request,
+    AssistantPendingData, AssistantProgressData, AssistantStatusData,
 };
+use mxr_client::{ops, Command};
 use std::collections::HashSet;
 use std::time::Instant;
 
@@ -43,7 +44,7 @@ pub enum AssistantCall {
 #[derive(Debug, Clone)]
 pub struct AssistantOutbound {
     pub call: AssistantCall,
-    pub request: Request,
+    pub request: Command,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -104,7 +105,7 @@ pub struct AssistantState {
 }
 
 impl AssistantState {
-    pub fn queue(&mut self, call: AssistantCall, request: Request) {
+    pub fn queue(&mut self, call: AssistantCall, request: Command) {
         self.outbound.push(AssistantOutbound { call, request });
     }
 
@@ -186,7 +187,7 @@ impl AssistantState {
             AssistantCall::Refetch {
                 conversation_id: conversation_id.clone(),
             },
-            Request::GetAssistantConversation { conversation_id },
+            Command::GetAssistantConversation(ops::GetAssistantConversation { conversation_id }),
         );
     }
 

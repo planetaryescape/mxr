@@ -1,9 +1,9 @@
 use crate::app;
 use crate::async_result::{AsyncResult, StatusSnapshot};
-use crate::ipc::{ipc_call, IpcRequest};
+use crate::ipc::{ipc_call, ipc_try};
 use crate::search_ipc::ipc_search_segment;
-use mxr_core::MxrError;
-use mxr_protocol::{Request, Response, ResponseData};
+use mxr_client::{ops, replies, Command, Mxr};
+
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
@@ -59,7 +59,7 @@ pub(crate) enum ReplaceableRequest {
     },
     Diagnostics {
         kind: ReplaceableRequestKey,
-        request: Box<Request>,
+        request: Box<Command>,
         request_id: u64,
         enqueued_at: Instant,
     },
@@ -81,7 +81,7 @@ impl ReplaceableRequest {
 }
 
 pub(crate) fn spawn_replaceable_request_worker(
-    bg: mpsc::UnboundedSender<IpcRequest>,
+    bg: Mxr,
     result_tx: mpsc::UnboundedSender<AsyncResult>,
 ) -> mpsc::UnboundedSender<ReplaceableRequest> {
     let (tx, mut rx) = mpsc::unbounded_channel::<ReplaceableRequest>();
@@ -145,10 +145,7 @@ pub(crate) fn enqueue_replaceable_request(
     }
 }
 
-async fn execute_replaceable_request(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
-    request: ReplaceableRequest,
-) -> Option<AsyncResult> {
+async fn execute_replaceable_request(bg: &Mxr, request: ReplaceableRequest) -> Option<AsyncResult> {
     match request {
         ReplaceableRequest::Search(pending) => {
             tracing::trace!(
@@ -177,23 +174,15 @@ async fn execute_replaceable_request(
         ReplaceableRequest::SearchCount(pending) => {
             tracing::trace!(session_id = pending.session_id, "tui search count dequeued");
             let session_id = pending.session_id;
-            let result = match ipc_call(
+            let result = ipc_call(
                 bg,
-                Request::Count {
+                ops::Count {
                     query: pending.query,
                     account_id: None,
                     mode: Some(pending.mode),
                 },
             )
-            .await
-            {
-                Ok(Response::Ok {
-                    data: ResponseData::Count { count },
-                }) => Ok(count),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                Err(error) => Err(error),
-                _ => Err(MxrError::Ipc("unexpected response to Count".into())),
-            };
+            .await;
             Some(AsyncResult::SearchCount { session_id, result })
         }
         ReplaceableRequest::Thread {
@@ -208,24 +197,19 @@ async fn execute_replaceable_request(
             );
             let result = match ipc_call(
                 bg,
-                Request::GetThread {
+                ops::GetThread {
                     thread_id: thread_id.clone(),
                     window: None,
                 },
             )
             .await
             {
-                Ok(Response::Ok {
-                    data:
-                        ResponseData::Thread {
-                            thread,
-                            messages,
-                            summary,
-                        },
+                Ok(replies::Thread {
+                    thread,
+                    messages,
+                    summary,
                 }) => Ok((thread, messages, summary)),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                 Err(error) => Err(error),
-                _ => Err(MxrError::Ipc("unexpected response to GetThread".into())),
             };
             Some(AsyncResult::Thread {
                 thread_id,
@@ -243,14 +227,7 @@ async fn execute_replaceable_request(
                 queue_wait_ms = enqueued_at.elapsed().as_secs_f64() * 1000.0,
                 "tui rule detail dequeued"
             );
-            let result = match ipc_call(bg, Request::GetRule { rule }).await {
-                Ok(Response::Ok {
-                    data: ResponseData::RuleData { rule },
-                }) => Ok(rule),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                Err(error) => Err(error),
-                _ => Err(MxrError::Ipc("unexpected response to GetRule".into())),
-            };
+            let result = ipc_call(bg, ops::GetRule { rule }).await;
             Some(AsyncResult::RuleDetail { request_id, result })
         }
         ReplaceableRequest::RuleHistory {
@@ -263,24 +240,14 @@ async fn execute_replaceable_request(
                 queue_wait_ms = enqueued_at.elapsed().as_secs_f64() * 1000.0,
                 "tui rule history dequeued"
             );
-            let result = match ipc_call(
+            let result = ipc_call(
                 bg,
-                Request::ListRuleHistory {
+                ops::ListRuleHistory {
                     rule: Some(rule),
                     limit: 20,
                 },
             )
-            .await
-            {
-                Ok(Response::Ok {
-                    data: ResponseData::RuleHistory { entries },
-                }) => Ok(entries),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                Err(error) => Err(error),
-                _ => Err(MxrError::Ipc(
-                    "unexpected response to ListRuleHistory".into(),
-                )),
-            };
+            .await;
             Some(AsyncResult::RuleHistory { request_id, result })
         }
         ReplaceableRequest::RuleForm {
@@ -293,14 +260,7 @@ async fn execute_replaceable_request(
                 queue_wait_ms = enqueued_at.elapsed().as_secs_f64() * 1000.0,
                 "tui rule form dequeued"
             );
-            let result = match ipc_call(bg, Request::GetRuleForm { rule }).await {
-                Ok(Response::Ok {
-                    data: ResponseData::RuleFormData { form },
-                }) => Ok(form),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                Err(error) => Err(error),
-                _ => Err(MxrError::Ipc("unexpected response to GetRuleForm".into())),
-            };
+            let result = ipc_call(bg, ops::GetRuleForm { rule }).await;
             Some(AsyncResult::RuleForm { request_id, result })
         }
         ReplaceableRequest::Status {
@@ -312,25 +272,17 @@ async fn execute_replaceable_request(
                 queue_wait_ms = enqueued_at.elapsed().as_secs_f64() * 1000.0,
                 "tui status refresh dequeued"
             );
-            let result = match ipc_call(bg, Request::GetStatus).await {
-                Ok(Response::Ok {
-                    data:
-                        ResponseData::Status {
-                            uptime_secs,
-                            daemon_pid,
-                            accounts,
-                            total_messages,
-                            sync_statuses,
-                            degraded,
-                            ..
-                        },
+            let result = match ipc_call(bg, ops::GetStatus).await {
+                Ok(replies::Status {
+                    uptime_secs,
+                    daemon_pid,
+                    accounts,
+                    total_messages,
+                    sync_statuses,
+                    degraded,
+                    ..
                 }) => {
-                    let freshness = match ipc_call(bg, crate::app::FRESHNESS_REQUEST).await {
-                        Ok(Response::Ok {
-                            data: ResponseData::Freshness { freshness },
-                        }) => Some(freshness),
-                        _ => None,
-                    };
+                    let freshness = ipc_call(bg, crate::app::FRESHNESS_REQUEST).await.ok();
                     Ok(StatusSnapshot {
                         uptime_secs,
                         daemon_pid,
@@ -341,9 +293,7 @@ async fn execute_replaceable_request(
                         freshness,
                     })
                 }
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                 Err(error) => Err(error),
-                _ => Err(MxrError::Ipc("unexpected response to GetStatus".into())),
             };
             Some(AsyncResult::Status { request_id, result })
         }
@@ -358,7 +308,7 @@ async fn execute_replaceable_request(
                 queue_wait_ms = enqueued_at.elapsed().as_secs_f64() * 1000.0,
                 "tui diagnostics refresh dequeued"
             );
-            let result = ipc_call(bg, *request).await;
+            let result = ipc_try(bg, *request).await;
             Some(AsyncResult::Diagnostics {
                 request_id,
                 result: Box::new(result),

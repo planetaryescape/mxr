@@ -15,17 +15,17 @@ Paths are relative to the repository root.
 ### Byte reviews follow the session: kept on the same connection, dropped on a different one
 **Chosen**: Carry draft attachment previews over to a fresh connection only when it is the same daemon connection.
 **Rejected**: Always carrying them: reviews for a different daemon would be trusted without being reviewed again.
-**Where**: crates/client/src/lib.rs `is_paired_remote`
+**Where**: crates/client/src/connection.rs `is_paired_remote`
 
 ### Connection setup is hidden; ordinary request ids stay unchanged
 **Chosen**: Authenticate, then declare the cooperative profile, with setup requests on id 0; neither releases events ahead of its ack. A connector that sets `pipelines_declaration` sends its first request before the declaration ack and reads the ack first. The WSS remote does so only when the gateway's upgrade response carries `x-mxr-declaration-pipelining`; an older gateway reads only the declaration from a coalesced message and would strand the request.
 **Rejected**: Consuming ordinary correlation ids in setup, which would shift bridge-supplied start ids. Waiting for the ack on WSS, which cost one proxied round trip (about 0.5 s over a tailnet) per command.
-**Where**: crates/client/src/lib.rs `setup_request`; crates/client/src/lib.rs `await_declaration`; crates/web/src/remote_gateway.rs `forward_buffered`
+**Where**: crates/client/src/connection.rs `setup_request`; crates/client/src/connection.rs `await_declaration`; crates/web/src/remote_gateway.rs `forward_buffered`
 
 ### Version checks ask for the daemon identity, not the full status
 **Chosen**: The CLI pre-check and supervised connections send `GetDaemonIdentity`, which reads no store. A daemon that drops the connection on it gets a second connection with `GetStatus`.
 **Rejected**: `GetStatus` for every check: it reads accounts, counts, sync state and recovery with 2 s budgets, and ran once per CLI command and twice per hosted-web request.
-**Where**: crates/client/src/lib.rs `connect_with_identity`; crates/cli/src/server.rs `fetch_daemon_status_snapshot_from_path`
+**Where**: crates/client/src/connection.rs `connect_with_identity`; crates/cli/src/server.rs `fetch_daemon_status_snapshot_from_path`
 
 ### Reader and writer pools bound SQLite memory, close idle readers, and keep temp tables in memory
 **Chosen**: Up to four read-only reader connections (`min_connections(0)`, `idle_timeout(5s)`, `max_lifetime(None)`) with `cache_size=-2048` (2 MiB each), a single long-lived writer with `cache_size=-1024` (1 MiB), `soft_heap_limit=12582912` (12 MiB), `journal_size_limit=67108864` (64 MiB), `statement_cache_capacity(16)`, and `temp_store=MEMORY` on both pools and backup staging databases. `Store::shrink_memory` clears cached prepared statements and runs `PRAGMA shrink_memory` periodically on the writer and any idle readers. `conversation_summaries` streams rows directly instead of building one `json_group_array` string in SQLite. `BACKGROUND_DB_PERMITS` stays at 1 so interactive view reads keep three concurrent reader slots.
@@ -50,7 +50,7 @@ Paths are relative to the repository root.
 ### mxr-client re-exports TransportAddr
 **Chosen**: Consumers select a daemon through mxr-client.
 **Rejected**: A direct mxr-transport dependency in each consumer. The web bridge keeps its Unix-only resolver.
-**Where**: crates/client/src/lib.rs `daemon_autostart_enabled`
+**Where**: crates/client/src/lib.rs `TransportAddr`
 
 ### Owned-address matching folds ASCII case only
 **Chosen**: ASCII-only folding for From validation and reply membership.
@@ -493,7 +493,7 @@ Run `scripts/cargo-test -p mxr-store --lib facet_lookups_use_message_ids` to che
 ### Standalone dev client enforces a fail-closed fake-only isolation contract
 **Chosen**: When `mxr-client/standalone-dev` is active, `mxr-tui-dev` rejects relative `MXR_CONFIG_DIR`, `MXR_DATA_DIR`, and `MXR_SOCKET_PATH`, pins canonical paths, and verifies `daemon.identity` before loading `tui-state.json`. Only the daemon writes `fake_only_accounts: true` after checking both `config.toml` and every row in `store.list_all_accounts()`; CLI PID adoption writes `false`, and `reload_accounts_from_disk` clears the flag with `try_exists()?` before mutating providers. `connect_supervised` verifies exact protocol and package versions, `daemon.pid`, `daemon.identity`, live process start time (`ps -o lstart=` in `spawn_blocking`), and `ListAccounts` (non-empty, all `fake`). Live sessions re-check `daemon.identity` on send, interleaved events, replies, and `next_event()` (zero overhead for production clients), preserve operation recovery details under `standalone_dev_profile_revoked` if revocation happens after a request reached the daemon, and block all local account-setup mutations on `request` and `notify` by delegating to `selected_daemon::requires_local_account_setup`.
 **Rejected**: Skipping `daemon_build_id` without a profile contract, checking only enabled config accounts, maintaining a duplicate request blocklist, or adding per-frame disk reads to production clients.
-**Where**: `crates/client/src/lib.rs` `connect_supervised`, `validate_standalone_dev_request`, `verify_standalone_dev_profile`; `crates/client/src/daemon_process.rs` `clear_fake_only_identity_record`; `crates/client/src/selection_recovery.rs` `standalone_dev_revoked`; `crates/daemon/src/state.rs` `is_fake_only_profile`, `reload_accounts_from_disk`; `crates/cli/src/server.rs`.
+**Where**: `crates/client/src/connection.rs` `connect_supervised`, `validate_standalone_dev_request`, `verify_standalone_dev_profile`; `crates/client/src/daemon_process.rs` `clear_fake_only_identity_record`; `crates/client/src/selection_recovery.rs` `standalone_dev_revoked`; `crates/daemon/src/state.rs` `is_fake_only_profile`, `reload_accounts_from_disk`; `crates/cli/src/server.rs`.
 
 ### Batch assessment lookups, report rows, superseded-asks pruning, export polling, and reply-pair reconciliation avoid full-account scans
 **Chosen**: `ASKS_FOR_MESSAGES`, `ASK_FRESHNESS_FOR_MESSAGES`, and `assessments_for_messages` apply unary `+` to `account_id` predicates so stale or unseen `policy_version` histograms in `sqlite_stat4` cannot divert primary-key lookups onto `idx_mail_assessments_account` or `idx_messages_sender_history`. `assessment_report_rows` walks `idx_messages_date_id` with `+m.account_id` and `ORDER BY m.date DESC, m.id DESC` without a full-account temp B-tree sort. `prune_superseded_asks` runs two range seeks per account on `idx_mail_assessments_account` (`< current` and `> current` inside the `asks-r2c-` prefix) before scanning `mail_assessments`. `list_todo_microsoft_exports` uses `CROSS JOIN` so SQLite scans `todo_microsoft_exports` before `todos`. `ChangeFeed` tracks `messages` and `reply_pair_pending` writes separately (`reply_pair_inputs_landed`) so `reply_pair_reconciler_loop` skips non-message commits.
@@ -514,3 +514,33 @@ Run `scripts/cargo-test -p mxr-store --lib facet_lookups_use_message_ids` to che
 **Chosen**: `crates/web` runs `webauthn-rs` (`0.6.3`, `conditional-ui` feature) against the configured `--public-origin` (`rp_id` = origin host, ephemeral 2-minute ceremonies in memory) while SQLite migration 129 (`remote_passkeys`, `remote_passkey_sessions`, `remote_browser_approvals`, `remote_qr_tickets`) persists credentials, 30-day host-owner browser sessions (`browser:<uuid>` cookie format), 5-minute `XXXX-XXXX` browser approval requests, and single-use 2-minute QR tickets (`#mxr-ticket=<hex>` in the URL fragment so tickets never reach server logs or Referer headers). All new authority actions require the host Unix socket (`RemoteRequest::is_local_admin()`), and `/api/v1/remote/access/*` management endpoints require a full-capability `ProofKind::BrowserCookie` session with strict same-origin `Origin` checks (never `NativeBearer`). Portable backups exclude and `backup::retire_restored` wipes all four tables so restored hosts never inherit old passkeys or sessions. Successful sign-ins emit `Clear-Site-Data: "cache", "storage"` directly from `mxr-web`, and the web Settings UI (`Devices & passkeys`) manages passkeys (with WebAuthn Signal API sync), QR tickets, pending browser and `mxr connect` approvals, and paired devices.
 **Rejected**: Hand-rolling WebAuthn signature verification, placing QR secrets in HTTP query strings, allowing native Bearer tokens to register passkeys or approve devices, or breaking the existing `mxr web` / `mxr.app` `/api/v1/remote/browser-session` form contract.
 **Where**: `crates/store/migrations/129_remote_passkeys_and_approvals.sql`; `crates/store/src/remote_authority/passkeys.rs`; `crates/store/src/backup.rs`; `crates/protocol/src/remote.rs`; `crates/daemon/src/handler/remote.rs`; `crates/web/src/remote_passkey.rs`; `crates/web/src/remote_browser.rs`; `crates/web/src/remote_signin.{html,css,js}`; `apps/web/src/features/settings/RemoteAccessSection.tsx`.
+
+### The Rust SDK is mxr-client itself, and its internals sit behind a feature
+**Chosen**: `mxr-client` grew into the SDK. The default build exposes the session (`Mxr`), the operations, their types and errors. Daemon-process helpers, the raw connection and pairing code are public only with the `internal` feature, which the CLI, MCP, web bridge and daemon enable. The TUI and `crates/client/examples/inbox.rs` do not enable it, so they prove that the public API is enough. Each mxr release publishes the crate to crates.io.
+**Rejected**: A second SDK crate over `mxr-client`: two crates would own one connection.
+**Where**: crates/client/src/lib.rs `internal!`; crates/tui/Cargo.toml
+
+### Each daemon operation is a typed value in the SDK
+**Chosen**: one table row for each request gives a struct, its setters and its answer type. `Mxr::call` returns that type. `Command` holds any operation, so an app can queue work and send it later. The conversion to `Request` and `reply_matches` are exhaustive, so a new request does not compile until it has a row. Daemon tests check every successful reply against `reply_matches`. The types module re-exports the core and protocol types, so an app needs one dependency.
+**Rejected**: One method for each operation, which cannot be queued or retried as a value. Returning `ResponseData`, which makes each app match every reply.
+**Where**: crates/client/src/ops.rs; crates/client/src/ops/table.rs; crates/daemon/src/handler/mod.rs `handle_request_with_peer`
+
+### The SDK session owns timeout, reconnect and retry
+**Chosen**: one task runs the calls in order and bounds each one (60 seconds by default). After a timeout or a loss it opens a new connection. It repeats a call only when `classify_request` says that the request is a read, or when the request reads a file or image from the daemon. It never repeats a change. A call that finds the connection down waits for one reconnect attempt and fails with `Error::Unavailable` if that fails, so nothing is sent on a connection that the session gave up. Typed errors decide this, not error text. Every failed attempt of one outage reports the same `since`, so an app can show how long it has been offline. `on_event` runs before the call that caused the event returns, so an app sees events in order. `events()` is a bounded stream that reports `Event::Lagged` when the reader falls behind. Slow work uses `call_dedicated`, which has no time limit.
+**Rejected**: Reconnect policy in each app. Skipping a frame with an unknown id. A list of safe requests kept by hand, which goes out of date.
+**Where**: crates/client/src/session/worker.rs; crates/client/src/error.rs `lost_connection`
+
+### One MailChanged event tells every client that mail changed
+**Chosen**: the store's commit hook reports each commit that touches a message or its labels, and the daemon sends one `MailChanged` after 250 ms without another, or every 5 seconds in a long burst. It covers each path that changes mail: any client, undo, rules and sync. The event names no account and carries no mail, so scoped agents receive it too. Clients read lists and counts again. An older client decodes it as `Unknown` and ignores it, so the protocol version does not change.
+**Rejected**: an event from each mutation handler, which misses the next handler. Sending the changed message ids, which the commit hook does not have.
+**Where**: crates/store/src/change_feed.rs `mail_changed`; crates/daemon/src/loops.rs `mail_changed_announcer`
+
+### The SDK checks the workspace itself only for private work
+**Chosen**: the daemon refuses any request that names another workspace. A connection therefore checks once, and later requests for that workspace take one round trip. Requests that carry private drafts still check first, so a changed workspace never receives the text or reads a file. A request for a workspace the connection has not verified also checks first.
+**Rejected**: two extra round trips before each request. Relying on the daemon for drafts too, because the refusal comes after the text is sent.
+**Where**: crates/client/src/connection.rs `verified_workspace`; crates/daemon/src/handler/workspace_owner.rs
+
+### An outside app checks the protocol, and mxr checks the build
+**Chosen**: `Launch` states what the app is. `Never` (the default) and `Program(path)` accept any daemon in the compatible protocol range. `ThisProgram` is for mxr itself. It starts the running binary as the daemon and keeps the exact build check for a daemon under a service manager.
+**Rejected**: The exact build check for every client: no outside app could connect to a supervised daemon. Starting the current program by default: an outside app would run itself with the argument `daemon`.
+**Where**: crates/client/src/session/launch.rs; crates/client/src/session.rs `build_check`

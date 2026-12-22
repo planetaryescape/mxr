@@ -1,10 +1,10 @@
 use super::{App, MailboxView};
-use mxr_core::id::ThreadId;
-use mxr_core::types::LabelKind;
-use mxr_protocol::{
+use mxr_client::types::{
     GistModelData, ThreadGistBatchData, ThreadGistData, ThreadGistStatusData,
     THREAD_GISTS_MAX_BATCH,
 };
+use mxr_core::id::ThreadId;
+use mxr_core::types::LabelKind;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -234,7 +234,7 @@ fn around(ids: &[ThreadId], cursor: usize) -> Vec<ThreadId> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_protocol::ThreadAskData;
+    use mxr_client::types::ThreadAskData;
 
     fn ready(id: &ThreadId, ask: Option<&str>) -> ThreadGistData {
         ThreadGistData {

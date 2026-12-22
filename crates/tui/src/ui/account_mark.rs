@@ -1,6 +1,6 @@
 use crate::theme::Theme;
+use mxr_client::types::AccountSummaryData;
 use mxr_core::{AccountColor, AccountId};
-use mxr_protocol::AccountSummaryData;
 use ratatui::prelude::*;
 use std::collections::HashMap;
 
@@ -159,12 +159,12 @@ pub(crate) fn plain_marks_for_tests(accounts: &[(&AccountId, &str, &str)]) -> Ac
             send_kind: None,
             enabled: true,
             is_default: false,
-            source: mxr_protocol::AccountSourceData::Config,
-            editable: mxr_protocol::AccountEditModeData::Full,
+            source: mxr_client::types::AccountSourceData::Config,
+            editable: mxr_client::types::AccountEditModeData::Full,
             sync: None,
             send: None,
             capabilities: Default::default(),
-            identity: Some(mxr_protocol::AccountIdentityData {
+            identity: Some(mxr_client::types::AccountIdentityData {
                 color: AccountColor::Sky,
                 tag: (*tag).into(),
             }),
@@ -176,10 +176,10 @@ pub(crate) fn plain_marks_for_tests(accounts: &[(&AccountId, &str, &str)]) -> Ac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_protocol::AccountIdentityData;
+    use mxr_client::types::AccountIdentityData;
 
     fn account(key: &str, enabled: bool, identity: Option<AccountColor>) -> AccountSummaryData {
-        let mut summary = mxr_protocol::AccountSummaryData {
+        let mut summary = mxr_client::types::AccountSummaryData {
             account_id: AccountId::new(),
             key: Some(key.into()),
             name: key.into(),
@@ -189,8 +189,8 @@ mod tests {
             send_kind: None,
             enabled,
             is_default: false,
-            source: mxr_protocol::AccountSourceData::Config,
-            editable: mxr_protocol::AccountEditModeData::Full,
+            source: mxr_client::types::AccountSourceData::Config,
+            editable: mxr_client::types::AccountEditModeData::Full,
             sync: None,
             send: None,
             capabilities: Default::default(),

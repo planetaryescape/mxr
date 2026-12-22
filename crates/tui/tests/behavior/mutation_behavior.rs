@@ -4,9 +4,10 @@
 )]
 
 use chrono::{TimeZone, Utc};
+use mxr_client::types::MutationCommand;
+use mxr_client::{ops, Command};
 use mxr_core::id::{AccountId, LabelId, MessageId, ThreadId};
 use mxr_core::types::{Address, Envelope, Label, LabelKind, MessageFlags, UnsubscribeMethod};
-use mxr_protocol::{MutationCommand, Request};
 use mxr_tui::action::Action;
 use mxr_tui::app::{App, MutationId};
 use mxr_tui::ui::label_picker::LabelPickerMode;
@@ -102,14 +103,14 @@ fn star_applies_optimistically_before_daemon_response() {
         "exactly one mutation queued"
     );
     match &app.pending_mutation_queue[0].request {
-        Request::Mutation {
+        Command::Mutation(ops::Mutation {
             mutation:
                 MutationCommand::Star {
                     message_ids,
                     starred,
                 },
             ..
-        } => {
+        }) => {
             assert_eq!(
                 message_ids,
                 &vec![message_id],
@@ -223,11 +224,11 @@ fn reply_later_at_a_typed_time_sends_the_previewed_instant() {
     assert!(app.modals.reply_later_prompt.is_none());
     assert_eq!(app.pending_mutation_queue.len(), 1);
     match &app.pending_mutation_queue[0].request {
-        Request::DeferThreads {
+        Command::DeferThreads(ops::DeferThreads {
             thread_ids,
             until,
             dry_run,
-        } => {
+        }) => {
             assert_eq!(thread_ids, &vec![thread_id]);
             assert_eq!(until, &previewed, "what was previewed is what is sent");
             assert!(!dry_run);
@@ -257,14 +258,14 @@ fn move_to_label_removes_message_optimistically() {
         "exactly one Move mutation queued"
     );
     match &app.pending_mutation_queue[0].request {
-        Request::Mutation {
+        Command::Mutation(ops::Mutation {
             mutation:
                 MutationCommand::Move {
                     message_ids,
                     target_label,
                 },
             ..
-        } => {
+        }) => {
             assert_eq!(message_ids, &vec![message_id]);
             assert_eq!(target_label, "Project X");
         }

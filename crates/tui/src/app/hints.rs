@@ -1,6 +1,7 @@
+use mxr_client::{ops, Command};
 use std::collections::{HashMap, HashSet};
 
-use mxr_protocol::{HintData, ModeGuideData, Request};
+use mxr_client::types::{HintData, ModeGuideData};
 
 use super::*;
 use crate::app::state::{NowRow, ReadingRow, UpdatesRow};
@@ -260,10 +261,10 @@ impl App {
         self.hints.quiet_at = Some(self.hint_spot());
         self.hints.closed.insert(id.clone());
         let mutation = self.queue_best_effort_mutation(
-            Request::SetHintSeen {
+            Command::SetHintSeen(ops::SetHintSeen {
                 hint: id.clone(),
                 seen: true,
-            },
+            }),
             MutationEffect::StatusOnly(String::new()),
             String::new(),
         );
@@ -283,10 +284,10 @@ impl App {
         }
         let label = command.label.trim_end_matches('\u{2026}');
         self.queue_best_effort_mutation(
-            Request::SetHintSeen {
-                hint: mxr_protocol::next_time_hint(id),
+            Command::SetHintSeen(ops::SetHintSeen {
+                hint: mxr_client::types::next_time_hint(id),
                 seen: true,
-            },
+            }),
             MutationEffect::NextTime(format!("{label}. Next time: {key}")),
             String::new(),
         );

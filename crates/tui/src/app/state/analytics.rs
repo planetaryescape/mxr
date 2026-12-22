@@ -41,7 +41,7 @@ pub enum AnalyticsCacheKey {
     },
     SearchAggregation {
         query: String,
-        group_by: mxr_protocol::SearchAggregationGroupBy,
+        group_by: mxr_client::types::SearchAggregationGroupBy,
         limit: u32,
     },
     Wrapped {
@@ -123,7 +123,7 @@ pub struct AnalyticsState {
     pub decay_threshold_days: u32,
     pub decay_max_lookback_days: u32,
 
-    pub cadence_drift_rows: Vec<mxr_protocol::CadenceDriftRowData>,
+    pub cadence_drift_rows: Vec<mxr_client::types::CadenceDriftRowData>,
 
     pub response_time: Option<ResponseTimeSummary>,
     pub response_time_direction: ResponseTimeDirection,
@@ -134,9 +134,9 @@ pub struct AnalyticsState {
     pub subscriptions_limit: u32,
     pub subscriptions_rank: bool,
 
-    pub search_aggregation_rows: Vec<mxr_protocol::SearchAggregationRow>,
+    pub search_aggregation_rows: Vec<mxr_client::types::SearchAggregationRow>,
     pub search_aggregation_query: String,
-    pub search_aggregation_group_by: mxr_protocol::SearchAggregationGroupBy,
+    pub search_aggregation_group_by: mxr_client::types::SearchAggregationGroupBy,
     pub search_aggregation_limit: u32,
 
     pub wrapped: Option<WrappedSummary>,
@@ -190,7 +190,7 @@ impl Default for AnalyticsState {
 
             search_aggregation_rows: Vec::new(),
             search_aggregation_query: "is:unread label:inbox".into(),
-            search_aggregation_group_by: mxr_protocol::SearchAggregationGroupBy::From,
+            search_aggregation_group_by: mxr_client::types::SearchAggregationGroupBy::From,
             search_aggregation_limit: 100,
 
             wrapped: None,

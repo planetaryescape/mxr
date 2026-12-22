@@ -231,11 +231,6 @@ impl Downloader {
             tokio::time::sleep(self.limits.gap).await;
         }
 
-        if !downloaded.is_empty() {
-            if let Err(error) = state.semantic.enqueue_ingest_messages(&downloaded).await {
-                tracing::warn!(%error, "semantic reindex of downloaded attachments failed to enqueue");
-            }
-        }
         if !downloaded.is_empty() || failed > 0 {
             tracing::info!(
                 account = %account_id,

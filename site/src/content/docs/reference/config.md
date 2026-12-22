@@ -293,8 +293,9 @@ it opens without a connection.
   the server before you turned this on.
 - When a message is deleted, mxr removes its files. If you delete files from the
   cache yourself, mxr downloads them again after the next restart.
-- When [semantic search](/guides/semantic-search/) is on, the text of these
-  attachments is indexed.
+- When [semantic search](/guides/semantic-search/) is on, the text of
+  attachments downloaded by mxr is indexed. Run `mxr semantic reindex` to index
+  attachments that you cached before turning this on.
 
 If you set the key back to `false` and restart the daemon, new downloads stop.
 Files that are already on disk stay there.

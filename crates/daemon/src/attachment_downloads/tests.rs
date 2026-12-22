@@ -345,17 +345,27 @@ async fn a_download_cancelled_while_saving_leaves_one_recorded_file() {
     let fx = Fixture::synced(true).await;
     let item = fx.wanted().await.remove(0);
     let files = fx.state.attachment_dir().join(item.message_id.as_str());
-    let first_file_appears = async {
-        while std::fs::read_dir(&files).map_or(0, Iterator::count) == 0 {
-            tokio::task::yield_now().await;
-        }
-    };
+    let (entered_rx, release_tx) =
+        crate::handler::pause_attachment_save(item.attachment_id.clone());
 
     tokio::select! {
         biased;
-        () = first_file_appears => {}
-        _ = materialize_attachment_capped(&fx.state, &item.message_id, &item.attachment_id, None) => {}
+        entered = entered_rx => entered.unwrap(),
+        _ = materialize_attachment_capped(&fx.state, &item.message_id, &item.attachment_id, None) => {
+            unreachable!("materialization finished before cancellation");
+        }
     }
+
+    let before_release = fx
+        .body(&item.message_id)
+        .await
+        .attachments
+        .into_iter()
+        .find(|attachment| attachment.id == item.attachment_id)
+        .and_then(|attachment| attachment.local_path);
+    assert!(before_release.is_none());
+
+    release_tx.send(()).unwrap();
     let _saved = fx
         .state
         .acquire_attachment_materialization(&item.message_id, &item.attachment_id)
@@ -381,8 +391,9 @@ async fn a_message_may_leave_the_server_only_after_its_attachments_are_saved() {
     use mxr_provider_pop3::DeleteHold;
 
     let mut fx = Fixture::synced(true).await;
+    let wanted = fx.wanted().await;
     let mut with_files = BTreeSet::new();
-    for item in fx.wanted().await {
+    for item in &wanted {
         with_files.extend(
             fx.state
                 .store
@@ -398,4 +409,27 @@ async fn a_message_may_leave_the_server_only_after_its_attachments_are_saved() {
     assert_eq!(hold.held(&asked).await.unwrap(), with_files);
     fx.finish().await;
     assert!(hold.held(&asked).await.unwrap().is_empty());
+
+    let item = &wanted[0];
+    let removed_provider_id = fx
+        .state
+        .store
+        .get_provider_id(&item.message_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let cached_path = fx
+        .body(&item.message_id)
+        .await
+        .attachments
+        .into_iter()
+        .find(|attachment| attachment.id == item.attachment_id)
+        .and_then(|attachment| attachment.local_path)
+        .unwrap();
+    std::fs::remove_file(&cached_path).unwrap();
+
+    assert_eq!(
+        hold.held(&asked).await.unwrap(),
+        BTreeSet::from([removed_provider_id])
+    );
 }

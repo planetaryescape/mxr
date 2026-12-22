@@ -3130,11 +3130,19 @@ pub(crate) async fn materialize_attachment_capped(
     }
 
     let store = Arc::clone(&state.store);
+    let semantic = state.semantic.clone();
     let target_dir = state.attachment_dir().join(message_id.as_str());
     let message_id = message_id.clone();
     let file = tokio::spawn(async move {
         let _materialization = materialization;
-        save_attachment(&store, &message_id, attachment, &target_dir, &bytes).await
+        let file = save_attachment(&store, &message_id, attachment, &target_dir, &bytes).await?;
+        if let Err(error) = semantic
+            .enqueue_ingest_messages(std::slice::from_ref(&message_id))
+            .await
+        {
+            tracing::warn!(%error, "semantic reindex of downloaded attachment failed to enqueue");
+        }
+        Ok::<_, mxr_core::MxrError>(file)
     })
     .await
     .map_err(|error| mxr_core::MxrError::Io(std::io::Error::other(error)))??;
@@ -3160,6 +3168,37 @@ pub(super) async fn fetch_attachment_bytes(
     provider
         .fetch_attachment(&envelope.provider_id, &attachment.provider_id)
         .await
+}
+
+#[cfg(test)]
+type SavePauseGate = (
+    tokio::sync::oneshot::Sender<()>,
+    tokio::sync::oneshot::Receiver<()>,
+);
+
+#[cfg(test)]
+fn save_pause_gates(
+) -> &'static std::sync::Mutex<std::collections::HashMap<mxr_core::AttachmentId, SavePauseGate>> {
+    static GATES: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<mxr_core::AttachmentId, SavePauseGate>>,
+    > = std::sync::OnceLock::new();
+    GATES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(test)]
+pub(crate) fn pause_attachment_save(
+    attachment_id: mxr_core::AttachmentId,
+) -> (
+    tokio::sync::oneshot::Receiver<()>,
+    tokio::sync::oneshot::Sender<()>,
+) {
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+    save_pause_gates()
+        .lock()
+        .expect("save pause gate lock poisoned")
+        .insert(attachment_id, (entered_tx, release_rx));
+    (entered_rx, release_tx)
 }
 
 struct UnrecordedFile(Option<std::path::PathBuf>);
@@ -3208,6 +3247,17 @@ async fn save_attachment(
         .await
         .map_err(mxr_core::MxrError::Io)?;
     unrecorded.0 = Some(path.clone());
+    #[cfg(test)]
+    {
+        let gate = save_pause_gates()
+            .lock()
+            .expect("save pause gate lock poisoned")
+            .remove(&attachment.id);
+        if let Some((entered, release)) = gate {
+            let _ = entered.send(());
+            let _ = release.await;
+        }
+    }
     let recorded = store
         .set_attachment_cache(
             message_id,

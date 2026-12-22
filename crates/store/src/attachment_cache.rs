@@ -55,18 +55,44 @@ impl super::Store {
         account_id: &AccountId,
         provider_ids: &BTreeSet<String>,
     ) -> Result<BTreeSet<String>, sqlx::Error> {
-        let missing: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT m.provider_id
+        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+            "SELECT m.provider_id, a.local_path
              FROM json_each(?2) wanted
              CROSS JOIN messages m ON m.account_id = ?1 AND m.provider_id = wanted.value
-             JOIN attachments a ON a.message_id = m.id
-             WHERE a.local_path IS NULL",
+             JOIN attachments a ON a.message_id = m.id",
         )
         .bind(account_id.as_str())
         .bind(encode_json(provider_ids)?)
         .fetch_all(self.reader())
         .await?;
-        Ok(missing.into_iter().collect())
+        let mut missing = BTreeSet::new();
+        let mut to_verify = Vec::new();
+        for (provider_id, local_path) in rows {
+            match local_path {
+                None => {
+                    missing.insert(provider_id);
+                }
+                Some(path) => {
+                    to_verify.push((provider_id, PathBuf::from(path)));
+                }
+            }
+        }
+        to_verify.retain(|(provider_id, _)| !missing.contains(provider_id));
+        if !to_verify.is_empty() {
+            let unavailable = tokio::task::spawn_blocking(move || {
+                to_verify
+                    .into_iter()
+                    .filter_map(|(provider_id, path)| {
+                        let available = std::fs::metadata(&path).is_ok_and(|meta| meta.is_file());
+                        (!available).then_some(provider_id)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+            missing.extend(unavailable);
+        }
+        Ok(missing)
     }
 
     pub async fn cached_attachments(&self) -> Result<Vec<CachedAttachment>, sqlx::Error> {

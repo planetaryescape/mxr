@@ -13,7 +13,7 @@ workspace = true
 
 [dependencies]
 mxr-core = { workspace = true }
-mxr-mail-parse = { workspace = true }
+mxr-mail-parse = { workspace = true, features = ["recent-message"] }
 async-native-tls = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }

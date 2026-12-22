@@ -16,6 +16,7 @@ use mxr_core::types::{
     system_labels, Label, LabelKind, MutateCaps, Mutation, PushCaps, Role, SearchCaps, SyncBatch,
     SyncCapabilities, SyncCaps, SyncCursor, SyncedMessage,
 };
+use mxr_mail_parse::recent_message::RecentMessage;
 
 pub use client::{probe_server_certificate_sha256, test_connection, Pop3Client};
 pub use config::{is_loopback_host, Pop3Config, Pop3TlsMode};
@@ -30,12 +31,17 @@ pub const POP3_SYNC_PAGE_SIZE: usize = 100;
 pub struct Pop3Provider {
     account_id: AccountId,
     config: Pop3Config,
+    recent_message: RecentMessage,
 }
 
 impl Pop3Provider {
     /// Construct a new POP3 provider for an account.
-    pub const fn new(account_id: AccountId, config: Pop3Config) -> Self {
-        Self { account_id, config }
+    pub fn new(account_id: AccountId, config: Pop3Config) -> Self {
+        Self {
+            account_id,
+            config,
+            recent_message: RecentMessage::default(),
+        }
     }
 
     /// Borrow the provider's connection configuration.
@@ -61,6 +67,26 @@ impl Pop3Provider {
             .await
             .map_err(MxrError::from)?;
         Ok(client)
+    }
+
+    async fn download_message(&self, provider_message_id: &str) -> Result<Vec<u8>, MxrError> {
+        let mut client = self.connect_authenticated().await?;
+        let entries = client.uidl().await.map_err(MxrError::from)?;
+        let target = entries
+            .into_iter()
+            .find(|(_, uidl)| uidl == provider_message_id)
+            .map(|(msg_num, _)| msg_num);
+
+        let Some(msg_num) = target else {
+            let _ = client.quit().await;
+            return Err(MxrError::NotFound(format!(
+                "POP3 message not found: {provider_message_id}"
+            )));
+        };
+
+        let raw = client.retr(msg_num).await.map_err(MxrError::from)?;
+        let _ = client.quit().await;
+        Ok(raw)
     }
 }
 
@@ -242,22 +268,13 @@ impl MailSyncProvider for Pop3Provider {
         provider_message_id: &str,
         provider_attachment_id: &str,
     ) -> mxr_core::provider::Result<Vec<u8>> {
-        let mut client = self.connect_authenticated().await?;
-        let entries = client.uidl().await.map_err(MxrError::from)?;
-        let target = entries
-            .into_iter()
-            .find(|(_, uidl)| uidl == provider_message_id)
-            .map(|(msg_num, _)| msg_num);
-
-        let Some(msg_num) = target else {
-            let _ = client.quit().await;
-            return Err(MxrError::NotFound(format!(
-                "POP3 message not found: {provider_message_id}"
-            )));
-        };
-
-        let raw = client.retr(msg_num).await.map_err(MxrError::from)?;
-        let _ = client.quit().await;
+        let raw = self
+            .recent_message
+            .get_or_fetch(
+                provider_message_id,
+                self.download_message(provider_message_id),
+            )
+            .await?;
 
         parse::extract_attachment_bytes(&raw, provider_attachment_id)
     }
@@ -690,6 +707,46 @@ mod tests {
         assert!(second.upserted.is_empty());
         assert!(second.deleted_provider_ids.is_empty());
 
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn attachments_of_one_message_share_one_download() {
+        let raw = concat!(
+            "Subject: Two files\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n",
+            "--b\r\nContent-Type: text/plain\r\n\r\nHi\r\n",
+            "--b\r\nContent-Type: application/octet-stream\r\n",
+            "Content-Disposition: attachment; filename=\"one\"\r\n",
+            "Content-Transfer-Encoding: base64\r\n\r\nb25l\r\n",
+            "--b\r\nContent-Type: application/octet-stream\r\n",
+            "Content-Disposition: attachment; filename=\"two\"\r\n",
+            "Content-Transfer-Encoding: base64\r\n\r\ndHdv\r\n",
+            "--b--\r\n",
+        );
+        let state = Arc::new(Mutex::new(MockPop3State {
+            username: "alice".to_string(),
+            password: "secret".to_string(),
+            messages: vec![("uidl-a".to_string(), raw.as_bytes().to_vec())],
+            commands: Vec::new(),
+        }));
+        let (port, server) = spawn_mock_pop3_server(Arc::clone(&state)).await;
+        let config =
+            Pop3Config::new("127.0.0.1", port, "alice", "secret").with_tls_mode(Pop3TlsMode::None);
+        let provider = Pop3Provider::new(AccountId::new(), config);
+
+        assert_eq!(
+            provider.fetch_attachment("uidl-a", "2").await.unwrap(),
+            b"one"
+        );
+        assert_eq!(
+            provider.fetch_attachment("uidl-a", "3").await.unwrap(),
+            b"two"
+        );
+
+        let commands = state.lock().unwrap().commands.clone();
+        assert_eq!(commands.iter().filter(|c| *c == "RETR 1").count(), 1);
         server.abort();
     }
 

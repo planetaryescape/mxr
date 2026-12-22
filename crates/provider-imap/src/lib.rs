@@ -142,6 +142,7 @@ pub struct ImapProvider {
     receiver: parse::ImapReceiver,
     receiver_verifier: mxr_mail_parse::receiver_arc::ReceiverVerifier,
     gmail_all_mail_in_place: AtomicBool,
+    recent_message: mxr_mail_parse::recent_message::RecentMessage,
 }
 
 impl ImapProvider {
@@ -164,6 +165,7 @@ impl ImapProvider {
             receiver,
             receiver_verifier: Default::default(),
             gmail_all_mail_in_place: AtomicBool::new(false),
+            recent_message: Default::default(),
         }
     }
 
@@ -188,6 +190,7 @@ impl ImapProvider {
             receiver,
             receiver_verifier: Default::default(),
             gmail_all_mail_in_place: AtomicBool::new(false),
+            recent_message: Default::default(),
         }
     }
 
@@ -2592,39 +2595,15 @@ impl MailSyncProvider for ImapProvider {
         provider_message_id: &str,
         provider_attachment_id: &str,
     ) -> mxr_core::provider::Result<Vec<u8>> {
-        let (mailbox, uid) = folders::parse_provider_id(provider_message_id)
-            .map_err(mxr_core::error::MxrError::from)?;
+        let raw = self
+            .recent_message
+            .get_or_fetch(
+                provider_message_id,
+                self.download_message(provider_message_id),
+            )
+            .await?;
 
-        let mut session = self
-            .session_factory
-            .create_session()
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
-
-        session
-            .select(&mailbox)
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
-
-        // BODY.PEEK[] (not BODY[]) so downloading an attachment does not
-        // implicitly set \Seen and silently mark an unread message read.
-        let fetched = session
-            .uid_fetch(&uid.to_string(), "BODY.PEEK[]")
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
-
-        let _ = session.logout().await;
-
-        let msg = fetched.first().ok_or_else(|| {
-            mxr_core::error::MxrError::Provider(format!("Message not found: {provider_message_id}"))
-        })?;
-
-        let raw = msg
-            .body
-            .as_ref()
-            .ok_or_else(|| mxr_core::error::MxrError::Provider("Empty body".into()))?;
-
-        let parsed = mail_parser::MessageParser::default().parse(raw);
+        let parsed = mail_parser::MessageParser::default().parse(raw.as_slice());
         let parsed = parsed
             .ok_or_else(|| mxr_core::error::MxrError::Provider("Failed to parse message".into()))?;
 
@@ -2822,6 +2801,41 @@ impl MailSyncProvider for ImapProvider {
 }
 
 impl ImapProvider {
+    async fn download_message(
+        &self,
+        provider_message_id: &str,
+    ) -> mxr_core::provider::Result<Vec<u8>> {
+        let (mailbox, uid) = folders::parse_provider_id(provider_message_id)
+            .map_err(mxr_core::error::MxrError::from)?;
+
+        let mut session = self
+            .session_factory
+            .create_session()
+            .await
+            .map_err(mxr_core::error::MxrError::from)?;
+
+        session
+            .select(&mailbox)
+            .await
+            .map_err(mxr_core::error::MxrError::from)?;
+
+        // BODY.PEEK[] (not BODY[]) so downloading an attachment does not
+        // implicitly set \Seen and silently mark an unread message read.
+        let fetched = session
+            .uid_fetch(&uid.to_string(), "BODY.PEEK[]")
+            .await
+            .map_err(mxr_core::error::MxrError::from)?;
+
+        let _ = session.logout().await;
+
+        let msg = fetched.into_iter().next().ok_or_else(|| {
+            mxr_core::error::MxrError::Provider(format!("Message not found: {provider_message_id}"))
+        })?;
+
+        msg.body
+            .ok_or_else(|| mxr_core::error::MxrError::Provider("Empty body".into()))
+    }
+
     async fn apply_modify_labels(
         &self,
         provider_message_id: &str,
@@ -5556,11 +5570,21 @@ mod tests {
             vec![],
         );
 
+        let log = factory.log.clone();
         let provider =
             ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
 
         let bytes = provider.fetch_attachment("INBOX:10", "2").await.unwrap();
-        assert!(!bytes.is_empty());
+        assert_eq!(bytes, b"Hello World");
+
+        let again = provider.fetch_attachment("INBOX:10", "2").await.unwrap();
+        assert_eq!(again, b"Hello World");
+        let commands = log.lock().unwrap().commands.clone();
+        let downloads = commands
+            .iter()
+            .filter(|command| command.contains("BODY.PEEK[]"))
+            .count();
+        assert_eq!(downloads, 1);
     }
 
     #[tokio::test]

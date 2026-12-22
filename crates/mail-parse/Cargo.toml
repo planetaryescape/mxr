@@ -12,6 +12,7 @@ publish = false
 [features]
 default = ["receiver-arc"]
 receiver-arc = ["dep:base64", "dep:mail-auth", "dep:hickory-resolver", "dep:tokio", "dep:sha2", "dep:psl"]
+recent-message = ["dep:tokio"]
 test-util = ["receiver-arc"]
 
 [lints]
@@ -38,3 +39,4 @@ base64 = { workspace = true }
 insta = { workspace = true }
 mxr-test-support = { workspace = true }
 serde_json = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

@@ -3,13 +3,18 @@ import { lstat, open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
+import { MxrError } from "./errors.js";
+
 const DEFAULT_BRIDGE_PORT = 42829;
 const MAX_CONTROL_FILE_BYTES = 4096;
 
 /** Operating system platform identifier used to locate default mxr config directories. */
 export type BridgePlatform = "darwin" | "linux" | "win32" | (string & {});
 
-/** Options for discovering the local mxr bridge port and bearer token files on disk. */
+/**
+ * Options for discovering the local mxr bridge port and bearer token files on disk.
+ * `configDir` ignores every `MXR_*` location in `env`. `bridgePortPath` ignores `MXR_BRIDGE_URL`.
+ */
 export interface LocalBridgeDiscoveryOptions {
   /** Explicit mxr profile config directory containing `bridge-port` and `bridge-token`. */
   configDir?: string | undefined;
@@ -43,17 +48,6 @@ function parsePort(raw: string | undefined): number | undefined {
   if (!/^\d+$/.test(trimmed)) return undefined;
   const port = Number.parseInt(trimmed, 10);
   return Number.isInteger(port) && port > 0 && port <= 65_535 ? port : undefined;
-}
-
-function isLoopbackHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  return (
-    host === "127.0.0.1" ||
-    host === "localhost" ||
-    host === "::1" ||
-    host === "[::1]" ||
-    host === "mxr.localhost"
-  );
 }
 
 async function readSafeSmallFile(
@@ -171,34 +165,74 @@ export async function readBridgeToken(
   return await readBridgeTokenFile(join(dir, "bridge-token"), options);
 }
 
-/** Synchronously resolves the local bridge base URL from environment overrides or `bridge-port` on disk. */
-export function resolveLocalBridgeUrlSync(options: LocalBridgeDiscoveryOptions = {}): string {
-  const env = options.env ?? process.env;
-  const explicitUrl = env.MXR_BRIDGE_URL?.trim();
-  if (explicitUrl) return explicitUrl.replace(/\/+$/, "");
-
-  const portPath = options.bridgePortPath?.trim() || env.MXR_BRIDGE_PORT_PATH?.trim();
-  if (portPath) {
-    const port = readBridgePortFileSync(portPath);
-    return `http://127.0.0.1:${port ?? DEFAULT_BRIDGE_PORT}`;
-  }
-
-  for (const dir of defaultBridgeConfigDirs(options)) {
-    const port = readBridgePortSync(dir);
-    if (port !== undefined) return `http://127.0.0.1:${port}`;
-  }
-
-  return `http://127.0.0.1:${DEFAULT_BRIDGE_PORT}`;
+interface BridgeSource {
+  url?: string;
+  portPath?: string;
+  tokenPath?: string;
+  chosenPort?: string;
 }
 
-/** Discovers the local bridge URL, port, config directory, and bearer token without leaking local tokens to remote URLs. */
+/** Decides which location wins: options first, then the environment, then the default directories. */
+export function resolveBridgeSource(options: LocalBridgeDiscoveryOptions = {}): BridgeSource {
+  const env = options.env ?? process.env;
+  const configDir = options.configDir?.trim();
+  const optionPortPath = options.bridgePortPath?.trim();
+  const fromEnv = (name: string) => (configDir ? undefined : env[name]?.trim()) || undefined;
+  const portPath = optionPortPath || fromEnv("MXR_BRIDGE_PORT_PATH");
+  const instance = options.instance?.trim() || env.MXR_INSTANCE?.trim() || "mxr";
+  const chosenProfile = configDir || env.MXR_CONFIG_DIR?.trim() || instance !== "mxr";
+  return {
+    url: optionPortPath ? undefined : fromEnv("MXR_BRIDGE_URL"),
+    portPath,
+    tokenPath: options.bridgeTokenPath?.trim() || fromEnv("MXR_BRIDGE_TOKEN_PATH"),
+    chosenPort:
+      portPath ??
+      (chosenProfile ? join(defaultBridgeConfigDirs(options)[0] ?? "", "bridge-port") : undefined),
+  };
+}
+
+function portOrDefault(port: number | undefined, chosenPort: string | undefined): number {
+  if (port !== undefined) return port;
+  if (chosenPort === undefined) return DEFAULT_BRIDGE_PORT;
+  throw new MxrError(
+    `No valid bridge port at ${chosenPort}. Start mxr for that profile.`,
+    "bridge_port_not_found",
+  );
+}
+
+/**
+ * Synchronously resolves the local bridge base URL from environment overrides or `bridge-port` on disk.
+ * Throws `bridge_port_not_found` in the same cases as {@link discoverLocalBridge}.
+ */
+export function resolveLocalBridgeUrlSync(options: LocalBridgeDiscoveryOptions = {}): string {
+  const { url, portPath, chosenPort } = resolveBridgeSource(options);
+  if (url) return url.replace(/\/+$/, "");
+
+  let port: number | undefined;
+  if (portPath) {
+    port = readBridgePortFileSync(portPath);
+  } else {
+    for (const dir of defaultBridgeConfigDirs(options)) {
+      port = readBridgePortSync(dir);
+      if (port !== undefined) break;
+    }
+  }
+  return `http://127.0.0.1:${portOrDefault(port, chosenPort)}`;
+}
+
+/**
+ * Discovers the local bridge URL, port, config directory, and bearer token without leaking local tokens to remote URLs.
+ * Throws `bridge_port_not_found` when a profile chosen by path or by instance name has no valid port, so it never reaches another profile's daemon.
+ */
 export async function discoverLocalBridge(
   options: LocalBridgeDiscoveryOptions = {},
 ): Promise<LocalBridgeConnection> {
-  const env = options.env ?? process.env;
-  const explicitUrl = env.MXR_BRIDGE_URL?.trim();
-  const explicitPortPath = options.bridgePortPath?.trim() || env.MXR_BRIDGE_PORT_PATH?.trim();
-  const explicitTokenPath = options.bridgeTokenPath?.trim() || env.MXR_BRIDGE_TOKEN_PATH?.trim();
+  const {
+    url: explicitUrl,
+    portPath: explicitPortPath,
+    tokenPath: explicitTokenPath,
+    chosenPort,
+  } = resolveBridgeSource(options);
   const strictPermissions = options.strictPermissions ?? false;
   const dirs = defaultBridgeConfigDirs(options);
 
@@ -211,15 +245,8 @@ export async function discoverLocalBridge(
         : 80;
     const token = explicitTokenPath
       ? await readBridgeTokenFile(explicitTokenPath, { strictPermissions })
-      : isLoopbackHost(parsedUrl.hostname) && options.configDir?.trim()
-        ? await readBridgeToken(options.configDir.trim(), { strictPermissions })
-        : undefined;
-    return {
-      baseUrl: parsedUrl.href.replace(/\/+$/, ""),
-      port: urlPort,
-      configDir: options.configDir?.trim() || undefined,
-      token,
-    };
+      : undefined;
+    return { baseUrl: parsedUrl.href.replace(/\/+$/, ""), port: urlPort, token };
   }
 
   let matchedDir: string | undefined;
@@ -238,7 +265,7 @@ export async function discoverLocalBridge(
     }
   }
 
-  const resolvedPort = port ?? DEFAULT_BRIDGE_PORT;
+  const resolvedPort = portOrDefault(port, chosenPort);
   const baseUrl = `http://127.0.0.1:${resolvedPort}`;
 
   let token: string | undefined;

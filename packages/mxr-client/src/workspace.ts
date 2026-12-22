@@ -3,6 +3,48 @@ import type { components } from "./generated.js";
 /** Identifies a daemon mailbox workspace and its current recovery generation. */
 export type WorkspaceOwner = components["schemas"]["ArchiveWorkspaceData"];
 
+/**
+ * Remembers which mailbox the bridge serves. Pass one as the client's `workspace` when the app follows the
+ * bridge, as a browser app does. When the mailbox changes, calls that started before the change reject with
+ * `WorkspaceConflictError` and event streams reconnect without their old cursor.
+ */
+export interface WorkspaceTracker {
+  /** The mailbox seen last, if any. */
+  current(): WorkspaceOwner | undefined;
+  /** Number of times the mailbox has changed. */
+  readonly generation: number;
+  /** Records the mailbox that the bridge reported. */
+  observe(workspace: WorkspaceOwner): void;
+  /** Calls `listener` after each change. The first observation is not a change. */
+  subscribe(listener: () => void): () => void;
+}
+
+/** Creates a {@link WorkspaceTracker}, empty or starting from a mailbox that is already known. */
+export function createWorkspaceTracker(initial?: WorkspaceOwner): WorkspaceTracker {
+  const listeners = new Set<() => void>();
+  let current = initial;
+  let generation = 0;
+  return {
+    current: () => current,
+    get generation() {
+      return generation;
+    },
+    observe(workspace) {
+      const changed = current !== undefined && !sameWorkspaceOwner(current, workspace);
+      current = workspace;
+      if (!changed) return;
+      generation += 1;
+      for (const listener of [...listeners]) listener();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}
+
 /** Result of parsing an `X-Mxr-Workspace` response header. */
 export type WorkspaceHeaderParseResult =
   | { ok: true; workspace?: WorkspaceOwner }

@@ -1,9 +1,16 @@
 import {
   createMxrClient,
+  createWorkspaceTracker,
   expectReply,
   isAbortError,
+  isBridgeNetworkError,
   isBridgeRequestError,
+  isBridgeTimeoutError,
+  isBridgeUnauthorizedError,
+  isMxrError,
+  isWorkspaceConflictError,
   type DaemonEvent,
+  type MxrClient,
   type Schemas,
 } from "../dist/index.js";
 
@@ -141,7 +148,52 @@ function checkErrorGuard(err: unknown): number | undefined {
   return undefined;
 }
 
+const owner = { workspace_id: "ws", recovery_generation: "gen" };
+const bound = createMxrClient({ workspace: owner });
+const boundLater = createMxrClient({ workspace: () => owner });
+const maybeBound = createMxrClient({ workspace: (): typeof owner | undefined => undefined });
+
+// @ts-expect-error an unbound client must name the workspace on routes that need one
+client.get("/api/v1/mail/drafts");
+// @ts-expect-error a workspace that can be undefined does not bind the client
+maybeBound.get("/api/v1/mail/drafts");
+client.del("/api/v1/mail/scheduled-sends/{draft_id}", {
+  params: { path: { draft_id: "d1" } },
+  workspace: owner,
+});
+// @ts-expect-error cancelling a send needs a workspace
+client.del("/api/v1/mail/scheduled-sends/{draft_id}", { params: { path: { draft_id: "d1" } } });
+bound.get("/api/v1/mail/drafts");
+boundLater.del("/api/v1/mail/scheduled-sends/{draft_id}", {
+  params: { path: { draft_id: "d1" } },
+});
+
+const followed = createMxrClient({ workspace: createWorkspaceTracker() });
+followed.get("/api/v1/mail/drafts");
+followed.post("/api/v1/mail/mutations/undo", {
+  body: { mutation_id: "m1" },
+  sendBefore: Date.now() + 1_000,
+});
+followed
+  .subscribeEvents({
+    onEvent() {},
+    onStatus: ({ state }) => state satisfies "connecting" | "connected" | "reconnecting" | "closed",
+    onCursor: (cursor) => cursor satisfies string | undefined,
+  })
+  .reconnect({ resume: false });
+
+const acceptsAny: MxrClient = bound;
+// @ts-expect-error an unbound client is not a bound one
+const needsBound: MxrClient<true> = client;
+
+async function checkRemoteReady(): Promise<Schemas["RemoteCapability"][]> {
+  return (await client.get("/api/v1/remote/ready")).capabilities;
+}
+
 void [
+  acceptsAny,
+  needsBound,
+  checkRemoteReady,
   _health,
   _status,
   _search,
@@ -161,3 +213,13 @@ void [
   checkAbortGuard,
   checkErrorGuard,
 ];
+
+export function guardsStayDistinctAfterIsMxrError(error: unknown): string | number | undefined {
+  if (!isMxrError(error)) return undefined;
+  if (isBridgeUnauthorizedError(error)) return error.status;
+  if (isBridgeNetworkError(error)) return error.code;
+  if (isBridgeTimeoutError(error)) return error.timeoutMs;
+  if (isWorkspaceConflictError(error)) return error.expected?.workspace_id;
+  if (isBridgeRequestError(error)) return error.status;
+  return error.code;
+}

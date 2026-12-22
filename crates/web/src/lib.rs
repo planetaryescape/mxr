@@ -26,6 +26,7 @@ mod middleware;
 mod mode_routes;
 mod openapi;
 mod openapi_narrow;
+mod openapi_owner;
 mod openapi_schemas;
 mod place_routes;
 mod promise_routes;

@@ -1,7 +1,8 @@
 use chrono::{DateTime, Utc};
 use mxr_core::{
-    AccountId, DraftConflictSnapshot, DraftId, DraftSafetyReport, DraftSendOutcome, DraftSyncState,
-    Label, MessageId, RecoveryStatusData, SemanticRuntimeMetrics, SemanticStatusSnapshot, ThreadId,
+    AccountId, CategoryId, DraftConflictSnapshot, DraftId, DraftSafetyReport, DraftSendOutcome,
+    DraftSyncState, Label, MessageId, RecoveryStatusData, SemanticRuntimeMetrics,
+    SemanticStatusSnapshot, ThreadId,
 };
 use mxr_protocol::{
     AccountOperationResult, AccountSummaryData, AccountSyncStatus, AttachmentFile, AuthSessionData,
@@ -23,6 +24,67 @@ pub(crate) struct HealthResponse {
     pub build_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proof: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub(crate) struct RemoteReadyResponse {
+    pub protocol_version: u32,
+    pub min_protocol_version: Option<u32>,
+    pub host_id: String,
+    pub workspace: mxr_protocol::ArchiveWorkspaceData,
+    pub client_id: String,
+    pub capabilities: Vec<mxr_core::RemoteCapability>,
+    pub accepting_mail: bool,
+    pub shutdown_deadline_at: Option<i64>,
+    pub boot_id: String,
+    pub web_enabled: bool,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct RemoteAccessOverviewResponse {
+    pub rp_id: String,
+    pub passkeys_supported: bool,
+    pub user_id: String,
+    pub passkeys: Vec<mxr_core::RemotePasskeyRecord>,
+    pub browser_approvals: Vec<mxr_core::PendingBrowserApproval>,
+    pub device_pairings: Vec<mxr_core::PendingPairing>,
+    pub clients: Vec<mxr_core::RegisteredClient>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct RemotePasskeyStartResponse {
+    pub ceremony_id: String,
+    pub rp_id: String,
+    pub user_id: String,
+    #[schema(value_type = HashMap<String, serde_json::Value>)]
+    pub options: serde_json::Value,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct RemotePasskeyResponse {
+    pub passkey: mxr_core::RemotePasskeyRecord,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct RemoteQrTicketResponse {
+    pub url: String,
+    pub svg: String,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct RemoteBrowserApprovalResponse {
+    pub approval: mxr_core::PendingBrowserApproval,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct RemoteDevicePairingResponse {
+    pub pairing: mxr_core::PendingPairing,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct RemoteDeviceClientResponse {
+    pub client: mxr_core::RegisteredClient,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -367,6 +429,8 @@ pub(crate) struct SubscriptionSummaryView {
     pub sender_name: Option<String>,
     pub sender_email: String,
     pub message_count: u32,
+    pub opened_count: u32,
+    pub archived_unread_count: u32,
     pub latest_message_id: MessageId,
     pub latest_thread_id: ThreadId,
     pub latest_subject: String,
@@ -403,13 +467,99 @@ pub(crate) struct SemanticStatusResponse {
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[allow(dead_code)]
 pub(crate) struct RulesListResponse {
-    pub rules: Vec<serde_json::Value>,
+    pub rules: Vec<RuleListItemView>,
+}
+
+/// A saved rule. `conditions` is the match tree and `actions` the steps, each
+/// tagged by `type`; `/platform/rules/form` gives both as editable text.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct RuleView {
+    pub id: String,
+    pub account_id: Option<String>,
+    pub name: String,
+    pub enabled: bool,
+    pub priority: i32,
+    #[schema(value_type = HashMap<String, serde_json::Value>)]
+    pub conditions: serde_json::Value,
+    #[schema(value_type = Vec<HashMap<String, serde_json::Value>>)]
+    pub actions: Vec<serde_json::Value>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct RuleListItemView {
+    #[serde(flatten)]
+    pub rule: RuleView,
+    /// The conditions as search text; absent when they have no text form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    /// The actions as text; absent when they have no text form.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+    pub last_fired_at: Option<String>,
+    pub fire_count: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct RuleHistoryEntryView {
+    pub rule_id: String,
+    pub rule_name: String,
+    pub message_id: String,
+    pub actions_applied: Vec<String>,
+    pub timestamp: String,
+    pub success: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct RuleDryRunMatchView {
+    pub message_id: String,
+    pub from: String,
+    pub subject: String,
+    #[schema(value_type = Vec<HashMap<String, serde_json::Value>>)]
+    pub actions: Vec<serde_json::Value>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct RuleDryRunResultView {
+    pub rule_id: String,
+    pub rule_name: String,
+    pub matches: Vec<RuleDryRunMatchView>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct CategorySourceView {
+    pub message_id: MessageId,
+    pub category_id: CategoryId,
+    pub rule_id: String,
+    pub rule_name: String,
+    pub assigned: bool,
+    pub priority: i32,
+    pub rule_revision: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct CategoryWhyResponse {
+    pub message_id: MessageId,
+    pub category_id: CategoryId,
+    pub assigned: bool,
+    pub manual_decision: Option<bool>,
+    pub winner: Option<CategorySourceView>,
+    pub sources: Vec<CategorySourceView>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[allow(dead_code)]
 pub(crate) struct RuleObjectResponse {
-    pub rule: serde_json::Value,
+    pub rule: RuleView,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -421,13 +571,13 @@ pub(crate) struct RuleFormResponse {
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[allow(dead_code)]
 pub(crate) struct RuleHistoryResponse {
-    pub entries: Vec<serde_json::Value>,
+    pub entries: Vec<RuleHistoryEntryView>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[allow(dead_code)]
 pub(crate) struct RuleDryRunResponse {
-    pub results: Vec<serde_json::Value>,
+    pub results: Vec<RuleDryRunResultView>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

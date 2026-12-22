@@ -20,9 +20,10 @@ The client exposes typed `get`, `post`, `put`, `patch`, and `del` (for HTTP
   (`paths`, `components`, `Schemas`, `Reply`, `expectReply`), typed errors,
   workspace helpers, and SSE event streaming (`events()` and `subscribeEvents()`).
   Safe for browsers, Bun, Deno, and Node.
-- `mxr-client/node`: Node helpers that discover local
-  `bridge-port` and `bridge-token` files on disk (`createLocalMxrClient`,
-  `discoverLocalBridge`, `resolveLocalBridgeUrlSync`).
+- `mxr-client/node`: Node helpers. `connectMxr` opens the mailbox that mxr itself
+  uses, on this machine or on a paired host. `createLocalMxrClient`,
+  `discoverLocalBridge` and `resolveLocalBridgeUrlSync` read the local
+  `bridge-port` and `bridge-token` files.
 - Focused subpaths for low-level utilities: `mxr-client/errors`,
   `mxr-client/events`, `mxr-client/sse`,
   `mxr-client/workspace`, and
@@ -30,15 +31,13 @@ The client exposes typed `get`, `post`, `put`, `patch`, and `del` (for HTTP
 
 ## Quick start (Node)
 
-`createLocalMxrClient()` finds the active local bridge port and bearer token on
-disk. If the daemon rotates its token after a restart, the client refreshes the
-token on `401` and retries the request once.
+`connectMxr()` opens the mailbox that the mxr CLI uses. That is the paired host
+selected with `mxr connect`, or the daemon on this machine if there is none.
 
 ```ts
-import { createLocalMxrClient } from "mxr-client/node";
+import { connectMxr } from "mxr-client/node";
 
-const mxr = await createLocalMxrClient();
-const status = await mxr.get("/api/v1/admin/status");
+const { client: mxr, kind, workspace } = await connectMxr();
 const page = await mxr.get("/api/v1/mail/search", {
   params: { query: { q: 'subject:"Run failed"', limit: 10 } },
 });
@@ -48,8 +47,47 @@ for (const group of page.groups) {
     console.log(row.subject, row.snippet);
   }
 }
-console.log("Total messages:", status.total_messages);
+console.log(kind, workspace.workspace_id);
 ```
+
+The returned `client` sends its workspace with every request. The connection also
+has `webUrl`, the address of the web app, and `capabilities`, the permissions of a
+paired host.
+
+A connection never moves to another mailbox. If someone selects another one,
+requests and event streams fail with the code `selection_changed`. Call
+`connectMxr()` again to use the new mailbox.
+
+`connectMxr()` rejects with an `MxrConnectionError`. Its `target` is `"local"` or
+`"remote"`, and `cause` holds the bridge error, if there is one.
+
+| `code` | Meaning |
+| --- | --- |
+| `bridge_port_not_found` | The chosen profile has no valid `bridge-port` file. |
+| `invalid_connection_state` | The saved pairing in `client-connection.json` is not valid. |
+| `selection_changed` | Another mailbox was selected. |
+| `unreachable` | The daemon or host did not answer. |
+| `unauthorized` | The token or pairing was rejected. |
+| `remote_stopping` | The host is stopping. |
+| `remote_mismatch` | The host, workspace or permissions differ from the pairing. |
+| `remote_incompatible` | The host's reply is not one this version knows. |
+| `remote_http_unavailable` | The host does not serve the HTTP API. |
+| `request_failed` | The bridge returned another error. See `cause`. |
+
+### Use only the daemon on this machine
+
+`createLocalMxrClient()` ignores pairings and opens the local daemon. It does not
+set a workspace. If the daemon rotates its token after a restart, the client
+refreshes the token on `401` and retries the request once.
+
+### Choose a profile
+
+`configDir` ignores every `MXR_*` location variable. `bridgePortPath` ignores
+`MXR_BRIDGE_URL`. `MXR_BRIDGE_URL` and an explicit port path open that bridge
+directly, so `connectMxr()` then ignores any pairing.
+
+If you choose a profile by path or by instance name and it has no valid port, the
+call throws `bridge_port_not_found`. It does not fall back to the default daemon.
 
 ## Concrete replies and multi-variant routes (`expectReply`)
 
@@ -81,8 +119,8 @@ console.log(result.mutation_id);
 ## Binary and raw responses (`parseAs` and `requestRaw`)
 
 Non-JSON routes require an explicit `parseAs` mode (`"bytes"`, `"blob"`,
-`"arrayBuffer"`, `"text"`, or `"response"`). This prevents JSON parsing errors
-on binary payloads. Use `requestRaw()` when you need raw status codes such as
+`"arrayBuffer"`, `"text"`, or `"response"`). Without `parseAs`, a reply that is
+not JSON throws an `MxrError` with the code `unexpected_content_type`. Use `requestRaw()` when you need raw status codes such as
 `304 Not Modified` or response headers.
 
 ```ts
@@ -157,6 +195,22 @@ subscription.close();
 await subscription.done;
 ```
 
+A subscription reconnects by itself. An app that shows the connection state or
+survives a page reload can also use these:
+
+- `onStatus({ state, error })` reports `connecting`, `connected`, `reconnecting`
+  or `closed`.
+- `onCursor(cursor)` gives the replay position. Store it, and pass it back as
+  `lastEventId` to receive what you missed.
+- `subscription.reconnect()` connects again now. With `{ resume: false }` it also
+  forgets the replay position.
+- `subscription.pause()` stops reconnection attempts, for example while the daemon
+  is known to be down. `subscription.resume()` allows them again.
+
+If a daemon answers 404 or 405 to the event stream, the client uses the
+`/api/v1/events` WebSocket. A WebSocket has no replay. Runtimes without a global
+`WebSocket` can pass one as `createMxrClient({ WebSocket })`.
+
 ## TanStack Query keys (`queryKey`)
 
 `mxr.queryKey(path)` returns a 2-element tuple `["mxr", path]` for prefix
@@ -177,12 +231,17 @@ All SDK errors extend `MxrError`. `BridgeUnauthorizedError` extends
 errors.
 
 - `isBridgeUnauthorizedError(error)`: HTTP 401 after token refresh failed.
-- `isWorkspaceConflictError(error)`: workspace mismatch when `enforceWorkspace`
-  is enabled.
+- `isMxrConnectionError(error)`: `connectMxr()` could not open the connection, or its
+  selection changed.
+- `isWorkspaceConflictError(error)`: the open mailbox is not the one the call was
+  made for, with a workspace tracker or `enforceWorkspace`.
 - `isBridgeRequestError(error)`: other non-2xx HTTP responses (`status`, `code`,
   `details`, `retryAfterMs`, `requestId`, `workspace`).
-- `isBridgeTimeoutError(error)`: `timeoutMs` or `expiresAt` expired.
+- `isBridgeTimeoutError(error)`: `timeoutMs`, `expiresAt` or `sendBefore` expired.
 - `isBridgeNetworkError(error)`: connection or transport failure.
+- `isBridgeUnavailableError(error)`: the daemon could not be reached. This covers a
+  network failure, a bridge without its daemon, and a 5xx page from a proxy. It is
+  `false` when the daemon answered and refused the request.
 - `isAbortError(error)`: caller aborted via `AbortSignal`.
 
 ```ts
@@ -222,8 +281,13 @@ try {
   `503`, `504`, network errors, or timeouts, honoring `Retry-After`.
 - `POST`, `PUT`, `PATCH`, and `DELETE` requests never retry automatically unless
   you pass `retry: true` or a `RetryOptions` object on the call.
-- Pass `timeoutMs` for a per-attempt timeout, `expiresAt` (epoch ms) for an
+- Pass `timeoutMs` for a per-attempt timeout that includes the response body, `expiresAt` (epoch ms) for an
   absolute deadline across retries, and `signal` for caller cancellation.
+- Pass `sendBefore` (epoch ms) when an action must not start late, such as an undo
+  window. The client does not send after that time, but a request that it already
+  sent can finish.
+- Pass `mapError` to `createMxrClient()` to turn client errors into your app's own.
+  A caller's own abort is never mapped.
 
 ## Browser setup, hooks, and workspace pinning
 
@@ -257,6 +321,35 @@ const mxr = createMxrClient({
 });
 ```
 
-Set `workspaceMode: "all"` to send `X-Mxr-Workspace` on reads as well as
-mutations. When `enforceWorkspace: true`, the client throws
+Compose, draft, scheduled-send, send-outcome and recovery routes need a workspace.
+The bridge returns 409 without one, so `workspace` is a required option on those
+calls. A client created with `workspace` has the type `MxrClient<true>` and may
+leave it out. `connectMxr()` returns such a client.
+
+An app that stays open while the user changes mailbox can pass a tracker:
+
+```ts
+import { createMxrClient, createWorkspaceTracker } from "mxr-client";
+
+const workspace = createWorkspaceTracker();
+workspace.subscribe(() => console.log("Mailbox changed. Clear cached mail."));
+
+const mxr = createMxrClient({ baseUrl: "http://127.0.0.1:42829", workspace });
+```
+
+The tracker learns the workspace from replies, and asks the daemon before the first
+call that needs one. When the mailbox changes, calls in flight fail with
+`WorkspaceConflictError`, so late replies never mix two mailboxes. Event streams
+reconnect without their old replay position.
+
+A 409 with the code `workspace_conflict` means that the daemon now serves another
+mailbox. Connect again before you continue.
+
+By default, the client sends `X-Mxr-Workspace` on mutations and on the reads that
+need it. Set `workspaceMode: "all"` to send it on every request and event stream.
+Every request also sends `X-Mxr-Protocol`. Compare the `PROTOCOL_VERSION` and
+`MIN_PROTOCOL_VERSION` exports with `GET /api/v1/health` to detect a daemon that is
+too old or too new.
+`guard` runs before every request and event-stream connection. If it rejects, the
+call fails with that error. When `enforceWorkspace: true`, the client throws
 `WorkspaceConflictError` if the bridge responds with a different workspace owner.

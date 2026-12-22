@@ -185,7 +185,7 @@ async fn openapi_documented_paths_are_reachable_by_documented_method() {
             continue;
         };
         for method in methods.keys() {
-            if path == "/api/v1/events" {
+            if path == "/api/v1/events" || path.starts_with("/api/v1/remote/") {
                 continue;
             }
             let method = method.to_ascii_uppercase();
@@ -230,7 +230,7 @@ async fn openapi_documented_paths_are_reachable_by_documented_method() {
 }
 
 #[tokio::test]
-async fn openapi_operations_declare_path_params_and_200_content() {
+async fn openapi_operations_declare_path_params_and_success_content() {
     let temp = TempDir::new().unwrap();
     let socket = temp.path().join("mxr.sock");
     let _server = spawn_fake(&socket, |_| None, vec![]);
@@ -282,14 +282,19 @@ async fn openapi_operations_declare_path_params_and_200_content() {
                     declared_params
                 ));
             }
-            if op["responses"]["200"]["content"].as_object().is_none() {
+            let success = if op["responses"]["201"].is_object() {
+                &op["responses"]["201"]
+            } else {
+                &op["responses"]["200"]
+            };
+            if success["content"].as_object().is_none() {
                 problems.push(format!(
-                    "{} {} missing 200 response content schema",
+                    "{} {} missing success response content schema",
                     method.to_uppercase(),
                     path
                 ));
             }
-            if op["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].as_str()
+            if success["content"]["application/json"]["schema"]["$ref"].as_str()
                 == Some("#/components/schemas/ResponseData")
             {
                 problems.push(format!(
@@ -303,9 +308,192 @@ async fn openapi_operations_declare_path_params_and_200_content() {
 
     assert!(
         problems.is_empty(),
-        "OpenAPI operations must declare path parameters and 200 response content:\n{}",
+        "OpenAPI operations must declare path parameters and success response content:\n{}",
         problems.join("\n")
     );
+}
+
+#[tokio::test]
+async fn openapi_marks_exactly_the_operations_that_need_a_workspace_owner() {
+    let temp = TempDir::new().unwrap();
+    let socket = temp.path().join("mxr.sock");
+    let _server = spawn_fake(
+        &socket,
+        |request| {
+            Some(match request {
+                Request::GetStatus => status_reply(),
+                Request::ListDrafts => Response::Ok {
+                    data: ResponseData::Drafts { drafts: vec![] },
+                },
+                Request::ListScheduledSends { .. } => Response::Ok {
+                    data: ResponseData::ScheduledSends { sends: vec![] },
+                },
+                _ => Response::error_kinded(
+                    "conformance fixture",
+                    mxr_protocol::IpcErrorKind::Unsupported,
+                ),
+            })
+        },
+        vec![],
+    );
+    let addr = boot_bridge(socket).await;
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let spec: serde_json::Value = client
+        .get(format!("http://{addr}/api/v1/openapi.json"))
+        .bearer_auth(TEST_TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    let mut documented = std::collections::BTreeSet::new();
+    let mut refused = std::collections::BTreeSet::new();
+    for (path, methods) in spec["paths"].as_object().unwrap() {
+        if path.starts_with("/api/v1/events") || path.starts_with("/api/v1/remote/") {
+            continue;
+        }
+        for (method, operation) in methods.as_object().unwrap() {
+            let name = format!("{} {path}", method.to_ascii_uppercase());
+            let parameters = operation["parameters"].as_array().cloned();
+            let parameters = parameters.unwrap_or_default();
+            if parameters
+                .iter()
+                .any(|p| p["name"] == "X-Mxr-Workspace" && p["required"] == true)
+            {
+                documented.insert(name.clone());
+            }
+            let query: Vec<String> = parameters
+                .iter()
+                .filter(|p| p["in"] == "query" && p["required"] == true)
+                .map(|p| {
+                    let value = sample_value(&spec, &p["schema"], 0);
+                    let value = value
+                        .as_str()
+                        .map_or_else(|| value.to_string(), str::to_owned);
+                    format!("{}={value}", p["name"].as_str().unwrap())
+                })
+                .collect();
+            let mut request = client
+                .request(
+                    method.to_ascii_uppercase().parse().unwrap(),
+                    format!("http://{addr}{}?{}", sample_path(path), query.join("&")),
+                )
+                .bearer_auth(TEST_TOKEN)
+                .timeout(std::time::Duration::from_secs(5));
+            let body = &operation["requestBody"]["content"]["application/json"]["schema"];
+            if !body.is_null() {
+                request = request.json(&sample_value(&spec, body, 0));
+            }
+            let response = request.send().await.unwrap();
+            if response.status() != reqwest::StatusCode::CONFLICT {
+                continue;
+            }
+            let failure: serde_json::Value = response.json().await.unwrap_or_default();
+            if failure["code"] == "workspace_owner_required"
+                || failure["code"] == "workspace_conflict"
+            {
+                refused.insert(name);
+            }
+        }
+    }
+
+    assert_eq!(documented, refused);
+}
+
+fn status_reply() -> Response {
+    Response::Ok {
+        data: ResponseData::Status {
+            workspace_owner_supported: false,
+            draft_revision_supported: true,
+            send_outcome_supported: true,
+            archive_recovery_supported: true,
+            recovery_supported: false,
+            recovery: None,
+            attachment_transfer_supported: true,
+            draft_attachment_upload_supported: true,
+            uptime_secs: 1,
+            accounts: vec![],
+            total_messages: 0,
+            daemon_pid: None,
+            sync_statuses: vec![],
+            protocol_version: IPC_PROTOCOL_VERSION,
+            daemon_version: Some("0.5.0".into()),
+            daemon_build_id: None,
+            repair_required: false,
+            semantic_runtime: None,
+            feature_health: None,
+            degraded: false,
+        },
+    }
+}
+
+fn sample_value(
+    spec: &serde_json::Value,
+    schema: &serde_json::Value,
+    depth: usize,
+) -> serde_json::Value {
+    use serde_json::{json, Value};
+    if depth > 12 {
+        return Value::Null;
+    }
+    if let Some(reference) = schema["$ref"].as_str() {
+        let target = spec.pointer(reference.trim_start_matches('#'));
+        return sample_value(spec, target.unwrap(), depth + 1);
+    }
+    if let Some(value) = schema["enum"].get(0) {
+        return value.clone();
+    }
+    if !schema["const"].is_null() {
+        return schema["const"].clone();
+    }
+    for key in ["oneOf", "anyOf"] {
+        if let Some(options) = schema[key].as_array() {
+            let option = options.iter().find(|o| o["type"] != "null").unwrap();
+            return sample_value(spec, option, depth + 1);
+        }
+    }
+    if let Some(parts) = schema["allOf"].as_array() {
+        let mut merged = serde_json::Map::new();
+        for part in parts {
+            match sample_value(spec, part, depth + 1) {
+                Value::Object(fields) => merged.extend(fields),
+                other => return other,
+            }
+        }
+        return Value::Object(merged);
+    }
+    let kind = schema["type"].as_str().or_else(|| {
+        let kinds = schema["type"].as_array()?;
+        kinds
+            .iter()
+            .filter_map(Value::as_str)
+            .find(|k| *k != "null")
+    });
+    match kind {
+        Some("string") if schema["format"] == "date-time" => json!("2026-01-01T00:00:00Z"),
+        Some("string") => json!("018f2f9d-1111-7111-8111-111111111111"),
+        Some("integer" | "number") => json!(1),
+        Some("boolean") => json!(false),
+        Some("array") => json!([]),
+        _ => {
+            let required = schema["required"].as_array().cloned().unwrap_or_default();
+            Value::Object(
+                required
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|name| {
+                        let property = &schema["properties"][name];
+                        (name.to_owned(), sample_value(spec, property, depth + 1))
+                    })
+                    .collect(),
+            )
+        }
+    }
 }
 
 fn sample_path(path: &str) -> String {
@@ -334,30 +522,7 @@ async fn one_route_per_bucket_dispatches() {
     let _server = spawn_fake(
         &socket,
         |request| match request {
-            Request::GetStatus => Some(Response::Ok {
-                data: ResponseData::Status {
-                    workspace_owner_supported: false,
-                    draft_revision_supported: true,
-                    send_outcome_supported: true,
-                    archive_recovery_supported: true,
-                    recovery_supported: false,
-                    recovery: None,
-                    attachment_transfer_supported: true,
-                    draft_attachment_upload_supported: true,
-                    uptime_secs: 1,
-                    accounts: vec![],
-                    total_messages: 0,
-                    daemon_pid: None,
-                    sync_statuses: vec![],
-                    protocol_version: IPC_PROTOCOL_VERSION,
-                    daemon_version: Some("0.5.0".into()),
-                    daemon_build_id: None,
-                    repair_required: false,
-                    semantic_runtime: None,
-                    feature_health: None,
-                    degraded: false,
-                },
-            }),
+            Request::GetStatus => Some(status_reply()),
             Request::Ping => Some(Response::Ok {
                 data: ResponseData::Pong,
             }),
@@ -636,4 +801,23 @@ async fn compose_assist_returns_the_proposal_and_apply_writes_it() {
         .await
         .unwrap();
     assert_eq!(malformed.status(), 400);
+}
+
+#[test]
+fn typescript_client_declares_this_protocol_version() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/mxr-client/src/protocol.ts");
+    let source = std::fs::read_to_string(path).unwrap();
+    for (name, version) in [
+        ("PROTOCOL_VERSION", mxr_protocol::IPC_PROTOCOL_VERSION),
+        (
+            "MIN_PROTOCOL_VERSION",
+            mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+        ),
+    ] {
+        assert!(
+            source.contains(&format!("export const {name} = {version};")),
+            "set {name} to {version} in packages/mxr-client/src/protocol.ts"
+        );
+    }
 }

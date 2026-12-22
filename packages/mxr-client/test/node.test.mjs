@@ -99,14 +99,15 @@ test("security: MXR_BRIDGE_URL never leaks local disk token and explicit overrid
     assert.equal(remote.port, 8443);
     assert.equal(remote.token, undefined);
 
-    const missingExplicitPort = await discoverLocalBridge({
-      bridgePortPath: join(dir, "does-not-exist-port"),
-      bridgeTokenPath: join(dir, "does-not-exist-token"),
-      env: {},
-      homeDir: dir,
-    });
-    assert.equal(missingExplicitPort.port, 42829);
-    assert.equal(missingExplicitPort.token, undefined);
+    await assert.rejects(
+      discoverLocalBridge({
+        bridgePortPath: join(dir, "does-not-exist-port"),
+        bridgeTokenPath: join(dir, "does-not-exist-token"),
+        env: {},
+        homeDir: dir,
+      }),
+      { code: "bridge_port_not_found" },
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -172,4 +173,81 @@ test("defaultBridgeConfigDirs matches platform rules (ignores relative XDG and e
   });
   assert.ok(winEmpty[0].includes("AppData"));
   assert.ok(winEmpty[0].includes("Roaming"));
+});
+
+test("a chosen profile without a port never falls back to the default daemon", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mxr-client-noport-"));
+  try {
+    const missing = { code: "bridge_port_not_found" };
+    await assert.rejects(createLocalMxrClient({ configDir: dir, env: {} }), missing);
+    await assert.rejects(createLocalMxrClient({ env: { MXR_CONFIG_DIR: dir } }), missing);
+    writeFileSync(join(dir, "bridge-port"), "65536");
+    await assert.rejects(createLocalMxrClient({ configDir: dir, env: {} }), missing);
+
+    for (const chosen of [
+      { configDir: dir, env: {} },
+      { env: { MXR_CONFIG_DIR: dir } },
+      { bridgePortPath: join(dir, "bridge-port"), env: {} },
+      { instance: "work", env: {}, homeDir: dir },
+      { env: { MXR_INSTANCE: "work" }, homeDir: dir },
+    ]) {
+      assert.throws(() => resolveLocalBridgeUrlSync(chosen), missing);
+      await assert.rejects(discoverLocalBridge(chosen), missing);
+    }
+
+    const unchosen = await discoverLocalBridge({ env: {}, homeDir: dir });
+    assert.equal(unchosen.port, 42829);
+    assert.equal(
+      resolveLocalBridgeUrlSync({ env: {}, homeDir: dir }),
+      "http://127.0.0.1:42829",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("timeoutMs bounds a token handshake that never answers", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mxr-client-handshake-"));
+  const server = createServer((req, res) => {
+    if (req.url === "/api/v1/auth/local-token") return;
+    res.writeHead(401, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "unauthorized" }));
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    writeFileSync(join(dir, "bridge-port"), String(server.address().port));
+    const client = await createLocalMxrClient({ configDir: dir, env: {}, timeoutMs: 100 });
+    await assert.rejects(client.get("/api/v1/admin/status", { signal: AbortSignal.timeout(5_000) }), {
+      name: "BridgeUnauthorizedError",
+    });
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a location set in code wins over MXR_* variables", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mxr-client-chosen-"));
+  try {
+    writeFileSync(join(dir, "bridge-port"), "43123");
+    writeFileSync(join(dir, "bridge-token"), "chosen-token");
+    writeFileSync(join(dir, "other-port"), "43999");
+    writeFileSync(join(dir, "other-token"), "other-token");
+    const env = {
+      MXR_BRIDGE_URL: "http://127.0.0.1:43998",
+      MXR_BRIDGE_PORT_PATH: join(dir, "other-port"),
+      MXR_BRIDGE_TOKEN_PATH: join(dir, "other-token"),
+    };
+    const chosen = await discoverLocalBridge({ configDir: dir, env });
+    assert.equal(chosen.port, 43123);
+    assert.equal(chosen.token, "chosen-token");
+    assert.equal(resolveLocalBridgeUrlSync({ configDir: dir, env }), "http://127.0.0.1:43123");
+
+    const bridgePortPath = join(dir, "bridge-port");
+    assert.equal(resolveLocalBridgeUrlSync({ bridgePortPath, env }), "http://127.0.0.1:43123");
+    assert.equal(resolveLocalBridgeUrlSync({ env }), "http://127.0.0.1:43998");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

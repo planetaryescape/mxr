@@ -5,6 +5,7 @@
 //! endpoints instead of a schema-only OpenAPI document.
 
 use crate::openapi_narrow::NarrowResponseDataVariants;
+use crate::openapi_owner::WorkspaceOwnerHeader;
 use crate::openapi_schemas::*;
 use crate::request_types::{
     ComposeSessionAudienceRequest, ComposeSessionPathRequest, ComposeSessionResponse,
@@ -29,6 +30,8 @@ use utoipa::{
         description = "Local-first email daemon HTTP/WebSocket surface. \
                        Every mounted local `/api/v1` route is declared here with \
                        typed path/query parameters and request/response schemas. \
+                       Routes under /api/v1/remote/ are served only by a remote \
+                       host; the local bridge answers 404. \
                        All routes declared in this document except \
                        /api/v1/health and /api/v1/auth/local-token require a bearer \
                        token, read from the `bridge-token` file in the active \
@@ -41,7 +44,10 @@ use utoipa::{
         contact(name = "mxr", url = "https://mxr.sh")
     ),
     paths(
-        health, local_token_handshake, i18n_bundle, openapi_json, swagger_ui, events_ws, events_stream, changes_poll, client_shell,
+        health, remote_ready,
+        access_overview, access_passkey_start, access_passkey_finish, access_passkey_rename, access_passkey_delete, access_qr,
+        access_browser_approve, access_browser_reject, access_pairing_approve, access_pairing_reject, access_client_revoke, access_sign_out,
+        local_token_handshake, i18n_bundle, openapi_json, swagger_ui, events_ws, events_stream, changes_poll, client_shell,
         admin_status, admin_diagnostics, admin_bug_report, admin_events, admin_events_count, admin_events_categories,
         admin_logs, admin_ping, admin_shutdown,
         admin_activity_list, admin_activity_count, admin_activity_stats, admin_activity_export,
@@ -192,6 +198,16 @@ use utoipa::{
         crate::arrival_routes::ArrivalModesBody,
         crate::arrival_routes::MoveBody,
         HealthResponse,
+        RemoteReadyResponse,
+        RemoteAccessOverviewResponse,
+        RemotePasskeyStartResponse,
+        RemotePasskeyResponse,
+        RemoteQrTicketResponse,
+        RemoteBrowserApprovalResponse,
+        RemoteDevicePairingResponse,
+        RemoteDeviceClientResponse,
+        crate::remote_passkey::PasskeyRegisterFinish,
+        crate::remote_passkey::RenamePasskeyBody,
         LocalTokenResponse,
         I18nBundleResponse,
         I18nInviteStrings,
@@ -235,6 +251,13 @@ use utoipa::{
         LlmConfigResponse,
         SemanticStatusResponse,
         RulesListResponse,
+        RuleView,
+        RuleListItemView,
+        RuleHistoryEntryView,
+        RuleDryRunMatchView,
+        RuleDryRunResultView,
+        CategorySourceView,
+        CategoryWhyResponse,
         RuleObjectResponse,
         RuleFormResponse,
         RuleHistoryResponse,
@@ -248,7 +271,7 @@ use utoipa::{
         ScheduledSendsResponse,
         JobStartedResponse,
     )),
-    modifiers(&BearerSecurity, &NarrowResponseDataVariants),
+    modifiers(&BearerSecurity, &NarrowResponseDataVariants, &WorkspaceOwnerHeader),
     security(("bearer" = []))
 )]
 pub struct ApiDoc;
@@ -269,6 +292,189 @@ pub struct ApiDoc;
 )]
 #[allow(dead_code)]
 fn health() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/remote/ready",
+    summary = "Identity, grants and state of a paired remote host",
+    description = "Served only by a remote mxr host, never by the local bridge. \
+                   Send `Authorization: Bearer <client_id>:<mail_secret>`.",
+    responses(
+        (status = 200, description = "The host answered for this paired client", body = RemoteReadyResponse),
+        (status = 401, description = "The pairing is unknown, revoked or expired"),
+        (status = 404, description = "This is the local bridge, or a host without the route")
+    )
+)]
+#[allow(dead_code)]
+fn remote_ready() {}
+
+const REMOTE_ONLY: &str =
+    "Served only by a remote mxr host with browser sign-in, never by the local bridge.";
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/remote/access/overview",
+    summary = "Passkeys, pending approvals and paired devices of a remote host",
+    description = REMOTE_ONLY,
+    responses(
+        (status = 200, body = RemoteAccessOverviewResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_overview() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/remote/access/passkeys/start",
+    summary = "Start passkey registration",
+    description = REMOTE_ONLY,
+    responses(
+        (status = 200, body = RemotePasskeyStartResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_passkey_start() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/remote/access/passkeys/finish",
+    summary = "Save the passkey that the browser created",
+    description = REMOTE_ONLY,
+    request_body = crate::remote_passkey::PasskeyRegisterFinish,
+    responses(
+        (status = 201, body = RemotePasskeyResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_passkey_finish() {}
+
+#[utoipa::path(
+    put,
+    path = "/api/v1/remote/access/passkeys/{id}",
+    summary = "Rename a passkey",
+    description = REMOTE_ONLY,
+    params(("id" = String, Path)),
+    request_body = crate::remote_passkey::RenamePasskeyBody,
+    responses(
+        (status = 200, body = RemotePasskeyResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_passkey_rename() {}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/remote/access/passkeys/{id}",
+    summary = "Delete a passkey",
+    description = REMOTE_ONLY,
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, body = OkResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_passkey_delete() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/remote/access/qr",
+    summary = "Create a QR sign-in link",
+    description = REMOTE_ONLY,
+    responses(
+        (status = 200, body = RemoteQrTicketResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_qr() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/remote/access/browser-approvals/{id}/approve",
+    summary = "Approve a browser sign-in",
+    description = REMOTE_ONLY,
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, body = RemoteBrowserApprovalResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_browser_approve() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/remote/access/browser-approvals/{id}/reject",
+    summary = "Reject a browser sign-in",
+    description = REMOTE_ONLY,
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, body = OkResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_browser_reject() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/remote/access/pairings/{id}/approve",
+    summary = "Approve a device pairing",
+    description = REMOTE_ONLY,
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, body = RemoteDevicePairingResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_pairing_approve() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/remote/access/pairings/{id}/reject",
+    summary = "Reject a device pairing",
+    description = REMOTE_ONLY,
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, body = OkResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_pairing_reject() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/remote/access/clients/{id}/revoke",
+    summary = "Revoke a paired device",
+    description = REMOTE_ONLY,
+    params(("id" = String, Path)),
+    responses(
+        (status = 200, body = RemoteDeviceClientResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_client_revoke() {}
+
+#[utoipa::path(
+    post,
+    path = "/api/v1/remote/access/sign-out",
+    summary = "End this browser session",
+    description = REMOTE_ONLY,
+    responses(
+        (status = 200, body = OkResponse),
+        (status = 401, description = "Sign in again")
+    )
+)]
+#[allow(dead_code)]
+fn access_sign_out() {}
 
 #[utoipa::path(
     get,
@@ -2062,6 +2268,7 @@ fn mail_freshness() {}
     params(
         ("thread_id" = Option<String>, Query, description = "The thread"),
         ("message_id" = Option<String>, Query, description = "Or one of its messages"),
+        ("limit" = Option<u32>, Query, description = "Keep per-message evidence only for the newest `limit` messages"),
     ),
     responses(
         (status = 200, description = "The `ModeMembership` variant", body = ResponseData),
@@ -3449,7 +3656,7 @@ fn mail_signature_defaults_list() {}
 
 #[utoipa::path(post, path = "/api/v1/mail/signatures/default", summary = "Set default signature",
     request_body = crate::routes_v6::SetSignatureDefaultBody,
-    responses((status = 200, description = "Ack", body = ResponseData),
+    responses((status = 200, description = "The `SignatureData` variant", body = ResponseData),
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn mail_signature_default_set() {}
@@ -3604,7 +3811,7 @@ fn rule_categories() {}
         ("message_id" = mxr_core::MessageId, Query),
         ("category_id" = mxr_core::CategoryId, Query)
     ),
-    responses((status = 200, description = "Category membership explanation", body = serde_json::Value),
+    responses((status = 200, description = "Category membership explanation", body = CategoryWhyResponse),
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn category_why() {}

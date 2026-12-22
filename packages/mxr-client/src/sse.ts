@@ -8,7 +8,8 @@ import {
 } from "./errors.js";
 import { normalizeDaemonEvent, type DaemonEvent, type DaemonEventHandler } from "./events.js";
 import type { BridgeCredentials } from "./localToken.js";
-import { parseWorkspaceHeader, type WorkspaceOwner } from "./workspace.js";
+import { PROTOCOL_VERSION } from "./protocol.js";
+import { parseWorkspaceHeader, type WorkspaceOwner, type WorkspaceTracker } from "./workspace.js";
 
 /** Single decoded Server-Sent Events frame produced by {@link SseParser}. */
 export interface ParsedSseMessage {
@@ -97,6 +98,12 @@ export class SseParser {
   }
 }
 
+/** State of an event stream. `error` says why it dropped or ended. */
+export interface EventStreamStatus {
+  state: "connecting" | "connected" | "reconnecting" | "closed";
+  error?: Error | undefined;
+}
+
 /** Low-level options for {@link subscribeBridgeEvents}. Prefer `client.subscribeEvents()` for typical usage. */
 export interface SubscribeEventsOptions {
   baseUrl: string;
@@ -110,8 +117,20 @@ export interface SubscribeEventsOptions {
   onConnected?: (() => void) | undefined;
   onHeartbeat?: (() => void) | undefined;
   onReset?: ((reset: { cursor?: string; reason?: string }) => void) | undefined;
+  /** Called when the stream connects, drops, retries or ends. */
+  onStatus?: ((status: EventStreamStatus) => void) | undefined;
+  /** Called when the replay cursor moves. Store it and pass it back as `lastEventId` to resume. */
+  onCursor?: ((cursor: string | undefined) => void) | undefined;
   onWorkspace?: ((workspace: WorkspaceOwner) => void) | undefined;
+  /** Reconnects without the old cursor when the mailbox changes. */
+  tracker?: WorkspaceTracker | undefined;
+  /** Workspace sent as `X-Mxr-Workspace`. The stream ends with an error when the daemon no longer serves it. */
+  workspace?: (() => WorkspaceOwner | undefined) | undefined;
+  /** Runs before each connection and each batch of events. A rejection ends the stream with that error. */
+  guard?: (() => void | Promise<void>) | undefined;
   fetch?: typeof globalThis.fetch | undefined;
+  /** WebSocket used when a daemon does not serve the event stream (defaults to `globalThis.WebSocket`). */
+  WebSocket?: typeof globalThis.WebSocket | undefined;
   credentials?: BridgeCredentials | undefined;
   signal?: AbortSignal | undefined;
   lastEventId?: string | undefined;
@@ -127,6 +146,12 @@ export interface SubscribeEventsOptions {
 export interface EventSubscription {
   /** Aborts the SSE stream and stops reconnection attempts. */
   close: () => void;
+  /** Drops the current connection and connects again now. `resume: false` also forgets the replay cursor. */
+  reconnect: (options?: { resume?: boolean }) => void;
+  /** Stops reconnection attempts. A stream that is connected stays open. */
+  pause: () => void;
+  /** Allows reconnection attempts again, and connects now if the stream is down. */
+  resume: () => void;
   /** Resolves once the stream has closed cleanly and all resources are released. */
   readonly done: Promise<void>;
 }
@@ -192,10 +217,109 @@ function withJitter(baseDelayMs: number, jitterRatio: number, random: () => numb
   return Math.round(baseDelayMs * (1 + random() * jitterRatio));
 }
 
+const SOCKET_HEARTBEAT_MS = 25_000;
+const SOCKET_PONG_TIMEOUT_MS = 10_000;
+
+class SocketNeverOpenedError extends BridgeNetworkError {}
+
+interface SocketOptions {
+  WebSocket: typeof globalThis.WebSocket;
+  url: string;
+  token: string | undefined;
+  signal: AbortSignal;
+  onOpen: () => void;
+  onMessage: (data: string) => Promise<void>;
+}
+
+function runSocket(options: SocketOptions): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const socket = new options.WebSocket(
+      options.url,
+      options.token ? ["bearer", options.token] : undefined,
+    );
+    let opened = false;
+    let delivered = Promise.resolve();
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let pongTimer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (error?: Error) => {
+      clearInterval(heartbeat);
+      clearTimeout(pongTimer);
+      options.signal.removeEventListener("abort", onAbort);
+      socket.removeEventListener("open", onOpen);
+      socket.removeEventListener("message", onMessage);
+      socket.removeEventListener("close", onClose);
+      try {
+        socket.close();
+      } catch {}
+      if (error) reject(error);
+      else resolve();
+    };
+    const onAbort = () => finish();
+    const onOpen = () => {
+      opened = true;
+      options.onOpen();
+      heartbeat = setInterval(() => {
+        socket.send(JSON.stringify({ type: "ping" }));
+        clearTimeout(pongTimer);
+        pongTimer = setTimeout(
+          () => finish(new BridgeTimeoutError(SOCKET_PONG_TIMEOUT_MS)),
+          SOCKET_PONG_TIMEOUT_MS,
+        );
+      }, SOCKET_HEARTBEAT_MS);
+    };
+    const onMessage = (event: MessageEvent) => {
+      clearTimeout(pongTimer);
+      const { data } = event;
+      if (typeof data !== "string") return;
+      delivered = delivered.then(() => options.onMessage(data)).catch(finish);
+    };
+    const onClose = (event: CloseEvent) => {
+      if (event.code === 4401 || event.code === 1008) {
+        finish(
+          new StreamEndedError(new BridgeUnauthorizedError(event.reason || "Unauthorized")),
+        );
+        return;
+      }
+      const message = event.reason || `Event socket closed (${event.code}).`;
+      finish(
+        opened || event.code !== 1006
+          ? new BridgeNetworkError(message)
+          : new SocketNeverOpenedError(message),
+      );
+    };
+    if (options.signal.aborted) {
+      finish();
+      return;
+    }
+    options.signal.addEventListener("abort", onAbort, { once: true });
+    socket.addEventListener("open", onOpen);
+    socket.addEventListener("message", onMessage);
+    socket.addEventListener("close", onClose);
+  });
+}
+
+class StreamEndedError extends Error {
+  constructor(readonly reason: Error) {
+    super(reason.message);
+  }
+}
+
+function toError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 /** Connects to `/api/v1/events/stream` with automatic backoff, idle watchdog, and cursor replay. */
 export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSubscription {
+  return openEventStream(options);
+}
+
+function openEventStream(
+  options: SubscribeEventsOptions,
+  onEnded?: (error: Error) => void,
+): EventSubscription {
   const controller = new AbortController();
-  const fetchImpl = options.fetch ?? globalThis.fetch;
+  const fetchImpl: typeof globalThis.fetch =
+    options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const base = options.baseUrl.replace(/\/+$/, "");
   const minBackoffMs = options.minBackoffMs ?? 250;
   const maxBackoffMs = options.maxBackoffMs ?? 30_000;
@@ -215,15 +339,79 @@ export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSub
     }
   }
 
+  const checkGuard = async () => {
+    try {
+      await options.guard?.();
+    } catch (error) {
+      throw new StreamEndedError(toError(error));
+    }
+  };
+
   let lastEventId = options.lastEventId;
   let serverRetryMs: number | undefined;
+  let attempt = 0;
+  let paused = false;
+  let connected = false;
+  let restart = false;
+  let useSocket = false;
+  let unopenedSockets = 0;
+  let current: AbortController | undefined;
+  let wake: (() => void) | undefined;
+
+  const setCursor = (cursor: string | undefined) => {
+    if (cursor === lastEventId) return;
+    lastEventId = cursor;
+    options.onCursor?.(cursor);
+  };
+
+  const waitToRetry = async (delayMs: number) => {
+    if (restart || controller.signal.aborted) return;
+    const waiting = new AbortController();
+    wake = () => waiting.abort();
+    await sleep(delayMs, waiting.signal);
+    while (paused && !restart && !controller.signal.aborted) {
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+    }
+    wake = undefined;
+  };
+
+  const deliver = (event: DaemonEvent) => {
+    try {
+      options.onEvent(event);
+    } catch (callbackError) {
+      options.onError?.(toError(callbackError));
+    }
+  };
+
+  const reconnect = ({ resume = true }: { resume?: boolean } = {}) => {
+    if (!resume) {
+      setCursor(undefined);
+      useSocket = false;
+    }
+    if (paused) return;
+    attempt = 0;
+    restart = true;
+    current?.abort();
+    wake?.();
+  };
+
+  const stopTracking = options.tracker?.subscribe(() => reconnect({ resume: false }));
+  const stopWaiting = () => wake?.();
+  controller.signal.addEventListener("abort", stopWaiting, { once: true });
 
   const done = (async () => {
-    let attempt = 0;
     let consecutiveUnauthorized = 0;
+    let endedBy: Error | undefined;
+    await Promise.resolve();
     try {
       while (!controller.signal.aborted) {
         const attemptController = new AbortController();
+        current = attemptController;
+        restart = false;
+        let failure: Error | undefined;
+        options.onStatus?.({ state: attempt > 0 ? "reconnecting" : "connecting" });
         const onOuterAbort = () => attemptController.abort(controller.signal.reason);
         controller.signal.addEventListener("abort", onOuterAbort, { once: true });
 
@@ -245,15 +433,54 @@ export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSub
         try {
           resetIdleTimer();
           const token = await options.getToken({
-            forceRefresh: consecutiveUnauthorized > 0,
+            forceRefresh: consecutiveUnauthorized > 0 || unopenedSockets >= 2,
             signal: attemptController.signal,
           });
+          if (useSocket) {
+            const WebSocketImpl = options.WebSocket ?? globalThis.WebSocket;
+            if (unopenedSockets >= 2) unopenedSockets = 0;
+            await checkGuard();
+            clearTimeout(idleTimer);
+            await runSocket({
+              WebSocket: WebSocketImpl,
+              url: `${base.replace(/^http/, "ws")}/api/v1/events`,
+              token,
+              signal: attemptController.signal,
+              onOpen: () => {
+                unopenedSockets = 0;
+                openedAt = Date.now();
+                connected = true;
+                options.onStatus?.({ state: "connected" });
+                options.onConnected?.();
+              },
+              onMessage: async (data) => {
+                await checkGuard();
+                if (attemptController.signal.aborted) return;
+                const outcome = parseSseFrame({ data, event: "message", isComment: false });
+                if (outcome.kind === "error") {
+                  options.onError?.(outcome.error);
+                } else if (outcome.kind === "event") {
+                  if (outcome.event.type === "Unknown" && outcome.event.event === "pong") {
+                    options.onHeartbeat?.();
+                  } else {
+                    deliver(outcome.event);
+                  }
+                }
+              },
+            });
+            continue;
+          }
           const headers = new Headers({
             accept: "text/event-stream",
             "cache-control": "no-cache",
+            "x-mxr-protocol": String(PROTOCOL_VERSION),
           });
           if (token) headers.set("Authorization", `Bearer ${token}`);
           if (lastEventId) headers.set("Last-Event-ID", lastEventId);
+          const workspace = options.workspace?.();
+          if (workspace) headers.set("x-mxr-workspace", JSON.stringify(workspace));
+          await checkGuard();
+          if (controller.signal.aborted) break;
 
           let response: Response;
           try {
@@ -288,6 +515,20 @@ export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSub
               options.onWorkspace(wsHeader.workspace);
             }
           }
+          if (attemptController.signal.aborted) {
+            await response.body?.cancel().catch(() => {});
+            continue;
+          }
+
+          if (
+            (response.status === 404 || response.status === 405) &&
+            (options.WebSocket ?? globalThis.WebSocket)
+          ) {
+            await response.body?.cancel().catch(() => {});
+            useSocket = true;
+            restart = true;
+            continue;
+          }
 
           if (response.status === 401) {
             const text = await response.text().catch(() => "");
@@ -302,32 +543,34 @@ export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSub
               });
               if (refreshed && refreshed !== token) {
                 consecutiveUnauthorized += 1;
+                restart = true;
                 continue;
               }
             }
-            options.onError?.(
+            endedBy =
               authError instanceof BridgeUnauthorizedError
                 ? authError
-                : new BridgeUnauthorizedError(authError.message, authError.code, authError.details),
-            );
+                : new BridgeUnauthorizedError(authError.message, authError.code, authError.details);
+            options.onError?.(endedBy);
             break;
           }
 
           if (response.status === 403) {
             const text = await response.text().catch(() => "");
-            options.onError?.(
-              parseBridgeError(response.status, response.statusText, text, {
-                headers: response.headers,
-              }),
-            );
+            endedBy = parseBridgeError(response.status, response.statusText, text, {
+              headers: response.headers,
+            });
+            options.onError?.(endedBy);
             break;
           }
 
           if (!response.ok) {
             const text = await response.text().catch(() => "");
-            throw parseBridgeError(response.status, response.statusText, text, {
+            const failure = parseBridgeError(response.status, response.statusText, text, {
               headers: response.headers,
             });
+            if (failure.code === "workspace_conflict") throw new StreamEndedError(failure);
+            throw failure;
           }
 
           if (!response.body) {
@@ -336,17 +579,27 @@ export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSub
 
           consecutiveUnauthorized = 0;
           openedAt = Date.now();
+          connected = true;
+          options.onStatus?.({ state: "connected" });
           options.onConnected?.();
           resetIdleTimer();
 
-          reader = response.body.getReader();
+          const openReader = response.body.getReader();
+          reader = openReader;
+          attemptController.signal.addEventListener(
+            "abort",
+            () => void openReader.cancel().catch(() => {}),
+            { once: true },
+          );
           const decoder = new TextDecoder();
           const parser = new SseParser();
 
           while (!attemptController.signal.aborted) {
-            const { done: streamDone, value } = await reader.read();
+            const { done: streamDone, value } = await openReader.read();
             if (streamDone) break;
             resetIdleTimer();
+            await checkGuard();
+            if (attemptController.signal.aborted) break;
             const chunk = decoder.decode(value, { stream: true });
             for (const frame of parser.feed(chunk)) {
               if (frame.retryMs !== undefined) serverRetryMs = frame.retryMs;
@@ -354,61 +607,56 @@ export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSub
                 options.onHeartbeat?.();
                 continue;
               }
-              if (frame.id !== undefined) lastEventId = frame.id;
               const outcome = parseSseFrame(frame);
               if (outcome.kind === "reset") {
-                lastEventId = outcome.cursor;
+                setCursor(outcome.cursor);
                 try {
                   options.onReset?.({ cursor: outcome.cursor, reason: outcome.reason });
-                  options.onEvent({ type: "EventsLagged", skipped: 0 });
                 } catch (callbackError) {
-                  options.onError?.(
-                    callbackError instanceof Error
-                      ? callbackError
-                      : new Error(String(callbackError)),
-                  );
+                  options.onError?.(toError(callbackError));
                 }
-              } else if (outcome.kind === "error") {
+                deliver({ type: "EventsLagged", skipped: 0 });
+                continue;
+              }
+              if (frame.id !== undefined) setCursor(frame.id || undefined);
+              if (attemptController.signal.aborted) break;
+              if (outcome.kind === "error") {
                 options.onError?.(outcome.error);
               } else if (outcome.kind === "event") {
-                try {
-                  options.onEvent(outcome.event);
-                } catch (callbackError) {
-                  options.onError?.(
-                    callbackError instanceof Error
-                      ? callbackError
-                      : new Error(String(callbackError)),
-                  );
-                }
+                deliver(outcome.event);
               }
             }
           }
 
+          if (idleTimedOut) throw new BridgeTimeoutError(idleTimeoutMs);
+          if (attemptController.signal.aborted) continue;
           const trailing = decoder.decode();
           if (trailing) {
             for (const frame of parser.feed(trailing)) {
-              if (frame.id !== undefined) lastEventId = frame.id;
+              if (frame.id !== undefined) setCursor(frame.id || undefined);
               const outcome = parseSseFrame(frame);
               if (outcome.kind === "event") {
-                try {
-                  options.onEvent(outcome.event);
-                } catch (callbackError) {
-                  options.onError?.(
-                    callbackError instanceof Error
-                      ? callbackError
-                      : new Error(String(callbackError)),
-                  );
-                }
+                deliver(outcome.event);
               }
             }
           }
         } catch (error) {
           if (controller.signal.aborted) break;
-          if (idleTimedOut) {
-            options.onError?.(new BridgeTimeoutError(idleTimeoutMs, `Event stream idle timeout after ${idleTimeoutMs}ms.`));
-          } else {
-            options.onError?.(error instanceof Error ? error : new Error(String(error)));
+          if (restart) continue;
+          if (error instanceof StreamEndedError) {
+            endedBy = error.reason;
+            onEnded?.(error.reason);
+            options.onError?.(error.reason);
+            break;
           }
+          if (error instanceof SocketNeverOpenedError) unopenedSockets += 1;
+          failure = idleTimedOut
+            ? new BridgeTimeoutError(
+                idleTimeoutMs,
+                `Event stream idle timeout after ${idleTimeoutMs}ms.`,
+              )
+            : toError(error);
+          options.onError?.(failure);
         } finally {
           if (idleTimer !== undefined) clearTimeout(idleTimer);
           controller.signal.removeEventListener("abort", onOuterAbort);
@@ -416,19 +664,25 @@ export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSub
             await reader.cancel().catch(() => {});
             reader.releaseLock();
           }
+          connected = false;
+          current = undefined;
         }
 
         if (controller.signal.aborted) break;
+        if (restart) continue;
+        options.onStatus?.({ state: "reconnecting", error: failure });
         if (openedAt !== undefined && Date.now() - openedAt >= stableConnectionMs) {
           attempt = 0;
         }
         const baseDelay =
           serverRetryMs ?? Math.min(maxBackoffMs, minBackoffMs * 2 ** Math.min(attempt, 10));
         attempt += 1;
-        await sleep(withJitter(baseDelay, jitterRatio, random), controller.signal);
+        await waitToRetry(withJitter(baseDelay, jitterRatio, random));
       }
     } finally {
+      stopTracking?.();
       removeParentAbortListener?.();
+      options.onStatus?.({ state: "closed", error: endedBy });
     }
   })();
 
@@ -437,6 +691,15 @@ export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSub
       controller.abort();
       removeParentAbortListener?.();
       removeParentAbortListener = undefined;
+    },
+    reconnect,
+    pause: () => {
+      paused = true;
+    },
+    resume: () => {
+      if (!paused) return;
+      paused = false;
+      if (!connected) reconnect();
     },
     done,
   };
@@ -465,23 +728,28 @@ export function streamBridgeEvents(options: StreamEventsOptions): AsyncIterable<
         }
       };
 
-      const subscription = subscribeBridgeEvents({
-        ...options,
-        onEvent(event) {
-          if (finished) return;
-          queue.push(event);
-          flush();
+      const subscription = openEventStream(
+        {
+          ...options,
+          onEvent(event) {
+            if (finished) return;
+            queue.push(event);
+            flush();
+          },
+          onError(error) {
+            options.onError?.(error);
+            if (
+              error instanceof BridgeUnauthorizedError ||
+              (error instanceof MxrError && error.code === "invalid_workspace_header")
+            ) {
+              fatalError = error;
+            }
+          },
         },
-        onError(error) {
-          options.onError?.(error);
-          if (
-            error instanceof BridgeUnauthorizedError ||
-            (error instanceof MxrError && error.code === "invalid_workspace_header")
-          ) {
-            fatalError = error;
-          }
+        (error) => {
+          fatalError = error;
         },
-      });
+      );
 
       void subscription.done.then(() => {
         finished = true;

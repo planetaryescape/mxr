@@ -624,7 +624,7 @@ test("distinguishes BridgeTimeoutError from user AbortError and respects pre-abo
   assert.equal(fetchCalled, 1);
 });
 
-test("preserves binary bytes, supports 304 via requestRaw, avoids coercing text/plain, and enforces workspace", async () => {
+test("preserves binary bytes, supports 304 via requestRaw, rejects non-JSON replies, and enforces workspace", async () => {
   const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00]);
   const client = createMxrClient({
     baseUrl: "http://127.0.0.1:42829",
@@ -691,8 +691,11 @@ test("preserves binary bytes, supports 304 via requestRaw, avoids coercing text/
   );
   assert.equal(notModified.status, 304);
 
-  const plain = await client.request("get", "/api/v1/plain");
-  assert.strictEqual(plain, "12345");
+  await assert.rejects(client.request("get", "/api/v1/plain"), {
+    code: "unexpected_content_type",
+    message: /text\/plain/,
+  });
+  assert.strictEqual(await client.request("get", "/api/v1/plain", { parseAs: "text" }), "12345");
 
   await assert.rejects(
     () => client.request("get", "/api/v1/wrong-workspace"),
@@ -797,5 +800,35 @@ test("queryKey returns exact 2-tuple prefix when params omitted and 3-tuple when
     "mxr",
     "/api/v1/mail/search",
     { query: { q: "invoice" } },
+  ]);
+});
+
+test("a bound client sends its workspace on mutations and on the reads that need it", async () => {
+  const workspace = { workspace_id: "ws", recovery_generation: "gen" };
+  const sent = [];
+  const client = createMxrClient({
+    baseUrl: "http://127.0.0.1:42829",
+    token: "t",
+    workspace,
+    fetch: async (url, init) => {
+      sent.push([new URL(url).pathname, init.headers.get("x-mxr-workspace")]);
+      return Response.json({});
+    },
+  });
+  await client.get("/api/v1/admin/status");
+  await client.get("/api/v1/mail/drafts");
+  await client.get("/api/v1/mail/drafts/{draft_id}/sync-status", {
+    params: { path: { draft_id: "d1" } },
+  });
+  await client.del("/api/v1/mail/scheduled-sends/{draft_id}", {
+    params: { path: { draft_id: "d1" } },
+  });
+  const header = JSON.stringify(workspace);
+  assert.equal(client.workspaceBound, true);
+  assert.deepEqual(sent, [
+    ["/api/v1/admin/status", null],
+    ["/api/v1/mail/drafts", header],
+    ["/api/v1/mail/drafts/d1/sync-status", header],
+    ["/api/v1/mail/scheduled-sends/d1", header],
   ]);
 });

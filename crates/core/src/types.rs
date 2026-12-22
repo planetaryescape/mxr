@@ -1016,7 +1016,7 @@ pub struct Envelope {
     pub bcc: Vec<Address>,
     pub subject: String,
     pub date: DateTime<Utc>,
-    #[cfg_attr(feature = "openapi", schema(value_type = u32))]
+    #[cfg_attr(feature = "openapi", schema(value_type = String))]
     pub flags: MessageFlags,
     pub snippet: String,
     pub has_attachments: bool,
@@ -2522,7 +2522,7 @@ pub struct LabelChange {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct FlagUpdate {
     pub provider_message_id: String,
-    #[cfg_attr(feature = "openapi", schema(value_type = u32))]
+    #[cfg_attr(feature = "openapi", schema(value_type = String))]
     pub flags: MessageFlags,
     #[serde(default)]
     pub keywords: Vec<String>,

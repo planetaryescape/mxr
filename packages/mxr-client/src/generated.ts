@@ -5202,6 +5202,211 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/remote/access/browser-approvals/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a browser sign-in */
+        post: operations["access_browser_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/browser-approvals/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a browser sign-in */
+        post: operations["access_browser_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/clients/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke a paired device */
+        post: operations["access_client_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Passkeys, pending approvals and paired devices of a remote host */
+        get: operations["access_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/pairings/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a device pairing */
+        post: operations["access_pairing_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/pairings/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject a device pairing */
+        post: operations["access_pairing_reject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/passkeys/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save the passkey that the browser created */
+        post: operations["access_passkey_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/passkeys/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start passkey registration */
+        post: operations["access_passkey_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rename a passkey */
+        put: operations["access_passkey_rename"];
+        post?: never;
+        /** Delete a passkey */
+        delete: operations["access_passkey_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a QR sign-in link */
+        post: operations["access_qr"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/access/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End this browser session */
+        post: operations["access_sign_out"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/remote/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Identity, grants and state of a paired remote host */
+        get: operations["remote_ready"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -6590,11 +6795,6 @@ export interface components {
             /** @enum {string} */
             kind: "Job";
         };
-        BridgeReplyJobStarted: {
-            job: components["schemas"]["JobData"];
-            /** @enum {string} */
-            kind: "JobStarted";
-        };
         BridgeReplyJobs: {
             jobs: components["schemas"]["JobData"][];
             /** @enum {string} */
@@ -7307,11 +7507,29 @@ export interface components {
             available: boolean;
             normalized_name: string;
         };
+        CategorySourceView: {
+            assigned: boolean;
+            category_id: components["schemas"]["CategoryId"];
+            message_id: components["schemas"]["MessageId"];
+            /** Format: int32 */
+            priority: number;
+            rule_id: string;
+            rule_name: string;
+            rule_revision: string;
+        };
         CategoryTokenBody: {
             preview_token: string;
         };
         CategoryUndoBody: {
             mutation_id: string;
+        };
+        CategoryWhyResponse: {
+            assigned: boolean;
+            category_id: components["schemas"]["CategoryId"];
+            manual_decision?: boolean | null;
+            message_id: components["schemas"]["MessageId"];
+            sources: components["schemas"]["CategorySourceView"][];
+            winner?: components["schemas"]["CategorySourceView"] | null;
         };
         ChangesResponse: {
             boot_id: string;
@@ -8709,8 +8927,7 @@ export interface components {
             cc: components["schemas"]["Address"][];
             /** Format: date-time */
             date: string;
-            /** Format: int32 */
-            flags: number;
+            flags: string;
             from: components["schemas"]["Address"];
             has_attachments: boolean;
             id: components["schemas"]["MessageId"];
@@ -8860,34 +9077,34 @@ export interface components {
              * Format: int64
              * @default 0
              */
-            deaths: number;
+            deaths?: number;
             /**
              * Format: int64
              * @default 0
              */
-            fallbacks: number;
+            fallbacks?: number;
             /** @default false */
-            installed: boolean;
+            installed?: boolean;
             /**
              * Format: int64
              * @default 0
              */
-            job_errors: number;
+            job_errors?: number;
             /**
              * Format: int64
              * @default 0
              */
-            requests: number;
+            requests?: number;
             /**
              * Format: int64
              * @default 0
              */
-            restarts: number;
+            restarts?: number;
             /**
              * Format: int64
              * @default 0
              */
-            timeouts: number;
+            timeouts?: number;
         };
         HtmlImageAsset: {
             detail?: string | null;
@@ -9231,53 +9448,53 @@ export interface components {
         LlmObservationStatus: "succeeded" | "failed";
         LlmOverrideData: {
             /** @default null */
-            api_key_env: string | null;
+            api_key_env?: string | null;
             /** @default null */
-            base_url: string | null;
+            base_url?: string | null;
             /**
              * Format: int32
              * @default null
              */
-            context_window: number | null;
+            context_window?: number | null;
             /** @default null */
-            enabled: boolean | null;
+            enabled?: boolean | null;
             /** @default null */
-            model: string | null;
+            model?: string | null;
             /**
              * Format: int64
              * @default null
              */
-            request_timeout_secs: number | null;
+            request_timeout_secs?: number | null;
         };
         LlmOverridesData: {
             /** @default null */
-            answer_coverage: components["schemas"]["LlmOverrideData"] | null;
+            answer_coverage?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            archive_ask: components["schemas"]["LlmOverrideData"] | null;
+            archive_ask?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            assistant: components["schemas"]["LlmOverrideData"] | null;
+            assistant?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            briefing: components["schemas"]["LlmOverrideData"] | null;
+            briefing?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            commitments: components["schemas"]["LlmOverrideData"] | null;
+            commitments?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            decision_log: components["schemas"]["LlmOverrideData"] | null;
+            decision_log?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            delivery_extraction:
+            delivery_extraction?:
                 components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            draft_assist: components["schemas"]["LlmOverrideData"] | null;
+            draft_assist?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            draft_new: components["schemas"]["LlmOverrideData"] | null;
+            draft_new?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            draft_refine: components["schemas"]["LlmOverrideData"] | null;
+            draft_refine?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            humanize_rewrite: components["schemas"]["LlmOverrideData"] | null;
+            humanize_rewrite?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            relationship_summary:
+            relationship_summary?:
                 components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
-            summarize: components["schemas"]["LlmOverrideData"] | null;
+            summarize?: components["schemas"]["LlmOverrideData"] | null;
         };
         /** @enum {string} */
         LlmProviderData: "anthropic" | "openai" | "openrouter";
@@ -9375,8 +9592,8 @@ export interface components {
         };
         MailboxResponse: {
             mailbox: components["schemas"]["MailboxPage"];
-            shell: unknown;
-            sidebar: unknown;
+            shell: components["schemas"]["ShellHeaderView"];
+            sidebar: components["schemas"]["SidebarView"];
         };
         /** @enum {string} */
         MailboxView: "threads" | "messages";
@@ -9895,34 +10112,36 @@ export interface components {
         };
         NotificationChimesPatchData: {
             /** @default null */
-            archived:
+            archived?:
                 components["schemas"]["NotificationChimeSoundData"] | null;
             /** @default null */
-            enabled: boolean | null;
+            enabled?: boolean | null;
             /** @default null */
-            error: components["schemas"]["NotificationChimeSoundData"] | null;
+            error?: components["schemas"]["NotificationChimeSoundData"] | null;
             /** @default null */
-            new_mail:
+            new_mail?:
                 components["schemas"]["NotificationChimeSoundData"] | null;
             /** @default null */
-            reminder:
+            reminder?:
                 components["schemas"]["NotificationChimeSoundData"] | null;
             /** @default null */
-            sent: components["schemas"]["NotificationChimeSoundData"] | null;
+            sent?: components["schemas"]["NotificationChimeSoundData"] | null;
             /** @default null */
-            snoozed: components["schemas"]["NotificationChimeSoundData"] | null;
+            snoozed?:
+                components["schemas"]["NotificationChimeSoundData"] | null;
             /** @default null */
-            spam: components["schemas"]["NotificationChimeSoundData"] | null;
+            spam?: components["schemas"]["NotificationChimeSoundData"] | null;
             /** @default null */
-            trashed: components["schemas"]["NotificationChimeSoundData"] | null;
+            trashed?:
+                components["schemas"]["NotificationChimeSoundData"] | null;
             /** @default null */
-            unsnoozed:
+            unsnoozed?:
                 components["schemas"]["NotificationChimeSoundData"] | null;
             /**
              * Format: float
              * @default null
              */
-            volume: number | null;
+            volume?: number | null;
         };
         NowBreakthroughData: {
             account_id: components["schemas"]["AccountId"];
@@ -10061,6 +10280,13 @@ export interface components {
             usual_seconds?: number | null;
             /** Format: double */
             waiting_days: number;
+        };
+        PasskeyRegisterFinish: {
+            ceremony_id: string;
+            credential: {
+                [key: string]: unknown;
+            };
+            name?: string | null;
         };
         PauseBody: {
             token?: string | null;
@@ -10944,6 +11170,18 @@ export interface components {
             expected_days?: number | null;
             note?: string | null;
         };
+        RemoteAccessOverviewResponse: {
+            browser_approvals: components["schemas"]["PendingBrowserApproval"][];
+            clients: components["schemas"]["RegisteredClient"][];
+            device_pairings: components["schemas"]["PendingPairing"][];
+            passkeys: components["schemas"]["RemotePasskeyRecord"][];
+            passkeys_supported: boolean;
+            rp_id: string;
+            user_id: string;
+        };
+        RemoteBrowserApprovalResponse: {
+            approval: components["schemas"]["PendingBrowserApproval"];
+        };
         /** @enum {string} */
         RemoteCapability:
             | "mail_read"
@@ -10951,6 +11189,12 @@ export interface components {
             | "mail_triage"
             | "mail_ai"
             | "remote_admin";
+        RemoteDeviceClientResponse: {
+            client: components["schemas"]["RegisteredClient"];
+        };
+        RemoteDevicePairingResponse: {
+            pairing: components["schemas"]["PendingPairing"];
+        };
         RemotePasskeyRecord: {
             aaguid: string;
             backed_up: boolean;
@@ -10962,6 +11206,17 @@ export interface components {
             last_used_at?: number | null;
             name: string;
             transports: string[];
+            user_id: string;
+        };
+        RemotePasskeyResponse: {
+            passkey: components["schemas"]["RemotePasskeyRecord"];
+        };
+        RemotePasskeyStartResponse: {
+            ceremony_id: string;
+            options: {
+                [key: string]: unknown;
+            };
+            rp_id: string;
             user_id: string;
         };
         RemotePasskeyStored: {
@@ -10977,6 +11232,27 @@ export interface components {
             last_seen_at: number;
             session_id: string;
             surface: string;
+        };
+        RemoteQrTicketResponse: {
+            /** Format: int64 */
+            expires_at: number;
+            svg: string;
+            url: string;
+        };
+        RemoteReadyResponse: {
+            accepting_mail: boolean;
+            boot_id: string;
+            capabilities: components["schemas"]["RemoteCapability"][];
+            client_id: string;
+            host_id: string;
+            /** Format: int32 */
+            min_protocol_version?: number | null;
+            /** Format: int32 */
+            protocol_version: number;
+            /** Format: int64 */
+            shutdown_deadline_at?: number | null;
+            web_enabled: boolean;
+            workspace: components["schemas"]["ArchiveWorkspaceData"];
         };
         RemoteResponse:
             | {
@@ -11135,6 +11411,9 @@ export interface components {
             account_id?: string | null;
             new: string;
             old: string;
+        };
+        RenamePasskeyBody: {
+            name: string;
         };
         ReplyContext: {
             account_id: components["schemas"]["AccountId"];
@@ -11509,7 +11788,11 @@ export interface components {
             | components["schemas"]["BridgeReplyRecoveryStatus"]
             | components["schemas"]["BridgeReplyRecoveryAction"]
             | components["schemas"]["BridgeReplyArchiveOperation"]
-            | components["schemas"]["BridgeReplyJobStarted"]
+            | {
+                  job: components["schemas"]["JobData"];
+                  /** @enum {string} */
+                  kind: "JobStarted";
+              }
             | components["schemas"]["BridgeReplyJobs"]
             | components["schemas"]["BridgeReplyJob"]
             | {
@@ -11930,8 +12213,21 @@ export interface components {
             subject: string;
             winner?: string | null;
         };
+        RuleDryRunMatchView: {
+            actions: {
+                [key: string]: unknown;
+            }[];
+            from: string;
+            message_id: string;
+            subject: string;
+        };
         RuleDryRunResponse: {
-            results: unknown[];
+            results: components["schemas"]["RuleDryRunResultView"][];
+        };
+        RuleDryRunResultView: {
+            matches: components["schemas"]["RuleDryRunMatchView"][];
+            rule_id: string;
+            rule_name: string;
         };
         RuleFormData: {
             account_id?: components["schemas"]["AccountId"] | null;
@@ -11946,11 +12242,27 @@ export interface components {
         RuleFormResponse: {
             form: components["schemas"]["RuleFormData"];
         };
+        RuleHistoryEntryView: {
+            actions_applied: string[];
+            error?: string | null;
+            message_id: string;
+            rule_id: string;
+            rule_name: string;
+            success: boolean;
+            timestamp: string;
+        };
         RuleHistoryResponse: {
-            entries: unknown[];
+            entries: components["schemas"]["RuleHistoryEntryView"][];
+        };
+        RuleListItemView: components["schemas"]["RuleView"] & {
+            action?: string | null;
+            condition?: string | null;
+            /** Format: int32 */
+            fire_count: number;
+            last_fired_at?: string | null;
         };
         RuleObjectResponse: {
-            rule: unknown;
+            rule: components["schemas"]["RuleView"];
         };
         RuleTreatmentMatchData: {
             after: string;
@@ -11982,8 +12294,24 @@ export interface components {
             /** Format: int32 */
             unavailable: number;
         };
+        RuleView: {
+            account_id?: string | null;
+            actions: {
+                [key: string]: unknown;
+            }[];
+            conditions: {
+                [key: string]: unknown;
+            };
+            created_at: string;
+            enabled: boolean;
+            id: string;
+            name: string;
+            /** Format: int32 */
+            priority: number;
+            updated_at: string;
+        };
         RulesListResponse: {
-            rules: unknown[];
+            rules: components["schemas"]["RuleListItemView"][];
         };
         RunSavedSearchBody: {
             /** Format: int32 */
@@ -12002,6 +12330,7 @@ export interface components {
             updated_at: number;
         };
         SavedDraftResponse: {
+            draft?: components["schemas"]["Draft"] | null;
             draft_id: components["schemas"]["DraftId"];
             ok: boolean;
             /** Format: int64 */
@@ -12650,6 +12979,8 @@ export interface components {
         };
         SubscriptionSummaryView: {
             account_id: components["schemas"]["AccountId"];
+            /** Format: int32 */
+            archived_unread_count: number;
             /** Format: date-time */
             latest_date: string;
             latest_has_attachments: boolean;
@@ -12659,6 +12990,8 @@ export interface components {
             latest_thread_id: components["schemas"]["ThreadId"];
             /** Format: int32 */
             message_count: number;
+            /** Format: int32 */
+            opened_count: number;
             sender_email: string;
             sender_name?: string | null;
             unread: boolean;
@@ -16086,7 +16419,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CategoryWhyResponse"];
                 };
             };
             401: {
@@ -16363,7 +16696,9 @@ export interface operations {
     compose_session_start: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16402,7 +16737,9 @@ export interface operations {
     compose_session_attachment: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16437,7 +16774,9 @@ export interface operations {
     compose_session_audience: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16490,7 +16829,9 @@ export interface operations {
     compose_session_collaborators: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16519,7 +16860,9 @@ export interface operations {
     compose_session_discard: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16558,7 +16901,9 @@ export interface operations {
     compose_session_promises: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16587,7 +16932,9 @@ export interface operations {
     compose_session_refresh: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16626,7 +16973,9 @@ export interface operations {
     compose_session_restore: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16661,7 +17010,9 @@ export interface operations {
     compose_session_safety_check: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16706,7 +17057,9 @@ export interface operations {
     compose_session_save: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16791,7 +17144,9 @@ export interface operations {
     compose_session_schedule: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16876,7 +17231,9 @@ export interface operations {
     compose_session_send: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -16921,7 +17278,9 @@ export interface operations {
     compose_session_update: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -17474,7 +17833,9 @@ export interface operations {
     mail_drafts: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -17582,7 +17943,9 @@ export interface operations {
     mail_drafts_save_local: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -17623,7 +17986,9 @@ export interface operations {
             query?: {
                 account?: string;
             };
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -17648,7 +18013,9 @@ export interface operations {
     mail_drafts_reset_orphan: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path: {
                 draft_id: string;
             };
@@ -17675,7 +18042,9 @@ export interface operations {
     mail_draft_resolve_conflict: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path: {
                 draft_id: string;
             };
@@ -17710,7 +18079,9 @@ export interface operations {
     mail_draft_retry_sync: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path: {
                 draft_id: string;
             };
@@ -17741,7 +18112,9 @@ export interface operations {
                 expected_revision: number;
                 managed_attachments_reviewed?: boolean;
             };
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path: {
                 draft_id: string;
             };
@@ -17772,7 +18145,9 @@ export interface operations {
             query: {
                 expected_revision: number;
             };
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path: {
                 draft_id: string;
             };
@@ -17809,7 +18184,9 @@ export interface operations {
     mail_draft_sync_status: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path: {
                 draft_id: string;
             };
@@ -18498,6 +18875,7 @@ export interface operations {
             query?: {
                 thread_id?: string;
                 message_id?: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -19269,9 +19647,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json":
-                        | components["schemas"]["BridgeReplyPlaceSwept"]
-                        | components["schemas"]["BridgeReplyJobStarted"];
+                    "application/json": components["schemas"]["BridgeReplyPlaceSwept"];
                 };
             };
             401: {
@@ -20024,7 +20400,9 @@ export interface operations {
     recovery_activate: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -20063,7 +20441,9 @@ export interface operations {
     recovery_prepare: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -20391,7 +20771,9 @@ export interface operations {
     scheduled_sends_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -20422,7 +20804,9 @@ export interface operations {
             query?: {
                 undo_window?: boolean;
             };
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path: {
                 draft_id: string;
             };
@@ -20719,7 +21103,9 @@ export interface operations {
             query: {
                 account_id: string;
             };
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path: {
                 operation_id: string;
             };
@@ -20748,7 +21134,9 @@ export interface operations {
             query: {
                 account_id: string;
             };
-            header?: never;
+            header: {
+                "X-Mxr-Workspace": string;
+            };
             path: {
                 operation_id: string;
             };
@@ -20962,7 +21350,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BridgeReplyAck"];
+                    "application/json": components["schemas"]["BridgeReplySignatureData"];
                 };
             };
             401: {
@@ -23926,6 +24314,359 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_browser_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteBrowserApprovalResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_browser_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_client_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteDeviceClientResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteAccessOverviewResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_pairing_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteDevicePairingResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_pairing_reject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_passkey_finish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegisterFinish"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemotePasskeyResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_passkey_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemotePasskeyStartResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_passkey_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenamePasskeyBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemotePasskeyResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_passkey_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_qr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteQrTicketResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    access_sign_out: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OkResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remote_ready: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemoteReadyResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

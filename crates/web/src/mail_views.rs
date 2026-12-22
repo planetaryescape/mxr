@@ -6,7 +6,9 @@ use utoipa::ToSchema;
 
 #[derive(Serialize, ToSchema)]
 pub(crate) struct MailboxResponse {
+    #[schema(value_type = crate::openapi_schemas::ShellHeaderView)]
     pub(super) shell: serde_json::Value,
+    #[schema(value_type = crate::openapi_schemas::SidebarView)]
     pub(super) sidebar: serde_json::Value,
     pub(super) mailbox: MailboxPage,
 }

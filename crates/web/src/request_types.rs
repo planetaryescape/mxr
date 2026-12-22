@@ -489,6 +489,7 @@ pub(super) struct SavedDraftResponse {
     ok: bool,
     draft_id: mxr_core::DraftId,
     revision: Option<i64>,
+    draft: Option<mxr_core::Draft>,
 }
 #[derive(utoipa::ToSchema)]
 #[allow(dead_code)]

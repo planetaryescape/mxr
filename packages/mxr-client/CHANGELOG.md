@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/planetaryescape/mxr/compare/mxr-client-v0.1.4...mxr-client-v0.1.5) (2026-12-22)
+
+
+### Bug Fixes
+
+* patch parse5 audit advisory and deduplicate mxr-client 401 refreshes ([#1373](https://github.com/planetaryescape/mxr/issues/1373)) ([c79abb4](https://github.com/planetaryescape/mxr/commit/c79abb43a94382e0e1ae66be47768372f8affaa3))
+
 ## [0.1.4](https://github.com/planetaryescape/mxr/compare/mxr-client-v0.1.3...mxr-client-v0.1.4) (2026-12-21)
 
 

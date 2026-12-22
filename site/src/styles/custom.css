@@ -357,9 +357,22 @@ main:has(.mail-story) .content-panel > .sl-container {
 }
 
 
+#film video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: var(--ink-elev);
+  border: 1px solid var(--rule);
+  border-radius: .75rem;
+}
+
 @media (min-width: 901px) {
   #tools, #install { grid-template-columns: minmax(0, 1.24fr) minmax(0, .76fr); }
   #tools .story-intro, #install .story-intro { grid-area: 1 / 2; }
+  .mail-story > #film { grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
+  #film .story-intro { grid-template-columns: minmax(0, 1.24fr) minmax(0, .76fr); column-gap: clamp(2rem, 6vw, 6rem); }
+  #film .story-intro h2 { grid-row: 1 / 3; }
 }
 
 @media (max-width: 900px) {

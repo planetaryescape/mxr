@@ -1,0 +1,115 @@
+WEBVTT
+
+00:01.050 --> 00:04.117
+You know exactly how you want your email to work.
+
+00:04.150 --> 00:07.667
+So you ask your AI agent for an email client.
+
+00:08.933 --> 00:11.000
+And by lunch, there it is.
+
+00:11.267 --> 00:14.150
+Look at that. It's gorgeous.
+
+00:14.367 --> 00:16.583
+Now put your real email in it.
+
+00:17.750 --> 00:18.500
+Right.
+
+00:18.750 --> 00:22.250
+Gmail. Labels. Which aren't folders.
+
+00:22.367 --> 00:24.867
+And your work email's on Outlook.
+
+00:24.900 --> 00:29.033
+Outlook does have folders, and its own idea of everything else.
+
+00:29.083 --> 00:32.117
+Then there's that old address you can't get rid of.
+
+00:32.150 --> 00:36.817
+IMAP gives every message a number, and then it's allowed to change the numbers.
+
+00:36.850 --> 00:39.567
+POP3 has no idea what you've read.
+
+00:39.950 --> 00:42.950
+Somebody says JMAP.
+
+00:47.550 --> 00:50.417
+Now it's Thursday. Your agent's still down there,
+
+00:50.450 --> 00:53.700
+and your client looks exactly like it did on Monday.
+
+00:54.817 --> 00:57.067
+So, all of that's been done.
+
+00:58.817 --> 01:03.483
+It's called Mixer. It runs on your computer and deals with all of them.
+
+01:03.583 --> 01:08.917
+It brings your whole mailbox down onto your machine, and keeps it in sync in the background.
+
+01:09.117 --> 01:14.250
+Your client only has to ask. Which means your client can be this thick.
+
+01:14.700 --> 01:16.700
+Go on. Plug it in.
+
+01:18.583 --> 01:22.817
+There's your work email and your personal email, in one inbox.
+
+01:22.850 --> 01:25.317
+You'd never know they live in different places.
+
+01:25.700 --> 01:28.267
+Now search for something! That was quick,
+
+01:28.300 --> 01:30.867
+because the mail's already on your machine.
+
+01:31.383 --> 01:33.167
+Put one in your terminal.
+
+01:33.450 --> 01:38.050
+Make a Mac app that shows you one email. That's it. One.
+
+01:38.500 --> 01:41.883
+Make a web page that's only the people you owe a reply.
+
+01:42.250 --> 01:45.283
+Make one for your phone that just finds your parcels.
+
+01:45.617 --> 01:49.683
+There's one in Raycast, too. Somebody emails you a login code,
+
+01:49.717 --> 01:52.800
+you hit return, and it's ready to paste.
+
+01:52.983 --> 01:56.467
+The file that does that is thirty-one lines long.
+
+01:57.117 --> 02:01.500
+Make your inbox a departures board. Nobody can stop you.
+
+02:10.433 --> 02:13.633
+Get bored of it? Bin it. Your mail's still there.
+
+02:13.667 --> 02:18.183
+Even if Gmail disappeared tomorrow, every email's still on your computer.
+
+02:18.217 --> 02:21.617
+Attachments too, if you want them. Make another one.
+
+02:21.683 --> 02:24.117
+So, install Mixer with Homebrew.
+
+02:24.150 --> 02:27.467
+Then grab the SDK, and start on your client.
+
+02:27.900 --> 02:31.300
+Mixer does the hard part. You do the fun part.

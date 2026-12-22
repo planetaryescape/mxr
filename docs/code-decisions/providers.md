@@ -108,9 +108,14 @@ Paths are relative to the repository root.
 **Where**: `crates/provider-imap/src/parse.rs`, `parse_message_body`; `crates/provider-imap/src/lib.rs`, `fetch_attachment`.
 
 ### IMAP and POP3 keep the last downloaded message in memory for a minute
-**Chosen**: `fetch_attachment` reads the raw message through `RecentMessage`, which holds one message per account. Both protocols download the whole message for one attachment, so a message with ten attachments was downloaded ten times. Simultaneous reads of the same message wait for one download. A read of another message replaces the slot and does not wait. A timer frees the memory after 60 s, and a failed download is not kept.
+**Chosen**: `fetch_attachment` reads the raw message through `RecentMessage`, which holds one message per account. Both protocols download the whole message for one attachment, so a message with ten attachments was downloaded ten times. Simultaneous reads of the same message wait for one download. A read of another message replaces the slot and does not wait. A timer frees the memory after 60 s, and a failed download is not kept. IMAP also clears it when UIDVALIDITY changes, because the same UID can then name another message.
 **Rejected**: fetching all attachments in one trait call, which helps only callers that know the whole list, not a user who opens files one by one; fetching one IMAP part by section number, because stored attachment ids are `mail_parser` part indices and not section numbers, and POP3 has no such command; one lock across the download, because a slow background download would block an open.
 **Where**: `crates/mail-parse/src/recent_message.rs`; `download_message` in `crates/provider-imap/src/lib.rs` and `crates/provider-pop3/src/lib.rs`.
+
+### POP3 deletes a message with attachments only after they are saved
+**Chosen**: when attachments download automatically and `leave_on_server` is false, sync puts a new message with attachments in `pending_delete` in the cursor. A later sync asks the store which of these still miss a file and sends `DELE` for the others. Without the option, messages are deleted as they are fetched. Only messages in `pending_delete` are deleted later, so mail that was left on the server under an earlier setting stays there.
+**Rejected**: downloading inside sync, which would hold sync for every file; skipping these accounts, because their attachments would be lost.
+**Where**: `crates/provider-pop3/src/lib.rs`, `DeleteHold`; `crates/provider-pop3/src/cursor.rs`; `crates/daemon/src/attachment_downloads.rs`, `KeepUntilDownloaded`.
 
 ### Gmail uses its internalDate as the received time and drops out-of-range values
 **Chosen**: `internalDate` is the canonical received time. An out-of-range or ambiguous value returns `None` and is logged, and the caller falls back to the parsed `Date:` header.

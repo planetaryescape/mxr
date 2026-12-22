@@ -138,6 +138,7 @@ pub struct FakeProvider {
     mutations: Mutex<Vec<RecordedMutation>>,
     attachment_fetch_count: AtomicUsize,
     attachment_fetch_gate: Mutex<Option<(Arc<Notify>, Arc<Notify>)>>,
+    exclusive_session: AtomicBool,
     failing_attachment: Mutex<Option<String>>,
     attachment_rate_limits: Mutex<(u32, u64)>,
     /// Phase 3.1: when set, `idle_watch` returns a watcher that emits a
@@ -207,6 +208,10 @@ impl FakeProvider {
             .expect("fake provider attachment gate mutex should not be poisoned") =
             Some((Arc::clone(&started), Arc::clone(&released)));
         (started, released)
+    }
+
+    pub fn allow_one_session(&self) {
+        self.exclusive_session.store(true, Ordering::SeqCst);
     }
 
     pub fn fail_attachment_fetches_of(&self, provider_attachment_id: Option<&str>) {
@@ -367,6 +372,7 @@ impl FakeProvider {
             mutations: Mutex::new(Vec::new()),
             attachment_fetch_count: AtomicUsize::new(0),
             attachment_fetch_gate: Mutex::new(None),
+            exclusive_session: AtomicBool::new(false),
             failing_attachment: Mutex::new(None),
             attachment_rate_limits: Mutex::new((0, 0)),
             idle_trigger: None,
@@ -625,6 +631,10 @@ impl MailSyncProvider for FakeProvider {
                 .as_ref()
                 .and_then(|spool| spool.find(provider_message_id))
         }))
+    }
+
+    fn exclusive_session(&self) -> bool {
+        self.exclusive_session.load(Ordering::SeqCst)
     }
 
     async fn fetch_attachment(

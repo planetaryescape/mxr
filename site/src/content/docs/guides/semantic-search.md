@@ -54,7 +54,8 @@ once you open them. Records is the exception: mxr downloads the PDFs of
 emails filed as [records](/guides/records/) ahead of time, within
 `records.pdf_budget_mb` (512 MB by default), so their text is indexed. With
 [`general.auto_download_attachments`](/reference/config/#auto_download_attachments)
-on, mxr downloads and indexes the attachments of all synced mail.
+on, mxr downloads the attachments of all synced mail and indexes them. Run
+`mxr semantic reindex` to index files that you opened before you turned it on.
 
 ### Records' emails get one more chunk
 

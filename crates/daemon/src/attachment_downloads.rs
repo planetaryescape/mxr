@@ -2,7 +2,7 @@ use crate::handler::{available_disk_bytes, materialize_attachment_capped, Materi
 use crate::state::AppState;
 use mxr_core::id::{AccountId, AttachmentId, MessageId};
 use mxr_core::MxrError;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -123,16 +123,10 @@ impl Downloader {
         if self.paused.contains_key(account_id) {
             return Ok(Next::Idle);
         }
-        let Some(provider) = state.sync_provider_for_account(account_id) else {
+        if state.sync_provider_for_account(account_id).is_none() {
             return Ok(Next::Idle);
-        };
-        let last_sync_failed = state
-            .store
-            .get_sync_runtime_status(account_id)
-            .await
-            .map_err(store_error)?
-            .is_some_and(|status| status.consecutive_failures > 0);
-        if last_sync_failed {
+        }
+        if last_sync_failed(state, account_id).await? {
             return Ok(Next::Idle);
         }
         if state.try_acquire_provider_operation(account_id).is_none() {
@@ -163,11 +157,14 @@ impl Downloader {
                 next = Next::Idle;
                 break;
             };
-            let Some(guard) = state.try_acquire_provider_operation(account_id) else {
+            if last_sync_failed(state, account_id).await? {
+                next = Next::Idle;
+                break;
+            }
+            if state.try_acquire_provider_operation(account_id).is_none() {
                 next = Next::Busy;
                 break;
-            };
-            let exclusive = provider.exclusive_session().then_some(guard);
+            }
             let result = tokio::time::timeout(
                 DOWNLOAD_TIMEOUT,
                 materialize_attachment_capped(
@@ -183,7 +180,6 @@ impl Downloader {
                     "attachment download timed out".to_string(),
                 ))
             });
-            drop(exclusive);
             match result {
                 Ok(Materialized::Written { .. }) => {
                     consecutive_failures = 0;
@@ -288,6 +284,44 @@ impl Downloader {
         }
         Some(room)
     }
+}
+
+pub(crate) struct KeepUntilDownloaded {
+    store: Arc<mxr_store::Store>,
+    account_id: AccountId,
+}
+
+impl KeepUntilDownloaded {
+    pub(crate) fn new(store: Arc<mxr_store::Store>, account_id: AccountId) -> Self {
+        Self { store, account_id }
+    }
+}
+
+impl std::fmt::Debug for KeepUntilDownloaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeepUntilDownloaded")
+            .field("account_id", &self.account_id)
+            .finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl mxr_provider_pop3::DeleteHold for KeepUntilDownloaded {
+    async fn held(&self, uidls: &BTreeSet<String>) -> Result<BTreeSet<String>, MxrError> {
+        self.store
+            .messages_missing_attachments(&self.account_id, uidls)
+            .await
+            .map_err(store_error)
+    }
+}
+
+async fn last_sync_failed(state: &AppState, account_id: &AccountId) -> Result<bool, MxrError> {
+    Ok(state
+        .store
+        .get_sync_runtime_status(account_id)
+        .await
+        .map_err(store_error)?
+        .is_some_and(|status| status.consecutive_failures > 0))
 }
 
 async fn report_low_disk(state: &AppState, reserve_bytes: u64) {

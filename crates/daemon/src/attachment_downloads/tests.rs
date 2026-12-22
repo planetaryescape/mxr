@@ -285,3 +285,117 @@ async fn deleting_a_message_removes_its_downloaded_files() {
 
     assert!(!files.exists());
 }
+
+#[tokio::test]
+async fn a_sync_that_fails_during_a_download_stops_the_rest_of_the_batch() {
+    let fx = Fixture::synced(true).await;
+    let (started, release) = fx.fake.pause_attachment_fetches();
+    let state = Arc::new(fx.state);
+    let task_state = Arc::clone(&state);
+    let mut downloader = fx.downloader;
+    let pass = tokio::spawn(async move { downloader.run_pass(&task_state).await });
+    started.notified().await;
+
+    state
+        .store
+        .upsert_sync_runtime_status(
+            &fx.account_id,
+            &SyncRuntimeStatusUpdate {
+                consecutive_failures: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    release.notify_one();
+
+    let next = tokio::time::timeout(Duration::from_secs(5), pass)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(next, Next::Idle);
+    assert_eq!(fx.fake.attachment_fetch_count(), 1);
+}
+
+#[tokio::test]
+async fn opening_waits_for_the_only_session_and_background_downloads_still_finish() {
+    let mut fx = Fixture::synced(true).await;
+    fx.fake.allow_one_session();
+    let item = fx.wanted().await.remove(0);
+    let session = fx.state.acquire_provider_operation(&fx.account_id).await;
+
+    {
+        let open =
+            materialize_attachment_capped(&fx.state, &item.message_id, &item.attachment_id, None);
+        tokio::pin!(open);
+        let early = tokio::time::timeout(Duration::from_millis(200), &mut open).await;
+        assert!(early.is_err());
+        assert_eq!(fx.fake.attachment_fetch_count(), 0);
+        drop(session);
+        assert!(open.await.is_ok());
+    }
+
+    fx.finish().await;
+    assert!(fx.wanted().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_download_cancelled_while_saving_leaves_one_recorded_file() {
+    let fx = Fixture::synced(true).await;
+    let item = fx.wanted().await.remove(0);
+    let files = fx.state.attachment_dir().join(item.message_id.as_str());
+    let first_file_appears = async {
+        while std::fs::read_dir(&files).map_or(0, Iterator::count) == 0 {
+            tokio::task::yield_now().await;
+        }
+    };
+
+    tokio::select! {
+        biased;
+        () = first_file_appears => {}
+        _ = materialize_attachment_capped(&fx.state, &item.message_id, &item.attachment_id, None) => {}
+    }
+    let _saved = fx
+        .state
+        .acquire_attachment_materialization(&item.message_id, &item.attachment_id)
+        .await;
+
+    let recorded = fx
+        .body(&item.message_id)
+        .await
+        .attachments
+        .into_iter()
+        .find(|attachment| attachment.id == item.attachment_id)
+        .and_then(|attachment| attachment.local_path)
+        .unwrap();
+    let on_disk = std::fs::read_dir(&files)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect::<Vec<_>>();
+    assert_eq!(on_disk, [recorded]);
+}
+
+#[tokio::test]
+async fn a_message_may_leave_the_server_only_after_its_attachments_are_saved() {
+    use mxr_provider_pop3::DeleteHold;
+
+    let mut fx = Fixture::synced(true).await;
+    let mut with_files = BTreeSet::new();
+    for item in fx.wanted().await {
+        with_files.extend(
+            fx.state
+                .store
+                .get_provider_id(&item.message_id)
+                .await
+                .unwrap(),
+        );
+    }
+    let mut asked = with_files.clone();
+    asked.insert("not-in-the-mailbox".to_string());
+    let hold = KeepUntilDownloaded::new(Arc::clone(&fx.state.store), fx.account_id.clone());
+
+    assert_eq!(hold.held(&asked).await.unwrap(), with_files);
+    fx.finish().await;
+    assert!(hold.held(&asked).await.unwrap().is_empty());
+}

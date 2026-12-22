@@ -276,7 +276,9 @@ is included.** The newest mail comes first. After an attachment is downloaded,
 it opens without a connection.
 
 - Spam, trash and images inside messages are included. There is no limit on the
-  size of one file or on the total. Backups made with mxr include the files.
+  size of one file or on the total. Backups made with mxr include the files when
+  `attachment_dir` is inside the data directory. With a directory outside it, the
+  backup fails.
 - Downloads run one at a time and stop while the account syncs. They also wait
   while its last sync failed, or when the provider sends a rate limit. A large
   mailbox can take hours or days.
@@ -285,6 +287,10 @@ it opens without a connection.
 - A failed download does not stop sync or other downloads. mxr tries it again
   after 10 minutes, then waits longer each time, up to one day.
 - After a restart, mxr continues with the attachments that are not on disk yet.
+- A [POP3 account](#pop3-sync-provider) with `leave_on_server = false` keeps a new
+  message on the server until its attachments are on disk. The next sync then
+  deletes it there. mxr cannot download attachments of mail that it deleted from
+  the server before you turned this on.
 - When a message is deleted, mxr removes its files. If you delete files from the
   cache yourself, mxr downloads them again after the next restart.
 - When [semantic search](/guides/semantic-search/) is on, the text of these
@@ -564,7 +570,7 @@ use_tls = true
 leave_on_server = true                  # default true; tracks seen mail by UIDL
 ```
 
-When `tls_mode` is unset, `use_tls = true` uses implicit TLS on port 995 and `STLS` on port 110. Non-loopback plaintext POP3 (`tls_mode = "none"` or `use_tls = false`) is refused. `leave_on_server = true` (the default) deduplicates messages by `UIDL` across syncs without deleting them on the server. Explicit deletions issue `DELE` and commit on `QUIT`.
+When `tls_mode` is unset, `use_tls = true` uses implicit TLS on port 995 and `STLS` on port 110. Non-loopback plaintext POP3 (`tls_mode = "none"` or `use_tls = false`) is refused. `leave_on_server = true` (the default) deduplicates messages by `UIDL` across syncs without deleting them on the server. `leave_on_server = false` deletes each message from the server after mxr fetches it, and its attachments can then no longer be downloaded. To keep them, turn on [`auto_download_attachments`](#auto_download_attachments). Explicit deletions issue `DELE` and commit on `QUIT`.
 
 Verify after editing `config.toml`:
 

@@ -3090,7 +3090,7 @@ pub(crate) async fn materialize_attachment_capped(
     attachment_id: &mxr_core::AttachmentId,
     cap: Option<u64>,
 ) -> Result<Materialized, mxr_core::MxrError> {
-    let _materialization = state
+    let materialization = state
         .acquire_attachment_materialization(message_id, attachment_id)
         .await;
     let envelope = state
@@ -3123,79 +3123,114 @@ pub(crate) async fn materialize_attachment_capped(
         });
     }
 
-    let provider = state
-        .get_provider(Some(&envelope.account_id))
-        .map_err(mxr_core::MxrError::Provider)?;
-    let bytes = provider
-        .fetch_attachment(&envelope.provider_id, &attachment.provider_id)
-        .await?;
+    let bytes = fetch_attachment_bytes(state, &envelope, &attachment).await?;
     let written = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     if cap.is_some_and(|cap| written > cap) {
         return Ok(Materialized::TooLarge { bytes: written });
     }
 
+    let store = Arc::clone(&state.store);
     let target_dir = state.attachment_dir().join(message_id.as_str());
-    tokio::fs::create_dir_all(&target_dir)
+    let message_id = message_id.clone();
+    let file = tokio::spawn(async move {
+        let _materialization = materialization;
+        save_attachment(&store, &message_id, attachment, &target_dir, &bytes).await
+    })
+    .await
+    .map_err(|error| mxr_core::MxrError::Io(std::io::Error::other(error)))??;
+    Ok(Materialized::Written {
+        file,
+        bytes: written,
+    })
+}
+
+pub(super) async fn fetch_attachment_bytes(
+    state: &AppState,
+    envelope: &mxr_core::Envelope,
+    attachment: &mxr_core::AttachmentMeta,
+) -> Result<Vec<u8>, mxr_core::MxrError> {
+    let provider = state
+        .get_provider(Some(&envelope.account_id))
+        .map_err(mxr_core::MxrError::Provider)?;
+    let _session = if provider.exclusive_session() {
+        Some(state.acquire_provider_operation(&envelope.account_id).await)
+    } else {
+        None
+    };
+    provider
+        .fetch_attachment(&envelope.provider_id, &attachment.provider_id)
+        .await
+}
+
+struct UnrecordedFile(Option<std::path::PathBuf>);
+
+impl Drop for UnrecordedFile {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+async fn save_attachment(
+    store: &mxr_store::Store,
+    message_id: &mxr_core::MessageId,
+    attachment: mxr_core::AttachmentMeta,
+    target_dir: &std::path::Path,
+    bytes: &[u8],
+) -> Result<mxr_protocol::AttachmentFile, mxr_core::MxrError> {
+    use tokio::io::AsyncWriteExt;
+
+    tokio::fs::create_dir_all(target_dir)
         .await
         .map_err(mxr_core::MxrError::Io)?;
-
     let filename = sanitized_attachment_filename(&attachment.filename, &attachment.id);
     let path = target_dir.join(format!("{}.{}", uuid::Uuid::now_v7(), filename));
     let temporary = target_dir.join(format!(".{}.{}.tmp", attachment.id, uuid::Uuid::now_v7()));
-    let saved = async {
-        use tokio::io::AsyncWriteExt;
-        let mut options = tokio::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            options.mode(0o600);
-        }
-        let mut file = options
-            .open(&temporary)
-            .await
-            .map_err(mxr_core::MxrError::Io)?;
-        file.write_all(&bytes)
-            .await
-            .map_err(mxr_core::MxrError::Io)?;
-        file.sync_all().await.map_err(mxr_core::MxrError::Io)?;
-        drop(file);
-        set_private_file_permissions(&temporary).await?;
-        tokio::fs::rename(&temporary, &path)
-            .await
-            .map_err(mxr_core::MxrError::Io)?;
-        Ok::<(), mxr_core::MxrError>(())
-    }
-    .await;
-    if let Err(error) = saved {
-        let _ = tokio::fs::remove_file(&temporary).await;
-        return Err(error);
-    }
-    let recorded = match state
-        .store
-        .set_attachment_cache(message_id, attachment_id, &path, written)
-        .await
+    let mut unrecorded = UnrecordedFile(Some(temporary.clone()));
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
     {
-        Ok(recorded) => recorded,
-        Err(error) => {
-            let _ = tokio::fs::remove_file(&path).await;
-            return Err(mxr_core::MxrError::Store(error.to_string()));
-        }
-    };
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(&temporary)
+        .await
+        .map_err(mxr_core::MxrError::Io)?;
+    file.write_all(bytes)
+        .await
+        .map_err(mxr_core::MxrError::Io)?;
+    file.sync_all().await.map_err(mxr_core::MxrError::Io)?;
+    drop(file);
+    set_private_file_permissions(&temporary).await?;
+    tokio::fs::rename(&temporary, &path)
+        .await
+        .map_err(mxr_core::MxrError::Io)?;
+    unrecorded.0 = Some(path.clone());
+    let recorded = store
+        .set_attachment_cache(
+            message_id,
+            &attachment.id,
+            &path,
+            u64::try_from(bytes.len()).unwrap_or(u64::MAX),
+        )
+        .await
+        .map_err(|error| mxr_core::MxrError::Store(error.to_string()))?;
     if !recorded {
-        let _ = tokio::fs::remove_file(&path).await;
-        let _ = tokio::fs::remove_dir(&target_dir).await;
+        drop(unrecorded);
+        let _ = tokio::fs::remove_dir(target_dir).await;
         return Err(mxr_core::MxrError::NotFound(format!(
-            "attachment {attachment_id}"
+            "attachment {}",
+            attachment.id
         )));
     }
+    unrecorded.0 = None;
 
-    Ok(Materialized::Written {
-        file: mxr_protocol::AttachmentFile {
-            attachment_id: attachment.id,
-            filename: attachment.filename,
-            path: path.display().to_string(),
-        },
-        bytes: written,
+    Ok(mxr_protocol::AttachmentFile {
+        attachment_id: attachment.id,
+        filename: attachment.filename,
+        path: path.display().to_string(),
     })
 }
 
@@ -3224,14 +3259,7 @@ pub(super) async fn materialize_attachment_to_path(
         Some(cached) => tokio::fs::read(cached)
             .await
             .map_err(mxr_core::MxrError::Io)?,
-        None => {
-            let provider = state
-                .get_provider(Some(&envelope.account_id))
-                .map_err(mxr_core::MxrError::Provider)?;
-            provider
-                .fetch_attachment(&envelope.provider_id, &attachment.provider_id)
-                .await?
-        }
+        None => fetch_attachment_bytes(state, &envelope, &attachment).await?,
     };
 
     let destination = safe_attachment_destination(state, destination).await?;

@@ -32,6 +32,10 @@ impl RecentMessage {
         .cloned()
     }
 
+    pub fn clear(&self) {
+        *self.slot.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
     fn entry(&self, id: &str) -> Arc<Raw> {
         let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((kept, raw)) = slot.as_ref() {

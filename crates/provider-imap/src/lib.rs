@@ -1437,6 +1437,7 @@ impl ImapProvider {
                 backfill.min_failed_uid,
             ),
             Some(backfill) => {
+                self.recent_message.clear();
                 warn!(
                     mailbox = %mailbox_name,
                     old = backfill.mailbox.uid_validity,
@@ -1743,6 +1744,7 @@ impl ImapProvider {
             .and_then(|info| info.require_uid_validity(&all_mail.name))
             .map_err(mxr_core::error::MxrError::from)?;
         if mailbox_info.uid_validity != old_mailbox.uid_validity {
+            self.recent_message.clear();
             warn!(
                 mailbox = %all_mail.name,
                 old = old_mailbox.uid_validity,
@@ -2072,6 +2074,7 @@ impl ImapProvider {
         };
 
         if old_mailbox.uid_validity != mailbox_info.uid_validity {
+            self.recent_message.clear();
             warn!(
                 mailbox = %folder.name,
                 old = old_mailbox.uid_validity,
@@ -5529,6 +5532,47 @@ mod tests {
         let commands = log.lock().unwrap().commands.clone();
         assert!(commands.contains(&"UID MOVE 42 Archive".to_string()));
         assert!(!commands.contains(&"UID STORE 42 +FLAGS (\\Deleted)".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_uid_validity_change_drops_the_message_kept_in_memory() {
+        let with_file = |encoded: &str| {
+            let raw = format!(
+                "Subject: Test\r\nMIME-Version: 1.0\r\n\
+                 Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n\
+                 --b\r\nContent-Type: text/plain\r\n\r\nHi\r\n\
+                 --b\r\nContent-Type: application/octet-stream\r\n\
+                 Content-Disposition: attachment; filename=\"one\"\r\n\
+                 Content-Transfer-Encoding: base64\r\n\r\n{encoded}\r\n--b--\r\n"
+            );
+            vec![FetchedMessage {
+                uid: 1,
+                flags: vec![],
+                envelope: None,
+                body: Some(raw.into_bytes()),
+                header: None,
+                size: None,
+                internal_date: None,
+                gmail_labels: vec![],
+                gmail_msg_id: None,
+                gmail_thread_id: None,
+            }]
+        };
+        let factory = MockImapSessionFactory::new(
+            mailbox_info(2, 2, 1),
+            vec![with_file("b25l"), with_file("dHdv")],
+            vec![],
+        );
+        let provider =
+            ImapProvider::with_session_factory(AccountId::new(), test_config(), Box::new(factory));
+
+        let before = provider.fetch_attachment("INBOX:1", "2").await.unwrap();
+        assert_eq!(before, b"one");
+        let handoff = provider.sync_messages(&imap_cursor(1, 2)).await.unwrap();
+        assert!(provider.is_backfill_cursor(&handoff.next_cursor));
+
+        let after = provider.fetch_attachment("INBOX:1", "2").await.unwrap();
+        assert_eq!(after, b"two");
     }
 
     #[tokio::test]

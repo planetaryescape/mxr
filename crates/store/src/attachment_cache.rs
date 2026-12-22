@@ -1,6 +1,7 @@
 use crate::{decode_id, encode_json};
 use mxr_core::id::{AccountId, AttachmentId, MessageId};
 use sqlx::Row;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +48,25 @@ impl super::Store {
             })
         })
         .collect()
+    }
+
+    pub async fn messages_missing_attachments(
+        &self,
+        account_id: &AccountId,
+        provider_ids: &BTreeSet<String>,
+    ) -> Result<BTreeSet<String>, sqlx::Error> {
+        let missing: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT m.provider_id
+             FROM json_each(?2) wanted
+             CROSS JOIN messages m ON m.account_id = ?1 AND m.provider_id = wanted.value
+             JOIN attachments a ON a.message_id = m.id
+             WHERE a.local_path IS NULL",
+        )
+        .bind(account_id.as_str())
+        .bind(encode_json(provider_ids)?)
+        .fetch_all(self.reader())
+        .await?;
+        Ok(missing.into_iter().collect())
     }
 
     pub async fn cached_attachments(&self) -> Result<Vec<CachedAttachment>, sqlx::Error> {

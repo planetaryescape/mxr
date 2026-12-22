@@ -1772,3 +1772,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The judge in `mail-judge` already used these names (D199). "Archive" meant both a place for records and the action that takes an email out of the inbox, so each screen had to explain the difference. "Updates" and "Reading" did not say what was in them, and "Paper trail" was a second name for the first.
 
 **Trade-offs accepted**: JSON and the API show an id that differs from the name on screen, such as `updates` for Notices. A saved rule prints its stored id, so `treatment:newsletters` reads back as `treatment:reading`. Earlier decisions, plans and build logs keep the old names.
+
+## D204: An email interrupts only when missing it costs you, and the alert ends
+
+**Chosen**: The model reads new inbox mail in every mode and states facts: the kind of email, whether you must act, how much harm follows if you miss it, and the date to act by. Code then decides. An email interrupts when the harm is serious and you must act. A moved trip or a compromised account needs no action to qualify. Codes, sign-in notices, receipts, policy changes, other companies' service notices, reports and offers never interrupt. An alert with a date shows in the 14 days before it and is urgent in the last 48 hours. An alert with no date ends when you read the email or after 7 days. A newer alert with the same sender and subject replaces the older one. Subject rules decide only when no model answers.
+
+**Considered**: Letting the model choose the level and the interruption, which was the first version. Keeping that and showing fewer rows. Hiding only mail that came before the feature.
+
+**Why**: On 30 days of one person's inbox the first version marked 222 of 966 emails, and 152 threads stood in Needs attention at once. The prompt asked for anything "you would regret missing", so routine sign-in notices, terms updates and codes qualified. Nothing ended an alert, so a code that lasted 15 minutes was still there a month later. The email modes design already says that each item has a relevance window and that a rule change must not flood a screen ([blueprint 22](22-email-modes.md)). With this rule the same 966 emails give 46 alerts before repeats and ended alerts are removed, and 2 stand at once. The 1,000 emails before them, which nobody used to tune the prompt, give 17.
+
+**Trade-offs accepted**: A routine "new sign-in" notice no longer interrupts, even when the sign-in is not yours. It stays in Notices. The prompt was tuned on one mailbox, so another can score differently. `eval_judge_on_exported_mail` in `importance_watch.rs` repeats the measurement on exported mail.

@@ -90,7 +90,8 @@ async fn place_threads_with_evidence(
     let externally_filed = store
         .externally_filed_messages(Some(account_id), &message_ids)
         .await?;
-    let importance = store.importance_for_messages(&message_ids).await?;
+    let importance = store.importance_for_messages(&message_ids, now).await?;
+    let judge_ready = super::importance_watch::judge_ready(state);
     let mut senders = Senders::load(state, account_id, &messages).await?;
     let mut detailed_asks = HashMap::new();
     if include_evidence {
@@ -214,6 +215,7 @@ async fn place_threads_with_evidence(
             written_to: &written_to,
             externally_filed: &externally_filed,
             importance: &importance,
+            judge_ready,
             is_self: &is_self,
             now,
         });
@@ -247,6 +249,7 @@ struct PlaceInputs<'a> {
     written_to: &'a HashSet<String>,
     externally_filed: &'a HashMap<mxr_core::MessageId, DateTime<Utc>>,
     importance: &'a HashMap<mxr_core::MessageId, MessageImportance>,
+    judge_ready: bool,
     is_self: &'a dyn Fn(&str) -> bool,
     now: DateTime<Utc>,
 }
@@ -427,10 +430,13 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
     let fast_path = thread
         .iter()
         .filter(|m| {
-            !is_outbound(m, inputs.is_self)
+            !inputs.judge_ready
+                && !is_outbound(m, inputs.is_self)
                 && !m.trashed
                 && !m.snoozed
                 && m.in_inbox
+                && !m.flags.contains(mxr_core::MessageFlags::READ)
+                && m.date >= inputs.now - Duration::days(mxr_store::UNDATED_ALERT_DAYS)
                 && !inputs.importance.contains_key(&m.id)
         })
         .max_by_key(|m| (m.date, m.seq))
@@ -441,7 +447,7 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
                 .get(&newest_unscored.id)
                 .map(|a| a.home.as_str());
             let (level, breakthrough, reason) =
-                super::importance_watch::evaluate_fast_path(&newest_unscored.subject, "", home)?;
+                super::importance_watch::evaluate_fast_path(&newest_unscored.subject, home)?;
             Some((
                 (breakthrough, level, newest_unscored.date),
                 MessageImportanceData {

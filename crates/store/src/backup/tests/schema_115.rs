@@ -39,6 +39,11 @@ async fn a_backup_from_before_learned_corrections_is_inspectable() {
     inspect_released_backup(127).await;
 }
 
+#[tokio::test]
+async fn a_backup_from_before_alerts_had_a_date_is_inspectable() {
+    inspect_released_backup(133).await;
+}
+
 async fn inspect_released_backup(version: u32) {
     let source = tempfile::tempdir().unwrap();
     let stage = tempfile::tempdir().unwrap();

@@ -331,7 +331,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=133).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=134).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -402,6 +402,11 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     }
     if manifest.schema_version < 133 {
         sqlx::raw_sql("DROP TABLE message_importance;")
+            .execute(expected.writer())
+            .await?;
+    }
+    if manifest.schema_version == 133 {
+        sqlx::raw_sql("ALTER TABLE message_importance DROP COLUMN act_by_at;")
             .execute(expected.writer())
             .await?;
     }
@@ -829,7 +834,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=133).contains(&version) {
+    if !(80..=134).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [

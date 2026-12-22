@@ -294,14 +294,14 @@ export function subscribeBridgeEvents(options: SubscribeEventsOptions): EventSub
             const authError = parseBridgeError(response.status, response.statusText, text, {
               headers: response.headers,
             });
-            if (consecutiveUnauthorized === 0) {
+            if (consecutiveUnauthorized < 2) {
               const refreshed = await options.getToken({
                 forceRefresh: true,
                 rejectedToken: token,
                 signal: attemptController.signal,
               });
               if (refreshed && refreshed !== token) {
-                consecutiveUnauthorized = 1;
+                consecutiveUnauthorized += 1;
                 continue;
               }
             }

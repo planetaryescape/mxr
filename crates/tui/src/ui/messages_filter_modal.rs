@@ -1,7 +1,7 @@
 use super::centered_rect;
 use crate::app::MessagesFilterPicker;
 use crate::theme::Theme;
-use mxr_protocol::{MessagesFilterData, MessagesTurnData};
+use mxr_client::types::{MessagesFilterData, MessagesTurnData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 

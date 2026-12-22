@@ -6762,6 +6762,11 @@ pub enum DaemonEvent {
     /// from before the rebuild. Names no account because the rebuild covers
     /// every account.
     ContactsRefreshed,
+    /// Messages, or the labels on them, changed: archived, read, starred,
+    /// moved, undone, arrived or deleted, by any client or by a sync. Sent once
+    /// for a burst of changes. Clients read their lists and counts again. Names
+    /// no account because it carries no mail.
+    MailChanged,
     /// Any event this build has no variant for, so a client built from here on
     /// skips a newer daemon's later events instead of failing to decode the
     /// frame and dropping the connection. The daemon never sends it. Clients
@@ -6794,6 +6799,7 @@ impl DaemonEvent {
             | Self::ImportantBreakthrough { .. }
             | Self::AccountAddressesChanged { .. }
             | Self::ContactsRefreshed
+            | Self::MailChanged
             | Self::Unknown => IpcCategory::CoreMail,
             Self::AssistantUpdated { .. } => IpcCategory::MxrPlatform,
         }

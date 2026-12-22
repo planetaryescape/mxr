@@ -25,7 +25,7 @@ pub struct AccountFormState {
     pub key: String,
     pub name: String,
     pub email: String,
-    pub gmail_credential_source: mxr_protocol::GmailCredentialSourceData,
+    pub gmail_credential_source: mxr_client::types::GmailCredentialSourceData,
     pub gmail_client_id: String,
     pub gmail_client_secret: String,
     pub gmail_token_ref: String,
@@ -41,7 +41,7 @@ pub struct AccountFormState {
     pub imap_password: String,
     pub imap_auth_required: bool,
     pub imap_use_tls: bool,
-    pub imap_tls_mode: Option<mxr_protocol::TlsMode>,
+    pub imap_tls_mode: Option<mxr_client::types::TlsMode>,
     pub imap_tls_cert_sha256: Option<String>,
     pub smtp_host: String,
     pub smtp_port: String,
@@ -50,12 +50,12 @@ pub struct AccountFormState {
     pub smtp_password: String,
     pub smtp_auth_required: bool,
     pub smtp_use_tls: bool,
-    pub smtp_tls_mode: Option<mxr_protocol::TlsMode>,
+    pub smtp_tls_mode: Option<mxr_client::types::TlsMode>,
     pub smtp_tls_cert_sha256: Option<String>,
     pub active_field: usize,
     pub editing_field: bool,
     pub field_cursor: usize,
-    pub last_result: Option<mxr_protocol::AccountOperationResult>,
+    pub last_result: Option<mxr_client::types::AccountOperationResult>,
 }
 
 impl Default for AccountFormState {
@@ -68,7 +68,7 @@ impl Default for AccountFormState {
             key: String::new(),
             name: String::new(),
             email: String::new(),
-            gmail_credential_source: mxr_protocol::GmailCredentialSourceData::Bundled,
+            gmail_credential_source: mxr_client::types::GmailCredentialSourceData::Bundled,
             gmail_client_id: String::new(),
             gmail_client_secret: String::new(),
             gmail_token_ref: String::new(),
@@ -105,10 +105,10 @@ impl Default for AccountFormState {
 
 #[derive(Debug, Clone, Default)]
 pub struct AccountsPageState {
-    pub accounts: Vec<mxr_protocol::AccountSummaryData>,
+    pub accounts: Vec<mxr_client::types::AccountSummaryData>,
     pub selected_index: usize,
     pub status: Option<String>,
-    pub last_result: Option<mxr_protocol::AccountOperationResult>,
+    pub last_result: Option<mxr_client::types::AccountOperationResult>,
     pub operation_in_flight: bool,
     pub throbber: ThrobberState,
     pub refresh_pending: bool,
@@ -118,7 +118,7 @@ pub struct AccountsPageState {
     pub resume_new_account_draft_prompt_open: bool,
     pub resume_draft_choice: super::ConfirmChoice,
     pub form: AccountFormState,
-    pub active_auth_session: Option<mxr_protocol::AuthSessionData>,
+    pub active_auth_session: Option<mxr_client::types::AuthSessionData>,
     pub identity_editor: Option<AccountIdentityEditor>,
 }
 
@@ -150,12 +150,12 @@ impl AccountIdentityEditor {
 #[derive(Default)]
 pub struct AccountsState {
     pub page: AccountsPageState,
-    pub pending_save: Option<mxr_protocol::AccountConfigData>,
-    pub pending_test: Option<mxr_protocol::AccountConfigData>,
-    pub pending_authorize: Option<(mxr_protocol::AccountConfigData, bool)>,
+    pub pending_save: Option<mxr_client::types::AccountConfigData>,
+    pub pending_test: Option<mxr_client::types::AccountConfigData>,
+    pub pending_authorize: Option<(mxr_client::types::AccountConfigData, bool)>,
     pub pending_set_default: Option<String>,
-    pub pending_auth_session_account: Option<mxr_protocol::AccountConfigData>,
-    pub pending_repair: Option<mxr_protocol::AccountConfigData>,
+    pub pending_auth_session_account: Option<mxr_client::types::AccountConfigData>,
+    pub pending_repair: Option<mxr_client::types::AccountConfigData>,
     pub pending_switch: bool,
     pub pending_identity: Option<(String, mxr_core::AccountColor, String, bool)>,
 }

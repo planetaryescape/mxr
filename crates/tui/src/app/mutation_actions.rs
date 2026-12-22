@@ -1,5 +1,6 @@
 use super::mutation_helpers::BulkActionRequest;
 use super::*;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(super) fn apply_mutation_action(&mut self, action: Action) {
@@ -43,9 +44,10 @@ impl App {
                     self.queue_or_confirm_bulk_action(BulkActionRequest {
                         title: "Archive messages".into(),
                         detail: bulk_message_detail("archive", ids.len()),
-                        request: Request::mutation(MutationCommand::Archive {
+                        request: ops::Mutation::new(MutationCommand::Archive {
                             message_ids: ids.clone(),
-                        }),
+                        })
+                        .into(),
                         effect: completion_effect,
                         optimistic_effect,
                         status_message: "Archiving...".into(),
@@ -71,9 +73,10 @@ impl App {
                     self.queue_or_confirm_bulk_action(BulkActionRequest {
                         title: "Mark messages as read and archive".into(),
                         detail: bulk_message_detail("mark as read and archive", ids.len()),
-                        request: Request::mutation(MutationCommand::ReadAndArchive {
+                        request: ops::Mutation::new(MutationCommand::ReadAndArchive {
                             message_ids: ids.clone(),
-                        }),
+                        })
+                        .into(),
                         effect: completion_effect,
                         optimistic_effect,
                         status_message: format!(
@@ -92,9 +95,10 @@ impl App {
                     self.queue_or_confirm_bulk_action(BulkActionRequest {
                         title: "Delete messages".into(),
                         detail: bulk_message_detail("delete", ids.len()),
-                        request: Request::mutation(MutationCommand::Trash {
+                        request: ops::Mutation::new(MutationCommand::Trash {
                             message_ids: ids.clone(),
-                        }),
+                        })
+                        .into(),
                         effect: effect.clone(),
                         optimistic_effect: Some(effect),
                         status_message: "Trashing...".into(),
@@ -109,9 +113,10 @@ impl App {
                     self.queue_or_confirm_bulk_action(BulkActionRequest {
                         title: "Mark as spam".into(),
                         detail: bulk_message_detail("mark as spam", ids.len()),
-                        request: Request::mutation(MutationCommand::Spam {
+                        request: ops::Mutation::new(MutationCommand::Spam {
                             message_ids: ids.clone(),
-                        }),
+                        })
+                        .into(),
                         effect: effect.clone(),
                         optimistic_effect: Some(effect),
                         status_message: "Marking as spam...".into(),
@@ -148,7 +153,7 @@ impl App {
                             let mut undo = None;
                             for mutation_id in mutation_ids {
                                 undo = Some(self.queue_mutation(
-                                    Request::UndoMutation { mutation_id },
+                                    Command::UndoMutation(ops::UndoMutation { mutation_id }),
                                     effect.clone(),
                                     status.clone(),
                                 ));
@@ -157,11 +162,11 @@ impl App {
                         }
                         UndoAction::Todos(todo_ids) => {
                             self.queue_mutation(
-                                Request::SetTodoState {
+                                Command::SetTodoState(ops::SetTodoState {
                                     todo_ids,
-                                    action: mxr_protocol::TodoStateActionData::Undo,
+                                    action: mxr_client::types::TodoStateActionData::Undo,
                                     dry_run: false,
-                                },
+                                }),
                                 MutationEffect::Todo("Back on the runway".into()),
                                 status,
                             );
@@ -171,11 +176,11 @@ impl App {
                             correction_id,
                         } => {
                             self.queue_mutation(
-                                Request::UndoTodoCorrection {
+                                Command::UndoTodoCorrection(ops::UndoTodoCorrection {
                                     todo_id,
                                     correction_id,
                                     dry_run: false,
-                                },
+                                }),
                                 MutationEffect::Todo("Correction undone".into()),
                                 status,
                             );
@@ -185,25 +190,26 @@ impl App {
                             suggestion_id,
                         } => {
                             self.queue_mutation(
-                                Request::ResolveTodoSuggestion {
+                                Command::ResolveTodoSuggestion(ops::ResolveTodoSuggestion {
                                     todo_id,
                                     suggestion_id,
-                                    action: mxr_protocol::TodoResolutionActionData::Undo,
+                                    action: mxr_client::types::TodoResolutionActionData::Undo,
                                     dry_run: false,
-                                },
+                                }),
                                 MutationEffect::Todo("Resolution undone".into()),
                                 status,
                             );
                         }
                         UndoAction::Catchup(todo_ids) => {
                             self.queue_mutation(
-                                Request::SetTodoCatchup {
+                                Command::SetTodoCatchup(ops::SetTodoCatchup {
                                     account_id: None,
-                                    decision: mxr_protocol::TodoCatchupDecisionData::Undecide {
-                                        todo_ids,
-                                    },
+                                    decision:
+                                        mxr_client::types::TodoCatchupDecisionData::Undecide {
+                                            todo_ids,
+                                        },
                                     dry_run: false,
-                                },
+                                }),
                                 MutationEffect::Todo("Back in the catch-up".into()),
                                 status,
                             );
@@ -215,29 +221,29 @@ impl App {
                             prior,
                         } => {
                             self.queue_mutation(
-                                Request::SetUpdateSource {
+                                Command::SetUpdateSource(ops::SetUpdateSource {
                                     account_id: Some(account_id),
                                     source: source_key,
                                     setting: prior,
                                     dry_run: false,
-                                },
+                                }),
                                 MutationEffect::ModeDone("Source set back".into()),
                                 status,
                             );
                         }
                         UndoAction::UpdatesPin { message_id, pinned } => {
                             self.queue_mutation(
-                                Request::PinMessages {
+                                Command::PinMessages(ops::PinMessages {
                                     message_ids: vec![message_id],
                                     pinned,
-                                },
+                                }),
                                 MutationEffect::RefreshUpdates("Pin set back".into()),
                                 status,
                             );
                         }
                         UndoAction::Move(correction_id) => {
                             self.queue_mutation(
-                                Request::UndoMove { correction_id },
+                                Command::UndoMove(ops::UndoMove { correction_id }),
                                 MutationEffect::ModeDone(String::new()),
                                 status,
                             );
@@ -246,7 +252,9 @@ impl App {
                             let generation = self.modals.personal_categories.generation;
                             self.pending_category_requests.push((
                                 generation,
-                                Request::UndoCategoryMembership { mutation_id },
+                                Command::UndoCategoryMembership(ops::UndoCategoryMembership {
+                                    mutation_id,
+                                }),
                             ));
                             self.status_message = Some(status);
                         }
@@ -256,11 +264,11 @@ impl App {
                             previous,
                         } => {
                             self.queue_mutation(
-                                Request::SetSenderKind {
+                                Command::SetSenderKind(ops::SetSenderKind {
                                     account_id,
                                     sender_email,
                                     kind: previous,
-                                },
+                                }),
                                 MutationEffect::RefreshPlaces("Sender moved back".into()),
                                 status,
                             );
@@ -330,10 +338,11 @@ impl App {
                         }
                         .into(),
                         detail: bulk_message_detail(verb, ids.len()),
-                        request: Request::mutation(MutationCommand::Star {
+                        request: ops::Mutation::new(MutationCommand::Star {
                             message_ids: ids.clone(),
                             starred,
-                        }),
+                        })
+                        .into(),
                         effect: MutationEffect::StatusOnly(if starred {
                             format!("Starred {} {}", ids.len(), pluralize_messages(ids.len()))
                         } else {
@@ -355,10 +364,11 @@ impl App {
                     self.queue_or_confirm_bulk_action(BulkActionRequest {
                         title: "Mark messages as read".into(),
                         detail: bulk_message_detail("mark as read", ids.len()),
-                        request: Request::mutation(MutationCommand::SetRead {
+                        request: ops::Mutation::new(MutationCommand::SetRead {
                             message_ids: ids.clone(),
                             read: true,
-                        }),
+                        })
+                        .into(),
                         effect: MutationEffect::StatusOnly(format!(
                             "Marked {} {} as read",
                             ids.len(),
@@ -385,10 +395,11 @@ impl App {
                     self.queue_or_confirm_bulk_action(BulkActionRequest {
                         title: "Mark messages as unread".into(),
                         detail: bulk_message_detail("mark as unread", ids.len()),
-                        request: Request::mutation(MutationCommand::SetRead {
+                        request: ops::Mutation::new(MutationCommand::SetRead {
                             message_ids: ids.clone(),
                             read: false,
-                        }),
+                        })
+                        .into(),
                         effect: MutationEffect::StatusOnly(format!(
                             "Marked {} {} as unread",
                             ids.len(),
@@ -435,11 +446,12 @@ impl App {
                                 ids.len(),
                                 pluralize_messages(ids.len())
                             ),
-                            request: Request::mutation(MutationCommand::ModifyLabels {
+                            request: ops::Mutation::new(MutationCommand::ModifyLabels {
                                 message_ids: ids.clone(),
                                 add: add.clone(),
                                 remove: remove.clone(),
-                            }),
+                            })
+                            .into(),
                             effect: modify(format!("{done} label '{label_name}'")),
                             optimistic_effect: Some(modify(String::new())),
                             status_message: format!("{doing} label '{label_name}'..."),
@@ -465,10 +477,11 @@ impl App {
                                 pluralize_messages(ids.len()),
                                 label_name
                             ),
-                            request: Request::mutation(MutationCommand::Move {
+                            request: ops::Mutation::new(MutationCommand::Move {
                                 message_ids: ids.clone(),
                                 target_label: label_name.clone(),
-                            }),
+                            })
+                            .into(),
                             effect: remove_from_list_effect(&ids),
                             optimistic_effect: Some(optimistic_effect),
                             status_message: format!("Moving to '{label_name}'..."),
@@ -498,13 +511,14 @@ impl App {
                                 from_queue_label,
                                 label_name
                             ),
-                            request: Request::mutation(MutationCommand::Route {
+                            request: ops::Mutation::new(MutationCommand::Route {
                                 message_ids: ids.clone(),
                                 to_label: label_name.clone(),
                                 from_queue_label: from_queue_label.clone(),
                                 archive: true,
                                 dry_run: false,
-                            }),
+                            })
+                            .into(),
                             effect: remove_from_list_effect(&ids),
                             optimistic_effect: Some(optimistic_effect),
                             status_message: format!("Routing to '{label_name}'..."),
@@ -759,10 +773,10 @@ impl App {
 }
 
 fn invite_action_partstat(
-    action: mxr_protocol::CalendarInviteActionData,
+    action: mxr_client::types::CalendarInviteActionData,
 ) -> mxr_core::i18n::SendableCalendarPartstat {
+    use mxr_client::types::CalendarInviteActionData;
     use mxr_core::i18n::SendableCalendarPartstat;
-    use mxr_protocol::CalendarInviteActionData;
     match action {
         CalendarInviteActionData::Accept => SendableCalendarPartstat::Accepted,
         CalendarInviteActionData::Tentative => SendableCalendarPartstat::Tentative,

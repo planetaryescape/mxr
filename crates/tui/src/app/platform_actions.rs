@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(super) fn apply_platform_action(&mut self, action: Action) {
@@ -28,7 +29,7 @@ impl App {
                     return;
                 };
                 self.queue_platform_request(
-                    Request::DraftCompose {
+                    Command::DraftCompose(ops::DraftCompose {
                         account_id: Some(env.account_id.clone()),
                         to: Some(Address {
                             name: env.from.name.clone(),
@@ -42,7 +43,7 @@ impl App {
                         thread_id: None,
                         register: None,
                         length_hint: None,
-                    },
+                    }),
                     "Draft for sender",
                     "Generating new draft from relationship profile...",
                 );
@@ -58,7 +59,7 @@ impl App {
                 }
                 let pending = pending.clone();
                 self.queue_platform_request(
-                    Request::GetComposeModels,
+                    Command::GetComposeModels(ops::GetComposeModels),
                     "Choose a writing model",
                     "Loading compose models...",
                 );
@@ -73,7 +74,7 @@ impl App {
                     return;
                 };
                 self.queue_platform_request(
-                    Request::GetUserVoice { account_id },
+                    Command::GetUserVoice(ops::GetUserVoice { account_id }),
                     "Voice profile",
                     "Loading user voice profile...",
                 );
@@ -84,7 +85,7 @@ impl App {
                     return;
                 };
                 self.queue_platform_request(
-                    Request::RebuildUserVoice { account_id },
+                    Command::RebuildUserVoice(ops::RebuildUserVoice { account_id }),
                     "Voice profile",
                     "Rebuilding user voice profile...",
                 );
@@ -96,11 +97,11 @@ impl App {
                 };
                 let email = self.context_envelope().map(|env| env.from.email.clone());
                 self.queue_platform_request(
-                    Request::ListCommitments {
+                    Command::ListCommitments(ops::ListCommitments {
                         account_id,
                         email,
-                        status: Some(mxr_protocol::CommitmentStatusData::Open),
-                    },
+                        status: Some(mxr_client::types::CommitmentStatusData::Open),
+                    }),
                     "Open commitments",
                     "Loading open commitments...",
                 );
@@ -119,7 +120,7 @@ impl App {
         let instruction = self.modals.draft_options.instruction.trim().to_string();
         self.modals.draft_options.close();
         self.queue_platform_request(
-            Request::DraftCompose {
+            Command::DraftCompose(ops::DraftCompose {
                 account_id: None,
                 to: None,
                 instruction,
@@ -127,7 +128,7 @@ impl App {
                 thread_id: Some(thread_id),
                 register,
                 length_hint: length,
-            },
+            }),
             "Draft assist",
             "Generating reply draft with your tone...",
         );
@@ -135,7 +136,7 @@ impl App {
 
     pub(crate) fn queue_platform_request(
         &mut self,
-        request: Request,
+        request: Command,
         title: impl Into<String>,
         loading: impl Into<String>,
     ) {
@@ -162,8 +163,8 @@ impl App {
 
     pub(crate) fn queue_platform_request_after(
         &mut self,
-        prelude: Vec<Request>,
-        request: Request,
+        prelude: Vec<Command>,
+        request: Command,
         title: impl Into<String>,
         loading: impl Into<String>,
     ) {
@@ -240,17 +241,17 @@ impl App {
             .text
             .to_string();
         self.queue_platform_request_after(
-            vec![Request::SaveDraft { draft }],
-            Request::ComposeAssist {
-                draft: mxr_protocol::DraftTargetData::Stored { draft_id },
+            vec![Command::SaveDraft(ops::SaveDraft { draft })],
+            Command::ComposeAssist(ops::ComposeAssist {
+                draft: mxr_client::types::DraftTargetData::Stored { draft_id },
                 text,
                 selection: None,
                 action: None,
                 instruction: None,
-                adjust: mxr_protocol::AssistAdjustData::default(),
+                adjust: mxr_client::types::AssistAdjustData::default(),
                 model,
                 revise: None,
-            },
+            }),
             "Writing proof",
             "Preparing a proof against your current draft...",
         );

@@ -29,7 +29,6 @@ mxr-core = { workspace = true }
 mxr-html-worker = { workspace = true }
 mxr-mail-parse = { workspace = true }
 mxr-keymap = { workspace = true }
-mxr-protocol = { workspace = true }
 mxr-reader = { workspace = true }
 chrono = { workspace = true }
 crossterm = { workspace = true, features = ["event-stream"] }
@@ -62,6 +61,7 @@ nix = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
 insta = { workspace = true }
+mxr-client = { workspace = true, features = ["test-util"] }
 mxr-test-support = { workspace = true, features = ["tui"] }
 pretty_assertions = { workspace = true }
 temp-env = "0.3"

@@ -1,8 +1,8 @@
-use mxr_core::id::{AccountId, ThreadId};
-use mxr_protocol::{
+use mxr_client::types::{
     ModeDoneOutcomeData, ModeGuideData, ReadingEditionData, ReadingItemData, ReadingItemDetailData,
     ReadingLinkData, ReadingUnsubscribeData,
 };
+use mxr_core::id::{AccountId, ThreadId};
 
 pub const READING_LINKS_SHOWN: usize = 4;
 
@@ -150,7 +150,7 @@ impl ReadingPageState {
         let fading = edition
             .bands
             .iter()
-            .find(|band| band.band == mxr_protocol::ReadingBandData::Fading)
+            .find(|band| band.band == mxr_client::types::ReadingBandData::Fading)
             .and_then(|band| band.items.first())
             .map(|item| item.item_key.as_str());
         let link = edition

@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::ArchiveStep;
+use mxr_client::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {
@@ -92,10 +93,10 @@ fn complete(app: &mut App) -> MessageId {
         app.finish_archive_step(step, reader_on_it);
     }
     match queued.request {
-        Request::Mutation {
+        Command::Mutation(ops::Mutation {
             mutation: MutationCommand::Archive { message_ids },
             ..
-        } => message_ids[0].clone(),
+        }) => message_ids[0].clone(),
         other => panic!("expected an archive, got {other:?}"),
     }
 }

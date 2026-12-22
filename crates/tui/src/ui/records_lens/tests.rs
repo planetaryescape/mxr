@@ -1,11 +1,11 @@
 use super::*;
 use chrono::{TimeZone, Utc};
-use mxr_core::id::{AccountId, MessageId};
-use mxr_protocol::{
+use mxr_client::types::{
     RecordAmountData, RecordAnswerCardData, RecordAnswerData, RecordDocumentData,
     RecordFacetCountData, RecordFacetsData, RecordFieldData, RecordFilterData, RecordGroupData,
     RecordKindData, RecordLedgerData, RecordMomentData, RecordMonthData, ARCHIVE_GUIDE,
 };
+use mxr_core::id::{AccountId, MessageId};
 use mxr_test_support::render_to_string;
 
 fn at(y: i32, m: u32, d: u32) -> chrono::DateTime<Utc> {
@@ -261,7 +261,7 @@ pub(crate) fn lisbon_answer() -> RecordAnswerData {
             Some("88213"),
             at(2025, 1, 21),
         )],
-        mode: mxr_protocol::RecordAnswerModeData::Answer,
+        mode: mxr_client::types::RecordAnswerModeData::Answer,
         matching: 2,
         list: None,
         fallback: None,

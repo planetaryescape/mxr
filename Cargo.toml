@@ -131,7 +131,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.363"
+version = "0.6.364"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.98"
@@ -373,7 +373,7 @@ libc = "0.2"
 mail-judge = { workspace = true, features = ["serde"] }
 mail-signs = { workspace = true }
 mxr-cli = { workspace = true }
-mxr-client = { workspace = true }
+mxr-client = { workspace = true, features = ["internal"] }
 mxr-compose = { workspace = true }
 mxr-composer = { workspace = true }
 mxr-config = { workspace = true }

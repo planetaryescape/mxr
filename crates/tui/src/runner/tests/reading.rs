@@ -1,7 +1,8 @@
 use super::*;
 use crate::app::ReadingConfirm;
 use crate::ui::reading_lens::tests::edition;
-use mxr_protocol::{ModeDoneOutcomeData, ModeKindData, ReadingUnsubscribeData};
+use mxr_client::types::{ModeDoneOutcomeData, ModeKindData, ReadingUnsubscribeData};
+use mxr_client::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, modifiers)) {
@@ -18,7 +19,7 @@ fn key(app: &mut App, c: char) {
     press(app, KeyCode::Char(c), modifiers);
 }
 
-fn queued(app: &App) -> Vec<Request> {
+fn queued(app: &App) -> Vec<Command> {
     app.pending_mutation_queue
         .iter()
         .map(|queued| queued.request.clone())
@@ -38,7 +39,7 @@ fn reading_app() -> App {
     app.set_reading_edition(
         edition(),
         Some(
-            mxr_protocol::READING_GUIDE
+            mxr_client::types::READING_GUIDE
                 .to_data(|_| Some(chrono::Utc::now()), &mxr_keymap::guide_key),
         ),
     );
@@ -89,7 +90,7 @@ fn let_go_of_everything_previews_then_commits_the_same_threads() {
     assert!(
         matches!(
             requests.as_slice(),
-            [Request::SetModeDone { thread_ids, mode: ModeKindData::Reading, dry_run: false, .. }]
+            [Command::SetModeDone(ops::SetModeDone { thread_ids, mode: ModeKindData::Reading, dry_run: false, .. })]
                 if *thread_ids == previewed
         ),
         "{requests:?}"
@@ -134,7 +135,7 @@ fn unsubscribe_previews_with_the_evidence_before_it_commits() {
     assert!(
         matches!(
             requests.as_slice(),
-            [Request::CommitUnsubscribePreview { address, archive: true, preview_token: token, .. }]
+            [Command::CommitUnsubscribePreview(ops::CommitUnsubscribePreview { address, archive: true, preview_token: token, .. })]
                 if *address == target.sender_email && token == "tok-1"
         ),
         "{requests:?}"
@@ -170,14 +171,14 @@ fn purge_preview(
     address: &str,
     method: mxr_core::types::UnsubscribeMethod,
     token: Option<&str>,
-) -> mxr_protocol::UnsubscribePurgeResultData {
-    mxr_protocol::UnsubscribePurgeResultData {
+) -> mxr_client::types::UnsubscribePurgeResultData {
+    mxr_client::types::UnsubscribePurgeResultData {
         address: address.to_string(),
         query: format!("from:{address}"),
         account_id: None,
         dry_run: true,
         method,
-        status: mxr_protocol::UnsubscribePurgeStatusData::Preview,
+        status: mxr_client::types::UnsubscribePurgeStatusData::Preview,
         message_count: 11,
         archived_count: 0,
         message_ids: Vec::new(),
@@ -200,14 +201,18 @@ fn e_lets_go_of_the_issue_at_once() {
     key(&mut app, 'e');
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::SetModeDone { thread_ids, mode: ModeKindData::Reading, .. }] if *thread_ids == [thread.clone()]
+        [Command::SetModeDone(ops::SetModeDone { thread_ids, mode: ModeKindData::Reading, .. })] if *thread_ids == [thread.clone()]
     ));
     assert!(!app.mailbox.reading_page.thread_ids().contains(&thread));
 }
 
-fn highlight(id: &str, origin: &str, note: Option<&str>) -> mxr_protocol::ReadingHighlightData {
+fn highlight(
+    id: &str,
+    origin: &str,
+    note: Option<&str>,
+) -> mxr_client::types::ReadingHighlightData {
     let item = edition().bands[0].items[0].clone();
-    mxr_protocol::ReadingHighlightData {
+    mxr_client::types::ReadingHighlightData {
         id: id.into(),
         item_key: item.item_key,
         account_id: item.account_id,
@@ -230,9 +235,9 @@ fn highlights_app() -> App {
     detail_item.words = 50;
     app.set_reading_item(
         &detail_item.item_key.clone(),
-        mxr_protocol::ReadingItemDetailData {
+        mxr_client::types::ReadingItemDetailData {
             source_data: edition().sources[0].clone(),
-            paragraphs: vec![mxr_protocol::ReadingParagraphData {
+            paragraphs: vec![mxr_client::types::ReadingParagraphData {
                 kind: "text".into(),
                 text: "Every reader since 2002 shipped the same window.".into(),
             }],
@@ -287,6 +292,6 @@ fn shift_h_removes_the_selected_highlight_only_after_asking() {
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::RemoveHighlight { highlight_id, dry_run: false }] if highlight_id == "own"
+        [Command::RemoveHighlight(ops::RemoveHighlight { highlight_id, dry_run: false })] if highlight_id == "own"
     ));
 }

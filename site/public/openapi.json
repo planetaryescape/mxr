@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.363"
+    "version": "0.6.364"
   },
   "paths": {
     "/api/v1/admin/activity": {
@@ -24271,6 +24271,21 @@
                 "type": "string",
                 "enum": [
                   "ContactsRefreshed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Messages, or the labels on them, changed: archived, read, starred,\nmoved, undone, arrived or deleted, by any client or by a sync. Sent once\nfor a burst of changes. Clients read their lists and counts again. Names\nno account because it carries no mail.",
+            "required": [
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": [
+                  "MailChanged"
                 ]
               }
             }

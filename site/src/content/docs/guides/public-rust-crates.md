@@ -1,9 +1,30 @@
 ---
 title: Public Rust crates
-description: Use the standalone email crates that mxr consumes.
+description: Build on mxr with the Rust SDK, or use its standalone email crates.
 ---
 
 mxr ships one user-facing CLI alongside companion binaries (`mxr-chime-player` and `mxr-mailmerge`). Most workspace crates stay private on purpose.
+
+## Build an app on mxr with the Rust SDK
+
+[`mxr-client`](https://crates.io/crates/mxr-client) is the Rust SDK. It gives
+your app typed access to every daemon operation, live events and a fake daemon
+for tests. The mxr terminal interface uses the same public API.
+
+```bash
+cargo add mxr-client
+```
+
+Read the [API documentation](https://docs.rs/mxr-client) and the
+[example app](https://github.com/planetaryescape/mxr/blob/main/crates/client/examples/inbox.rs).
+Below 1.0 any release can change the API, so pin an exact version if you need
+upgrades to be deliberate. `mxr-core`, `mxr-config`, `mxr-protocol` and
+`mxr-transport` are on crates.io only because the SDK depends on them.
+
+The npm package with the same name is the
+[TypeScript client](/reference/bridge/#typescript-client-mxr-client).
+
+## Standalone email crates
 
 Nine smaller email crates are public Rust packages hosted under `packages/` in
 this repository and published independently to crates.io.

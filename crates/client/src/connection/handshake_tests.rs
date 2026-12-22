@@ -129,7 +129,7 @@ async fn supervised_connection_reads_identity_without_a_status_snapshot() {
     let server = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.unwrap();
         let mut framed = Framed::new(stream, IpcCodec::new());
-        crate::tests::accept_declaration(&mut framed).await;
+        crate::connection::tests::accept_declaration(&mut framed).await;
         let request = framed.next().await.unwrap().unwrap();
         assert!(
             matches!(
@@ -157,7 +157,7 @@ async fn identity_falls_back_to_status_when_the_daemon_predates_it() {
         for _ in 0..2 {
             let (stream, _) = listener.accept().await.unwrap();
             let mut framed = Framed::new(stream, IpcCodec::new());
-            crate::tests::accept_declaration(&mut framed).await;
+            crate::connection::tests::accept_declaration(&mut framed).await;
             let request = framed.next().await.unwrap().unwrap();
             match request.payload {
                 IpcPayload::Request(Request::GetDaemonIdentity) => drop(framed),

@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::state::{HighlightStep, HighlightsPanel};
-use mxr_protocol::ReadingHighlightData;
+use mxr_client::types::ReadingHighlightData;
+use mxr_client::{ops, Command};
 
 const MADE_ELSEWHERE: &str = "Made in Marginalia; change it there";
 
@@ -102,11 +103,11 @@ impl App {
                 };
                 self.set_step(HighlightStep::Browse);
                 self.queue_mutation(
-                    Request::UpdateHighlight {
+                    Command::UpdateHighlight(ops::UpdateHighlight {
                         highlight_id: id,
                         note,
                         dry_run: false,
-                    },
+                    }),
                     MutationEffect::ModeDone("Note saved".into()),
                     "Saving the note...".into(),
                 );
@@ -134,10 +135,10 @@ impl App {
                 };
                 self.set_step(HighlightStep::Browse);
                 self.queue_mutation(
-                    Request::RemoveHighlight {
+                    Command::RemoveHighlight(ops::RemoveHighlight {
                         highlight_id: id,
                         dry_run: false,
-                    },
+                    }),
                     MutationEffect::ModeDone("Highlight removed".into()),
                     "Removing the highlight...".into(),
                 );

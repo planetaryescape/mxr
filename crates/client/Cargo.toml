@@ -5,17 +5,27 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Internal: shared IPC client connection for talking to the mxr daemon"
-publish = false
+description = "Rust SDK for the mxr mail daemon: read, search, send and organise mail from your own app"
+documentation = "https://docs.rs/mxr-client"
+readme = "README.md"
+keywords = ["email", "mail", "mxr", "sdk", "client"]
+categories = ["email", "api-bindings"]
+publish = ["crates-io"]
+
+[package.metadata.docs.rs]
+features = ["test-util"]
 
 [lints]
 workspace = true
 
 [features]
+internal = []
+test-util = []
 standalone-dev = []
 
 [dependencies]
 anyhow = { workspace = true }
+chrono = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
 mxr-protocol = { workspace = true }
@@ -36,8 +46,8 @@ reqwest = { workspace = true }
 
 [dev-dependencies]
 async-trait = { workspace = true }
-chrono = { workspace = true }
 mxr-core = { workspace = true }
 mxr-transport = { workspace = true, features = ["test-util"] }
+temp-env = "0.3"
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

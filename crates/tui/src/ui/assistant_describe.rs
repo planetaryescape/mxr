@@ -1,4 +1,4 @@
-use mxr_protocol::{AssistantLinkData, AssistantReadoutData};
+use mxr_client::types::{AssistantLinkData, AssistantReadoutData};
 use serde_json::Value;
 
 pub fn tool_words(tool: &str) -> String {

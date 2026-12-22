@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use mxr_protocol::UpdateLineData;
+use mxr_client::types::UpdateLineData;
 use regex::Regex;
 use std::sync::LazyLock;
 

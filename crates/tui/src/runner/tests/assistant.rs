@@ -1,10 +1,11 @@
 use super::*;
 use crate::app::{AssistantCall, AssistantFocus};
-use mxr_protocol::{
+use mxr_client::types::{
     AssistantConversationData, AssistantDecisionData, AssistantDecisionKindData,
     AssistantDeleteData, AssistantItemData, AssistantPendingData, AssistantQuestionData,
-    AssistantQuestionOptionData, AssistantStatusData, ResponseData,
+    AssistantQuestionOptionData, AssistantStatusData,
 };
+use mxr_client::{ops, Command, Reply};
 use serde_json::json;
 
 fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
@@ -28,7 +29,7 @@ fn at(app: &mut App) {
     press(app, KeyCode::Char('@'), KeyModifiers::SHIFT);
 }
 
-fn requests(app: &mut App) -> Vec<Request> {
+fn requests(app: &mut App) -> Vec<Command> {
     app.assistant
         .take_outbound()
         .into_iter()
@@ -104,7 +105,7 @@ fn showing(conversation: AssistantConversationData) -> App {
     app.assistant.conversation_id = Some(conversation.id.clone());
     app.apply_assistant_result(
         AssistantCall::Conversation,
-        Ok(ResponseData::AssistantConversation { conversation }),
+        Ok(Reply::AssistantConversation { conversation }),
     );
     requests(&mut app);
     app
@@ -112,10 +113,10 @@ fn showing(conversation: AssistantConversationData) -> App {
 
 fn decision(app: &mut App) -> AssistantDecisionData {
     match requests(app).as_slice() {
-        [Request::AssistantDecide {
+        [Command::AssistantDecide(ops::AssistantDecide {
             conversation_id,
             decisions,
-        }] => {
+        })] => {
             assert_eq!(conversation_id, "c1");
             assert_eq!(decisions.len(), 1);
             decisions[0].clone()
@@ -132,7 +133,9 @@ fn at_opens_the_pane_with_the_keys_and_asks_if_it_can_run() {
     assert_eq!(app.assistant.focus, AssistantFocus::Input);
     assert!(matches!(
         requests(&mut app).as_slice(),
-        [Request::GetAssistantAvailability]
+        [Command::GetAssistantAvailability(
+            ops::GetAssistantAvailability
+        )]
     ));
     let wide = render_to_string(140, 30, |frame| app.draw(frame));
     assert!(wide.contains("Talk to your mail"), "{wide}");
@@ -180,11 +183,11 @@ fn enter_sends_the_message_with_what_is_open() {
     type_text(&mut app, "Summarise these");
     press(&mut app, KeyCode::Enter, KeyModifiers::NONE);
     match requests(&mut app).as_slice() {
-        [Request::AssistantSend {
+        [Command::AssistantSend(ops::AssistantSend {
             conversation_id,
             message,
             context,
-        }] => {
+        })] => {
             assert_eq!(conversation_id, &None);
             assert_eq!(message, "Summarise these");
             assert!(context.view.is_some());
@@ -250,11 +253,11 @@ fn delete_asks_the_daemon_first_and_confirms() {
     let preview = app.assistant.take_outbound();
     assert!(matches!(
         preview.as_slice(),
-        [outbound] if matches!(&outbound.request, Request::DeleteAssistantConversation { dry_run: true, .. })
+        [outbound] if matches!(&outbound.request, Command::DeleteAssistantConversation(ops::DeleteAssistantConversation { dry_run: true, .. }))
     ));
     app.apply_assistant_result(
         preview[0].call.clone(),
-        Ok(ResponseData::AssistantDelete {
+        Ok(Reply::AssistantDelete {
             delete: AssistantDeleteData {
                 conversation_id: "c1".into(),
                 title: "Receipts".into(),
@@ -269,7 +272,7 @@ fn delete_asks_the_daemon_first_and_confirms() {
     press(&mut app, KeyCode::Char('y'), KeyModifiers::NONE);
     assert!(matches!(
         requests(&mut app).as_slice(),
-        [Request::DeleteAssistantConversation { conversation_id, dry_run: false }] if conversation_id == "c1"
+        [Command::DeleteAssistantConversation(ops::DeleteAssistantConversation { conversation_id, dry_run: false })] if conversation_id == "c1"
     ));
 }
 
@@ -328,8 +331,8 @@ fn model_choice(
     label: &str,
     cloud: bool,
     reason: Option<&str>,
-) -> mxr_protocol::AssistantModelChoiceData {
-    mxr_protocol::AssistantModelChoiceData {
+) -> mxr_client::types::AssistantModelChoiceData {
+    mxr_client::types::AssistantModelChoiceData {
         id: id.into(),
         label: label.into(),
         cloud,
@@ -339,8 +342,8 @@ fn model_choice(
     }
 }
 
-fn models() -> mxr_protocol::AssistantModelsData {
-    mxr_protocol::AssistantModelsData {
+fn models() -> mxr_client::types::AssistantModelsData {
+    mxr_client::types::AssistantModelsData {
         current: Some("gemma4:latest".into()),
         choices: vec![
             model_choice("gemma4:latest", "Gemma 4", false, None),
@@ -361,11 +364,11 @@ fn picking() -> App {
     press(&mut app, KeyCode::Char('M'), KeyModifiers::SHIFT);
     assert!(matches!(
         requests(&mut app).as_slice(),
-        [Request::GetAssistantModels]
+        [Command::GetAssistantModels(ops::GetAssistantModels)]
     ));
     app.apply_assistant_result(
         AssistantCall::Models,
-        Ok(ResponseData::AssistantModels { models: models() }),
+        Ok(Reply::AssistantModels { models: models() }),
     );
     app
 }
@@ -386,16 +389,16 @@ fn enter_on_an_available_model_asks_the_daemon_to_set_it_and_a_disabled_one_says
     let sent = app.assistant.take_outbound();
     assert!(matches!(
         sent.as_slice(),
-        [outbound] if matches!(&outbound.request, Request::SetAssistantModel { model, dry_run: false } if model == "claude-haiku-5-5")
+        [outbound] if matches!(&outbound.request, Command::SetAssistantModel(ops::SetAssistantModel { model, dry_run: false }) if model == "claude-haiku-5-5")
     ));
     app.apply_assistant_result(
         sent[0].call.clone(),
-        Ok(ResponseData::AssistantModelChange {
-            change: mxr_protocol::AssistantModelChangeData {
+        Ok(Reply::AssistantModelChange {
+            change: mxr_client::types::AssistantModelChangeData {
                 dry_run: false,
                 changed: true,
                 previous: Some("gemma4:latest".into()),
-                models: mxr_protocol::AssistantModelsData {
+                models: mxr_client::types::AssistantModelsData {
                     current: Some("claude-haiku-5-5".into()),
                     ..models()
                 },
@@ -405,6 +408,8 @@ fn enter_on_an_available_model_asks_the_daemon_to_set_it_and_a_disabled_one_says
     assert!(app.assistant.models.is_none());
     assert!(matches!(
         requests(&mut app).as_slice(),
-        [Request::GetAssistantAvailability]
+        [Command::GetAssistantAvailability(
+            ops::GetAssistantAvailability
+        )]
     ));
 }

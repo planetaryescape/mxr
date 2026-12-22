@@ -5,8 +5,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Internal: transport seam for the mxr daemon (server listeners + client connectors over byte streams)"
-publish = false
+description = "Byte-stream transports for the mxr daemon and mxr-client. No stable API: depend on mxr-client instead."
+publish = ["crates-io"]
 
 [lints]
 workspace = true

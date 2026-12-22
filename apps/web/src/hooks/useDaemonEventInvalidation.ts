@@ -69,6 +69,7 @@ export function useDaemonEventInvalidation(): void {
             invalidateMailQueriesSoon(qc);
             break;
           case "MessageUnsnoozed":
+          case "MailChanged":
             invalidateMailQueriesSoon(qc);
             break;
           case "ModesChanged":

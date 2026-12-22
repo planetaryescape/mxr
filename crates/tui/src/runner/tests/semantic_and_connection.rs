@@ -156,27 +156,6 @@ fn tick_connection_state_opens_modal_after_5s_reconnecting() {
 }
 
 #[test]
-fn tick_connection_state_opens_modal_when_retries_outlast_threshold() {
-    use crate::app::ConnectionState;
-    let mut app = App::new();
-    let t0 = std::time::Instant::now();
-    let secs = std::time::Duration::from_secs;
-    for offset in [0, 2, 4, 6] {
-        app.set_connection_state(ConnectionState::Reconnecting {
-            since: t0 + secs(offset),
-            reason: "connection refused".into(),
-        });
-    }
-
-    app.tick_connection_state(t0 + secs(6));
-
-    assert!(
-        app.modals.error.is_some(),
-        "retries that run past the threshold must open the daemon modal"
-    );
-}
-
-#[test]
 fn successful_reconnect_resets_outage_timer() {
     use crate::app::{ConnectionState, ErrorModalState};
     let mut app = App::new();

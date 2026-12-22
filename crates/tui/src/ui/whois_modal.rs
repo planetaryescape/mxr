@@ -85,7 +85,7 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &WhoisModalState, theme: &crat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_protocol::{EntityCandidateData, EntityExplanationData};
+    use mxr_client::types::{EntityCandidateData, EntityExplanationData};
     use mxr_test_support::render_to_string;
 
     #[test]

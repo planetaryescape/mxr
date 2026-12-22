@@ -1,9 +1,10 @@
 use super::*;
 use crate::app::state::NowRow;
+use mxr_client::types::{ModeDoneOutcomeData, ModeKindData, NowData};
+use mxr_client::{ops, Command};
 use mxr_core::id::ThreadId;
-use mxr_protocol::{ModeDoneOutcomeData, ModeKindData, NowData};
 
-pub(crate) const NOW_MODE: &str = mxr_protocol::NOW_GUIDE.mode;
+pub(crate) const NOW_MODE: &str = mxr_client::types::NOW_GUIDE.mode;
 
 enum NowTarget {
     Arrivals,
@@ -140,7 +141,11 @@ impl App {
             .copied()
     }
 
-    pub(crate) fn set_now(&mut self, now: NowData, guide: Option<mxr_protocol::ModeGuideData>) {
+    pub(crate) fn set_now(
+        &mut self,
+        now: NowData,
+        guide: Option<mxr_client::types::ModeGuideData>,
+    ) {
         let page = &mut self.mailbox.now_page;
         page.now = Some(now);
         if guide.is_some() {
@@ -247,11 +252,11 @@ impl App {
                     .selected_index
                     .min(self.mailbox.now_page.row_count().saturating_sub(1));
                 self.queue_mutation(
-                    Request::SetTodoState {
+                    Command::SetTodoState(ops::SetTodoState {
                         todo_ids: vec![todo_id],
-                        action: mxr_protocol::TodoStateActionData::Done,
+                        action: mxr_client::types::TodoStateActionData::Done,
                         dry_run: false,
-                    },
+                    }),
                     MutationEffect::Todo("Ticked off".into()),
                     "Ticking off...".into(),
                 );
@@ -284,13 +289,13 @@ impl App {
         }
         self.remove_desk_thread(&thread_id);
         self.queue_mutation(
-            Request::SetModeDone {
+            Command::SetModeDone(ops::SetModeDone {
                 thread_ids: vec![thread_id],
                 mode,
                 dry_run: false,
                 todo_ids,
                 sender: None,
-            },
+            }),
             MutationEffect::ModeDone(format!("Done in {}", mode.name())),
             "Done here...".into(),
         )
@@ -310,13 +315,13 @@ impl App {
                 .selected_index
                 .min(self.mailbox.now_page.row_count().saturating_sub(1));
             self.queue_mutation(
-                Request::LetGoDigest {
+                Command::LetGoDigest(ops::LetGoDigest {
                     account_id: None,
                     cut: Some(preview.cut_at),
                     source_key: None,
                     selection_token: Some(preview.selection_token),
                     dry_run: false,
-                },
+                }),
                 MutationEffect::ModeDone(String::new()),
                 "Letting go...".into(),
             );
@@ -335,7 +340,7 @@ impl App {
         self.status_message = Some("Checking what letting go would change…".into());
     }
 
-    pub(crate) fn show_now_digest_preview(&mut self, preview: mxr_protocol::UpdatesLetGoData) {
+    pub(crate) fn show_now_digest_preview(&mut self, preview: mxr_client::types::UpdatesLetGoData) {
         self.status_message = None;
         if preview.message_ids.is_empty() {
             self.push_toast(Toast::success("Nothing left to let go of"));

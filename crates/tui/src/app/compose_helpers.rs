@@ -1,5 +1,6 @@
 use super::*;
-use mxr_protocol::Request;
+use mxr_client::ops;
+use mxr_client::Command;
 
 impl App {
     pub(crate) fn apply_retained_send_identity(
@@ -172,10 +173,10 @@ impl App {
         self.compose.last_send_query = None;
         #[cfg(not(test))]
         {
-            let retained_owner = match crate::send_recovery_state::owner_for_request(
-                &Request::GetDraft {
+            let retained_owner = match crate::send_recovery_state::owner_for_command(
+                &Command::GetDraft(ops::GetDraft {
                     draft_id: draft.id.clone(),
-                },
+                }),
             ) {
                 Ok(Some(owner)) => owner,
                 _ => {
@@ -201,11 +202,11 @@ impl App {
             }
         }
         let id = self.queue_mutation(
-            Request::SendDraft {
+            Command::SendDraft(ops::SendDraft {
                 send_identity: Some(identity),
                 draft,
                 override_safety_token,
-            },
+            }),
             MutationEffect::SentSuccess {
                 status: "Sent!".into(),
                 remind_at,

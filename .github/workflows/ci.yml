@@ -184,6 +184,22 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
 
+  rust-sdk-package:
+    name: Rust SDK Package
+    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.expensive == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli/publish"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: bash scripts/publish_crates.sh --dry-run
+      - run: cargo test -p mxr-client --locked --doc --features test-util
+      - run: cargo clippy -p mxr-client --example inbox --locked -- -D warnings
+
   release-gates:
     name: Release Gate Scripts
     runs-on: ubuntu-24.04

@@ -1,10 +1,11 @@
-use crate::ipc::{ipc_call, IpcRequest};
+use crate::ipc::ipc_call;
 use crate::AsyncResult;
 use image::DynamicImage;
+use mxr_client::{ops, replies, Mxr};
 use mxr_core::id::MessageId;
 use mxr_core::types::HtmlImageAsset;
 use mxr_core::MxrError;
-use mxr_protocol::{Request, Response, ResponseData};
+
 use ratatui::layout::Rect;
 use ratatui_image::picker::{Picker, ProtocolType};
 use ratatui_image::thread::{ResizeRequest, ThreadProtocol};
@@ -128,7 +129,7 @@ impl HtmlImageEntry {
 }
 
 pub(crate) fn spawn_html_image_asset_worker(
-    bg: mpsc::UnboundedSender<IpcRequest>,
+    bg: Mxr,
     result_tx: mpsc::UnboundedSender<AsyncResult>,
 ) -> mpsc::UnboundedSender<HtmlImageAssetRequest> {
     let (tx, mut rx) = mpsc::unbounded_channel::<HtmlImageAssetRequest>();
@@ -152,22 +153,14 @@ pub(crate) fn spawn_html_image_asset_worker(
                             let bg = bg.clone();
                             join_set.spawn(async move {
                                 let _permit = permit;
-                                let resp = ipc_call(
+                                let result = ipc_call(
                                     &bg,
-                                    Request::GetHtmlImageAssets {
+                                    ops::GetHtmlImageAssets {
                                         message_id: request.message_id.clone(),
                                         allow_remote: request.allow_remote,
                                     },
                                 )
-                                .await;
-                                let result = match resp {
-                                    Ok(Response::Ok {
-                                        data: ResponseData::HtmlImageAssets { assets, .. },
-                                    }) => Ok(assets),
-                                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                                    Err(error) => Err(error),
-                                    _ => Err(MxrError::Ipc("unexpected response".into())),
-                                };
+                                .await.map(|replies::HtmlImageAssets { assets, .. }| assets);
                                 AsyncResult::HtmlImageAssets {
                                     message_id: request.message_id,
                                     allow_remote: request.allow_remote,

@@ -1,4 +1,4 @@
-use mxr_protocol::{RecordData, RecordExportData, RecordMonthData};
+use mxr_client::types::{RecordData, RecordExportData, RecordMonthData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 
@@ -595,7 +595,7 @@ fn keys_line(page: &RecordsPageState, width: usize) -> String {
                 .filter(|key| !matches!(key.key.as_str(), "e" | "u" | "?" | "t"))
                 .map(|key| format!("{} {}", key.key, key.verb))
                 .collect(),
-            None => mxr_protocol::ARCHIVE_GUIDE
+            None => mxr_client::types::ARCHIVE_GUIDE
                 .keys
                 .iter()
                 .filter_map(|(id, verb)| Some((mxr_keymap::guide_key(id)?, *verb)))
@@ -617,7 +617,7 @@ pub fn draw(frame: &mut Frame, area: Rect, view: &RecordsView<'_>, theme: &crate
         .page
         .guide
         .as_ref()
-        .map_or(mxr_protocol::archive_copy::HEADER, |guide| {
+        .map_or(mxr_client::types::archive_copy::HEADER, |guide| {
             guide.header.as_str()
         });
     let block = Block::bordered()

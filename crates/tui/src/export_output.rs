@@ -1,12 +1,12 @@
 use crate::app::{ExportDestination, PendingExport};
-use crate::ipc::{ipc_call, IpcRequest};
+use crate::ipc::ipc_try;
+use mxr_client::{ops, Mxr};
 use mxr_core::id::ThreadId;
 use mxr_core::ExportFormat;
-use mxr_protocol::{Request, Response, ResponseData};
+
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use tokio::sync::mpsc;
 
 pub const FORMAT_CHOICES: [ExportFormat; 4] = [
     ExportFormat::Markdown,
@@ -49,26 +49,18 @@ pub fn default_export_path(thread_id: &ThreadId, format: &ExportFormat) -> Strin
     )
 }
 
-fn export_request(pending: &PendingExport) -> Request {
-    Request::ExportThread {
+fn export_request(pending: &PendingExport) -> ops::ExportThread {
+    ops::ExportThread {
         thread_id: pending.thread_id.clone(),
         format: pending.format.clone(),
     }
 }
 
-pub(crate) async fn export_thread(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
-    pending: PendingExport,
-) -> Result<String, String> {
+pub(crate) async fn export_thread(bg: &Mxr, pending: PendingExport) -> Result<String, String> {
     let label = format_label(&pending.format);
-    let content = match ipc_call(bg, export_request(&pending)).await {
-        Ok(Response::Ok {
-            data: ResponseData::ExportResult { content },
-        }) => content,
-        Ok(Response::Error { message, .. }) => return Err(message),
-        Err(error) => return Err(error.to_string()),
-        Ok(_) => return Err("unexpected response to ExportThread".into()),
-    };
+    let content = ipc_try(bg, export_request(&pending))
+        .await
+        .map_err(|error| error.to_string())?;
 
     match pending.destination {
         ExportDestination::Clipboard => {

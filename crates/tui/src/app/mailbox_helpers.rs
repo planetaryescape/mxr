@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 fn normalized_email(addr: &mxr_core::types::Address) -> String {
     addr.email.trim().to_lowercase()
@@ -126,7 +127,7 @@ impl App {
 
     pub(super) fn dispatch_screener_disposition(
         &mut self,
-        disposition: mxr_protocol::ScreenerDispositionData,
+        disposition: mxr_client::types::ScreenerDispositionData,
     ) {
         let Some(account_id) = self.modals.screener.account_id.clone() else {
             return;
@@ -136,11 +137,11 @@ impl App {
             return;
         };
         let pretty = match disposition {
-            mxr_protocol::ScreenerDispositionData::Allow => "allow",
-            mxr_protocol::ScreenerDispositionData::Deny => "deny",
-            mxr_protocol::ScreenerDispositionData::Feed => "Newsletters",
-            mxr_protocol::ScreenerDispositionData::PaperTrail => "Notices",
-            mxr_protocol::ScreenerDispositionData::Unknown => "unknown",
+            mxr_client::types::ScreenerDispositionData::Allow => "allow",
+            mxr_client::types::ScreenerDispositionData::Deny => "deny",
+            mxr_client::types::ScreenerDispositionData::Feed => "Newsletters",
+            mxr_client::types::ScreenerDispositionData::PaperTrail => "Notices",
+            mxr_client::types::ScreenerDispositionData::Unknown => "unknown",
         };
         self.status_message = Some(format!("Screener: {pretty} {}", removed.sender_email));
         self.pending_screener_decisions
@@ -414,7 +415,7 @@ impl App {
         }
     }
 
-    pub fn selected_desk_row(&self) -> Option<&mxr_protocol::DeskRowData> {
+    pub fn selected_desk_row(&self) -> Option<&mxr_client::types::DeskRowData> {
         self.mailbox
             .desk_page
             .rows()
@@ -455,22 +456,22 @@ impl App {
         if !in_context {
             return false;
         }
-        if row.lane != mxr_protocol::DeskLaneKind::Due {
+        if row.lane != mxr_client::types::DeskLaneKind::Due {
             let thread_id = row.thread_id.clone();
-            self.queue_mode_done(mxr_protocol::ModeKindData::Messages, thread_id);
+            self.queue_mode_done(mxr_client::types::ModeKindData::Messages, thread_id);
             return true;
         }
-        let item = mxr_protocol::DeskDoneItemData {
+        let item = mxr_client::types::DeskDoneItemData {
             thread_id: row.thread_id.clone(),
             lane: Some(row.lane),
             commitment_id: row.commitment_id.clone(),
         };
         self.remove_desk_thread(&item.thread_id);
         self.queue_mutation(
-            Request::ResolveDeskItems {
+            Command::ResolveDeskItems(ops::ResolveDeskItems {
                 items: vec![item],
                 dry_run: false,
-            },
+            }),
             MutationEffect::RefreshPlaces("Done. Press u to undo".into()),
             "Putting it away...".into(),
         );
@@ -636,13 +637,13 @@ impl App {
         self.pending_mutation_queue.iter().any(|queued| {
             matches!(
                 &queued.request,
-                Request::Mutation {
+                Command::Mutation(ops::Mutation {
                     mutation: MutationCommand::SetRead {
                         message_ids,
                         read: queued_read,
                     },
                     ..
-                } if *queued_read == read
+                }) if *queued_read == read
                     && message_ids.len() == 1
                     && message_ids[0] == *message_id
             )
@@ -682,10 +683,11 @@ impl App {
         let snapshot = self.snapshot_for_effect(&optimistic_effect);
         self.apply_local_mutation_effect(&optimistic_effect);
         let id = self.queue_best_effort_mutation(
-            Request::mutation(MutationCommand::SetRead {
+            ops::Mutation::new(MutationCommand::SetRead {
                 message_ids: vec![envelope.id.clone()],
                 read: true,
-            }),
+            })
+            .into(),
             MutationEffect::StatusOnly("Marked message as read".into()),
             "Marking message as read...".into(),
         );
@@ -806,7 +808,7 @@ impl App {
         &mut self,
         thread: Thread,
         mut messages: Vec<Envelope>,
-        summary: Option<mxr_protocol::ThreadSummaryData>,
+        summary: Option<mxr_client::types::ThreadSummaryData>,
     ) {
         let thread_id = thread.id.clone();
         self.mailbox.in_flight_thread_fetch = None;

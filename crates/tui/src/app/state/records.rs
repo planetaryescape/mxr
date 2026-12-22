@@ -1,9 +1,9 @@
-use mxr_core::id::MessageId;
-use mxr_protocol::{
+use mxr_client::types::{
     ModeGuideData, RecordAnswerData, RecordAnswerListData, RecordChangeData, RecordData,
     RecordEditData, RecordExportData, RecordFilterData, RecordKindData, RecordLedgerData,
     RecordSubscriptionData, RecordSubscriptionsData,
 };
+use mxr_core::id::MessageId;
 
 pub const SUBSCRIPTIONS_CHIP: &str = "subscriptions";
 

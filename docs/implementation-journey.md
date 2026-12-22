@@ -96,7 +96,7 @@ Early development used **phase documents** (0 → 4) so agents and contributors 
 | Old plan | What actually won |
 |----------|-------------------|
 | mdBook under `docs/book/` | **Astro/starlight site** under `site/` (user docs + API explorer consuming OpenAPI) |
-| Publish many internal crates to crates.io | **Single user-facing CLI** install via git + release artifacts + Homebrew; internal crates stay private, and release archives include companion binaries used by `mxr` (`mxr-chime-player`, `mxr-mailmerge`) |
+| Publish many internal crates to crates.io | **Single user-facing CLI** install via git + release artifacts + Homebrew; crates.io carries only the Rust SDK (`mxr-client` and the four crates it needs), and release archives include companion binaries used by `mxr` (`mxr-chime-player`, `mxr-mailmerge`) |
 | Four-target musl matrix as mandatory | **Current matrix** in `.github/workflows/release.yml` (truth for what we build) |
 | `git-cliff` / commitlint as specified | **Whatever release automation we run today** (don’t treat old appendix as law) |
 | “Adapter kit” scaffolding in the long Phase 4 doc | **Principle unchanged:** adapters implement `MailSyncProvider` / `MailSendProvider`; community adapters are welcome but must respect crate boundaries |
@@ -217,7 +217,7 @@ Phase docs mapped features to addenda; today, use **`docs/blueprint/16-addendum.
 |---------------|------------|
 | Saved-search CLI under `mxr search --save` | `mxr saved add` / `mxr saved run` |
 | Docs in mdBook | `site/` Starlight docs |
-| crates.io publish of all workspace crates | Git + release binaries + Homebrew |
+| crates.io publish of all workspace crates | Git + release binaries + Homebrew; crates.io for the Rust SDK only |
 | Hybrid semantic doc § OCR | **No OCR** policy for semantic indexing |
 | Experimental bridge (permissive CORS, loose auth) | v0.5+ managed bridge: `/api/v1`, token + host allowlist + OpenAPI |
 

@@ -6,7 +6,7 @@ static WRITER: Mutex<()> = Mutex::new(());
 #[derive(Default, Serialize, Deserialize)]
 struct Recovery {
     #[serde(default)]
-    owners: HashMap<DraftId, mxr_protocol::ArchiveWorkspaceData>,
+    owners: HashMap<DraftId, mxr_client::types::ArchiveWorkspaceData>,
     #[serde(default)]
     compose: Option<(AccountId, std::path::PathBuf)>,
     #[serde(default)]
@@ -363,7 +363,7 @@ mod revision_owner_tests {
 #[cfg(not(test))]
 pub(crate) fn retain_owner(
     draft: &DraftId,
-    owner: &mxr_protocol::ArchiveWorkspaceData,
+    owner: &mxr_client::types::ArchiveWorkspaceData,
 ) -> std::io::Result<()> {
     let _lock = WRITER
         .lock()
@@ -382,25 +382,27 @@ pub(crate) fn retain_owner(
     write_recovery(&path(), &recovery)
 }
 
-pub(crate) fn owner_for_request(
-    request: &mxr_protocol::Request,
-) -> std::io::Result<Option<mxr_protocol::ArchiveWorkspaceData>> {
-    use mxr_protocol::Request;
+pub(crate) fn owner_for_command(
+    request: &mxr_client::Command,
+) -> std::io::Result<Option<mxr_client::types::ArchiveWorkspaceData>> {
+    use mxr_client::{ops, Command};
     let draft = match request {
-        Request::GetDraft { draft_id }
-        | Request::DeleteDraft { draft_id, .. }
-        | Request::SendStoredDraft { draft_id, .. }
-        | Request::ScheduleSend { draft_id, .. }
-        | Request::CancelScheduledSend { draft_id, .. } => Some(draft_id.clone()),
-        Request::SaveDraft { draft }
-        | Request::UpdateDraft { draft }
-        | Request::SaveDraftToServer { draft }
-        | Request::SuggestCollaborators { draft, .. }
-        | Request::ExtractDraftCommitments { draft }
-        | Request::SendDraft { draft, .. }
-        | Request::CheckDraftSafety { draft, .. } => Some(draft.id.clone()),
-        Request::GetSendOutcome { operation_id, .. }
-        | Request::RecoverSendOutcome { operation_id, .. } => operation_id
+        Command::GetDraft(ops::GetDraft { draft_id })
+        | Command::DeleteDraft(ops::DeleteDraft { draft_id, .. })
+        | Command::SendStoredDraft(ops::SendStoredDraft { draft_id, .. })
+        | Command::ScheduleSend(ops::ScheduleSend { draft_id, .. })
+        | Command::CancelScheduledSend(ops::CancelScheduledSend { draft_id, .. }) => {
+            Some(draft_id.clone())
+        }
+        Command::SaveDraft(ops::SaveDraft { draft })
+        | Command::UpdateDraft(ops::UpdateDraft { draft })
+        | Command::SaveDraftToServer(ops::SaveDraftToServer { draft })
+        | Command::SuggestCollaborators(ops::SuggestCollaborators { draft, .. })
+        | Command::ExtractDraftCommitments(ops::ExtractDraftCommitments { draft })
+        | Command::SendDraft(ops::SendDraft { draft, .. })
+        | Command::CheckDraftSafety(ops::CheckDraftSafety { draft, .. }) => Some(draft.id.clone()),
+        Command::GetSendOutcome(ops::GetSendOutcome { operation_id, .. })
+        | Command::RecoverSendOutcome(ops::RecoverSendOutcome { operation_id, .. }) => operation_id
             .strip_prefix("draft:")
             .unwrap_or(operation_id)
             .split(':')

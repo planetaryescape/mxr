@@ -1,36 +1,26 @@
 use super::*;
 use crate::app::ComposeAction;
+use mxr_client::testing::{FakeCall, FakeDaemon};
+use mxr_client::types::ArchiveWorkspaceData;
+use mxr_client::{ops, Command, Error, Reply};
 
-async fn next_owned_request(
-    rx: &mut tokio::sync::mpsc::UnboundedReceiver<crate::ipc::IpcRequest>,
-) -> crate::ipc::IpcRequest {
-    loop {
-        let request = rx.recv().await.unwrap();
-        if matches!(request.request, Request::GetArchiveWorkspace) {
-            request
-                .reply
-                .send(Ok(mxr_protocol::Response::Ok {
-                    data: mxr_protocol::ResponseData::ArchiveWorkspace {
-                        workspace: mxr_protocol::ArchiveWorkspaceData {
-                            workspace_id: "fixture-workspace".into(),
-                            recovery_generation: "fixture-generation".into(),
-                        },
-                    },
-                }))
-                .unwrap();
-            continue;
-        }
-        if !matches!(request.request, Request::ResolveSendFrom { .. }) {
-            assert_eq!(
-                request.expected_workspace,
-                Some(mxr_protocol::ArchiveWorkspaceData {
-                    workspace_id: "fixture-workspace".into(),
-                    recovery_generation: "fixture-generation".into(),
-                })
-            );
-        }
-        return request;
+fn fixture_daemon() -> (mxr_client::Mxr, FakeDaemon) {
+    let (mxr, daemon) = mxr_client::testing::daemon();
+    daemon.set_workspace(fixture_workspace());
+    (mxr, daemon)
+}
+
+fn fixture_workspace() -> ArchiveWorkspaceData {
+    ArchiveWorkspaceData {
+        workspace_id: "fixture-workspace".into(),
+        recovery_generation: "fixture-generation".into(),
     }
+}
+
+async fn next_owned_call(daemon: &mut FakeDaemon) -> FakeCall {
+    let call = daemon.next_call().await.unwrap();
+    assert_eq!(call.workspace(), Some(&fixture_workspace()));
+    call
 }
 
 #[tokio::test]
@@ -53,10 +43,12 @@ async fn compose_editor_success_opens_send_confirmation() {
         invite_reply: None,
     };
     let mut app = App::new();
-    let (bg, mut bg_rx) = mpsc::unbounded_channel::<crate::ipc::IpcRequest>();
+    let (bg, mut daemon) = mxr_client::testing::daemon();
     let drain = tokio::spawn(async move {
-        if let Some(req) = bg_rx.recv().await {
-            let _ = req.reply.send(Err(MxrError::Ipc("test fixture".into())));
+        if let Some(call) = daemon.next_call().await {
+            call.fail(Error::Disconnected {
+                message: "test fixture".into(),
+            });
         }
     });
 
@@ -186,18 +178,18 @@ fn ctrl_o_dispatches_send_with_override_token() {
 fn assert_override_dispatched(app: &App) {
     let queued = app.pending_mutation_queue.first().expect("mutation queued");
     match &queued.request {
-        Request::SendDraft {
+        Command::SendDraft(ops::SendDraft {
             override_safety_token,
             ..
-        } => {
+        }) => {
             assert_eq!(override_safety_token.as_deref(), Some("tok-override-9"));
         }
         other => panic!("expected SendDraft with override, got: {other:?}"),
     }
 }
 
-fn desk_row(lane: mxr_protocol::DeskLaneKind) -> mxr_protocol::DeskRowData {
-    mxr_protocol::DeskRowData {
+fn desk_row(lane: mxr_client::types::DeskLaneKind) -> mxr_client::types::DeskRowData {
+    mxr_client::types::DeskRowData {
         lane,
         account_id: mxr_core::AccountId::new(),
         thread_id: mxr_core::ThreadId::new(),
@@ -219,8 +211,8 @@ fn desk_row(lane: mxr_protocol::DeskLaneKind) -> mxr_protocol::DeskRowData {
     }
 }
 
-fn desk_with(rows: Vec<mxr_protocol::DeskRowData>) -> crate::app::DeskPageState {
-    use mxr_protocol::{DeskLaneData, DeskLaneKind};
+fn desk_with(rows: Vec<mxr_client::types::DeskRowData>) -> crate::app::DeskPageState {
+    use mxr_client::types::{DeskLaneData, DeskLaneKind};
     let lane = |kind: DeskLaneKind| {
         let rows: Vec<_> = rows.iter().filter(|r| r.lane == kind).cloned().collect();
         (
@@ -293,7 +285,7 @@ fn unsubscribe_opens_confirm_modal_and_scopes_archive_to_sender_and_account() {
         .contains(&same_sender_same_account.id));
 }
 
-fn requested(app: &App) -> Vec<Request> {
+fn requested(app: &App) -> Vec<Command> {
     app.pending_mutation_queue
         .iter()
         .map(|queued| queued.request.clone())
@@ -308,7 +300,7 @@ fn requested(app: &App) -> Vec<Request> {
 
 #[test]
 fn trash_on_a_desk_row_targets_that_rows_messages() {
-    use mxr_protocol::DeskLaneKind;
+    use mxr_client::types::DeskLaneKind;
     let mut app = App::new();
     let unrelated = make_test_envelopes(1).remove(0);
     app.mailbox.envelopes = vec![unrelated.clone()];
@@ -323,7 +315,7 @@ fn trash_on_a_desk_row_targets_that_rows_messages() {
     assert!(
         matches!(
             queued.as_slice(),
-            [Request::Mutation { mutation: MutationCommand::Trash { message_ids }, .. }]
+            [Command::Mutation(ops::Mutation { mutation: MutationCommand::Trash { message_ids }, .. })]
                 if message_ids == &owed.message_ids && !message_ids.contains(&unrelated.id)
         ),
         "{queued:?}"
@@ -338,7 +330,7 @@ fn trash_on_a_desk_row_targets_that_rows_messages() {
     assert!(
         matches!(
             requested(&app).as_slice(),
-            [Request::Mutation { mutation: MutationCommand::Star { message_ids, starred: false }, .. }]
+            [Command::Mutation(ops::Mutation { mutation: MutationCommand::Star { message_ids, starred: false }, .. })]
                 if message_ids == &owed.message_ids
         ),
         "{:?}",
@@ -396,7 +388,9 @@ fn send_failure_key_result_path_reopens_the_same_reviewed_file() {
     app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE));
     let queued = app.pending_mutation_queue.pop().unwrap();
     assert!(app.compose.pending_send_confirm.is_none());
-    assert!(matches!(&queued.request, Request::SendDraft { draft, .. } if draft.id == draft_id));
+    assert!(
+        matches!(&queued.request, Command::SendDraft(ops::SendDraft { draft, .. }) if draft.id == draft_id)
+    );
     app.finish_pending_mutation(queued.id);
     app.handle_mutation_failure_result(
         queued.id,
@@ -518,9 +512,9 @@ fn last_send_outcome_uses_a_durable_modal_without_mutation_status() {
     let queued = app.take_pending_platform_dispatch();
     assert_eq!(queued.len(), 1);
     assert!(
-        matches!(&queued[0].request, mxr_protocol::Request::GetSendOutcome {
+        matches!(&queued[0].request, Command::GetSendOutcome(ops::GetSendOutcome {
         account_id, operation_id
-    } if *account_id == account && *operation_id == identity.operation_id)
+    }) if *account_id == account && *operation_id == identity.operation_id)
     );
 
     let outcome = mxr_core::DraftSendOutcome {
@@ -533,7 +527,7 @@ fn last_send_outcome_uses_a_durable_modal_without_mutation_status() {
         rfc2822_message_id: None,
         recovery: None,
     };
-    let body = super::super::format_platform_response(&mxr_protocol::ResponseData::SendOutcome {
+    let body = super::super::format_platform_response(&Reply::SendOutcome {
         outcome: Some(outcome),
     });
     app.modals.platform.set_body(body);
@@ -571,47 +565,33 @@ async fn alternate_compose_actions_block_unknown_or_accepted_before_persistence(
         app.compose.pending_send_confirm = Some(recovery_pending(file.clone()));
         app.handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
         let queued = app.pending_mutation_queue.pop().unwrap();
-        let Request::SaveDraftToServer { draft } = queued.request else {
+        let Command::SaveDraftToServer(ops::SaveDraftToServer { draft }) = queued.request else {
             panic!("save")
         };
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<crate::ipc::IpcRequest>();
+        let (mxr, mut daemon) = fixture_daemon();
         let account = draft.account_id.clone();
         let id = draft.id.clone();
         let server = tokio::spawn(async move {
-            let discovery = rx.recv().await.unwrap();
-            assert!(matches!(discovery.request, Request::GetArchiveWorkspace));
-            discovery
-                .reply
-                .send(Ok(mxr_protocol::Response::Ok {
-                    data: mxr_protocol::ResponseData::ArchiveWorkspace {
-                        workspace: mxr_protocol::ArchiveWorkspaceData {
-                            workspace_id: "fixture-workspace".into(),
-                            recovery_generation: "fixture-generation".into(),
-                        },
-                    },
-                }))
-                .unwrap();
-            let q = next_owned_request(&mut rx).await;
-            assert!(matches!(q.request, Request::GetSendOutcome { .. }));
-            q.reply
-                .send(Ok(mxr_protocol::Response::Ok {
-                    data: mxr_protocol::ResponseData::SendOutcome {
-                        outcome: Some(mxr_core::DraftSendOutcome {
-                            identity: mxr_core::SendIdentity::for_revision(&id, 1),
-                            draft_id: id,
-                            account_id: account,
-                            state,
-                            local_message_id: None,
-                            provider_message_id: None,
-                            rfc2822_message_id: None,
-                            recovery: None,
-                        }),
-                    },
-                }))
-                .unwrap();
-            assert!(rx.recv().await.is_none());
+            let q = next_owned_call(&mut daemon).await;
+            assert!(matches!(
+                q.command(),
+                Command::GetSendOutcome(ops::GetSendOutcome { .. })
+            ));
+            q.reply(Reply::SendOutcome {
+                outcome: Some(mxr_core::DraftSendOutcome {
+                    identity: mxr_core::SendIdentity::for_revision(&id, 1),
+                    draft_id: id,
+                    account_id: account,
+                    state,
+                    local_message_id: None,
+                    provider_message_id: None,
+                    rfc2822_message_id: None,
+                    recovery: None,
+                }),
+            });
+            assert!(daemon.next_call().await.is_none());
         });
-        let error = crate::compose_persistence::prepare_reviewed_compose(&tx, draft, &file)
+        let error = crate::compose_persistence::prepare_reviewed_compose(&mxr, draft, &file)
             .await
             .unwrap_err();
         app.finish_pending_mutation(queued.id);
@@ -619,7 +599,7 @@ async fn alternate_compose_actions_block_unknown_or_accepted_before_persistence(
         assert!(file.exists());
         assert!(app.take_pending_draft_cleanup().is_empty());
         assert!(app.compose.pending_send_confirm.is_some());
-        drop(tx);
+        drop(mxr);
         server.await.unwrap();
     }
 }
@@ -635,34 +615,32 @@ async fn stale_provider_save_keeps_edited_file_and_has_no_provider_effect() {
     app.compose.pending_send_confirm = Some(pending);
     app.handle_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE));
     let queued = app.pending_mutation_queue.pop().unwrap();
-    let Request::SaveDraftToServer { draft } = queued.request else {
+    let Command::SaveDraftToServer(ops::SaveDraftToServer { draft }) = queued.request else {
         panic!("save")
     };
     assert_eq!(draft.revision, Some(2));
     let mut newer = draft.clone();
     newer.revision = Some(3);
     newer.content = mxr_core::DraftContent::markdown("another writer's text");
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<crate::ipc::IpcRequest>();
+    let (mxr, mut daemon) = fixture_daemon();
     let server = tokio::spawn(async move {
         for _ in 0..2 {
-            let q = next_owned_request(&mut rx).await;
-            assert!(matches!(q.request, Request::GetSendOutcome { .. }));
-            q.reply
-                .send(Ok(mxr_protocol::Response::Ok {
-                    data: mxr_protocol::ResponseData::SendOutcome { outcome: None },
-                }))
-                .unwrap();
+            let q = next_owned_call(&mut daemon).await;
+            assert!(matches!(
+                q.command(),
+                Command::GetSendOutcome(ops::GetSendOutcome { .. })
+            ));
+            q.reply(Reply::SendOutcome { outcome: None });
         }
-        let q = next_owned_request(&mut rx).await;
-        assert!(matches!(q.request, Request::GetDraft { .. }));
-        q.reply
-            .send(Ok(mxr_protocol::Response::Ok {
-                data: mxr_protocol::ResponseData::Draft { draft: newer },
-            }))
-            .unwrap();
-        assert!(rx.recv().await.is_none());
+        let q = next_owned_call(&mut daemon).await;
+        assert!(matches!(
+            q.command(),
+            Command::GetDraft(ops::GetDraft { .. })
+        ));
+        q.reply(Reply::Draft { draft: newer });
+        assert!(daemon.next_call().await.is_none());
     });
-    let error = crate::compose_persistence::prepare_reviewed_compose(&tx, draft, &file)
+    let error = crate::compose_persistence::prepare_reviewed_compose(&mxr, draft, &file)
         .await
         .unwrap_err();
     assert!(error.to_string().contains("stale"));
@@ -671,7 +649,7 @@ async fn stale_provider_save_keeps_edited_file_and_has_no_provider_effect() {
     assert_eq!(std::fs::read_to_string(file).unwrap(), "unsaved edit");
     assert!(app.take_pending_draft_cleanup().is_empty());
     assert!(app.compose.pending_send_confirm.is_some());
-    drop(tx);
+    drop(mxr);
     server.await.unwrap();
 }
 
@@ -779,11 +757,11 @@ fn sending_a_resumed_draft_sends_that_stored_draft_as_saved() {
     app.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE));
     let queued = app.pending_mutation_queue.pop().expect("a send is queued");
     match &queued.request {
-        Request::SendDraft {
+        Command::SendDraft(ops::SendDraft {
             draft,
             send_identity: Some(identity),
             ..
-        } => {
+        }) => {
             assert_eq!(draft.id, stored.id);
             assert_eq!(draft.revision, Some(4));
             assert_eq!(draft.managed_attachments, Some(vec![]));
@@ -817,7 +795,7 @@ fn c_adds_the_suggested_person_to_cc_and_ctrl_a_says_where_it_went() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = App::new();
     let mut pending = recovery_pending(directory.path().join("reply.md"));
-    pending.suggested_collaborators = vec![mxr_protocol::SuggestedRecipientData {
+    pending.suggested_collaborators = vec![mxr_client::types::SuggestedRecipientData {
         email: "ana@example.com".into(),
         display_name: None,
         reason: "often copied".into(),

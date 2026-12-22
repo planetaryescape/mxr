@@ -1,14 +1,15 @@
 use super::*;
 use crate::app::state::{FocusItem, FocusPageState, FocusReply, FocusReturn, FocusSource};
+use mxr_client::types::{DeskLaneData, DeskLaneKind, DeskRowData, PeopleSplitData};
+use mxr_client::{ops, Command};
 use mxr_core::types::{DraftIntent, Envelope};
 use mxr_core::ThreadId;
-use mxr_protocol::{DeskLaneData, DeskLaneKind, DeskRowData, PeopleSplitData};
 use std::path::Path;
 
 const FOCUS_LANE_LIMIT: u32 = 5000;
 
-pub(crate) fn focus_desk_request() -> Request {
-    Request::GetDesk {
+pub(crate) fn focus_desk_request() -> ops::GetDesk {
+    ops::GetDesk {
         account_id: None,
         lane_limit: FOCUS_LANE_LIMIT,
     }
@@ -270,14 +271,14 @@ impl App {
         let Some(item) = self.mailbox.focus_page.current().cloned() else {
             return;
         };
-        let request = Request::ResolveDeskItems {
-            items: vec![mxr_protocol::DeskDoneItemData {
+        let request = Command::ResolveDeskItems(ops::ResolveDeskItems {
+            items: vec![mxr_client::types::DeskDoneItemData {
                 thread_id: item.thread_id.clone(),
                 lane: (item.source == FocusSource::Owed).then_some(DeskLaneKind::Owed),
                 commitment_id: None,
             }],
             dry_run: false,
-        };
+        });
         self.mailbox.focus_page.handled(&item.thread_id);
         let id = self.queue_mutation(
             request,

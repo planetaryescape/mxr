@@ -41,6 +41,16 @@ if ! grep -Fq 'bash scripts/ci_workflow_test.sh' <<<"$release_gates_block"; then
   exit 1
 fi
 
+raycast_block="$(sed -n '/^  raycast:/,/^  web-tests:/p' "$workflow")"
+if ! grep -Fq 'runs-on: macos-26' <<<"$raycast_block"; then
+  echo "Raycast Typecheck and Tests must run on macos-26 so ray build can compile the AppKit Swift package." >&2
+  exit 1
+fi
+if ! grep -Fq 'npm run typecheck' <<<"$raycast_block" || ! grep -Fq 'npm test' <<<"$raycast_block"; then
+  echo "Raycast Typecheck and Tests must install, typecheck, and test the extension." >&2
+  exit 1
+fi
+
 web_tests_block="$(sed -n '/^  web-tests:/,/^  web-e2e:/p' "$workflow")"
 if ! grep -Fq "if: needs.changes.outputs.web == 'true' || needs.changes.outputs.expensive == 'true'" <<<"$web_tests_block"; then
   echo "Web Unit Tests must use the web change-scope output." >&2

@@ -87,6 +87,9 @@ classify_path() {
       web=true
       ;;
     # The Raycast extension and TypeScript SDK share generated bridge types.
+    # A release-please changelog bump does not change those types.
+    packages/mxr-client/CHANGELOG.md)
+      ;;
     apps/raycast/*|packages/mxr-client/*|scripts/check-mxr-client.sh)
       web=true
       ;;
@@ -112,11 +115,12 @@ classify_path() {
   esac
 }
 
-# A release-please merge bumps the workspace version in Cargo.toml and every
-# workspace crate's entry in Cargo.lock (release-please-config.json). Nothing
-# compiles differently, so those manifests alone don't start the Rust suites.
-# Compared with the versions blanked, so a dependency, feature or checksum
-# change in the same diff still counts.
+# A release-please merge bumps the workspace version in Cargo.toml, every
+# workspace crate's entry in Cargo.lock, and packages/mxr-client/package.json
+# (release-please-config.json). Nothing compiles differently, so those
+# manifests alone don't start the Rust or web suites. Compared with the
+# versions blanked, so a dependency, feature or checksum change in the same
+# diff still counts.
 normalize_lock() {
   awk 'BEGIN { RS = ""; ORS = "\n\n" }
     !/\nsource = / && /\nname = "mxr(-[a-z0-9-]+)?"\n/ { sub(/\nversion = "[^"]*"/, "\nversion = \"*\"") }
@@ -129,11 +133,16 @@ normalize_manifest() {
     { print }'
 }
 
+normalize_mxr_client_package() {
+  python3 -c 'import json,sys; data=json.load(sys.stdin); data["version"]="*"; json.dump(data, sys.stdout, sort_keys=True, separators=(",", ":"))'
+}
+
 version_only_manifest() {
   local path="$1" normalize before after
   case "$path" in
     Cargo.lock) normalize=normalize_lock ;;
     Cargo.toml | crates/*/Cargo.toml) normalize=normalize_manifest ;;
+    packages/mxr-client/package.json) normalize=normalize_mxr_client_package ;;
     *) return 1 ;;
   esac
   before="$(git show "${base}:${path}")" || return 1

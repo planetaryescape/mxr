@@ -220,9 +220,11 @@ write_release_files() {
   printf '# generated\nversion = 4\n\n[[package]]\nname = "mxr"\nversion = "%s"\ndependencies = [\n "mxr-core",\n "serde",\n]\n\n[[package]]\nname = "mxr-core"\nversion = "%s"\n\n[[package]]\nname = "serde"\nversion = "%s"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "%s"\n' \
     "$version" "$version" "$serde_version" "$serde_checksum" >Cargo.lock
   printf '{\n  ".": "%s"\n}\n' "$version" >.release-please-manifest.json
-  mkdir -p site/public
+  mkdir -p site/public packages/mxr-client
   printf '{\n  "info": {\n    "version": "%s"\n  }\n}\n' "$version" >site/public/openapi.json
   echo "## $version" >>CHANGELOG.md
+  printf '{\n  "name": "mxr-client",\n  "version": "%s"\n}\n' "$version" >packages/mxr-client/package.json
+  echo "## $version" >>packages/mxr-client/CHANGELOG.md
 }
 
 reset_fixture
@@ -245,6 +247,14 @@ write_release_files 0.6.2 1.0.1 aaaa
 printf 'tokio = "1"\n' >>Cargo.toml
 commit_all 'chore(main): release 0.6.2'
 assert_scope push "$release_base" HEAD true false false true false false
+
+# A TypeScript SDK version bump with another package.json field still needs
+# the web suites, including Raycast.
+git reset -q --hard "$release_base"
+write_release_files 0.6.2 1.0.1 aaaa
+printf '{\n  "name": "mxr-client",\n  "version": "0.6.2",\n  "description": "changed"\n}\n' >packages/mxr-client/package.json
+commit_all 'chore(main): release 0.6.2'
+assert_scope push "$release_base" HEAD false true false true false false
 
 reset_fixture
 mkdir -p packages/mail-threading/src

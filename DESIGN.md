@@ -136,6 +136,10 @@ walkthrough so the result stays in view.
 Keep the page within 84rem. Alternate text and examples on desktop.
 Stack the hero at 960px and the other sections at 900px.
 
+Open the sections with the launch film, across the full content width.
+Load it only when the reader presses play. Keep captions available but
+off by default.
+
 1. Show how working with email resembles working with files.
    Link the timing for the failed-build query to the search guide.
    Plot the recorded samples. Include the workload, number of runs

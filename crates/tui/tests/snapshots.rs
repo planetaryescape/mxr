@@ -1,6 +1,7 @@
+use mxr_client::ops;
+use mxr_client::types::MutationCommand;
 use mxr_compose::frontmatter::ComposeFrontmatter;
 use mxr_core::id::{AccountId, MessageId};
-use mxr_protocol::{MutationCommand, Request};
 use mxr_test_support::render_to_string;
 use mxr_tui::app::{MutationEffect, PendingBulkConfirm, PendingSend, PendingSendMode};
 use mxr_tui::ui::bulk_confirm_modal::draw as draw_bulk_confirm_modal;
@@ -62,9 +63,10 @@ fn bulk_confirm_snapshot() {
     let pending = PendingBulkConfirm {
         title: "Archive messages".into(),
         detail: "Archive 3 selected messages?".into(),
-        request: Request::mutation(MutationCommand::Archive {
+        request: ops::Mutation::new(MutationCommand::Archive {
             message_ids: vec![MessageId::new()],
-        }),
+        })
+        .into(),
         effect: MutationEffect::RefreshList,
         optimistic_effect: None,
         status_message: "Archiving...".into(),

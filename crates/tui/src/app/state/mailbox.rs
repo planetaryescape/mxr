@@ -170,7 +170,7 @@ pub enum SidebarHeader {
 #[derive(Debug, Clone)]
 pub enum SidebarItem {
     Header(SidebarHeader),
-    Account(Box<mxr_protocol::AccountSummaryData>),
+    Account(Box<mxr_client::types::AccountSummaryData>),
     AllMail,
     Starred,
     Subscriptions,
@@ -227,33 +227,33 @@ pub struct SnoozedPageState {
 
 #[derive(Debug, Clone, Default)]
 pub struct OwedRepliesPageState {
-    pub entries: Vec<mxr_protocol::OwedReplyRowData>,
-    pub people: Option<mxr_protocol::PeopleSplitData>,
+    pub entries: Vec<mxr_client::types::OwedReplyRowData>,
+    pub people: Option<mxr_client::types::PeopleSplitData>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct DeskPageState {
-    pub lanes: Vec<(mxr_protocol::DeskLaneKind, mxr_protocol::DeskLaneData)>,
-    pub elsewhere: mxr_protocol::DeskElsewhereData,
+    pub lanes: Vec<(
+        mxr_client::types::DeskLaneKind,
+        mxr_client::types::DeskLaneData,
+    )>,
+    pub elsewhere: mxr_client::types::DeskElsewhereData,
     pub loaded: bool,
     pub low_tide: bool,
 }
 
-impl DeskPageState {
-    pub fn from_response(data: mxr_protocol::ResponseData) -> Option<Self> {
-        use mxr_protocol::DeskLaneKind;
-        let mxr_protocol::ResponseData::Desk {
+impl From<mxr_client::replies::Desk> for DeskPageState {
+    fn from(desk: mxr_client::replies::Desk) -> Self {
+        use mxr_client::types::DeskLaneKind;
+        let mxr_client::replies::Desk {
             owed,
             due,
             waiting,
             people_new,
             elsewhere,
             ..
-        } = data
-        else {
-            return None;
-        };
-        Some(Self {
+        } = desk;
+        Self {
             lanes: vec![
                 (DeskLaneKind::Owed, owed),
                 (DeskLaneKind::Due, due),
@@ -263,10 +263,12 @@ impl DeskPageState {
             elsewhere,
             loaded: true,
             low_tide: false,
-        })
+        }
     }
+}
 
-    pub fn rows(&self) -> impl Iterator<Item = &mxr_protocol::DeskRowData> {
+impl DeskPageState {
+    pub fn rows(&self) -> impl Iterator<Item = &mxr_client::types::DeskRowData> {
         self.lanes.iter().flat_map(|(_, lane)| lane.rows.iter())
     }
 
@@ -284,7 +286,7 @@ impl DeskPageState {
     }
 
     pub fn work_count(&self) -> usize {
-        use mxr_protocol::DeskLaneKind;
+        use mxr_client::types::DeskLaneKind;
         self.lanes
             .iter()
             .filter(|(kind, _)| matches!(kind, DeskLaneKind::Owed | DeskLaneKind::Due))
@@ -302,7 +304,7 @@ pub struct SweepTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingSweepConfirm {
     pub target: SweepTarget,
-    pub preview: mxr_protocol::SweepPreviewData,
+    pub preview: mxr_client::types::SweepPreviewData,
     pub sweep_focused: bool,
 }
 
@@ -311,13 +313,13 @@ pub struct SenderKindMenu {
     pub account_id: mxr_core::AccountId,
     pub sender_email: String,
     pub display: String,
-    pub current: mxr_protocol::MailKindData,
+    pub current: mxr_client::types::MailKindData,
     pub selected: usize,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct CalendarInvitesPageState {
-    pub entries: Vec<mxr_protocol::CalendarInviteData>,
+    pub entries: Vec<mxr_client::types::CalendarInviteData>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -380,8 +382,8 @@ pub struct MailboxState {
     pub thread_summary: Option<ThreadSummaryPreview>,
     pub thread_summary_in_flight: HashSet<mxr_core::ThreadId>,
     pub thread_summary_error: Option<String>,
-    pub thread_context: Option<mxr_protocol::ThreadContextData>,
-    pub thread_gist: Option<mxr_protocol::ThreadGistData>,
+    pub thread_context: Option<mxr_client::types::ThreadContextData>,
+    pub thread_gist: Option<mxr_client::types::ThreadGistData>,
     pub thread_selected_index: usize,
     pub message_scroll_offset: u16,
     pub body_cache: HashMap<MessageId, MessageBody>,
@@ -409,7 +411,7 @@ pub struct MailboxState {
     pub reading_page: super::ReadingPageState,
     pub updates_page: super::UpdatesPageState,
     pub focus_page: super::FocusPageState,
-    pub rail: Option<mxr_protocol::RailData>,
+    pub rail: Option<mxr_client::types::RailData>,
     pub pending_rail_refresh: bool,
     pub calendar_invites_page: CalendarInvitesPageState,
     pub active_label: Option<mxr_core::LabelId>,

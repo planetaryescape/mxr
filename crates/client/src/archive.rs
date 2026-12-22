@@ -148,7 +148,8 @@ impl IpcConnection {
                 self.default_timeout,
             )
             .await?;
-        let ResponseData::ArchiveOperation { operation } = crate::into_data(response)? else {
+        let ResponseData::ArchiveOperation { operation } = crate::connection::into_data(response)?
+        else {
             return Err(ClientError::Io(io::Error::other(
                 "Unexpected Archive preview response",
             )));

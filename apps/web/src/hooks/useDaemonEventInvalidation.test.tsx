@@ -77,6 +77,20 @@ describe("useDaemonEventInvalidation", () => {
     expect(invalidatedKeys()).toContain(JSON.stringify(["deliveries"]));
   });
 
+  test("mail changed by another client refreshes the lists and counts", () => {
+    vi.useFakeTimers();
+    try {
+      const { emit, invalidatedKeys } = setup();
+      emit({ type: "MailChanged" });
+      vi.runAllTimers();
+      expect(invalidatedKeys()).toEqual(
+        expect.arrayContaining([JSON.stringify(["mailbox"]), JSON.stringify(["shell"])]),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("important breakthrough invalidates now and deliveries immediately", () => {
     const { emit, invalidatedKeys } = setup();
     emit({

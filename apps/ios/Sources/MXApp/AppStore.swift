@@ -1138,6 +1138,7 @@ public final class AppStore {
                 lastErrorBanner = "Server is restarting. Reconnecting."
             } else if ev.event == "NewMessages"
                 || ev.event == "ModesChanged"
+                || ev.event == "MailChanged"
                 || ev.event == "ImportantBreakthrough"
                 || ev.event == "SyncCompleted"
                 || ev.event == "MessageUnsnoozed"

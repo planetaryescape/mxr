@@ -24277,6 +24277,21 @@
           },
           {
             "type": "object",
+            "description": "Messages, or the labels on them, changed: archived, read, starred,\nmoved, undone, arrived or deleted, by any client or by a sync. Sent once\nfor a burst of changes. Clients read their lists and counts again. Names\nno account because it carries no mail.",
+            "required": [
+              "event"
+            ],
+            "properties": {
+              "event": {
+                "type": "string",
+                "enum": [
+                  "MailChanged"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Any event this build has no variant for, so a client built from here on\nskips a newer daemon's later events instead of failing to decode the\nframe and dropping the connection. The daemon never sends it. Clients\nignore it.",
             "required": [
               "event"

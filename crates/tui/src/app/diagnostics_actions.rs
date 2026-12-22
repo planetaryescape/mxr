@@ -1,10 +1,11 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(crate) fn apply_recovery_preview_result(
         &mut self,
-        owner: mxr_protocol::ArchiveWorkspaceData,
-        request: mxr_protocol::Request,
+        owner: mxr_client::types::ArchiveWorkspaceData,
+        request: mxr_client::Command,
         action: mxr_core::RecoveryActionData,
     ) {
         let action_status_matches_owner = action.status.workspace_id == owner.workspace_id
@@ -13,9 +14,9 @@ impl App {
             Err("Selected workspace changed while previewing recovery. Refresh status and preview again.")
         } else {
             match request {
-                mxr_protocol::Request::ActivateRecovery {
+                Command::ActivateRecovery(ops::ActivateRecovery {
                     expected_workspace, ..
-                } if expected_workspace.workspace_id == owner.workspace_id
+                }) if expected_workspace.workspace_id == owner.workspace_id
                     && expected_workspace.recovery_generation == owner.recovery_generation
                     && action.status.restore_pending =>
                 {
@@ -23,12 +24,12 @@ impl App {
                         owner: owner.clone(),
                     })
                 }
-                mxr_protocol::Request::PrepareRecoveredDraft {
+                Command::PrepareRecoveredDraft(ops::PrepareRecoveredDraft {
                     draft_id,
                     expected_revision,
                     expected_workspace,
                     ..
-                } if expected_workspace.workspace_id == owner.workspace_id
+                }) if expected_workspace.workspace_id == owner.workspace_id
                     && expected_workspace.recovery_generation == owner.recovery_generation =>
                 {
                     match action.prepared_draft {
@@ -125,16 +126,16 @@ impl App {
                     .as_ref()
                     .filter(|r| r.restore_pending)
                 {
-                    let owner = mxr_protocol::ArchiveWorkspaceData {
+                    let owner = mxr_client::types::ArchiveWorkspaceData {
                         workspace_id: recovery.workspace_id.clone(),
                         recovery_generation: recovery.recovery_generation.clone(),
                     };
                     self.diagnostics.pending_recovery_request = Some((
-                        mxr_protocol::Request::ActivateRecovery {
+                        Command::ActivateRecovery(ops::ActivateRecovery {
                             expected_workspace: owner.clone(),
                             source_owner_stopped: true,
                             dry_run: true,
-                        },
+                        }),
                         owner,
                     ));
                     self.status_message = Some(
@@ -158,7 +159,7 @@ impl App {
                     );
                     return;
                 };
-                let current = mxr_protocol::ArchiveWorkspaceData {
+                let current = mxr_client::types::ArchiveWorkspaceData {
                     workspace_id: recovery.workspace_id.clone(),
                     recovery_generation: recovery.recovery_generation.clone(),
                 };
@@ -180,11 +181,11 @@ impl App {
                     return;
                 }
                 self.diagnostics.pending_recovery_request = Some((
-                    mxr_protocol::Request::ActivateRecovery {
+                    Command::ActivateRecovery(ops::ActivateRecovery {
                         expected_workspace: owner.clone(),
                         source_owner_stopped: true,
                         dry_run: false,
-                    },
+                    }),
                     owner.clone(),
                 ));
                 self.status_message =
@@ -214,17 +215,17 @@ impl App {
                         Some("This original already has a prepared new draft.".into());
                     return;
                 }
-                let owner = mxr_protocol::ArchiveWorkspaceData {
+                let owner = mxr_client::types::ArchiveWorkspaceData {
                     workspace_id: recovery.workspace_id.clone(),
                     recovery_generation: recovery.recovery_generation.clone(),
                 };
                 self.diagnostics.pending_recovery_request = Some((
-                    mxr_protocol::Request::PrepareRecoveredDraft {
+                    Command::PrepareRecoveredDraft(ops::PrepareRecoveredDraft {
                         draft_id: draft.draft_id.clone(),
                         expected_revision: draft.revision,
                         expected_workspace: owner.clone(),
                         dry_run: true,
-                    },
+                    }),
                     owner,
                 ));
                 self.status_message =
@@ -242,7 +243,7 @@ impl App {
                         Some("Refresh recovery status before confirming a prepared draft.".into());
                     return;
                 };
-                let current = mxr_protocol::ArchiveWorkspaceData {
+                let current = mxr_client::types::ArchiveWorkspaceData {
                     workspace_id: recovery.workspace_id.clone(),
                     recovery_generation: recovery.recovery_generation.clone(),
                 };
@@ -269,12 +270,12 @@ impl App {
                     return;
                 }
                 self.diagnostics.pending_recovery_request = Some((
-                    mxr_protocol::Request::PrepareRecoveredDraft {
+                    Command::PrepareRecoveredDraft(ops::PrepareRecoveredDraft {
                         draft_id: draft_id.clone(),
                         expected_revision: *revision,
                         expected_workspace: owner.clone(),
                         dry_run: false,
-                    },
+                    }),
                     owner.clone(),
                 ));
                 self.status_message = Some(

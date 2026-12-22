@@ -1,11 +1,11 @@
-use crate::ipc::{ipc_call, IpcRequest};
+use crate::ipc::ipc_call;
+use mxr_client::{ops, Command, Mxr};
 use mxr_core::{Draft, MxrError, SendIdentity, SendOutcomeState};
-use mxr_protocol::{Request, Response, ResponseData};
+
 use std::path::Path;
-use tokio::sync::mpsc;
 
 pub(crate) async fn prepare_reviewed_compose(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     mut draft: Draft,
     file: &Path,
 ) -> Result<(Draft, SendIdentity), MxrError> {
@@ -22,52 +22,26 @@ pub(crate) async fn prepare_reviewed_compose(
     let identity =
         retained.map_or_else(|| SendIdentity::for_draft(&draft), |(_, identity)| identity);
     draft.revision = Some(identity.expected_revision);
-    match ipc_call(
+    let outcome = ipc_call(
         bg,
-        Request::GetSendOutcome {
+        ops::GetSendOutcome {
             account_id: draft.account_id.clone(),
             operation_id: format!("draft:{}", draft.id),
         },
     )
-    .await?
-    {
-        Response::Ok {
-            data: ResponseData::SendOutcome {
-                outcome: Some(outcome),
-            },
-        } if outcome.state == SendOutcomeState::Waiting => {
+    .await?;
+    match outcome.map(|outcome| outcome.state) {
+        Some(SendOutcomeState::Waiting) => {
             return Err(MxrError::Ipc("Approved send is waiting for the provider and will retry automatically. Check its retained outcome before changing this compose file or scheduling another send.".into()));
         }
-        Response::Ok {
-            data: ResponseData::SendOutcome {
-                outcome: Some(outcome),
-            },
-        } if matches!(
-            outcome.state,
-            SendOutcomeState::Unknown | SendOutcomeState::Accepted
-        ) =>
-        {
+        Some(SendOutcomeState::Unknown | SendOutcomeState::Accepted) => {
             return Err(MxrError::Ipc("This draft may already have been sent; check its outcome before saving or scheduling. Do not resend.".into()));
         }
-        Response::Ok {
-            data: ResponseData::SendOutcome { .. },
-        } => {}
-        Response::Error { message, .. } => return Err(MxrError::Ipc(message)),
-        _ => return Err(MxrError::Ipc("Unexpected send outcome response".into())),
+        Some(SendOutcomeState::NotAccepted) | None => {}
     }
     let (draft, mut identity) =
         crate::send_recovery::prepare_reviewed_send(bg, draft, identity).await?;
-    let draft = match ipc_call(bg, Request::SaveDraft { draft }).await? {
-        Response::Ok {
-            data: ResponseData::Draft { draft },
-        } => draft,
-        Response::Error { message, .. } => return Err(MxrError::Ipc(message)),
-        _ => {
-            return Err(MxrError::Ipc(
-                "Unexpected canonical draft save response".into(),
-            ))
-        }
-    };
+    let draft = ipc_call(bg, ops::SaveDraft { draft }).await?;
     identity.expected_revision = draft
         .revision
         .ok_or_else(|| MxrError::Ipc("Saved draft has no reviewed revision".into()))?;
@@ -85,18 +59,18 @@ pub(crate) async fn prepare_reviewed_compose(
 }
 
 pub(crate) async fn prepare_compose_schedule(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     pending: &mut crate::app::PendingPlatformDispatch,
 ) -> Result<Option<(mxr_core::AccountId, SendIdentity, mxr_core::DraftId)>, MxrError> {
     let Some(compose) = &pending.compose else {
         return Ok(None);
     };
-    let Request::ScheduleSend {
+    let Command::ScheduleSend(ops::ScheduleSend {
         managed_attachments_reviewed: _,
         draft_id,
         send_at,
         ..
-    } = &pending.request
+    }) = &pending.request
     else {
         return Ok(None);
     };
@@ -104,20 +78,20 @@ pub(crate) async fn prepare_compose_schedule(
         .prelude
         .iter()
         .find_map(|request| match request {
-            Request::SaveDraft { draft } => Some(draft.clone()),
+            Command::SaveDraft(ops::SaveDraft { draft }) => Some(draft.clone()),
             _ => None,
         })
         .ok_or_else(|| MxrError::Ipc("Missing reviewed schedule draft".into()))?;
     let draft_id = draft_id.clone();
     let send_at = *send_at;
     let (draft, identity) = prepare_reviewed_compose(bg, draft, &compose.draft_path).await?;
-    pending.request = Request::ScheduleSend {
+    pending.request = Command::ScheduleSend(ops::ScheduleSend {
         managed_attachments_reviewed: true,
         draft_id: draft_id.clone(),
         send_at,
         expected_revision: draft.revision,
         undo_window: false,
-    };
+    });
     pending.prelude.clear();
     #[cfg(not(test))]
     crate::send_recovery_state::retain_schedule_query(&draft.account_id, &draft.id, &identity)

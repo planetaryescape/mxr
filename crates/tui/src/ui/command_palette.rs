@@ -71,7 +71,7 @@ impl CommandPalette {
     pub fn toggle_with_archive_operations(
         &mut self,
         context: UiContext,
-        operations: &[mxr_protocol::ArchiveOperationData],
+        operations: &[mxr_client::types::ArchiveOperationData],
     ) {
         self.visible = !self.visible;
         if self.visible {
@@ -406,7 +406,7 @@ fn match_score(command: &PaletteCommand, query: &str) -> Option<u8> {
     None
 }
 
-fn archive_operations(data_dir: &std::path::Path) -> Vec<mxr_protocol::ArchiveOperationData> {
+fn archive_operations(data_dir: &std::path::Path) -> Vec<mxr_client::types::ArchiveOperationData> {
     mxr_client::ArchiveJournal::open_existing(data_dir)
         .ok()
         .flatten()
@@ -416,7 +416,7 @@ fn archive_operations(data_dir: &std::path::Path) -> Vec<mxr_protocol::ArchiveOp
 
 fn add_archive_recovery_commands(
     commands: &mut Vec<PaletteCommand>,
-    operations: &[mxr_protocol::ArchiveOperationData],
+    operations: &[mxr_client::types::ArchiveOperationData],
 ) {
     if !commands
         .iter()

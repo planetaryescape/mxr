@@ -27,7 +27,7 @@ mod mailbox_helpers;
 
 pub(crate) const LOW_TIDE: &str = "Low tide. Nobody's waiting on you.";
 
-pub(crate) const FRESHNESS_REQUEST: Request = Request::GetFreshness {
+pub(crate) const FRESHNESS_REQUEST: ops::GetFreshness = ops::GetFreshness {
     account_id: None,
     limit: Some(0),
 };
@@ -72,16 +72,16 @@ mod updates_actions;
 mod visual_count;
 use crate::action::{Action, PatternKind, ScreenContext, UiContext};
 use crate::async_result::SearchResultData;
-use crate::client::Client;
 use crate::input::InputHandler;
 use crate::terminal_images::{HtmlImageEntry, HtmlImageKey, TerminalImageSupport};
 use crate::theme::Theme;
 use crate::ui;
+use mxr_client::types::MutationCommand;
+use mxr_client::{ops, Command};
 use mxr_config::RenderConfig;
 use mxr_core::id::MessageId;
 use mxr_core::types::*;
 use mxr_core::MxrError;
-use mxr_protocol::{MutationCommand, Request, Response, ResponseData};
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::prelude::*;
 use recorder::ActionRecorder;
@@ -185,16 +185,7 @@ pub enum Screen {
     Deliveries,
 }
 
-#[derive(Debug, Clone)]
-pub enum ConnectionState {
-    SelectionChanged,
-    Connecting,
-    Connected,
-    Reconnecting {
-        since: std::time::Instant,
-        reason: String,
-    },
-}
+pub use mxr_client::ConnectionState;
 
 const CONNECTION_STALE_THRESHOLD: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -208,7 +199,7 @@ pub enum UndoAction {
     SenderKind {
         account_id: mxr_core::AccountId,
         sender_email: String,
-        previous: Option<mxr_protocol::SenderKindData>,
+        previous: Option<mxr_client::types::SenderKindData>,
     },
     /// To-dos ticked off or dismissed: put them back on the runway
     /// (`SetTodoState` undo).
@@ -225,11 +216,11 @@ pub enum UndoAction {
     Catchup(Vec<String>),
     /// An Records change, reversed as the daemon's `RecordUndoData` says:
     /// restore or dismiss records, or drop the fields you set.
-    Records(mxr_protocol::RecordUndoData),
+    Records(mxr_client::types::RecordUndoData),
     UpdateSource {
         account_id: mxr_core::AccountId,
         source_key: String,
-        prior: mxr_protocol::UpdateSourceSettingData,
+        prior: mxr_client::types::UpdateSourceSettingData,
     },
     /// A pin on a Notices line: restore exactly the previous value.
     UpdatesPin { message_id: MessageId, pinned: bool },
@@ -287,7 +278,7 @@ impl PendingUndo {
 #[derive(Debug, Clone)]
 pub struct PendingInviteSend {
     pub message_id: mxr_core::MessageId,
-    pub action: mxr_protocol::CalendarInviteActionData,
+    pub action: mxr_client::types::CalendarInviteActionData,
     pub dispatch_at: std::time::Instant,
     pub status_label: String,
 }
@@ -296,7 +287,7 @@ pub struct PendingInviteSend {
 pub struct PendingScreenerDecision {
     pub account_id: mxr_core::AccountId,
     pub sender_email: String,
-    pub disposition: mxr_protocol::ScreenerDispositionData,
+    pub disposition: mxr_client::types::ScreenerDispositionData,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,13 +316,13 @@ pub struct App {
     pub pending_suspend: bool,
     pub command_palette: CommandPaletteState,
     pub last_sync_status: Option<String>,
-    pub freshness: Option<mxr_protocol::FreshnessData>,
+    pub freshness: Option<mxr_client::types::FreshnessData>,
     pub user_sync_pending: bool,
     pub user_sync_acknowledgements_pending: usize,
     pub user_sync_targets: HashSet<mxr_core::AccountId>,
     pub user_sync_batch_accounts: HashSet<mxr_core::AccountId>,
     pub user_sync_batch_failures: HashMap<mxr_core::AccountId, String>,
-    pub user_sync_events_before_ack: Vec<mxr_protocol::DaemonEvent>,
+    pub user_sync_events_before_ack: Vec<mxr_client::types::DaemonEvent>,
     pub visible_height: usize,
     pub html_image_support: Option<TerminalImageSupport>,
     pub html_image_assets: HashMap<MessageId, HashMap<String, HtmlImageEntry>>,
@@ -351,8 +342,11 @@ pub struct App {
     pub mutation_id_generator: MutationIdGenerator,
     pub pending_optimistic: PendingOptimisticState,
     pub connection_state: ConnectionState,
+    /// Start of the outage the daemon dialog was shown for, so a dismissed
+    /// dialog stays closed until the next one.
+    outage_reported: Option<std::time::Instant>,
     pub pending_connection_retry: bool,
-    pub pending_category_requests: Vec<(u64, Request)>,
+    pub pending_category_requests: Vec<(u64, Command)>,
     pub pending_snippets_refresh: bool,
     pub pending_reply_queue_refresh: bool,
     pub pending_drafts_refresh: bool,
@@ -553,6 +547,7 @@ impl App {
             mutation_id_generator: MutationIdGenerator::default(),
             pending_optimistic: PendingOptimisticState::default(),
             connection_state: ConnectionState::Connecting,
+            outage_reported: None,
             pending_connection_retry: false,
             pending_category_requests: Vec::new(),
             pending_snippets_refresh: false,
@@ -608,19 +603,9 @@ impl App {
             self.pending_connection_retry = false;
             self.modals.error = Some(crate::app::ErrorModalState::new(
                 "Connection changed",
-                mxr_client::selected_daemon::SELECTION_CHANGED_MESSAGE,
+                mxr_client::Error::SelectionChanged.to_string(),
             ));
         }
-        let state = match (&self.connection_state, state) {
-            (
-                ConnectionState::Reconnecting { since, .. },
-                ConnectionState::Reconnecting { reason, .. },
-            ) => ConnectionState::Reconnecting {
-                since: *since,
-                reason,
-            },
-            (_, state) => state,
-        };
         if matches!(state, ConnectionState::Connected) {
             // Only close error modals that were opened by the connection
             // watchdog. Heuristic: title mentions "daemon".
@@ -636,6 +621,9 @@ impl App {
         if matches!(state, ConnectionState::Connected)
             && !matches!(self.connection_state, ConnectionState::Connected)
         {
+            if self.status_message.as_deref() == Some(crate::daemon_events::SERVER_STOPPING) {
+                self.status_message = None;
+            }
             crate::daemon_events::refresh_after_event_gap(self);
         }
         self.connection_state = state;
@@ -643,7 +631,10 @@ impl App {
 
     pub fn tick_connection_state(&mut self, now: std::time::Instant) {
         if let ConnectionState::Reconnecting { since, reason } = &self.connection_state {
-            if now.saturating_duration_since(*since) >= CONNECTION_STALE_THRESHOLD {
+            if self.outage_reported != Some(*since)
+                && now.saturating_duration_since(*since) >= CONNECTION_STALE_THRESHOLD
+            {
+                self.outage_reported = Some(*since);
                 let already_open = self
                     .modals
                     .error
@@ -658,6 +649,15 @@ impl App {
                     ));
                 }
             }
+        }
+    }
+
+    pub(super) fn outage_report_due(&self) -> Option<std::time::Instant> {
+        match &self.connection_state {
+            ConnectionState::Reconnecting { since, .. } if self.outage_reported != Some(*since) => {
+                Some(*since + CONNECTION_STALE_THRESHOLD)
+            }
+            _ => None,
         }
     }
 
@@ -770,11 +770,11 @@ impl App {
         }
         let pending = self.pending_invite_send.take().expect("checked above");
         self.queue_mutation(
-            mxr_protocol::Request::RespondInvite {
+            Command::RespondInvite(ops::RespondInvite {
                 message_id: pending.message_id,
                 action: pending.action,
                 dry_run: false,
-            },
+            }),
             MutationEffect::StatusOnly(String::new()),
             String::new(),
         );
@@ -852,7 +852,7 @@ impl App {
         self.modals.saved_search_form = None;
     }
 
-    pub fn take_saved_search_form_request(&mut self) -> Option<mxr_protocol::Request> {
+    pub fn take_saved_search_form_request(&mut self) -> Option<mxr_client::Command> {
         let form = self.modals.saved_search_form.as_mut()?;
         if form.existing_name.is_some() {
             form.validation_error =
@@ -863,17 +863,17 @@ impl App {
             form.validation_error = Some(error);
             return None;
         }
-        let request = mxr_protocol::Request::CreateSavedSearch {
+        let request = Command::CreateSavedSearch(ops::CreateSavedSearch {
             name: form.name.clone(),
             query: form.query.clone(),
             account_id: None,
             search_mode: form.search_mode,
-        };
+        });
         self.modals.saved_search_form = None;
         Some(request)
     }
 
-    pub fn take_saved_search_form_requests(&mut self) -> Option<Vec<mxr_protocol::Request>> {
+    pub fn take_saved_search_form_requests(&mut self) -> Option<Vec<mxr_client::Command>> {
         let form = self.modals.saved_search_form.as_mut()?;
         if let Some(error) = saved_search_form_validation_error(form) {
             form.validation_error = Some(error);
@@ -881,14 +881,16 @@ impl App {
         }
         let mut requests = Vec::with_capacity(2);
         if let Some(old_name) = form.existing_name.clone() {
-            requests.push(mxr_protocol::Request::DeleteSavedSearch { name: old_name });
+            requests.push(Command::DeleteSavedSearch(ops::DeleteSavedSearch {
+                name: old_name,
+            }));
         }
-        requests.push(mxr_protocol::Request::CreateSavedSearch {
+        requests.push(Command::CreateSavedSearch(ops::CreateSavedSearch {
             name: form.name.clone(),
             query: form.query.clone(),
             account_id: None,
             search_mode: form.search_mode,
-        });
+        }));
         self.modals.saved_search_form = None;
         Some(requests)
     }
@@ -1084,7 +1086,7 @@ fn subscription_summary_to_envelope(summary: &SubscriptionSummary) -> Envelope {
     }
 }
 
-fn account_result_has_details(result: Option<&mxr_protocol::AccountOperationResult>) -> bool {
+fn account_result_has_details(result: Option<&mxr_client::types::AccountOperationResult>) -> bool {
     let Some(result) = result else {
         return false;
     };
@@ -1092,7 +1094,7 @@ fn account_result_has_details(result: Option<&mxr_protocol::AccountOperationResu
     result.save.is_some() || result.auth.is_some() || result.sync.is_some() || result.send.is_some()
 }
 
-fn account_result_modal_title(result: &mxr_protocol::AccountOperationResult) -> String {
+fn account_result_modal_title(result: &mxr_client::types::AccountOperationResult) -> String {
     if result.summary.contains("test failed") {
         "Account Test Failed".into()
     } else if result.summary.contains("test passed") {
@@ -1104,7 +1106,7 @@ fn account_result_modal_title(result: &mxr_protocol::AccountOperationResult) -> 
     }
 }
 
-fn account_result_modal_detail(result: &mxr_protocol::AccountOperationResult) -> String {
+fn account_result_modal_detail(result: &mxr_client::types::AccountOperationResult) -> String {
     let mut lines = vec![result.summary.clone()];
     for (label, step) in [
         ("Save", result.save.as_ref()),
@@ -1129,9 +1131,9 @@ fn account_result_modal_detail(result: &mxr_protocol::AccountOperationResult) ->
 }
 
 fn account_summary_to_config(
-    account: &mxr_protocol::AccountSummaryData,
-) -> Option<mxr_protocol::AccountConfigData> {
-    Some(mxr_protocol::AccountConfigData {
+    account: &mxr_client::types::AccountSummaryData,
+) -> Option<mxr_client::types::AccountConfigData> {
+    Some(mxr_client::types::AccountConfigData {
         color: None,
         tag: None,
         key: account.key.clone()?,
@@ -1144,7 +1146,7 @@ fn account_summary_to_config(
     })
 }
 
-fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> AccountFormState {
+fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> AccountFormState {
     let mut form = AccountFormState {
         visible: true,
         is_new_account: false,
@@ -1156,7 +1158,7 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
 
     if let Some(sync) = account.sync {
         match sync {
-            mxr_protocol::AccountSyncConfigData::Gmail {
+            mxr_client::types::AccountSyncConfigData::Gmail {
                 credential_source,
                 client_id,
                 client_secret,
@@ -1168,7 +1170,7 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
                 form.gmail_client_secret = client_secret.unwrap_or_default();
                 form.gmail_token_ref = token_ref;
             }
-            mxr_protocol::AccountSyncConfigData::Imap {
+            mxr_client::types::AccountSyncConfigData::Imap {
                 host,
                 port,
                 username,
@@ -1191,7 +1193,7 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
                 form.imap_password_ref = password_ref;
                 form.imap_auth_required = auth_required;
             }
-            mxr_protocol::AccountSyncConfigData::OutlookPersonal {
+            mxr_client::types::AccountSyncConfigData::OutlookPersonal {
                 client_id,
                 token_ref,
             } => {
@@ -1199,7 +1201,7 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
                 form.outlook_client_id = client_id.unwrap_or_default();
                 form.outlook_token_ref = token_ref;
             }
-            mxr_protocol::AccountSyncConfigData::OutlookWork {
+            mxr_client::types::AccountSyncConfigData::OutlookWork {
                 client_id,
                 token_ref,
             } => {
@@ -1207,9 +1209,9 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
                 form.outlook_client_id = client_id.unwrap_or_default();
                 form.outlook_token_ref = token_ref;
             }
-            mxr_protocol::AccountSyncConfigData::Jmap { .. }
-            | mxr_protocol::AccountSyncConfigData::Pop3 { .. }
-            | mxr_protocol::AccountSyncConfigData::Fake => {}
+            mxr_client::types::AccountSyncConfigData::Jmap { .. }
+            | mxr_client::types::AccountSyncConfigData::Pop3 { .. }
+            | mxr_client::types::AccountSyncConfigData::Fake => {}
         }
     } else {
         form.mode = AccountFormMode::SmtpOnly;
@@ -1217,11 +1219,11 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
 
     match account.send {
         Some(
-            mxr_protocol::AccountSendConfigData::OutlookPersonal {
+            mxr_client::types::AccountSendConfigData::OutlookPersonal {
                 token_ref,
                 client_id,
             }
-            | mxr_protocol::AccountSendConfigData::OutlookWork {
+            | mxr_client::types::AccountSendConfigData::OutlookWork {
                 token_ref,
                 client_id,
             },
@@ -1235,7 +1237,7 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
                 }
             }
         }
-        Some(mxr_protocol::AccountSendConfigData::Smtp {
+        Some(mxr_client::types::AccountSendConfigData::Smtp {
             host,
             port,
             username,
@@ -1255,13 +1257,14 @@ fn account_form_from_config(account: mxr_protocol::AccountConfigData) -> Account
             form.smtp_tls_mode = tls_mode;
             form.smtp_tls_cert_sha256 = tls_cert_sha256;
         }
-        Some(mxr_protocol::AccountSendConfigData::Gmail) => {
+        Some(mxr_client::types::AccountSendConfigData::Gmail) => {
             if form.gmail_token_ref.is_empty() {
                 form.gmail_token_ref = format!("mxr/{}-gmail", form.key);
             }
         }
         Some(
-            mxr_protocol::AccountSendConfigData::Jmap | mxr_protocol::AccountSendConfigData::Fake,
+            mxr_client::types::AccountSendConfigData::Jmap
+            | mxr_client::types::AccountSendConfigData::Fake,
         )
         | None => {}
     }
@@ -1277,12 +1280,14 @@ fn account_form_field_value(form: &AccountFormState) -> Option<&str> {
         (_, 3) => Some(form.email.as_str()),
         (AccountFormMode::Gmail, 4) => None,
         (AccountFormMode::Gmail, 5)
-            if form.gmail_credential_source == mxr_protocol::GmailCredentialSourceData::Custom =>
+            if form.gmail_credential_source
+                == mxr_client::types::GmailCredentialSourceData::Custom =>
         {
             Some(form.gmail_client_id.as_str())
         }
         (AccountFormMode::Gmail, 6)
-            if form.gmail_credential_source == mxr_protocol::GmailCredentialSourceData::Custom =>
+            if form.gmail_credential_source
+                == mxr_client::types::GmailCredentialSourceData::Custom =>
         {
             Some(form.gmail_client_secret.as_str())
         }
@@ -1328,12 +1333,14 @@ where
         (_, 2) => &mut form.name,
         (_, 3) => &mut form.email,
         (AccountFormMode::Gmail, 5)
-            if form.gmail_credential_source == mxr_protocol::GmailCredentialSourceData::Custom =>
+            if form.gmail_credential_source
+                == mxr_client::types::GmailCredentialSourceData::Custom =>
         {
             &mut form.gmail_client_id
         }
         (AccountFormMode::Gmail, 6)
-            if form.gmail_credential_source == mxr_protocol::GmailCredentialSourceData::Custom =>
+            if form.gmail_credential_source
+                == mxr_client::types::GmailCredentialSourceData::Custom =>
         {
             &mut form.gmail_client_secret
         }
@@ -1403,21 +1410,21 @@ fn char_to_byte_index(value: &str, char_index: usize) -> usize {
 }
 
 fn next_gmail_credential_source(
-    current: mxr_protocol::GmailCredentialSourceData,
+    current: mxr_client::types::GmailCredentialSourceData,
     forward: bool,
-) -> mxr_protocol::GmailCredentialSourceData {
+) -> mxr_client::types::GmailCredentialSourceData {
     match (current, forward) {
-        (mxr_protocol::GmailCredentialSourceData::Bundled, true) => {
-            mxr_protocol::GmailCredentialSourceData::Custom
+        (mxr_client::types::GmailCredentialSourceData::Bundled, true) => {
+            mxr_client::types::GmailCredentialSourceData::Custom
         }
-        (mxr_protocol::GmailCredentialSourceData::Custom, true) => {
-            mxr_protocol::GmailCredentialSourceData::Bundled
+        (mxr_client::types::GmailCredentialSourceData::Custom, true) => {
+            mxr_client::types::GmailCredentialSourceData::Bundled
         }
-        (mxr_protocol::GmailCredentialSourceData::Bundled, false) => {
-            mxr_protocol::GmailCredentialSourceData::Custom
+        (mxr_client::types::GmailCredentialSourceData::Bundled, false) => {
+            mxr_client::types::GmailCredentialSourceData::Custom
         }
-        (mxr_protocol::GmailCredentialSourceData::Custom, false) => {
-            mxr_protocol::GmailCredentialSourceData::Bundled
+        (mxr_client::types::GmailCredentialSourceData::Custom, false) => {
+            mxr_client::types::GmailCredentialSourceData::Bundled
         }
     }
 }
@@ -1538,8 +1545,8 @@ mod tests {
         email: &str,
         enabled: bool,
         is_default: bool,
-    ) -> mxr_protocol::AccountSummaryData {
-        mxr_protocol::AccountSummaryData {
+    ) -> mxr_client::types::AccountSummaryData {
+        mxr_client::types::AccountSummaryData {
             identity: None,
             account_id: mxr_core::AccountId::new(),
             key: Some(email.to_string()),
@@ -1550,8 +1557,8 @@ mod tests {
             send_kind: Some("smtp".into()),
             enabled,
             is_default,
-            source: mxr_protocol::AccountSourceData::Config,
-            editable: mxr_protocol::AccountEditModeData::Full,
+            source: mxr_client::types::AccountSourceData::Config,
+            editable: mxr_client::types::AccountEditModeData::Full,
             sync: None,
             send: None,
             capabilities: Default::default(),

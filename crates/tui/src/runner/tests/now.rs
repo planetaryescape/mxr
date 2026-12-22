@@ -1,6 +1,7 @@
 use super::*;
 use crate::ui::now_lens::tests::{page, populated};
-use mxr_protocol::{ModeDoneOutcomeData, ModeKindData};
+use mxr_client::types::{ModeDoneOutcomeData, ModeKindData};
+use mxr_client::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {
@@ -13,7 +14,7 @@ fn chord(app: &mut App, second: char) {
     press(app, KeyCode::Char(second));
 }
 
-fn queued(app: &App) -> Vec<Request> {
+fn queued(app: &App) -> Vec<Command> {
     app.pending_mutation_queue
         .iter()
         .map(|queued| queued.request.clone())
@@ -59,7 +60,7 @@ fn e_on_a_person_is_done_in_messages_and_u_undoes_it() {
     press(&mut app, KeyCode::Char('e'));
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::SetModeDone { thread_ids, mode: ModeKindData::Messages, dry_run: false, .. }]
+        [Command::SetModeDone(ops::SetModeDone { thread_ids, mode: ModeKindData::Messages, dry_run: false, .. })]
             if thread_ids == &vec![thread.clone()]
     ));
     let people = &app.mailbox.now_page.now.as_ref().unwrap().people.rows;
@@ -87,12 +88,12 @@ fn e_on_a_person_is_done_in_messages_and_u_undoes_it() {
     press(&mut app, KeyCode::Char('u'));
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::UndoMutation { mutation_id }] if mutation_id == "mutation-1"
+        [Command::UndoMutation(ops::UndoMutation { mutation_id })] if mutation_id == "mutation-1"
     ));
 }
 
-pub(super) fn let_go_preview(threads: &[ThreadId]) -> mxr_protocol::UpdatesLetGoData {
-    mxr_protocol::UpdatesLetGoData {
+pub(super) fn let_go_preview(threads: &[ThreadId]) -> mxr_client::types::UpdatesLetGoData {
+    mxr_client::types::UpdatesLetGoData {
         dry_run: true,
         cut_at: chrono::Utc::now(),
         line: format!("Let go of {} updates from 2 sources.", threads.len()),
@@ -144,7 +145,7 @@ fn a_letting_go_of_the_digest_is_previewed_and_commits_what_was_previewed() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::LetGoDigest { selection_token: Some(token), cut: Some(cut), dry_run: false, .. }]
+        [Command::LetGoDigest(ops::LetGoDigest { selection_token: Some(token), cut: Some(cut), dry_run: false, .. })]
             if token == "token-1" && *cut == preview.cut_at
     ));
     assert!(app.mailbox.now_page.now.as_ref().unwrap().updates.is_none());

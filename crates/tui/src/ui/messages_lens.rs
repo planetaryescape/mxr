@@ -1,7 +1,7 @@
 use crate::ui::account_mark::AccountMarks;
 use crate::ui::key_footer::FooterKey;
 use chrono::{DateTime, Datelike, FixedOffset, Utc};
-use mxr_protocol::{
+use mxr_client::types::{
     ConversationData, ConversationMessageData, MessageLayoutData, MessagesBandData,
     MessagesPreviewKindData, MessagesRowData, MessagesTopicData, PersonPageData, TopicStateData,
 };
@@ -374,7 +374,7 @@ fn message_lines(
     let shown: Vec<&str> = if compact
         || expanded
         || message.has_preserved_context
-        || message.source == Some(mxr_protocol::MessageTextSourceData::ProviderSnippet)
+        || message.source == Some(mxr_client::types::MessageTextSourceData::ProviderSnippet)
     {
         paragraphs.clone()
     } else {
@@ -416,7 +416,7 @@ fn message_lines(
         }
     }
     let mut notes: Vec<String> = Vec::new();
-    if message.source == Some(mxr_protocol::MessageTextSourceData::ProviderSnippet) {
+    if message.source == Some(mxr_client::types::MessageTextSourceData::ProviderSnippet) {
         notes.push(if message.text.trim().is_empty() {
             "no provider preview; full message unavailable (o to check original)".to_string()
         } else {
@@ -520,7 +520,7 @@ fn keys_line(page: &MessagesPageState, width: usize) -> String {
                 .iter()
                 .find(|k| k.key == key)
                 .map(|k| k.verb.clone()),
-            None => mxr_protocol::MESSAGES_GUIDE
+            None => mxr_client::types::MESSAGES_GUIDE
                 .keys
                 .iter()
                 .find(|(k, _)| *k == key)
@@ -563,7 +563,7 @@ fn draw_list(
         .as_ref()
         .map(|messages| messages.header.as_str())
         .or_else(|| view.page.guide.as_ref().map(|guide| guide.header.as_str()))
-        .unwrap_or(mxr_protocol::messages_copy::HEADER);
+        .unwrap_or(mxr_client::types::messages_copy::HEADER);
     let block = Block::bordered()
         .title(format!(" Messages \u{2500} {} ", one_line(header)))
         .border_type(BorderType::Rounded)

@@ -1,4 +1,4 @@
-use mxr_protocol::{
+use mxr_client::types::{
     ModeGuideData, UpdateLineData, UpdateSourceSettingData, UpdatesDigestData, UpdatesLetGoData,
 };
 

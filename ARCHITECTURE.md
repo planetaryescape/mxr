@@ -8,7 +8,7 @@ thread in the TUI and act on it through MCP without syncing each client.
 
 1. The CLI, TUI, web bridge and MCP use the [protocol](crates/protocol/src/lib.rs)
    for daemon requests. [mxr-client](crates/client/src/lib.rs) handles the
-   connection. Keep screen layout and other client-specific choices in the client.
+   connection. It is also the Rust SDK: the TUI uses only its public API. Keep screen layout and other client-specific choices in the client.
 2. The [daemon handler](crates/daemon/src/handler/mod.rs) dispatches requests.
    Keep core mail operations, mxr platform features and administrative tasks
    distinct in the protocol. A reusable workflow belongs in the daemon.

@@ -110,6 +110,42 @@ fn root_package_is_not_publishable_and_uses_registry_async_imap() {
     );
 }
 
+#[test]
+fn only_the_rust_sdk_and_the_crates_it_needs_are_publishable() {
+    let script = fs::read_to_string(repo_root().join("scripts/publish_crates.sh")).unwrap();
+    let listed = script
+        .lines()
+        .find_map(|line| line.strip_prefix("crates=(")?.strip_suffix(')'))
+        .unwrap();
+    let mut listed: Vec<_> = listed.split(' ').map(str::to_owned).collect();
+    listed.sort();
+
+    let mut publishable = Vec::new();
+    for entry in fs::read_dir(repo_root().join("crates")).unwrap() {
+        let directory = entry.unwrap().file_name().into_string().unwrap();
+        let path = format!("crates/{directory}/Cargo.toml");
+        if !repo_root().join(&path).exists() {
+            continue;
+        }
+        let manifest = read_manifest(&path);
+        let package = manifest.get("package").unwrap();
+        if package.get("publish").and_then(toml::Value::as_bool) != Some(false) {
+            publishable.push(package["name"].as_str().unwrap().to_owned());
+        }
+    }
+    publishable.sort();
+    assert_eq!(publishable, listed);
+
+    let internal: Vec<_> = read_manifest("crates/client/Cargo.toml")["dependencies"]
+        .as_table()
+        .unwrap()
+        .keys()
+        .filter(|name| name.starts_with("mxr-"))
+        .cloned()
+        .collect();
+    assert!(internal.iter().all(|name| listed.contains(name)));
+}
+
 fn manifest_declares_dependency(manifest: &toml::Value, dep_name: &str) -> bool {
     let section_names = ["dependencies", "dev-dependencies", "build-dependencies"];
     if section_names.iter().any(|section| {

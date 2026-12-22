@@ -1,66 +1,49 @@
 use crate::app::{App, ComposeAction, PendingSend, PendingSendMode};
 use crate::async_result::{ComposeReadyData, DraftEditReadyData};
-use crate::ipc::{ipc_call, ipc_call_dedicated, IpcRequest};
+use crate::ipc::{ipc_call, ipc_try};
+use mxr_client::types::{AccountSummaryData, ReplyContext, SignatureContextData};
+use mxr_client::{ops, Command, Error, Mxr};
 use mxr_core::AccountId;
 use mxr_core::Draft;
 use mxr_core::MessageId;
 use mxr_core::MxrError;
-use mxr_protocol::{
-    AccountSummaryData, ReplyContext, Request, Response, ResponseData, SignatureContextData,
-};
-
-use tokio::sync::mpsc;
 
 pub(crate) async fn fetch_reply_context(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     message_id: MessageId,
     reply_all: bool,
 ) -> Result<ReplyContext, MxrError> {
-    let resp = ipc_call(
+    ipc_call(
         bg,
-        Request::PrepareReply {
+        ops::PrepareReply {
             message_id,
             reply_all,
         },
     )
-    .await?;
-    extract_reply_context(resp)
+    .await
 }
 
 pub(crate) async fn fetch_reply_context_dedicated(
-    session: &crate::client::DaemonSession,
+    bg: &Mxr,
     message_id: MessageId,
     reply_all: bool,
 ) -> Result<ReplyContext, MxrError> {
-    let resp = ipc_call_dedicated(
-        session,
-        Request::PrepareReply {
+    Ok(bg
+        .call_dedicated(ops::PrepareReply {
             message_id,
             reply_all,
-        },
-    )
-    .await?;
-    extract_reply_context(resp)
-}
-
-fn extract_reply_context(resp: Response) -> Result<ReplyContext, MxrError> {
-    match resp {
-        Response::Ok {
-            data: ResponseData::ReplyContext { context },
-        } => Ok(context),
-        Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-        _ => Err(MxrError::Ipc("unexpected response to PrepareReply".into())),
-    }
+        })
+        .await?)
 }
 
 pub(crate) async fn handle_compose_action(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     action: ComposeAction,
 ) -> Result<ComposeReadyData, MxrError> {
     let original = match &action {
         ComposeAction::EditDraft { path, .. } => {
             let id = mxr_core::DraftId::from_provider_id("compose-file", &path.to_string_lossy());
-            Some(crate::send_recovery_state::owner_for_request(&Request::GetDraft { draft_id: id })
+            Some(crate::send_recovery_state::owner_for_command(&Command::GetDraft(ops::GetDraft { draft_id: id }))
                 .map_err(|error| MxrError::Ipc(error.to_string()))?
                 .ok_or_else(|| MxrError::Ipc("This retained private file has no original workspace owner; keep it and explicitly reopen the saved canonical draft before continuing".into()))?)
         }
@@ -68,7 +51,7 @@ pub(crate) async fn handle_compose_action(
     };
     let owner = match original {
         Some(owner) => owner,
-        None => crate::ipc::capture_workspace(bg).await?,
+        None => ipc_call(bg, ops::GetArchiveWorkspace).await?,
     };
     crate::ipc::COMMAND_OWNER
         .scope(
@@ -79,9 +62,9 @@ pub(crate) async fn handle_compose_action(
 }
 
 async fn handle_compose_action_owned(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     action: ComposeAction,
-    owner: mxr_protocol::ArchiveWorkspaceData,
+    owner: mxr_client::types::ArchiveWorkspaceData,
 ) -> Result<ComposeReadyData, MxrError> {
     #[cfg(test)]
     let _ = &owner;
@@ -184,24 +167,17 @@ async fn handle_compose_action_owned(
             message_id,
             account_id,
         } => {
-            let resp = ipc_call(bg, Request::PrepareForward { message_id }).await?;
-            let (from, kind) = match resp {
-                Response::Ok {
-                    data: ResponseData::ForwardContext { context },
-                } => (
-                    context.from,
-                    mxr_compose::ComposeKind::Forward {
-                        subject: context.subject,
-                        original_context: context.forwarded_content,
-                        source: Some(context.source.ok_or_else(|| MxrError::Ipc("Daemon cannot prepare complete forwards; upgrade and restart the daemon".into()))?),
-                    },
-                ),
-                Response::Error { message, .. } => return Err(MxrError::Ipc(message)),
-                _ => {
-                    return Err(MxrError::Ipc(
-                        "unexpected response to PrepareForward".into(),
-                    ))
-                }
+            let context = ipc_call(bg, ops::PrepareForward { message_id }).await?;
+            let from = context.from;
+            let kind = mxr_compose::ComposeKind::Forward {
+                subject: context.subject,
+                original_context: context.forwarded_content,
+                source: Some(context.source.ok_or_else(|| {
+                    MxrError::Ipc(
+                        "Daemon cannot prepare complete forwards; upgrade and restart the daemon"
+                            .into(),
+                    )
+                })?),
             };
             (
                 account_id,
@@ -288,7 +264,7 @@ async fn handle_compose_action_owned(
 }
 
 pub(crate) async fn prepare_draft_edit(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     draft: Draft,
 ) -> Result<DraftEditReadyData, MxrError> {
     if draft.content.is_html() {
@@ -296,13 +272,14 @@ pub(crate) async fn prepare_draft_edit(
             mxr_compose::frontmatter::ComposeError::HtmlDraftNotEditable.to_string(),
         ));
     }
-    let retained_owner = crate::send_recovery_state::owner_for_request(&Request::GetDraft {
-        draft_id: draft.id.clone(),
-    })
-    .map_err(|error| MxrError::Ipc(error.to_string()))?;
+    let retained_owner =
+        crate::send_recovery_state::owner_for_command(&Command::GetDraft(ops::GetDraft {
+            draft_id: draft.id.clone(),
+        }))
+        .map_err(|error| MxrError::Ipc(error.to_string()))?;
     let owner = match retained_owner {
         Some(owner) => owner,
-        None => crate::ipc::capture_workspace(bg).await?,
+        None => ipc_call(bg, ops::GetArchiveWorkspace).await?,
     };
     #[cfg(not(test))]
     crate::send_recovery_state::retain_owner(&draft.id, &owner)
@@ -331,29 +308,18 @@ pub(crate) async fn prepare_draft_edit(
 }
 
 pub(crate) async fn resume_reply_draft(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     resume: crate::app::ReplyDraftResume,
 ) -> Result<DraftEditReadyData, MxrError> {
-    let draft = match ipc_call(
+    let draft = ipc_call(
         bg,
-        Request::EnsureReplyDraft {
+        ops::EnsureReplyDraft {
             message_id: resume.message_id,
             reply_all: resume.reply_all,
             dry_run: false,
         },
     )
-    .await?
-    {
-        Response::Ok {
-            data: ResponseData::Draft { draft },
-        } => draft,
-        Response::Error { message, .. } => return Err(MxrError::Ipc(message)),
-        _ => {
-            return Err(MxrError::Ipc(
-                "unexpected response to EnsureReplyDraft".into(),
-            ))
-        }
-    };
+    .await?;
     prepare_draft_edit(bg, draft).await
 }
 
@@ -361,7 +327,7 @@ async fn after_stored_draft_saved(
     app: &mut App,
     data: &DraftEditReadyData,
     saved: Draft,
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
 ) {
     app.status_message = Some("Draft updated".into());
     if app.mailbox.mailbox_view == crate::app::MailboxView::People {
@@ -404,7 +370,7 @@ pub(crate) async fn handle_draft_edit_status(
     app: &mut App,
     data: &DraftEditReadyData,
     status: std::io::Result<std::process::ExitStatus>,
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
 ) {
     match status {
         Ok(s) if s.success() => {
@@ -436,43 +402,8 @@ pub(crate) async fn handle_draft_edit_status(
                 }
             };
 
-            let draft_id = updated.id.clone();
-            match ipc_call(bg, Request::UpdateDraft { draft: updated }).await {
-                Ok(Response::Ok {
-                    data: ResponseData::Draft { draft: saved },
-                }) => {
-                    after_stored_draft_saved(app, data, saved, bg).await;
-                }
-                Ok(Response::Ok {
-                    data: ResponseData::Ack,
-                }) => {
-                    // An older daemon acknowledges without the saved draft; the
-                    // review needs its new revision, so read it back.
-                    match ipc_call(bg, Request::GetDraft { draft_id }).await {
-                        Ok(Response::Ok {
-                            data: ResponseData::Draft { draft: saved },
-                        }) => after_stored_draft_saved(app, data, saved, bg).await,
-                        _ => {
-                            app.status_message = Some("Draft updated".into());
-                            app.schedule_draft_cleanup(data.path.clone());
-                        }
-                    }
-                }
-                Ok(Response::Error { message, .. }) => {
-                    app.report_error(
-                        "Update Draft Failed",
-                        format!(
-                            "{message}\n\nYour edits are still at {}",
-                            data.path.display()
-                        ),
-                    );
-                }
-                Ok(_) => {
-                    app.report_error(
-                        "Update Draft Failed",
-                        "Unexpected daemon response to UpdateDraft".to_string(),
-                    );
-                }
+            match ipc_try(bg, ops::UpdateDraft { draft: updated }).await {
+                Ok(saved) => after_stored_draft_saved(app, data, saved, bg).await,
                 Err(error) => {
                     app.report_error(
                         "Update Draft Failed",
@@ -508,10 +439,10 @@ pub(crate) async fn handle_draft_edit_status(
 }
 
 fn invite_action_to_partstat(
-    action: mxr_protocol::CalendarInviteActionData,
+    action: mxr_client::types::CalendarInviteActionData,
 ) -> mxr_core::types::CalendarPartstat {
+    use mxr_client::types::CalendarInviteActionData;
     use mxr_core::types::CalendarPartstat;
-    use mxr_protocol::CalendarInviteActionData;
     match action {
         CalendarInviteActionData::Accept => CalendarPartstat::Accepted,
         CalendarInviteActionData::Tentative => CalendarPartstat::Tentative,
@@ -520,58 +451,39 @@ fn invite_action_to_partstat(
 }
 
 async fn fetch_invite_response_preview(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     message_id: MessageId,
-    action: mxr_protocol::CalendarInviteActionData,
-) -> Result<mxr_protocol::CalendarInviteResponsePreview, MxrError> {
-    let resp = ipc_call(bg, Request::PrepareInviteResponse { message_id, action }).await?;
-    match resp {
-        Response::Ok {
-            data: ResponseData::InviteResponsePreview { preview },
-        } => Ok(preview),
-        Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-        _ => Err(MxrError::Ipc(
-            "unexpected response to PrepareInviteResponse".into(),
-        )),
-    }
+    action: mxr_client::types::CalendarInviteActionData,
+) -> Result<mxr_client::types::CalendarInviteResponsePreview, MxrError> {
+    ipc_call(bg, ops::PrepareInviteResponse { message_id, action }).await
 }
 
 pub(crate) async fn resolve_compose_account(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     account_id: Option<&AccountId>,
 ) -> Result<AccountSummaryData, MxrError> {
-    let resp = ipc_call(bg, Request::ListAccounts).await?;
-    match resp {
-        Response::Ok {
-            data: ResponseData::Accounts { mut accounts },
-        } => {
-            if let Some(account_id) = account_id {
-                let account = accounts
-                    .into_iter()
-                    .find(|account| &account.account_id == account_id)
-                    .ok_or_else(|| {
-                        MxrError::Ipc(format!("Compose account not found: {account_id}"))
-                    })?;
-                if !compose_account_eligible(&account) {
-                    return Err(MxrError::Ipc(format!(
-                        "Compose account is not enabled for sending: {}",
-                        account.email
-                    )));
-                }
-                return Ok(account);
-            }
-            accounts.retain(compose_account_eligible);
-            if let Some(index) = accounts.iter().position(|account| account.is_default) {
-                Ok(accounts.remove(index))
-            } else {
-                accounts
-                    .into_iter()
-                    .next()
-                    .ok_or_else(|| MxrError::Ipc("No enabled send account configured".into()))
-            }
+    let mut accounts = ipc_call(bg, ops::ListAccounts).await?;
+    if let Some(account_id) = account_id {
+        let account = accounts
+            .into_iter()
+            .find(|account| &account.account_id == account_id)
+            .ok_or_else(|| MxrError::Ipc(format!("Compose account not found: {account_id}")))?;
+        if !compose_account_eligible(&account) {
+            return Err(MxrError::Ipc(format!(
+                "Compose account is not enabled for sending: {}",
+                account.email
+            )));
         }
-        Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-        _ => Err(MxrError::Ipc("Unexpected account response".into())),
+        return Ok(account);
+    }
+    accounts.retain(compose_account_eligible);
+    if let Some(index) = accounts.iter().position(|account| account.is_default) {
+        Ok(accounts.remove(index))
+    } else {
+        accounts
+            .into_iter()
+            .next()
+            .ok_or_else(|| MxrError::Ipc("No enabled send account configured".into()))
     }
 }
 
@@ -580,14 +492,14 @@ fn compose_account_eligible(account: &AccountSummaryData) -> bool {
 }
 
 async fn resolve_default_signature(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     account_id: &AccountId,
     from_email: &str,
     kind: SignatureContextData,
 ) -> Result<Option<mxr_compose::ComposeSignature>, MxrError> {
-    let resp = ipc_call(
+    let signature = ipc_call(
         bg,
-        Request::ResolveSignature {
+        ops::ResolveSignature {
             name: None,
             kind,
             account_id: Some(account_id.clone()),
@@ -595,16 +507,10 @@ async fn resolve_default_signature(
         },
     )
     .await?;
-    match resp {
-        Response::Ok {
-            data: ResponseData::ResolvedSignature { signature },
-        } => Ok(signature.map(|signature| mxr_compose::ComposeSignature {
-            name: signature.name,
-            body: signature.body,
-        })),
-        Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-        _ => Err(MxrError::Ipc("Unexpected signature response".into())),
-    }
+    Ok(signature.map(|signature| mxr_compose::ComposeSignature {
+        name: signature.name,
+        body: signature.body,
+    }))
 }
 
 #[derive(Debug, Clone)]
@@ -713,7 +619,7 @@ pub(crate) async fn handle_compose_editor_status(
     app: &mut App,
     data: &ComposeReadyData,
     status: std::io::Result<std::process::ExitStatus>,
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
 ) {
     let assist_after_editor = std::mem::take(&mut app.compose.assist_after_editor);
     let remind_after_editor = std::mem::take(&mut app.compose.remind_after_editor);
@@ -793,29 +699,28 @@ fn format_abnormal_editor_exit(status: std::process::ExitStatus) -> String {
 /// non-fatal so the user still sees their draft.
 async fn resolve_pending_from(
     pending: &PendingSend,
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
 ) -> Result<Option<mxr_core::types::Address>, String> {
     let from = mxr_compose::draft_codec::parse_from_field(&pending.fm.from)
         .map_err(|error| error.to_string())?;
-    match ipc_call(
+    match ipc_try(
         bg,
-        Request::ResolveSendFrom {
+        ops::ResolveSendFrom {
             account_id: pending.account_id.clone(),
             from,
         },
     )
     .await
     {
-        Ok(Response::Ok {
-            data: ResponseData::ResolvedSendFrom { from },
-        }) => Ok(Some(from)),
-        Ok(Response::Error { message, .. }) => Err(message),
-        Ok(Response::Ok { .. }) => Err("unexpected response to ResolveSendFrom".to_string()),
+        Ok(from) => Ok(Some(from)),
+        Err(error @ (Error::Daemon { .. } | Error::UnexpectedReply { .. })) => {
+            Err(error.to_string())
+        }
         Err(_) => Ok(None),
     }
 }
 
-async fn stamp_safety_report(pending: &mut PendingSend, bg: &mpsc::UnboundedSender<IpcRequest>) {
+async fn stamp_safety_report(pending: &mut PendingSend, bg: &Mxr) {
     let draft = match draft_from_pending(pending) {
         Ok(draft) => draft,
         Err(error) => {
@@ -823,27 +728,18 @@ async fn stamp_safety_report(pending: &mut PendingSend, bg: &mpsc::UnboundedSend
             return;
         }
     };
-    let context = mxr_protocol::DraftSafetyContextData {
-        mode: mxr_protocol::DraftSafetyModeData::Check,
+    let context = mxr_client::types::DraftSafetyContextData {
+        mode: mxr_client::types::DraftSafetyModeData::Check,
         reply_all: matches!(pending.intent, mxr_core::DraftIntent::ReplyAll),
         original_message_id: None,
         thread_id: pending.fm.thread_id.as_ref().and_then(|s| s.parse().ok()),
         allow_llm: true,
         proposed_send_at: Some(chrono::Utc::now()),
     };
-    match ipc_call(bg, Request::CheckDraftSafety { draft, context }).await {
-        Ok(Response::Ok {
-            data: ResponseData::DraftSafetyReportResponse { report },
-        }) => {
+    match ipc_try(bg, ops::CheckDraftSafety { draft, context }).await {
+        Ok(report) => {
             pending.override_token = report.issues.iter().find_map(|i| i.override_token.clone());
             pending.safety_report = Some(report);
-        }
-        Ok(Response::Error { message, .. }) => {
-            pending.safety_check_failed = Some(message);
-        }
-        Ok(Response::Ok { .. }) => {
-            pending.safety_check_failed =
-                Some("unexpected daemon response to CheckDraftSafety".into());
         }
         Err(error) => {
             pending.safety_check_failed = Some(error.to_string());
@@ -851,15 +747,12 @@ async fn stamp_safety_report(pending: &mut PendingSend, bg: &mpsc::UnboundedSend
     }
 }
 
-async fn stamp_suggestions(pending: &mut PendingSend, bg: &mpsc::UnboundedSender<IpcRequest>) {
+async fn stamp_suggestions(pending: &mut PendingSend, bg: &Mxr) {
     let Ok(draft) = draft_from_pending(pending) else {
         return;
     };
-    let req = Request::SuggestCollaborators { draft, limit: 5 };
-    if let Ok(Response::Ok {
-        data: ResponseData::SuggestedCollaborators { suggestions },
-    }) = ipc_call(bg, req).await
-    {
+    let req = ops::SuggestCollaborators { draft, limit: 5 };
+    if let Ok(suggestions) = ipc_call(bg, req).await {
         pending.suggested_collaborators = suggestions;
     }
 }
@@ -915,11 +808,8 @@ pub(crate) fn draft_from_pending(
 #[cfg(test)]
 mod tests {
 
-    use crate::ipc::IpcRequest;
-    use mxr_protocol::{
-        AccountEditModeData, AccountSourceData, AccountSummaryData, Request, Response, ResponseData,
-    };
-    use tokio::sync::mpsc;
+    use mxr_client::types::{AccountEditModeData, AccountSourceData, AccountSummaryData};
+    use mxr_client::{ops, Command, Reply};
 
     fn test_account_summary(email: &str, enabled: bool, is_default: bool) -> AccountSummaryData {
         AccountSummaryData {
@@ -938,6 +828,15 @@ mod tests {
             sync: None,
             send: None,
             capabilities: Default::default(),
+        }
+    }
+
+    fn editor_owner() -> Reply {
+        Reply::ArchiveWorkspace {
+            workspace: mxr_client::types::ArchiveWorkspaceData {
+                workspace_id: "00000000-0000-7000-8000-000000000001".into(),
+                recovery_generation: "00000000-0000-7000-8000-000000000002".into(),
+            },
         }
     }
 
@@ -962,7 +861,7 @@ mod tests {
             invite_reply: None,
         };
         let mut app = App::new();
-        let (bg, _bg_rx) = mpsc::unbounded_channel::<IpcRequest>();
+        let (bg, _bg_rx) = mxr_client::testing::daemon();
 
         super::handle_compose_editor_status(
             &mut app,
@@ -1016,43 +915,31 @@ mod tests {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
-        let (bg, mut requests) = mpsc::unbounded_channel::<IpcRequest>();
+        let (bg, mut requests) = mxr_client::testing::daemon();
         let stored = draft.clone();
         let asked = source.clone();
         tokio::spawn(async move {
-            let workspace = || Response::Ok {
-                data: ResponseData::ArchiveWorkspace {
-                    workspace: mxr_protocol::ArchiveWorkspaceData {
-                        workspace_id: "00000000-0000-7000-8000-000000000001".into(),
-                        recovery_generation: "00000000-0000-7000-8000-000000000002".into(),
-                    },
-                },
-            };
-            let owner = requests.recv().await.expect("request owner");
-            assert!(matches!(owner.request, Request::GetArchiveWorkspace));
-            let _ = owner.reply.send(Ok(workspace()));
             let ensure = requests
-                .recv()
+                .next_call()
                 .await
                 .expect("the conversation's reply draft");
             assert!(matches!(
-                &ensure.request,
-                Request::EnsureReplyDraft { message_id, reply_all: false, dry_run: false }
-                    if *message_id == asked
+                ensure.command(),
+                Command::EnsureReplyDraft(ops::EnsureReplyDraft { message_id, reply_all: false, dry_run: false })
+                    if message_id == &asked
             ));
-            let _ = ensure.reply.send(Ok(Response::Ok {
-                data: ResponseData::Draft { draft: stored },
-            }));
-            let capture = requests.recv().await.expect("editor owner");
-            assert!(matches!(capture.request, Request::GetArchiveWorkspace));
-            let _ = capture.reply.send(Ok(workspace()));
-            let accounts = requests.recv().await.expect("account lookup");
-            assert!(matches!(accounts.request, Request::ListAccounts));
-            let _ = accounts.reply.send(Ok(Response::Ok {
-                data: ResponseData::Accounts {
-                    accounts: vec![account],
-                },
-            }));
+            ensure.reply(Reply::Draft { draft: stored });
+            let capture = requests.next_call().await.expect("editor owner");
+            assert!(matches!(capture.command(), Command::GetArchiveWorkspace(_)));
+            capture.reply(editor_owner());
+            let accounts = requests.next_call().await.expect("account lookup");
+            assert!(matches!(
+                accounts.command(),
+                Command::ListAccounts(ops::ListAccounts)
+            ));
+            accounts.reply(Reply::Accounts {
+                accounts: vec![account],
+            });
         });
 
         let ready = super::resume_reply_draft(
@@ -1098,30 +985,20 @@ mod tests {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
-        let (bg, mut requests) = mpsc::unbounded_channel::<IpcRequest>();
+        let (bg, mut requests) = mxr_client::testing::daemon();
         tokio::spawn(async move {
             for _ in 0..2 {
-                let capture = requests.recv().await.expect("original editor owner");
-                assert!(matches!(capture.request, Request::GetArchiveWorkspace));
-                let _ = capture.reply.send(Ok(Response::Ok {
-                    data: ResponseData::ArchiveWorkspace {
-                        workspace: mxr_protocol::ArchiveWorkspaceData {
-                            workspace_id: "00000000-0000-7000-8000-000000000001".into(),
-                            recovery_generation: "00000000-0000-7000-8000-000000000002".into(),
-                        },
-                    },
-                }));
-
-                let request = requests.recv().await.expect("account lookup");
-                assert!(matches!(request.request, Request::ListAccounts));
-                request
-                    .reply
-                    .send(Ok(Response::Ok {
-                        data: ResponseData::Accounts {
-                            accounts: vec![account.clone()],
-                        },
-                    }))
-                    .expect("account reply");
+                let capture = requests.next_call().await.expect("editor owner");
+                assert!(matches!(capture.command(), Command::GetArchiveWorkspace(_)));
+                capture.reply(editor_owner());
+                let request = requests.next_call().await.expect("account lookup");
+                assert!(matches!(
+                    request.command(),
+                    Command::ListAccounts(ops::ListAccounts)
+                ));
+                request.reply(Reply::Accounts {
+                    accounts: vec![account.clone()],
+                });
             }
         });
         let first = super::prepare_draft_edit(&bg, draft.clone())
@@ -1177,7 +1054,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
-        let (bg, mut bg_rx) = mpsc::unbounded_channel::<IpcRequest>();
+        let (bg, mut bg_rx) = mxr_client::testing::daemon();
 
         let refusal = tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -1196,7 +1073,7 @@ mod tests {
             "the error must name the HTML body as the reason; got {error}"
         );
         assert!(
-            bg_rx.try_recv().is_err(),
+            bg_rx.try_next_call().is_none(),
             "a draft that cannot be edited must not cost a daemon round trip"
         );
     }
@@ -1245,35 +1122,31 @@ mod tests {
             path: path.clone(),
         };
 
-        let (bg, mut requests) = mpsc::unbounded_channel::<IpcRequest>();
+        let (bg, mut requests) = mxr_client::testing::daemon();
         let saved_id = stored.id.clone();
         tokio::spawn(async move {
-            while let Some(request) = requests.recv().await {
-                let data = match request.request {
-                    Request::UpdateDraft { mut draft } => {
+            while let Some(request) = requests.next_call().await {
+                let data = match request.command().clone() {
+                    Command::UpdateDraft(ops::UpdateDraft { mut draft }) => {
                         assert_eq!(draft.id, saved_id);
                         assert!(draft
                             .content
                             .analysis_text()
                             .contains("Thursday at ten works."));
                         draft.revision = Some(4);
-                        ResponseData::Draft { draft }
+                        Reply::Draft { draft }
                     }
-                    Request::GetArchiveWorkspace => ResponseData::ArchiveWorkspace {
-                        workspace: mxr_protocol::ArchiveWorkspaceData {
-                            workspace_id: "00000000-0000-7000-8000-000000000001".into(),
-                            recovery_generation: "00000000-0000-7000-8000-000000000002".into(),
-                        },
-                    },
-                    Request::ResolveSendFrom { .. } => ResponseData::ResolvedSendFrom {
-                        from: mxr_core::types::Address {
-                            name: None,
-                            email: "me@example.com".into(),
-                        },
-                    },
-                    Request::CheckDraftSafety { draft, .. } => {
+                    Command::ResolveSendFrom(ops::ResolveSendFrom { .. }) => {
+                        Reply::ResolvedSendFrom {
+                            from: mxr_core::types::Address {
+                                name: None,
+                                email: "me@example.com".into(),
+                            },
+                        }
+                    }
+                    Command::CheckDraftSafety(ops::CheckDraftSafety { draft, .. }) => {
                         assert_eq!(draft.revision, Some(4), "checks the saved draft");
-                        ResponseData::DraftSafetyReportResponse {
+                        Reply::DraftSafetyReportResponse {
                             report: mxr_core::DraftSafetyReport {
                                 allowed: true,
                                 issues: vec![],
@@ -1284,7 +1157,7 @@ mod tests {
                     }
                     other => panic!("unexpected request {other:?}"),
                 };
-                let _ = request.reply.send(Ok(Response::Ok { data }));
+                request.reply(data);
             }
         });
 
@@ -1334,7 +1207,7 @@ mod tests {
             invite_reply: None,
         };
         let mut app = App::new();
-        let (bg, _bg_rx) = mpsc::unbounded_channel::<IpcRequest>();
+        let (bg, _bg_rx) = mxr_client::testing::daemon();
 
         super::handle_compose_editor_status(
             &mut app,

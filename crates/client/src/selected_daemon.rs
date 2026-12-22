@@ -1,5 +1,8 @@
 //! One resolved target is reused for every connection in a client session.
-use crate::{ClientError, IpcConnection, TransportAddr};
+use crate::connection::{
+    daemon_autostart_enabled, standalone_dev_client_enabled, ClientError, IpcConnection,
+};
+use crate::TransportAddr;
 use mxr_protocol::{
     is_ipc_protocol_compatible, ClientKind, Request, ResponseData, IPC_PROTOCOL_VERSION,
     MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
@@ -12,6 +15,27 @@ use std::{
 };
 
 pub const SELECTION_CHANGED_MESSAGE: &str = "Saved connection changed. Close and reopen this client. Retained drafts and operation outcomes still belong to their original workspace.";
+
+/// How closely a local daemon must match the program that connects to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BuildCheck {
+    /// Any daemon with a protocol this crate can speak.
+    Protocol,
+    /// This program is mxr itself: a supervised daemon must be the same build.
+    SameProgram,
+}
+
+fn validate_daemon_protocol(protocol_version: Option<u32>) -> Result<(), ClientError> {
+    match protocol_version {
+        Some(version) if version >= MIN_COMPATIBLE_IPC_PROTOCOL_VERSION => Ok(()),
+        Some(version) => Err(ClientError::DaemonIncompatible {
+            message: format!("This client supports IPC protocol {MIN_COMPATIBLE_IPC_PROTOCOL_VERSION} and later; the daemon uses {version}. Upgrade mxr and restart its daemon"),
+        }),
+        None => Err(ClientError::DaemonIncompatible {
+            message: "The daemon did not report which protocol it uses; upgrade mxr and restart its daemon".into(),
+        }),
+    }
+}
 
 const SETUP_TIMEOUT: Duration = Duration::from_secs(30);
 const OWN_HOST_TIMEOUT: Duration = Duration::from_secs(2);
@@ -150,14 +174,21 @@ impl SelectedDaemonTarget {
     }
     async fn require_current_selection(&self) -> Result<(), ClientError> {
         if !self.selection_is_current().await? {
-            return Err(ClientError::Io(std::io::Error::other(
-                SELECTION_CHANGED_MESSAGE,
-            )));
+            return Err(ClientError::SelectionChanged);
         }
         Ok(())
     }
 
+    #[cfg(any(test, feature = "internal"))]
     pub async fn connect(&self, source: ClientKind) -> Result<IpcConnection, ClientError> {
+        self.open(source, BuildCheck::SameProgram).await
+    }
+
+    pub(crate) async fn open(
+        &self,
+        source: ClientKind,
+        check: BuildCheck,
+    ) -> Result<IpcConnection, ClientError> {
         self.require_current_selection().await?;
         crate::remote_connection::schedule_cleanup();
         if let Some((saved, generation)) = &self.saved {
@@ -166,11 +197,16 @@ impl SelectedDaemonTarget {
             return Ok(connection.with_selection_generation(*generation));
         }
         if let Some(path) = self.unix_path() {
-            let connection = if crate::daemon_autostart_enabled() {
-                IpcConnection::connect(path, source).await
+            let connection = if check == BuildCheck::Protocol && !standalone_dev_client_enabled() {
+                let (connection, identity) =
+                    IpcConnection::connect_with_identity(path, source).await?;
+                validate_daemon_protocol(identity.map(|identity| identity.protocol_version))?;
+                connection
+            } else if daemon_autostart_enabled() {
+                IpcConnection::connect(path, source).await?
             } else {
-                IpcConnection::connect_supervised(path, source).await
-            }?;
+                IpcConnection::connect_supervised(path, source).await?
+            };
             self.require_current_selection().await?;
             return Ok(match self.generation {
                 Some(generation) => connection.with_selection_generation(generation),
@@ -183,7 +219,11 @@ impl SelectedDaemonTarget {
                 IpcConnection::connect_with_timeout(connector.as_ref(), source, SETUP_TIMEOUT)
                     .await?;
             match connection.request(Request::GetStatus).await? {
-                ResponseData::Status { protocol_version, .. } if protocol_version == IPC_PROTOCOL_VERSION => {
+                ResponseData::Status { protocol_version, .. }
+                    if protocol_version == IPC_PROTOCOL_VERSION
+                        || (check == BuildCheck::Protocol
+                            && validate_daemon_protocol(Some(protocol_version)).is_ok()) =>
+                {
                     connection.selected_remote = true;
                     Ok(connection)
                 }
@@ -269,7 +309,7 @@ impl SelectedDaemonTarget {
                 )
                 .await
                 .ok()?;
-            match crate::into_data(response).ok()? {
+            match crate::connection::into_data(response).ok()? {
                 ResponseData::ArchiveWorkspace { workspace }
                     if workspace.workspace_id == saved.workspace_id
                         && workspace.recovery_generation == saved.recovery_generation =>

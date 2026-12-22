@@ -1,7 +1,8 @@
 use super::*;
 use crate::app::UpdatesRow;
 use crate::ui::updates_lens::tests::populated;
-use mxr_protocol::UPDATES_GUIDE;
+use mxr_client::types::UPDATES_GUIDE;
+use mxr_client::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     let modifiers = match code {
@@ -13,7 +14,7 @@ fn press(app: &mut App, code: KeyCode) {
     }
 }
 
-fn queued(app: &App) -> Vec<Request> {
+fn queued(app: &App) -> Vec<Command> {
     app.pending_mutation_queue
         .iter()
         .map(|queued| queued.request.clone())
@@ -68,7 +69,7 @@ fn shift_e_lets_go_of_the_digest_only_after_the_preview_and_commits_that_selecti
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::LetGoDigest { selection_token: Some(token), cut: Some(cut), source_key: None, dry_run: false, .. }]
+        [Command::LetGoDigest(ops::LetGoDigest { selection_token: Some(token), cut: Some(cut), source_key: None, dry_run: false, .. })]
             if token == &preview.selection_token && *cut == preview.cut_at
     ));
     assert_eq!(
@@ -91,7 +92,7 @@ fn s_pins_only_the_latest_email_and_u_restores_its_prior_value() {
     press(&mut app, KeyCode::Char('s'));
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::PinMessages { message_ids, pinned: true }]
+        [Command::PinMessages(ops::PinMessages { message_ids, pinned: true })]
             if message_ids == &vec![message_id.clone()]
     ));
     let effect = app.pending_mutation_queue[0].effect.clone();
@@ -113,7 +114,7 @@ fn s_pins_only_the_latest_email_and_u_restores_its_prior_value() {
     press(&mut app, KeyCode::Char('u'));
     assert!(matches!(
         queued(&app).last(),
-        Some(Request::PinMessages { message_ids, pinned: false })
+        Some(Command::PinMessages(ops::PinMessages { message_ids, pinned: false }))
             if message_ids == &vec![message_id.clone()]
     ));
     assert!(matches!(
@@ -203,7 +204,7 @@ fn letting_go_of_one_small_source_needs_no_second_key_and_a_large_one_asks() {
         } else {
             assert!(matches!(
                 sent.as_slice(),
-                [Request::LetGoDigest { source_key, selection_token: Some(token), dry_run: false, .. }]
+                [Command::LetGoDigest(ops::LetGoDigest { source_key, selection_token: Some(token), dry_run: false, .. })]
                     if *source_key == source.map(|(_, key)| key) && token == &preview.selection_token
             ));
         }
@@ -221,8 +222,8 @@ pub(super) fn sender_sweep_preview() -> App {
     let target = app.mailbox.pending_sweep_preview.take().expect("dry run");
     assert!(matches!(
         crate::runner::sweep_request(&target, true, None),
-        Request::SweepPlace {
-            place: mxr_protocol::MailPlaceData::PaperTrail,
+        ops::SweepPlace {
+            place: mxr_client::types::MailPlaceData::PaperTrail,
             account_id: Some(ref id),
             sender_email: Some(ref email),
             dry_run: true,
@@ -231,8 +232,8 @@ pub(super) fn sender_sweep_preview() -> App {
     ));
     app.show_sweep_preview(crate::app::PendingSweepConfirm {
         target,
-        preview: mxr_protocol::SweepPreviewData {
-            place: mxr_protocol::MailPlaceData::PaperTrail,
+        preview: mxr_client::types::SweepPreviewData {
+            place: mxr_client::types::MailPlaceData::PaperTrail,
             sender_email: Some(sender_email),
             count: 143,
             pinned_excluded: 1,
@@ -253,7 +254,7 @@ fn a_sender_sweep_commits_its_preview_and_undoes_every_chunk() {
     let confirmed = app.mailbox.pending_sweep.take().expect("sweep queued");
     assert!(matches!(
         crate::runner::sweep_request(&confirmed.target, false, confirmed.preview.preview_token),
-        Request::SweepPlace {
+        ops::SweepPlace {
             dry_run: false,
             preview_token: Some(ref token),
             account_id: Some(ref account_id),
@@ -271,7 +272,7 @@ fn a_sender_sweep_commits_its_preview_and_undoes_every_chunk() {
     let mut undone: Vec<String> = queued(&app)
         .into_iter()
         .filter_map(|request| match request {
-            Request::UndoMutation { mutation_id } => Some(mutation_id),
+            Command::UndoMutation(ops::UndoMutation { mutation_id }) => Some(mutation_id),
             _ => None,
         })
         .collect();

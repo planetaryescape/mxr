@@ -1,11 +1,11 @@
 use crate::app::{self, App, AttachmentOperation};
-use crate::client::Client;
 use crate::local_state;
 use crossterm::event::EventStream;
 use futures::StreamExt;
+use mxr_client::types::UnsubscribePurgeStatusData;
+use mxr_client::{ops, replies, Command, Error, Mxr, Operation, Reply};
 use mxr_config::load_config;
 use mxr_core::MxrError;
-use mxr_protocol::{Request, Response, ResponseData};
 use ratatui::crossterm::event::Event;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -27,10 +27,7 @@ use crate::daemon_events::{
     restore_mail_list_selection,
 };
 use crate::editor::{edit_tui_config, open_diagnostics_pane_details, open_tui_log_file};
-use crate::ipc::{
-    ipc_call, ipc_call_dedicated, ipc_call_owned, ipc_transfer_attachment,
-    spawn_ipc_worker_for_session, AttachmentTransferRequest, IpcRequest,
-};
+use crate::ipc::{ipc_call, ipc_try};
 use crate::local_io::{handle_result as handle_local_io_result, submit_bug_report_write};
 use crate::runtime::{
     spawn_replaceable_request_worker, spawn_task_worker, submit_task, ReplaceableRequest,
@@ -40,10 +37,10 @@ use crate::runtime::{
 const SUMMARY_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(150);
 
 fn require_sync_all_protocol(protocol_version: u32) -> Result<(), MxrError> {
-    if protocol_version < mxr_protocol::IPC_PROTOCOL_VERSION {
+    if protocol_version < mxr_client::types::IPC_PROTOCOL_VERSION {
         return Err(MxrError::Ipc(format!(
             "Global sync requires daemon IPC protocol {}; running daemon uses {protocol_version}. Update or restart the daemon before retrying.",
-            mxr_protocol::IPC_PROTOCOL_VERSION
+            mxr_client::types::IPC_PROTOCOL_VERSION
         )));
     }
     Ok(())
@@ -53,11 +50,12 @@ fn archive_partial_undo(
     details: Option<serde_json::Value>,
     verb: &str,
 ) -> Option<app::PendingUndo> {
-    let operation: mxr_protocol::ArchiveOperationData = serde_json::from_value(details?).ok()?;
+    let operation: mxr_client::types::ArchiveOperationData =
+        serde_json::from_value(details?).ok()?;
     let count = operation
         .items
         .iter()
-        .filter(|item| item.state == mxr_protocol::ArchiveItemStateData::Completed)
+        .filter(|item| item.state == mxr_client::types::ArchiveItemStateData::Completed)
         .count() as u32;
     (operation.undo_available && count > 0).then(|| app::PendingUndo {
         action: app::UndoAction::Mutations(vec![operation.mutation_id]),
@@ -67,17 +65,17 @@ fn archive_partial_undo(
     })
 }
 
-fn mutation_can_auto_retry(request: &Request) -> bool {
+fn mutation_can_auto_retry(request: &Command) -> bool {
     !matches!(
         request,
-        Request::SendDraft { .. }
-            | Request::SendStoredDraft { .. }
-            | Request::SubmitArchive { .. }
-            | Request::RemoveHighlight { .. }
-            | Request::Mutation {
-                mutation: mxr_protocol::MutationCommand::Archive { .. },
+        Command::SendDraft(ops::SendDraft { .. })
+            | Command::SendStoredDraft(ops::SendStoredDraft { .. })
+            | Command::SubmitArchive(ops::SubmitArchive { .. })
+            | Command::RemoveHighlight(ops::RemoveHighlight { .. })
+            | Command::Mutation(ops::Mutation {
+                mutation: mxr_client::types::MutationCommand::Archive { .. },
                 ..
-            }
+            })
     )
 }
 
@@ -127,12 +125,12 @@ fn run_with_terminal_suspended<R>(
 }
 
 async fn spawn_outlook_auth_session(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     result_tx: mpsc::UnboundedSender<AsyncResult>,
-    account: mxr_protocol::AccountConfigData,
+    account: mxr_client::types::AccountConfigData,
     reauthorize: bool,
 ) {
-    use mxr_protocol::AuthSessionStateData;
+    use mxr_client::types::AuthSessionStateData;
 
     let session = match ipc_start_auth_session(bg, account, reauthorize).await {
         Ok(s) => s,
@@ -187,7 +185,7 @@ async fn spawn_outlook_auth_session(
 }
 
 async fn load_open_commitment_counts(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     envelopes: Vec<mxr_core::Envelope>,
 ) -> std::collections::HashMap<(mxr_core::AccountId, mxr_core::ThreadId), u32> {
     let account_ids = envelopes
@@ -199,18 +197,15 @@ async fn load_open_commitment_counts(
     for account_id in account_ids {
         let response = ipc_call(
             bg,
-            Request::ListCommitments {
+            ops::ListCommitments {
                 account_id,
                 email: None,
-                status: Some(mxr_protocol::CommitmentStatusData::Open),
+                status: Some(mxr_client::types::CommitmentStatusData::Open),
             },
         )
         .await;
 
-        let Ok(Response::Ok {
-            data: ResponseData::CommitmentList { commitments },
-        }) = response
-        else {
+        let Ok(commitments) = response else {
             continue;
         };
 
@@ -224,9 +219,9 @@ async fn load_open_commitment_counts(
     counts
 }
 
-fn format_platform_response(data: &ResponseData) -> String {
+fn format_platform_response(data: &Reply) -> String {
     match data {
-        ResponseData::DraftSuggestion {
+        Reply::DraftSuggestion {
             body,
             model,
             voice_match,
@@ -265,7 +260,7 @@ fn format_platform_response(data: &ResponseData) -> String {
             }
             lines.join("\n")
         }
-        ResponseData::CommitmentList { commitments } => {
+        Reply::CommitmentList { commitments } => {
             if commitments.is_empty() {
                 return "No open commitments.".into();
             }
@@ -295,7 +290,7 @@ fn format_platform_response(data: &ResponseData) -> String {
                 .collect::<Vec<_>>()
                 .join("\n")
         }
-        ResponseData::UserVoice { profile } => match profile {
+        Reply::UserVoice { profile } => match profile {
             Some(profile) => {
                 let mut lines = vec![
                     format!("Samples: {} outbound messages", profile.msg_count_used),
@@ -317,14 +312,14 @@ fn format_platform_response(data: &ResponseData) -> String {
             }
             None => "No usable voice profile yet. Send more outbound mail, then rebuild.".into(),
         },
-        ResponseData::HumanizerReport { report } => {
+        Reply::HumanizerReport { report } => {
             format!(
                 "Humanizer: {}/100\n{} hits",
                 report.score,
                 report.hits.len()
             )
         }
-        ResponseData::HumanizedText {
+        Reply::HumanizedText {
             text,
             report,
             iterations,
@@ -340,7 +335,7 @@ fn format_platform_response(data: &ResponseData) -> String {
                 iterations
             )
         }
-        ResponseData::ArchiveOperation { operation } => {
+        Reply::ArchiveOperation { operation } => {
             let mut lines = vec![
                 format!("Archive operation {}", operation.identity.operation_id),
                 format!(
@@ -362,7 +357,7 @@ fn format_platform_response(data: &ResponseData) -> String {
             lines.push("Unknown effects require reconciliation. Query again; never start a new operation to repeat them.".into());
             lines.join("\n")
         }
-        ResponseData::SendOutcome {
+        Reply::SendOutcome {
             outcome: Some(outcome),
         } => {
             let state = match outcome.state {
@@ -385,28 +380,23 @@ fn format_platform_response(data: &ResponseData) -> String {
                 outcome.recovery.as_ref().map(|status| serde_json::to_string(status).unwrap_or_default()).unwrap_or_default()
             )
         }
-        ResponseData::SendOutcome { outcome: None } => {
+        Reply::SendOutcome { outcome: None } => {
             "No submission outcome recorded for this operation.".into()
         }
-        ResponseData::SendRecoveryPreview { outcome, recoverable, reason, evidence_sha256 } => format!(
+        Reply::SendRecoveryPreview { outcome, recoverable, reason, evidence_sha256 } => format!(
             "Recovery preview for {}\nRecoverable: {recoverable}\nReason: {reason}\nEvidence: {}\n\nNo mail was sent. {}",
             outcome.identity.operation_id, evidence_sha256.as_deref().unwrap_or("none"),
             if *recoverable { "Choose Resume previewed approved send in the command palette to retain this same operation for automatic retry." } else { "The unknown operation remains protected. Do not create a duplicate draft or send identity." }
         ),
-        ResponseData::Ack => "Done.".into(),
+        Reply::Ack => "Done.".into(),
         other => serde_json::to_string_pretty(other).unwrap_or_else(|_| format!("{other:?}")),
     }
 }
 
 pub async fn run() -> anyhow::Result<()> {
     let target = selected_daemon_target()?;
-    let mut client = Client::connect_target(&target).await?;
-    let owner = tokio::time::timeout(crate::ipc::IPC_REQUEST_TIMEOUT, client.capture_workspace())
-        .await
-        .ok()
-        .and_then(Result::ok);
-    let session = crate::client::DaemonSession { target, owner };
-    let paired_remote = client.is_paired_remote();
+    let (result_tx, mut result_rx) = mpsc::unbounded_channel::<AsyncResult>();
+    let bg = crate::ipc::connect(target, result_tx.clone()).await?;
     let config = load_config()?;
     let local_state = local_state::load();
 
@@ -415,14 +405,10 @@ pub async fn run() -> anyhow::Result<()> {
     if let Some(directory) = config_path.parent() {
         app.load_keybindings_from(directory);
     }
-    if paired_remote {
-        let grants = client
-            .remote_capabilities()
-            .map(<[mxr_core::RemoteCapability]>::to_vec)
-            .unwrap_or_default();
+    if let Some(grants) = bg.remote_capabilities() {
         app.configure_paired_remote_session(grants);
     }
-    app.compose.workspace_owner = session.owner.clone();
+    app.compose.workspace_owner = bg.workspace();
     match crate::send_recovery_state::last() {
         Ok(identity) => {
             app.compose.last_send_identity = identity;
@@ -435,14 +421,14 @@ pub async fn run() -> anyhow::Result<()> {
     app.command_palette
         .palette
         .restore_recents_from_labels(&local_state.recent_action_labels);
-    if config.accounts.is_empty() && !session.target.is_remote() {
+    if config.accounts.is_empty() && !bg.is_remote() {
         app.accounts.page.refresh_pending = true;
     } else if app.is_paired_remote_read_only() {
-        app.load(&mut client).await?;
+        app.load(&bg).await?;
         app.apply(crate::action::Action::OpenMailboxScreen);
         app.status_message = Some(app.paired_remote_startup_status());
     } else {
-        app.load_for_now(&mut client).await?;
+        app.load_for_now(&bg).await?;
         app.apply(crate::action::Action::OpenNow);
         app.accounts.page.refresh_pending = true;
     }
@@ -452,9 +438,6 @@ pub async fn run() -> anyhow::Result<()> {
     app.set_terminal_image_support(crate::terminal_images::TerminalImageSupport::detect());
     let mut events = Some(EventStream::new());
 
-    let (result_tx, mut result_rx) = mpsc::unbounded_channel::<AsyncResult>();
-
-    let bg = spawn_ipc_worker_for_session(session.clone(), result_tx.clone());
     let html_assets =
         crate::terminal_images::spawn_html_image_asset_worker(bg.clone(), result_tx.clone());
     let html_decodes = crate::terminal_images::spawn_html_image_decode_worker(result_tx.clone());
@@ -556,21 +539,14 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
                 let requested = ids;
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::ListBodies {
+                    ops::ListBodies {
                         message_ids: requested.clone(),
                     },
                 )
-                .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Bodies { bodies, failures },
-                    }) => Ok((bodies, failures)),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListBodies".into())),
-                };
+                .await
+                .map(|replies::Bodies { bodies, failures }| (bodies, failures));
                 AsyncResult::Bodies { requested, result }
             });
         }
@@ -636,35 +612,31 @@ pub async fn run() -> anyhow::Result<()> {
                 let result = if pending.archive_message_ids.is_empty() {
                     let unsubscribe_resp = ipc_call(
                         &bg,
-                        Request::Unsubscribe {
+                        ops::Unsubscribe {
                             message_id: pending.message_id.clone(),
                         },
                     )
                     .await;
                     match unsubscribe_resp {
-                        Ok(Response::Ok {
-                            data: ResponseData::Ack,
-                        }) => Ok(UnsubscribeResultData {
+                        Ok(replies::UnsubscribeReply::Done) => Ok(UnsubscribeResultData {
                             archived_ids: Vec::new(),
                             message: format!("Unsubscribed from {}", pending.sender_email),
                         }),
-                        Ok(Response::Ok {
-                            data: ResponseData::UnsubscribePage { url },
-                        }) => Ok(UnsubscribeResultData {
-                            archived_ids: Vec::new(),
-                            message: format!(
-                                "Open {url} to finish unsubscribing from {}",
-                                pending.sender_email
-                            ),
-                        }),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                        Ok(replies::UnsubscribeReply::OpenPage { url }) => {
+                            Ok(UnsubscribeResultData {
+                                archived_ids: Vec::new(),
+                                message: format!(
+                                    "Open {url} to finish unsubscribing from {}",
+                                    pending.sender_email
+                                ),
+                            })
+                        }
                         Err(error) => Err(error),
-                        _ => Err(MxrError::Ipc("unexpected response to Unsubscribe".into())),
                     }
                 } else {
                     let purge_resp = ipc_call(
                         &bg,
-                        Request::UnsubscribePurge {
+                        ops::UnsubscribePurge {
                             address: pending.sender_email.clone(),
                             account_id: Some(pending.account_id.clone()),
                             dry_run: false,
@@ -674,51 +646,34 @@ pub async fn run() -> anyhow::Result<()> {
                     )
                     .await;
                     match purge_resp {
-                        Ok(Response::Ok {
-                            data: ResponseData::UnsubscribePurgeResult { result },
-                        }) if result.status
-                            == mxr_protocol::UnsubscribePurgeStatusData::OpenPage =>
-                        {
-                            Ok(UnsubscribeResultData {
-                                message: format!(
-                                    "Cleared {} messages from {}. Open {} to finish unsubscribing{}",
-                                    result.archived_count,
-                                    pending.sender_email,
-                                    result.open_url.as_deref().unwrap_or("the sender's page"),
-                                    result
-                                        .mutation_id
-                                        .as_ref()
-                                        .map(|id| format!(" (undo: {id})"))
-                                        .unwrap_or_default()
-                                ),
+                        Ok(result) => {
+                            let undo = result
+                                .mutation_id
+                                .as_ref()
+                                .map(|id| format!(" (undo: {id})"))
+                                .unwrap_or_default();
+                            let (count, sender) = (result.archived_count, &pending.sender_email);
+                            let message = if result.status == UnsubscribePurgeStatusData::OpenPage {
+                                let page =
+                                    result.open_url.as_deref().unwrap_or("the sender's page");
+                                Ok(format!(
+                                    "Cleared {count} messages from {sender}. Open {page} to finish unsubscribing{undo}"
+                                ))
+                            } else if count > 0 {
+                                Ok(format!(
+                                    "Unsubscribed and cleared {count} messages from {sender}{undo}"
+                                ))
+                            } else {
+                                Err(MxrError::Ipc(result.error.unwrap_or_else(|| {
+                                    "unsubscribe-and-clear did not archive messages".into()
+                                })))
+                            };
+                            message.map(|message| UnsubscribeResultData {
                                 archived_ids: result.message_ids,
+                                message,
                             })
                         }
-                        Ok(Response::Ok {
-                            data: ResponseData::UnsubscribePurgeResult { result },
-                        }) if result.archived_count > 0 => Ok(UnsubscribeResultData {
-                            archived_ids: result.message_ids,
-                            message: format!(
-                                "Unsubscribed and cleared {} messages from {}{}",
-                                result.archived_count,
-                                pending.sender_email,
-                                result
-                                    .mutation_id
-                                    .as_ref()
-                                    .map(|id| format!(" (undo: {id})"))
-                                    .unwrap_or_default()
-                            ),
-                        }),
-                        Ok(Response::Ok {
-                            data: ResponseData::UnsubscribePurgeResult { result },
-                        }) => Err(MxrError::Ipc(result.error.unwrap_or_else(|| {
-                            "unsubscribe-and-clear did not archive messages".into()
-                        }))),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                         Err(error) => Err(error),
-                        _ => Err(MxrError::Ipc(
-                            "unexpected response to UnsubscribePurge".into(),
-                        )),
                     }
                 };
                 AsyncResult::Unsubscribe(result)
@@ -729,15 +684,7 @@ pub async fn run() -> anyhow::Result<()> {
             app.rules.page.refresh_pending = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::ListRules).await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Rules { rules },
-                    }) => Ok(rules),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListRules".into())),
-                };
+                let result = ipc_call(&bg, ops::ListRules).await;
                 AsyncResult::Rules(result)
             });
         }
@@ -746,15 +693,7 @@ pub async fn run() -> anyhow::Result<()> {
             app.pending_snippets_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::ListSnippets).await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Snippets { snippets },
-                    }) => Ok(snippets),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListSnippets".into())),
-                };
+                let result = ipc_call(&bg, ops::ListSnippets).await;
                 AsyncResult::SnippetsList(result)
             });
         }
@@ -763,17 +702,7 @@ pub async fn run() -> anyhow::Result<()> {
             app.pending_reply_queue_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::ListReplyQueue).await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::ReplyQueue { messages },
-                    }) => Ok(messages),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListReplyQueue".into(),
-                    )),
-                };
+                let result = ipc_call(&bg, ops::ListReplyQueue).await;
                 AsyncResult::ReplyQueueList(result)
             });
         }
@@ -782,25 +711,15 @@ pub async fn run() -> anyhow::Result<()> {
             app.pending_drafts_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::ListDrafts).await;
+                let resp = ipc_call(&bg, ops::ListDrafts).await;
                 let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Drafts { drafts },
-                    }) => {
-                        let sends =
-                            match ipc_call(&bg, Request::ListScheduledSends { account_id: None })
-                                .await
-                            {
-                                Ok(Response::Ok {
-                                    data: ResponseData::ScheduledSends { sends },
-                                }) => sends,
-                                _ => Vec::new(),
-                            };
+                    Ok(drafts) => {
+                        let sends = ipc_call(&bg, ops::ListScheduledSends { account_id: None })
+                            .await
+                            .unwrap_or_default();
                         Ok((drafts, sends))
                     }
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                     Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListDrafts".into())),
                 };
                 AsyncResult::StoredDraftsLoaded(result)
             });
@@ -826,59 +745,33 @@ pub async fn run() -> anyhow::Result<()> {
                 match operation {
                     app::StoredDraftOperation::Delete { draft } => {
                         let draft_id = draft.id.clone();
-                        let result = match ipc_call(
+                        let result = ipc_call(
                             &bg,
-                            Request::DeleteDraft {
+                            ops::DeleteDraft {
                                 expected_revision: draft.revision,
                                 draft_id: draft.id,
                             },
                         )
-                        .await
-                        {
-                            Ok(Response::Ok {
-                                data: ResponseData::Ack,
-                            }) => Ok(()),
-                            Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                            Err(error) => Err(error),
-                            _ => Err(MxrError::Ipc("unexpected response to DeleteDraft".into())),
-                        };
+                        .await;
                         AsyncResult::StoredDraftDeleted { draft_id, result }
                     }
                     app::StoredDraftOperation::CancelSchedule { draft, .. } => {
                         let draft_id = draft.id.clone();
-                        let result = match ipc_call(
+                        let result = ipc_call(
                             &bg,
-                            Request::CancelScheduledSend {
+                            ops::CancelScheduledSend {
                                 draft_id: draft.id,
                                 undo_window: false,
                             },
                         )
-                        .await
-                        {
-                            Ok(Response::Ok {
-                                data: ResponseData::Ack,
-                            }) => Ok(()),
-                            Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                            Err(error) => Err(error),
-                            _ => Err(MxrError::Ipc(
-                                "unexpected response to CancelScheduledSend".into(),
-                            )),
-                        };
+                        .await;
                         AsyncResult::StoredDraftUnscheduled { draft_id, result }
                     }
                     app::StoredDraftOperation::Push { draft, provider } => {
                         let draft_id = draft.id.clone();
-                        let result = match ipc_call(&bg, Request::SaveDraftToServer { draft }).await
-                        {
-                            Ok(Response::Ok {
-                                data: ResponseData::Ack | ResponseData::Draft { .. },
-                            }) => Ok(()),
-                            Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                            Err(error) => Err(error),
-                            _ => Err(MxrError::Ipc(
-                                "unexpected response to SaveDraftToServer".into(),
-                            )),
-                        };
+                        let result = ipc_call(&bg, ops::SaveDraftToServer { draft })
+                            .await
+                            .map(|_| ());
                         AsyncResult::StoredDraftPushed {
                             draft_id,
                             provider,
@@ -894,24 +787,14 @@ pub async fn run() -> anyhow::Result<()> {
             let filter = app.deliveries.filter.as_str().to_string();
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::ListDeliveries {
+                    ops::ListDeliveries {
                         account_id: None,
                         filter: Some(filter),
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Deliveries { deliveries },
-                    }) => Ok(deliveries),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListDeliveries".into(),
-                    )),
-                };
                 AsyncResult::DeliveriesList(result)
             });
         }
@@ -920,29 +803,15 @@ pub async fn run() -> anyhow::Result<()> {
             let filter = app.deliveries.filter.as_str().to_string();
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let changed = match ipc_call(&bg, change.request.clone()).await {
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Ok(_) => Ok(()),
-                    Err(error) => Err(error),
-                };
-                let resp = ipc_call(
+                let changed = ipc_call(&bg, change.request.clone()).await.map(|_| ());
+                let result = ipc_call(
                     &bg,
-                    Request::ListDeliveries {
+                    ops::ListDeliveries {
                         account_id: None,
                         filter: Some(filter),
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Deliveries { deliveries },
-                    }) => Ok(deliveries),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListDeliveries".into(),
-                    )),
-                };
                 AsyncResult::DeliveryChanged {
                     change,
                     changed,
@@ -954,22 +823,15 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some(thread_id) = app.pending_assistant_thread_open.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::GetThread {
+                    ops::GetThread {
                         thread_id,
                         window: None,
                     },
                 )
-                .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Thread { messages, .. },
-                    }) => Ok(messages),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to GetThread".into())),
-                };
+                .await
+                .map(|replies::Thread { messages, .. }| messages);
                 AsyncResult::AssistantThreadOpened(result)
             });
         }
@@ -977,22 +839,15 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some(thread_id) = app.pending_delivery_open.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::GetThread {
+                    ops::GetThread {
                         thread_id,
                         window: None,
                     },
                 )
-                .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Thread { messages, .. },
-                    }) => Ok(messages),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to GetThread".into())),
-                };
+                .await
+                .map(|replies::Thread { messages, .. }| messages);
                 AsyncResult::DeliveryThreadOpened(result)
             });
         }
@@ -1001,10 +856,10 @@ pub async fn run() -> anyhow::Result<()> {
             app.pending_activity_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::ListActivity {
-                        filter: mxr_protocol::ActivityFilter {
+                    ops::ListActivity {
+                        filter: mxr_client::types::ActivityFilter {
                             since: Some(chrono::Utc::now().timestamp_millis() - 86_400_000),
                             ..Default::default()
                         },
@@ -1012,15 +867,8 @@ pub async fn run() -> anyhow::Result<()> {
                         cursor: None,
                     },
                 )
-                .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::ActivityEntries { entries, .. },
-                    }) => Ok(entries),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListActivity".into())),
-                };
+                .await
+                .map(|replies::ActivityEntries { entries, .. }| entries);
                 AsyncResult::ActivityList(result)
             });
         }
@@ -1030,20 +878,12 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let now_paused = app.modals.activity.paused;
             let _ = submit_task(&queued, async move {
-                let req = if now_paused {
-                    Request::ResumeActivity
+                let resp = if now_paused {
+                    ipc_call(&bg, ops::ResumeActivity).await
                 } else {
-                    Request::PauseActivity { until_ts: None }
+                    ipc_call(&bg, ops::PauseActivity { until_ts: None }).await
                 };
-                let resp = ipc_call(&bg, req).await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Acknowledged,
-                    }) => Ok(!now_paused),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to PauseActivity".into())),
-                };
+                let result = resp.map(|()| !now_paused);
                 AsyncResult::ActivityPauseToggled(result)
             });
         }
@@ -1052,25 +892,15 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let captured_account = account_id.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::ListScreenerQueue {
+                    ops::ListScreenerQueue {
                         account_id: account_id.clone(),
                         limit: 100,
                         all_senders: false,
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::ScreenerQueue { entries },
-                    }) => Ok(entries),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListScreenerQueue".into(),
-                    )),
-                };
                 AsyncResult::ScreenerQueueLoaded {
                     account_id: captured_account,
                     result,
@@ -1083,21 +913,17 @@ pub async fn run() -> anyhow::Result<()> {
             let captured_account = decision.account_id.clone();
             let captured_email = decision.sender_email.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::SetScreenerDecision {
+                    ops::SetScreenerDecision {
                         account_id: decision.account_id,
                         sender_email: decision.sender_email,
                         disposition: decision.disposition,
                         route_label: None,
                     },
                 )
-                .await;
-                let result = match resp {
-                    Ok(Response::Ok { .. }) => Ok(()),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                };
+                .await
+                .map(|_| ());
                 AsyncResult::ScreenerDecisionApplied {
                     account_id: captured_account,
                     sender_email: captured_email,
@@ -1110,24 +936,14 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let captured_email = email.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::GetSenderProfile {
+                    ops::GetSenderProfile {
                         account_id,
                         email: email.clone(),
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::SenderProfile { profile },
-                    }) => Ok(profile),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to GetSenderProfile".into(),
-                    )),
-                };
                 AsyncResult::SenderProfileLoaded {
                     email: captured_email,
                     result: Box::new(result),
@@ -1161,29 +977,20 @@ pub async fn run() -> anyhow::Result<()> {
         }
 
         if let Some(thread_id) = app.pending_summary_requests.pop_front() {
-            let session = session.clone();
+            let bg = bg.clone();
             let captured_id = thread_id.clone();
             let result_tx = result_tx.clone();
             tokio::spawn(async move {
                 let resp = tokio::time::timeout(
                     SUMMARY_REQUEST_TIMEOUT,
-                    ipc_call_dedicated(
-                        &session,
-                        Request::SummarizeThread {
-                            thread_id: thread_id.clone(),
-                        },
-                    ),
+                    bg.call_dedicated(ops::SummarizeThread {
+                        thread_id: thread_id.clone(),
+                    }),
                 )
                 .await;
                 let result = match resp {
-                    Ok(Ok(Response::Ok {
-                        data: ResponseData::ThreadSummary { text, model },
-                    })) => Ok((text, model)),
-                    Ok(Ok(Response::Error { message, .. })) => Err(MxrError::Ipc(message)),
-                    Ok(Ok(_)) => Err(MxrError::Ipc(
-                        "unexpected response to SummarizeThread".into(),
-                    )),
-                    Ok(Err(e)) => Err(e),
+                    Ok(Ok(replies::ThreadSummary { text, model })) => Ok((text, model)),
+                    Ok(Err(e)) => Err(e.into()),
                     Err(_) => Err(MxrError::Ipc(format!(
                         "summary request timed out after {}s",
                         SUMMARY_REQUEST_TIMEOUT.as_secs()
@@ -1198,29 +1005,21 @@ pub async fn run() -> anyhow::Result<()> {
 
         if let Some(message_id) = app.pending_promise_check.take() {
             if app.has_remote_capability(mxr_core::RemoteCapability::MailAi) {
-                let session = session.clone();
+                let bg = bg.clone();
                 let result_tx = result_tx.clone();
                 tokio::spawn(async move {
-                    let resp = ipc_call_dedicated(
-                        &session,
-                        Request::DetectPromises {
-                            source: mxr_protocol::PromiseSourceData::SentMessage {
+                    let resp = bg
+                        .call_dedicated(ops::DetectPromises {
+                            source: mxr_client::types::PromiseSourceData::SentMessage {
                                 message_id: message_id.clone(),
                             },
                             now: None,
                             time_zone: None,
-                        },
-                    )
-                    .await;
+                        })
+                        .await;
                     let result = match resp {
-                        Ok(Response::Ok {
-                            data: ResponseData::Promises { detection },
-                        }) => Ok(Box::new(detection)),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Ok(_) => Err(MxrError::Ipc(
-                            "unexpected response to DetectPromises".into(),
-                        )),
-                        Err(e) => Err(e),
+                        Ok(detection) => Ok(Box::new(detection)),
+                        Err(e) => Err(e.into()),
                     };
                     let _ = result_tx.send(AsyncResult::PromisesDetected { message_id, result });
                 });
@@ -1228,25 +1027,17 @@ pub async fn run() -> anyhow::Result<()> {
         }
 
         if let Some(thread_id) = app.pending_thread_context.take() {
-            let session = session.clone();
+            let bg = bg.clone();
             let result_tx = result_tx.clone();
             tokio::spawn(async move {
-                let resp = ipc_call_dedicated(
-                    &session,
-                    Request::GetThreadContext {
+                let resp = bg
+                    .call_dedicated(ops::GetThreadContext {
                         thread_id: thread_id.clone(),
-                    },
-                )
-                .await;
+                    })
+                    .await;
                 let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::ThreadContext { context },
-                    }) => Ok(Box::new(context)),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Ok(_) => Err(MxrError::Ipc(
-                        "unexpected response to GetThreadContext".into(),
-                    )),
-                    Err(e) => Err(e),
+                    Ok(context) => Ok(Box::new(context)),
+                    Err(e) => Err(e.into()),
                 };
                 let _ = result_tx.send(AsyncResult::ThreadContextLoaded { thread_id, result });
             });
@@ -1257,29 +1048,20 @@ pub async fn run() -> anyhow::Result<()> {
                 let thread_id = thread_id.clone();
                 app.pending_gist_debounce = None;
                 if app.has_remote_capability(mxr_core::RemoteCapability::MailAi) {
-                    let session = session.clone();
+                    let bg = bg.clone();
                     let result_tx = result_tx.clone();
                     tokio::spawn(async move {
                         let resp = tokio::time::timeout(
                             SUMMARY_REQUEST_TIMEOUT,
-                            ipc_call_dedicated(
-                                &session,
-                                Request::GetThreadGist {
-                                    thread_id: thread_id.clone(),
-                                    refresh: false,
-                                },
-                            ),
+                            bg.call_dedicated(ops::GetThreadGist {
+                                thread_id: thread_id.clone(),
+                                refresh: false,
+                            }),
                         )
                         .await;
                         let result = match resp {
-                            Ok(Ok(Response::Ok {
-                                data: ResponseData::ThreadGist { gist },
-                            })) => Ok(Box::new(gist)),
-                            Ok(Ok(Response::Error { message, .. })) => Err(MxrError::Ipc(message)),
-                            Ok(Ok(_)) => {
-                                Err(MxrError::Ipc("unexpected response to GetThreadGist".into()))
-                            }
-                            Ok(Err(e)) => Err(e),
+                            Ok(Ok(gist)) => Ok(Box::new(gist)),
+                            Ok(Err(e)) => Err(e.into()),
                             Err(_) => Err(MxrError::Ipc("gist request timed out".into())),
                         };
                         let _ = result_tx.send(AsyncResult::ThreadGistLoaded { thread_id, result });
@@ -1293,28 +1075,20 @@ pub async fn run() -> anyhow::Result<()> {
             let candidates = app.row_gist_candidates();
             if let Some(thread_ids) = app.row_gists.take_request(candidates, now) {
                 let epoch = app.row_gists.epoch();
-                let session = session.clone();
+                let bg = bg.clone();
                 let result_tx = result_tx.clone();
                 let generate_gists = app.has_remote_capability(mxr_core::RemoteCapability::MailAi);
                 tokio::spawn(async move {
-                    let resp = ipc_call_dedicated(
-                        &session,
-                        Request::GetThreadGists {
+                    let resp = bg
+                        .call_dedicated(ops::GetThreadGists {
                             thread_ids: thread_ids.clone(),
                             generate: generate_gists,
                             automated: false,
-                        },
-                    )
-                    .await;
+                        })
+                        .await;
                     let result = match resp {
-                        Ok(Response::Ok {
-                            data: ResponseData::ThreadGists { batch },
-                        }) => Ok(Box::new(batch)),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Ok(_) => Err(MxrError::Ipc(
-                            "unexpected response to GetThreadGists".into(),
-                        )),
-                        Err(e) => Err(e),
+                        Ok(batch) => Ok(Box::new(batch)),
+                        Err(e) => Err(e.into()),
                     };
                     let _ = result_tx.send(AsyncResult::RowGistsLoaded {
                         thread_ids,
@@ -1350,7 +1124,7 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let result = match ipc_call(
                     &bg,
-                    Request::RuleCategories {
+                    ops::RuleCategories {
                         form: form.clone(),
                         preview_token: None,
                         delete,
@@ -1358,12 +1132,8 @@ pub async fn run() -> anyhow::Result<()> {
                 )
                 .await
                 {
-                    Ok(Response::Ok {
-                        data: ResponseData::RuleCategoriesResult { preview },
-                    }) => category_preview_json(preview, form).map(|p| vec![p]),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                    Ok(preview) => category_preview_json(preview, form).map(|p| vec![p]),
                     Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("Unexpected category preview response".into())),
                 };
                 AsyncResult::RuleDryRun { request_id, result }
             });
@@ -1373,7 +1143,7 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let result = match ipc_call(
                     &bg,
-                    Request::RuleCategories {
+                    ops::RuleCategories {
                         form: form.clone(),
                         preview_token: Some(token),
                         delete,
@@ -1381,12 +1151,8 @@ pub async fn run() -> anyhow::Result<()> {
                 )
                 .await
                 {
-                    Ok(Response::Ok {
-                        data: ResponseData::RuleCategoriesResult { preview },
-                    }) => category_preview_json(preview, form),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                    Ok(preview) => category_preview_json(preview, form),
                     Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("Unexpected category apply response".into())),
                 };
                 AsyncResult::RuleTreatment(result)
             });
@@ -1398,16 +1164,14 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let result = match ipc_call(
                     &bg,
-                    Request::RuleTreatment {
+                    ops::RuleTreatment {
                         form: form.clone(),
                         preview_token: None,
                     },
                 )
                 .await
                 {
-                    Ok(Response::Ok {
-                        data: ResponseData::RuleTreatmentResult { preview },
-                    }) => match serde_json::to_value(preview) {
+                    Ok(preview) => match serde_json::to_value(preview) {
                         Ok(mut preview) => match serde_json::to_value(form) {
                             Ok(form) => {
                                 preview["form"] = form;
@@ -1417,9 +1181,7 @@ pub async fn run() -> anyhow::Result<()> {
                         },
                         Err(e) => Err(MxrError::Ipc(e.to_string())),
                     },
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                     Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("Unexpected sorting preview response".into())),
                 };
                 AsyncResult::RuleDryRun { request_id, result }
             });
@@ -1430,77 +1192,46 @@ pub async fn run() -> anyhow::Result<()> {
             let request_id = app.rules.dry_run_request_id;
             let _ = submit_task(&queued, async move {
                 let result = async {
-                    let form_response =
-                        ipc_call(&bg, Request::GetRuleForm { rule: rule.clone() }).await?;
-                    if let Response::Ok {
-                        data: ResponseData::RuleFormData { form },
-                    } = form_response
-                    {
-                        if form.action.split([',', ';']).any(|v| {
-                            v.trim().starts_with("add-category:")
-                                || v.trim().starts_with("remove-category:")
-                        }) {
-                            return match ipc_call(
-                                &bg,
-                                Request::RuleCategories {
-                                    form: form.clone(),
-                                    preview_token: None,
-                                    delete: false,
-                                },
-                            )
-                            .await?
-                            {
-                                Response::Ok {
-                                    data: ResponseData::RuleCategoriesResult { preview },
-                                } => category_preview_json(preview, form).map(|p| vec![p]),
-                                Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-                                _ => Err(MxrError::Ipc(
-                                    "Unexpected category preview response".into(),
-                                )),
-                            };
-                        }
-                        if form.action.contains("treatment:") {
-                            return match ipc_call(
-                                &bg,
-                                Request::RuleTreatment {
-                                    form: form.clone(),
-                                    preview_token: None,
-                                },
-                            )
-                            .await?
-                            {
-                                Response::Ok {
-                                    data: ResponseData::RuleTreatmentResult { preview },
-                                } => {
-                                    let mut preview = serde_json::to_value(preview)
-                                        .map_err(|e| MxrError::Ipc(e.to_string()))?;
-                                    preview["form"] = serde_json::to_value(form)
-                                        .map_err(|e| MxrError::Ipc(e.to_string()))?;
-                                    Ok(vec![preview])
-                                }
-                                Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-                                _ => {
-                                    Err(MxrError::Ipc("Unexpected sorting preview response".into()))
-                                }
-                            };
-                        }
+                    let form = ipc_call(&bg, ops::GetRuleForm { rule: rule.clone() }).await?;
+                    if form.action.split([',', ';']).any(|v| {
+                        v.trim().starts_with("add-category:")
+                            || v.trim().starts_with("remove-category:")
+                    }) {
+                        let preview = ipc_call(
+                            &bg,
+                            ops::RuleCategories {
+                                form: form.clone(),
+                                preview_token: None,
+                                delete: false,
+                            },
+                        )
+                        .await?;
+                        return category_preview_json(preview, form).map(|p| vec![p]);
                     }
-                    match ipc_call(
+                    if form.action.contains("treatment:") {
+                        let preview = ipc_call(
+                            &bg,
+                            ops::RuleTreatment {
+                                form: form.clone(),
+                                preview_token: None,
+                            },
+                        )
+                        .await?;
+                        let mut preview = serde_json::to_value(preview)
+                            .map_err(|e| MxrError::Ipc(e.to_string()))?;
+                        preview["form"] =
+                            serde_json::to_value(form).map_err(|e| MxrError::Ipc(e.to_string()))?;
+                        return Ok(vec![preview]);
+                    }
+                    ipc_call(
                         &bg,
-                        Request::DryRunRules {
+                        ops::DryRunRules {
                             rule: Some(rule),
                             all: false,
                             after: None,
                         },
                     )
-                    .await?
-                    {
-                        Response::Ok {
-                            data: ResponseData::RuleDryRun { results },
-                        } => Ok(results),
-                        Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-                        _ => Err(MxrError::Ipc("Unexpected dry run response".into())),
-                    }
+                    .await
                 }
                 .await;
                 AsyncResult::RuleDryRun { request_id, result }
@@ -1511,19 +1242,17 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let result = match ipc_call(
                     &bg,
-                    Request::RuleTreatment {
+                    ops::RuleTreatment {
                         form,
                         preview_token: Some(token),
                     },
                 )
                 .await
                 {
-                    Ok(Response::Ok {
-                        data: ResponseData::RuleTreatmentResult { preview },
-                    }) => serde_json::to_value(preview).map_err(|e| MxrError::Ipc(e.to_string())),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                    Ok(preview) => {
+                        serde_json::to_value(preview).map_err(|e| MxrError::Ipc(e.to_string()))
+                    }
                     Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("Unexpected sorting apply response".into())),
                 };
                 AsyncResult::RuleTreatment(result)
             });
@@ -1541,12 +1270,7 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some(rule) = app.rules.pending_delete.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::DeleteRule { rule }).await;
-                let result = match resp {
-                    Ok(Response::Ok { .. }) => Ok(()),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                };
+                let result = ipc_call(&bg, ops::DeleteRule { rule }).await.map(|_| ());
                 AsyncResult::RuleDeleted(result)
             });
         }
@@ -1554,15 +1278,7 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some(rule) = app.rules.pending_upsert.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::UpsertRule { rule }).await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::RuleData { rule },
-                    }) => Ok(rule),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to UpsertRule".into())),
-                };
+                let result = ipc_call(&bg, ops::UpsertRule { rule }).await;
                 AsyncResult::RuleUpsert(result)
             });
         }
@@ -1578,9 +1294,9 @@ pub async fn run() -> anyhow::Result<()> {
             let priority = app.rules.page.form.priority.parse::<i32>().unwrap_or(100);
             let enabled = app.rules.page.form.enabled;
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::UpsertRuleForm {
+                    ops::UpsertRuleForm {
                         account_id,
                         existing_rule,
                         name,
@@ -1591,16 +1307,6 @@ pub async fn run() -> anyhow::Result<()> {
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::RuleData { rule },
-                    }) => Ok(rule),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to UpsertRuleForm".into(),
-                    )),
-                };
                 AsyncResult::RuleUpsert(result)
             });
         }
@@ -1612,12 +1318,7 @@ pub async fn run() -> anyhow::Result<()> {
                 let bg = bg.clone();
                 let is_last = index + 1 == total;
                 let _ = submit_task(&queued, async move {
-                    let resp = ipc_call(&bg, request).await;
-                    let result: Result<(), MxrError> = match resp {
-                        Ok(Response::Ok { .. }) => Ok(()),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Err(e) => Err(e),
-                    };
+                    let result: Result<(), MxrError> = ipc_call(&bg, request).await.map(|_| ());
                     let _ = is_last;
                     AsyncResult::SavedSearchMutation(result)
                 });
@@ -1631,17 +1332,8 @@ pub async fn run() -> anyhow::Result<()> {
             app.modals.pending_saved_search_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::ListSavedSearches).await;
-                let result: Result<Vec<mxr_core::types::SavedSearch>, MxrError> = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::SavedSearches { searches },
-                    }) => Ok(searches),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListSavedSearches".into(),
-                    )),
-                };
+                let result: Result<Vec<mxr_core::types::SavedSearch>, MxrError> =
+                    ipc_call(&bg, ops::ListSavedSearches).await;
                 AsyncResult::SavedSearchListRefreshed(result)
             });
         }
@@ -1652,18 +1344,17 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let report_if_stale = matches!(
                     &request,
-                    Request::UndoCategoryMembership { .. }
-                        | Request::ApplyCategoryMembership { .. }
+                    Command::UndoCategoryMembership(ops::UndoCategoryMembership { .. })
+                        | Command::ApplyCategoryMembership(ops::ApplyCategoryMembership { .. })
                 );
                 let view_category_id = match &request {
-                    Request::ListCategoryMessages { category_id, .. } => Some(category_id.clone()),
+                    Command::ListCategoryMessages(ops::ListCategoryMessages {
+                        category_id,
+                        ..
+                    }) => Some(category_id.clone()),
                     _ => None,
                 };
-                let result = match ipc_call(&bg, request).await {
-                    Ok(Response::Ok { data }) => Ok(Box::new(data)),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(error) => Err(error),
-                };
+                let result = ipc_call(&bg, request).await.map(Box::new);
                 AsyncResult::PersonalCategory {
                     generation,
                     report_if_stale,
@@ -1677,33 +1368,19 @@ pub async fn run() -> anyhow::Result<()> {
         for request in semantic_dispatch {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, request).await;
-                let result: Result<(), MxrError> = match resp {
-                    Ok(Response::Ok { .. }) => Ok(()),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                };
+                let result: Result<(), MxrError> = ipc_call(&bg, request).await.map(|_| ());
                 AsyncResult::SemanticOperationResult(result)
             });
         }
 
         if let Some(message_ids) = app.pending_archive_preview.take() {
-            let session = session.clone();
+            let bg = bg.clone();
             let _ = submit_task(&queued, async move {
                 let result = async {
-                    let owner = session.owner.as_ref().ok_or_else(|| MxrError::Ipc("Archive preview has no original workspace owner; reopen the client before continuing".into()))?;
-                    let mut connection = session.target.connect(mxr_protocol::ClientKind::Tui).await.map_err(|error| MxrError::Ipc(error.to_string()))?;
                     let journal = mxr_client::ArchiveJournal::new(&mxr_config::data_dir())
                         .map_err(|error| MxrError::Ipc(error.to_string()))?;
-                    let operation = connection
-                        .preview_archive_owned(
-                            &journal,
-                            mxr_protocol::MutationCommand::Archive { message_ids },
-                            owner,
-                        )
-                        .await
-                        .map_err(|error| MxrError::Ipc(error.to_string()))?;
-                    Ok(format_platform_response(&ResponseData::ArchiveOperation {
+                    let operation = bg.preview_archive(&journal, message_ids).await?;
+                    Ok(format_platform_response(&Reply::ArchiveOperation {
                         operation,
                     }))
                 }
@@ -1723,7 +1400,7 @@ pub async fn run() -> anyhow::Result<()> {
             let title = pending.title.clone();
             let compose_assist = pending.compose_assist.clone();
             let compose_model = match &pending.request {
-                Request::ComposeAssist { model, .. } => model.clone(),
+                Command::ComposeAssist(ops::ComposeAssist { model, .. }) => model.clone(),
                 _ => None,
             };
             let compose_assist_request_id = pending.compose_assist_request_id.unwrap_or_default();
@@ -1745,10 +1422,7 @@ pub async fn run() -> anyhow::Result<()> {
                     }
                     for request in pending.prelude.drain(..) {
                         match ipc_call(&bg, request).await {
-                            Ok(Response::Ok { .. }) => {}
-                            Ok(Response::Error { message, .. }) => {
-                                return Err(MxrError::Ipc(message));
-                            }
+                            Ok(_) => {}
                             Err(e) => {
                                 return Err(e);
                             }
@@ -1758,16 +1432,7 @@ pub async fn run() -> anyhow::Result<()> {
                 }
                 .await;
                 if let Some((pending, purpose)) = compose_model_picker {
-                    let result = match result {
-                        Ok(Response::Ok {
-                            data: ResponseData::ComposeModels { models },
-                        }) => Ok(models),
-                        Ok(Response::Ok { .. }) => Err(MxrError::Ipc(
-                            "The daemon returned no compose model catalogue".into(),
-                        )),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Err(error) => Err(error),
-                    };
+                    let result = result.and_then(answer_to::<ops::GetComposeModels>);
                     return AsyncResult::ComposeModelsLoaded {
                         pending,
                         purpose,
@@ -1775,16 +1440,7 @@ pub async fn run() -> anyhow::Result<()> {
                     };
                 }
                 if let Some(compose) = compose_assist {
-                    let proposal = match result {
-                        Ok(Response::Ok {
-                            data: ResponseData::ComposeProposal { proposal },
-                        }) => Ok(proposal),
-                        Ok(Response::Ok { .. }) => Err(MxrError::Ipc(
-                            "The daemon returned no writing proposal".into(),
-                        )),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Err(error) => Err(error),
-                    };
+                    let proposal = result.and_then(answer_to::<ops::ComposeAssist>);
                     return AsyncResult::ComposeAssistLoaded {
                         pending: compose,
                         model: compose_model,
@@ -1793,12 +1449,10 @@ pub async fn run() -> anyhow::Result<()> {
                     };
                 }
                 if let Some(compose) = compose_assist_accept {
-                    let accepted = match result {
-                        Ok(Response::Ok {
-                            data: ResponseData::Draft { draft },
-                        }) => {
-                            let context = mxr_protocol::DraftSafetyContextData {
-                                mode: mxr_protocol::DraftSafetyModeData::Check,
+                    let accepted = match result.and_then(answer_to::<ops::GetDraft>) {
+                        Ok(draft) => {
+                            let context = mxr_client::types::DraftSafetyContextData {
+                                mode: mxr_client::types::DraftSafetyModeData::Check,
                                 reply_all: matches!(
                                     compose.intent,
                                     mxr_core::DraftIntent::ReplyAll
@@ -1812,31 +1466,16 @@ pub async fn run() -> anyhow::Result<()> {
                                 allow_llm: true,
                                 proposed_send_at: Some(chrono::Utc::now()),
                             };
-                            let safety = match ipc_call(
+                            let safety = ipc_call(
                                 &bg,
-                                Request::CheckDraftSafety {
+                                ops::CheckDraftSafety {
                                     draft: draft.clone(),
                                     context,
                                 },
                             )
-                            .await
-                            {
-                                Ok(Response::Ok {
-                                    data: ResponseData::DraftSafetyReportResponse { report },
-                                }) => Ok(report),
-                                Ok(Response::Ok { .. }) => Err(MxrError::Ipc(
-                                    "The daemon returned no safety report for the accepted draft"
-                                        .into(),
-                                )),
-                                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                                Err(error) => Err(error),
-                            };
+                            .await;
                             Ok((draft, safety))
                         }
-                        Ok(Response::Ok { .. }) => Err(MxrError::Ipc(
-                            "The daemon returned no accepted draft".into(),
-                        )),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                         Err(error) => Err(error),
                     };
                     return AsyncResult::ComposeAssistAccepted {
@@ -1847,14 +1486,11 @@ pub async fn run() -> anyhow::Result<()> {
                     };
                 }
                 let send_recovery_preview = match &result {
-                    Ok(Response::Ok {
-                        data:
-                            ResponseData::SendRecoveryPreview {
-                                outcome,
-                                recoverable: true,
-                                evidence_sha256: Some(evidence),
-                                ..
-                            },
+                    Ok(Reply::SendRecoveryPreview {
+                        outcome,
+                        recoverable: true,
+                        evidence_sha256: Some(evidence),
+                        ..
                     }) => Some((
                         outcome.account_id.clone(),
                         outcome.identity.operation_id.clone(),
@@ -1862,10 +1498,7 @@ pub async fn run() -> anyhow::Result<()> {
                     )),
                     _ => None,
                 };
-                let result = result.and_then(|response| match response {
-                    Response::Ok { data } => Ok(format_platform_response(&data)),
-                    Response::Error { message, .. } => Err(MxrError::Ipc(message)),
-                });
+                let result = result.map(|reply| format_platform_response(&reply));
                 AsyncResult::PlatformModalLoaded {
                     send_recovery_preview,
                     compose,
@@ -1882,14 +1515,17 @@ pub async fn run() -> anyhow::Result<()> {
             app.diagnostics.request_id = app.diagnostics.request_id.wrapping_add(1);
             let request_id = app.diagnostics.request_id;
             for (kind, request) in [
-                (ReplaceableRequestKey::DiagnosticsStatus, Request::GetStatus),
+                (
+                    ReplaceableRequestKey::DiagnosticsStatus,
+                    Command::GetStatus(ops::GetStatus),
+                ),
                 (
                     ReplaceableRequestKey::DiagnosticsDoctor,
-                    Request::GetDoctorReport,
+                    Command::GetDoctorReport(ops::GetDoctorReport),
                 ),
                 (
                     ReplaceableRequestKey::DiagnosticsEvents,
-                    Request::ListEvents {
+                    Command::ListEvents(ops::ListEvents {
                         limit: 20,
                         level: None,
                         category: None,
@@ -1898,27 +1534,30 @@ pub async fn run() -> anyhow::Result<()> {
                         search: None,
                         category_prefix: None,
                         offset: 0,
-                    },
+                    }),
                 ),
                 (
                     ReplaceableRequestKey::DiagnosticsLogs,
-                    Request::GetLogs {
+                    Command::GetLogs(ops::GetLogs {
                         limit: 200,
                         level: None,
                         search: None,
-                    },
+                    }),
                 ),
-                (ReplaceableRequestKey::DiagnosticsJobs, Request::ListJobs),
+                (
+                    ReplaceableRequestKey::DiagnosticsJobs,
+                    Command::ListJobs(ops::ListJobs),
+                ),
                 (
                     ReplaceableRequestKey::DiagnosticsActivity,
-                    Request::ListActivity {
-                        filter: mxr_protocol::ActivityFilter {
+                    Command::ListActivity(ops::ListActivity {
+                        filter: mxr_client::types::ActivityFilter {
                             since: Some(chrono::Utc::now().timestamp_millis() - 86_400_000),
                             ..Default::default()
                         },
                         limit: 200,
                         cursor: None,
-                    },
+                    }),
                 ),
             ] {
                 let _ = replaceable.send(ReplaceableRequest::Diagnostics {
@@ -1942,7 +1581,7 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some((request, owner)) = app.diagnostics.pending_recovery_request.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let result = ipc_call_owned(&bg, request.clone(), Some(owner.clone())).await;
+                let result = bg.for_workspace(owner.clone()).call(request.clone()).await;
                 AsyncResult::Recovery {
                     owner,
                     request,
@@ -1966,7 +1605,7 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let resp = ipc_call(
                     &bg,
-                    Request::ListLabels {
+                    ops::ListLabels {
                         account_id: None,
                         all_accounts: false,
                     },
@@ -1974,35 +1613,25 @@ pub async fn run() -> anyhow::Result<()> {
                 .await;
                 let all = ipc_call(
                     &bg,
-                    Request::ListLabels {
+                    ops::ListLabels {
                         account_id: None,
                         all_accounts: true,
                     },
                 )
                 .await;
-                let counts =
-                    match ipc_call(&bg, Request::SystemMailboxCounts { account_id: None }).await {
-                        Ok(Response::Ok {
-                            data: ResponseData::SystemMailboxCounts { mailboxes },
-                        }) => mailboxes,
-                        _ => Vec::new(),
-                    };
+                let counts = ipc_call(&bg, ops::SystemMailboxCounts { account_id: None })
+                    .await
+                    .unwrap_or_default();
                 let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Labels { labels },
-                    }) => Ok(match all {
-                        Ok(Response::Ok {
-                            data: ResponseData::Labels { labels: all },
-                        }) => crate::client::sidebar_labels_across_accounts(
+                    Ok(labels) => Ok(match all {
+                        Ok(all) => crate::client::sidebar_labels_across_accounts(
                             labels,
                             Some(&all),
                             &counts,
                         ),
                         _ => labels,
                     }),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                     Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListLabels".into())),
                 };
                 AsyncResult::Labels(result)
             });
@@ -2012,9 +1641,9 @@ pub async fn run() -> anyhow::Result<()> {
             app.mailbox.pending_all_envelopes_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::ListEnvelopes {
+                    ops::ListEnvelopes {
                         label_id: None,
                         account_id: None,
                         limit: 5000,
@@ -2023,14 +1652,6 @@ pub async fn run() -> anyhow::Result<()> {
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Envelopes { envelopes },
-                    }) => Ok(envelopes),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListEnvelopes".into())),
-                };
                 AsyncResult::AllEnvelopes(result)
             });
         }
@@ -2039,25 +1660,15 @@ pub async fn run() -> anyhow::Result<()> {
             app.mailbox.pending_subscriptions_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::ListSubscriptions {
+                    ops::ListSubscriptions {
                         account_id: None,
                         limit: 500,
                         all_accounts: false,
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Subscriptions { subscriptions },
-                    }) => Ok(subscriptions),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListSubscriptions".into(),
-                    )),
-                };
                 AsyncResult::Subscriptions(result)
             });
         }
@@ -2069,9 +1680,9 @@ pub async fn run() -> anyhow::Result<()> {
                 let Some(account_id) = account_id else {
                     return AsyncResult::Expert(Err(MxrError::Ipc("no default account".into())));
                 };
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::FindExpert {
+                    ops::FindExpert {
                         account_id,
                         query,
                         include_self: false,
@@ -2079,14 +1690,6 @@ pub async fn run() -> anyhow::Result<()> {
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::ExpertSuggestions { experts },
-                    }) => Ok(experts),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to FindExpert".into())),
-                };
                 AsyncResult::Expert(result)
             });
         }
@@ -2098,23 +1701,15 @@ pub async fn run() -> anyhow::Result<()> {
                 let Some(account_id) = account_id else {
                     return AsyncResult::Whois(Err(MxrError::Ipc("no default account".into())));
                 };
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::ExplainEntity {
+                    ops::ExplainEntity {
                         account_id,
                         query,
                         limit: 10,
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::EntityExplanation { entity },
-                    }) => Ok(entity),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ExplainEntity".into())),
-                };
                 AsyncResult::Whois(result)
             });
         }
@@ -2122,24 +1717,14 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some(thread_id) = app.pending_briefing_request.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::GetThreadBriefing {
+                    ops::GetThreadBriefing {
                         thread_id,
                         refresh: false,
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::ThreadBriefing { briefing },
-                    }) => Ok(briefing),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to GetThreadBriefing".into(),
-                    )),
-                };
                 AsyncResult::Briefing(result)
             });
         }
@@ -2148,19 +1733,9 @@ pub async fn run() -> anyhow::Result<()> {
             app.mailbox.pending_snoozed_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let snoozed = match ipc_call(&bg, Request::ListSnoozed).await {
-                    Ok(Response::Ok {
-                        data: ResponseData::SnoozedMessages { snoozed },
-                    }) => snoozed,
-                    Ok(Response::Error { message, .. }) => {
-                        return AsyncResult::Snoozed(Err(MxrError::Ipc(message)));
-                    }
+                let snoozed = match ipc_call(&bg, ops::ListSnoozed).await {
+                    Ok(snoozed) => snoozed,
                     Err(e) => return AsyncResult::Snoozed(Err(e)),
-                    _ => {
-                        return AsyncResult::Snoozed(Err(MxrError::Ipc(
-                            "unexpected response to ListSnoozed".into(),
-                        )));
-                    }
                 };
                 if snoozed.is_empty() {
                     return AsyncResult::Snoozed(Ok((snoozed, Vec::new())));
@@ -2169,17 +1744,9 @@ pub async fn run() -> anyhow::Result<()> {
                     .iter()
                     .map(|entry| entry.message_id.clone())
                     .collect();
-                let result = match ipc_call(&bg, Request::ListEnvelopesByIds { message_ids }).await
-                {
-                    Ok(Response::Ok {
-                        data: ResponseData::Envelopes { envelopes },
-                    }) => Ok((snoozed, envelopes)),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListEnvelopesByIds".into(),
-                    )),
-                };
+                let result = ipc_call(&bg, ops::ListEnvelopesByIds { message_ids })
+                    .await
+                    .map(|envelopes| (snoozed, envelopes));
                 AsyncResult::Snoozed(result)
             });
         }
@@ -2192,9 +1759,9 @@ pub async fn run() -> anyhow::Result<()> {
                 let Some(account_id) = account_id else {
                     return AsyncResult::OwedReplies(Ok((Vec::new(), None)));
                 };
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::ListOwedReplies {
+                    ops::ListOwedReplies {
                         account_id,
                         older_than_days: None,
                         within_days: None,
@@ -2202,17 +1769,8 @@ pub async fn run() -> anyhow::Result<()> {
                         all: false,
                     },
                 )
-                .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::OwedReplies { rows, people },
-                    }) => Ok((rows, people)),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListOwedReplies".into(),
-                    )),
-                };
+                .await
+                .map(|replies::OwedReplies { rows, people }| (rows, people));
                 AsyncResult::OwedReplies(result)
             });
         }
@@ -2221,13 +1779,9 @@ pub async fn run() -> anyhow::Result<()> {
             app.mailbox.pending_desk_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, desk_request()).await;
-                let result = match resp {
-                    Ok(Response::Ok { data }) => crate::app::DeskPageState::from_response(data)
-                        .ok_or_else(|| MxrError::Ipc("unexpected response to GetDesk".into())),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                };
+                let result = ipc_call(&bg, desk_request())
+                    .await
+                    .map(crate::app::DeskPageState::from);
                 AsyncResult::Desk(result)
             });
         }
@@ -2238,11 +1792,7 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let owed = async {
                     match ipc_call(&bg, crate::app::focus_desk_request()).await {
-                        Ok(Response::Ok {
-                            data: ResponseData::Desk { owed, people, .. },
-                        }) => Ok((owed, people)),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Ok(_) => Err(MxrError::Ipc("unexpected response to GetDesk".into())),
+                        Ok(replies::Desk { owed, people, .. }) => Ok((owed, people)),
                         Err(e) => Err(e),
                     }
                 };
@@ -2250,16 +1800,7 @@ pub async fn run() -> anyhow::Result<()> {
                     if owed_only {
                         return Ok(Vec::new());
                     }
-                    match ipc_call(&bg, Request::ListReplyQueue).await {
-                        Ok(Response::Ok {
-                            data: ResponseData::ReplyQueue { messages },
-                        }) => Ok(messages),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Ok(_) => Err(MxrError::Ipc(
-                            "unexpected response to ListReplyQueue".into(),
-                        )),
-                        Err(e) => Err(e),
-                    }
+                    ipc_call(&bg, ops::ListReplyQueue).await
                 };
                 let (owed, reply_later) = futures::join!(owed, reply_later);
                 AsyncResult::FocusQueue { owed, reply_later }
@@ -2276,19 +1817,16 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
                 AsyncResult::Arrivals(
-                    trust_call(
+                    ipc_call(
                         &bg,
-                        Request::GetArrivals {
+                        ops::GetArrivals {
                             account_id: None,
                             mark_seen,
                             since: open_since,
                         },
-                        |data| match data {
-                            ResponseData::Arrivals { arrivals } => Some(Box::new(arrivals)),
-                            _ => None,
-                        },
                     )
-                    .await,
+                    .await
+                    .map(Box::new),
                 )
             });
         }
@@ -2309,7 +1847,7 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let resp = ipc_call(
                     &bg,
-                    Request::GetPerson {
+                    ops::GetPerson {
                         account_id: None,
                         person: row_id.clone(),
                         topic: topic.clone(),
@@ -2321,12 +1859,8 @@ pub async fn run() -> anyhow::Result<()> {
                     row_id,
                     topic,
                     match resp {
-                        Ok(Response::Ok {
-                            data: ResponseData::PersonPage { page },
-                        }) => Ok(Box::new(page)),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                        Ok(page) => Ok(Box::new(page)),
                         Err(e) => Err(e),
-                        _ => Err(MxrError::Ipc("unexpected response to GetPerson".into())),
                     },
                 )
             });
@@ -2337,7 +1871,7 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let resp = ipc_call(
                     &bg,
-                    Request::AckMessage {
+                    ops::AckMessage {
                         thread_id,
                         dry_run: true,
                         expect_text: None,
@@ -2346,12 +1880,8 @@ pub async fn run() -> anyhow::Result<()> {
                 )
                 .await;
                 AsyncResult::MessagesAck(match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::MessagesAck { ack },
-                    }) => Ok(Box::new(ack)),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                    Ok(ack) => Ok(Box::new(ack)),
                     Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to AckMessage".into())),
                 })
             });
         }
@@ -2361,15 +1891,8 @@ pub async fn run() -> anyhow::Result<()> {
         if std::mem::take(&mut app.mailbox.pending_rail_refresh) {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::GetRail { account_id: None }).await;
-                AsyncResult::Rail(match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Rail { rail },
-                    }) => Ok(rail),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to GetRail".into())),
-                })
+                let resp = ipc_call(&bg, ops::GetRail { account_id: None }).await;
+                AsyncResult::Rail(resp)
             });
         }
 
@@ -2398,24 +1921,14 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
                 AsyncResult::LatestCodes(
-                    match ipc_call(
+                    ipc_call(
                         &bg,
-                        Request::ListOneTimeCodes {
+                        ops::ListOneTimeCodes {
                             account_id: None,
                             limit: Some(5),
                         },
                     )
-                    .await
-                    {
-                        Ok(Response::Ok {
-                            data: ResponseData::OneTimeCodes { codes },
-                        }) => Ok(codes),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Ok(_) => Err(MxrError::Ipc(
-                            "unexpected response to ListOneTimeCodes".into(),
-                        )),
-                        Err(error) => Err(error),
-                    },
+                    .await,
                 )
             });
         }
@@ -2452,8 +1965,7 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             if submit_task(&queued, async move {
                 AsyncResult::MicrosoftTodo(match ipc_call(&bg, request).await {
-                    Ok(Response::Ok { data }) => Ok(Box::new(data)),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                    Ok(data) => Ok(Box::new(data)),
                     Err(error) => Err(error),
                 })
             })
@@ -2474,35 +1986,18 @@ pub async fn run() -> anyhow::Result<()> {
                     crate::app::TodoListFetch::Expired => {
                         let resp = ipc_call(
                             &bg,
-                            Request::ListTodos {
+                            ops::ListTodos {
                                 account_id: None,
-                                state: mxr_protocol::TodoStateData::Expired,
+                                state: mxr_client::types::TodoStateData::Expired,
                                 limit: 200,
                             },
                         )
                         .await;
-                        AsyncResult::TodoExpired(match resp {
-                            Ok(Response::Ok {
-                                data: ResponseData::Todos { todos },
-                            }) => Ok(todos),
-                            Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                            Err(e) => Err(e),
-                            _ => Err(MxrError::Ipc("unexpected response to ListTodos".into())),
-                        })
+                        AsyncResult::TodoExpired(resp)
                     }
                     crate::app::TodoListFetch::Catchup => {
-                        let resp =
-                            ipc_call(&bg, Request::GetTodoCatchup { account_id: None }).await;
-                        AsyncResult::TodoCatchup(match resp {
-                            Ok(Response::Ok {
-                                data: ResponseData::TodoCatchup { catchup },
-                            }) => Ok(catchup),
-                            Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                            Err(e) => Err(e),
-                            _ => Err(MxrError::Ipc(
-                                "unexpected response to GetTodoCatchup".into(),
-                            )),
-                        })
+                        let resp = ipc_call(&bg, ops::GetTodoCatchup { account_id: None }).await;
+                        AsyncResult::TodoCatchup(resp)
                     }
                 }
             });
@@ -2513,23 +2008,14 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let resp = ipc_call(
                     &bg,
-                    Request::SetTodoCatchup {
+                    ops::SetTodoCatchup {
                         account_id: None,
-                        decision: mxr_protocol::TodoCatchupDecisionData::LetGoAll,
+                        decision: mxr_client::types::TodoCatchupDecisionData::LetGoAll,
                         dry_run: true,
                     },
                 )
                 .await;
-                AsyncResult::TodoCatchupPreview(match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::TodoChange { change },
-                    }) => Ok(change),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to SetTodoCatchup".into(),
-                    )),
-                })
+                AsyncResult::TodoCatchupPreview(resp)
             });
         }
 
@@ -2540,28 +2026,15 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let response = ipc_call(
                     &bg,
-                    Request::ResolveTodoSuggestion {
+                    ops::ResolveTodoSuggestion {
                         todo_id,
                         suggestion_id,
-                        action: mxr_protocol::TodoResolutionActionData::Preview,
+                        action: mxr_client::types::TodoResolutionActionData::Preview,
                         dry_run: true,
                     },
                 )
                 .await;
-                AsyncResult::TodoResolutionPreview(
-                    task_id,
-                    source_id,
-                    match response {
-                        Ok(Response::Ok {
-                            data: ResponseData::TodoChange { change },
-                        }) => Ok(change),
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Err(error) => Err(error),
-                        _ => Err(MxrError::Ipc(
-                            "unexpected response to resolution preview".into(),
-                        )),
-                    },
-                )
+                AsyncResult::TodoResolutionPreview(task_id, source_id, response)
             });
         }
 
@@ -2570,15 +2043,13 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let resp = ipc_call(&bg, sweep_request(&target, true, None)).await;
                 let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::PlaceSwept { preview, .. },
-                    }) => Ok(crate::app::PendingSweepConfirm {
-                        target,
-                        preview,
-                        sweep_focused: true,
-                    }),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Ok(_) => Err(MxrError::Ipc("unexpected response to SweepPlace".into())),
+                    Ok(replies::PlaceSwept { preview, .. }) => {
+                        Ok(crate::app::PendingSweepConfirm {
+                            target,
+                            preview,
+                            sweep_focused: true,
+                        })
+                    }
                     Err(e) => Err(e),
                 };
                 AsyncResult::SweepPreview(result)
@@ -2596,22 +2067,14 @@ pub async fn run() -> anyhow::Result<()> {
             app.mailbox.pending_calendar_invites_refresh = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::ListInvites {
+                    ops::ListInvites {
                         account_id: None,
                         limit: 200,
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Invites { invites },
-                    }) => Ok(invites),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListInvites".into())),
-                };
                 AsyncResult::CalendarInvites(result)
             });
         }
@@ -2619,21 +2082,13 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some(open) = app.mailbox.todo_page.pending_open.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::GetEnvelope {
+                    ops::GetEnvelope {
                         message_id: open.message_id,
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Envelope { envelope },
-                    }) => Ok(envelope),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to GetEnvelope".into())),
-                };
                 AsyncResult::TodoEnvelopeOpened(result, open.link)
             });
         }
@@ -2645,15 +2100,7 @@ pub async fn run() -> anyhow::Result<()> {
                 .then_some(app.compose.voice_source_request_id);
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::GetEnvelope { message_id }).await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Envelope { envelope },
-                    }) => Ok(envelope),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to GetEnvelope".into())),
-                };
+                let result = ipc_call(&bg, ops::GetEnvelope { message_id }).await;
                 match voice_request {
                     Some(id) => AsyncResult::VoiceSourceOpened(id, result),
                     None => AsyncResult::InviteEnvelopeOpened(result),
@@ -2681,8 +2128,8 @@ pub async fn run() -> anyhow::Result<()> {
             let is_outlook = matches!(
                 account.sync,
                 Some(
-                    mxr_protocol::AccountSyncConfigData::OutlookPersonal { .. }
-                        | mxr_protocol::AccountSyncConfigData::OutlookWork { .. }
+                    mxr_client::types::AccountSyncConfigData::OutlookPersonal { .. }
+                        | mxr_client::types::AccountSyncConfigData::OutlookWork { .. }
                 )
             );
             if is_outlook {
@@ -2706,7 +2153,7 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
                 let result =
-                    request_account_operation(&bg, Request::TestAccountConfig { account }).await;
+                    request_account_operation(&bg, ops::TestAccountConfig { account }).await;
                 AsyncResult::AccountOperation(result)
             });
         }
@@ -2715,8 +2162,8 @@ pub async fn run() -> anyhow::Result<()> {
             let is_outlook = matches!(
                 account.sync,
                 Some(
-                    mxr_protocol::AccountSyncConfigData::OutlookPersonal { .. }
-                        | mxr_protocol::AccountSyncConfigData::OutlookWork { .. }
+                    mxr_client::types::AccountSyncConfigData::OutlookPersonal { .. }
+                        | mxr_client::types::AccountSyncConfigData::OutlookWork { .. }
                 )
             );
             if is_outlook {
@@ -2732,7 +2179,7 @@ pub async fn run() -> anyhow::Result<()> {
                 let _ = submit_task(&queued, async move {
                     let result = request_account_operation(
                         &bg,
-                        Request::AuthorizeAccountConfig {
+                        ops::AuthorizeAccountConfig {
                             account,
                             reauthorize,
                         },
@@ -2746,8 +2193,7 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some(key) = app.accounts.pending_set_default.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let result =
-                    request_account_operation(&bg, Request::SetDefaultAccount { key }).await;
+                let result = request_account_operation(&bg, ops::SetDefaultAccount { key }).await;
                 AsyncResult::AccountOperation(result)
             });
         }
@@ -2757,7 +2203,7 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = submit_task(&queued, async move {
                 let result = request_account_operation(
                     &bg,
-                    Request::SetAccountIdentity {
+                    ops::SetAccountIdentity {
                         key,
                         color: Some(color),
                         tag: Some(tag),
@@ -2784,57 +2230,42 @@ pub async fn run() -> anyhow::Result<()> {
                 let resp = ipc_call(&bg, request).await;
                 let result: Result<crate::async_result::AnalyticsResultPayload, MxrError> =
                     match resp {
-                        Ok(Response::Ok {
-                            data: ResponseData::StorageBreakdown { rows },
-                        }) => Ok(crate::async_result::AnalyticsResultPayload::Storage(rows)),
-                        Ok(Response::Ok {
-                            data: ResponseData::LargestMessages { rows },
-                        }) => {
+                        Ok(Reply::StorageBreakdown { rows }) => {
+                            Ok(crate::async_result::AnalyticsResultPayload::Storage(rows))
+                        }
+                        Ok(Reply::LargestMessages { rows }) => {
                             Ok(crate::async_result::AnalyticsResultPayload::LargestMessages(rows))
                         }
-                        Ok(Response::Ok {
-                            data: ResponseData::StaleThreads { rows },
-                        }) => Ok(crate::async_result::AnalyticsResultPayload::Stale(rows)),
-                        Ok(Response::Ok {
-                            data: ResponseData::ContactAsymmetry { rows },
-                        }) => Ok(crate::async_result::AnalyticsResultPayload::Asymmetry(rows)),
-                        Ok(Response::Ok {
-                            data: ResponseData::ContactDecay { rows },
-                        }) => Ok(crate::async_result::AnalyticsResultPayload::Decay(rows)),
-                        Ok(Response::Ok {
-                            data: ResponseData::CadenceDriftList { rows },
-                        }) => Ok(crate::async_result::AnalyticsResultPayload::CadenceDrift(
-                            rows,
-                        )),
-                        Ok(Response::Ok {
-                            data: ResponseData::ResponseTime { summary },
-                        }) => Ok(crate::async_result::AnalyticsResultPayload::ResponseTime(
-                            summary,
-                        )),
-                        Ok(Response::Ok {
-                            data: ResponseData::Subscriptions { subscriptions },
-                        }) => Ok(crate::async_result::AnalyticsResultPayload::Subscriptions(
-                            subscriptions,
-                        )),
-                        Ok(Response::Ok {
-                            data: ResponseData::SearchAggregation { groups, .. },
-                        }) => Ok(
+                        Ok(Reply::StaleThreads { rows }) => {
+                            Ok(crate::async_result::AnalyticsResultPayload::Stale(rows))
+                        }
+                        Ok(Reply::ContactAsymmetry { rows }) => {
+                            Ok(crate::async_result::AnalyticsResultPayload::Asymmetry(rows))
+                        }
+                        Ok(Reply::ContactDecay { rows }) => {
+                            Ok(crate::async_result::AnalyticsResultPayload::Decay(rows))
+                        }
+                        Ok(Reply::CadenceDriftList { rows }) => Ok(
+                            crate::async_result::AnalyticsResultPayload::CadenceDrift(rows),
+                        ),
+                        Ok(Reply::ResponseTime { summary }) => Ok(
+                            crate::async_result::AnalyticsResultPayload::ResponseTime(summary),
+                        ),
+                        Ok(Reply::Subscriptions { subscriptions }) => {
+                            Ok(crate::async_result::AnalyticsResultPayload::Subscriptions(
+                                subscriptions,
+                            ))
+                        }
+                        Ok(Reply::SearchAggregation { groups, .. }) => Ok(
                             crate::async_result::AnalyticsResultPayload::SearchAggregation(groups),
                         ),
-                        Ok(Response::Ok {
-                            data: ResponseData::Wrapped { summary },
-                        }) => Ok(crate::async_result::AnalyticsResultPayload::Wrapped(
-                            Box::new(summary),
-                        )),
-                        Ok(Response::Ok {
-                            data: ResponseData::RefreshedContacts { rows },
-                        }) => Ok(
+                        Ok(Reply::Wrapped { summary }) => Ok(
+                            crate::async_result::AnalyticsResultPayload::Wrapped(Box::new(summary)),
+                        ),
+                        Ok(Reply::RefreshedContacts { rows }) => Ok(
                             crate::async_result::AnalyticsResultPayload::ContactsRefreshed { rows },
                         ),
-                        Ok(Response::Ok { .. }) => {
-                            Err(MxrError::Ipc("unexpected analytics response".into()))
-                        }
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
+                        Ok(_) => Err(MxrError::Ipc("unexpected analytics response".into())),
                         Err(e) => Err(e),
                     };
                 AsyncResult::AnalyticsResult {
@@ -2849,20 +2280,10 @@ pub async fn run() -> anyhow::Result<()> {
             let view = app.analytics.view;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(&bg, Request::RefreshContacts).await;
                 let result: Result<crate::async_result::AnalyticsResultPayload, MxrError> =
-                    match resp {
-                        Ok(Response::Ok {
-                            data: ResponseData::RefreshedContacts { rows },
-                        }) => Ok(
-                            crate::async_result::AnalyticsResultPayload::ContactsRefreshed { rows },
-                        ),
-                        Ok(Response::Ok { .. }) => {
-                            Err(MxrError::Ipc("unexpected analytics response".into()))
-                        }
-                        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                        Err(e) => Err(e),
-                    };
+                    ipc_call(&bg, ops::RefreshContacts).await.map(|rows| {
+                        crate::async_result::AnalyticsResultPayload::ContactsRefreshed { rows }
+                    });
                 AsyncResult::AnalyticsResult {
                     view,
                     result: Box::new(result),
@@ -2874,7 +2295,7 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
                 let result =
-                    request_account_operation(&bg, Request::RepairAccountConfig { account }).await;
+                    request_account_operation(&bg, ops::RepairAccountConfig { account }).await;
                 AsyncResult::AccountOperation(result)
             });
         }
@@ -2883,25 +2304,15 @@ pub async fn run() -> anyhow::Result<()> {
             app.diagnostics.pending_bug_report = false;
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let result = ipc_call(
                     &bg,
-                    Request::GenerateBugReport {
+                    ops::GenerateBugReport {
                         verbose: false,
                         full_logs: false,
                         since: None,
                     },
                 )
                 .await;
-                let result = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::BugReport { content },
-                    }) => Ok(content),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to GenerateBugReport".into(),
-                    )),
-                };
                 AsyncResult::BugReport(result)
             });
         }
@@ -2937,21 +2348,22 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                     },
                 };
-                let response = ipc_transfer_attachment(
-                    &bg,
-                    AttachmentTransferRequest {
-                        message_id: pending.message_id,
-                        attachment_id: pending.attachment_id,
+                let response = bg
+                    .download_attachment(
+                        pending.message_id,
+                        pending.attachment_id.clone(),
                         destination,
-                        replace_existing: pending.operation == AttachmentOperation::Open
-                            || pending.replace_existing,
-                    },
-                )
-                .await;
+                        pending.operation == AttachmentOperation::Open || pending.replace_existing,
+                    )
+                    .await
+                    .map(|file| mxr_client::types::AttachmentFile {
+                        attachment_id: pending.attachment_id,
+                        filename: file.filename,
+                        path: file.path.display().to_string(),
+                    })
+                    .map_err(MxrError::from);
                 let result = match response {
-                    Ok(Response::Ok {
-                        data: ResponseData::AttachmentFile { file },
-                    }) => {
+                    Ok(file) => {
                         if pending.operation == AttachmentOperation::Open {
                             open::that(&file.path).map(|()| file).map_err(|error| {
                                 MxrError::Ipc(format!(
@@ -2962,11 +2374,7 @@ pub async fn run() -> anyhow::Result<()> {
                             Ok(file)
                         }
                     }
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                     Err(error) => Err(error),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to attachment transfer".into(),
-                    )),
                 };
                 AsyncResult::AttachmentFile {
                     operation: pending.operation,
@@ -2978,9 +2386,9 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some(role) = app.mailbox.pending_role_fetch.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let envelopes = ipc_call(
                     &bg,
-                    Request::ListEnvelopes {
+                    ops::ListEnvelopes {
                         label_id: None,
                         account_id: None,
                         limit: 5000,
@@ -2989,14 +2397,6 @@ pub async fn run() -> anyhow::Result<()> {
                     },
                 )
                 .await;
-                let envelopes = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Envelopes { envelopes },
-                    }) => Ok(envelopes),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListEnvelopes".into())),
-                };
                 AsyncResult::LabelEnvelopes(envelopes)
             });
         }
@@ -3005,9 +2405,9 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let label_role = crate::client::unified_role_for(&app.mailbox.labels, &label_id);
             let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
+                let envelopes = ipc_call(
                     &bg,
-                    Request::ListEnvelopes {
+                    ops::ListEnvelopes {
                         label_id: Some(label_id),
                         account_id: None,
                         limit: 5000,
@@ -3016,14 +2416,6 @@ pub async fn run() -> anyhow::Result<()> {
                     },
                 )
                 .await;
-                let envelopes = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Envelopes { envelopes },
-                    }) => Ok(envelopes),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to ListEnvelopes".into())),
-                };
                 AsyncResult::LabelEnvelopes(envelopes)
             });
         }
@@ -3066,24 +2458,24 @@ pub async fn run() -> anyhow::Result<()> {
                 .map(|(pending, _)| pending.draft_path.clone());
             let _ = submit_task(&queued, async move {
                 crate::ipc::COMMAND_OWNER.scope(expected_workspace, async move {
-                let is_sync_all_request = matches!(&req, Request::SyncAll);
+                let is_sync_all_request = matches!(&req, Command::SyncAll(ops::SyncAll));
                 let mut sync_batch_received = false;
                 let verb = mutation_verb_past(&req);
                 let move_not_sure = matches!(
                     &req,
-                    Request::MoveMessage { source: Some(source), .. } if source == "not_sure"
+                    Command::MoveMessage(ops::MoveMessage { source: Some(source), .. }) if source == "not_sure"
                 );
                 let undo_id = match &req {
-                    Request::UndoMutation { mutation_id } => Some(mutation_id.clone()),
+                    Command::UndoMutation(ops::UndoMutation { mutation_id }) => Some(mutation_id.clone()),
                     _ => None,
                 };
                 let resp = async {
                     let mut req = req;
-                    if let Request::SendDraft {
+                    if let Command::SendDraft(ops::SendDraft {
                         draft,
                         send_identity: Some(identity),
                         ..
-                    } = &mut req
+                    }) = &mut req
                     {
                         let (reviewed_draft, reviewed) =
                             crate::send_recovery::prepare_reviewed_send(
@@ -3122,7 +2514,7 @@ pub async fn run() -> anyhow::Result<()> {
                             ));
                         }
                     }
-                    if let (Some(file), Request::SaveDraftToServer { draft }) =
+                    if let (Some(file), Command::SaveDraftToServer(ops::SaveDraftToServer { draft })) =
                         (compose_file.as_ref(), &mut req)
                     {
                         let (canonical, identity) =
@@ -3139,40 +2531,21 @@ pub async fn run() -> anyhow::Result<()> {
                         ));
                     }
                     if is_sync_all_request {
-                        let protocol_version = match ipc_call(&bg, Request::GetStatus).await? {
-                            Response::Ok {
-                                data:
-                                    ResponseData::Status {
-                                        protocol_version, ..
-                                    },
-                            } => protocol_version,
-                            Response::Error { message, .. } => {
-                                return Err(MxrError::Ipc(message));
-                            }
-                            _ => {
-                                return Err(MxrError::Ipc(
-                                    "unexpected response while checking global sync support".into(),
-                                ));
-                            }
-                        };
+                        let protocol_version = ipc_call(&bg, ops::GetStatus).await?.protocol_version;
                         require_sync_all_protocol(protocol_version)?;
                     }
-                    ipc_call(&bg, req).await
+                    Ok::<_, MxrError>(ipc_try(&bg, req).await)
                 }
                 .await;
                 let capture_undo = |undo| {
                     let _ = result_tx_inner.send(AsyncResult::UndoCaptured(queued_change, undo));
                 };
                 let outcome = match resp {
-                    Ok(Response::Ok {
-                        data: ResponseData::Ack | ResponseData::Draft { .. },
-                    }) if !is_sync_all_request => Ok(effect),
-                    Ok(Response::Ok {
-                        data:
-                            ResponseData::SendReceipt {
+                    Ok(Ok(reply)) => match reply {
+                    Reply::Ack | Reply::Draft { .. } if !is_sync_all_request => Ok(effect),
+                    Reply::SendReceipt {
                                 local_message_id, ..
-                            },
-                    }) => Ok({
+                            } => Ok({
                         let mut effect = effect;
                         if let app::MutationEffect::SentSuccess {
                             sent_message_id, ..
@@ -3182,19 +2555,14 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         effect
                     }),
-                    Ok(Response::Ok {
-                        data:
-                            ResponseData::SendOutcome {
+                    Reply::SendOutcome {
                                 outcome: Some(outcome),
-                            },
-                    }) if outcome.state == mxr_core::SendOutcomeState::Accepted
+                            } if outcome.state == mxr_core::SendOutcomeState::Accepted
                         && matches!(effect, app::MutationEffect::SentSuccess { .. }) =>
                     {
                         Ok(effect)
                     }
-                    Ok(Response::Ok {
-                        data: ResponseData::SendOutcome { outcome },
-                    }) => Ok(app::MutationEffect::StatusOnly(match outcome {
+                    Reply::SendOutcome { outcome } => Ok(app::MutationEffect::StatusOnly(match outcome {
                         Some(outcome) => format!(
                             "Send {}: {}",
                             outcome.identity.operation_id,
@@ -3209,9 +2577,7 @@ pub async fn run() -> anyhow::Result<()> {
                         ),
                         None => "No send outcome recorded".into(),
                     })),
-                    Ok(Response::Ok {
-                        data: ResponseData::MutationResult { result },
-                    }) if result.succeeded > 0 => {
+                    Reply::MutationResult { result } if result.succeeded > 0 => {
                         if let Some(daemon_mutation_id) = result.mutation_id.clone() {
                             capture_undo(app::PendingUndo {
                                     action: app::UndoAction::Mutations(vec![daemon_mutation_id]),
@@ -3222,15 +2588,9 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         Ok(effect)
                     }
-                    Ok(Response::Ok {
-                        data: ResponseData::MutationResult { result },
-                    }) => Err(MxrError::Ipc(format_mutation_failure(&result))),
-                    Ok(Response::Ok {
-                        data: ResponseData::InviteResponseSent { .. },
-                    }) => Ok(effect),
-                    Ok(Response::Ok {
-                        data: ResponseData::SyncBatch { results },
-                    }) => {
+                    Reply::MutationResult { result } => Err(MxrError::Ipc(format_mutation_failure(&result))),
+                    Reply::InviteResponseSent { .. } => Ok(effect),
+                    Reply::SyncBatch { results } => {
                         sync_batch_received = true;
                         let _ = result_tx_inner.send(AsyncResult::SyncBatch(results.clone()));
                         if results.is_empty() {
@@ -3241,7 +2601,7 @@ pub async fn run() -> anyhow::Result<()> {
                             let failures = results
                                 .iter()
                                 .filter(|result| {
-                                    result.result == mxr_protocol::SyncAccountResultKind::Failed
+                                    result.result == mxr_client::types::SyncAccountResultKind::Failed
                                 })
                                 .map(|result| {
                                     format!(
@@ -3261,29 +2621,18 @@ pub async fn run() -> anyhow::Result<()> {
                             }
                         }
                     }
-                    Ok(Response::Ok {
-                        data: ResponseData::ModeGuides { .. },
-                    }) => Ok(effect),
-                    Ok(Response::Ok {
-                        data: ResponseData::HintSeen { newly_seen, .. },
-                    }) => Ok(match effect {
+                    Reply::ModeGuides { .. } => Ok(effect),
+                    Reply::HintSeen { newly_seen, .. } => Ok(match effect {
                         app::MutationEffect::NextTime(_) if !newly_seen => {
                             app::MutationEffect::StatusOnly(String::new())
                         }
                         effect => effect,
                     }),
-                    Ok(Response::Ok {
-                        data: ResponseData::ReadingLater { copy, .. },
-                    }) => Ok(app::MutationEffect::ModeDone(copy)),
-                    Ok(Response::Ok {
-                        data:
-                            ResponseData::ReadingEngagement { .. }
-                            | ResponseData::ReadingSource { .. }
-                            | ResponseData::ReadingHighlight { .. },
-                    }) => Ok(effect),
-                    Ok(Response::Ok {
-                        data: ResponseData::ReadingHighlightChanged { change },
-                    }) if !change.dry_run => {
+                    Reply::ReadingLater { copy, .. } => Ok(app::MutationEffect::ModeDone(copy)),
+                    Reply::ReadingEngagement { .. }
+                            | Reply::ReadingSource { .. }
+                            | Reply::ReadingHighlight { .. } => Ok(effect),
+                    Reply::ReadingHighlightChanged { change } if !change.dry_run => {
                         let removed = change.action == "remove";
                         let mut copy = if removed {
                             "Highlight removed".to_string()
@@ -3303,9 +2652,7 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         Ok(app::MutationEffect::ModeDone(copy))
                     }
-                    Ok(Response::Ok {
-                        data: ResponseData::MarginaliaSend { send },
-                    }) => Ok(app::MutationEffect::ModeDone(
+                    Reply::MarginaliaSend { send } => Ok(app::MutationEffect::ModeDone(
                         match send.marginalia.as_ref().map(|m| open::that(&m.read_url)) {
                             Some(Ok(())) => format!("{} Opened in your browser.", send.copy),
                             Some(Err(_)) => format!(
@@ -3316,26 +2663,18 @@ pub async fn run() -> anyhow::Result<()> {
                             None => send.copy,
                         },
                     )),
-                    Ok(Response::Ok {
-                        data: ResponseData::UnsubscribePurgeResult { result },
-                    }) => match result.error {
+                    Reply::UnsubscribePurgeResult { result } => match result.error {
                         Some(error) => Err(MxrError::Ipc(error)),
                         None => Ok(effect),
                     },
-                    Ok(Response::Ok {
-                        data: ResponseData::MessagesAck { .. },
-                    }) => Ok(effect),
-                    Ok(Response::Ok {
-                        data: ResponseData::RecordChange { change },
-                    }) => {
+                    Reply::MessagesAck { .. } => Ok(effect),
+                    Reply::RecordChange { change } => {
                         if let Some(undo) = records_undo(&change) {
                             capture_undo(undo);
                         }
                         Ok(app::MutationEffect::Records(change.message))
                     }
-                    Ok(Response::Ok {
-                        data: ResponseData::TodoChange { change },
-                    }) => {
+                    Reply::TodoChange { change } => {
                         if let Some(undo) = todo_undo(&change) {
                             capture_undo(undo);
                         }
@@ -3345,15 +2684,12 @@ pub async fn run() -> anyhow::Result<()> {
                             Ok(effect)
                         }
                     }
-                    Ok(Response::Ok {
-                        data:
-                            ResponseData::SenderKindSet {
+                    Reply::SenderKindSet {
                                 account_id,
                                 sender_email,
                                 previous,
                                 ..
-                            },
-                    }) => {
+                            } => {
                         if matches!(effect, app::MutationEffect::SenderMoved(_)) {
                             capture_undo(app::PendingUndo {
                                     action: app::UndoAction::SenderKind {
@@ -3368,14 +2704,9 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         Ok(effect)
                     }
-                    Ok(Response::Ok {
-                        data:
-                            ResponseData::DeskThreadsDismissed { .. }
-                            | ResponseData::DeskThreadsRestored { .. },
-                    }) => Ok(effect),
-                    Ok(Response::Ok {
-                        data: ResponseData::MessagesPinned { changed, .. },
-                    }) => match effect {
+                    Reply::DeskThreadsDismissed { .. }
+                            | Reply::DeskThreadsRestored { .. } => Ok(effect),
+                    Reply::MessagesPinned { changed, .. } => match effect {
                         app::MutationEffect::UpdatesPin {
                             message_id,
                             prior_pinned,
@@ -3390,9 +2721,7 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         effect => Ok(effect),
                     },
-                    Ok(Response::Ok {
-                        data: ResponseData::MessageMoved { outcome },
-                    }) => {
+                    Reply::MessageMoved { outcome } => {
                         if let Some(correction_id) = outcome.correction_id {
                             capture_undo(app::PendingUndo {
                                     action: app::UndoAction::Move(correction_id),
@@ -3406,18 +2735,13 @@ pub async fn run() -> anyhow::Result<()> {
                             .send(AsyncResult::Moved(Box::new(outcome), move_not_sure));
                         Ok(app::MutationEffect::ModeDone(status))
                     }
-                    Ok(Response::Ok {
-                        data: ResponseData::MoveUndone { copy, .. },
-                    }) => Ok(app::MutationEffect::ModeDone(copy)),
-                    Ok(Response::Ok {
-                        data:
-                            ResponseData::ModeDone {
+                    Reply::MoveUndone { copy, .. } => Ok(app::MutationEffect::ModeDone(copy)),
+                    Reply::ModeDone {
                                 items,
                                 mutation_id,
                                 undo_unavailable,
                                 dry_run: false,
-                            },
-                    }) => {
+                            } => {
                         let (effect, undo) =
                             mode_done_outcome(&items, mutation_id, undo_unavailable);
                         if let Some(undo) = undo {
@@ -3425,18 +2749,14 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         effect
                     }
-                    Ok(Response::Ok {
-                        data: ResponseData::UpdatesLetGo { result },
-                    }) if !result.dry_run => {
+                    Reply::UpdatesLetGo { result } if !result.dry_run => {
                         let (effect, undo) = updates_let_go_outcome(&result);
                         if let Some(undo) = undo {
                             capture_undo(undo);
                         }
                         effect
                     }
-                    Ok(Response::Ok {
-                        data: ResponseData::UpdateSource { change },
-                    }) => {
+                    Reply::UpdateSource { change } => {
                         let undoing = matches!(
                             &effect,
                             app::MutationEffect::ModeDone(message) if !message.is_empty()
@@ -3460,15 +2780,12 @@ pub async fn run() -> anyhow::Result<()> {
                             format!("{copy} u to undo")
                         }))
                     }
-                    Ok(Response::Ok {
-                        data:
-                            ResponseData::DeskItemsResolved {
+                    Reply::DeskItemsResolved {
                                 items,
                                 mutation_id,
                                 undo_unavailable,
                                 ..
-                            },
-                    }) => {
+                            } => {
                         let done = items.iter().filter(|item| item.error.is_none()).count();
                         let effect = if mutation_id.is_some() {
                             effect
@@ -3492,15 +2809,12 @@ pub async fn run() -> anyhow::Result<()> {
                             Some(error) => Err(MxrError::Ipc(format!("Not done: {error}"))),
                         }
                     }
-                    Ok(Response::Ok {
-                        data:
-                            ResponseData::ThreadsDeferred {
+                    Reply::ThreadsDeferred {
                                 items,
                                 until,
                                 mutation_id,
                                 ..
-                            },
-                    }) => {
+                            } => {
                         let when = until
                             .with_timezone(&chrono::Local)
                             .format("%a %e %b %H:%M")
@@ -3511,7 +2825,7 @@ pub async fn run() -> anyhow::Result<()> {
                             .filter_map(|item| item.kind)
                             .collect::<Vec<_>>();
                         let status = match set.first() {
-                            Some(mxr_protocol::DeferKindData::Waiting) => {
+                            Some(mxr_client::types::DeferKindData::Waiting) => {
                                 format!("Back {when} if nobody replies")
                             }
                             _ => format!("Reply later: back {when}"),
@@ -3531,12 +2845,14 @@ pub async fn run() -> anyhow::Result<()> {
                             Some(error) => Err(MxrError::Ipc(format!("Not set: {error}"))),
                         }
                     }
-                    Ok(Response::Error {
+                    _ => Err(MxrError::Ipc("unexpected response to mutation".into())),
+                    },
+                    Ok(Err(Error::Daemon {
                         message,
                         details,
                         code,
                         ..
-                    }) => {
+                    })) => {
                         if code == "archive_incomplete" {
                             if let Some(undo) = archive_partial_undo(details, verb) {
                                 capture_undo(undo);
@@ -3554,8 +2870,8 @@ pub async fn run() -> anyhow::Result<()> {
                         }
                         Err(MxrError::Ipc(message))
                     }
-                    Err(e) => Err(e),
-                    _ => Err(MxrError::Ipc("unexpected response to mutation".into())),
+                    Ok(Err(error)) => Err(error.into()),
+                    Err(error) => Err(error),
                 };
                 AsyncResult::MutationResult {
                     id: mutation_id,
@@ -3594,16 +2910,15 @@ pub async fn run() -> anyhow::Result<()> {
                 let already_cached = app.compose.reply_context_cache.contains_key(&env_id);
                 if !already_warming && !already_cached {
                     app.compose.last_prewarmed_message_id = Some(env_id.clone());
-                    let session = session.clone();
+                    let bg = bg.clone();
                     let result_tx_clone = result_tx.clone();
                     let message_id = env_id.clone();
                     let generation = app.compose.reply_context_generation;
                     tokio::spawn(async move {
                         let reply =
-                            fetch_reply_context_dedicated(&session, message_id.clone(), false)
-                                .await;
+                            fetch_reply_context_dedicated(&bg, message_id.clone(), false).await;
                         let reply_all =
-                            fetch_reply_context_dedicated(&session, message_id.clone(), true).await;
+                            fetch_reply_context_dedicated(&bg, message_id.clone(), true).await;
                         let _ = result_tx_clone.send(AsyncResult::ReplyContextWarmed {
                             message_id,
                             generation,
@@ -3642,7 +2957,7 @@ pub async fn run() -> anyhow::Result<()> {
                                 tokio::spawn(async move {
                                     let _ = ipc_call(
                                         &bg2,
-                                        Request::CancelAuthSession {
+                                        ops::CancelAuthSession {
                                             session_id: session.session_id,
                                         },
                                     )
@@ -4124,9 +3439,7 @@ pub async fn run() -> anyhow::Result<()> {
                                 app.diagnostics.page.pending_requests.saturating_sub(1);
                             match *result {
                                 Ok(response) => match response {
-                                Response::Ok {
-                                    data:
-                                        ResponseData::Status {
+                                Reply::Status {
                                             uptime_secs,
                                             daemon_pid,
                                             accounts,
@@ -4135,8 +3448,7 @@ pub async fn run() -> anyhow::Result<()> {
                                             degraded,
                                             recovery,
                                             ..
-                                        },
-                                } => {
+                                        } => {
                                     app.apply_status_snapshot(StatusSnapshot {
                                         uptime_secs,
                                         daemon_pid,
@@ -4148,36 +3460,26 @@ pub async fn run() -> anyhow::Result<()> {
                                     });
                                     app.apply_recovery_status_snapshot(recovery);
                                 }
-                                Response::Ok {
-                                    data: ResponseData::DoctorReport { report },
-                                } => {
+                                Reply::DoctorReport { report } => {
                                     app.diagnostics.page.doctor = Some(report);
                                 }
-                                Response::Ok {
-                                    data: ResponseData::EventLogEntries { entries },
-                                } => {
+                                Reply::EventLogEntries { entries } => {
                                     app.diagnostics.page.events = entries;
                                 }
-                                Response::Ok {
-                                    data: ResponseData::LogLines { lines },
-                                } => {
+                                Reply::LogLines { lines } => {
                                     app.diagnostics.page.logs = lines;
                                 }
-                                Response::Ok {
-                                    data: ResponseData::ActivityEntries { entries, .. },
-                                } => {
+                                Reply::ActivityEntries { entries, .. } => {
                                     app.diagnostics.page.activity = entries;
                                 }
-                                Response::Ok {
-                                    data: ResponseData::Jobs { jobs },
-                                } => {
+                                Reply::Jobs { jobs } => {
                                     app.diagnostics.page.jobs = jobs;
-                                }
-                                Response::Error { message, .. } => {
-                                    app.diagnostics.page.status = Some(message);
                                 }
                                 _ => {}
                                 },
+                                Err(Error::Daemon { message, .. }) => {
+                                    app.diagnostics.page.status = Some(message);
+                                }
                                 Err(e) => {
                                     app.diagnostics.page.status =
                                         Some(format!("Diagnostics error: {e}"));
@@ -4197,14 +3499,14 @@ pub async fn run() -> anyhow::Result<()> {
                         AsyncResult::Recovery { owner, request, result } => {
                             let is_preview_request = matches!(
                                 &request,
-                                Request::ActivateRecovery { dry_run: true, .. }
-                                    | Request::PrepareRecoveredDraft { dry_run: true, .. }
+                                Command::ActivateRecovery(ops::ActivateRecovery { dry_run: true, .. })
+                                    | Command::PrepareRecoveredDraft(ops::PrepareRecoveredDraft { dry_run: true, .. })
                             );
                             if is_preview_request {
                                 app.diagnostics.page.recovery_preview = None;
                             }
                             match *result {
-                            Ok(Response::Ok { data: ResponseData::RecoveryAction { action } }) => {
+                            Ok(Reply::RecoveryAction { action }) => {
                                 let is_preview = action.dry_run;
                                 if is_preview {
                                     app.apply_recovery_preview_result(owner, request, action);
@@ -4217,9 +3519,6 @@ pub async fn run() -> anyhow::Result<()> {
                                     });
                                     app.apply_recovery_status_snapshot(Some(action.status));
                                 }
-                            }
-                            Ok(Response::Error { message, .. }) => {
-                                app.status_message = Some(format!("Recovery action failed: {message}"));
                             }
                             Ok(_) => {
                                 app.status_message = Some("Recovery action returned an unexpected response.".into());
@@ -4291,7 +3590,7 @@ pub async fn run() -> anyhow::Result<()> {
                             ));
                         }
                         AsyncResult::AuthSession(session) => {
-                            use mxr_protocol::AuthSessionStateData;
+                            use mxr_client::types::AuthSessionStateData;
                             match session.state {
                                 AuthSessionStateData::WaitingForUser => {
                                     app.accounts.page.active_auth_session = Some(session);
@@ -4902,21 +4201,11 @@ pub async fn run() -> anyhow::Result<()> {
                             app.mailbox.saved_searches = searches;
                             let bg_inner = bg.clone();
                             let _ = submit_task(&queued, async move {
-                                let resp = ipc_call(
+                                let result = ipc_call(
                                     &bg_inner,
-                                    Request::ListSavedSearchUnreadCounts,
+                                    ops::ListSavedSearchUnreadCounts,
                                 )
                                 .await;
-                                let result = match resp {
-                                    Ok(Response::Ok {
-                                        data: ResponseData::SavedSearchUnreadCounts { counts },
-                                    }) => Ok(counts),
-                                    Ok(Response::Error { message, .. }) => {
-                                        Err(MxrError::Ipc(message))
-                                    }
-                                    Err(e) => Err(e),
-                                    _ => Err(MxrError::Ipc("unexpected response to ListSavedSearchUnreadCounts".into())),
-                                };
                                 AsyncResult::SavedSearchUnreadCountsRefreshed(result)
                             });
                         }
@@ -5220,6 +4509,10 @@ pub async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+fn answer_to<O: Operation>(reply: Reply) -> Result<O::Output, MxrError> {
+    Ok(O::decode(reply)?)
+}
+
 fn undo_retry_count(message: &str) -> Option<u32> {
     let rest = message.strip_prefix("undo: partly done: restored ")?;
     let (_, rest) = rest.split_once(", ")?;
@@ -5229,15 +4522,13 @@ fn undo_retry_count(message: &str) -> Option<u32> {
         .flatten()
 }
 
-const SWEEP_JOB_POLL: std::time::Duration = std::time::Duration::from_millis(300);
-
 pub(crate) fn sweep_request(
     target: &crate::app::SweepTarget,
     dry_run: bool,
     preview_token: Option<String>,
-) -> Request {
-    Request::SweepPlace {
-        place: mxr_protocol::MailPlaceData::PaperTrail,
+) -> ops::SweepPlace {
+    ops::SweepPlace {
+        place: mxr_client::types::MailPlaceData::PaperTrail,
         account_id: Some(target.account_id.clone()),
         sender_email: Some(target.sender_email.clone()),
         dry_run,
@@ -5246,7 +4537,7 @@ pub(crate) fn sweep_request(
 }
 
 async fn run_sweep(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     confirm: crate::app::PendingSweepConfirm,
 ) -> Result<(u32, Vec<String>), MxrError> {
     let request = sweep_request(
@@ -5254,48 +4545,19 @@ async fn run_sweep(
         false,
         confirm.preview.preview_token.clone(),
     );
-    let mut job = match ipc_call(bg, request).await? {
-        Response::Ok {
-            data: ResponseData::PlaceSwept { job: Some(job), .. },
-        } => job,
-        Response::Ok {
-            data: ResponseData::PlaceSwept { job: None, .. },
-        } => return Ok((0, Vec::new())),
-        Response::Error { message, .. } => return Err(MxrError::Ipc(message)),
-        Response::Ok { .. } => {
-            return Err(MxrError::Ipc("unexpected response to SweepPlace".into()))
-        }
+    let job = match ipc_call(bg, request).await? {
+        replies::PlaceSwept { job: Some(job), .. } => job,
+        replies::PlaceSwept { job: None, .. } => return Ok((0, Vec::new())),
     };
-    while matches!(
-        job.status,
-        mxr_protocol::JobStatusData::Queued | mxr_protocol::JobStatusData::Running
-    ) {
-        tokio::time::sleep(SWEEP_JOB_POLL).await;
-        job = match ipc_call(
-            bg,
-            Request::GetJob {
-                job_id: job.job_id.clone(),
-            },
-        )
-        .await?
-        {
-            Response::Ok {
-                data: ResponseData::Job { job },
-            } => job,
-            Response::Error { message, .. } => return Err(MxrError::Ipc(message)),
-            Response::Ok { .. } => {
-                return Err(MxrError::Ipc("unexpected response to GetJob".into()))
-            }
-        };
-    }
+    let job = bg.wait_for_job(job.job_id).await?;
     match job.error {
         Some(error) if job.progress.succeeded == 0 => Err(MxrError::Ipc(error)),
         _ => Ok((job.progress.succeeded, job.undo_ids)),
     }
 }
 
-pub(crate) fn desk_request() -> Request {
-    Request::GetDesk {
+pub(crate) fn desk_request() -> ops::GetDesk {
+    ops::GetDesk {
         account_id: None,
         lane_limit: 25,
     }
@@ -5305,7 +4567,7 @@ pub(crate) fn desk_request() -> Request {
 mod tests;
 
 pub(crate) fn mode_done_outcome(
-    items: &[mxr_protocol::ModeDoneOutcomeData],
+    items: &[mxr_client::types::ModeDoneOutcomeData],
     mutation_id: Option<String>,
     undo_unavailable: bool,
 ) -> (
@@ -5315,7 +4577,7 @@ pub(crate) fn mode_done_outcome(
     let done = items.iter().filter(|item| item.error.is_none()).count();
     let mode = items
         .first()
-        .map_or(mxr_protocol::ModeKindData::Messages, |item| item.mode);
+        .map_or(mxr_client::types::ModeKindData::Messages, |item| item.mode);
     let mut copy = app::mode_done_copy(items, mode);
     let undo = mutation_id.map(|daemon_mutation_id| app::PendingUndo {
         action: app::UndoAction::Mutations(vec![daemon_mutation_id]),
@@ -5337,8 +4599,10 @@ pub(crate) fn mode_done_outcome(
     (effect, undo)
 }
 
-pub(crate) fn list_messages_request(filter: mxr_protocol::MessagesFilterData) -> Request {
-    Request::ListMessages {
+pub(crate) fn list_messages_request(
+    filter: mxr_client::types::MessagesFilterData,
+) -> ops::ListMessages {
+    ops::ListMessages {
         account_id: None,
         turn: None,
         filter,
@@ -5347,12 +4611,12 @@ pub(crate) fn list_messages_request(filter: mxr_protocol::MessagesFilterData) ->
 }
 
 async fn fetch_messages(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
-    filter: mxr_protocol::MessagesFilterData,
+    bg: &Mxr,
+    filter: mxr_client::types::MessagesFilterData,
 ) -> Result<
     (
-        mxr_protocol::MessagesData,
-        Option<mxr_protocol::ModeGuideData>,
+        mxr_client::types::MessagesData,
+        Option<mxr_client::types::ModeGuideData>,
     ),
     MxrError,
 > {
@@ -5360,30 +4624,24 @@ async fn fetch_messages(
         ipc_call(bg, list_messages_request(filter)),
         ipc_call(
             bg,
-            Request::GetModeGuide {
+            ops::GetModeGuide {
                 mode: Some(crate::app::MESSAGES_MODE.into()),
             },
         ),
     );
     let messages = match messages {
-        Ok(Response::Ok {
-            data: ResponseData::Messages { messages },
-        }) => messages,
-        Ok(Response::Error { message, .. }) => return Err(MxrError::Ipc(message)),
+        Ok(messages) => messages,
         Err(e) => return Err(e),
-        _ => return Err(MxrError::Ipc("unexpected response to ListMessages".into())),
     };
     let guide = match guide {
-        Ok(Response::Ok {
-            data: ResponseData::ModeGuides { mut guides },
-        }) if !guides.is_empty() => Some(guides.remove(0)),
+        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
         _ => None,
     };
     Ok((messages, guide))
 }
 
 pub(crate) fn updates_let_go_outcome(
-    result: &mxr_protocol::UpdatesLetGoData,
+    result: &mxr_client::types::UpdatesLetGoData,
 ) -> (
     Result<app::MutationEffect, MxrError>,
     Option<app::PendingUndo>,
@@ -5438,14 +4696,14 @@ pub(crate) fn updates_pin_outcome(
 }
 
 async fn preview_let_go(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     cut: Option<chrono::DateTime<chrono::Utc>>,
     source: Option<(mxr_core::id::AccountId, String)>,
-) -> Result<mxr_protocol::UpdatesLetGoData, MxrError> {
+) -> Result<mxr_client::types::UpdatesLetGoData, MxrError> {
     let (account_id, source_key) = source.unzip();
     let resp = ipc_call(
         bg,
-        Request::LetGoDigest {
+        ops::LetGoDigest {
             account_id,
             cut,
             source_key,
@@ -5454,29 +4712,22 @@ async fn preview_let_go(
         },
     )
     .await;
-    match resp {
-        Ok(Response::Ok {
-            data: ResponseData::UpdatesLetGo { result },
-        }) => Ok(result),
-        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-        Err(e) => Err(e),
-        _ => Err(MxrError::Ipc("unexpected response to LetGoDigest".into())),
-    }
+    resp
 }
 
 async fn fetch_updates(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
 ) -> Result<
     (
-        mxr_protocol::UpdatesDigestData,
-        Option<mxr_protocol::ModeGuideData>,
+        mxr_client::types::UpdatesDigestData,
+        Option<mxr_client::types::ModeGuideData>,
     ),
     MxrError,
 > {
     let (digest, guide) = tokio::join!(
         ipc_call(
             bg,
-            Request::GetUpdatesDigest {
+            ops::GetUpdatesDigest {
                 account_id: None,
                 cut: None,
                 mark_seen: true,
@@ -5485,104 +4736,90 @@ async fn fetch_updates(
         ),
         ipc_call(
             bg,
-            Request::GetModeGuide {
+            ops::GetModeGuide {
                 mode: Some(crate::app::UPDATES_MODE.into()),
             },
         ),
     );
     let digest = match digest {
-        Ok(Response::Ok {
-            data: ResponseData::UpdatesDigest { digest },
-        }) => digest,
-        Ok(Response::Error { message, .. }) => return Err(MxrError::Ipc(message)),
+        Ok(digest) => digest,
         Err(e) => return Err(e),
-        _ => {
-            return Err(MxrError::Ipc(
-                "unexpected response to GetUpdatesDigest".into(),
-            ))
-        }
     };
     let guide = match guide {
-        Ok(Response::Ok {
-            data: ResponseData::ModeGuides { mut guides },
-        }) if !guides.is_empty() => Some(guides.remove(0)),
+        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
         _ => None,
     };
     Ok((digest, guide))
 }
 
 async fn fetch_now(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
-) -> Result<(mxr_protocol::NowData, Option<mxr_protocol::ModeGuideData>), MxrError> {
+    bg: &Mxr,
+) -> Result<
+    (
+        mxr_client::types::NowData,
+        Option<mxr_client::types::ModeGuideData>,
+    ),
+    MxrError,
+> {
     let (now, guide) = tokio::join!(
-        ipc_call(bg, Request::GetNow { account_id: None }),
+        ipc_call(bg, ops::GetNow { account_id: None }),
         ipc_call(
             bg,
-            Request::GetModeGuide {
+            ops::GetModeGuide {
                 mode: Some(crate::app::NOW_MODE.into()),
             },
         ),
     );
     let now = match now {
-        Ok(Response::Ok {
-            data: ResponseData::Now { now },
-        }) => now,
-        Ok(Response::Error { message, .. }) => return Err(MxrError::Ipc(message)),
+        Ok(now) => now,
         Err(e) => return Err(e),
-        _ => return Err(MxrError::Ipc("unexpected response to GetNow".into())),
     };
     let guide = match guide {
-        Ok(Response::Ok {
-            data: ResponseData::ModeGuides { mut guides },
-        }) if !guides.is_empty() => Some(guides.remove(0)),
+        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
         _ => None,
     };
     Ok((now, guide))
 }
 
 async fn fetch_todo_runway(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     mark_seen: bool,
 ) -> Result<
     (
-        mxr_protocol::TodoRunwayData,
-        Option<mxr_protocol::ModeGuideData>,
+        mxr_client::types::TodoRunwayData,
+        Option<mxr_client::types::ModeGuideData>,
     ),
     MxrError,
 > {
     let (runway, guide) = tokio::join!(
         ipc_call(
             bg,
-            Request::GetTodoRunway {
+            ops::GetTodoRunway {
                 account_id: None,
                 mark_seen,
             },
         ),
         ipc_call(
             bg,
-            Request::GetModeGuide {
+            ops::GetModeGuide {
                 mode: Some(crate::app::TODO_MODE.into()),
             },
         ),
     );
     let runway = match runway {
-        Ok(Response::Ok {
-            data: ResponseData::TodoRunway { runway },
-        }) => runway,
-        Ok(Response::Error { message, .. }) => return Err(MxrError::Ipc(message)),
+        Ok(runway) => runway,
         Err(e) => return Err(e),
-        _ => return Err(MxrError::Ipc("unexpected response to GetTodoRunway".into())),
     };
     let guide = match guide {
-        Ok(Response::Ok {
-            data: ResponseData::ModeGuides { mut guides },
-        }) if !guides.is_empty() => Some(guides.remove(0)),
+        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
         _ => None,
     };
     Ok((runway, guide))
 }
 
-pub(crate) fn records_undo(change: &mxr_protocol::RecordChangeData) -> Option<app::PendingUndo> {
+pub(crate) fn records_undo(
+    change: &mxr_client::types::RecordChangeData,
+) -> Option<app::PendingUndo> {
     if change.dry_run {
         return None;
     }
@@ -5604,66 +4841,28 @@ pub(crate) fn records_undo(change: &mxr_protocol::RecordChangeData) -> Option<ap
     })
 }
 
-async fn records_call<T>(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
-    request: Request,
-    extract: fn(ResponseData) -> Option<T>,
-) -> Result<T, MxrError> {
-    match ipc_call(bg, request).await {
-        Ok(Response::Ok { data }) => {
-            extract(data).ok_or_else(|| MxrError::Ipc("unexpected answer from Records".into()))
-        }
-        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-        Err(e) => Err(e),
-    }
-}
-
-fn change_data(data: ResponseData) -> Option<Box<mxr_protocol::RecordChangeData>> {
-    match data {
-        ResponseData::RecordChange { change } => Some(Box::new(change)),
-        _ => None,
-    }
-}
-
 const RECORDS_ANSWER_LIST_LIMIT: u32 = 200;
-
-async fn trust_call<T>(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
-    request: Request,
-    pick: impl FnOnce(ResponseData) -> Option<T>,
-) -> Result<T, MxrError> {
-    match ipc_call(bg, request).await {
-        Ok(Response::Ok { data }) => {
-            pick(data).ok_or_else(|| MxrError::Ipc("unexpected response from the daemon".into()))
-        }
-        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-        Err(e) => Err(e),
-    }
-}
 
 fn spawn_trust_fetches(
     app: &mut App,
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     queued: &mpsc::UnboundedSender<crate::runtime::AsyncResultTask>,
 ) {
     if let Some(fetch) = app.mailbox.trust.pending_list.take() {
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
-            let result = trust_call(
+            let result = ipc_call(
                 &bg,
-                Request::ListArrivals {
+                ops::ListArrivals {
                     account_id: None,
                     bucket: fetch.bucket,
                     since: Some(fetch.since),
                     until: Some(fetch.until),
                     limit: 200,
                 },
-                |data| match data {
-                    ResponseData::ArrivalList { list } => Some(Box::new(list)),
-                    _ => None,
-                },
             )
-            .await;
+            .await
+            .map(Box::new);
             AsyncResult::ArrivalsList(fetch, result)
         });
     }
@@ -5672,24 +4871,14 @@ fn spawn_trust_fetches(
         app.mailbox.trust.chips_in_flight = true;
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
-            AsyncResult::ArrivalModes(
-                trust_call(
-                    &bg,
-                    Request::GetArrivalModes { message_ids },
-                    |data| match data {
-                        ResponseData::ArrivalModes { items } => Some(items),
-                        _ => None,
-                    },
-                )
-                .await,
-            )
+            AsyncResult::ArrivalModes(ipc_call(&bg, ops::GetArrivalModes { message_ids }).await)
         });
     }
 }
 
 fn spawn_records_fetches(
     app: &mut App,
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     queued: &mpsc::UnboundedSender<crate::runtime::AsyncResultTask>,
 ) {
     let page = &mut app.mailbox.records_page;
@@ -5697,17 +4886,9 @@ fn spawn_records_fetches(
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
             AsyncResult::RecordSubscriptions(
-                records_call(
-                    &bg,
-                    Request::ListRecordSubscriptions { account_id: None },
-                    |data| match data {
-                        ResponseData::RecordSubscriptions { subscriptions } => {
-                            Some(Box::new(subscriptions))
-                        }
-                        _ => None,
-                    },
-                )
-                .await,
+                ipc_call(&bg, ops::ListRecordSubscriptions { account_id: None })
+                    .await
+                    .map(Box::new),
             )
         });
     }
@@ -5716,30 +4897,24 @@ fn spawn_records_fetches(
         let filter = page.filter.clone();
         let _ = submit_task(queued, async move {
             let (ledger, guide) = tokio::join!(
-                records_call(
+                ipc_call(
                     &bg,
-                    Request::ListRecords {
+                    ops::ListRecords {
                         account_id: None,
                         filter,
                         limit: 200,
                         offset: 0,
-                    },
-                    |data| match data {
-                        ResponseData::RecordLedger { ledger } => Some(ledger),
-                        _ => None,
-                    },
+                    }
                 ),
                 ipc_call(
                     &bg,
-                    Request::GetModeGuide {
+                    ops::GetModeGuide {
                         mode: Some(crate::app::ARCHIVE_MODE.into()),
                     },
                 ),
             );
             let guide = match guide {
-                Ok(Response::Ok {
-                    data: ResponseData::ModeGuides { mut guides },
-                }) if !guides.is_empty() => Some(guides.remove(0)),
+                Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
                 _ => None,
             };
             AsyncResult::RecordsLedger(ledger.map(|ledger| Box::new((ledger, guide))))
@@ -5750,9 +4925,9 @@ fn spawn_records_fetches(
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
             AsyncResult::RecordsAnswer(
-                records_call(
+                ipc_call(
                     &bg,
-                    Request::AnswerFromRecords {
+                    ops::AnswerFromRecords {
                         query,
                         account_id: None,
                         fallback: true,
@@ -5761,12 +4936,9 @@ fn spawn_records_fetches(
                         offset: 0,
                         list_limit: RECORDS_ANSWER_LIST_LIMIT,
                     },
-                    |data| match data {
-                        ResponseData::RecordAnswer { answer } => Some(Box::new(answer)),
-                        _ => None,
-                    },
                 )
-                .await,
+                .await
+                .map(Box::new),
             )
         });
     }
@@ -5774,11 +4946,9 @@ fn spawn_records_fetches(
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
             AsyncResult::RecordCard(
-                records_call(&bg, Request::GetRecord { record_id }, |data| match data {
-                    ResponseData::Record { record } => Some(Box::new(record)),
-                    _ => None,
-                })
-                .await,
+                ipc_call(&bg, ops::GetRecord { record_id })
+                    .await
+                    .map(Box::new),
             )
         });
     }
@@ -5787,20 +4957,17 @@ fn spawn_records_fetches(
         let filter = page.filter.clone();
         let _ = submit_task(queued, async move {
             AsyncResult::RecordsExport(
-                records_call(
+                ipc_call(
                     &bg,
-                    Request::ExportRecords {
+                    ops::ExportRecords {
                         account_id: None,
                         filter,
                         attachments_dir: None,
                         dry_run: !write,
                     },
-                    |data| match data {
-                        ResponseData::RecordExport { export } => Some(Box::new(export)),
-                        _ => None,
-                    },
                 )
-                .await,
+                .await
+                .map(Box::new),
             )
         });
     }
@@ -5808,17 +4975,17 @@ fn spawn_records_fetches(
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
             AsyncResult::RecordFixPreview(
-                records_call(
+                ipc_call(
                     &bg,
-                    Request::SetRecordField {
+                    ops::SetRecordField {
                         record_id,
                         edit,
                         apply_to_sender: false,
                         dry_run: true,
                     },
-                    change_data,
                 )
-                .await,
+                .await
+                .map(Box::new),
             )
         });
     }
@@ -5826,38 +4993,28 @@ fn spawn_records_fetches(
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
             AsyncResult::RecordFilePreview(
-                records_call(
+                ipc_call(
                     &bg,
-                    Request::FileRecord {
+                    ops::FileRecord {
                         message_id,
                         kind: None,
                         dry_run: true,
                     },
-                    change_data,
                 )
-                .await,
+                .await
+                .map(Box::new),
             )
         });
     }
     if let Some(message_id) = page.pending_open.take() {
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
-            AsyncResult::RecordEnvelopeOpened(
-                records_call(
-                    &bg,
-                    Request::GetEnvelope { message_id },
-                    |data| match data {
-                        ResponseData::Envelope { envelope } => Some(envelope),
-                        _ => None,
-                    },
-                )
-                .await,
-            )
+            AsyncResult::RecordEnvelopeOpened(ipc_call(&bg, ops::GetEnvelope { message_id }).await)
         });
     }
 }
 
-pub(crate) fn todo_undo(change: &mxr_protocol::TodoChangeData) -> Option<app::PendingUndo> {
+pub(crate) fn todo_undo(change: &mxr_client::types::TodoChangeData) -> Option<app::PendingUndo> {
     if change.dry_run || change.changed.is_empty() {
         return None;
     }
@@ -5903,7 +5060,7 @@ pub(crate) fn todo_undo(change: &mxr_protocol::TodoChangeData) -> Option<app::Pe
 
 fn spawn_reading_fetches(
     app: &mut App,
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     queued: &mpsc::UnboundedSender<crate::runtime::AsyncResultTask>,
 ) {
     if std::mem::take(&mut app.mailbox.reading_page.pending_refresh) {
@@ -5916,79 +5073,55 @@ fn spawn_reading_fetches(
     if let Some(key) = app.reading_item_to_load() {
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
-            let resp = ipc_call(
+            let result = ipc_call(
                 &bg,
-                Request::GetReadingItem {
+                ops::GetReadingItem {
                     item_key: key.clone(),
                 },
             )
-            .await;
-            let result = match resp {
-                Ok(Response::Ok {
-                    data: ResponseData::ReadingItem { item },
-                }) => Ok(Box::new(item)),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                Err(e) => Err(e),
-                _ => Err(MxrError::Ipc(
-                    "unexpected response to GetReadingItem".into(),
-                )),
-            };
+            .await
+            .map(Box::new);
             AsyncResult::ReadingItem(key, result)
         });
     }
     if let Some((key, refresh)) = app.mailbox.reading_page.pending_fetch.take() {
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
-            let resp = ipc_call(
+            let result = ipc_call(
                 &bg,
-                Request::FetchArticle {
+                ops::FetchArticle {
                     item_key: key.clone(),
                     refresh,
                 },
             )
             .await;
-            let result = match resp {
-                Ok(Response::Ok {
-                    data: ResponseData::ReadingArticle { fetch },
-                }) => Ok(fetch),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                Err(e) => Err(e),
-                _ => Err(MxrError::Ipc("unexpected response to FetchArticle".into())),
-            };
             AsyncResult::ReadingArticle(key, result)
         });
     }
     if let Some(thread_ids) = app.mailbox.reading_page.pending_let_go_preview.take() {
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
-            let resp = ipc_call(
+            let result = ipc_call(
                 &bg,
-                Request::SetModeDone {
+                ops::SetModeDone {
                     thread_ids: thread_ids.clone(),
-                    mode: mxr_protocol::ModeKindData::Reading,
+                    mode: mxr_client::types::ModeKindData::Reading,
                     dry_run: true,
                     todo_ids: Vec::new(),
                     sender: None,
                 },
             )
-            .await;
-            let result = match resp {
-                Ok(Response::Ok {
-                    data: ResponseData::ModeDone { items, .. },
-                }) => Ok(items),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                Err(e) => Err(e),
-                _ => Err(MxrError::Ipc("unexpected response to SetModeDone".into())),
-            };
+            .await
+            .map(|replies::ModeDone { items, .. }| items);
             AsyncResult::ReadingLetGoPreview(thread_ids, result)
         });
     }
     if let Some(target) = app.mailbox.reading_page.pending_unsubscribe_preview.take() {
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
-            let resp = ipc_call(
+            let result = ipc_call(
                 &bg,
-                Request::UnsubscribePurge {
+                ops::UnsubscribePurge {
                     address: target.sender_email.clone(),
                     account_id: Some(target.account_id.clone()),
                     dry_run: true,
@@ -5996,83 +5129,60 @@ fn spawn_reading_fetches(
                     preview_token: None,
                 },
             )
-            .await;
-            let result = match resp {
-                Ok(Response::Ok {
-                    data: ResponseData::UnsubscribePurgeResult { result },
-                }) => Ok(Box::new(result)),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                Err(e) => Err(e),
-                _ => Err(MxrError::Ipc(
-                    "unexpected response to UnsubscribePurge".into(),
-                )),
-            };
+            .await
+            .map(Box::new);
             AsyncResult::ReadingUnsubscribePreview(target, result)
         });
     }
     if let Some(message_id) = app.mailbox.reading_page.pending_original.take() {
         let bg = bg.clone();
         let _ = submit_task(queued, async move {
-            let resp = ipc_call(&bg, Request::GetBody { message_id }).await;
-            let result = match resp {
-                Ok(Response::Ok {
-                    data: ResponseData::Body { body },
-                }) => Ok(mxr_reader::clean(
-                    body.text_plain.as_deref(),
-                    body.text_html.as_deref(),
-                    &mxr_reader::ReaderConfig::default(),
-                )
-                .content),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
-                Err(e) => Err(e),
-                _ => Err(MxrError::Ipc("unexpected response to GetBody".into())),
-            };
+            let result = ipc_call(&bg, ops::GetBody { message_id })
+                .await
+                .map(|body| {
+                    mxr_reader::clean(
+                        body.text_plain.as_deref(),
+                        body.text_html.as_deref(),
+                        &mxr_reader::ReaderConfig::default(),
+                    )
+                    .content
+                });
             AsyncResult::ReadingOriginal(result)
         });
     }
 }
 
 async fn fetch_reading_edition(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     mark_visit: bool,
 ) -> Result<
     (
-        mxr_protocol::ReadingEditionData,
-        Option<mxr_protocol::ModeGuideData>,
+        mxr_client::types::ReadingEditionData,
+        Option<mxr_client::types::ModeGuideData>,
     ),
     MxrError,
 > {
     let (edition, guide) = tokio::join!(
         ipc_call(
             bg,
-            Request::GetReadingEdition {
+            ops::GetReadingEdition {
                 account_id: None,
                 mark_visit,
             },
         ),
         ipc_call(
             bg,
-            Request::GetModeGuide {
+            ops::GetModeGuide {
                 mode: Some(crate::app::READING_MODE.into()),
             },
         ),
     );
     let edition = match edition {
-        Ok(Response::Ok {
-            data: ResponseData::ReadingEdition { edition },
-        }) => edition,
-        Ok(Response::Error { message, .. }) => return Err(MxrError::Ipc(message)),
+        Ok(edition) => edition,
         Err(e) => return Err(e),
-        _ => {
-            return Err(MxrError::Ipc(
-                "unexpected response to GetReadingEdition".into(),
-            ))
-        }
     };
     let guide = match guide {
-        Ok(Response::Ok {
-            data: ResponseData::ModeGuides { mut guides },
-        }) if !guides.is_empty() => Some(guides.remove(0)),
+        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
         _ => None,
     };
     Ok((edition, guide))
@@ -6098,24 +5208,24 @@ mod sync_all_protocol_tests {
 
     #[test]
     fn global_sync_requires_current_protocol() {
-        for version in 4..mxr_protocol::IPC_PROTOCOL_VERSION {
+        for version in 4..mxr_client::types::IPC_PROTOCOL_VERSION {
             let error =
                 require_sync_all_protocol(version).expect_err("an older daemon cannot sync all");
             assert!(error.to_string().contains(&format!(
                 "requires daemon IPC protocol {}",
-                mxr_protocol::IPC_PROTOCOL_VERSION
+                mxr_client::types::IPC_PROTOCOL_VERSION
             )));
             assert!(error
                 .to_string()
                 .contains(&format!("running daemon uses {version}")));
         }
-        assert!(require_sync_all_protocol(mxr_protocol::IPC_PROTOCOL_VERSION).is_ok());
+        assert!(require_sync_all_protocol(mxr_client::types::IPC_PROTOCOL_VERSION).is_ok());
     }
 }
 
 fn category_preview_json(
-    preview: mxr_protocol::RuleCategoriesPreviewData,
-    form: mxr_protocol::RuleFormData,
+    preview: mxr_client::types::RuleCategoriesPreviewData,
+    form: mxr_client::types::RuleFormData,
 ) -> Result<serde_json::Value, MxrError> {
     let mut value = serde_json::to_value(&preview).map_err(|e| MxrError::Ipc(e.to_string()))?;
     value["category"] = serde_json::json!(true);

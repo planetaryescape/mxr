@@ -1,5 +1,6 @@
 use super::*;
-use mxr_protocol::SenderKindData;
+use mxr_client::types::SenderKindData;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(super) fn apply_sender_kind_action(&mut self, action: Action) {
@@ -29,9 +30,9 @@ impl App {
             account_id: issue.account_id.clone(),
             sender_email: issue.sender_email.clone(),
             display: issue.source.clone(),
-            current: mxr_protocol::MailKindData {
+            current: mxr_client::types::MailKindData {
                 kind: SenderKindData::Reading,
-                rule: mxr_protocol::KindRuleData::ListUnsubscribe,
+                rule: mxr_client::types::KindRuleData::ListUnsubscribe,
                 reason: issue.why.clone(),
                 corrected: false,
             },
@@ -51,11 +52,11 @@ impl App {
             None => "automatic sorting",
         };
         self.queue_mutation(
-            Request::SetSenderKind {
+            Command::SetSenderKind(ops::SetSenderKind {
                 account_id: menu.account_id,
                 sender_email: menu.sender_email,
                 kind,
-            },
+            }),
             MutationEffect::SenderMoved(format!(
                 "Moved {} to {destination}",
                 crate::ui::sanitize::strip_control_chars(&menu.display)

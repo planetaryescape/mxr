@@ -2014,6 +2014,36 @@ pub async fn contacts_refreshed_announcer(
     }
 }
 
+const MAIL_CHANGED_QUIET: Duration = Duration::from_millis(250);
+const MAIL_CHANGED_MAX_WAIT: Duration = Duration::from_secs(5);
+
+/// Tell connected clients that mail changed, whichever client or sync changed
+/// it. One event covers a burst: it waits for a short quiet spell, and a long
+/// burst reports every few seconds.
+pub async fn mail_changed_announcer(state: Arc<AppState>) {
+    let mut shutdown_rx = state.shutdown_receiver();
+    let announce = async {
+        let feed = state.store.change_feed();
+        loop {
+            feed.mail_changed().await;
+            let latest = tokio::time::sleep(MAIL_CHANGED_MAX_WAIT);
+            tokio::pin!(latest);
+            loop {
+                tokio::select! {
+                    () = feed.mail_changed() => {}
+                    () = tokio::time::sleep(MAIL_CHANGED_QUIET) => break,
+                    () = &mut latest => break,
+                }
+            }
+            crate::chimes::emit_daemon_event(&state, mxr_protocol::DaemonEvent::MailChanged);
+        }
+    };
+    tokio::select! {
+        () = announce => {}
+        _ = shutdown_rx.wait_for(|stopping| *stopping) => {}
+    }
+}
+
 /// Pre-compute the default Wrapped (current YTD, default account) on
 /// startup and keep it warm. Wrapped runs ~10 SQL queries against the
 /// store; on large mailboxes a cold call is multi-second, sometimes
@@ -3360,6 +3390,46 @@ mod tests {
             .await
             .expect("the announcer ends")
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_burst_of_mail_changes_is_announced_once_and_a_read_is_not() {
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let account_id = state.default_provider().account_id().clone();
+        let mut events = state.event_tx.subscribe();
+        let announcer = tokio::spawn(mail_changed_announcer(state.clone()));
+        let is_mail_changed = |message: mxr_protocol::IpcMessage| {
+            matches!(
+                message.payload,
+                mxr_protocol::IpcPayload::Event(mxr_protocol::DaemonEvent::MailChanged)
+            )
+        };
+
+        for id in ["one", "two", "three"] {
+            let mail = crate::test_fixtures::TestEnvelopeBuilder::new()
+                .account_id(account_id.clone())
+                .provider_id(id)
+                .build();
+            state.store.upsert_envelope(&mail).await.unwrap();
+        }
+        let first = tokio::time::timeout(Duration::from_secs(10), events.recv())
+            .await
+            .expect("the burst is announced")
+            .unwrap();
+        assert!(is_mail_changed(first));
+
+        state
+            .store
+            .list_envelopes_by_account(&account_id, 10, 0)
+            .await
+            .unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(1), events.recv())
+                .await
+                .is_err(),
+            "one event covers the burst, and a read sends none"
+        );
+        announcer.abort();
     }
 
     /// Stale `sync_in_progress=true` rows from a daemon that died

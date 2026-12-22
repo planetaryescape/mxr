@@ -76,7 +76,7 @@ or task supervision so cleanup also runs when the task unwinds.
 ## TUI outer timeouts hide the retained operation ID
 
 The TUI IPC worker's outer request timeout returns a generic message that the
-request may or may not have been applied (`crates/tui/src/ipc.rs`). For mailbox
+request may or may not have been applied (`crates/client/src/error.rs`). For mailbox
 Archive, the operation is already retained in the local journal, and the
 command palette can list its query and submit actions
 (`crates/tui/src/client.rs`, `crates/tui/src/ui/command_palette.rs`). Surface

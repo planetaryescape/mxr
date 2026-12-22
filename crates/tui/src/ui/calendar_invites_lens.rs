@@ -1,5 +1,5 @@
+use mxr_client::types::CalendarInviteData;
 use mxr_core::types::CalendarPartstat;
-use mxr_protocol::CalendarInviteData;
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 

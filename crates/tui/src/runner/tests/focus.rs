@@ -1,6 +1,9 @@
 use super::*;
 use crate::app::{PendingUndo, UndoAction};
-use mxr_protocol::{DeskDoneItemData, DeskLaneData, DeskLaneKind, DeskRowData, PeopleSplitData};
+use mxr_client::types::{
+    DeskDoneItemData, DeskLaneData, DeskLaneKind, DeskRowData, PeopleSplitData,
+};
+use mxr_client::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     let modifiers = match code {
@@ -17,7 +20,7 @@ fn g_capital_f(app: &mut App) {
     press(app, KeyCode::Char('F'));
 }
 
-fn queued(app: &App) -> Vec<Request> {
+fn queued(app: &App) -> Vec<Command> {
     app.pending_mutation_queue
         .iter()
         .map(|queued| queued.request.clone())
@@ -86,7 +89,7 @@ fn current_thread(app: &App) -> Option<ThreadId> {
 fn g_capital_f_opens_the_webs_queue_in_its_order() {
     assert!(matches!(
         crate::app::focus_desk_request(),
-        Request::GetDesk {
+        ops::GetDesk {
             account_id: None,
             lane_limit: 5000
         }
@@ -128,7 +131,7 @@ fn j_skips_to_the_end_and_e_puts_it_away_with_undo() {
     press(&mut app, KeyCode::Char('e'));
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::ResolveDeskItems { items, dry_run: false }]
+        [Command::ResolveDeskItems(ops::ResolveDeskItems { items, dry_run: false })]
             if items == &[DeskDoneItemData {
                 thread_id: owed[1].thread_id.clone(),
                 lane: Some(DeskLaneKind::Owed),
@@ -149,7 +152,7 @@ fn j_skips_to_the_end_and_e_puts_it_away_with_undo() {
     let undo = app.pending_mutation_queue.pop().expect("undo queued");
     assert!(matches!(
         &undo.request,
-        Request::UndoMutation { mutation_id } if mutation_id == "done-1"
+        Command::UndoMutation(ops::UndoMutation { mutation_id }) if mutation_id == "done-1"
     ));
     app.apply_mutation_completion(undo.effect, true);
     assert_eq!(current_thread(&app), Some(owed[1].thread_id.clone()));
@@ -169,7 +172,7 @@ fn b_puts_off_the_conversation_on_screen() {
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),
-        [Request::SetReplyLater { message_id, flag: true }] if *message_id == owed[0].message_id
+        [Command::SetReplyLater(ops::SetReplyLater { message_id, flag: true })] if *message_id == owed[0].message_id
     ));
     assert_eq!(current_thread(&app), Some(owed[1].thread_id.clone()));
 }

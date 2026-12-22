@@ -50,6 +50,7 @@ const KNOWN_DAEMON_EVENT_TYPES = new Set<string>([
   "ImportantBreakthrough",
   "AccountAddressesChanged",
   "ContactsRefreshed",
+  "MailChanged",
 ]);
 
 /** Type guard checking whether a string matches a known daemon event name. */

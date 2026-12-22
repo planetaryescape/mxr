@@ -1,18 +1,18 @@
 use crate::async_result::SearchResultData;
-use crate::ipc::{ipc_call, IpcRequest};
+use crate::ipc::ipc_call;
+use mxr_client::{ops, replies, Mxr};
 use mxr_core::{
     types::{SearchMode, SortOrder},
     MessageId, MxrError,
 };
-use mxr_protocol::{Request, Response, ResponseData};
+
 use std::collections::HashMap;
-use tokio::sync::mpsc;
 
 /// One user search page. With `limit_from_config`, `limit` is only the
 /// fallback for a daemon that ignores the flag and a current daemon pages by
 /// `[search] max_results`. `sort: None` takes `[search] default_sort`.
 pub(crate) async fn ipc_search_segment(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     query: &str,
     mode: SearchMode,
     sort: Option<SortOrder>,
@@ -26,7 +26,7 @@ pub(crate) async fn ipc_search_segment(
 
     match ipc_call(
         bg,
-        Request::Search {
+        ops::Search {
             query: query.to_owned(),
             limit,
             offset,
@@ -39,14 +39,11 @@ pub(crate) async fn ipc_search_segment(
     )
     .await
     {
-        Ok(Response::Ok {
-            data:
-                ResponseData::SearchResults {
-                    results,
-                    has_more,
-                    degraded,
-                    ..
-                },
+        Ok(replies::SearchResults {
+            results,
+            has_more,
+            degraded,
+            ..
         }) => {
             let mut scores = HashMap::<MessageId, f32>::new();
             let message_ids: Vec<MessageId> = results
@@ -65,27 +62,19 @@ pub(crate) async fn ipc_search_segment(
                     degraded,
                 })
             } else {
-                match ipc_call(bg, Request::ListEnvelopesByIds { message_ids }).await {
-                    Ok(Response::Ok {
-                        data: ResponseData::Envelopes { envelopes },
-                    }) => Ok(SearchResultData {
+                match ipc_call(bg, ops::ListEnvelopesByIds { message_ids }).await {
+                    Ok(envelopes) => Ok(SearchResultData {
                         envelopes,
                         scores,
                         triage_verdicts: HashMap::new(),
                         has_more,
                         degraded,
                     }),
-                    Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                     Err(error) => Err(error),
-                    _ => Err(MxrError::Ipc(
-                        "unexpected response to ListEnvelopesByIds".into(),
-                    )),
                 }
             }
         }
-        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
         Err(error) => Err(error),
-        _ => Err(MxrError::Ipc("unexpected response to Search".into())),
     }
 }
 
@@ -122,7 +111,7 @@ fn parse_triage_query(query: &str) -> Option<TriageQuery<'_>> {
 }
 
 async fn ipc_triage_segment(
-    bg: &mpsc::UnboundedSender<IpcRequest>,
+    bg: &Mxr,
     triage_query: TriageQuery<'_>,
     mode: SearchMode,
     limit: u32,
@@ -130,7 +119,7 @@ async fn ipc_triage_segment(
 ) -> Result<SearchResultData, MxrError> {
     match ipc_call(
         bg,
-        Request::TriageSearch {
+        ops::TriageSearch {
             query: triage_query.query.to_owned(),
             limit,
             offset,
@@ -141,13 +130,10 @@ async fn ipc_triage_segment(
     )
     .await
     {
-        Ok(Response::Ok {
-            data:
-                ResponseData::TriageResults {
-                    mut messages,
-                    has_more,
-                    ..
-                },
+        Ok(replies::TriageResults {
+            mut messages,
+            has_more,
+            ..
         }) => {
             if let Some(verdict) = triage_query.verdict {
                 messages.retain(|message| message.verdict_token == verdict);
@@ -173,25 +159,17 @@ async fn ipc_triage_segment(
                     degraded: None,
                 });
             }
-            match ipc_call(bg, Request::ListEnvelopesByIds { message_ids }).await {
-                Ok(Response::Ok {
-                    data: ResponseData::Envelopes { envelopes },
-                }) => Ok(SearchResultData {
+            match ipc_call(bg, ops::ListEnvelopesByIds { message_ids }).await {
+                Ok(envelopes) => Ok(SearchResultData {
                     envelopes,
                     scores,
                     triage_verdicts,
                     has_more,
                     degraded: None,
                 }),
-                Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
                 Err(error) => Err(error),
-                _ => Err(MxrError::Ipc(
-                    "unexpected response to ListEnvelopesByIds".into(),
-                )),
             }
         }
-        Ok(Response::Error { message, .. }) => Err(MxrError::Ipc(message)),
         Err(error) => Err(error),
-        _ => Err(MxrError::Ipc("unexpected response to TriageSearch".into())),
     }
 }

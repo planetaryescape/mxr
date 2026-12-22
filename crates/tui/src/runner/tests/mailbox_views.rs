@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 #[test]
 fn mutation_reconciliation_failed_event_replays_optimistic_snapshot() {
@@ -102,10 +103,10 @@ fn archive_in_threads_mode_targets_every_message_in_thread() {
         .as_ref()
         .expect("expected bulk confirm for multi-target archive");
     match &pending.request {
-        Request::Mutation {
+        Command::Mutation(ops::Mutation {
             mutation: MutationCommand::Archive { message_ids },
             ..
-        } => {
+        }) => {
             assert_eq!(message_ids.len(), 3, "all thread members archived");
         }
         other => panic!("expected Archive mutation, got {other:?}"),
@@ -168,7 +169,7 @@ fn invite_response_action_arms_pending_send_with_undo_window() {
     );
 
     app.apply(Action::RespondInvite(
-        mxr_protocol::CalendarInviteActionData::Accept,
+        mxr_client::types::CalendarInviteActionData::Accept,
     ));
 
     assert!(
@@ -182,7 +183,7 @@ fn invite_response_action_arms_pending_send_with_undo_window() {
     assert_eq!(pending.message_id, envelope.id);
     assert_eq!(
         pending.action,
-        mxr_protocol::CalendarInviteActionData::Accept
+        mxr_client::types::CalendarInviteActionData::Accept
     );
     assert!(
         app.pending_mutation_queue.is_empty(),
@@ -195,13 +196,13 @@ fn invite_response_action_arms_pending_send_with_undo_window() {
     assert!(app.pending_invite_send.is_none());
     assert_eq!(app.pending_mutation_queue.len(), 1);
     match &app.pending_mutation_queue[0].request {
-        Request::RespondInvite {
+        Command::RespondInvite(ops::RespondInvite {
             message_id,
             action,
             dry_run,
-        } => {
+        }) => {
             assert_eq!(message_id, &envelope.id);
-            assert_eq!(*action, mxr_protocol::CalendarInviteActionData::Accept);
+            assert_eq!(*action, mxr_client::types::CalendarInviteActionData::Accept);
             assert!(!dry_run);
         }
         other => panic!("expected queued RespondInvite request, got {other:?}"),
@@ -234,7 +235,7 @@ fn invite_response_undo_within_window_prevents_send() {
     );
 
     app.apply(Action::RespondInvite(
-        mxr_protocol::CalendarInviteActionData::Accept,
+        mxr_client::types::CalendarInviteActionData::Accept,
     ));
     assert!(app.pending_invite_send.is_some());
 
@@ -295,10 +296,10 @@ fn open_selected_marks_unread_message_read_after_dwell() {
     assert_eq!(app.pending_mutation_queue.len(), 1);
     assert!(app.pending_mutation_queue[0].best_effort);
     match &app.pending_mutation_queue[0].request {
-        Request::Mutation {
+        Command::Mutation(ops::Mutation {
             mutation: MutationCommand::SetRead { message_ids, read },
             ..
-        } => {
+        }) => {
             assert!(*read);
             assert_eq!(message_ids, &vec![app.mailbox.envelopes[0].id.clone()]);
         }

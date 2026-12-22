@@ -1,10 +1,13 @@
 use super::input::plain_or_shift;
 use super::*;
 use crate::app::state::{ReadingConfirm, ReadingRow, ReadingUnsubscribeTarget, ReadingView};
+use mxr_client::types::{
+    ModeDoneOutcomeData, ModeKindData, ReadingFetchData, ReadingItemDetailData,
+};
+use mxr_client::{ops, Command};
 use mxr_core::id::ThreadId;
-use mxr_protocol::{ModeDoneOutcomeData, ModeKindData, ReadingFetchData, ReadingItemDetailData};
 
-pub(crate) const READING_MODE: &str = mxr_protocol::READING_GUIDE.mode;
+pub(crate) const READING_MODE: &str = mxr_client::types::READING_GUIDE.mode;
 
 struct Target {
     key: String,
@@ -85,8 +88,8 @@ impl App {
 
     pub(crate) fn set_reading_edition(
         &mut self,
-        edition: mxr_protocol::ReadingEditionData,
-        guide: Option<mxr_protocol::ModeGuideData>,
+        edition: mxr_client::types::ReadingEditionData,
+        guide: Option<mxr_client::types::ModeGuideData>,
     ) {
         let page = &mut self.mailbox.reading_page;
         page.edition = Some(edition);
@@ -208,12 +211,12 @@ impl App {
             page.pending_item = Some(target.key.clone());
         }
         self.queue_best_effort_mutation(
-            Request::RecordReadingEngagement {
+            Command::RecordReadingEngagement(ops::RecordReadingEngagement {
                 item_key: target.key,
                 opened: true,
                 dwell_ms: 0,
                 progress: 0.0,
-            },
+            }),
             MutationEffect::StatusOnly(String::new()),
             String::new(),
         );
@@ -231,12 +234,12 @@ impl App {
         });
         let progress = page.progress();
         self.queue_best_effort_mutation(
-            Request::RecordReadingEngagement {
+            Command::RecordReadingEngagement(ops::RecordReadingEngagement {
                 item_key: key,
                 opened: false,
                 dwell_ms,
                 progress,
-            },
+            }),
             MutationEffect::StatusOnly(String::new()),
             String::new(),
         );
@@ -282,11 +285,11 @@ impl App {
         domain: Option<String>,
     ) {
         self.queue_mutation(
-            Request::SetReadingLater {
+            Command::SetReadingLater(ops::SetReadingLater {
                 item_keys: vec![key.clone()],
                 later,
                 dry_run: false,
-            },
+            }),
             MutationEffect::ModeDone(String::new()),
             if later {
                 "Saving to Later...".into()
@@ -314,13 +317,13 @@ impl App {
             .selected_index
             .min(self.mailbox.reading_page.row_count().saturating_sub(1));
         self.queue_mutation(
-            Request::SetModeDone {
+            Command::SetModeDone(ops::SetModeDone {
                 thread_ids: vec![target.thread_id],
                 mode: ModeKindData::Reading,
                 dry_run: false,
                 todo_ids: Vec::new(),
                 sender: None,
-            },
+            }),
             MutationEffect::ModeDone("Let go".into()),
             "Letting go...".into(),
         );
@@ -345,13 +348,13 @@ impl App {
             }
             self.mailbox.selected_index = 0;
             self.queue_mutation(
-                Request::SetModeDone {
+                Command::SetModeDone(ops::SetModeDone {
                     thread_ids,
                     mode: ModeKindData::Reading,
                     dry_run: false,
                     todo_ids: Vec::new(),
                     sender: None,
-                },
+                }),
                 MutationEffect::ModeDone("Let go of everything shown".into()),
                 "Letting go...".into(),
             );
@@ -412,13 +415,13 @@ impl App {
                 return;
             };
             self.queue_mutation(
-                Request::CommitUnsubscribePreview {
+                Command::CommitUnsubscribePreview(ops::CommitUnsubscribePreview {
                     address: target.sender_email.clone(),
                     account_id: Some(target.account_id),
                     archive: true,
                     preview_token,
                     archive_on_no_method: false,
-                },
+                }),
                 MutationEffect::ModeDone(format!("Unsubscribed from {}", target.source)),
                 "Unsubscribing...".into(),
             );
@@ -442,7 +445,7 @@ impl App {
             || {
                 (
                     "mxr hasn't seen you read any of its issues yet".to_string(),
-                    mxr_protocol::ReadingUnsubscribeData::None,
+                    mxr_client::types::ReadingUnsubscribeData::None,
                 )
             },
             |source| (source.evidence.clone(), source.unsubscribe),
@@ -466,13 +469,13 @@ impl App {
             return;
         };
         self.queue_mutation(
-            Request::CommitUnsubscribePreview {
+            Command::CommitUnsubscribePreview(ops::CommitUnsubscribePreview {
                 address: target.sender_email,
                 account_id: Some(target.account_id),
                 archive: false,
                 preview_token,
                 archive_on_no_method: false,
-            },
+            }),
             MutationEffect::ModeDone(format!("Unsubscribed from {}", target.source)),
             "Unsubscribing...".into(),
         );
@@ -481,13 +484,13 @@ impl App {
     pub(crate) fn show_reading_unsubscribe_preview(
         &mut self,
         mut target: ReadingUnsubscribeTarget,
-        preview: mxr_protocol::UnsubscribePurgeResultData,
+        preview: mxr_client::types::UnsubscribePurgeResultData,
     ) {
         self.status_message = None;
-        target.method = mxr_protocol::ReadingUnsubscribeData::from(&preview.method);
+        target.method = mxr_client::types::ReadingUnsubscribeData::from(&preview.method);
         let preview_token = preview
             .preview_token
-            .filter(|_| target.method != mxr_protocol::ReadingUnsubscribeData::None);
+            .filter(|_| target.method != mxr_client::types::ReadingUnsubscribeData::None);
         self.mailbox.reading_page.confirm = Some(ReadingConfirm::Unsubscribe {
             target,
             message_count: preview.message_count,
@@ -522,12 +525,12 @@ impl App {
             self.status_message = Some("Back to the reader".into());
         }
         self.queue_best_effort_mutation(
-            Request::SetReadingSource {
+            Command::SetReadingSource(ops::SetReadingSource {
                 account_id: target.account_id,
                 sender_email: target.sender_email,
                 original_layout: Some(on),
                 dismiss_unsubscribe_offer: false,
-            },
+            }),
             MutationEffect::StatusOnly(String::new()),
             String::new(),
         );
@@ -577,13 +580,13 @@ impl App {
         let saved = format!("Highlighted \u{201c}{}\u{201d}", quote_opening(&quote));
         let key = reader.item.item_key.clone();
         self.queue_mutation(
-            Request::SaveHighlight {
+            Command::SaveHighlight(ops::SaveHighlight {
                 item_key: key,
                 quote,
                 note: None,
                 view: Some(view.into()),
                 paragraph,
-            },
+            }),
             MutationEffect::ModeDone(saved),
             "Saving the highlight...".into(),
         );
@@ -600,10 +603,10 @@ impl App {
             },
         };
         self.queue_mutation(
-            Request::SendReadingToMarginalia {
+            Command::SendReadingToMarginalia(ops::SendReadingToMarginalia {
                 item_key: key,
                 dry_run: false,
-            },
+            }),
             MutationEffect::ModeDone(String::new()),
             "Sending to Marginalia...".into(),
         );

@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 
 impl App {
     pub(super) fn apply_mailbox_action(&mut self, action: Action) {
@@ -456,9 +457,9 @@ impl App {
                     return;
                 };
                 self.queue_mutation(
-                    Request::CancelAutoReminder {
+                    Command::CancelAutoReminder(ops::CancelAutoReminder {
                         sent_message_id: env.id.clone(),
-                    },
+                    }),
                     MutationEffect::StatusOnly("Reminder cancelled".into()),
                     "Cancelling reminder...".into(),
                 );
@@ -531,17 +532,23 @@ impl App {
                 self.modals.screener.select_prev();
             }
             Action::ScreenerDisposeAllow => {
-                self.dispatch_screener_disposition(mxr_protocol::ScreenerDispositionData::Allow);
+                self.dispatch_screener_disposition(
+                    mxr_client::types::ScreenerDispositionData::Allow,
+                );
             }
             Action::ScreenerDisposeDeny => {
-                self.dispatch_screener_disposition(mxr_protocol::ScreenerDispositionData::Deny);
+                self.dispatch_screener_disposition(
+                    mxr_client::types::ScreenerDispositionData::Deny,
+                );
             }
             Action::ScreenerDisposeFeed => {
-                self.dispatch_screener_disposition(mxr_protocol::ScreenerDispositionData::Feed);
+                self.dispatch_screener_disposition(
+                    mxr_client::types::ScreenerDispositionData::Feed,
+                );
             }
             Action::ScreenerDisposePaperTrail => {
                 self.dispatch_screener_disposition(
-                    mxr_protocol::ScreenerDispositionData::PaperTrail,
+                    mxr_client::types::ScreenerDispositionData::PaperTrail,
                 );
             }
             Action::OpenSenderView => {

@@ -57,4 +57,4 @@ pub(crate) fn bounded_regex(pattern: &str) -> regex::Regex {
 }
 
 #[cfg(test)]
-mod selected_daemon_tests;
+mod connection_state_tests;

@@ -1,4 +1,5 @@
 use super::*;
+use mxr_client::{ops, Command};
 use ratatui::crossterm;
 
 pub(super) fn plain_or_shift(modifiers: KeyModifiers) -> bool {
@@ -841,7 +842,7 @@ impl App {
                                 Vec::new()
                             } else {
                                 match draft_from_pending(&pending, draft_id.clone(), now) {
-                                    Ok(draft) => vec![Request::SaveDraft { draft }],
+                                    Ok(draft) => vec![Command::SaveDraft(ops::SaveDraft { draft })],
                                     Err(error) => {
                                         self.compose.pending_send_confirm = Some(pending);
                                         self.compose.pending_send_at_input = Some(input);
@@ -856,13 +857,13 @@ impl App {
                             };
                             self.queue_platform_request_after(
                                 prelude,
-                                Request::ScheduleSend {
+                                Command::ScheduleSend(ops::ScheduleSend {
                                     managed_attachments_reviewed: true,
                                     draft_id,
                                     send_at,
                                     expected_revision,
                                     undo_window: false,
-                                },
+                                }),
                                 "Scheduled send",
                                 "Saving draft and scheduling send...",
                             );
@@ -1001,9 +1002,9 @@ impl App {
                         let retained = pending.clone();
                         if let Some(stored) = pending.stored_draft.as_deref() {
                             let id = self.queue_mutation(
-                                Request::SaveDraftToServer {
+                                Command::SaveDraftToServer(ops::SaveDraftToServer {
                                     draft: stored.clone(),
-                                },
+                                }),
                                 MutationEffect::StatusOnly("Draft saved".into()),
                                 "Saving draft...".into(),
                             );
@@ -1053,7 +1054,7 @@ impl App {
                             return None;
                         }
                         let id = self.queue_mutation(
-                            Request::SaveDraftToServer { draft },
+                            Command::SaveDraftToServer(ops::SaveDraftToServer { draft }),
                             MutationEffect::StatusOnly("Draft saved to server".into()),
                             "Saving draft...".into(),
                         );

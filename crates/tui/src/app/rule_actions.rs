@@ -73,7 +73,7 @@ impl App {
                 if let Some(preview) = self.rules.page.dry_run.first() {
                     if let (Some(token), Ok(form)) = (
                         preview["token"].as_str(),
-                        serde_json::from_value::<mxr_protocol::RuleFormData>(
+                        serde_json::from_value::<mxr_client::types::RuleFormData>(
                             preview["form"].clone(),
                         ),
                     ) {
@@ -104,7 +104,7 @@ impl App {
                     self.rules.pending_dry_run = None;
                     self.sync_rule_form_strings_from_editors();
                     let f = &self.rules.page.form;
-                    let form = mxr_protocol::RuleFormData {
+                    let form = mxr_client::types::RuleFormData {
                         id: f.existing_rule.clone(),
                         account_id: f.account_id.clone(),
                         name: f.name.clone(),
@@ -207,8 +207,8 @@ pub(crate) fn category_actions(value: &str) -> bool {
     })
 }
 
-fn category_form(rule: &serde_json::Value) -> Option<mxr_protocol::RuleFormData> {
-    Some(mxr_protocol::RuleFormData {
+fn category_form(rule: &serde_json::Value) -> Option<mxr_client::types::RuleFormData> {
+    Some(mxr_client::types::RuleFormData {
         id: Some(rule["id"].as_str()?.to_string()),
         account_id: rule["account_id"].as_str().and_then(|v| v.parse().ok()),
         name: rule["name"].as_str()?.to_string(),

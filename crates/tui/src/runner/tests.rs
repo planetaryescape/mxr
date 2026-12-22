@@ -9,15 +9,14 @@ use crate::async_result::ComposeReadyData;
 use crate::compose_flow::handle_compose_editor_status;
 use crate::input::InputHandler;
 use crate::test_fixtures::TestEnvelopeBuilder;
+use mxr_client::types::{DaemonEvent, MutationCommand};
+use mxr_client::Reply;
 use mxr_core::id::*;
 use mxr_core::types::*;
-use mxr_core::MxrError;
-use mxr_protocol::{DaemonEvent, MutationCommand, Request};
 use mxr_test_support::render_to_string;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::os::unix::process::ExitStatusExt;
 use std::sync::{Arc, Mutex};
-use tokio::sync::mpsc;
 
 fn make_test_envelopes(count: usize) -> Vec<Envelope> {
     (0..count)
@@ -138,7 +137,7 @@ mod rules;
 fn outcome_guidance_uses_retained_native_query_when_no_owner_is_in_response() {
     let account_id = AccountId::new();
     let operation_id = "draft:original-operation".to_string();
-    let text = super::format_platform_response(&mxr_protocol::ResponseData::SendOutcome {
+    let text = super::format_platform_response(&Reply::SendOutcome {
         outcome: Some(mxr_core::DraftSendOutcome {
             identity: mxr_core::SendIdentity {
                 operation_id: operation_id.clone(),
@@ -164,7 +163,7 @@ fn outcome_guidance_uses_retained_native_query_when_no_owner_is_in_response() {
 
 #[test]
 fn waiting_outcome_reports_automatic_retry_without_claiming_acceptance() {
-    let text = super::format_platform_response(&mxr_protocol::ResponseData::SendOutcome {
+    let text = super::format_platform_response(&Reply::SendOutcome {
         outcome: Some(mxr_core::DraftSendOutcome {
             identity: mxr_core::SendIdentity {
                 operation_id: "synthetic:2".into(),

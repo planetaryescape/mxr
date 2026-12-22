@@ -1,5 +1,6 @@
 use super::*;
 use crate::test_fixtures::TestEnvelopeBuilder;
+use mxr_client::{ops, Command};
 use mxr_core::id::{AccountId, LabelId};
 
 fn label(account_id: &AccountId, name: &str, provider_id: &str) -> Label {
@@ -125,10 +126,10 @@ fn the_picker_marks_applied_labels_first_and_choosing_one_removes_it() {
     assert_eq!(app.mailbox.envelopes[0].label_provider_ids, ["INBOX"]);
     assert!(app.pending_mutation_queue.iter().any(|queued| matches!(
         &queued.request,
-        Request::Mutation {
+        Command::Mutation(ops::Mutation {
             mutation: MutationCommand::ModifyLabels { add, remove, .. },
             ..
-        } if add.is_empty() && remove == &["Work".to_string()]
+        }) if add.is_empty() && remove == &["Work".to_string()]
     )));
 }
 

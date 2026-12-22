@@ -1,7 +1,8 @@
 use super::*;
 use crate::app::state::ReplyLaterPromptState;
+use mxr_client::types::DeskLaneKind;
+use mxr_client::{ops, Command};
 use mxr_core::id::ThreadId;
-use mxr_protocol::DeskLaneKind;
 
 impl App {
     pub(super) fn reply_later_target(&self) -> Option<(ThreadId, MessageId, bool)> {
@@ -87,11 +88,11 @@ impl App {
         };
         self.remove_desk_thread(&thread_id);
         self.queue_mutation(
-            Request::DeferThreads {
+            Command::DeferThreads(ops::DeferThreads {
                 thread_ids: vec![thread_id],
                 until,
                 dry_run: false,
-            },
+            }),
             MutationEffect::RefreshPlaces("Time set. Press u to undo".into()),
             "Setting the time...".into(),
         );
@@ -106,10 +107,10 @@ impl App {
         let snapshot = self.snapshot_for_effect(&effect);
         self.apply_local_mutation_effect(&effect);
         let mutation_id = self.queue_mutation(
-            Request::SetReplyLater {
+            Command::SetReplyLater(ops::SetReplyLater {
                 message_id,
                 flag: true,
-            },
+            }),
             effect,
             "Marking for reply later...".into(),
         );

@@ -1,5 +1,6 @@
 use super::*;
 use crate::ui::personal_category_picker::{CategoryNameAction, CategorySurface};
+use mxr_client::{ops, Command, Reply};
 
 const CATEGORY_MEMBERSHIP_CHUNK: usize = 40;
 
@@ -19,8 +20,10 @@ impl App {
         };
         self.modals.personal_categories.open(surface, message_ids);
         let generation = self.modals.personal_categories.generation;
-        self.pending_category_requests
-            .push((generation, Request::ListCategories { account_id: None }));
+        self.pending_category_requests.push((
+            generation,
+            Command::ListCategories(ops::ListCategories { account_id: None }),
+        ));
     }
 
     fn capture_category_undo(&mut self, mutation_id: String, count: u32) {
@@ -44,14 +47,14 @@ impl App {
         generation: u64,
         report_if_stale: bool,
         view_category_id: Option<mxr_core::CategoryId>,
-        result: Result<Box<ResponseData>, MxrError>,
+        result: Result<Box<Reply>, MxrError>,
     ) {
         let state = &mut self.modals.personal_categories;
         if !state.visible || state.generation != generation {
             if report_if_stale {
                 match result {
                     Ok(data) => match *data {
-                        ResponseData::CategoryMembershipUndone { restored, skipped } => {
+                        Reply::CategoryMembershipUndone { restored, skipped } => {
                             self.status_message = Some(if skipped == 0 {
                                 format!("Restored {restored} category assignment(s)")
                             } else {
@@ -60,7 +63,7 @@ impl App {
                                 )
                             });
                         }
-                        ResponseData::CategoryMembershipApplied {
+                        Reply::CategoryMembershipApplied {
                             mutation_id,
                             added,
                             removed,
@@ -71,7 +74,7 @@ impl App {
                                 "Added {added}, removed {removed} category assignment(s) · u to undo"
                             ));
                         }
-                        ResponseData::CategoryMembershipApplied { .. } => {
+                        Reply::CategoryMembershipApplied { .. } => {
                             self.status_message =
                                 Some("Category assignments were unchanged".into());
                         }
@@ -95,7 +98,7 @@ impl App {
                 self.status_message = Some(format!("Category request failed: {error}"));
             }
             Ok(data) => match *data {
-                ResponseData::Categories { categories } => {
+                Reply::Categories { categories } => {
                     let replacing_catalog = state.name_action.is_none();
                     state.set_categories(categories);
                     if replacing_catalog && state.surface == Some(CategorySurface::Assign) {
@@ -106,10 +109,12 @@ impl App {
                             .collect::<Vec<_>>();
                         let chunks = category_ids.chunks(CATEGORY_MEMBERSHIP_CHUNK);
                         let requests = chunks
-                            .map(|chunk| Request::GetCategoryMemberships {
-                                account_id: None,
-                                message_ids: state.message_ids.clone(),
-                                category_ids: chunk.to_vec(),
+                            .map(|chunk| {
+                                Command::GetCategoryMemberships(ops::GetCategoryMemberships {
+                                    account_id: None,
+                                    message_ids: state.message_ids.clone(),
+                                    category_ids: chunk.to_vec(),
+                                })
                             })
                             .collect::<Vec<_>>();
                         state.membership_chunks_pending = requests.len();
@@ -125,12 +130,14 @@ impl App {
                         state.name_action = None;
                         state.name_preview_pending = false;
                         state.input.clear();
-                        self.pending_category_requests
-                            .push((generation, Request::ListCategories { account_id: None }));
+                        self.pending_category_requests.push((
+                            generation,
+                            Command::ListCategories(ops::ListCategories { account_id: None }),
+                        ));
                         self.status_message = Some("Category saved".into());
                     }
                 }
-                ResponseData::CategoryMembershipExplanation { explanation } => {
+                Reply::CategoryMembershipExplanation { explanation } => {
                     let decision = match explanation["manual_decision"].as_bool() {
                         Some(true) => "Manual inclusion wins",
                         Some(false) => "Manual exclusion wins",
@@ -156,10 +163,10 @@ impl App {
                     }
                     state.why = Some(lines);
                 }
-                ResponseData::CategoryMembershipStates { states } => {
+                Reply::CategoryMembershipStates { states } => {
                     state.set_memberships(states);
                 }
-                ResponseData::CategoryNamePreview {
+                Reply::CategoryNamePreview {
                     normalized_name,
                     available,
                 } => {
@@ -173,15 +180,19 @@ impl App {
                     };
                     let name = normalized_name;
                     let request = match action {
-                        CategoryNameAction::Create => Request::CreateCategory { name },
-                        CategoryNameAction::Rename(category_id) => Request::RenameCategory {
-                            category_id,
-                            new_name: name,
-                        },
+                        CategoryNameAction::Create => {
+                            Command::CreateCategory(ops::CreateCategory { name })
+                        }
+                        CategoryNameAction::Rename(category_id) => {
+                            Command::RenameCategory(ops::RenameCategory {
+                                category_id,
+                                new_name: name,
+                            })
+                        }
                     };
                     self.pending_category_requests.push((generation, request));
                 }
-                ResponseData::CategoryMessages {
+                Reply::CategoryMessages {
                     envelopes,
                     total,
                     has_more,
@@ -200,11 +211,11 @@ impl App {
                         .selected
                         .min(state.view_messages.len().saturating_sub(1));
                 }
-                ResponseData::CategoryMembershipPreview { preview } => {
+                Reply::CategoryMembershipPreview { preview } => {
                     state.membership_preview = Some(preview);
                     state.error = None;
                 }
-                ResponseData::CategoryMembershipApplied {
+                Reply::CategoryMembershipApplied {
                     mutation_id,
                     added,
                     removed,
@@ -231,10 +242,12 @@ impl App {
                     if state.surface == Some(CategorySurface::Assign) && !categories.is_empty() {
                         let requests = categories
                             .chunks(CATEGORY_MEMBERSHIP_CHUNK)
-                            .map(|chunk| Request::GetCategoryMemberships {
-                                account_id: None,
-                                message_ids: ids.clone(),
-                                category_ids: chunk.to_vec(),
+                            .map(|chunk| {
+                                Command::GetCategoryMemberships(ops::GetCategoryMemberships {
+                                    account_id: None,
+                                    message_ids: ids.clone(),
+                                    category_ids: chunk.to_vec(),
+                                })
                             })
                             .collect::<Vec<_>>();
                         state.membership_chunks_pending = requests.len();
@@ -244,12 +257,12 @@ impl App {
                             .extend(requests.into_iter().map(|request| (generation, request)));
                     }
                 }
-                ResponseData::CategoryDeletePreview { preview } => {
+                Reply::CategoryDeletePreview { preview } => {
                     state.delete_preview = Some(preview);
                     state.delete_choice = crate::app::ConfirmChoice::default();
                     state.error = None;
                 }
-                ResponseData::CategoryDeleted { name, .. } => {
+                Reply::CategoryDeleted { name, .. } => {
                     state.loading = false;
                     state.error = None;
                     state.delete_preview = None;
@@ -257,7 +270,7 @@ impl App {
                     state.selected = state.selected.min(state.categories.len().saturating_sub(1));
                     self.status_message = Some(format!("Deleted category {name}"));
                 }
-                ResponseData::CategoryMembershipUndone { restored, skipped } => {
+                Reply::CategoryMembershipUndone { restored, skipped } => {
                     self.status_message = Some(if skipped == 0 {
                         format!("Restored {restored} category assignment(s)")
                     } else {
@@ -276,10 +289,12 @@ impl App {
                         state.memberships.clear();
                         let requests = categories
                             .chunks(CATEGORY_MEMBERSHIP_CHUNK)
-                            .map(|chunk| Request::GetCategoryMemberships {
-                                account_id: None,
-                                message_ids: ids.clone(),
-                                category_ids: chunk.to_vec(),
+                            .map(|chunk| {
+                                Command::GetCategoryMemberships(ops::GetCategoryMemberships {
+                                    account_id: None,
+                                    message_ids: ids.clone(),
+                                    category_ids: chunk.to_vec(),
+                                })
                             })
                             .collect::<Vec<_>>();
                         state.membership_chunks_pending = requests.len();
@@ -341,10 +356,10 @@ impl App {
                         let name_generation = state.generation;
                         self.pending_category_requests.push((
                             name_generation,
-                            Request::PreviewCategoryName {
+                            Command::PreviewCategoryName(ops::PreviewCategoryName {
                                 category_id,
                                 name: state.input.clone(),
-                            },
+                            }),
                         ));
                     }
                 }
@@ -368,9 +383,9 @@ impl App {
                         self.category_change = Some(self.mutation_id_generator.next_id());
                         self.pending_category_requests.push((
                             generation,
-                            Request::ApplyCategoryMembership {
+                            Command::ApplyCategoryMembership(ops::ApplyCategoryMembership {
                                 preview_token: preview.preview_token,
-                            },
+                            }),
                         ));
                         state.close();
                     }
@@ -386,9 +401,9 @@ impl App {
                     if let Some(preview) = state.delete_preview.take() {
                         self.pending_category_requests.push((
                             generation,
-                            Request::DeleteCategory {
+                            Command::DeleteCategory(ops::DeleteCategory {
                                 preview_token: preview.preview_token,
-                            },
+                            }),
                         ));
                         state.loading = true;
                     }
@@ -440,10 +455,10 @@ impl App {
                 if let (Some(message_id), Some(category_id)) = (message_id, category_id) {
                     self.pending_category_requests.push((
                         generation,
-                        Request::ExplainCategoryMembership {
+                        Command::ExplainCategoryMembership(ops::ExplainCategoryMembership {
                             message_id,
                             category_id,
-                        },
+                        }),
                     ));
                 }
             }
@@ -483,12 +498,12 @@ impl App {
                     state.view_loading = true;
                     self.pending_category_requests.push((
                         generation,
-                        Request::ListCategoryMessages {
+                        Command::ListCategoryMessages(ops::ListCategoryMessages {
                             category_id,
                             account_id: None,
                             limit: 200,
                             offset,
-                        },
+                        }),
                     ));
                 }
             }
@@ -530,9 +545,9 @@ impl App {
                 if let Some(category) = state.selected_category() {
                     self.pending_category_requests.push((
                         generation,
-                        Request::PreviewDeleteCategory {
+                        Command::PreviewDeleteCategory(ops::PreviewDeleteCategory {
                             category_id: category.id.clone(),
-                        },
+                        }),
                     ));
                     state.loading = true;
                 }
@@ -550,12 +565,12 @@ impl App {
                     state.selected = 0;
                     self.pending_category_requests.push((
                         generation,
-                        Request::ListCategoryMessages {
+                        Command::ListCategoryMessages(ops::ListCategoryMessages {
                             category_id,
                             account_id: None,
                             limit: 200,
                             offset: 0,
-                        },
+                        }),
                     ));
                 }
             }
@@ -584,12 +599,12 @@ impl App {
                 if !add.is_empty() || !remove.is_empty() {
                     self.pending_category_requests.push((
                         generation,
-                        Request::PreviewCategoryMembership {
+                        Command::PreviewCategoryMembership(ops::PreviewCategoryMembership {
                             account_id: None,
                             message_ids: state.message_ids.clone(),
                             add_category_ids: add,
                             remove_category_ids: remove,
-                        },
+                        }),
                     ));
                     state.loading = true;
                 }
@@ -605,12 +620,12 @@ impl App {
                     state.selected = 0;
                     self.pending_category_requests.push((
                         generation,
-                        Request::ListCategoryMessages {
+                        Command::ListCategoryMessages(ops::ListCategoryMessages {
                             category_id,
                             account_id: None,
                             limit: 200,
                             offset: 0,
-                        },
+                        }),
                     ));
                 }
             }
@@ -665,39 +680,37 @@ mod tests {
             app.pending_category_requests
                 .pop()
                 .map(|(_, request)| request),
-            Some(Request::ListCategories { .. })
+            Some(Command::ListCategories(ops::ListCategories { .. }))
         ));
 
         app.handle_personal_category_result(
             generation,
             false,
             None,
-            Ok(Box::new(ResponseData::Categories {
+            Ok(Box::new(Reply::Categories {
                 categories: vec![category(category_id.clone(), "Travel")],
             })),
         );
         let membership_request = app.pending_category_requests.pop().unwrap().1;
         assert!(matches!(
             membership_request,
-            Request::GetCategoryMemberships { .. }
+            Command::GetCategoryMemberships(ops::GetCategoryMemberships { .. })
         ));
         app.handle_personal_category_result(
             generation,
             false,
             None,
-            Ok(Box::new(ResponseData::CategoryMembershipStates {
-                states: vec![],
-            })),
+            Ok(Box::new(Reply::CategoryMembershipStates { states: vec![] })),
         );
 
         app.modals.personal_categories.toggle_selected();
         assert!(app.handle_personal_category_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
-        let Request::PreviewCategoryMembership {
+        let Command::PreviewCategoryMembership(ops::PreviewCategoryMembership {
             message_ids: preview_ids,
             add_category_ids,
             remove_category_ids,
             ..
-        } = app.pending_category_requests.pop().unwrap().1
+        }) = app.pending_category_requests.pop().unwrap().1
         else {
             panic!("expected membership preview");
         };
@@ -714,8 +727,8 @@ mod tests {
             generation,
             false,
             None,
-            Ok(Box::new(ResponseData::CategoryMembershipPreview {
-                preview: mxr_protocol::CategoryMembershipPreview {
+            Ok(Box::new(Reply::CategoryMembershipPreview {
+                preview: mxr_client::types::CategoryMembershipPreview {
                     effects: vec![],
                     category_ids: add_category_ids,
                     message_count: 2,
@@ -729,13 +742,13 @@ mod tests {
         assert!(!app.modals.personal_categories.visible);
         assert!(matches!(
             app.pending_category_requests.pop().map(|(_, request)| request),
-            Some(Request::ApplyCategoryMembership { preview_token }) if preview_token == "preview"
+            Some(Command::ApplyCategoryMembership(ops::ApplyCategoryMembership { preview_token })) if preview_token == "preview"
         ));
         app.handle_personal_category_result(
             generation,
             true,
             None,
-            Ok(Box::new(ResponseData::CategoryMembershipApplied {
+            Ok(Box::new(Reply::CategoryMembershipApplied {
                 mutation_id: "membership-mutation".into(),
                 added: 2,
                 removed: 0,
@@ -750,7 +763,7 @@ mod tests {
             generation,
             true,
             None,
-            Ok(Box::new(ResponseData::CategoryMembershipApplied {
+            Ok(Box::new(Reply::CategoryMembershipApplied {
                 mutation_id: "empty-mutation".into(),
                 added: 0,
                 removed: 0,
@@ -777,7 +790,10 @@ mod tests {
         }
         press(&mut app, KeyCode::Enter);
         let (old_generation, old_request) = app.pending_category_requests.pop().unwrap();
-        assert!(matches!(old_request, Request::PreviewCategoryName { .. }));
+        assert!(matches!(
+            old_request,
+            Command::PreviewCategoryName(ops::PreviewCategoryName { .. })
+        ));
         press(&mut app, KeyCode::Char('x'));
         assert_eq!(app.modals.personal_categories.input, "Alpha");
         press(&mut app, KeyCode::Esc);
@@ -790,7 +806,7 @@ mod tests {
             old_generation,
             false,
             None,
-            Ok(Box::new(ResponseData::CategoryNamePreview {
+            Ok(Box::new(Reply::CategoryNamePreview {
                 normalized_name: "Alpha".into(),
                 available: true,
             })),

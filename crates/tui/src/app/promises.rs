@@ -1,7 +1,8 @@
 use super::{App, MutationEffect};
 use crate::app::{Toast, ToastSeverity};
+use mxr_client::types::{PromiseDetectionData, PromiseDetectionStatusData};
+use mxr_client::{ops, Command};
 use mxr_core::MessageId;
-use mxr_protocol::{PromiseDetectionData, PromiseDetectionStatusData, Request};
 use std::time::{Duration, Instant};
 
 pub(crate) const PROMISE_PROMPT_TTL: Duration = Duration::from_secs(30);
@@ -55,12 +56,12 @@ impl App {
         };
         if keep {
             self.queue_mutation(
-                Request::RecordPromise {
+                Command::RecordPromise(ops::RecordPromise {
                     message_id: prompt.message_id,
                     what: prompt.what,
                     due_at: prompt.due_at,
                     dry_run: false,
-                },
+                }),
                 MutationEffect::StatusOnly(format!("Reminder set for {}", prompt.due_label)),
                 "Setting reminder...".into(),
             );

@@ -180,8 +180,6 @@ use mxr_protocol::*;
 use mxr_rules::{Conditions, FieldCondition, StringMatch};
 use mxr_transport::PeerInfo;
 use request_metadata::{request_account_id, request_account_key, request_kind};
-#[cfg(test)]
-use request_policy::{classify_request, RequestClass};
 use request_policy::{
     request_is_draft_only, request_is_read_only, request_requires_destructive_capability,
     request_requires_send_capability,
@@ -338,6 +336,13 @@ pub async fn handle_request_with_peer(
                         }
                         Err(response) => *response,
                     };
+                #[cfg(test)]
+                if let Response::Ok { data } = &response {
+                    assert!(
+                        mxr_client::ops::reply_matches(req, data),
+                        "the Rust SDK does not accept this reply to {request}: {data:?}"
+                    );
+                }
                 let presence_only = matches!(
                     req,
                     Request::RemoteAuthority {

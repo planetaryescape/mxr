@@ -41,7 +41,7 @@ const {
   shouldDiscardReply,
 } = require("../src/components/proposalLifecycle.ts");
 
-const workspace = { workspace_id: "ws-1", recovery_generation: "gen-1" };
+const { WORKSPACE: workspace, WORKSPACE_PATH, workspaceReply } = require("./workspace-stub.cjs");
 const replyDraft = {
   workspace,
   session: {
@@ -66,6 +66,7 @@ function fakeBridgeFetch(capture) {
     if (url.pathname === "/api/v1/auth/local-token") {
       return Response.json({ token: "test-token" });
     }
+    if (url.pathname === WORKSPACE_PATH) return workspaceReply();
     if (url.pathname === "/api/v1/mail/compose/assist") {
       capture({
         url: url.pathname,

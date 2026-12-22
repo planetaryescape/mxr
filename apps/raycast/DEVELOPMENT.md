@@ -29,7 +29,10 @@ Using sample mail, press **⌘R** in Inbox. Type a reply, press **Esc** and chec
 
 ## Keep the clients in sync
 
-The extension imports bridge types from `apps/web/src/api/generated.ts`.
+The extension calls mxr through [`mxr-client`](../../packages/mxr-client/README.md), linked from
+`packages/mxr-client`. The `dev`, `build`, `test` and `typecheck` scripts build the
+package first. Put each call in `src/bridge/` and run it through `bridge()`, which
+opens the selected mailbox with `connectMxr` and turns SDK errors into messages for people.
 It shares the web app’s quote folding, reply text regions and draft proofs.
 After a bridge change, regenerate the OpenAPI document and run
 `npm --prefix apps/web run gen:types`. After a change to
@@ -39,8 +42,8 @@ to refresh `src/keymap.generated.json`.
 ## Prepare a Store update
 
 Raycast builds each extension on its own. The exporter copies the shared
-code, keeps the bridge types the extension uses and rewrites imports to
-work inside the extension. Run it from the repo root with a new directory
+code, rewrites imports to work inside the extension and depends on the
+`mxr-client` version in this repo. Publish that version to npm first. Run it from the repo root with a new directory
 outside the checkout.
 
 ```sh

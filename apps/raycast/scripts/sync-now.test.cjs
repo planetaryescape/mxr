@@ -7,6 +7,7 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 const React = require("react");
 const ts = require("typescript");
+const { WORKSPACE_PATH, workspaceReply } = require("./workspace-stub.cjs");
 
 const dataDirectory = mkdtempSync(join(tmpdir(), "mxr-sync-now-tests-"));
 writeFileSync(join(dataDirectory, "bridge-port"), "42772");
@@ -238,6 +239,7 @@ function bridge(handler) {
   global.fetch = async (input, init = {}) => {
     const url = new URL(input);
     if (url.pathname === "/api/v1/auth/local-token") return Response.json({ token: "test-token" });
+    if (url.pathname === WORKSPACE_PATH) return workspaceReply();
     if (url.pathname === "/api/v1/platform/accounts") {
       return Response.json({
         accounts: [
@@ -462,20 +464,28 @@ test("syncMailNow reports still_running instead of failing when sync outlives th
   assert.deepEqual(result.failures, []);
 });
 
-test("a status poll that times out after sync starts reports still_running", async () => {
-  bridge((url) => {
+test("a status poll that times out after sync starts reports still_running", async (t) => {
+  const schedule = global.setTimeout;
+  t.mock.method(global, "setTimeout", (run, ms, ...args) =>
+    schedule(run, ms === 20_000 ? 50 : ms, ...args),
+  );
+  let timedOut = 0;
+  bridge(async (url, init) => {
     if (url.pathname === "/api/v1/mail/sync/all") {
       return Response.json({
         results: [{ account_id: "work", account_name: "Work", result: "started" }],
       });
     }
     if (url.pathname === "/api/v1/mail/sync/status") {
-      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      await new Promise((resolve) => init.signal.addEventListener("abort", resolve));
+      timedOut++;
+      init.signal.throwIfAborted();
     }
     throw new Error(`Unexpected bridge request: ${url.pathname}`);
   });
 
   const result = await syncMailNow({ timeoutMs: 600 });
+  assert.ok(timedOut > 1, "a timed-out poll is retried");
   assert.equal(result.outcome, "still_running");
   assert.equal(result.pendingCount, 1);
   assert.deepEqual(result.failures, []);

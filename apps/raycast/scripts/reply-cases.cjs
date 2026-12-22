@@ -1,3 +1,4 @@
+const { WORKSPACE } = require("./workspace-stub.cjs");
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { connect } = require("node:net");
@@ -68,8 +69,6 @@ module.exports = ({ bridge, render, row, nativeEditor, raycast, toasts }) => {
       const data = init.body && JSON.parse(init.body);
       calls.push({ path, data, query: Object.fromEntries(url.searchParams) });
       switch (path) {
-        case "archive-operations/workspace":
-          return Response.json({ workspace: { workspace_id: "work" } });
         case "compose/models":
           return Response.json({ models: { choices: [] } });
         case "threads/a":
@@ -84,6 +83,9 @@ module.exports = ({ bridge, render, row, nativeEditor, raycast, toasts }) => {
           return Response.json({ draft_id: "queued" });
         case "scheduled-sends/queued":
           assert.equal(init.method, "DELETE");
+          if (init.headers.get("x-mxr-workspace") !== JSON.stringify(WORKSPACE)) {
+            return Response.json({ code: "workspace_owner_required" }, { status: 409 });
+          }
           return Response.json({});
         case "compose/session/save":
           return Response.json({ draft_id: "kept" });
@@ -196,6 +198,7 @@ module.exports = ({ bridge, render, row, nativeEditor, raycast, toasts }) => {
     const queued = toasts().at(-1);
     assert.equal(queued.primaryAction.title, "Undo Send");
     await queued.primaryAction.onAction(queued);
+    assert.equal(queued.title, "Not sent; kept as a draft in mxr");
     assert.equal(calls.at(-1).path, "scheduled-sends/queued");
     await act(async () => view.update(null));
     assert.equal(

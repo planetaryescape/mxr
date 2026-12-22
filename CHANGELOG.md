@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.364](https://github.com/planetaryescape/mxr/compare/v0.6.363...v0.6.364) (2026-12-22)
+
+
+### Bug Fixes
+
+* keep Raycast row actions on the mail they belong to ([#1369](https://github.com/planetaryescape/mxr/issues/1369)) ([cb28769](https://github.com/planetaryescape/mxr/commit/cb2876919ad33e84f75aaeeb97c49456c6ff5abc))
+* patch parse5 audit advisory and deduplicate mxr-client 401 refreshes ([#1373](https://github.com/planetaryescape/mxr/issues/1373)) ([c79abb4](https://github.com/planetaryescape/mxr/commit/c79abb43a94382e0e1ae66be47768372f8affaa3))
+
 ## [0.6.363](https://github.com/planetaryescape/mxr/compare/v0.6.362...v0.6.363) (2026-12-21)
 
 

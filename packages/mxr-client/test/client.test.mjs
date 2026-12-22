@@ -168,6 +168,66 @@ test("single-flight 401 refresh deduplicates 10 concurrent callers and clears lo
   assert.equal(refreshCalls, 4);
 });
 
+test("late 401 for an already superseded token does not refresh again", { timeout: 5_000 }, async () => {
+  let tokenVersion = 1;
+  let refreshCalls = 0;
+  let releaseLate;
+  const lateGate = new Promise((resolve) => {
+    releaseLate = resolve;
+  });
+  let heldStale = false;
+  let lateUnauthorizedAfterRefreshes = 0;
+  let rotatedSuccesses = 0;
+
+  const client = createMxrClient({
+    baseUrl: "http://127.0.0.1:42829",
+    retry: { maxRetries: 0 },
+    fetch: async (url, init = {}) => {
+      const href = String(url);
+      if (href.endsWith("/api/v1/auth/local-token")) {
+        refreshCalls += 1;
+        return new Response(JSON.stringify({ token: `tok-${tokenVersion}` }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const auth = new Headers(init.headers).get("authorization");
+      if (auth !== `Bearer tok-${tokenVersion}`) {
+        if (!heldStale) {
+          heldStale = true;
+          await lateGate;
+          lateUnauthorizedAfterRefreshes = refreshCalls;
+        }
+        return new Response(JSON.stringify({ error: "expired", code: "unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (tokenVersion === 2) {
+        rotatedSuccesses += 1;
+        if (rotatedSuccesses === 7) releaseLate();
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  await client.get("/api/v1/admin/status");
+  assert.equal(refreshCalls, 1);
+
+  tokenVersion = 2;
+  const results = await Promise.all(
+    Array.from({ length: 8 }, () => client.get("/api/v1/admin/status")),
+  );
+  assert.equal(results.length, 8);
+  assert.equal(heldStale, true);
+  assert.equal(lateUnauthorizedAfterRefreshes, 2);
+  assert.equal(rotatedSuccesses, 8);
+  assert.equal(refreshCalls, 2);
+});
+
 test("safe retry policy retries GET on 503/429/network and never auto-retries POST", async () => {
   let getAttempts = 0;
   let postAttempts = 0;

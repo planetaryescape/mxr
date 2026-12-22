@@ -585,8 +585,14 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
   const random = options.random ?? Math.random;
 
   let cachedLocalToken: string | undefined;
+  let installedToken: string | undefined;
   let inflightInitialToken: Promise<string | undefined> | undefined;
   let inflightRefreshToken: Promise<string | undefined> | undefined;
+
+  function adoptToken(token: string): string {
+    installedToken = token;
+    return token;
+  }
 
   async function resolveTokenInternal(
     forceRefresh: boolean,
@@ -594,15 +600,15 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
   ): Promise<string | undefined> {
     if (typeof options.token === "function") {
       const provided = await options.token({ forceRefresh, rejectedToken });
-      if (provided) return provided;
+      if (provided) return adoptToken(provided);
       if (!autoLocalToken) return undefined;
     } else if (typeof options.token === "string" && options.token.length > 0) {
-      return options.token;
+      return adoptToken(options.token);
     }
 
     if (!autoLocalToken) return undefined;
     if (!forceRefresh && cachedLocalToken && cachedLocalToken !== rejectedToken) {
-      return cachedLocalToken;
+      return adoptToken(cachedLocalToken);
     }
 
     const fetchTimeout = defaultTimeoutMs > 0 ? Math.min(defaultTimeoutMs, 10_000) : undefined;
@@ -613,6 +619,7 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
     });
     if (fetched) {
       cachedLocalToken = fetched;
+      adoptToken(fetched);
     } else if (forceRefresh) {
       cachedLocalToken = undefined;
     }
@@ -629,6 +636,13 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
     context?.signal?.throwIfAborted();
 
     if (forceRefresh) {
+      if (
+        rejectedToken !== undefined &&
+        installedToken !== undefined &&
+        installedToken !== rejectedToken
+      ) {
+        return installedToken;
+      }
       if (!inflightRefreshToken) {
         const pending = resolveTokenInternal(true, rejectedToken).finally(() => {
           if (inflightRefreshToken === pending) inflightRefreshToken = undefined;

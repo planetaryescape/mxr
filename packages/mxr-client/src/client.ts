@@ -585,24 +585,49 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
   const random = options.random ?? Math.random;
 
   let cachedLocalToken: string | undefined;
+  let installedToken: string | undefined;
+  let installedGeneration = 0;
+  let resolutionGeneration = 0;
   let inflightInitialToken: Promise<string | undefined> | undefined;
   let inflightRefreshToken: Promise<string | undefined> | undefined;
+
+  function adoptToken(token: string, generation: number): string {
+    if (generation >= installedGeneration) {
+      installedToken = token;
+      installedGeneration = generation;
+    }
+    return token;
+  }
+
+  function clearRejectedInstall(rejectedToken: string | undefined, generation: number): void {
+    if (
+      rejectedToken !== undefined &&
+      installedToken === rejectedToken &&
+      installedGeneration <= generation
+    ) {
+      installedToken = undefined;
+    }
+  }
 
   async function resolveTokenInternal(
     forceRefresh: boolean,
     rejectedToken?: string,
   ): Promise<string | undefined> {
+    const generation = ++resolutionGeneration;
     if (typeof options.token === "function") {
       const provided = await options.token({ forceRefresh, rejectedToken });
-      if (provided) return provided;
-      if (!autoLocalToken) return undefined;
+      if (provided) return adoptToken(provided, generation);
+      if (!autoLocalToken) {
+        if (forceRefresh) clearRejectedInstall(rejectedToken, generation);
+        return undefined;
+      }
     } else if (typeof options.token === "string" && options.token.length > 0) {
-      return options.token;
+      return adoptToken(options.token, generation);
     }
 
     if (!autoLocalToken) return undefined;
     if (!forceRefresh && cachedLocalToken && cachedLocalToken !== rejectedToken) {
-      return cachedLocalToken;
+      return adoptToken(cachedLocalToken, generation);
     }
 
     const fetchTimeout = defaultTimeoutMs > 0 ? Math.min(defaultTimeoutMs, 10_000) : undefined;
@@ -612,9 +637,11 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
       timeoutMs: fetchTimeout,
     });
     if (fetched) {
-      cachedLocalToken = fetched;
-    } else if (forceRefresh) {
+      if (generation >= installedGeneration) cachedLocalToken = fetched;
+      adoptToken(fetched, generation);
+    } else if (forceRefresh && generation >= installedGeneration) {
       cachedLocalToken = undefined;
+      clearRejectedInstall(rejectedToken, generation);
     }
     return fetched;
   }
@@ -629,6 +656,16 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
     context?.signal?.throwIfAborted();
 
     if (forceRefresh) {
+      if (inflightRefreshToken) {
+        return await awaitWithSignal(inflightRefreshToken, context?.signal);
+      }
+      if (
+        rejectedToken !== undefined &&
+        installedToken !== undefined &&
+        installedToken !== rejectedToken
+      ) {
+        return installedToken;
+      }
       if (!inflightRefreshToken) {
         const pending = resolveTokenInternal(true, rejectedToken).finally(() => {
           if (inflightRefreshToken === pending) inflightRefreshToken = undefined;
@@ -806,12 +843,13 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
     if (response.status === 401 && (autoLocalToken || typeof options.token === "function")) {
       const canRetryAuth = expiresAt === undefined || Date.now() < expiresAt;
       if (canRetryAuth) {
-        const refreshed = await resolveToken({
-          forceRefresh: true,
-          rejectedToken: token,
-          signal: userSignal,
-        });
-        if (refreshed && refreshed !== token) {
+        for (let authAttempt = 0; authAttempt < 2 && response.status === 401; authAttempt += 1) {
+          const refreshed = await resolveToken({
+            forceRefresh: true,
+            rejectedToken: token,
+            signal: userSignal,
+          });
+          if (!refreshed || refreshed === token) break;
           await response.body?.cancel().catch(() => {});
           token = refreshed;
           response = await sendOnce(token);

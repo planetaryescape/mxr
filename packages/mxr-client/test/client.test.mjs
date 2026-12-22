@@ -168,6 +168,364 @@ test("single-flight 401 refresh deduplicates 10 concurrent callers and clears lo
   assert.equal(refreshCalls, 4);
 });
 
+test("late 401 for an already superseded token does not refresh again", { timeout: 5_000 }, async () => {
+  let tokenVersion = 1;
+  let refreshCalls = 0;
+  let releaseLate;
+  const lateGate = new Promise((resolve) => {
+    releaseLate = resolve;
+  });
+  let heldStale = false;
+  let lateUnauthorizedAfterRefreshes = 0;
+  let rotatedSuccesses = 0;
+
+  const client = createMxrClient({
+    baseUrl: "http://127.0.0.1:42829",
+    retry: { maxRetries: 0 },
+    fetch: async (url, init = {}) => {
+      const href = String(url);
+      if (href.endsWith("/api/v1/auth/local-token")) {
+        refreshCalls += 1;
+        return new Response(JSON.stringify({ token: `tok-${tokenVersion}` }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const auth = new Headers(init.headers).get("authorization");
+      if (auth !== `Bearer tok-${tokenVersion}`) {
+        if (!heldStale) {
+          heldStale = true;
+          await lateGate;
+          lateUnauthorizedAfterRefreshes = refreshCalls;
+        }
+        return new Response(JSON.stringify({ error: "expired", code: "unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (tokenVersion === 2) {
+        rotatedSuccesses += 1;
+        if (rotatedSuccesses === 7) releaseLate();
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  await client.get("/api/v1/admin/status");
+  assert.equal(refreshCalls, 1);
+
+  tokenVersion = 2;
+  const results = await Promise.all(
+    Array.from({ length: 8 }, () => client.get("/api/v1/admin/status")),
+  );
+  assert.equal(results.length, 8);
+  assert.equal(heldStale, true);
+  assert.equal(lateUnauthorizedAfterRefreshes, 2);
+  assert.equal(rotatedSuccesses, 8);
+  assert.equal(refreshCalls, 2);
+});
+
+test("late 401 joins an in-flight refresh instead of reusing a rejected token", { timeout: 5_000 }, async () => {
+  let tokenVersion = 1;
+  let refreshCalls = 0;
+  let releaseLate;
+  const lateGate = new Promise((resolve) => {
+    releaseLate = resolve;
+  });
+  let releaseRefresh;
+  const refreshGate = new Promise((resolve) => {
+    releaseRefresh = resolve;
+  });
+  let heldStale = false;
+  let refreshHeld = false;
+  let lateUnauthorized = false;
+  let v2Successes = 0;
+  let rejectedV2Retries = 0;
+
+  const client = createMxrClient({
+    baseUrl: "http://127.0.0.1:42829",
+    retry: { maxRetries: 0 },
+    fetch: async (url, init = {}) => {
+      const href = String(url);
+      if (href.endsWith("/api/v1/auth/local-token")) {
+        refreshCalls += 1;
+        if (tokenVersion === 3) {
+          refreshHeld = true;
+          await refreshGate;
+        }
+        return new Response(JSON.stringify({ token: `tok-${tokenVersion}` }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const auth = new Headers(init.headers).get("authorization");
+      if (refreshHeld && auth === "Bearer tok-2") rejectedV2Retries += 1;
+      if (auth !== `Bearer tok-${tokenVersion}`) {
+        if (auth === "Bearer tok-1" && !heldStale && tokenVersion === 2) {
+          heldStale = true;
+          await lateGate;
+          lateUnauthorized = true;
+        }
+        return new Response(JSON.stringify({ error: "expired", code: "unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (tokenVersion === 2) v2Successes += 1;
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  await client.get("/api/v1/admin/status");
+  assert.equal(refreshCalls, 1);
+
+  tokenVersion = 2;
+  const rotated = Promise.all(Array.from({ length: 8 }, () => client.get("/api/v1/admin/status")));
+  await waitForGate(() => v2Successes === 7 && heldStale);
+  assert.equal(refreshCalls, 2);
+
+  tokenVersion = 3;
+  const secondRotation = client.get("/api/v1/admin/status");
+  await waitForGate(() => refreshHeld);
+  releaseLate();
+  await waitForGate(() => lateUnauthorized);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(rejectedV2Retries, 0);
+  releaseRefresh();
+
+  const results = await rotated;
+  await secondRotation;
+  assert.equal(results.length, 8);
+  assert.equal(refreshCalls, 3);
+});
+
+test("late 401 refreshes again when the installed token was also rejected", { timeout: 5_000 }, async () => {
+  let tokenVersion = 1;
+  let refreshCalls = 0;
+  let releaseLate;
+  const lateGate = new Promise((resolve) => {
+    releaseLate = resolve;
+  });
+  let heldStale = false;
+  let v2Successes = 0;
+
+  const client = createMxrClient({
+    baseUrl: "http://127.0.0.1:42829",
+    retry: { maxRetries: 0 },
+    fetch: async (url, init = {}) => {
+      const href = String(url);
+      if (href.endsWith("/api/v1/auth/local-token")) {
+        refreshCalls += 1;
+        return new Response(JSON.stringify({ token: `tok-${tokenVersion}` }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const auth = new Headers(init.headers).get("authorization");
+      if (auth !== `Bearer tok-${tokenVersion}`) {
+        if (auth === "Bearer tok-1" && !heldStale && tokenVersion === 2) {
+          heldStale = true;
+          await lateGate;
+        }
+        return new Response(JSON.stringify({ error: "expired", code: "unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (tokenVersion === 2) v2Successes += 1;
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  await client.get("/api/v1/admin/status");
+  tokenVersion = 2;
+  const rotated = Promise.all(Array.from({ length: 8 }, () => client.get("/api/v1/admin/status")));
+  await waitForGate(() => v2Successes === 7 && heldStale);
+  tokenVersion = 3;
+  releaseLate();
+  const results = await rotated;
+  assert.equal(results.length, 8);
+  assert.equal(refreshCalls, 3);
+});
+
+test("failed refresh does not let a late 401 reuse the rejected token", { timeout: 5_000 }, async () => {
+  let tokenVersion = 1;
+  let refreshCalls = 0;
+  let failRefresh = false;
+  let releaseLate;
+  const lateGate = new Promise((resolve) => {
+    releaseLate = resolve;
+  });
+  let heldStale = false;
+  let refreshFailed = false;
+  let rejectedV2Retries = 0;
+
+  const client = createMxrClient({
+    baseUrl: "http://127.0.0.1:42829",
+    retry: { maxRetries: 0 },
+    fetch: async (url, init = {}) => {
+      const href = String(url);
+      if (href.endsWith("/api/v1/auth/local-token")) {
+        refreshCalls += 1;
+        if (failRefresh) {
+          refreshFailed = true;
+          return new Response("forbidden", { status: 403 });
+        }
+        return new Response(JSON.stringify({ token: `tok-${tokenVersion}` }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      const auth = new Headers(init.headers).get("authorization");
+      if (refreshFailed && refreshCalls === 2 && auth === "Bearer tok-2") rejectedV2Retries += 1;
+      if (auth !== `Bearer tok-${tokenVersion}`) {
+        if (auth === "Bearer tok-1" && !heldStale && tokenVersion === 2) {
+          heldStale = true;
+          await lateGate;
+        }
+        return new Response(JSON.stringify({ error: "expired", code: "unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  await client.get("/api/v1/admin/status");
+  tokenVersion = 2;
+  const late = client.get("/api/v1/admin/status");
+  await waitForGate(() => heldStale);
+  failRefresh = true;
+  await assert.rejects(() => client.get("/api/v1/admin/status"), isBridgeUnauthorizedError);
+  assert.equal(refreshFailed, true);
+  failRefresh = false;
+  releaseLate();
+  await late;
+  assert.equal(rejectedV2Retries, 0);
+  assert.equal(refreshCalls, 3);
+});
+
+test("older token resolution does not overwrite a newer installed token", { timeout: 5_000 }, async () => {
+  let tokenVersion = 1;
+  let releaseStale;
+  const staleGate = new Promise((resolve) => {
+    releaseStale = resolve;
+  });
+  let releaseStaleResponse;
+  const staleResponseGate = new Promise((resolve) => {
+    releaseStaleResponse = resolve;
+  });
+  let releaseFirst;
+  const firstGate = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+  let releaseCurrent;
+  const currentGate = new Promise((resolve) => {
+    releaseCurrent = resolve;
+  });
+  let delayNextNonForce = false;
+  let staleStarted = false;
+  let holdFirst = false;
+  let firstHeld = false;
+  let holdCurrent = false;
+  let currentHeld = false;
+  let staleSent = false;
+  let holdStaleResponse = false;
+  let retriedWithV1 = false;
+
+  const client = createMxrClient({
+    baseUrl: "http://127.0.0.1:42829",
+    autoLocalToken: false,
+    retry: { maxRetries: 0 },
+    token: async ({ forceRefresh }) => {
+      if (!forceRefresh && delayNextNonForce) {
+        delayNextNonForce = false;
+        staleStarted = true;
+        await staleGate;
+        return "tok-1";
+      }
+      return `tok-${tokenVersion}`;
+    },
+    fetch: async (url, init = {}) => {
+      const auth = new Headers(init.headers).get("authorization");
+      if (auth === "Bearer tok-1" && holdFirst && !firstHeld) {
+        firstHeld = true;
+        await firstGate;
+      }
+      if (auth === "Bearer tok-1" && holdStaleResponse) {
+        staleSent = true;
+        await staleResponseGate;
+      }
+      if (auth === "Bearer tok-2" && holdCurrent && !currentHeld) {
+        currentHeld = true;
+        await currentGate;
+      }
+      if (auth === "Bearer tok-1" && tokenVersion === 3) retriedWithV1 = true;
+      if (auth !== `Bearer tok-${tokenVersion}`) {
+        return new Response(JSON.stringify({ error: "expired", code: "unauthorized" }), {
+          status: 401,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  });
+
+  await client.get("/api/v1/admin/status");
+
+  holdFirst = true;
+  const first = client.get("/api/v1/admin/status");
+  await waitForGate(() => firstHeld);
+
+  delayNextNonForce = true;
+  const stale = client.get("/api/v1/admin/status");
+  await waitForGate(() => staleStarted);
+
+  tokenVersion = 2;
+  holdFirst = false;
+  releaseFirst();
+  await first;
+
+  holdStaleResponse = true;
+  releaseStale();
+  await waitForGate(() => staleSent);
+
+  holdCurrent = true;
+  const current = client.get("/api/v1/admin/status");
+  await waitForGate(() => currentHeld);
+
+  tokenVersion = 3;
+  releaseCurrent();
+  await current;
+  assert.equal(retriedWithV1, false);
+  releaseStaleResponse();
+  await stale;
+});
+
+async function waitForGate(predicate) {
+  const started = Date.now();
+  while (!predicate()) {
+    if (Date.now() - started > 2_000) throw new Error("timed out waiting for test gate");
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 test("safe retry policy retries GET on 503/429/network and never auto-retries POST", async () => {
   let getAttempts = 0;
   let postAttempts = 0;

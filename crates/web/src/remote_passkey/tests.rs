@@ -175,7 +175,7 @@ async fn fake_daemon(
                             data: ResponseData::DaemonIdentity {
                                 protocol_version: mxr_protocol::IPC_PROTOCOL_VERSION,
                                 daemon_version: env!("CARGO_PKG_VERSION").into(),
-                                daemon_build_id: mxr_client::current_daemon_build_id(),
+                                daemon_build_id: mxr_sdk::current_daemon_build_id(),
                                 daemon_pid: 1,
                             },
                         },

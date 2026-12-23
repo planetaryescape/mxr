@@ -1,0 +1,370 @@
+namespace mxr_sdk
+
+@derive(Copy, Eq)
+pub enum ClientKind {
+    Human
+    Tui
+    Cli
+    Script
+    Web
+    Daemon
+    Agent
+    Mcp
+    Assistant
+}
+
+pub fn ClientKind.as_str(kind: ClientKind) -> str {
+    match kind {
+        .Human => "human"
+        .Tui => "tui"
+        .Cli => "cli"
+        .Script => "script"
+        .Web => "web"
+        .Daemon => "daemon"
+        .Agent => "agent"
+        .Mcp => "mcp"
+        .Assistant => "assistant"
+    }
+}
+
+@derive(Eq)
+pub struct DaemonIdentity {
+    pub protocol_version: u32 = 0u32
+    pub daemon_version: str = ""
+    pub daemon_build_id: str = ""
+    pub daemon_pid: u32 = 0u32
+}
+
+@derive(Eq)
+pub struct EmailAddress {
+    pub name: str = ""
+    pub email: str = ""
+}
+
+pub fn EmailAddress.display(a: EmailAddress) -> str {
+    if a.name.is_empty() { return a.email.clone() }
+    if a.email.is_empty() { return a.name.clone() }
+    "${a.name} <${a.email}>"
+}
+
+@derive(Eq)
+pub struct AccountSummary {
+    pub account_id: str = ""
+    pub key: str = ""
+    pub name: str = ""
+    pub email: str = ""
+    pub provider_kind: str = ""
+    pub enabled: bool = true
+    pub is_default: bool = false
+}
+
+@derive(Eq)
+pub struct AccountSync {
+    pub account_id: str = ""
+    pub account_name: str = ""
+    pub healthy: bool = true
+    pub in_progress: bool = false
+    pub last_success: str = ""
+    pub last_error: str = ""
+    pub last_synced_count: u64 = 0
+}
+
+pub struct DaemonStatus {
+    pub healthy: bool = false
+    pub degraded: bool = false
+    pub uptime_secs: u64 = 0
+    pub total_messages: u64 = 0
+    pub protocol_version: u32 = 0u32
+    pub version: str = ""
+    pub build_id: str = ""
+    pub daemon_pid: u32 = 0u32
+    pub workspace_owner_supported: bool = false
+    pub accounts: Vec<str> = []
+    pub sync_statuses: Vec<AccountSync> = []
+}
+
+@derive(Eq)
+pub struct SearchRow {
+    pub message_id: str = ""
+    pub thread_id: str = ""
+    pub account_id: str = ""
+    pub mode: str = ""
+}
+
+pub struct SearchPage {
+    pub total: u64 = 0
+    pub has_more: bool = false
+    pub next_offset: Option<u64> = .None
+    pub rows: Vec<SearchRow> = []
+}
+
+pub struct ThreadMessage {
+    pub id: str = ""
+    pub thread_id: str = ""
+    pub account_id: str = ""
+    pub subject: str = ""
+    pub from: EmailAddress = EmailAddress {}
+    pub to: Vec<EmailAddress> = []
+    pub cc: Vec<EmailAddress> = []
+    pub date: str = ""
+    pub snippet: str = ""
+    pub has_attachments: bool = false
+}
+
+pub struct ThreadDetail {
+    pub thread_id: str = ""
+    pub account_id: str = ""
+    pub subject: str = ""
+    pub messages: Vec<ThreadMessage> = []
+}
+
+@derive(Eq)
+pub struct MessageBody {
+    pub message_id: str = ""
+    pub text_plain: str = ""
+    pub text_html: str = ""
+}
+
+pub fn MessageBody.readable_text(body: MessageBody) -> str {
+    if !body.text_plain.trim().is_empty() {
+        return body.text_plain.trim()
+    }
+    if !body.text_html.trim().is_empty() {
+        return html_to_plain_text(body.text_html)
+    }
+    ""
+}
+
+@derive(Copy, Eq)
+pub enum TodoBand {
+    Now
+    ComingUp
+    Later
+    Whenever
+    Done
+}
+
+@derive(Copy, Eq)
+pub enum TodoStateAction {
+    Done
+    Undo
+    Dismiss
+}
+
+pub fn TodoStateAction.as_str(a: TodoStateAction) -> str {
+    match a {
+        .Done => "done"
+        .Undo => "undo"
+        .Dismiss => "dismiss"
+    }
+}
+
+@derive(Copy, Eq)
+pub enum TodoCorrectionReason {
+    NotATodo
+    NotMine
+    AlreadyDone
+    WrongDetails
+}
+
+pub fn TodoCorrectionReason.as_str(r: TodoCorrectionReason) -> str {
+    match r {
+        .NotATodo => "not_a_todo"
+        .NotMine => "not_mine"
+        .AlreadyDone => "already_done"
+        .WrongDetails => "wrong_details"
+    }
+}
+
+pub fn TodoCorrectionReason.parse(raw: str) -> Option<TodoCorrectionReason> {
+    match raw.trim() {
+        "not-a-todo" | "not_a_todo" => .Some(.NotATodo)
+        "not-mine" | "not_mine" => .Some(.NotMine)
+        "already-done" | "already_done" => .Some(.AlreadyDone)
+        "wrong-details" | "wrong_details" => .Some(.WrongDetails)
+        _ => .None
+    }
+}
+
+@derive(Eq)
+pub struct TodoEdit {
+    pub field: str
+    pub value: str
+}
+
+@derive(Eq)
+pub struct TodoField {
+    pub field: str = ""
+    pub source: str = ""
+    pub source_label: str = ""
+    pub evidence: str = ""
+    pub checked: bool = true
+}
+
+pub struct TodoItem {
+    pub id: str = ""
+    pub account_id: str = ""
+    pub kind: str = "other"
+    pub verb: str = ""
+    pub title: str = ""
+    pub counterparty: str = ""
+    pub person_label: str = ""
+    pub amount_display: str = ""
+    pub when_label: str = ""
+    pub overdue: bool = false
+    pub state: str = "open"
+    pub origin: str = ""
+    pub why: str = ""
+    pub next: str = ""
+    pub looks_done_reason: str = ""
+    pub action_label: str = ""
+    pub action_domain: str = ""
+    pub source_message_id: str = ""
+    pub thread_id: str = ""
+    pub source_date: str = ""
+    pub due_at: str = ""
+    pub runway_pct: f32 = -1.0
+    pub user_touched: bool = false
+    pub band: TodoBand = .Now
+    pub week_label: str = ""
+    pub fields: Vec<TodoField> = []
+}
+
+pub struct TodoRunway {
+    pub header: str = ""
+    pub headline: str = ""
+    pub empty_state: str = ""
+    pub items: Vec<TodoItem> = []
+    pub now_count: u64 = 0
+    pub coming_up_count: u64 = 0
+    pub later_count: u64 = 0
+    pub whenever_count: u64 = 0
+    pub done_count: u64 = 0
+    pub catchup_count: u64 = 0
+    pub expired_since_last_looked: u64 = 0
+    pub next_surface_title: str = ""
+    pub next_surface_label: str = ""
+    pub scanned_messages: i64 = 0
+}
+
+@derive(Eq)
+pub struct TodoChange {
+    pub dry_run: bool = false
+    pub action: str = ""
+    pub summary: str = ""
+    pub changed_count: u64 = 0
+    pub correction_undo: Option<str> = .None
+}
+
+@derive(Eq)
+pub struct NowBreakthrough {
+    pub message_id: str = ""
+    pub thread_id: str = ""
+    pub account_id: str = ""
+    pub sender_name: str = ""
+    pub sender_email: str = ""
+    pub subject: str = ""
+    pub date: str = ""
+    pub home: str = ""
+    pub level: str = "important"
+    pub why: str = ""
+    pub unread: bool = false
+    pub starred: bool = false
+}
+
+pub struct NowSummary {
+    pub header: str = ""
+    pub headline: str = ""
+    pub item_count: u64 = 0
+    pub empty_state: str = ""
+    pub breakthrough_total: u64 = 0
+    pub breakthroughs: Vec<NowBreakthrough> = []
+}
+
+@derive(Copy, Eq)
+pub enum MailMode {
+    Messages
+    Todo
+    Updates
+    Reading
+    Archive
+}
+
+pub fn MailMode.as_str(mode: MailMode) -> str {
+    match mode {
+        .Messages => "messages"
+        .Todo => "todo"
+        .Updates => "updates"
+        .Reading => "reading"
+        .Archive => "archive"
+    }
+}
+
+pub fn MailMode.parse(raw: str) -> Option<MailMode> {
+    match raw.trim() {
+        "messages" | "message" | "msgs" => .Some(.Messages)
+        "todo" | "todos" => .Some(.Todo)
+        "updates" | "update" | "notices" | "notice" => .Some(.Updates)
+        "reading" | "read" | "newsletters" | "newsletter" => .Some(.Reading)
+        "archive" | "records" | "record" => .Some(.Archive)
+        _ => .None
+    }
+}
+
+@derive(Eq)
+pub struct MutationResult {
+    pub requested: u64 = 0
+    pub succeeded: u64 = 0
+    pub skipped: u64 = 0
+    pub failed: u64 = 0
+    pub mutation_id: Option<str> = .None
+    pub undo_unavailable: bool = false
+}
+
+@derive(Copy, Eq)
+pub struct MoveMessageOptions {
+    pub sender: bool = false
+    pub dry_run: bool = false
+}
+
+@derive(Eq)
+pub struct MoveOutcome {
+    pub account_id: str = ""
+    pub message_id: str = ""
+    pub thread_id: str = ""
+    pub from: str = ""
+    pub to: str = ""
+    pub sender: bool = false
+    pub dry_run: bool = false
+    pub copy: str = ""
+    pub correction_id: Option<i64> = .None
+}
+
+@derive(Eq)
+pub struct ResolvedTime {
+    pub input: str = ""
+    pub at: str = ""
+    pub description: str = ""
+}
+
+@derive(Eq)
+pub struct DraftSummary {
+    pub id: str = ""
+    pub account_id: str = ""
+    pub subject: str = ""
+    pub revision: i64 = 0
+}
+
+@derive(Eq)
+pub enum DaemonEvent {
+    NewMessages { count: u64 }
+    SyncCompleted { account_id: str, messages_synced: u64 }
+    SyncError { account_id: str, error: str }
+    MailChanged
+    ModesChanged { account_id: Option<str> }
+    ImportantBreakthrough { message_id: str, thread_id: str, sender_email: str, subject: str, level: str, reason: str }
+    MessageUnsnoozed { message_id: str }
+    EventsLagged { skipped: u64 }
+    ServerStopping { boot_id: str, deadline_at: i64 }
+    Unknown { event: str }
+}

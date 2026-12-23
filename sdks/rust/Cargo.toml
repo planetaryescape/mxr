@@ -1,0 +1,54 @@
+[package]
+name = "mxr-sdk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Rust SDK for the mxr mail daemon: read, search, send and organise mail from your own app"
+documentation = "https://docs.rs/mxr-sdk"
+readme = "README.md"
+keywords = ["email", "mail", "mxr", "sdk", "client"]
+categories = ["email", "api-bindings"]
+publish = ["crates-io"]
+
+[package.metadata.docs.rs]
+features = ["test-util"]
+
+[lints]
+workspace = true
+
+[features]
+internal = []
+test-util = []
+standalone-dev = []
+
+[dependencies]
+anyhow = { workspace = true }
+chrono = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+mxr-protocol = { workspace = true }
+mxr-core = { workspace = true }
+mxr-config = { workspace = true }
+mxr-transport = { workspace = true }
+futures = { workspace = true }
+thiserror = { workspace = true }
+serde = { workspace = true }
+uuid = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+base64 = { workspace = true }
+sha2 = { workspace = true }
+base16ct = { workspace = true }
+reqwest = { workspace = true }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+mxr-config = { workspace = true, features = ["dev-instance"] }
+mxr-core = { workspace = true }
+mxr-transport = { workspace = true, features = ["test-util"] }
+temp-env = "0.3"
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }

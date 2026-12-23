@@ -21,9 +21,9 @@ web-ui = ["dep:include_dir", "dep:mime_guess"]
 
 [dependencies]
 url = { workspace = true }
-mxr-client = { workspace = true, features = ["internal"] }
+mxr-sdk = { workspace = true, features = ["internal"] }
 mxr-compose = { workspace = true, features = ["openapi"] }
-mxr-config = { workspace = true }
+mxr-config = { workspace = true, features = ["dev-instance"] }
 mxr-core = { workspace = true, features = ["openapi"] }
 mxr-mail-parse = { workspace = true }
 mxr-protocol = { workspace = true, features = ["openapi"] }

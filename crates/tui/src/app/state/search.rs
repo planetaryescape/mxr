@@ -51,7 +51,7 @@ pub struct SearchPageState {
     pub mode: SearchMode,
     pub sort: Option<SortOrder>,
     pub has_more: bool,
-    pub degraded: Option<mxr_client::types::SearchDegraded>,
+    pub degraded: Option<mxr_sdk::types::SearchDegraded>,
     pub loading_more: bool,
     pub total_count: Option<u32>,
     pub count_pending: bool,

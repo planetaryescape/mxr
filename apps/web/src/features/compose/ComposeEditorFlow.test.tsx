@@ -53,7 +53,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch: rawApi.fetch,
+  ...(await import("@/test/bridge")).mockBridge(rawApi.fetch),
 }));
 
 vi.mock("./api", () => ({
@@ -93,7 +93,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch: rawApi.fetch,
+  ...(await import("@/test/bridge")).mockBridge(rawApi.fetch),
 }));
 
 vi.mock("./api", () => ({

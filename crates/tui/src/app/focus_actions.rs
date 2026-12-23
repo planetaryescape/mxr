@@ -1,9 +1,9 @@
 use super::*;
 use crate::app::state::{FocusItem, FocusPageState, FocusReply, FocusReturn, FocusSource};
-use mxr_client::types::{DeskLaneData, DeskLaneKind, DeskRowData, PeopleSplitData};
-use mxr_client::{ops, Command};
 use mxr_core::types::{DraftIntent, Envelope};
 use mxr_core::ThreadId;
+use mxr_sdk::types::{DeskLaneData, DeskLaneKind, DeskRowData, PeopleSplitData};
+use mxr_sdk::{ops, Command};
 use std::path::Path;
 
 const FOCUS_LANE_LIMIT: u32 = 5000;
@@ -272,7 +272,7 @@ impl App {
             return;
         };
         let request = Command::ResolveDeskItems(ops::ResolveDeskItems {
-            items: vec![mxr_client::types::DeskDoneItemData {
+            items: vec![mxr_sdk::types::DeskDoneItemData {
                 thread_id: item.thread_id.clone(),
                 lane: (item.source == FocusSource::Owed).then_some(DeskLaneKind::Owed),
                 commitment_id: None,

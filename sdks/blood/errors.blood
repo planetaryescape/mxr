@@ -1,0 +1,130 @@
+namespace mxr_sdk
+
+pub const IPC_PROTOCOL_VERSION: u32 = 39u32
+pub const MIN_COMPATIBLE_IPC_PROTOCOL_VERSION: u32 = 36u32
+pub const IPC_MAX_FRAME_BYTES: u64 = 16_777_216u64
+
+pub fn is_protocol_compatible(
+    local_current: u32,
+    local_min: u32,
+    remote_current: u32,
+    remote_min: u32,
+) -> bool {
+    local_min <= local_current
+        && remote_min <= remote_current
+        && remote_min <= local_current
+        && local_min <= remote_current
+}
+
+@derive(Copy, Eq)
+pub enum IpcErrorKind {
+    InvalidRequest
+    NotFound
+    Auth
+    Policy
+    Provider
+    RateLimited
+    Store
+    Unsupported
+    Internal
+}
+
+pub fn IpcErrorKind.parse(raw: str) -> IpcErrorKind {
+    match raw {
+        "invalid_request" => .InvalidRequest
+        "not_found" => .NotFound
+        "auth" => .Auth
+        "policy" => .Policy
+        "provider" => .Provider
+        "rate_limited" => .RateLimited
+        "store" => .Store
+        "unsupported" => .Unsupported
+        _ => .Internal
+    }
+}
+
+pub fn IpcErrorKind.as_str(kind: IpcErrorKind) -> str {
+    match kind {
+        .InvalidRequest => "invalid_request"
+        .NotFound => "not_found"
+        .Auth => "auth"
+        .Policy => "policy"
+        .Provider => "provider"
+        .RateLimited => "rate_limited"
+        .Store => "store"
+        .Unsupported => "unsupported"
+        .Internal => "internal"
+    }
+}
+
+@derive(Eq)
+pub struct WorkspacePin {
+    pub workspace_id: str
+    pub recovery_generation: str = ""
+}
+
+@derive(Eq)
+pub enum MxrError {
+    Connect { endpoint: str, message: str }
+    Unauthorized { message: str }
+    IncompatibleProtocol { local_min: u32, local_current: u32, remote: u32, message: str }
+    WorkspaceConflict { message: str, expected: WorkspacePin, actual: Option<WorkspacePin> }
+    Daemon { kind: IpcErrorKind, code: str, message: str, retryable: bool }
+    UnexpectedFrame { frame_id: u64, expected_id: u64, is_response: bool }
+    FrameTooLarge { size: u64, limit: u64 }
+    Timeout { message: str }
+    Closed { message: str }
+    Transport { message: str }
+    Decode { message: str }
+    InvalidInput { message: str }
+    UnsupportedTransport { message: str }
+}
+
+pub fn MxrError.message(err: MxrError) -> str {
+    match err {
+        .Connect { message, .. } => message.clone()
+        .Unauthorized { message } => message.clone()
+        .IncompatibleProtocol { message, .. } => message.clone()
+        .WorkspaceConflict { message, .. } => message.clone()
+        .Daemon { message, .. } => message.clone()
+        .UnexpectedFrame { frame_id, expected_id, .. } => {
+            "Unexpected IPC frame id ${frame_id} while waiting for ${expected_id}."
+        }
+        .FrameTooLarge { size, limit } => {
+            "IPC frame of ${size} bytes exceeds the ${limit}-byte limit."
+        }
+        .Timeout { message } => message.clone()
+        .Closed { message } => message.clone()
+        .Transport { message } => message.clone()
+        .Decode { message } => message.clone()
+        .InvalidInput { message } => message.clone()
+        .UnsupportedTransport { message } => message.clone()
+    }
+}
+
+pub fn MxrError.is_unauthorized(err: MxrError) -> bool {
+    err is .Unauthorized { .. }
+}
+
+pub fn MxrError.is_workspace_conflict(err: MxrError) -> bool {
+    err is .WorkspaceConflict { .. }
+}
+
+pub fn MxrError.is_incompatible_protocol(err: MxrError) -> bool {
+    err is .IncompatibleProtocol { .. }
+}
+
+pub fn MxrError.is_closed(err: MxrError) -> bool {
+    err is .Closed { .. }
+}
+
+pub fn MxrError.is_retryable(err: MxrError) -> bool {
+    match err {
+        .Closed { .. } => true
+        .Transport { .. } => true
+        .Connect { .. } => true
+        .Timeout { .. } => true
+        .Daemon { retryable, .. } => retryable
+        _ => false
+    }
+}

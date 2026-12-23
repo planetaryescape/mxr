@@ -2125,7 +2125,7 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
     };
     command.await?;
 
-    mxr_client::remote_connection::finish_cleanup().await;
+    mxr_sdk::remote_connection::finish_cleanup().await;
     Ok(())
 }
 

@@ -2321,6 +2321,15 @@ impl AppState {
             .is_some_and(|run| run.background_syncs_queued > 0)
     }
 
+    /// Whether a background sync for `account_id` is queued or running. The
+    /// claim exists before the stored row says so.
+    pub(crate) fn background_sync_claimed(&self, account_id: &AccountId) -> bool {
+        self.sync_runs
+            .lock()
+            .get(account_id)
+            .is_some_and(|run| run.background_syncs_queued > 0 || run.background_syncs_running > 0)
+    }
+
     pub fn shutdown_receiver(&self) -> watch::Receiver<bool> {
         self.shutdown_tx.subscribe()
     }
@@ -2625,6 +2634,10 @@ impl AppState {
         mut config: mxr_config::MxrConfig,
     ) -> std::result::Result<mxr_config::MxrConfig, String> {
         self.mask_for_restore(&mut config);
+        #[cfg(test)]
+        if self._test_attachment_dir.is_some() && !self.config.read().search.semantic.enabled {
+            disable_semantic_in_unit_tests(&mut config);
+        }
         self.semantic
             .apply_config(config.search.semantic.clone())
             .await
@@ -2789,7 +2802,7 @@ impl AppState {
             config.search.semantic.enabled = false;
             config.search.semantic.auto_download_models = false;
         }
-        mxr_client::daemon_process::clear_fake_only_identity_record().map_err(|error| {
+        mxr_sdk::daemon_process::clear_fake_only_identity_record().map_err(|error| {
             format!("failed to clear fake-only daemon identity before account reload: {error}")
         })?;
         let before = owned_sets_by_account(&self.store)
@@ -2864,8 +2877,8 @@ impl AppState {
                 .map_err(|error| error.to_string())?;
         }
         *self.config.write() = config;
-        if mxr_client::daemon_process::read_daemon_pid_file() == Some(std::process::id()) {
-            mxr_client::daemon_process::write_daemon_identity_file_with_fake_only(
+        if mxr_sdk::daemon_process::read_daemon_pid_file() == Some(std::process::id()) {
+            mxr_sdk::daemon_process::write_daemon_identity_file_with_fake_only(
                 self.is_fake_only_profile().await,
             );
         }
@@ -2943,6 +2956,7 @@ impl AppState {
         let mut config = mxr_config::MxrConfig::default();
         let attachment_dir = test_attachment_dir()?;
         config.general.attachment_dir = attachment_dir.path().to_path_buf();
+        disable_semantic_in_unit_tests(&mut config);
         let store = Arc::new(Store::in_memory().await?);
         let runtime_tasks = RuntimeTasks::default();
         let background_db = Arc::new(Semaphore::new(BACKGROUND_DB_PERMITS));
@@ -3068,6 +3082,7 @@ impl AppState {
     ) -> anyhow::Result<Self> {
         let attachment_dir = test_attachment_dir()?;
         config.general.attachment_dir = attachment_dir.path().to_path_buf();
+        disable_semantic_in_unit_tests(&mut config);
         let store = Arc::new(Store::in_memory().await?);
         let runtime_tasks = RuntimeTasks::default();
         let background_db = Arc::new(Semaphore::new(BACKGROUND_DB_PERMITS));
@@ -3204,6 +3219,7 @@ impl AppState {
     ) -> anyhow::Result<(Self, Arc<mxr_provider_fake::FakeProvider>)> {
         let attachment_dir = test_attachment_dir()?;
         config.general.attachment_dir = attachment_dir.path().to_path_buf();
+        disable_semantic_in_unit_tests(&mut config);
         let store = Arc::new(Store::in_memory().await?);
         let runtime_tasks = RuntimeTasks::default();
         let background_db = Arc::new(Semaphore::new(BACKGROUND_DB_PERMITS));
@@ -3348,6 +3364,12 @@ fn test_attachment_dir() -> std::io::Result<tempfile::TempDir> {
     tempfile::Builder::new()
         .prefix("mxr-attachments-test-")
         .tempdir()
+}
+
+#[cfg(test)]
+fn disable_semantic_in_unit_tests(config: &mut mxr_config::MxrConfig) {
+    config.search.semantic.enabled = false;
+    config.search.semantic.auto_download_models = false;
 }
 
 /// A lexical index opened at startup, plus the path to mark once it is rebuilt

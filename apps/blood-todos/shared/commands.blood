@@ -1,0 +1,618 @@
+namespace todos_shared
+
+pub struct CommandEntry {
+    pub label: str
+    pub detail: str
+    pub shortcut: str
+    pub msg: Msg
+}
+
+fn cmd_field_id() -> ui.Id {
+    ui.key("window_root").child("overlay").child("center").child("sheet").child("cmd_bar").child("cmd_input")
+}
+
+fn snooze_field_id() -> ui.Id {
+    ui.key("window_root").child("overlay").child("center").child("sheet").child("body").child("snooze_custom")
+}
+
+fn deadline_field_id() -> ui.Id {
+    ui.key("window_root").child("overlay").child("center").child("sheet").child("body").child("deadline_custom")
+}
+
+fn edit_title_field_id() -> ui.Id {
+    ui.key("window_root").child("overlay").child("center").child("sheet").child("body").child("edit_title")
+}
+
+fn add_title_field_id() -> ui.Id {
+    ui.key("window_root").child("overlay").child("center").child("sheet").child("body").child("add_title")
+}
+
+fn trash_confirm_btn_id() -> ui.Id {
+    ui.key("window_root").child("overlay").child("center").child("sheet").child("actions").child("confirm_trash")
+}
+
+fn overlay_close_id() -> ui.Id {
+    ui.key("window_root").child("overlay").child("center").child("sheet").child("bar").child("close")
+}
+
+priv fn push_cmd(mut out: Vec<CommandEntry>, needle: str, move entry: CommandEntry) {
+    if !needle.is_empty() {
+        let hit = ascii_lower(entry.label).contains(needle) || ascii_lower(entry.detail).contains(needle)
+        if !hit { return }
+    }
+    out.push(move entry)
+}
+
+pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
+    let needle = ascii_lower(s.cmd_query.trim())
+    let out: Vec<CommandEntry> = []
+    if s.view is .Todos {
+        if s.selected_item_index() is .Some(idx) {
+            let item = s.effective_todo(s.runway.items[idx])
+            let done = s.is_item_done(item)
+            push_cmd(mut out, needle, CommandEntry { label: if done { "Reopen to-do" } else { "Mark to-do done" }, detail: item.title.clone(), shortcut: "E", msg: .ToggleSelectedDone })
+            if !done {
+                push_cmd(mut out, needle, CommandEntry { label: "Snooze / Reschedule…", detail: "Pick a date or type a time phrase", shortcut: "B", msg: .OpenSnoozePicker })
+                push_cmd(mut out, needle, CommandEntry { label: "Snooze until this evening", detail: item.title.clone(), shortcut: "V", msg: .QuickSnooze { when: "tonight" } })
+                push_cmd(mut out, needle, CommandEntry { label: "Snooze until tomorrow 9am", detail: item.title.clone(), shortcut: "M", msg: .QuickSnooze { when: "tomorrow 9am" } })
+                push_cmd(mut out, needle, CommandEntry { label: "Snooze for 3 days", detail: item.title.clone(), shortcut: "D", msg: .QuickSnooze { when: "in 3d" } })
+                push_cmd(mut out, needle, CommandEntry { label: "Snooze until next week", detail: item.title.clone(), shortcut: "W", msg: .QuickSnooze { when: "next week" } })
+                push_cmd(mut out, needle, CommandEntry { label: "Clear snooze date", detail: "Return to mxr's computed date", shortcut: "", msg: .ClearSelectedSnooze })
+            }
+            push_cmd(mut out, needle, CommandEntry { label: "Set or edit deadline…", detail: "Pick a date or type e.g. fri, 15 jan", shortcut: "⇧D", msg: .OpenDeadlinePicker })
+            push_cmd(mut out, needle, CommandEntry { label: "Set deadline: Today", detail: item.title.clone(), shortcut: "", msg: .SetSelectedDeadline { due: "today" } })
+            push_cmd(mut out, needle, CommandEntry { label: "Set deadline: Tomorrow", detail: item.title.clone(), shortcut: "", msg: .SetSelectedDeadline { due: "tomorrow" } })
+            push_cmd(mut out, needle, CommandEntry { label: "Set deadline: This Friday", detail: item.title.clone(), shortcut: "", msg: .SetSelectedDeadline { due: "fri" } })
+            push_cmd(mut out, needle, CommandEntry { label: "Clear deadline", detail: item.title.clone(), shortcut: "", msg: .SetSelectedDeadline { due: "" } })
+            push_cmd(mut out, needle, CommandEntry { label: "Edit to-do…", detail: "Title, due date, amount, or sender", shortcut: ",", msg: .OpenEditTodo })
+            if !item.source_message_id.is_empty() {
+                push_cmd(mut out, needle, CommandEntry { label: "Read original email full screen", detail: item.title.clone(), shortcut: "O", msg: .OpenEmailSheet })
+                push_cmd(mut out, needle, CommandEntry { label: "Switch Details / Email pane", detail: "Toggle inspector tab", shortcut: "Space", msg: .ToggleInspectorTab })
+            }
+            if !done {
+                push_cmd(mut out, needle, CommandEntry { label: "Correct / Not a to-do…", detail: "Not a to-do, not mine, or already done", shortcut: "X", msg: .OpenCorrectTodo })
+            }
+        }
+    } else if s.selected_important_index() is .Some(idx) {
+        let item = s.important.items[idx]
+        let unread = s.is_email_unread(item)
+        let starred = s.is_email_starred(item)
+        push_cmd(mut out, needle, CommandEntry { label: "Archive email", detail: item.subject.clone(), shortcut: "E", msg: .ArchiveSelectedEmail })
+        push_cmd(mut out, needle, CommandEntry { label: "Mark read and archive", detail: item.subject.clone(), shortcut: "Shift+E", msg: .ReadArchiveSelectedEmail })
+        push_cmd(mut out, needle, CommandEntry { label: "Add to to-dos…", detail: "Create a to-do from this email", shortcut: "A", msg: .OpenAddTodoSheet })
+        push_cmd(mut out, needle, CommandEntry { label: if unread { "Mark as read" } else { "Mark as unread" }, detail: item.subject.clone(), shortcut: "U", msg: .ToggleSelectedEmailRead })
+        push_cmd(mut out, needle, CommandEntry { label: if starred { "Remove star" } else { "Star email" }, detail: item.subject.clone(), shortcut: "S", msg: .ToggleSelectedEmailStar })
+        push_cmd(mut out, needle, CommandEntry { label: "Snooze email…", detail: "Bring back tonight, tomorrow, or custom time", shortcut: "B", msg: .OpenSnoozePicker })
+        push_cmd(mut out, needle, CommandEntry { label: "Snooze email until this evening", detail: item.subject.clone(), shortcut: "V", msg: .QuickSnooze { when: "tonight" } })
+        push_cmd(mut out, needle, CommandEntry { label: "Snooze email until tomorrow", detail: item.subject.clone(), shortcut: "M", msg: .QuickSnooze { when: "tomorrow 9am" } })
+        push_cmd(mut out, needle, CommandEntry { label: "Snooze email for 3 days", detail: item.subject.clone(), shortcut: "D", msg: .QuickSnooze { when: "in 3d" } })
+        push_cmd(mut out, needle, CommandEntry { label: "Snooze email until next week", detail: item.subject.clone(), shortcut: "W", msg: .QuickSnooze { when: "next week" } })
+        push_cmd(mut out, needle, CommandEntry { label: "Open full-screen email", detail: item.subject.clone(), shortcut: "O", msg: .OpenEmailSheet })
+        push_cmd(mut out, needle, CommandEntry { label: "Move to Messages", detail: "Reclassify email to Messages", shortcut: "", msg: .ReclassifySelectedEmail { mode: "messages" } })
+        push_cmd(mut out, needle, CommandEntry { label: "Move to Notices", detail: "Reclassify email to Notices", shortcut: "", msg: .ReclassifySelectedEmail { mode: "notices" } })
+        push_cmd(mut out, needle, CommandEntry { label: "Move to Newsletters", detail: "Reclassify email to Newsletters", shortcut: "", msg: .ReclassifySelectedEmail { mode: "newsletters" } })
+        push_cmd(mut out, needle, CommandEntry { label: "Move to Records", detail: "Reclassify email to Records", shortcut: "", msg: .ReclassifySelectedEmail { mode: "records" } })
+        push_cmd(mut out, needle, CommandEntry { label: "Move to Trash…", detail: "Preview before trashing this email", shortcut: "#", msg: .RequestTrashSelectedEmail })
+    }
+    if s.can_undo() {
+        push_cmd(mut out, needle, CommandEntry { label: "Undo last change", detail: "Revert the most recent action", shortcut: "Z", msg: .UndoLast })
+    }
+    push_cmd(mut out, needle, CommandEntry { label: "Go to Open to-dos", detail: "All open to-dos across bands", shortcut: "1", msg: .SelectTab { index: 0 } })
+    push_cmd(mut out, needle, CommandEntry { label: "Go to Now", detail: "Things that need action right now", shortcut: "2", msg: .SelectTab { index: 1 } })
+    push_cmd(mut out, needle, CommandEntry { label: "Go to Coming up", detail: "Upcoming weeks", shortcut: "3", msg: .SelectTab { index: 2 } })
+    push_cmd(mut out, needle, CommandEntry { label: "Go to Later", detail: "Further ahead", shortcut: "4", msg: .SelectTab { index: 3 } })
+    push_cmd(mut out, needle, CommandEntry { label: "Go to Whenever", detail: "No fixed due date", shortcut: "5", msg: .SelectTab { index: 4 } })
+    push_cmd(mut out, needle, CommandEntry { label: "Go to Done", detail: "Completed this week", shortcut: "6", msg: .SelectTab { index: 5 } })
+    push_cmd(mut out, needle, CommandEntry { label: "Go to Important emails", detail: "Breakthrough emails from mxr", shortcut: "I", msg: .SelectView { index: 1 } })
+    push_cmd(mut out, needle, CommandEntry { label: "Search / Filter current list", detail: "Focus search box", shortcut: "/", msg: .FocusSearch })
+    push_cmd(mut out, needle, CommandEntry { label: "Refresh from mxr", detail: "Sync to-dos and important emails", shortcut: "R", msg: .Refresh })
+    push_cmd(mut out, needle, CommandEntry { label: if s.launcher_open { "Hide Mini Launcher" } else { "Open Mini Launcher" }, detail: "Raycast-style quick floating window", shortcut: "⌃⌥⇧⌘T", msg: .ToggleLauncher })
+    push_cmd(mut out, needle, CommandEntry { label: if s.sidebar_open { "Hide sidebar" } else { "Show sidebar" }, detail: "Toggle left navigation rail", shortcut: "[", msg: .ToggleSidebar })
+    push_cmd(mut out, needle, CommandEntry { label: if s.dark_mode { "Switch to Light theme" } else { "Switch to Dark theme" }, detail: "Saved automatically", shortcut: "⌘⇧L", msg: .ToggleTheme })
+    push_cmd(mut out, needle, CommandEntry { label: if s.sound_enabled { "Mute sound effects" } else { "Enable sound effects" }, detail: "Saved automatically", shortcut: "⌘⇧M", msg: .ToggleSound })
+    push_cmd(mut out, needle, CommandEntry { label: "Keyboard shortcuts", detail: "View every shortcut in the app", shortcut: "?", msg: .ToggleShortcuts })
+    move out
+}
+
+fn draw_keycap(mut v: ui.View<Msg>, key: str, cap: str, p: Palette) {
+    if cap.is_empty() { return }
+    let st = v.style(ui.Style {
+        bg: .Some(p.well)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 5.0
+        pad: ui.Insets.xy(6.0, 2.0)
+    })
+    let txt_st = text_style(mut v, p.secondary, 10.5, ui.FACE_TABULAR_MONO)
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, style: st }) { mut v =>
+        v.text("cap", cap, txt_st)
+    }
+}
+
+priv fn draw_command_palette_body(mut v: ui.View<Msg>, s: AppState, sheet_w: f32, p: Palette) {
+    let entries = build_commands(s)
+    let active_ix = if entries.is_empty() { 0 } else if s.cmd_index < entries.len() { s.cmd_index } else { entries.len() - 1 }
+    v.key(.Down, ui.Mods {}, .CommandNext)
+    v.key(.Up, ui.Mods {}, .CommandPrev)
+    v.key(.Enter, ui.Mods {}, .CommandRunSelected)
+    v.key(.Char { ch: 110u32 }, ui.Mods { ctrl: true }, .CommandNext)
+    v.key(.Char { ch: 112u32 }, ui.Mods { ctrl: true }, .CommandPrev)
+    v.row("cmd_bar", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(18.0, 12.0) }) { mut v =>
+        v.canvas("search_ic", ui.Size { w: 15.0, h: 15.0 }) { mut c, _time =>
+            let st = ui.canvas.StrokeStyle { width: 1.5, ink: p.muted, caps: ui.CAP_ROUND }
+            c.arc(ui.canvas.Pt.new(6.4, 6.4), 4.2, 0.0, 6.2831853, st)
+            c.line(ui.canvas.Pt.new(9.8, 9.8), ui.canvas.Pt.new(12.8, 12.8), st)
+        }
+        v.decorative()
+        let field_st = v.style(ui.Style {
+            color: .Some(p.text)
+            bg: .Some(ui.Color.clear())
+            caret_ink: .Some(p.accent)
+            font: ui.Font.sized(14.5, ui.FACE_REGULAR)
+            pad: ui.Insets.xy(2.0, 6.0)
+        })
+        v.field("cmd_input", "Type a command or jump to a view…", s.cmd_query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 32.0 }, style: field_st }) { move next =>
+            .CommandQueryChanged { query: move next }
+        }
+        draw_keycap(mut v, "esc_cap", "Esc", p)
+    }
+    draw_divider(mut v, "cmd_rule", p)
+    v.scroll("cmd_list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("items", ui.Box { w: .Fill, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
+            if entries.is_empty() {
+                let empty_st = aligned_style(mut v, p.muted, 13.0, ui.FACE_REGULAR, .Center)
+                v.col("none", ui.Box { w: .Fill, pad: ui.Insets.xy(16.0, 32.0) }) { mut v =>
+                    v.text_box("msg", "No commands match “${truncate_line(s.cmd_query, 32)}”", .Fill, .Hug, empty_st)
+                }
+            }
+            let detail_budget = ((sheet_w - 170.0) / 7.2).to_u64()
+            for i in 0..entries.len() {
+                let entry = entries[i]
+                let on = i == active_ix
+                let row_bg = if on { p.card_selected } else { ui.Color.clear() }
+                let row_st = v.style(ui.Style {
+                    bg: .Some(row_bg)
+                    radius: 8.0
+                    corners: .Squircle
+                })
+                let hit_st = v.style(ui.Style {
+                    color: .Some(ui.Color.clear())
+                    bg: .Some(ui.Color.clear())
+                    hover_bg: .Some(p.text.with_alpha(0.04))
+                    pressed_bg: .Some(p.text.with_alpha(0.08))
+                    radius: 8.0
+                    font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+                })
+                let lbl_st = text_style(mut v, p.text, 13.5, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+                let det_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+                v.stack("cmd_${i}", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, style: row_st }) { mut v =>
+                    v.button_box("hit", entry.label.clone(), .Fill, .Fill, hit_st, .CommandRunIndex { index: i })
+                    v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                        v.col("text", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                            v.text("label", entry.label, lbl_st)
+                            if !entry.detail.is_empty() {
+                                v.text("detail", truncate_line(entry.detail, detail_budget), det_st)
+                            }
+                        }
+                        draw_keycap(mut v, "k", entry.shortcut, p)
+                    }
+                }
+            }
+        }
+    }
+    draw_divider(mut v, "cmd_foot_rule", p)
+    v.row("cmd_foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(16.0, 9.0) }) { mut v =>
+        draw_key_hint(mut v, "↑↓", "Navigate", p)
+        draw_key_hint(mut v, "↵", "Run", p)
+        draw_key_hint(mut v, "Esc", "Close", p)
+    }
+}
+
+priv fn draw_picker_row(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    cap: str,
+    danger: bool,
+    p: Palette,
+    move msg: Msg,
+) {
+    let id = v.scope_id().child(key).child("hit")
+    let hovered = v.is_hovered(id)
+    let row_bg = if hovered {
+        if danger { p.soft(p.danger) } else { ui.Color.over_srgb(p.panel, p.text, 0.06) }
+    } else {
+        ui.Color.clear()
+    }
+    let row_st = v.style(ui.Style {
+        bg: .Some(row_bg)
+        radius: 7.0
+        corners: .Squircle
+        focus_for: id
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let hit_st = v.style(ui.Style {
+        color: .Some(ui.Color.clear())
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.clear())
+        pressed_bg: .Some(p.text.with_alpha(0.08))
+        radius: 7.0
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    let lbl_st = text_style(mut v, if danger { p.danger } else { p.text }, 13.0, ui.FACE_MEDIUM)
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, style: row_st }) { mut v =>
+        v.button_box("hit", label.clone(), .Fill, .Fill, hit_st, move msg)
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.text("label", label, lbl_st)
+            v.space()
+            draw_keycap(mut v, "k", cap, p)
+        }
+    }
+}
+
+priv fn draw_shortcut_row(mut v: ui.View<Msg>, key: str, cap: str, desc: str, p: Palette) {
+    let desc_st = text_style(mut v, p.secondary, 12.5, ui.FACE_REGULAR)
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+        v.text_box("desc", desc, .Fill, .Hug, desc_st)
+        draw_keycap(mut v, "cap", cap, p)
+    }
+}
+
+priv fn draw_shortcuts_body(mut v: ui.View<Msg>, p: Palette) {
+    v.key(.Char { ch: 63u32 }, ui.Mods {}, .CancelDismiss)
+    let title_st = text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD)
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(20.0, 14.0) }) { mut v =>
+        v.text("title", "Keyboard shortcuts", title_st)
+        v.space()
+        draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CancelDismiss)
+    }
+    draw_divider(mut v, "rule", p)
+    v.scroll("shortcuts_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("cols", ui.Box { w: .Fill, gap: 28.0, pad: ui.Insets.xy(22.0, 16.0) }) { mut v =>
+            v.col("left", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
+                draw_heading(mut v, "h_nav", "NAVIGATION", p)
+                draw_shortcut_row(mut v, "n1", "⌘K", "Command palette", p)
+                draw_shortcut_row(mut v, "n1b", "⌃⌥⇧⌘T", "Mini launcher (global)", p)
+                draw_shortcut_row(mut v, "n1c", "Tab", "Switch launcher view", p)
+                draw_shortcut_row(mut v, "n2", "J / K / ↑↓", "Next or previous item", p)
+                draw_shortcut_row(mut v, "n3", "G / ⇧G", "Jump to top or bottom", p)
+                draw_shortcut_row(mut v, "n3b", "⌃D / ⌃U", "Half page down or up", p)
+                draw_shortcut_row(mut v, "n4", "1–6 / ⌘1–6", "To-Do bands (Open to Done)", p)
+                draw_shortcut_row(mut v, "n5", "7 / I / ⌘7", "Important emails", p)
+                draw_shortcut_row(mut v, "n5b", "⌥↑ / ⌥↓", "Previous or next sidebar item", p)
+                draw_shortcut_row(mut v, "n6", "H / L / ←→", "Details (H) or Email (L) pane", p)
+                draw_shortcut_row(mut v, "n7", "[", "Show or hide sidebar", p)
+                draw_shortcut_row(mut v, "n8", "/", "Search current list", p)
+                draw_shortcut_row(mut v, "n9", "R", "Refresh from mxr", p)
+                draw_shortcut_row(mut v, "n10", "Z", "Undo last mutation", p)
+                draw_shortcut_row(mut v, "n11", "⌘⇧L / ⌘⇧M", "Theme / Sound", p)
+            }
+            v.col("right", ui.Box { w: .Fill, gap: 7.0 }) { mut v =>
+                draw_heading(mut v, "h_todo", "TO-DOS", p)
+                draw_shortcut_row(mut v, "t1", "E", "Mark done or reopen", p)
+                draw_shortcut_row(mut v, "t2", "V / M / D / W", "Snooze: evening, tomorrow, +3d, next wk", p)
+                draw_shortcut_row(mut v, "t2b", "B", "Custom snooze picker", p)
+                draw_shortcut_row(mut v, "t2c", "⇧D", "Add or edit deadline", p)
+                draw_shortcut_row(mut v, "t3", ",", "Edit title, due, amount", p)
+                draw_shortcut_row(mut v, "t4", "X", "Not a to-do / correct", p)
+                draw_shortcut_row(mut v, "t5", "O / Space", "Read email / toggle pane", p)
+                draw_divider(mut v, "sep", p)
+                draw_heading(mut v, "h_mail", "IMPORTANT EMAILS", p)
+                draw_shortcut_row(mut v, "m1", "E / ⇧E", "Archive / Read & archive", p)
+                draw_shortcut_row(mut v, "m2", "A", "Add to to-dos", p)
+                draw_shortcut_row(mut v, "m3", "U", "Mark read or unread", p)
+                draw_shortcut_row(mut v, "m4", "S", "Star or unstar", p)
+                draw_shortcut_row(mut v, "m5", "V / M / D / W / B", "Snooze email (presets or custom)", p)
+                draw_shortcut_row(mut v, "m6", "#", "Move to Trash (preview)", p)
+                draw_shortcut_row(mut v, "m7", "O / Enter", "Open full-screen email", p)
+            }
+        }
+    }
+}
+
+priv fn draw_snooze_picker_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    let is_mail = s.view is .Important
+    v.key(.Enter, ui.Mods {}, .SubmitCustomSnooze)
+    if is_mail {
+        v.key(.Char { ch: 49u32 }, ui.Mods {}, .SnoozeSelectedEmail { until: "tonight" })
+        v.key(.Char { ch: 50u32 }, ui.Mods {}, .SnoozeSelectedEmail { until: "tomorrow" })
+        v.key(.Char { ch: 51u32 }, ui.Mods {}, .SnoozeSelectedEmail { until: "weekend" })
+        v.key(.Char { ch: 52u32 }, ui.Mods {}, .SnoozeSelectedEmail { until: "next week" })
+    } else {
+        v.key(.Char { ch: 49u32 }, ui.Mods {}, .SnoozeSelected { when: "tomorrow 9am" })
+        v.key(.Char { ch: 50u32 }, ui.Mods {}, .SnoozeSelected { when: "in 3d" })
+        v.key(.Char { ch: 51u32 }, ui.Mods {}, .SnoozeSelected { when: "mon 9am" })
+        v.key(.Char { ch: 52u32 }, ui.Mods {}, .SnoozeSelected { when: "in 7d" })
+        v.key(.Char { ch: 48u32 }, ui.Mods {}, .ClearSelectedSnooze)
+    }
+    let title_st = text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD)
+    let sub_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+        v.text("title", if is_mail { "Snooze email" } else { "Snooze to-do" }, title_st)
+        v.space()
+        draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CancelDismiss)
+    }
+    draw_divider(mut v, "rule", p)
+    v.col("body", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(18.0, 16.0) }) { mut v =>
+        let field_st = v.style(ui.Style {
+            color: .Some(p.text)
+            bg: .Some(p.well)
+            border: .Some(p.border)
+            border_w: 1.0
+            radius: 8.0
+            caret_ink: .Some(p.accent)
+            font: ui.Font.sized(13.5, ui.FACE_REGULAR)
+            pad: ui.Insets.xy(10.0, 7.0)
+        })
+        v.field("snooze_custom", "Type a time (e.g. fri 9am, in 2h, next mon)…", s.snooze_custom, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
+            .SnoozeCustomChanged { text: move text }
+        }
+        v.text("hint", "Press 1–4 for a preset, or type a date and press Enter.", sub_st)
+        if is_mail {
+            draw_picker_row(mut v, "p1", "Tonight", "1", false, p, .SnoozeSelectedEmail { until: "tonight" })
+            draw_picker_row(mut v, "p2", "Tomorrow", "2", false, p, .SnoozeSelectedEmail { until: "tomorrow" })
+            draw_picker_row(mut v, "p3", "This weekend", "3", false, p, .SnoozeSelectedEmail { until: "weekend" })
+            draw_picker_row(mut v, "p4", "Next week", "4", false, p, .SnoozeSelectedEmail { until: "next week" })
+        } else {
+            draw_picker_row(mut v, "p1", "Tomorrow 9am", "1", false, p, .SnoozeSelected { when: "tomorrow 9am" })
+            draw_picker_row(mut v, "p2", "In 3 days", "2", false, p, .SnoozeSelected { when: "in 3d" })
+            draw_picker_row(mut v, "p3", "Monday 9am", "3", false, p, .SnoozeSelected { when: "mon 9am" })
+            draw_picker_row(mut v, "p4", "Next week", "4", false, p, .SnoozeSelected { when: "in 7d" })
+            draw_divider(mut v, "p_sep", p)
+            draw_picker_row(mut v, "p0", "Clear custom snooze", "0", false, p, .ClearSelectedSnooze)
+        }
+        if !s.snooze_custom.trim().is_empty() {
+            draw_button(mut v, "submit", "Snooze to “${truncate_line(s.snooze_custom.trim(), 24)}”", .Primary, .Fill, true, p, .SubmitCustomSnooze)
+        }
+    }
+}
+
+priv fn draw_deadline_picker_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    v.key(.Enter, ui.Mods {}, .SubmitCustomDeadline)
+    v.key(.Char { ch: 49u32 }, ui.Mods {}, .SetSelectedDeadline { due: "today" })
+    v.key(.Char { ch: 50u32 }, ui.Mods {}, .SetSelectedDeadline { due: "tomorrow" })
+    v.key(.Char { ch: 51u32 }, ui.Mods {}, .SetSelectedDeadline { due: "fri" })
+    v.key(.Char { ch: 52u32 }, ui.Mods {}, .SetSelectedDeadline { due: "mon" })
+    v.key(.Char { ch: 53u32 }, ui.Mods {}, .SetSelectedDeadline { due: "in 2w" })
+    v.key(.Char { ch: 48u32 }, ui.Mods {}, .SetSelectedDeadline { due: "" })
+    let title_st = text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD)
+    let sub_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+    let cur_info = if s.selected_item_index() is .Some(idx) {
+        let item = s.effective_todo(s.runway.items[idx])
+        let cur = if item.when_label.is_empty() { "no date" } else { item.when_label }
+        "${truncate_line(item.title, 48)}  ·  ${cur}"
+    } else {
+        "Selected to-do"
+    }
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+        v.text("title", "Set deadline", title_st)
+        v.space()
+        draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CancelDismiss)
+    }
+    draw_divider(mut v, "rule", p)
+    v.col("body", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(18.0, 16.0) }) { mut v =>
+        v.text("cur", cur_info, sub_st)
+        let field_st = v.style(ui.Style {
+            color: .Some(p.text)
+            bg: .Some(p.well)
+            border: .Some(p.border)
+            border_w: 1.0
+            radius: 8.0
+            caret_ink: .Some(p.accent)
+            font: ui.Font.sized(13.5, ui.FACE_REGULAR)
+            pad: ui.Insets.xy(10.0, 7.0)
+        })
+        v.field("deadline_custom", "Type a deadline (e.g. fri, 15 jan, in 2w)…", s.deadline_custom, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
+            .DeadlineCustomChanged { text: move text }
+        }
+        v.text("hint", "Type a date and press Enter, or click a preset below.", sub_st)
+        draw_picker_row(mut v, "d1", "Today", "1", false, p, .SetSelectedDeadline { due: "today" })
+        draw_picker_row(mut v, "d2", "Tomorrow", "2", false, p, .SetSelectedDeadline { due: "tomorrow" })
+        draw_picker_row(mut v, "d3", "This Friday", "3", false, p, .SetSelectedDeadline { due: "fri" })
+        draw_picker_row(mut v, "d4", "Next Monday", "4", false, p, .SetSelectedDeadline { due: "mon" })
+        draw_picker_row(mut v, "d5", "In 2 weeks", "5", false, p, .SetSelectedDeadline { due: "in 2w" })
+        draw_divider(mut v, "d_sep", p)
+        draw_picker_row(mut v, "d0", "Clear deadline", "0", false, p, .SetSelectedDeadline { due: "" })
+        if !s.deadline_custom.trim().is_empty() {
+            draw_button(mut v, "submit", "Set deadline to “${truncate_line(s.deadline_custom.trim(), 24)}”", .Primary, .Fill, true, p, .SubmitCustomDeadline)
+        }
+    }
+}
+
+priv fn draw_edit_todo_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    v.key(.Enter, ui.Mods {}, .SubmitEditTodo)
+    v.key(.Enter, ui.Mods { cmd: true }, .SubmitEditTodo)
+    let title_st = text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD)
+    let lbl_st = text_style(mut v, p.muted, 11.5, ui.FACE_SEMIBOLD)
+    let field_st = v.style(ui.Style {
+        color: .Some(p.text)
+        bg: .Some(p.well)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 8.0
+        caret_ink: .Some(p.accent)
+        font: ui.Font.sized(13.5, ui.FACE_REGULAR)
+        pad: ui.Insets.xy(10.0, 7.0)
+    })
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+        v.text("title", "Edit to-do", title_st)
+        v.space()
+        draw_button(mut v, "close", "Cancel", .Quiet, .Hug, true, p, .CancelDismiss)
+    }
+    draw_divider(mut v, "rule", p)
+    v.col("body", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.xy(18.0, 16.0) }) { mut v =>
+        v.text("l_title", "TITLE", lbl_st)
+        v.field("edit_title", "What needs to be done", s.edit_title, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
+            .EditTitleChanged { text: move text }
+        }
+        v.text("l_due", "DUE DATE (E.G. FRI, 12 OCT, OR LEAVE BLANK TO KEEP)", lbl_st)
+        v.field("edit_due", "fri, tomorrow, 15 jan", s.edit_due, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
+            .EditDueChanged { text: move text }
+        }
+        v.row("two", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            v.col("c1", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.text("l_amt", "AMOUNT", lbl_st)
+                v.field("edit_amount", "e.g. £42.00", s.edit_amount, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
+                    .EditAmountChanged { text: move text }
+                }
+            }
+            v.col("c2", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                v.text("l_cp", "COUNTERPARTY", lbl_st)
+                v.field("edit_counterparty", "Person or company", s.edit_counterparty, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
+                    .EditCounterpartyChanged { text: move text }
+                }
+            }
+        }
+        v.row("actions", ui.Box { w: .Fill, justify: .End, gap: 8.0, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            draw_button(mut v, "cancel", "Cancel", .Quiet, .Hug, true, p, .CancelDismiss)
+            draw_button(mut v, "save", "Save changes", .Primary, .Fixed { pt: 124.0 }, !s.edit_title.trim().is_empty(), p, .SubmitEditTodo)
+        }
+    }
+}
+
+priv fn draw_correct_todo_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    v.key(.Char { ch: 49u32 }, ui.Mods {}, .CommitCorrectTodo { reason: "not-a-todo" })
+    v.key(.Char { ch: 50u32 }, ui.Mods {}, .CommitCorrectTodo { reason: "not-mine" })
+    v.key(.Char { ch: 51u32 }, ui.Mods {}, .CommitCorrectTodo { reason: "already-done" })
+    let title_st = text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD)
+    let sub_st = text_style(mut v, p.secondary, 12.5, ui.FACE_REGULAR)
+    let item_title = if s.selected_item_index() is .Some(idx) { s.effective_todo(s.runway.items[idx]).title } else { "Selected to-do" }
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+        v.text("title", "Remove or correct to-do", title_st)
+        v.space()
+        draw_button(mut v, "close", "Cancel", .Quiet, .Hug, true, p, .CancelDismiss)
+    }
+    draw_divider(mut v, "rule", p)
+    v.col("body", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets.xy(18.0, 16.0) }) { mut v =>
+        draw_paragraph(mut v, "target", "“${truncate_line(item_title, 70)}”", sub_st)
+        draw_picker_row(mut v, "c1", "Not a to-do (teach mxr)", "1", true, p, .CommitCorrectTodo { reason: "not-a-todo" })
+        draw_picker_row(mut v, "c2", "Not mine", "2", false, p, .CommitCorrectTodo { reason: "not-mine" })
+        draw_picker_row(mut v, "c3", "Already done", "3", false, p, .CommitCorrectTodo { reason: "already-done" })
+    }
+}
+
+priv fn draw_add_todo_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    v.key(.Enter, ui.Mods {}, .SubmitAddTodo)
+    v.key(.Enter, ui.Mods { cmd: true }, .SubmitAddTodo)
+    let title_st = text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD)
+    let lbl_st = text_style(mut v, p.muted, 11.5, ui.FACE_SEMIBOLD)
+    let field_st = v.style(ui.Style {
+        color: .Some(p.text)
+        bg: .Some(p.well)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 8.0
+        caret_ink: .Some(p.accent)
+        font: ui.Font.sized(13.5, ui.FACE_REGULAR)
+        pad: ui.Insets.xy(10.0, 7.0)
+    })
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+        v.text("title", "Add to-do from email", title_st)
+        v.space()
+        draw_button(mut v, "close", "Cancel", .Quiet, .Hug, true, p, .CancelDismiss)
+    }
+    draw_divider(mut v, "rule", p)
+    v.col("body", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.xy(18.0, 16.0) }) { mut v =>
+        v.text("l_title", "WHAT TO DO", lbl_st)
+        v.field("add_title", "Start with a verb…", s.add_title, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
+            .AddTitleChanged { text: move text }
+        }
+        v.text("l_due", "WHEN IS IT DUE (OPTIONAL)", lbl_st)
+        v.field("add_due", "e.g. fri, tomorrow, 15 jan", s.add_due, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
+            .AddDueChanged { text: move text }
+        }
+        v.row("actions", ui.Box { w: .Fill, justify: .End, gap: 8.0, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            draw_button(mut v, "cancel", "Cancel", .Quiet, .Hug, true, p, .CancelDismiss)
+            draw_button(mut v, "create", "Add to to-dos", .Primary, .Fixed { pt: 124.0 }, !s.add_title.trim().is_empty(), p, .SubmitAddTodo)
+        }
+    }
+}
+
+priv fn draw_trash_confirm_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    let subj = if s.selected_important_index() is .Some(idx) {
+        s.important.items[idx].subject.clone()
+    } else {
+        "Selected email"
+    }
+    v.key(.Enter, ui.Mods {}, .ConfirmTrashSelectedEmail)
+    let title_st = text_style(mut v, p.danger, 15.0, ui.FACE_SEMIBOLD)
+    let body_st = text_style(mut v, p.secondary, 13.0, ui.FACE_REGULAR)
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+        v.text("title", "Move email to Trash?", title_st)
+        v.space()
+        draw_button(mut v, "close", "Cancel", .Quiet, .Hug, true, p, .CancelDismiss)
+    }
+    draw_divider(mut v, "rule", p)
+    v.col("body", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.xy(18.0, 16.0) }) { mut v =>
+        draw_paragraph(mut v, "subj", "“${truncate_line(subj, 80)}”", body_st)
+        draw_paragraph(mut v, "note", "You can undo this with Z right after moving it.", body_st)
+    }
+    v.row("actions", ui.Box { w: .Fill, justify: .End, gap: 8.0, pad: ui.Insets { left: 18.0, top: 0.0, right: 18.0, bottom: 16.0, specified: true } }) { mut v =>
+        draw_button(mut v, "keep", "Keep it", .Quiet, .Hug, true, p, .CancelDismiss)
+        draw_button(mut v, "confirm_trash", "Move to Trash", .Danger, .Hug, true, p, .ConfirmTrashSelectedEmail)
+    }
+}
+
+fn draw_active_overlay(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
+    if s.overlay is .None { return }
+    let (max_w, max_h): (f32, f32) = match s.overlay {
+        .CommandPalette => (580.0, 470.0)
+        .Shortcuts => (660.0, 588.0)
+        .EditTodo => (480.0, 0.0)
+        .AddTodoSheet => (460.0, 0.0)
+        _ => (440.0, 0.0)
+    }
+    let scrim_st = v.style(ui.Style {
+        bg: .Some(p.scrim)
+        overlay: true
+        blocks_input: true
+        fade_enter: true
+        fade_exit: true
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let sheet_w = std.num.min<f32>(max_w, vp.w - 32.0)
+    let sheet_h: ui.Sizing = if max_h > 0.0 {
+        .Fixed { pt: std.num.min<f32>(max_h, vp.h - 48.0) }
+    } else {
+        .Hug
+    }
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(p.panel)
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 14.0
+        corners: .Squircle
+        overlay: true
+        blocks_input: true
+        shadow_blur: 36.0
+        shadow_dy: 14.0
+        shadow_alpha: 0.44
+        fade_enter: true
+        fade_exit: true
+        enter_dy: 12.0
+        transition: .Curve(ui.motion.POP.enter)
+    })
+    v.stack("overlay", ui.Box { w: .Fill, h: .Fill, style: scrim_st }) { mut v =>
+        let clear_st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: clear_st })
+        v.on_click(.CancelDismiss)
+        v.decorative()
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 24.0) }) { mut v =>
+            v.col("sheet", ui.Box { w: .Fixed { pt: sheet_w }, h: sheet_h, style: sheet_st }) { mut v =>
+                v.describe_dialog()
+                v.key(.Escape, ui.Mods {}, .CancelDismiss)
+                match s.overlay {
+                    .CommandPalette => draw_command_palette_body(mut v, s, sheet_w, p)
+                    .Shortcuts => draw_shortcuts_body(mut v, p)
+                    .SnoozePicker => draw_snooze_picker_body(mut v, s, p)
+                    .DeadlinePicker => draw_deadline_picker_body(mut v, s, p)
+                    .EditTodo => draw_edit_todo_body(mut v, s, p)
+                    .CorrectTodo => draw_correct_todo_body(mut v, s, p)
+                    .AddTodoSheet => draw_add_todo_body(mut v, s, p)
+                    .TrashConfirm => draw_trash_confirm_body(mut v, s, p)
+                    .None => {}
+                }
+            }
+        }
+    }
+}

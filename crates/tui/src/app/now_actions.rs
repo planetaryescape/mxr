@@ -1,10 +1,10 @@
 use super::*;
 use crate::app::state::NowRow;
-use mxr_client::types::{ModeDoneOutcomeData, ModeKindData, NowData};
-use mxr_client::{ops, Command};
 use mxr_core::id::ThreadId;
+use mxr_sdk::types::{ModeDoneOutcomeData, ModeKindData, NowData};
+use mxr_sdk::{ops, Command};
 
-pub(crate) const NOW_MODE: &str = mxr_client::types::NOW_GUIDE.mode;
+pub(crate) const NOW_MODE: &str = mxr_sdk::types::NOW_GUIDE.mode;
 
 enum NowTarget {
     Arrivals,
@@ -141,11 +141,7 @@ impl App {
             .copied()
     }
 
-    pub(crate) fn set_now(
-        &mut self,
-        now: NowData,
-        guide: Option<mxr_client::types::ModeGuideData>,
-    ) {
+    pub(crate) fn set_now(&mut self, now: NowData, guide: Option<mxr_sdk::types::ModeGuideData>) {
         let page = &mut self.mailbox.now_page;
         page.now = Some(now);
         if guide.is_some() {
@@ -254,7 +250,7 @@ impl App {
                 self.queue_mutation(
                     Command::SetTodoState(ops::SetTodoState {
                         todo_ids: vec![todo_id],
-                        action: mxr_client::types::TodoStateActionData::Done,
+                        action: mxr_sdk::types::TodoStateActionData::Done,
                         dry_run: false,
                     }),
                     MutationEffect::Todo("Ticked off".into()),
@@ -340,7 +336,7 @@ impl App {
         self.status_message = Some("Checking what letting go would change…".into());
     }
 
-    pub(crate) fn show_now_digest_preview(&mut self, preview: mxr_client::types::UpdatesLetGoData) {
+    pub(crate) fn show_now_digest_preview(&mut self, preview: mxr_sdk::types::UpdatesLetGoData) {
         self.status_message = None;
         if preview.message_ids.is_empty() {
             self.push_toast(Toast::success("Nothing left to let go of"));

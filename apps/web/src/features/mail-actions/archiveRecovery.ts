@@ -1,5 +1,5 @@
 import { assertWorkspaceBinding, sameOwner, type WorkspaceBinding } from "@/lib/workspaceOwner";
-import { captureWorkspaceBinding, apiFetch, DaemonUnavailableError } from "@/api/client";
+import { captureWorkspaceBinding, DaemonUnavailableError, mxr, ownerOf } from "@/api/client";
 import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 import type { components } from "@/api/generated";
 import type { MutationResponse } from "@/features/mailbox/types";
@@ -113,18 +113,17 @@ export async function previewArchive(
     caller_id: callerId(),
     workspace: binding.workspace,
   };
-  const response = await apiFetch<{ kind: string; operation: ArchiveOperation }>(
-    "/api/v1/mail/archive-operations/preview",
-    {
-      method: "POST",
-      binding,
-      signal,
-      body: {
-        identity,
-        mutation: { mutation: "Archive", message_ids: [...new Set(ids)].toSorted() },
+  const response = await mxr().post("/api/v1/mail/archive-operations/preview", {
+    workspace: ownerOf(binding),
+    signal,
+    body: {
+      identity,
+      mutation: {
+        mutation: "Archive",
+        message_ids: [...new Set(ids)].toSorted(),
       },
     },
-  );
+  });
   if (response.kind !== "ArchiveOperation" || !isOperation(response.operation))
     throw new Error("Invalid Archive review response");
   const operation = { ...response.operation, binding };
@@ -136,10 +135,11 @@ export async function queryArchive(
   signal?: AbortSignal,
 ): Promise<ArchiveOperation> {
   const binding = archiveBinding(operation);
-  const response = await apiFetch<{ kind: string; operation: ArchiveOperation }>(
-    "/api/v1/mail/archive-operations/query",
-    { method: "POST", binding, signal, body: { identity: operation.identity } },
-  );
+  const response = await mxr().post("/api/v1/mail/archive-operations/query", {
+    workspace: ownerOf(binding),
+    signal,
+    body: { identity: operation.identity },
+  });
   if (response.kind !== "ArchiveOperation" || !isOperation(response.operation))
     throw new Error("Invalid Archive receipt response");
   const updated = { ...response.operation, binding };
@@ -152,22 +152,18 @@ export async function submitArchive(
 ): Promise<ArchiveOperation> {
   const binding = archiveBinding(operation);
   retainArchive(operation);
-  const response = await apiFetch<{ kind: string; operation: ArchiveOperation }>(
-    "/api/v1/mail/archive-operations/submit",
-    {
-      method: "POST",
-      binding,
-      signal,
-      body: {
-        identity: operation.identity,
-        review_id: operation.review_id,
-        mutation: {
-          mutation: "Archive",
-          message_ids: operation.items.map((item) => item.message_id),
-        },
+  const response = await mxr().post("/api/v1/mail/archive-operations/submit", {
+    workspace: ownerOf(binding),
+    signal,
+    body: {
+      identity: operation.identity,
+      review_id: operation.review_id,
+      mutation: {
+        mutation: "Archive",
+        message_ids: operation.items.map((item) => item.message_id),
       },
     },
-  );
+  });
   if (response.kind !== "ArchiveOperation" || !isOperation(response.operation))
     throw new Error("Invalid Archive acceptance response");
   const updated = { ...response.operation, binding };

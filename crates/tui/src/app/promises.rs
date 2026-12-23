@@ -1,8 +1,8 @@
 use super::{App, MutationEffect};
 use crate::app::{Toast, ToastSeverity};
-use mxr_client::types::{PromiseDetectionData, PromiseDetectionStatusData};
-use mxr_client::{ops, Command};
 use mxr_core::MessageId;
+use mxr_sdk::types::{PromiseDetectionData, PromiseDetectionStatusData};
+use mxr_sdk::{ops, Command};
 use std::time::{Duration, Instant};
 
 pub(crate) const PROMISE_PROMPT_TTL: Duration = Duration::from_secs(30);

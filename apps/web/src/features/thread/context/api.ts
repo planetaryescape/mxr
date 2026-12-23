@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 
 type Schemas = components["schemas"];
@@ -11,10 +11,6 @@ export type ThreadPromise = Schemas["ThreadPromiseData"];
 
 export type ThreadGistBatch = Schemas["ThreadGistBatchData"];
 export type GistModel = Schemas["GistModelData"];
-
-type ContextResponse = Extract<Schemas["ResponseData"], { kind: "ThreadContext" }>;
-type GistBatchResponse = Extract<Schemas["ResponseData"], { kind: "ThreadGists" }>;
-type GistResponse = Extract<Schemas["ResponseData"], { kind: "ThreadGist" }>;
 
 export const threadContextKey = (threadId: string) => ["thread", threadId, "context"] as const;
 export const threadGistKey = (threadId: string, policy: string) =>
@@ -43,17 +39,19 @@ export function threadGistQuery(threadId: string, policy: string) {
 }
 
 export async function fetchThreadContext(threadId: string): Promise<ThreadContext> {
-  const response = await apiFetch<ContextResponse>(
-    `/api/v1/mail/threads/${encodeURIComponent(threadId)}/context`,
-  );
+  const response = await mxr().get("/api/v1/mail/threads/{thread_id}/context", {
+    params: { path: { thread_id: threadId } },
+  });
   return response.context;
 }
 
 export async function fetchThreadGist(threadId: string, refresh = false): Promise<ThreadGist> {
-  const query = refresh ? "?refresh=true" : "";
-  const response = await apiFetch<GistResponse>(
-    `/api/v1/mail/threads/${encodeURIComponent(threadId)}/context/gist${query}`,
-  );
+  const response = await mxr().get("/api/v1/mail/threads/{thread_id}/context/gist", {
+    params: {
+      path: { thread_id: threadId },
+      query: { refresh: refresh || undefined },
+    },
+  });
   return response.gist;
 }
 
@@ -62,9 +60,12 @@ export async function fetchThreadGists(
   generate: boolean,
   automated = false,
 ): Promise<ThreadGistBatch> {
-  const response = await apiFetch<GistBatchResponse>("/api/v1/mail/gists", {
-    method: "POST",
-    body: { thread_ids: threadIds, generate, ...(automated ? { automated } : {}) },
+  const response = await mxr().post("/api/v1/mail/gists", {
+    body: {
+      thread_ids: threadIds,
+      generate,
+      ...(automated ? { automated } : {}),
+    },
   });
   return response.batch;
 }

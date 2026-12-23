@@ -26,6 +26,7 @@ mod middleware;
 mod mode_routes;
 mod openapi;
 mod openapi_narrow;
+mod openapi_owner;
 mod openapi_schemas;
 mod place_routes;
 mod promise_routes;
@@ -75,7 +76,6 @@ use envelope_list::{
 use mail_views::{
     MailboxCounts, MailboxPage, MailboxResponse, SearchPage, ThreadContextView, ThreadResponse,
 };
-use mxr_client::ClientError;
 use mxr_compose::{
     frontmatter::{parse_compose_file, render_compose_file, ComposeFrontmatter},
     render::render_markdown,
@@ -91,6 +91,7 @@ use mxr_core::{
     },
 };
 use mxr_protocol::{IpcPayload, Request, ResponseData};
+use mxr_sdk::ClientError;
 use request_types::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -2823,7 +2824,7 @@ async fn system_mailbox_counts_request(
         .map_err(map_bridge_error)
 }
 
-/// Map a `mxr-client` failure onto the bridge's HTTP error vocabulary,
+/// Map a `mxr-sdk` failure onto the bridge's HTTP error vocabulary,
 /// preserving the exact strings the bridge produced before (connect failures
 /// carry the raw io-error text `bridge_error_is_missing_file` inspects; a clean
 /// close stays "connection closed").

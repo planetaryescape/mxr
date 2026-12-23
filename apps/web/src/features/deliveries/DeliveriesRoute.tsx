@@ -103,7 +103,7 @@ export function DeliveriesRoute() {
           {rows.map((delivery) => {
             const title = deliveryTitle(delivery);
             const carrier = delivery.carrier ? carrierName(delivery.carrier) : null;
-            const items = delivery.items.map((item) => item.name).join(", ");
+            const items = (delivery.items ?? []).map((item) => item.name).join(", ");
             const eta = deliveryDay(delivery);
             const detail = [
               items,

@@ -1,0 +1,774 @@
+namespace todos_shared
+
+priv const SIDEBAR_PT: f32 = 216.0
+priv const SIDEBAR_BREAK_PT: f32 = 820.0
+const WIDE_PT: f32 = 860.0
+const DETAIL_PT: f32 = 416.0
+const STATUS_MILLIS: i64 = 6000
+
+fn page_id() -> ui.Id {
+    ui.key("window_root").child("root").child("main")
+}
+
+fn search_id() -> ui.Id {
+    page_id().child("header").child("search_box").child("search")
+}
+
+fn reader_close_id() -> ui.Id {
+    ui.key("window_root").child("reader").child("center").child("sheet").child("bar").child("close")
+}
+
+fn list_scroll_key(tab: FilterTab) -> str {
+    "list_scroll_${tab.to_index()}"
+}
+
+fn list_scroll_id(tab: FilterTab) -> ui.Id {
+    page_id().child("content").child(list_scroll_key(tab))
+}
+
+priv fn bind_keys(mut v: ui.View<Msg>, s: AppState) {
+    let none = ui.Mods {}
+    let shift = ui.Mods { shift: true }
+    let cmd = ui.Mods { cmd: true }
+    let opt = ui.Mods { opt: true }
+    let ctrl = ui.Mods { ctrl: true }
+    let hyper = ui.Mods { cmd: true, shift: true, opt: true, ctrl: true }
+    v.key(.Hotkey { id: 1u32 }, none, .ToggleLauncher)
+    v.key(.Char { ch: 116u32 }, hyper, .ToggleLauncher)
+    v.key(.Char { ch: 84u32 }, hyper, .ToggleLauncher)
+    if s.launcher_open && s.titlebar_inset == 0.0 { return }
+    v.key(.Char { ch: 107u32 }, cmd, .OpenCommandPalette)
+    v.key(.Char { ch: 107u32 }, ctrl, .OpenCommandPalette)
+    v.key(.Char { ch: 102u32 }, cmd, .FocusSearch)
+    v.key(.Char { ch: 114u32 }, cmd, .Refresh)
+    v.key(.Char { ch: 122u32 }, cmd, .UndoLast)
+    v.key(.Char { ch: 100u32 }, cmd, .ToggleSelectedDone)
+    v.key(.Char { ch: 111u32 }, cmd, .OpenEmailSheet)
+    v.key(.Char { ch: 109u32 }, ui.Mods { cmd: true, shift: true }, .ToggleSound)
+    v.key(.Char { ch: 108u32 }, ui.Mods { cmd: true, shift: true }, .ToggleTheme)
+    v.key(.Up, opt, .SidebarPrev)
+    v.key(.Down, opt, .SidebarNext)
+    for i in 0..6u64 {
+        v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .SelectTab { index: i })
+    }
+    v.key(.Char { ch: 55u32 }, cmd, .SelectView { index: 1 })
+    v.key(.Escape, none, .CancelDismiss)
+    if !(s.overlay is .None) { return }
+    v.key(.Char { ch: 106u32 }, none, .SelectNext)
+    v.key(.Char { ch: 107u32 }, none, .SelectPrev)
+    v.key(.Down, none, .SelectNext)
+    v.key(.Up, none, .SelectPrev)
+    v.key(.Home, none, .SelectFirst)
+    v.key(.End, none, .SelectLast)
+    v.key(.Char { ch: 103u32 }, none, .SelectFirst)
+    v.key(.Char { ch: 71u32 }, shift, .SelectLast)
+    v.key(.PageDown, none, .PageDown)
+    v.key(.PageUp, none, .PageUp)
+    v.key(.Char { ch: 100u32 }, ctrl, .PageDown)
+    v.key(.Char { ch: 117u32 }, ctrl, .PageUp)
+    v.key(.Left, none, .InspectorLeft)
+    v.key(.Right, none, .InspectorRight)
+    v.key(.Char { ch: 104u32 }, none, .InspectorLeft)
+    v.key(.Char { ch: 108u32 }, none, .InspectorRight)
+    v.key(.Enter, none, .PrimaryAction)
+    v.key(.Space, none, .ToggleInspectorTab)
+    v.key(.Char { ch: 101u32 }, none, if s.view is .Important { .ArchiveSelectedEmail } else { .ToggleSelectedDone })
+    v.key(.Char { ch: 69u32 }, shift, .ReadArchiveSelectedEmail)
+    v.key(.Char { ch: 98u32 }, none, .OpenSnoozePicker)
+    v.key(.Char { ch: 118u32 }, none, .QuickSnooze { when: "tonight" })
+    v.key(.Char { ch: 109u32 }, none, .QuickSnooze { when: "tomorrow 9am" })
+    v.key(.Char { ch: 100u32 }, none, .QuickSnooze { when: "in 3d" })
+    v.key(.Char { ch: 68u32 }, shift, .OpenDeadlinePicker)
+    v.key(.Char { ch: 119u32 }, none, .QuickSnooze { when: "next week" })
+    v.key(.Char { ch: 44u32 }, none, .OpenEditTodo)
+    v.key(.Char { ch: 120u32 }, none, .OpenCorrectTodo)
+    v.key(.Char { ch: 97u32 }, none, .OpenAddTodoSheet)
+    v.key(.Char { ch: 117u32 }, none, .ToggleSelectedEmailRead)
+    v.key(.Char { ch: 115u32 }, none, .ToggleSelectedEmailStar)
+    v.key(.Char { ch: 35u32 }, shift, .RequestTrashSelectedEmail)
+    v.key(.Char { ch: 35u32 }, none, .RequestTrashSelectedEmail)
+    v.key(.Backspace, none, .RequestTrashSelectedEmail)
+    v.key(.Char { ch: 111u32 }, none, .OpenEmailSheet)
+    v.key(.Char { ch: 114u32 }, none, .Refresh)
+    v.key(.Char { ch: 105u32 }, none, .SelectView { index: 1 })
+    v.key(.Char { ch: 55u32 }, none, .SelectView { index: 1 })
+    v.key(.Char { ch: 116u32 }, none, .SelectView { index: 0 })
+    v.key(.Char { ch: 91u32 }, none, .ToggleSidebar)
+    v.key(.Char { ch: 47u32 }, none, .FocusSearch)
+    v.key(.Char { ch: 63u32 }, shift, .ToggleShortcuts)
+    v.key(.Char { ch: 63u32 }, none, .ToggleShortcuts)
+    v.key(.Char { ch: 122u32 }, none, .UndoLast)
+    for i in 0..6u64 {
+        v.key(.Char { ch: 49u32 + i.to_u32() }, none, .SelectTab { index: i })
+    }
+}
+
+struct RailRow {
+    key: str
+    label: str
+    count: str
+    hint: str
+    dot: Option<ui.Color> = .None
+    active: bool = false
+}
+
+priv fn draw_rail_item(
+    mut v: ui.View<Msg>,
+    row: RailRow,
+    p: Palette,
+    move msg: Msg,
+) {
+    let id = v.scope_id().child(row.key).child("hit")
+    let hovered = v.is_hovered(id)
+    let bg = if row.active {
+        p.card_selected
+    } else if hovered {
+        ui.Color.over_srgb(p.rail, p.text, 0.04)
+    } else {
+        ui.Color.clear()
+    }
+    let row_st = v.style(ui.Style {
+        bg: .Some(bg)
+        radius: 7.0
+        corners: .Squircle
+        focus_for: id
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let hit_st = v.style(ui.Style {
+        color: .Some(ui.Color.clear())
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.clear())
+        pressed_bg: .Some(p.text.with_alpha(0.05))
+        radius: 7.0
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    let lbl_st = text_style(mut v, if row.active { p.text } else { p.secondary }, 13.0, if row.active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+    let cnt_st = text_style(mut v, if row.active { p.text } else { p.muted }, 11.5, ui.FACE_TABULAR_MONO)
+    let hint_st = text_style(mut v, p.muted, 10.5, ui.FACE_TABULAR_MONO)
+    let spoken = if row.count.is_empty() { row.label.clone() } else { "${row.label}, ${row.count}" }
+    v.stack(row.key, ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, style: row_st }) { mut v =>
+        v.button_box("hit", spoken, .Fill, .Fill, hit_st, move msg)
+        v.describe(if row.active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            if row.dot is .Some(ink) {
+                let dot_st = v.style(ui.Style { bg: .Some(ink), corners: .Circle, opacity: if row.active { 1.0 } else { 0.72 } })
+                v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: dot_st })
+                v.decorative()
+            } else {
+                let bar_st = v.style(ui.Style { bg: .Some(if row.active { p.accent } else { p.border_strong }), corners: .Capsule })
+                v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 2.0 }, style: bar_st })
+                v.decorative()
+            }
+            v.text("label", row.label, lbl_st)
+            v.space()
+            if !row.hint.is_empty() && hovered && !row.active {
+                v.text("hint", row.hint, hint_st)
+            }
+            if !row.count.is_empty() {
+                v.text("count", row.count, cnt_st)
+            }
+        }
+    }
+}
+
+priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    let rail_st = v.style(ui.Style {
+        bg: .Some(p.rail)
+        pad: ui.Insets { left: 12.0, top: 14.0 + s.titlebar_inset, right: 12.0, bottom: 12.0, specified: true }
+    })
+    let title_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
+    let sub_st = text_style(mut v, p.muted, 11.5, ui.FACE_REGULAR)
+    let cmd_st = v.style(ui.Style {
+        bg: .Some(p.well)
+        radius: 7.0
+        corners: .Squircle
+    })
+    let cmd_hit_st = v.style(ui.Style {
+        color: .Some(ui.Color.clear())
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(p.text.with_alpha(0.04))
+        pressed_bg: .Some(p.text.with_alpha(0.08))
+        radius: 8.0
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    let cmd_lbl_st = text_style(mut v, p.muted, 12.5, ui.FACE_REGULAR)
+    let sec_pad = ui.Insets { left: 10.0, top: 10.0, right: 10.0, bottom: 4.0, specified: true }
+    let imp_count = if s.important_loaded { "${s.effective_important_total()}" } else { "" }
+
+    v.col("sidebar", ui.Box { w: .Fixed { pt: SIDEBAR_PT }, h: .Fill, gap: 8.0, style: rail_st }) { mut v =>
+        v.row("brand", ui.Box { w: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(4.0, 2.0) }) { mut v =>
+            draw_ring(mut v, s, p)
+            v.col("meta", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                v.text("app", "Email To-Dos", title_st)
+                let sub = if s.in_flight > 0 {
+                    "Saving…"
+                } else if !s.has_loaded {
+                    "Loading…"
+                } else if s.effective_open_count() == 0 {
+                    "Clear runway"
+                } else {
+                    "${s.effective_open_count()} open · ${s.effective_done_count()} done"
+                }
+                v.text("sub", sub, sub_st)
+            }
+        }
+        v.stack("cmd_trigger", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, style: cmd_st }) { mut v =>
+            v.button_box("hit", "Open command palette", .Fill, .Fill, cmd_hit_st, .OpenCommandPalette)
+            v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+                v.text("lbl", "Command…", cmd_lbl_st)
+                v.space()
+                draw_keycap(mut v, "k", "⌘K", p)
+            }
+        }
+        v.col("todos_nav", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.row("h", ui.Box { w: .Fill, pad: sec_pad }) { mut v =>
+                draw_heading(mut v, "t", "TO-DOS", p)
+            }
+            let is_todos = s.view is .Todos
+            draw_rail_item(mut v, RailRow { key: "open", label: "Open", count: if s.has_loaded { "${s.effective_open_count()}" } else { "" }, hint: "1", active: is_todos && s.tab is .AllOpen }, p, .SelectTab { index: 0 })
+            draw_rail_item(mut v, RailRow { key: "now", label: "Now", count: if s.has_loaded { "${s.open_in_band(.Now)}" } else { "" }, hint: "2", dot: .Some(p.band_ink(.Now)), active: is_todos && s.tab is .Now }, p, .SelectTab { index: 1 })
+            draw_rail_item(mut v, RailRow { key: "coming", label: "Coming up", count: if s.has_loaded { "${s.open_in_band(.ComingUp)}" } else { "" }, hint: "3", dot: .Some(p.band_ink(.ComingUp)), active: is_todos && s.tab is .ComingUp }, p, .SelectTab { index: 2 })
+            draw_rail_item(mut v, RailRow { key: "later", label: "Later", count: if s.has_loaded { "${s.open_in_band(.Later)}" } else { "" }, hint: "4", dot: .Some(p.band_ink(.Later)), active: is_todos && s.tab is .Later }, p, .SelectTab { index: 3 })
+            draw_rail_item(mut v, RailRow { key: "whenever", label: "Whenever", count: if s.has_loaded { "${s.open_in_band(.Whenever)}" } else { "" }, hint: "5", dot: .Some(p.band_ink(.Whenever)), active: is_todos && s.tab is .Whenever }, p, .SelectTab { index: 4 })
+            draw_rail_item(mut v, RailRow { key: "done", label: "Done", count: if s.has_loaded { "${s.effective_done_count()}" } else { "" }, hint: "6", dot: .Some(p.band_ink(.Done)), active: is_todos && s.tab is .Done }, p, .SelectTab { index: 5 })
+        }
+        v.col("mail_nav", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.row("h", ui.Box { w: .Fill, pad: sec_pad }) { mut v =>
+                draw_heading(mut v, "m", "MAIL", p)
+            }
+            draw_rail_item(mut v, RailRow { key: "important", label: "Important", count: imp_count, hint: "7", dot: .Some(p.warn), active: s.view is .Important }, p, .SelectView { index: 1 })
+        }
+        v.space()
+        draw_divider(mut v, "rail_foot_rule", p)
+        v.col("rail_utils", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            v.row("u1", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                draw_button(mut v, "shortcuts", "Keys ?", .Quiet, .Fill, true, p, .ToggleShortcuts)
+                draw_button(mut v, "refresh", "Refresh", .Quiet, .Fill, !s.loading, p, .Refresh)
+            }
+            v.row("u2", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                draw_button(mut v, "sound", if s.sound_enabled { "Sound on" } else { "Muted" }, .Quiet, .Fill, true, p, .ToggleSound)
+                draw_button(mut v, "theme", if s.dark_mode { "Light" } else { "Dark" }, .Quiet, .Fill, true, p, .ToggleTheme)
+            }
+        }
+    }
+}
+
+fn draw_horizon(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
+    if s.view is .Important {
+        let urgent: u64 = 0
+        let unread_imp: u64 = 0
+        let read_imp: u64 = 0
+        for item in s.important.items {
+            if s.is_email_hidden(item.message_id) { continue }
+            if item.level == "urgent" {
+                urgent += 1
+            } else if s.is_email_unread(item) {
+                unread_imp += 1
+            } else {
+                read_imp += 1
+            }
+        }
+        let imp_counts: [u64; 3] = [urgent, unread_imp, read_imp]
+        let imp_inks: [ui.Color; 3] = [p.danger, p.warn, p.muted]
+        let imp_keys: [str; 3] = ["imp_urgent", "imp_unread", "imp_read"]
+        let total = urgent + unread_imp + read_imp
+        let parts: u64 = 0
+        for c in imp_counts { if c > 0 { parts += 1 } }
+        let empty_st = v.style(ui.Style { bg: .Some(p.track) })
+        let gaps = if parts > 1 { (parts - 1).to_f32() * 2.0 } else { 0.0 }
+        v.row("horizon", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 }, gap: 2.0 }) { mut v =>
+            v.decorative()
+            if total == 0 {
+                v.rect("empty", ui.Box { w: .Fill, h: .Fill, style: empty_st })
+            }
+            for i in 0..3u64 {
+                if imp_counts[i] == 0 { continue }
+                let seg_st = v.style(ui.Style {
+                    bg: .Some(imp_inks[i])
+                    opacity: if i == 2 { 0.36 } else { 0.92 }
+                    fade_enter: true
+                    fade_exit: true
+                    transition: .Curve(ui.motion.REFLOW.enter)
+                })
+                let share = imp_counts[i].to_f32() / total.to_f32()
+                v.rect(imp_keys[i], ui.Box { w: .Fixed { pt: (width - gaps) * share }, h: .Fill, style: seg_st })
+                v.spring_size()
+            }
+        }
+        return
+    }
+    let bands: [Band; 5] = [.Done, .Now, .ComingUp, .Later, .Whenever]
+    let counts: [u64; 5] = [
+        s.effective_done_count()
+        s.open_in_band(.Now)
+        s.open_in_band(.ComingUp)
+        s.open_in_band(.Later)
+        s.open_in_band(.Whenever)
+    ]
+    let total: u64 = 0
+    let parts: u64 = 0
+    for count in counts {
+        total += count
+        if count > 0 { parts += 1 }
+    }
+    let empty_st = v.style(ui.Style { bg: .Some(p.track) })
+    let gaps = if parts > 1 { (parts - 1).to_f32() * 2.0 } else { 0.0 }
+    v.row("horizon", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 }, gap: 2.0 }) { mut v =>
+        v.decorative()
+        if total == 0 {
+            v.rect("empty", ui.Box { w: .Fill, h: .Fill, style: empty_st })
+        }
+        for i in 0..5u64 {
+            if counts[i] == 0 { continue }
+            let band = bands[i]
+            let active = s.tab is .AllOpen || band == s.tab.band()
+            let seg_st = v.style(ui.Style {
+                bg: .Some(p.band_ink(band))
+                opacity: if active { 0.92 } else { 0.24 }
+                fade_enter: true
+                fade_exit: true
+                transition: .Curve(ui.motion.REFLOW.enter)
+            })
+            let share = counts[i].to_f32() / total.to_f32()
+            v.rect(band.label(), ui.Box { w: .Fixed { pt: (width - gaps) * share }, h: .Fill, style: seg_st })
+            v.spring_size()
+        }
+    }
+}
+
+priv fn draw_compact_nav(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
+    let views: [SwitchItem; 2] = [
+        SwitchItem {
+            label: "To-Dos"
+            count: if s.has_loaded { "${s.effective_open_count()}" } else { "" }
+            width: 82.0
+        }
+        SwitchItem {
+            label: "Important"
+            count: if s.important_loaded { "${s.effective_important_total()}" } else { "" }
+            width: 108.0
+            dot: if s.effective_important_total() > 0 { .Some(p.warn) } else { .None }
+        }
+    ]
+    let pad = ui.Insets { left: if s.titlebar_inset > 0.0 { 78.0 } else { 14.0 }, top: 6.0, right: 14.0, bottom: 2.0, specified: true }
+    v.row("compact_nav", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad }) { mut v =>
+        if width >= SIDEBAR_BREAK_PT {
+            draw_button(mut v, "show_rail", "Sidebar", .Quiet, .Hug, true, p, .ToggleSidebar)
+        }
+        draw_switcher(mut v, "view_switch", views, s.view.to_index(), 34.0, p) { index =>
+            .SelectView { index }
+        }
+        v.space()
+        draw_button(mut v, "cmd", if width < 540.0 { "Menu" } else { "⌘K" }, .Quiet, .Hug, true, p, .OpenCommandPalette)
+        if width >= 540.0 {
+            draw_button(mut v, "theme", if s.dark_mode { "Light" } else { "Dark" }, .Quiet, .Hug, true, p, .ToggleTheme)
+        }
+        draw_button(mut v, "refresh", "Refresh", .Quiet, .Hug, !s.loading, p, .Refresh)
+    }
+    if s.view is .Todos {
+        let band_pad = ui.Insets.xy(10.0, 2.0)
+        let b_w = std.num.max<f32>(52.0, (width - 20.0) / 6.0)
+        let bands: [SwitchItem; 6] = [
+            SwitchItem { label: "Open", count: if s.has_loaded { "${s.effective_open_count()}" } else { "" }, width: b_w }
+            SwitchItem { label: "Now", count: if s.has_loaded { "${s.open_in_band(.Now)}" } else { "" }, width: b_w }
+            SwitchItem { label: "Soon", count: if s.has_loaded { "${s.open_in_band(.ComingUp)}" } else { "" }, width: b_w }
+            SwitchItem { label: "Later", count: if s.has_loaded { "${s.open_in_band(.Later)}" } else { "" }, width: b_w }
+            SwitchItem { label: "Any", count: if s.has_loaded { "${s.open_in_band(.Whenever)}" } else { "" }, width: b_w }
+            SwitchItem { label: "Done", count: if s.has_loaded { "${s.effective_done_count()}" } else { "" }, width: b_w }
+        ]
+        v.row("compact_bands", ui.Box { w: .Fill, align: .Center, pad: band_pad }) { mut v =>
+            draw_switcher(mut v, "band_switch", bands, s.tab.to_index(), 30.0, p) { index =>
+                .SelectTab { index }
+            }
+        }
+    }
+    draw_divider(mut v, "compact_rule", p)
+}
+
+priv fn draw_header(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
+    let roomy = width >= 640.0
+    let title_st = text_style(mut v, p.text, 15.5, ui.FACE_SEMIBOLD)
+    let filtered = !s.search.trim().is_empty()
+    let sub_st = text_style(mut v, if filtered { p.accent } else { p.muted }, 12.5, if filtered { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
+    let view_title = if s.view is .Important {
+        "Important"
+    } else {
+        s.tab.label()
+    }
+    let subtitle = if filtered {
+        if s.view is .Important {
+            let shown = s.visible_important_indices().len()
+            let total = s.important.items.len()
+            "Showing ${shown} of ${total} · filtered"
+        } else {
+            let shown = s.visible_indices().len()
+            let total = if s.tab is .Done { s.effective_done_count() } else if s.tab is .AllOpen { s.effective_open_count() } else { s.open_in_band(s.tab.band()) }
+            "Showing ${shown} of ${total} · filtered"
+        }
+    } else if s.view is .Important {
+        if !s.important_loaded && s.important_loading {
+            "Loading…"
+        } else if !s.important_error.is_empty() && s.important.items.is_empty() {
+            "Could not load important emails"
+        } else if !s.important.headline.is_empty() {
+            s.important.headline.clone()
+        } else {
+            let n = s.effective_important_total()
+            if n == 1 { "1 important email" } else { "${n} important emails" }
+        }
+    } else if !s.has_loaded {
+        if s.load_error.is_empty() { "Reading your to-dos…" } else { "Could not load" }
+    } else if s.effective_open_count() == 0 {
+        "Clear runway"
+    } else if !s.runway.headline.is_empty() {
+        s.runway.headline.clone()
+    } else {
+        s.runway.header.clone()
+    }
+    let pad = if roomy {
+        ui.Insets { left: 20.0, top: 8.0, right: 16.0, bottom: 8.0, specified: true }
+    } else {
+        ui.Insets { left: 14.0, top: 4.0, right: 14.0, bottom: 4.0, specified: true }
+    }
+    let search_w_pt: f32 = if roomy { if width > 900.0 { 248.0 } else { 196.0 } } else { 0.0 }
+    let sub_budget = ((width - search_w_pt - 150.0) / 6.8).to_u64()
+    let group = if roomy {
+        v.open_row("header", ui.Box { w: .Fill, align: .Center, gap: 12.0, pad })
+    } else {
+        v.open_col("header", ui.Box { w: .Fill, gap: 4.0, pad })
+    }
+    if roomy || filtered || s.in_flight > 0 || (s.loading && s.has_loaded) {
+        v.row("heading", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+            if roomy {
+                v.text("title", view_title, title_st)
+            }
+            if filtered || (roomy && sub_budget > 12) {
+                v.text("sub", truncate_line(subtitle, if roomy { sub_budget } else { 36 }), sub_st)
+            }
+            if s.in_flight > 0 {
+                draw_pill(mut v, "saving", "Saving", p.accent, p)
+            } else if (s.loading && s.has_loaded) || (s.important_loading && s.important_loaded) {
+                draw_pill(mut v, "syncing", "Syncing", p.accent, p)
+            }
+        }
+    }
+    let search_w: ui.Sizing = if roomy { .Fixed { pt: search_w_pt } } else { .Fill }
+    v.row("search_box", ui.Box { w: search_w, h: .Fixed { pt: 32.0 }, align: .Center, gap: 4.0 }) { mut v =>
+        v.canvas("glass", ui.Size { w: 14.0, h: 14.0 }) { mut c, _time =>
+            let st = ui.canvas.StrokeStyle { width: 1.45, ink: p.muted, caps: ui.CAP_ROUND }
+            c.arc(ui.canvas.Pt.new(6.0, 6.0), 4.0, 0.0, 6.2831853, st)
+            c.line(ui.canvas.Pt.new(9.2, 9.2), ui.canvas.Pt.new(12.2, 12.2), st)
+        }
+        v.decorative()
+        let field_st = v.style(ui.Style {
+            color: .Some(if s.search.is_empty() { p.muted } else { p.text })
+            bg: .Some(ui.Color.clear())
+            caret_ink: .Some(p.accent)
+            font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+            pad: ui.Insets.xy(4.0, 5.0)
+        })
+        let ph = if !roomy {
+            if s.view is .Important { "Filter important" } else { "Filter to-dos" }
+        } else if s.view is .Important {
+            "Filter important  (/)"
+        } else {
+            "Filter to-dos  (/)"
+        }
+        v.field("search", ph, s.search, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 28.0 }, style: field_st }) { move next =>
+            .SearchChanged { query: move next }
+        }
+        v.on_key(.Enter, ui.Mods {}, .BlurFocus)
+        if !s.search.is_empty() {
+            draw_button(mut v, "clear", "Clear", .Quiet, .Hug, true, p, .ClearSearch)
+        }
+    }
+    v.end(move group)
+}
+
+priv fn draw_no_selection(mut v: ui.View<Msg>, p: Palette) {
+    let panel_st = v.style(ui.Style { bg: .Some(p.panel), pad: ui.Insets.all(28.0) })
+    let text_st = aligned_style(mut v, p.muted, 13.0, ui.FACE_REGULAR, .Center)
+    v.col("no_selection", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: panel_st }) { mut v =>
+        v.text_box("hint", "Select a to-do to inspect its email and actions.", .Fill, .Hug, text_st)
+    }
+}
+
+priv fn draw_content(mut v: ui.View<Msg>, s: AppState, width: f32, height: f32, p: Palette) {
+    let wide = width >= 720.0
+    if s.view is .Important {
+        let visible = s.visible_important_indices()
+        let selected = s.selected_important_index()
+        let show_detail = selected is .Some(_)
+        let group = if wide {
+            v.open_row("content", ui.Box { w: .Fill, h: .Fill })
+        } else {
+            v.open_col("content", ui.Box { w: .Fill, h: .Fill })
+        }
+        let detail_w_pt: f32 = if width > 980.0 { 476.0 } else { DETAIL_PT }
+        let list_w = if wide && show_detail { width - detail_w_pt - 1.0 } else { width }
+        v.scroll("important_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            draw_important_list(mut v, s, visible, selected, list_w, p)
+        }
+        if show_detail {
+            if wide { draw_vdivider(mut v, "split_rule", p) } else { draw_divider(mut v, "split_rule", p) }
+            let detail_h: ui.Sizing = if wide { .Fill } else { .Fixed { pt: std.num.max<f32>(260.0, height * 0.46) } }
+            let detail_w: ui.Sizing = if wide { .Fixed { pt: detail_w_pt } } else { .Fill }
+            v.col("detail_slot", ui.Box { w: detail_w, h: detail_h }) { mut v =>
+                if selected is .Some(index) {
+                    draw_important_detail(mut v, s, s.important.items[index], if wide { detail_w_pt } else { width }, p)
+                }
+            }
+        }
+        v.end(move group)
+        return
+    }
+    let visible = s.visible_indices()
+    let selected = s.selected_item_index()
+    let show_detail = selected is .Some(_)
+    let group = if wide {
+        v.open_row("content", ui.Box { w: .Fill, h: .Fill })
+    } else {
+        v.open_col("content", ui.Box { w: .Fill, h: .Fill })
+    }
+    let detail_w_pt: f32 = if width > 980.0 { 436.0 } else { DETAIL_PT }
+    let list_w = if wide && show_detail { width - detail_w_pt - 1.0 } else { width }
+    v.scroll(list_scroll_key(s.tab), ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        draw_list(mut v, s, visible, selected, list_w, p)
+    }
+    if show_detail {
+        if wide {
+            draw_vdivider(mut v, "split_rule", p)
+        } else {
+            draw_divider(mut v, "split_rule", p)
+        }
+        let detail_h: ui.Sizing = if wide { .Fill } else { .Fixed { pt: std.num.max<f32>(240.0, height * 0.44) } }
+        let detail_w: ui.Sizing = if wide { .Fixed { pt: detail_w_pt } } else { .Fill }
+        v.col("detail_slot", ui.Box { w: detail_w, h: detail_h }) { mut v =>
+            match selected {
+                .Some(index) => draw_detail(mut v, s, s.runway.items[index], index, if wide { detail_w_pt } else { width }, p)
+                .None => draw_no_selection(mut v, p)
+            }
+        }
+    }
+    v.end(move group)
+}
+
+priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
+    if width < 640.0 { return }
+    let scan_st = text_style(mut v, p.muted, 11.0, ui.FACE_REGULAR)
+    let pad = ui.Insets.xy(20.0, 8.0)
+    draw_divider(mut v, "foot_rule", p)
+    v.row("footer", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad }) { mut v =>
+        draw_key_hint(mut v, "H/J/K/L", "Navigate", p)
+        if s.view is .Important {
+            draw_key_hint(mut v, "E", "Archive", p)
+            draw_key_hint(mut v, "A", "Add to-do", p)
+            draw_key_hint(mut v, "U", "Read", p)
+            draw_key_hint(mut v, "S", "Star", p)
+            draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
+            draw_key_hint(mut v, "#", "Trash", p)
+        } else {
+            draw_key_hint(mut v, "E", "Done", p)
+            draw_key_hint(mut v, "⇧D", "Deadline", p)
+            draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
+            draw_key_hint(mut v, ",", "Edit", p)
+            draw_key_hint(mut v, "/", "Search", p)
+        }
+        draw_key_hint(mut v, "⌘K", "Commands", p)
+        draw_key_hint(mut v, "?", "Keys", p)
+        v.space()
+        if s.runway.scanned_messages > 0 && width > 860.0 {
+            v.text("scan", "${s.runway.scanned_messages} emails checked", scan_st)
+        }
+    }
+}
+
+fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
+    if s.status_message.is_empty() { return }
+    let failed = s.status_tone is .Danger
+    let warn = s.status_tone is .Warn
+    let dot_ink = if failed {
+        ui.Color.from_rgb(0xFF7B7Bu32, 1.0)
+    } else if warn {
+        ui.Color.from_rgb(0xF5B041u32, 1.0)
+    } else {
+        ui.Color.from_rgb(0x3DD19Au32, 1.0)
+    }
+    let layer_st = v.style(ui.Style { overlay: true, blocks_input: false })
+    let toast_st = v.style(ui.Style {
+        overlay: true
+        blocks_input: false
+        bg: .Some(p.toast_bg)
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 10.0
+        corners: .Squircle
+        clip_children: true
+        shadow_blur: 28.0
+        shadow_dy: 10.0
+        shadow_alpha: 0.36
+        fade_enter: true
+        fade_exit: true
+        enter_dy: 12.0
+        transition: .Curve(ui.motion.POP.enter)
+    })
+    let dot_st = v.style(ui.Style {
+        bg: .Some(dot_ink)
+        corners: .Circle
+    })
+    let text_st = text_style(mut v, p.toast_text, 13.0, ui.FACE_MEDIUM)
+    let count_st = text_style(mut v, p.toast_muted, 11.5, ui.FACE_TABULAR_MONO)
+    let link_hover = ui.Color.over_srgb(p.toast_bg, p.toast_text, 0.12)
+    let narrow_vp = vp.w < 540.0
+    let align_left_col = vp.w >= 980.0 && s.sidebar_open && !s.launcher_open
+    let toast_w = if align_left_col {
+        std.num.min<f32>(460.0, vp.w - SIDEBAR_PT - 460.0)
+    } else {
+        std.num.min<f32>(480.0, vp.w - 32.0)
+    }
+    let budget = (std.num.max<f32>(110.0, toast_w - 190.0) / 7.2).to_u64()
+    let remain_frac = ui.clamp01(s.status_remaining_secs.to_f32() / 6.0)
+    let bar_track_st = v.style(ui.Style { bg: .Some(p.toast_text.with_alpha(0.10)) })
+    let bar_fill_st = v.style(ui.Style {
+        bg: .Some(dot_ink.with_alpha(0.90))
+        transition: .Curve(ui.motion.DRIFT.enter)
+    })
+    let toast_pad = if align_left_col {
+        ui.Insets { left: SIDEBAR_PT + 20.0, top: 0.0, right: 16.0, bottom: 44.0, specified: true }
+    } else {
+        ui.Insets.xy(16.0, if narrow_vp { 14.0 } else { 44.0 })
+    }
+    let toast_align: ui.Align = if align_left_col { .Start } else { .Center }
+    v.col("toast_layer", ui.Box { w: .Fill, h: .Fill, align: toast_align, justify: .End, pad: toast_pad, style: layer_st }) { mut v =>
+        v.col("toast_${s.status_generation}", ui.Box { w: .Fixed { pt: toast_w }, h: .Hug, style: toast_st }) { mut v =>
+            v.row("row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0, pad: ui.Insets { left: 16.0, top: 8.0, right: 10.0, bottom: 8.0, specified: true } }) { mut v =>
+                v.rect("dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
+                v.decorative()
+                v.text_box("text", truncate_line(s.status_message, budget), .Fill, .Hug, text_st)
+                if !failed && s.status_remaining_secs > 0 {
+                    v.text("secs", "${s.status_remaining_secs}s", count_st)
+                }
+                v.row("links", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+                    let link_st = v.style(ui.Style {
+                        color: .Some(p.toast_accent)
+                        bg: .Some(p.toast_bg)
+                        pressed_bg: .Some(link_hover)
+                        hover_bg: .Some(link_hover)
+                        radius: 6.0
+                        font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
+                        transition: .Curve(ui.motion.SWIFT.enter)
+                    })
+                    if s.can_undo() {
+                        v.button_box("undo", if narrow_vp { "Undo" } else { "Undo Z" }, .Fixed { pt: if narrow_vp { 52.0 } else { 64.0 } }, .Fixed { pt: 28.0 }, link_st, .UndoLast)
+                    }
+                    v.button_box("dismiss", "Close", .Fixed { pt: 52.0 }, .Fixed { pt: 28.0 }, link_st, .DismissStatus)
+                }
+            }
+            if !failed && s.status_remaining_secs > 0 {
+                v.row("countdown", ui.Box { w: .Fill, h: .Fixed { pt: 2.5 }, style: bar_track_st }) { mut v =>
+                    v.decorative()
+                    v.rect("fill", ui.Box { w: .Fixed { pt: toast_w * remain_frac }, h: .Fill, style: bar_fill_st })
+                    v.spring_size()
+                }
+            }
+        }
+    }
+}
+
+pub fn draw(s: AppState, mut v: ui.View<Msg>) {
+    let p = palette(s.dark_mode)
+    let vp = ui.Size { w: v.width(), h: v.height() }
+    let width = std.num.max<f32>(320.0, vp.w)
+    let show_rail = width >= SIDEBAR_BREAK_PT && s.sidebar_open
+    let main_w = if show_rail { width - SIDEBAR_PT - 1.0 } else { width }
+    let root_st = v.style(ui.Style { bg: .Some(p.bg) })
+    bind_keys(mut v, s)
+    v.stack("window_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.row("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+            if show_rail {
+                draw_sidebar(mut v, s, p)
+                draw_vdivider(mut v, "rail_rule", p)
+            }
+            v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                draw_horizon(mut v, s, main_w, p)
+                if !show_rail {
+                    draw_compact_nav(mut v, s, width, p)
+                }
+                draw_header(mut v, s, main_w, p)
+                draw_divider(mut v, "header_rule", p)
+                draw_content(mut v, s, main_w, vp.h, p)
+                draw_footer(mut v, s, main_w, p)
+            }
+        }
+        if s.launcher_open && s.titlebar_inset == 0.0 {
+            draw_web_launcher_overlay(mut v, s, vp, p)
+        }
+        if s.email_modal_open && s.overlay is .None {
+            if s.view is .Important {
+                if s.selected_important_index() is .Some(index) {
+                    draw_important_reader(mut v, s, s.important.items[index], vp, p)
+                }
+            } else if s.selected_item_index() is .Some(index) {
+                draw_reader(mut v, s, s.runway.items[index], index, vp, p)
+            }
+        }
+        draw_active_overlay(mut v, s, vp, p)
+        draw_toast(mut v, s, vp, p)
+    }
+}
+
+pub fn reveal_selected_row(mut w: ui.Scene<Msg>, mut s: AppState) {
+    if s.cmd_reveal && s.overlay is .CommandPalette {
+        s.cmd_reveal = false
+        let sc = ui.key("window_root").child("overlay").child("center").child("sheet").child("cmd_list")
+        let items_id = sc.child("items")
+        let row_key = "cmd_${s.cmd_index}"
+        if w.rect_of(sc) is .Some(view) && w.rect_of(items_id) is .Some(items) && w.rect_of(items_id.child(row_key)) is .Some(row) {
+            let top = view.y + 8.0
+            let bottom = view.y + view.h - 8.0
+            let shift = if row.y < top { row.y - top } else if row.y + row.h > bottom { row.y + row.h - bottom } else { 0.0 }
+            if shift != 0.0 && w.eph.scroll_by(sc, shift, std.num.max<f32>(0.0, items.h - view.h), w.now_ns) {
+                w.invalidate()
+            }
+        }
+        return
+    }
+    if !s.reveal_selection { return }
+    s.reveal_selection = false
+    let (scroll_id, items_id, row_key) = if s.launcher_open {
+        let frame = if s.titlebar_inset == 0.0 {
+            ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame").child("split")
+        } else {
+            ui.key("window_root").child("frame").child("split")
+        }
+        if s.view is .Important {
+            let sc = frame.child("launcher_imp_scroll")
+            (sc, sc.child("important_items"), "imp_${s.selected_important_id}")
+        } else {
+            let sc = frame.child("launcher_todo_scroll")
+            (sc, sc.child("list_items"), "row_${s.selected_id}")
+        }
+    } else if s.view is .Important {
+        let sc = page_id().child("content").child("important_scroll")
+        (sc, sc.child("important_items"), "imp_${s.selected_important_id}")
+    } else {
+        let sc = list_scroll_id(s.tab)
+        (sc, sc.child("list_items"), "row_${s.selected_id}")
+    }
+    let .Some(view) = w.rect_of(scroll_id) else { return }
+    let .Some(items) = w.rect_of(items_id) else { return }
+    let .Some(row) = w.rect_of(items_id.child(row_key)) else { return }
+    let top = view.y + 34.0
+    let bottom = view.y + view.h - 14.0
+    let shift = if row.y < top {
+        row.y - top
+    } else if row.y + row.h > bottom {
+        row.y + row.h - bottom
+    } else {
+        0.0
+    }
+    if shift == 0.0 { return }
+    if w.eph.scroll_by(scroll_id, shift, std.num.max<f32>(0.0, items.h - view.h), w.now_ns) {
+        w.invalidate()
+    }
+}

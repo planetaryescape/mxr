@@ -1,1 +1,1 @@
-export type { DaemonEvent, DaemonEventHandler } from "mxr-client";
+export type { DaemonEvent, DaemonEventHandler } from "mxr-sdk";

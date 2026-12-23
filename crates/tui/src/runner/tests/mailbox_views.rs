@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 #[test]
 fn mutation_reconciliation_failed_event_replays_optimistic_snapshot() {
@@ -169,7 +169,7 @@ fn invite_response_action_arms_pending_send_with_undo_window() {
     );
 
     app.apply(Action::RespondInvite(
-        mxr_client::types::CalendarInviteActionData::Accept,
+        mxr_sdk::types::CalendarInviteActionData::Accept,
     ));
 
     assert!(
@@ -183,7 +183,7 @@ fn invite_response_action_arms_pending_send_with_undo_window() {
     assert_eq!(pending.message_id, envelope.id);
     assert_eq!(
         pending.action,
-        mxr_client::types::CalendarInviteActionData::Accept
+        mxr_sdk::types::CalendarInviteActionData::Accept
     );
     assert!(
         app.pending_mutation_queue.is_empty(),
@@ -202,7 +202,7 @@ fn invite_response_action_arms_pending_send_with_undo_window() {
             dry_run,
         }) => {
             assert_eq!(message_id, &envelope.id);
-            assert_eq!(*action, mxr_client::types::CalendarInviteActionData::Accept);
+            assert_eq!(*action, mxr_sdk::types::CalendarInviteActionData::Accept);
             assert!(!dry_run);
         }
         other => panic!("expected queued RespondInvite request, got {other:?}"),
@@ -235,7 +235,7 @@ fn invite_response_undo_within_window_prevents_send() {
     );
 
     app.apply(Action::RespondInvite(
-        mxr_client::types::CalendarInviteActionData::Accept,
+        mxr_sdk::types::CalendarInviteActionData::Accept,
     ));
     assert!(app.pending_invite_send.is_some());
 

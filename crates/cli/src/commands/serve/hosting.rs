@@ -24,7 +24,7 @@ pub(super) fn normalize_origin(origin: &str) -> anyhow::Result<String> {
 
 pub(super) async fn local(request: Request) -> anyhow::Result<ResponseData> {
     let mut connection =
-        mxr_client::IpcConnection::connect_supervised(&mxr_config::socket_path(), ClientKind::Cli)
+        mxr_sdk::IpcConnection::connect_supervised(&mxr_config::socket_path(), ClientKind::Cli)
             .await?;
     match connection
         .request_response(request, |_| {}, Some(Duration::from_secs(5)))
@@ -233,7 +233,7 @@ pub(super) async fn stop(
         Ok(ResponseData::Status { daemon_pid, .. }) => daemon_pid,
         _ => None,
     };
-    let original_started = original_pid.and_then(mxr_client::process_probe::start_time);
+    let original_started = original_pid.and_then(mxr_sdk::process_probe::start_time);
     if let Ok(identity) = &current {
         anyhow::ensure!(
             identity == &config.workspace,
@@ -337,7 +337,7 @@ async fn owner_stopped(config: &Hosting, pid: Option<u32>, started: Option<&str>
             Some(pid) => {
                 !crate::server::process_is_alive(pid)
                     || started.is_some_and(|before| {
-                        mxr_client::process_probe::start_time(pid)
+                        mxr_sdk::process_probe::start_time(pid)
                             .as_deref()
                             .is_some_and(|current| current != before)
                     })

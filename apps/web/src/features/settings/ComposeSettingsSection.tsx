@@ -3,8 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { ConfirmDelete, Field, SelectSetting } from "./settingsParts";
-import { apiFetch } from "@/api/client";
-import type { components } from "@/api/generated";
+import { mxr } from "@/api/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,22 +11,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { fetchAccounts, setDefaultAccount } from "@/features/accounts/api";
 import { useUiPrefs, type ComposeEditor, type UndoSendSeconds } from "@/state/uiPrefsStore";
 import { SectionHeading } from "@/components/SectionHeading";
-import type { LlmConfig } from "./LlmSettingsSection";
-
-interface Signature {
-  id: string;
-  name: string;
-  body: string;
-  created_at?: string;
-  updated_at?: string;
-}
-
-interface SignatureDefault {
-  kind: "new" | "reply";
-  account_id?: string | null;
-  from_email?: string | null;
-  signature: Signature;
-}
 
 export function ComposeSettingsSection() {
   const qc = useQueryClient();
@@ -52,21 +35,17 @@ export function ComposeSettingsSection() {
   });
   const llmConfig = useQuery({
     queryKey: ["llm-config"],
-    queryFn: () => apiFetch<{ config: LlmConfig }>("/api/v1/platform/llm/config"),
+    queryFn: () => mxr().get("/api/v1/platform/llm/config"),
   });
   const composeModels = useQuery({
     queryKey: ["compose-models"],
-    queryFn: () =>
-      apiFetch<{ models: components["schemas"]["AssistantModelsData"] }>(
-        "/api/v1/mail/compose/models",
-      ),
+    queryFn: () => mxr().get("/api/v1/mail/compose/models"),
   });
   const saveComposeModel = useMutation({
     mutationFn: (model: string) => {
       const config = llmConfig.data?.config;
       if (!config) throw new Error("Language model settings are not loaded");
-      return apiFetch("/api/v1/platform/llm/config", {
-        method: "POST",
+      return mxr().post("/api/v1/platform/llm/config", {
         body: { ...config, compose_model: model },
       });
     },
@@ -314,29 +293,23 @@ export function ComposeSettingsSection() {
 }
 
 function fetchSignatures() {
-  return apiFetch<{ signatures: Signature[] }>("/api/v1/mail/signatures");
+  return mxr().get("/api/v1/mail/signatures");
 }
 
 function fetchSignatureDefaults() {
-  return apiFetch<{ defaults: SignatureDefault[] }>("/api/v1/mail/signature-defaults");
+  return mxr().get("/api/v1/mail/signature-defaults");
 }
 
 function saveSignature(name: string, body: string) {
-  return apiFetch<{ signature: Signature }>("/api/v1/mail/signatures", {
-    method: "POST",
-    body: { name, body },
-  });
+  return mxr().post("/api/v1/mail/signatures", { body: { name, body } });
 }
 
 function deleteSignature(name: string) {
-  return apiFetch<unknown>(`/api/v1/mail/signatures/${encodeURIComponent(name)}`, {
-    method: "DELETE",
+  return mxr().del("/api/v1/mail/signatures/{name}", {
+    params: { path: { name } },
   });
 }
 
 function setSignatureDefault(input: { name: string; kind: "new" | "reply" }) {
-  return apiFetch<unknown>("/api/v1/mail/signatures/default", {
-    method: "POST",
-    body: input,
-  });
+  return mxr().post("/api/v1/mail/signatures/default", { body: input });
 }

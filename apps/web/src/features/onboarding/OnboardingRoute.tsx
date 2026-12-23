@@ -306,7 +306,9 @@ export function OnboardingRoute() {
           {provider === "gmail" ? (
             <div className="mt-4 max-w-md space-y-2">
               <div className="rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground">
-                <p className="font-medium text-foreground">Recommended: use your own Google OAuth client</p>
+                <p className="font-medium text-foreground">
+                  Recommended: use your own Google OAuth client
+                </p>
                 <p className="mt-1">
                   Creating your own free Google OAuth client keeps quota and app access under your
                   own Google Cloud project. While your Google Cloud app is in Testing mode, Google
@@ -379,7 +381,10 @@ export function OnboardingRoute() {
                 Using the bundled Google sign-in? Expect an unverified-app warning:
               </p>
               <ol className="mt-1 list-decimal space-y-0.5 pl-4">
-                <li>When Google shows &ldquo;Google hasn&apos;t verified this app&rdquo;, click Advanced.</li>
+                <li>
+                  When Google shows &ldquo;Google hasn&apos;t verified this app&rdquo;, click
+                  Advanced.
+                </li>
                 <li>Click Go to mxr (unsafe) at the bottom of the screen.</li>
                 <li>Accept the requested mail permissions and click Continue.</li>
               </ol>

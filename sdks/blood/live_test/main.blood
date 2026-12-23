@@ -1,0 +1,120 @@
+namespace mxr_sdk_live_test
+
+priv fn fail_msg(msg: str) -> u8 needs { std.sys.Stdio } {
+    let _ = try {
+        std.sys.Stdio.write_err_bytes(std.bytes.of_str("${msg}\n").view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    1u8
+}
+
+priv fn run_live() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Unix } {
+    let client = match mxr_sdk.connect(.None) {
+        .Ok(c) => move c
+        .Err(err) => return fail_msg("connect failed: ${err.message()}")
+    }
+    defer client.close()
+
+    if !mxr_sdk.is_protocol_compatible(
+        mxr_sdk.IPC_PROTOCOL_VERSION,
+        mxr_sdk.MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+        client.identity.protocol_version,
+        client.identity.protocol_version,
+    ) {
+        return fail_msg("incompatible daemon protocol ${client.identity.protocol_version}")
+    }
+
+    if client.ping() is .Err(err) {
+        return fail_msg("ping failed: ${err.message()}")
+    }
+
+    let st = match client.status() {
+        .Ok(s) => move s
+        .Err(err) => return fail_msg("status failed: ${err.message()}")
+    }
+    if st.protocol_version < mxr_sdk.MIN_COMPATIBLE_IPC_PROTOCOL_VERSION {
+        return fail_msg("unexpected status protocol_version ${st.protocol_version}")
+    }
+
+    let ws = match client.pin_workspace() {
+        .Ok(w) => move w
+        .Err(err) => return fail_msg("pin_workspace failed: ${err.message()}")
+    }
+    if ws.workspace_id.is_empty() {
+        return fail_msg("daemon returned empty workspace_id")
+    }
+    if client.verify_workspace(ws) is .Err(err) {
+        return fail_msg("verify_workspace failed: ${err.message()}")
+    }
+
+    if client.list_accounts() is .Err(err) {
+        return fail_msg("list_accounts failed: ${err.message()}")
+    }
+    if client.get_todo_runway(.None, false) is .Err(err) {
+        return fail_msg("get_todo_runway failed: ${err.message()}")
+    }
+    if client.get_now(.None) is .Err(err) {
+        return fail_msg("get_now failed: ${err.message()}")
+    }
+    if client.search("inbox", 10u32, 0u32, .None) is .Err(err) {
+        return fail_msg("search failed: ${err.message()}")
+    }
+    if client.list_drafts() is .Err(err) {
+        return fail_msg("list_drafts failed: ${err.message()}")
+    }
+    let resolved = match client.resolve_time("tomorrow 9am") {
+        .Ok(r) => move r
+        .Err(err) => return fail_msg("resolve_time failed: ${err.message()}")
+    }
+    if resolved.at.is_empty() {
+        return fail_msg("resolve_time returned empty timestamp")
+    }
+
+    if client.poll_event(50u64) is .Err(err) {
+        return fail_msg("poll_event failed: ${err.message()}")
+    }
+
+    let ev_stream = match client.open_event_stream() {
+        .Ok(s) => move s
+        .Err(err) => return fail_msg("open_event_stream failed: ${err.message()}")
+    }
+    defer ev_stream.close()
+    if ev_stream.poll_event(50u64) is .Err(err) {
+        return fail_msg("event stream poll_event failed: ${err.message()}")
+    }
+
+    let bad_opts = mxr_sdk.ConnectOptions {
+        target: client.target.clone()
+        expected_workspace: .Some(mxr_sdk.WorkspacePin {
+            workspace_id: "nonexistent-workspace-id"
+            recovery_generation: "0"
+        })
+        verify_workspace_on_connect: true
+    }
+    let mismatch = mxr_sdk.connect_with(move bad_opts)
+    match move mismatch {
+        .Err(.WorkspaceConflict { .. }) => {}
+        .Err(err) => return fail_msg("expected WorkspaceConflict, got: ${err.message()}")
+        .Ok(other) => {
+            other.close()
+            return fail_msg("expected WorkspaceConflict, but connect succeeded")
+        }
+    }
+
+    let summary = "live uds ok protocol=${client.identity.protocol_version} version=${st.version} workspace=${ws.workspace_id}\n"
+    let _ = try {
+        std.sys.Stdio.write_out(std.bytes.of_str(summary).view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run_live()
+    }
+}

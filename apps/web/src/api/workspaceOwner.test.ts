@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { api, apiFetch } from "./client";
+import { mxr } from "./client";
 import {
   observeWorkspace,
   resetWorkspaceOwnerForTest,
@@ -48,7 +48,9 @@ test("late same-target A read cannot replace selected B", async () => {
     "fetch",
     vi.fn<typeof globalThis.fetch>(() => late.promise),
   );
-  const pending = apiFetch("/api/v1/mail/accounts").catch((error: unknown) => error);
+  const pending = mxr()
+    .get("/api/v1/platform/accounts")
+    .catch((error: unknown) => error);
   await Promise.resolve();
   observeWorkspace({ target: fixture.target, workspace: b });
   late.resolve(response(a));
@@ -72,11 +74,12 @@ test("queued ordinary mutation does not invoke its callback after owner transiti
   expect(mutate).not.toHaveBeenCalled();
 });
 
-test("typed request cannot attach selected target's token to its earlier base URL", async () => {
+test("a client from the earlier target cannot send after the target moves", async () => {
+  const earlier = mxr();
   fixture.target = "http://127.0.0.1:8888";
-  observeWorkspace({ target: fixture.target, workspace: b });
   const fetch = vi.fn<typeof globalThis.fetch>(async () => response(b));
-  await expect(api.GET("/api/v1/platform/accounts", { fetch })).rejects.toBeInstanceOf(
+  vi.stubGlobal("fetch", fetch);
+  await expect(earlier.get("/api/v1/platform/accounts")).rejects.toBeInstanceOf(
     WorkspaceConflictError,
   );
   expect(fetch).not.toHaveBeenCalled();

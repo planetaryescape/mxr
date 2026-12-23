@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { LlmRoutesPanel, type LlmFeatureStatus, type LlmKeyStatus } from "./LlmRoutesPanel";
+import { LlmRoutesPanel } from "./LlmRoutesPanel";
 import { Field } from "./settingsParts";
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import { isGistQuery } from "@/features/thread/context/api";
 import { PageSkeleton } from "@/components/PageParts";
 import { Alert } from "@/components/ui/alert";
@@ -29,20 +29,7 @@ export type LlmConfig = components["schemas"]["LlmConfigData"];
 type LlmOverrideKey = (typeof llmOverrideFeatures)[number]["key"];
 type LlmOverrideConfig = components["schemas"]["LlmOverrideData"];
 
-interface LlmStatus {
-  enabled: boolean;
-  provider: string;
-  model: string;
-  configured_model: string;
-  base_url: string | null;
-  api_key_env: string | null;
-  api_key_present: boolean;
-  context_window: number;
-  supports_streaming: boolean;
-  request_timeout_secs: number;
-  features?: LlmFeatureStatus[];
-  keys?: LlmKeyStatus[];
-}
+type LlmStatus = components["schemas"]["LlmStatusSnapshot"];
 
 const defaultLlmConfig: LlmConfig = {
   enabled: false,
@@ -67,11 +54,11 @@ export function LlmSettingsSection() {
   const qc = useQueryClient();
   const config = useQuery({
     queryKey: ["llm-config"],
-    queryFn: () => apiFetch<{ config: LlmConfig }>("/api/v1/platform/llm/config"),
+    queryFn: () => mxr().get("/api/v1/platform/llm/config"),
   });
   const status = useQuery({
     queryKey: ["llm-status"],
-    queryFn: () => apiFetch<{ status: LlmStatus }>("/api/v1/platform/llm/status"),
+    queryFn: () => mxr().get("/api/v1/platform/llm/status"),
   });
   const [draft, setDraft] = useState<LlmConfig | null>(null);
   const draftHeld = useHeldPending(draft === null);
@@ -89,11 +76,7 @@ export function LlmSettingsSection() {
   }, [config.data?.config, configUnsupported, currentStatus]);
 
   const save = useMutation({
-    mutationFn: (body: LlmConfig) =>
-      apiFetch<{ config: LlmConfig }>("/api/v1/platform/llm/config", {
-        method: "POST",
-        body,
-      }),
+    mutationFn: (body: LlmConfig) => mxr().post("/api/v1/platform/llm/config", { body }),
     onSuccess: (saved) => {
       setDraft(saved.config);
       toast.success("LLM config saved");

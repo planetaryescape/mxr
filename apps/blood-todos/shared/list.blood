@@ -1,0 +1,327 @@
+namespace todos_shared
+
+const ROW_BAR_MAX: f32 = 220.0
+
+fn kind_label(kind: str) -> str {
+    if kind == "payment_failed" { return "Payment failed" }
+    if kind == "bill" { return "Bill" }
+    if kind == "renewal" { return "Renewal" }
+    if kind == "document" { return "Document" }
+    if kind == "lease" { return "Lease" }
+    if kind == "return" { return "Return" }
+    if kind == "rsvp" { return "RSVP" }
+    if kind == "verify" { return "Security" }
+    if kind == "sign" { return "Sign" }
+    if kind == "promise" { return "Promise" }
+    "Task"
+}
+
+fn kind_ink(kind: str, p: Palette) -> ui.Color {
+    if kind == "payment_failed" { return p.danger }
+    if kind == "bill" { return p.warn }
+    if kind == "verify" { return p.accent }
+    if kind == "promise" { return p.later }
+    p.secondary
+}
+
+fn truncate_line(text: str, max_chars: u64) -> str {
+    if max_chars < 4 { return text.clone() }
+    let count: u64 = 0
+    let cut_byte: u64 = 0
+    let pos: u64 = 0
+    while pos < text.len() {
+        let dec = std.text.decode_char(text, pos)
+        if dec.len == 0 { break }
+        if count == max_chars - 1 { cut_byte = pos }
+        count += 1
+        pos += dec.len
+    }
+    if count <= max_chars { return text.clone() }
+    let out = text[0u64..cut_byte].trim()
+    out.push("…")
+    move out
+}
+
+priv fn section_title(item: TodoItem) -> str {
+    match item.band {
+        .ComingUp => if item.week_label.is_empty() { "COMING UP" } else { "COMING UP · ${item.week_label}" }
+        .Done => "DONE THIS WEEK"
+        .Now => "NOW"
+        .Later => "LATER"
+        .Whenever => "WHENEVER"
+    }
+}
+
+fn row_actor(item: TodoItem) -> str {
+    if !item.person_label.is_empty() { return sentence_case(item.person_label) }
+    if !item.counterparty.is_empty() { return sentence_case(item.counterparty) }
+    ""
+}
+
+fn row_meta(item: TodoItem) -> str {
+    let actor = row_actor(item)
+    let when = if item.when_label.is_empty() { "no date" } else { item.when_label }
+    if actor.is_empty() { return sentence_case(when) }
+    "${actor} · ${when}"
+}
+
+priv fn primary_datum(item: TodoItem, done: bool, p: Palette) -> (str, ui.Color, u8) {
+    if !item.amount_display.is_empty() {
+        let ink = if done { p.muted } else if item.overdue || item.kind == "payment_failed" { p.danger } else { p.warn }
+        return (item.amount_display.clone(), ink, ui.FACE_TABULAR_MONO)
+    }
+    if done {
+        return ("Done", p.ok, ui.FACE_MEDIUM)
+    }
+    if item.overdue {
+        let txt = if item.when_label.is_empty() { "Overdue" } else { truncate_line(item.when_label, 22) }
+        return (move txt, p.danger, ui.FACE_SEMIBOLD)
+    }
+    if !item.when_label.is_empty() && item.when_label != "no date" {
+        let ink = if item.band is .Now { p.accent } else { p.muted }
+        return (truncate_line(item.when_label, 24), ink, ui.FACE_TABULAR_MONO)
+    }
+    ("", p.muted, ui.FACE_REGULAR)
+}
+
+priv fn draw_runway_bar(mut v: ui.View<Msg>, item: TodoItem, width: f32, p: Palette) {
+    let used = ui.clamp01(item.runway_pct)
+    let ink = if item.overdue { p.danger } else if used > 0.6 { p.warn } else { p.accent }
+    let track_st = v.style(ui.Style { bg: .Some(p.track), corners: .Capsule, clip_children: true })
+    let fill_st = v.style(ui.Style { bg: .Some(ink), corners: .Capsule })
+    let fill_w = if used * width < 3.0 { 3.0 } else { used * width }
+    v.row("runway", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 2.0 }, style: track_st }) { mut v =>
+        v.decorative()
+        v.rect("used", ui.Box { w: .Fixed { pt: fill_w }, h: .Fill, style: fill_st })
+    }
+}
+
+priv fn draw_row(mut v: ui.View<Msg>, s: AppState, raw_item: TodoItem, index: u64, selected: bool, show_rule: bool, width: f32, p: Palette) {
+    let item = s.effective_todo(raw_item)
+    let done = s.is_item_done(item)
+    let accent = if done { p.ok } else if item.overdue { p.danger } else { kind_ink(item.kind, p) }
+    let open_id = v.scope_id().child("row_${item.id}").child("open")
+    let hovered = v.is_hovered(open_id)
+    let wash = v.spring("done_wash_${item.id}", if done && s.optimistic_done.contains(item.id) { 1.0 } else { 0.0 }, ui.motion.DRIFT)
+    let base_bg = if selected {
+        p.card_selected
+    } else if hovered {
+        ui.Color.over_srgb(p.bg, p.text, 0.032)
+    } else {
+        ui.Color.clear()
+    }
+    let row_bg = if wash > 0.01 { ui.Color.over_srgb(p.bg, p.ok, 0.10 * wash) } else { base_bg }
+    let row_st = v.style(ui.Style {
+        bg: .Some(row_bg)
+        opacity: if done && !selected { 0.64 } else { 1.0 }
+        focus_for: open_id
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let hit_st = v.style(ui.Style {
+        color: .Some(ui.Color.clear())
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.clear())
+        pressed_bg: .Some(p.text.with_alpha(0.035))
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    let rail_st = v.style(ui.Style {
+        bg: .Some(if selected { accent } else if item.overdue && !done { p.danger.with_alpha(0.75) } else { ui.Color.clear() })
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let title_st = text_style(mut v, if done { p.muted } else { p.text }, 14.5, ui.FACE_SEMIBOLD)
+    let kind_st = text_style(mut v, accent, 12.0, ui.FACE_SEMIBOLD)
+    let actor_st = text_style(mut v, if done { p.muted } else { p.secondary }, 12.5, ui.FACE_REGULAR)
+    let ok_st = text_style(mut v, p.ok, 12.0, ui.FACE_SEMIBOLD)
+    let (datum_text, datum_ink, datum_face) = primary_datum(item, done, p)
+    let datum_size: f32 = if !item.amount_display.is_empty() { 14.5 } else { 12.0 }
+    let datum_st = aligned_style(mut v, datum_ink, datum_size, datum_face, .Right)
+    let datum_w = if datum_text.is_empty() { 0.0 } else { v.measure_text(datum_text, ui.Font.sized(datum_size, datum_face)) + 6.0 }
+    let main_w = std.num.max<f32>(120.0, width - 36.0 - 34.0 - 16.0)
+    let title_chars = ((main_w - datum_w - 14.0) / 7.8).to_u64()
+    let actor_str = row_actor(item)
+    let extra_when = if !item.amount_display.is_empty() && !item.when_label.is_empty() && item.when_label != "no date" {
+        " · ${item.when_label}"
+    } else {
+        ""
+    }
+    let secondary_line = if actor_str.is_empty() {
+        if extra_when.is_empty() { "" } else { item.when_label.clone() }
+    } else {
+        "${actor_str}${extra_when}"
+    }
+    let looks_reserve: f32 = if !item.looks_done_reason.is_empty() && !done { 92.0 } else { 0.0 }
+    let sec_chars = (std.num.max<f32>(40.0, main_w - 96.0 - looks_reserve) / 7.2).to_u64()
+    let spoken = if item.overdue && !done { "${item.title}, ${row_meta(item)}, Overdue" } else { "${item.title}, ${row_meta(item)}" }
+
+    v.col("row_${item.id}", ui.Box { w: .Fill }) { mut v =>
+        v.stack("frame", ui.Box { w: .Fill, style: row_st }) { mut v =>
+            v.button_box("open", spoken, .Fill, .Fill, hit_st, .SelectItem { index })
+            v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            v.row("line", ui.Box { w: .Fill, align: .Start }) { mut v =>
+                v.rect("rail", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: rail_st })
+                v.decorative()
+                let pad = ui.Insets { left: 14.0, top: 10.0, right: 18.0, bottom: 10.0, specified: true }
+                v.row("body", ui.Box { w: .Fill, align: .Start, gap: 10.0, pad }) { mut v =>
+                    draw_check(mut v, s, item, index, p)
+                    v.col("main", ui.Box { w: .Fill, gap: 5.0, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.row("head", ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+                            v.text_box("title", truncate_line(item.title, title_chars), .Fill, .Hug, title_st)
+                            if datum_w > 0.0 {
+                                v.text_box("datum", datum_text, .Fixed { pt: datum_w }, .Hug, datum_st)
+                            }
+                        }
+                        v.row("meta", ui.Box { w: .Fill, align: .Center, gap: 7.0 }) { mut v =>
+                            draw_kind_glyph(mut v, item.kind, accent)
+                            v.text("kind", kind_label(item.kind), kind_st)
+                            if !secondary_line.is_empty() {
+                                v.text("sep", "·", actor_st)
+                                v.text("facts", truncate_line(secondary_line, sec_chars), actor_st)
+                            }
+                            v.space()
+                            if !item.looks_done_reason.is_empty() && !done {
+                                v.text("looks", "Looks done", ok_st)
+                            }
+                        }
+                        if item.runway_pct >= 0.0 && !done {
+                            draw_runway_bar(mut v, item, if main_w < ROW_BAR_MAX { main_w } else { ROW_BAR_MAX }, p)
+                        }
+                    }
+                }
+            }
+        }
+        if show_rule {
+            v.row("hair", ui.Box { w: .Fill, pad: ui.Insets { left: 58.0, top: 0.0, right: 20.0, bottom: 0.0, specified: true } }) { mut v =>
+                draw_divider(mut v, "rule", p)
+            }
+        }
+    }
+}
+
+priv fn draw_section(mut v: ui.View<Msg>, item: TodoItem, count: u64, first: bool, p: Palette) {
+    let title = section_title(item)
+    let title_st = text_style(mut v, p.muted, 11.0, ui.FACE_SEMIBOLD)
+    let count_st = text_style(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO)
+    let dot_st = v.style(ui.Style { bg: .Some(p.band_ink(item.band)), corners: .Circle })
+    let pad = ui.Insets { left: 20.0, top: if first { 16.0 } else { 24.0 }, right: 20.0, bottom: 6.0, specified: true }
+    v.row("section_${title}", ui.Box { w: .Fill, align: .Center, gap: 7.0, pad }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: dot_st })
+        v.decorative()
+        v.text("title", title, title_st)
+        v.text("count", "${count}", count_st)
+    }
+}
+
+priv fn draw_sanctuary(mut v: ui.View<Msg>, s: AppState, title: str, detail: str, celebrate: bool, retry: bool, clear_search: bool, view_open: bool, p: Palette) {
+    let wrap_st = v.style(ui.Style {
+        pad: ui.Insets.xy(36.0, 52.0)
+        fade_enter: true
+        enter_dy: 8.0
+        transition: .Curve(ui.motion.GLIDE.enter)
+    })
+    let title_st = aligned_style(mut v, p.text, if celebrate { 24.0 } else { 18.0 }, if celebrate { ui.FACE_LIGHT } else { ui.FACE_SEMIBOLD }, .Center)
+    let detail_st = aligned_style(mut v, p.secondary, 13.5, ui.FACE_REGULAR, .Center)
+    let ledger_st = aligned_style(mut v, p.muted, 12.0, ui.FACE_TABULAR_MONO, .Center)
+    v.col("message", ui.Box { w: .Fill, gap: 12.0, align: .Center, style: wrap_st }) { mut v =>
+        if celebrate { draw_horizon_sanctuary(mut v, p) }
+        v.text_box("title", title, .Fill, .Hug, title_st)
+        if !detail.is_empty() { v.text_box("detail", detail, .Fill, .Hug, detail_st) }
+        if celebrate {
+            let done_week = s.effective_done_count()
+            let stats = if s.runway.scanned_messages > 0 && done_week > 0 {
+                "${done_week} completed this week  ·  ${s.runway.scanned_messages} emails quietly filtered"
+            } else if done_week > 0 {
+                "${done_week} completed this week"
+            } else if s.runway.scanned_messages > 0 {
+                "${s.runway.scanned_messages} emails quietly filtered"
+            } else {
+                ""
+            }
+            if !stats.is_empty() {
+                v.rect("sp", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 6.0 } })
+                v.text_box("ledger", stats, .Fill, .Hug, ledger_st)
+            }
+        }
+        if retry { draw_button(mut v, "retry", "Try again", .Primary, .Fixed { pt: 112.0 }, true, p, .Refresh) }
+        if clear_search { draw_button(mut v, "clear_search", "Clear search", .Primary, .Fixed { pt: 124.0 }, true, p, .ClearSearch) }
+        if view_open { draw_button(mut v, "view_open", "Show all open (${s.effective_open_count()})", .Plain, .Hug, true, p, .SelectTab { index: 0 }) }
+    }
+}
+
+priv fn draw_empty(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    let query = s.search.trim()
+    if !query.is_empty() {
+        draw_sanctuary(mut v, s, "No to-dos match “${truncate_line(query, 32)}”", "Clear the filter to see all to-dos in this view.", false, false, true, false, p)
+        return
+    }
+    let upcoming = if s.runway.next_surface_title.is_empty() {
+        ""
+    } else {
+        "Next up: ${s.runway.next_surface_title} (${s.runway.next_surface_label})"
+    }
+    if s.tab is .AllOpen || (s.tab is .Now && s.effective_open_count() == 0) {
+        let detail = if upcoming.is_empty() {
+            if s.runway.empty_state.is_empty() { "Everything email asked of you is handled." } else { s.runway.empty_state }
+        } else {
+            upcoming
+        }
+        draw_sanctuary(mut v, s, "Clear runway", detail, true, false, false, false, p)
+        return
+    }
+    let title = match s.tab {
+        .Done => "Nothing ticked off this week yet"
+        .Now => "Nothing needs you now"
+        _ => "Nothing in ${s.tab.label()}"
+    }
+    let has_other_open = s.effective_open_count() > 0 && !(s.tab is .AllOpen)
+    draw_sanctuary(mut v, s, title, upcoming, s.tab is .Now, false, false, has_other_open, p)
+}
+
+priv fn draw_loading(mut v: ui.View<Msg>, width: f32, p: Palette) {
+    v.col("loading_wrap", ui.Box { w: .Fill, gap: 18.0, pad: ui.Insets.xy(22.0, 24.0) }) { mut v =>
+        draw_heading(mut v, "loading_title", "Reading your to-dos", p)
+        for i in 0..4u64 {
+            v.col_at("loading", i, ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                draw_skeleton_lines(mut v, "lines", std.num.max<f32>(120.0, width - 44.0), [0.52, 0.34], p)
+                draw_divider(mut v, "rule", p)
+            }
+        }
+    }
+}
+
+fn draw_list(mut v: ui.View<Msg>, s: AppState, visible: Vec<u64>, selected: Option<u64>, width: f32, p: Palette) {
+    v.col("list_items", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 20.0, specified: true } }) { mut v =>
+        if !s.has_loaded {
+            if s.load_error.is_empty() {
+                draw_loading(mut v, width, p)
+            } else {
+                draw_sanctuary(mut v, s, "Could not load your to-dos", s.load_error, false, true, false, false, p)
+            }
+            return
+        }
+        if visible.is_empty() {
+            draw_empty(mut v, s, p)
+            return
+        }
+        let last_title = ""
+        for at in 0..visible.len() {
+            let index = visible[at]
+            let item = s.runway.items[index]
+            let title = section_title(item)
+            if title != last_title {
+                let count: u64 = 0
+                for k in at..visible.len() {
+                    if section_title(s.runway.items[visible[k]]) != title { break }
+                    count += 1
+                }
+                draw_section(mut v, item, count, at == 0, p)
+                last_title = move title
+            }
+            let is_selected = match selected {
+                .Some(sel) => sel == index
+                .None => false
+            }
+            let same_next = at + 1 < visible.len() && section_title(s.runway.items[visible[at + 1]]) == section_title(item)
+            draw_row(mut v, s, item, index, is_selected, same_next, width, p)
+        }
+    }
+}

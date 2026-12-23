@@ -8,8 +8,7 @@ import {
   type SetStateAction,
 } from "react";
 import { toast } from "sonner";
-import { apiFetch } from "@/api/client";
-import type { components } from "@/api/generated";
+import { mxr } from "@/api/client";
 
 import {
   addedSpans,
@@ -160,10 +159,7 @@ export function useDraftAssist({ intent, draftRef, setDraft, setDirty }: DraftAs
   const [model, setModel] = useState<string | undefined>();
   const models = useQuery({
     queryKey: ["compose-models"],
-    queryFn: () =>
-      apiFetch<{ models: components["schemas"]["AssistantModelsData"] }>(
-        "/api/v1/mail/compose/models",
-      ),
+    queryFn: () => mxr().get("/api/v1/mail/compose/models"),
   });
   const defaultModel = models.data?.models?.current ?? "";
 

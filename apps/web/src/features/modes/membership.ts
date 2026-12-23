@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 
 type Schemas = components["schemas"];
@@ -8,7 +8,6 @@ export type ThreadModes = Schemas["ThreadModesData"];
 export type ModeMembership = Schemas["ModeMembershipData"];
 export type ModeKind = Schemas["ModeKindData"];
 export type ScreenerQuestion = Schemas["ScreenerQuestionData"];
-type MembershipResponse = Extract<Schemas["ResponseData"], { kind: "ModeMembership" }>;
 
 export const MEMBERSHIP_MAX_THREADS = 100;
 
@@ -17,9 +16,11 @@ export const MEMBERSHIP_KEY = ["mode-membership"] as const;
 const MEMBERSHIP_EVIDENCE_LIMIT = 0;
 
 export async function fetchMembership(threadId: string): Promise<ThreadModes | null> {
-  const answer = await apiFetch<MembershipResponse>(
-    `/api/v1/mail/modes/membership?thread_id=${encodeURIComponent(threadId)}&limit=${MEMBERSHIP_EVIDENCE_LIMIT}`,
-  );
+  const answer = await mxr().get("/api/v1/mail/modes/membership", {
+    params: {
+      query: { thread_id: threadId, limit: MEMBERSHIP_EVIDENCE_LIMIT },
+    },
+  });
   return answer.threads[0] ?? null;
 }
 
@@ -30,8 +31,7 @@ export async function fetchMemberships(threadIds: readonly string[]): Promise<Th
   }
   const answers = await Promise.all(
     chunks.map((chunk) =>
-      apiFetch<MembershipResponse>("/api/v1/mail/modes/membership", {
-        method: "POST",
+      mxr().post("/api/v1/mail/modes/membership", {
         body: { thread_ids: chunk, limit: MEMBERSHIP_EVIDENCE_LIMIT },
       }),
     ),

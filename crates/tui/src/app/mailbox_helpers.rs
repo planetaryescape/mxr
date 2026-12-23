@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 fn normalized_email(addr: &mxr_core::types::Address) -> String {
     addr.email.trim().to_lowercase()
@@ -127,7 +127,7 @@ impl App {
 
     pub(super) fn dispatch_screener_disposition(
         &mut self,
-        disposition: mxr_client::types::ScreenerDispositionData,
+        disposition: mxr_sdk::types::ScreenerDispositionData,
     ) {
         let Some(account_id) = self.modals.screener.account_id.clone() else {
             return;
@@ -137,11 +137,11 @@ impl App {
             return;
         };
         let pretty = match disposition {
-            mxr_client::types::ScreenerDispositionData::Allow => "allow",
-            mxr_client::types::ScreenerDispositionData::Deny => "deny",
-            mxr_client::types::ScreenerDispositionData::Feed => "Newsletters",
-            mxr_client::types::ScreenerDispositionData::PaperTrail => "Notices",
-            mxr_client::types::ScreenerDispositionData::Unknown => "unknown",
+            mxr_sdk::types::ScreenerDispositionData::Allow => "allow",
+            mxr_sdk::types::ScreenerDispositionData::Deny => "deny",
+            mxr_sdk::types::ScreenerDispositionData::Feed => "Newsletters",
+            mxr_sdk::types::ScreenerDispositionData::PaperTrail => "Notices",
+            mxr_sdk::types::ScreenerDispositionData::Unknown => "unknown",
         };
         self.status_message = Some(format!("Screener: {pretty} {}", removed.sender_email));
         self.pending_screener_decisions
@@ -415,7 +415,7 @@ impl App {
         }
     }
 
-    pub fn selected_desk_row(&self) -> Option<&mxr_client::types::DeskRowData> {
+    pub fn selected_desk_row(&self) -> Option<&mxr_sdk::types::DeskRowData> {
         self.mailbox
             .desk_page
             .rows()
@@ -456,12 +456,12 @@ impl App {
         if !in_context {
             return false;
         }
-        if row.lane != mxr_client::types::DeskLaneKind::Due {
+        if row.lane != mxr_sdk::types::DeskLaneKind::Due {
             let thread_id = row.thread_id.clone();
-            self.queue_mode_done(mxr_client::types::ModeKindData::Messages, thread_id);
+            self.queue_mode_done(mxr_sdk::types::ModeKindData::Messages, thread_id);
             return true;
         }
-        let item = mxr_client::types::DeskDoneItemData {
+        let item = mxr_sdk::types::DeskDoneItemData {
             thread_id: row.thread_id.clone(),
             lane: Some(row.lane),
             commitment_id: row.commitment_id.clone(),
@@ -808,7 +808,7 @@ impl App {
         &mut self,
         thread: Thread,
         mut messages: Vec<Envelope>,
-        summary: Option<mxr_client::types::ThreadSummaryData>,
+        summary: Option<mxr_sdk::types::ThreadSummaryData>,
     ) {
         let thread_id = thread.id.clone();
         self.mailbox.in_flight_thread_fetch = None;

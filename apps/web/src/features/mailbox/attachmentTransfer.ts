@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 
 interface AttachmentActionInput {
@@ -133,16 +133,8 @@ interface TransferPopup {
 }
 
 const browserDependencies: AttachmentTransferDependencies = {
-  fetchMetadata: (body) =>
-    apiFetch<AttachmentTransferMetadata>("/api/v1/mail/attachments/transfer/metadata", {
-      method: "POST",
-      body,
-    }),
-  fetchChunk: (body) =>
-    apiFetch<AttachmentChunk>("/api/v1/mail/attachments/transfer/chunk", {
-      method: "POST",
-      body,
-    }),
+  fetchMetadata: (body) => mxr().post("/api/v1/mail/attachments/transfer/metadata", { body }),
+  fetchChunk: (body) => mxr().post("/api/v1/mail/attachments/transfer/chunk", { body }),
   openWindow: (url, target) => window.open(url, target),
 };
 

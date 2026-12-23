@@ -58,6 +58,7 @@ done
 packages_for_paths() {
     awk -F/ '
         $1 == "crates" && NF > 2 { print "crates/" $2; next }
+        $1 == "sdks" && $2 == "rust" && NF > 2 { print "sdks/rust"; next }
         $1 == "src" || $1 == "tests" || $1 == "benches" || $1 == "build.rs" { print "."; next }
         NF == 1 && ($1 == "Cargo.toml" || $1 == "Cargo.lock") { print "."; next }
     ' | sort -u | while IFS= read -r dir; do

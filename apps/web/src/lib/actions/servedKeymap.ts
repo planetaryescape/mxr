@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 import { useKeymapStore } from "@/state/keymapStore";
 
@@ -202,10 +202,7 @@ export async function loadServedKeymap(timeoutMs = 8000): Promise<void> {
     timer = setTimeout(() => resolve(null), timeoutMs);
   });
   try {
-    const response = await Promise.race([
-      apiFetch<{ keymap: ServedKeymap }>("/api/v1/platform/keymap"),
-      timeout,
-    ]);
+    const response = await Promise.race([mxr().get("/api/v1/platform/keymap"), timeout]);
     if (response) {
       applyServedKeymap(response.keymap);
       cacheKeymap(response.keymap);

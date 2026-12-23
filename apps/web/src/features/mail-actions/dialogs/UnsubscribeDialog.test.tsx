@@ -68,7 +68,9 @@ function preview(overrides: Partial<NonNullable<UnsubscribePurgeResponse["result
     ok: true,
     result: {
       address: "news@digest.example",
-      status: "ok",
+      status: "preview",
+      dry_run: false,
+      query: "from:news@digest.example",
       method: { OneClick: { url: "https://digest.example/u" } },
       message_count: 12,
       archived_count: 0,
@@ -149,7 +151,9 @@ describe("UnsubscribeDialog", () => {
 
     press("u");
 
-    expect(api.unsubscribeFromSender).toHaveBeenCalledWith({ messageId: "msg-9", archive: false });
+    expect(api.unsubscribeFromSender).toHaveBeenCalledWith({
+      messageId: "msg-9",
+    });
     expect(api.unsubscribeAndClearSender).toHaveBeenCalledTimes(1);
     expect(onDone).not.toHaveBeenCalled();
     await vi.waitFor(() =>

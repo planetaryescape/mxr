@@ -14,12 +14,12 @@ use crate::serve::{
 };
 use crate::state::AppState;
 use anyhow::Context;
-pub(crate) use mxr_client::daemon_process::resolve_daemon_socket;
-use mxr_client::daemon_process::{
+pub(crate) use mxr_protocol::classify_health;
+pub(crate) use mxr_sdk::daemon_process::resolve_daemon_socket;
+use mxr_sdk::daemon_process::{
     clear_daemon_pid_file_if_owned, inspect_socket_state, write_daemon_pid_file_with_fake_only,
     SocketState,
 };
-pub(crate) use mxr_protocol::classify_health;
 use mxr_transport::{
     BoxedIo, PeerInfo, ServerTransport, TransportError, TransportListener, UdsServerTransport,
 };
@@ -638,7 +638,7 @@ pub(crate) fn current_daemon_version() -> &'static str {
 }
 
 pub(crate) fn current_build_id() -> String {
-    mxr_client::current_daemon_build_id()
+    mxr_sdk::current_daemon_build_id()
 }
 
 pub(crate) async fn search_requires_repair(state: &AppState, total_messages: u32) -> bool {

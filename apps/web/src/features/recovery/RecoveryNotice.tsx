@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, RotateCcw } from "lucide-react";
 import { useState } from "react";
 
-import { apiFetch, BridgeRequestError } from "@/api/client";
+import { BridgeRequestError, mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,9 +38,12 @@ export interface RecoveryApi {
 }
 
 const bridgeRecoveryApi: RecoveryApi = {
-  capability: () => apiFetch<{ recovery_supported?: boolean }>("/api/v1/admin/status"),
-  status: () => apiFetch<RecoveryResponse>("/api/v1/mail/recovery/status"),
-  action: ({ path, body }) => apiFetch<RecoveryActionResponse>(path, { method: "POST", body }),
+  capability: () => mxr().get("/api/v1/admin/status"),
+  status: () => mxr().get("/api/v1/mail/recovery/status"),
+  action: (request) =>
+    request.path === "/api/v1/mail/recovery/activate"
+      ? mxr().post(request.path, { body: request.body })
+      : mxr().post(request.path, { body: request.body }),
 };
 interface ActivationPreview {
   owner: RecoveryOwner;

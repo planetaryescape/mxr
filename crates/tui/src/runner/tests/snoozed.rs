@@ -1,6 +1,6 @@
 use super::*;
 use chrono::{Duration, Utc};
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 fn press(app: &mut App, c: char) {
     let modifiers = if c.is_ascii_uppercase() {

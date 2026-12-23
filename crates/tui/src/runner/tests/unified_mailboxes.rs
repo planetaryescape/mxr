@@ -1,10 +1,10 @@
 use super::*;
 use crate::client::{unified_role_for, with_unified_system_counts};
-use mxr_client::types::IpcErrorKind;
-use mxr_client::{ops, Command, Mxr, Reply};
+use mxr_sdk::types::IpcErrorKind;
+use mxr_sdk::{ops, Command, Mxr, Reply};
 
 fn status() -> Reply {
-    serde_json::from_value(serde_json::json!({"kind":"Status","uptime_secs":0,"accounts":[],"total_messages":1,"workspace_owner_supported":true,"archive_recovery_supported":true,"protocol_version":mxr_client::types::IPC_PROTOCOL_VERSION,"daemon_version":"test","daemon_build_id":"test"})).unwrap()
+    serde_json::from_value(serde_json::json!({"kind":"Status","uptime_secs":0,"accounts":[],"total_messages":1,"workspace_owner_supported":true,"archive_recovery_supported":true,"protocol_version":mxr_sdk::types::IPC_PROTOCOL_VERSION,"daemon_version":"test","daemon_build_id":"test"})).unwrap()
 }
 
 fn system_label(account_id: &AccountId, name: &str, unread: u32, total: u32) -> Label {
@@ -27,7 +27,7 @@ fn serve_two_accounts(
     envelopes: [Envelope; 2],
     seen_roles: Arc<Mutex<Vec<Option<String>>>>,
 ) -> Mxr {
-    let (mxr, mut daemon) = mxr_client::testing::daemon();
+    let (mxr, mut daemon) = mxr_sdk::testing::daemon();
     tokio::spawn(async move {
         while let Some(call) = daemon.next_call().await {
             let reply = match call.command() {
@@ -118,12 +118,12 @@ fn a_mailbox_only_another_account_has_gets_a_sidebar_entry_with_daemon_counts() 
         sent.clone(),
     ];
     let counts = vec![
-        mxr_client::types::SystemMailboxCount {
+        mxr_sdk::types::SystemMailboxCount {
             role: "inbox".into(),
             unread: 9,
             total: 99,
         },
-        mxr_client::types::SystemMailboxCount {
+        mxr_sdk::types::SystemMailboxCount {
             role: "sent".into(),
             unread: 2,
             total: 30,

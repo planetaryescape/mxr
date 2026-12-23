@@ -1,0 +1,1088 @@
+namespace mxr_sdk
+
+priv fn push_json_str(mut out: std.bytes.Bytes, text: str) {
+    std.json.push_str_with(mut out, text, std.json.PutStrOptions {})
+}
+
+priv fn push_json_str_array(mut out: std.bytes.Bytes, items: Vec<str>) {
+    out.push_byte(91u8)
+    let i: u64 = 0
+    while i < items.len() {
+        if i > 0 { out.push_byte(44u8) }
+        push_json_str(mut out, items[i])
+        i += 1
+    }
+    out.push_byte(93u8)
+}
+
+priv fn push_opt_str_field(mut out: std.bytes.Bytes, key: str, value: Option<str>) {
+    if value is .Some(v) && !v.is_empty() {
+        out.push_byte(44u8)
+        push_json_str(mut out, key)
+        out.push_byte(58u8)
+        push_json_str(mut out, v)
+    }
+}
+
+priv fn push_todo_edits(mut out: std.bytes.Bytes, edits: Vec<TodoEdit>) {
+    out.push_byte(91u8)
+    let i: u64 = 0
+    while i < edits.len() {
+        if i > 0 { out.push_byte(44u8) }
+        out.push_str("{\"field\":")
+        push_json_str(mut out, edits[i].field)
+        out.push_str(",\"value\":")
+        push_json_str(mut out, edits[i].value)
+        out.push_byte(125u8)
+        i += 1
+    }
+    out.push_byte(93u8)
+}
+
+pub fn encode_ipc_request(
+    id: u64,
+    source: ClientKind,
+    expected_workspace: Option<WorkspacePin>,
+    request_fields: str,
+) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(128u64 + request_fields.len())
+    out.push_str("{\"id\":")
+    out.push_u64(id)
+    out.push_str(",\"source\":")
+    push_json_str(mut out, source.as_str())
+    if expected_workspace is .Some(ws) && !ws.workspace_id.is_empty() {
+        out.push_str(",\"expected_workspace\":{\"workspace_id\":")
+        push_json_str(mut out, ws.workspace_id)
+        out.push_str(",\"recovery_generation\":")
+        push_json_str(mut out, ws.recovery_generation)
+        out.push_byte(125u8)
+    }
+    out.push_str(",\"payload\":{\"type\":\"Request\",")
+    out.push_str(request_fields)
+    out.push_str("}}")
+    std.bytes.Bytes.into_vec(move out)
+}
+
+pub fn encode_authenticate_fields(token: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"Authenticate\",\"token\":")
+    push_json_str(mut out, token)
+    out.to_str() ?? ""
+}
+
+pub fn encode_declare_client_fields(kind: ClientKind, protocol_version: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"DeclareClient\",\"kind\":")
+    push_json_str(mut out, kind.as_str())
+    out.push_str(",\"protocol_version\":")
+    out.push_u64(protocol_version.to_u64())
+    out.to_str() ?? ""
+}
+
+pub fn encode_search_fields(query: str, limit: u32, offset: u32, account_id: Option<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"Search\",\"query\":")
+    push_json_str(mut out, query)
+    out.push_str(",\"limit\":")
+    out.push_u64(limit.to_u64())
+    out.push_str(",\"offset\":")
+    out.push_u64(offset.to_u64())
+    push_opt_str_field(mut out, "account_id", account_id)
+    out.push_str(",\"mode\":null,\"sort\":null,\"explain\":false")
+    out.to_str() ?? ""
+}
+
+pub fn encode_get_thread_fields(thread_id: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"GetThread\",\"thread_id\":")
+    push_json_str(mut out, thread_id)
+    out.to_str() ?? ""
+}
+
+pub fn encode_get_body_fields(message_id: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"GetBody\",\"message_id\":")
+    push_json_str(mut out, message_id)
+    out.to_str() ?? ""
+}
+
+pub fn encode_get_todo_runway_fields(account_id: Option<str>, mark_seen: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"GetTodoRunway\",\"mark_seen\":")
+    out.push_str(if mark_seen { "true" } else { "false" })
+    push_opt_str_field(mut out, "account_id", account_id)
+    out.to_str() ?? ""
+}
+
+pub fn encode_set_todo_state_fields(todo_ids: Vec<str>, action: TodoStateAction, dry_run: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"SetTodoState\",\"todo_ids\":")
+    push_json_str_array(mut out, todo_ids)
+    out.push_str(",\"action\":")
+    push_json_str(mut out, action.as_str())
+    out.push_str(",\"dry_run\":")
+    out.push_str(if dry_run { "true" } else { "false" })
+    out.to_str() ?? ""
+}
+
+pub fn encode_schedule_todo_fields(todo_id: str, when: Option<str>, dry_run: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"ScheduleTodo\",\"todo_id\":")
+    push_json_str(mut out, todo_id)
+    push_opt_str_field(mut out, "when", when)
+    out.push_str(",\"dry_run\":")
+    out.push_str(if dry_run { "true" } else { "false" })
+    out.to_str() ?? ""
+}
+
+pub fn encode_update_todo_fields(todo_id: str, edits: Vec<TodoEdit>, dry_run: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"UpdateTodo\",\"todo_id\":")
+    push_json_str(mut out, todo_id)
+    out.push_str(",\"edits\":")
+    push_todo_edits(mut out, edits)
+    out.push_str(",\"dry_run\":")
+    out.push_str(if dry_run { "true" } else { "false" })
+    out.to_str() ?? ""
+}
+
+pub fn encode_correct_todo_fields(
+    todo_id: str,
+    reason: TodoCorrectionReason,
+    edits: Vec<TodoEdit>,
+    dry_run: bool,
+) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"CorrectTodo\",\"todo_id\":")
+    push_json_str(mut out, todo_id)
+    out.push_str(",\"reason\":")
+    push_json_str(mut out, reason.as_str())
+    out.push_str(",\"edits\":")
+    push_todo_edits(mut out, edits)
+    out.push_str(",\"dry_run\":")
+    out.push_str(if dry_run { "true" } else { "false" })
+    out.to_str() ?? ""
+}
+
+pub fn encode_create_todo_fields(
+    message_id: str,
+    title: str,
+    kind: Option<str>,
+    due: Option<str>,
+    dry_run: bool,
+) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"CreateTodo\",\"message_id\":")
+    push_json_str(mut out, message_id)
+    out.push_str(",\"title\":")
+    push_json_str(mut out, title)
+    push_opt_str_field(mut out, "kind", kind)
+    push_opt_str_field(mut out, "due", due)
+    out.push_str(",\"dry_run\":")
+    out.push_str(if dry_run { "true" } else { "false" })
+    out.to_str() ?? ""
+}
+
+pub fn encode_get_now_fields(account_id: Option<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"GetNow\"")
+    push_opt_str_field(mut out, "account_id", account_id)
+    out.to_str() ?? ""
+}
+
+pub fn encode_simple_mutation_fields(mutation: str, message_ids: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"Mutation\",\"mutation\":")
+    push_json_str(mut out, mutation)
+    out.push_str(",\"message_ids\":")
+    push_json_str_array(mut out, message_ids)
+    out.to_str() ?? ""
+}
+
+pub fn encode_bool_mutation_fields(
+    mutation: str,
+    message_ids: Vec<str>,
+    flag_name: str,
+    flag_value: bool,
+) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"Mutation\",\"mutation\":")
+    push_json_str(mut out, mutation)
+    out.push_str(",\"message_ids\":")
+    push_json_str_array(mut out, message_ids)
+    out.push_byte(44u8)
+    push_json_str(mut out, flag_name)
+    out.push_byte(58u8)
+    out.push_str(if flag_value { "true" } else { "false" })
+    out.to_str() ?? ""
+}
+
+pub fn encode_undo_mutation_fields(mutation_id: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"UndoMutation\",\"mutation_id\":")
+    push_json_str(mut out, mutation_id)
+    out.to_str() ?? ""
+}
+
+pub fn encode_resolve_time_fields(input: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"ResolveTime\",\"input\":")
+    push_json_str(mut out, input)
+    out.to_str() ?? ""
+}
+
+pub fn encode_snooze_fields(message_id: str, wake_at: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"Snooze\",\"message_id\":")
+    push_json_str(mut out, message_id)
+    out.push_str(",\"wake_at\":")
+    push_json_str(mut out, wake_at)
+    out.to_str() ?? ""
+}
+
+pub fn encode_unsnooze_fields(message_id: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"Unsnooze\",\"message_id\":")
+    push_json_str(mut out, message_id)
+    out.to_str() ?? ""
+}
+
+pub fn encode_move_message_fields(
+    message_id: str,
+    mode: MailMode,
+    options: MoveMessageOptions,
+) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"MoveMessage\",\"message_id\":")
+    push_json_str(mut out, message_id)
+    out.push_str(",\"mode\":")
+    push_json_str(mut out, mode.as_str())
+    out.push_str(",\"sender\":")
+    out.push_str(if options.sender { "true" } else { "false" })
+    out.push_str(",\"dry_run\":")
+    out.push_str(if options.dry_run { "true" } else { "false" })
+    out.to_str() ?? ""
+}
+
+pub enum DecodedFrame {
+    ResponseOk { id: u64, kind: str, raw: Vec<u8> }
+    ResponseError { id: u64, kind: IpcErrorKind, code: str, message: str, retryable: bool }
+    Event { event: DaemonEvent }
+    Other { id: u64 }
+}
+
+pub fn decode_daemon_event_cursor(c: std.json.Cursor) -> DaemonEvent fails { std.json.Bad } {
+    let ev = c.str_or("event", "")?
+    if ev == "NewMessages" {
+        let total = c.u64_or("total", 0)?
+        let env_count: u64 = 0
+        if c.opt_field("envelopes")? is .Some(arr) {
+            let mut_a = arr
+            while mut_a.next_elem()? is .Some(_) {
+                env_count += 1
+            }
+        }
+        let count = if total > env_count { total } else { env_count }
+        return .NewMessages { count }
+    }
+    if ev == "SyncCompleted" {
+        return .SyncCompleted {
+            account_id: c.str_or("account_id", "")?
+            messages_synced: c.u64_or("messages_synced", 0)?
+        }
+    }
+    if ev == "SyncError" {
+        return .SyncError {
+            account_id: c.str_or("account_id", "")?
+            error: c.str_or("error", "")?
+        }
+    }
+    if ev == "MailChanged" {
+        return .MailChanged
+    }
+    if ev == "ModesChanged" {
+        let acc = c.str_or("account_id", "")?
+        return .ModesChanged {
+            account_id: if acc.is_empty() { .None } else { .Some(move acc) }
+        }
+    }
+    if ev == "ImportantBreakthrough" {
+        return .ImportantBreakthrough {
+            message_id: c.str_or("message_id", "")?
+            thread_id: c.str_or("thread_id", "")?
+            sender_email: c.str_or("sender_email", "")?
+            subject: c.str_or("subject", "")?
+            level: c.str_or("level", "important")?
+            reason: c.str_or("reason", "")?
+        }
+    }
+    if ev == "MessageUnsnoozed" {
+        return .MessageUnsnoozed {
+            message_id: c.str_or("message_id", "")?
+        }
+    }
+    if ev == "EventsLagged" {
+        return .EventsLagged {
+            skipped: c.u64_or("skipped", 0)?
+        }
+    }
+    if ev == "ServerStopping" {
+        return .ServerStopping {
+            boot_id: c.str_or("boot_id", "")?
+            deadline_at: c.i64_or("deadline_at", 0)?
+        }
+    }
+    .Unknown { event: move ev }
+}
+
+pub fn decode_ipc_frame(move raw: Vec<u8>) -> Result<DecodedFrame, MxrError> {
+    try {
+        let root = std.json.Cursor.new(raw.view_of())
+        let id = root.u64_or("id", 0)?
+        let payload = root.field("payload")?
+        let ptype = payload.str_or("type", "")?
+        if ptype == "Event" {
+            let ev = decode_daemon_event_cursor(payload)?
+            return .Ok(.Event { event: move ev })
+        }
+        if ptype == "Response" {
+            let status = payload.str_or("status", "")?
+            if status == "Ok" {
+                let data = payload.field("data")?
+                let kind = data.str_or("kind", "")?
+                return .Ok(.ResponseOk {
+                    id: id
+                    kind: move kind
+                    raw: move raw
+                })
+            }
+            if status == "Error" {
+                let kind_str = payload.str_or("kind", "internal")?
+                let code = payload.str_or("code", "")?
+                let msg = payload.str_or("message", "Daemon returned an error.")?
+                let retryable = payload.bool_or("retryable", false)?
+                return .Ok(.ResponseError {
+                    id: id
+                    kind: IpcErrorKind.parse(kind_str)
+                    code: move code
+                    message: move msg
+                    retryable: retryable
+                })
+            }
+            return .Err(.Decode { message: "IPC Response had unknown status '${status}'." })
+        }
+        .Ok(.Other { id })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode IPC frame JSON." })
+    }
+}
+
+priv fn response_data_cursor(bytes: [u8]) -> std.json.Cursor fails { std.json.Bad } {
+    let root = std.json.Cursor.new(bytes)
+    root.field("payload")?.field("data")?
+}
+
+priv fn starts_tag_ci(src: str, pos: u64, tag: str) -> bool {
+    if pos + tag.len() > src.len() { return false }
+    let i: u64 = 0
+    while i < tag.len() {
+        let a = src.byte(pos + i)
+        let la = if a >= 65u8 && a <= 90u8 { a + 32u8 } else { a }
+        if la != tag.byte(i) { return false }
+        i += 1
+    }
+    true
+}
+
+priv fn skip_until_tag_end(src: str, start: u64, end_tag: str) -> u64 {
+    let i = start
+    while i < src.len() {
+        if starts_tag_ci(src, i, end_tag) {
+            let j = i + end_tag.len()
+            while j < src.len() && src.byte(j) != 62u8 {
+                j += 1
+            }
+            return if j < src.len() { j + 1 } else { j }
+        }
+        i += 1
+    }
+    src.len()
+}
+
+priv const NAMED_ENTITIES: [(str, u32); 26] = [
+    ("amp", 38u32), ("lt", 60u32), ("gt", 62u32), ("quot", 34u32), ("apos", 39u32), ("nbsp", 160u32),
+    ("rsquo", 8217u32), ("lsquo", 8216u32), ("rdquo", 8221u32), ("ldquo", 8220u32), ("ndash", 8211u32),
+    ("mdash", 8212u32), ("hellip", 8230u32), ("bull", 8226u32), ("middot", 183u32), ("pound", 163u32),
+    ("euro", 8364u32), ("yen", 165u32), ("copy", 169u32), ("reg", 174u32), ("trade", 8482u32),
+    ("zwnj", 8204u32), ("zwj", 8205u32), ("shy", 173u32), ("rarr", 8594u32), ("eacute", 233u32),
+]
+
+priv fn is_invisible_scalar(scalar: u32) -> bool {
+    scalar == 173u32 || scalar == 847u32 || (scalar >= 8203u32 && scalar <= 8207u32) || scalar == 65279u32
+}
+
+priv fn is_space_scalar(scalar: u32) -> bool {
+    scalar <= 32u32 || scalar == 160u32 || (scalar >= 8192u32 && scalar <= 8202u32)
+}
+
+priv fn numeric_entity(html: str, start: u64, end: u64) -> u32 {
+    let hex = start < end && (html.byte(start) == 120u8 || html.byte(start) == 88u8)
+    let at = if hex { start + 1 } else { start }
+    if at >= end || end - at > 7 { return 0u32 }
+    let value: u32 = 0u32
+    for i in at..end {
+        let b = html.byte(i)
+        let digit = if b >= 48u8 && b <= 57u8 {
+            b - 48u8
+        } else if hex && b >= 97u8 && b <= 102u8 {
+            b - 87u8
+        } else if hex && b >= 65u8 && b <= 70u8 {
+            b - 55u8
+        } else {
+            return 0u32
+        }
+        value = value * (if hex { 16u32 } else { 10u32 }) + digit.to_u32()
+    }
+    if value > 1114111u32 || (value >= 55296u32 && value <= 57343u32) { 0u32 } else { value }
+}
+
+priv fn decode_entity(html: str, at: u64) -> (u32, u64) {
+    let end = at + 1
+    while end < html.len() && end - at <= 10 && html.byte(end) != 59u8 {
+        end += 1
+    }
+    if end >= html.len() || html.byte(end) != 59u8 { return (0u32, 0) }
+    let width = end + 1 - at
+    if end > at + 1 && html.byte(at + 1) == 35u8 {
+        let scalar = numeric_entity(html, at + 2, end)
+        return if scalar == 0u32 { (0u32, 0) } else { (scalar, width) }
+    }
+    for entity in NAMED_ENTITIES {
+        if html[at + 1..end] == entity.0 { return (entity.1, width) }
+    }
+    (0u32, 0)
+}
+
+pub fn html_to_plain_text(html: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(html.len())
+    let i: u64 = 0
+    let last_space = true
+    let newlines: u64 = 0
+    while i < html.len() {
+        let b = html.byte(i)
+        if b == 60u8 {
+            if starts_tag_ci(html, i, "<style") {
+                i = skip_until_tag_end(html, i + 6, "</style")
+                continue
+            }
+            if starts_tag_ci(html, i, "<script") {
+                i = skip_until_tag_end(html, i + 7, "</script")
+                continue
+            }
+            if starts_tag_ci(html, i, "<head") {
+                i = skip_until_tag_end(html, i + 5, "</head")
+                continue
+            }
+            let is_break = starts_tag_ci(html, i, "<br")
+                || starts_tag_ci(html, i, "</p")
+                || starts_tag_ci(html, i, "</div")
+                || starts_tag_ci(html, i, "</tr")
+                || starts_tag_ci(html, i, "</h1")
+                || starts_tag_ci(html, i, "</h2")
+                || starts_tag_ci(html, i, "</h3")
+                || starts_tag_ci(html, i, "</li")
+            while i < html.len() && html.byte(i) != 62u8 {
+                i += 1
+            }
+            if i < html.len() { i += 1 }
+            if is_break && newlines < 2 && !out.is_empty() {
+                out.push_byte(10u8)
+                newlines += 1
+                last_space = true
+            }
+            continue
+        }
+        if b == 38u8 {
+            let (scalar, width) = decode_entity(html, i)
+            if width > 0 {
+                i += width
+                if is_invisible_scalar(scalar) { continue }
+                if is_space_scalar(scalar) {
+                    if !last_space { out.push_byte(32u8); last_space = true }
+                    continue
+                }
+                out.push_scalar(scalar)
+                last_space = false
+                newlines = 0
+                continue
+            }
+        }
+        if b == 32u8 || b == 9u8 || b == 13u8 || b == 10u8 {
+            if !last_space {
+                out.push_byte(32u8)
+                last_space = true
+            }
+            i += 1
+            continue
+        }
+        out.push_byte(b)
+        last_space = false
+        newlines = 0
+        i += 1
+    }
+    (out.to_str() ?? "").trim()
+}
+
+priv fn decode_address(c: std.json.Cursor) -> EmailAddress fails { std.json.Bad } {
+    EmailAddress {
+        name: c.str_or("name", "")?
+        email: c.str_or("email", "")?
+    }
+}
+
+priv fn decode_address_list(c: std.json.Cursor, key: str) -> Vec<EmailAddress> fails { std.json.Bad } {
+    let out: Vec<EmailAddress> = []
+    if c.opt_field(key)? is .Some(arr) {
+        let mut_a = arr
+        while mut_a.next_elem()? is .Some(el) {
+            out.push(decode_address(el)?)
+        }
+    }
+    move out
+}
+
+pub fn decode_daemon_identity_frame(raw: [u8]) -> Result<DaemonIdentity, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "DaemonIdentity" && kind != "Status" {
+            return .Err(.Decode { message: "Expected DaemonIdentity or Status response, got '${kind}'." })
+        }
+        .Ok(DaemonIdentity {
+            protocol_version: data.u64_or("protocol_version", 0)?.to_u32()
+            daemon_version: data.str_or("daemon_version", "")?
+            daemon_build_id: data.str_or("daemon_build_id", "")?
+            daemon_pid: data.u64_or("daemon_pid", 0)?.to_u32()
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode daemon identity JSON." })
+    }
+}
+
+pub fn decode_status_frame(raw: [u8]) -> Result<DaemonStatus, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Status" {
+            return .Err(.Decode { message: "Expected Status response, got '${kind}'." })
+        }
+        let accounts: Vec<str> = []
+        if data.opt_field("accounts")? is .Some(arr) {
+            let mut_a = arr
+            while mut_a.next_elem()? is .Some(el) {
+                accounts.push(el.as_str()?)
+            }
+        }
+        let sync_statuses: Vec<AccountSync> = []
+        let all_healthy = true
+        if data.opt_field("sync_statuses")? is .Some(arr) {
+            let mut_s = arr
+            while mut_s.next_elem()? is .Some(el) {
+                let healthy = el.bool_or("healthy", true)?
+                if !healthy { all_healthy = false }
+                sync_statuses.push(AccountSync {
+                    account_id: el.str_or("account_id", "")?
+                    account_name: el.str_or("account_name", "")?
+                    healthy: healthy
+                    in_progress: el.bool_or("sync_in_progress", false)?
+                    last_success: el.str_or("last_success_at", "")?
+                    last_error: el.str_or("last_error", "")?
+                    last_synced_count: el.u64_or("last_synced_count", 0)?
+                })
+            }
+        }
+        let degraded = data.bool_or("degraded", false)?
+        .Ok(DaemonStatus {
+            healthy: !degraded && all_healthy
+            degraded: degraded
+            uptime_secs: data.u64_or("uptime_secs", 0)?
+            total_messages: data.u64_or("total_messages", 0)?
+            protocol_version: data.u64_or("protocol_version", 0)?.to_u32()
+            version: data.str_or("daemon_version", "")?
+            build_id: data.str_or("daemon_build_id", "")?
+            daemon_pid: data.u64_or("daemon_pid", 0)?.to_u32()
+            workspace_owner_supported: data.bool_or("workspace_owner_supported", false)?
+            accounts: move accounts
+            sync_statuses: move sync_statuses
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode daemon status JSON." })
+    }
+}
+
+pub fn decode_workspace_frame(raw: [u8]) -> Result<WorkspacePin, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "ArchiveWorkspace" {
+            return .Err(.Decode { message: "Expected ArchiveWorkspace response, got '${kind}'." })
+        }
+        let ws = data.field("workspace")?
+        .Ok(WorkspacePin {
+            workspace_id: ws.str_or("workspace_id", "")?
+            recovery_generation: ws.str_or("recovery_generation", "")?
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode workspace identity JSON." })
+    }
+}
+
+pub fn decode_accounts_frame(raw: [u8]) -> Result<Vec<AccountSummary>, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Accounts" {
+            return .Err(.Decode { message: "Expected Accounts response, got '${kind}'." })
+        }
+        let out: Vec<AccountSummary> = []
+        if data.opt_field("accounts")? is .Some(arr) {
+            let mut_a = arr
+            while mut_a.next_elem()? is .Some(el) {
+                out.push(AccountSummary {
+                    account_id: el.str_or("account_id", "")?
+                    key: el.str_or("key", "")?
+                    name: el.str_or("name", "")?
+                    email: el.str_or("email", "")?
+                    provider_kind: el.str_or("provider_kind", "")?
+                    enabled: el.bool_or("enabled", true)?
+                    is_default: el.bool_or("is_default", false)?
+                })
+            }
+        }
+        .Ok(move out)
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode accounts JSON." })
+    }
+}
+
+pub fn decode_search_frame(raw: [u8]) -> Result<SearchPage, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "SearchResults" {
+            return .Err(.Decode { message: "Expected SearchResults response, got '${kind}'." })
+        }
+        let rows: Vec<SearchRow> = []
+        if data.opt_field("results")? is .Some(arr) {
+            let mut_r = arr
+            while mut_r.next_elem()? is .Some(el) {
+                rows.push(SearchRow {
+                    message_id: el.str_or("message_id", "")?
+                    thread_id: el.str_or("thread_id", "")?
+                    account_id: el.str_or("account_id", "")?
+                    mode: el.str_or("mode", "")?
+                })
+            }
+        }
+        let total = data.u64_or("total", rows.len())?
+        let has_more = data.bool_or("has_more", false)?
+        let next_offset = data.opt_u64("next_offset")?
+        .Ok(SearchPage {
+            total: total
+            has_more: has_more
+            next_offset: next_offset
+            rows: move rows
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode SearchResults JSON." })
+    }
+}
+
+pub fn decode_thread_frame(raw: [u8]) -> Result<ThreadDetail, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Thread" {
+            return .Err(.Decode { message: "Expected Thread response, got '${kind}'." })
+        }
+        let thread_id = match data.opt_field("thread")? {
+            .Some(t) => t.str_or("id", "")?
+            .None => ""
+        }
+        let account_id = match data.opt_field("thread")? {
+            .Some(t) => t.str_or("account_id", "")?
+            .None => ""
+        }
+        let subject = match data.opt_field("thread")? {
+            .Some(t) => t.str_or("subject", "")?
+            .None => ""
+        }
+        let messages: Vec<ThreadMessage> = []
+        if data.opt_field("messages")? is .Some(arr) {
+            let mut_m = arr
+            while mut_m.next_elem()? is .Some(m) {
+                let from = match m.opt_field("from")? {
+                    .Some(fc) => decode_address(fc)?
+                    .None => EmailAddress {}
+                }
+                let to_list = decode_address_list(m, "to")?
+                let cc_list = decode_address_list(m, "cc")?
+                messages.push(ThreadMessage {
+                    id: m.str_or("id", "")?
+                    thread_id: m.str_or("thread_id", thread_id)?
+                    account_id: m.str_or("account_id", account_id)?
+                    subject: m.str_or("subject", subject)?
+                    from: move from
+                    to: move to_list
+                    cc: move cc_list
+                    date: m.str_or("date", "")?
+                    snippet: m.str_or("snippet", "")?
+                    has_attachments: m.bool_or("has_attachments", false)?
+                })
+            }
+        }
+        let final_subject = if !subject.is_empty() {
+            move subject
+        } else if !messages.is_empty() {
+            messages[0].subject.clone()
+        } else {
+            ""
+        }
+        .Ok(ThreadDetail {
+            thread_id: move thread_id
+            account_id: move account_id
+            subject: move final_subject
+            messages: move messages
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode Thread JSON." })
+    }
+}
+
+pub fn decode_body_frame(raw: [u8]) -> Result<MessageBody, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Body" {
+            return .Err(.Decode { message: "Expected Body response, got '${kind}'." })
+        }
+        let body = data.field("body")?
+        .Ok(MessageBody {
+            message_id: body.str_or("message_id", "")?
+            text_plain: body.str_or("text_plain", "")?
+            text_html: body.str_or("text_html", "")?
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode Body JSON." })
+    }
+}
+
+pub fn decode_drafts_frame(raw: [u8]) -> Result<Vec<DraftSummary>, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Drafts" {
+            return .Err(.Decode { message: "Expected Drafts response, got '${kind}'." })
+        }
+        let out: Vec<DraftSummary> = []
+        if data.opt_field("drafts")? is .Some(arr) {
+            let mut_d = arr
+            while mut_d.next_elem()? is .Some(d) {
+                out.push(DraftSummary {
+                    id: d.str_or("id", "")?
+                    account_id: d.str_or("account_id", "")?
+                    subject: d.str_or("subject", "")?
+                    revision: d.i64_or("revision", 0)?
+                })
+            }
+        }
+        .Ok(move out)
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode Drafts JSON." })
+    }
+}
+
+priv fn decode_todo_fields(c: std.json.Cursor) -> Vec<TodoField> fails { std.json.Bad } {
+    let out: Vec<TodoField> = []
+    let mut_c = c
+    while mut_c.next_elem()? is .Some(el) {
+        out.push(TodoField {
+            field: el.str_or("field", "")?
+            source: el.str_or("source", "")?
+            source_label: el.str_or("source_label", "")?
+            evidence: el.str_or("evidence", "")?
+            checked: el.bool_or("checked", true)?
+        })
+    }
+    move out
+}
+
+priv fn decode_todo_item(c: std.json.Cursor, band: TodoBand, week_label: str) -> TodoItem fails { std.json.Bad } {
+    let amount_display = match c.opt_field("amount")? {
+        .Some(a) => a.str_or("display", "")?
+        .None => ""
+    }
+    let looks_done_reason = match c.opt_field("looks_done")? {
+        .Some(l) => l.str_or("reason", "")?
+        .None => ""
+    }
+    let action_label = match c.opt_field("action")? {
+        .Some(a) => a.str_or("label", "")?
+        .None => ""
+    }
+    let action_domain = match c.opt_field("action")? {
+        .Some(a) => a.str_or("domain", "")?
+        .None => ""
+    }
+    let runway_pct: f32 = match c.opt_f64("runway")? {
+        .Some(v) => v.to_f32()
+        .None => -1.0
+    }
+    let fields = match c.opt_field("fields")? {
+        .Some(fc) => decode_todo_fields(fc)?
+        .None => []
+    }
+    TodoItem {
+        id: c.str_or("id", "")?
+        account_id: c.str_or("account_id", "")?
+        kind: c.str_or("kind", "other")?
+        verb: c.str_or("verb", "")?
+        title: c.str_or("title", "")?
+        counterparty: c.str_or("counterparty", "")?
+        person_label: c.str_or("person_label", "")?
+        amount_display: move amount_display
+        when_label: c.str_or("when_label", "")?
+        overdue: c.bool_or("overdue", false)?
+        state: c.str_or("state", "open")?
+        origin: c.str_or("origin", "")?
+        why: c.str_or("why", "")?
+        next: c.str_or("next", "")?
+        looks_done_reason: move looks_done_reason
+        action_label: move action_label
+        action_domain: move action_domain
+        source_message_id: c.str_or("source_message_id", "")?
+        thread_id: c.str_or("thread_id", "")?
+        source_date: c.str_or("source_date", "")?
+        due_at: c.str_or("due_at", "")?
+        runway_pct: runway_pct
+        user_touched: c.bool_or("user_touched", false)?
+        band: band
+        week_label: week_label.clone()
+        fields: move fields
+    }
+}
+
+priv fn push_todo_band(
+    root: std.json.Cursor,
+    key: str,
+    band: TodoBand,
+    week_label: str,
+    mut items: Vec<TodoItem>,
+) -> u64 fails { std.json.Bad } {
+    let count: u64 = 0
+    if root.opt_field(key)? is .Some(arr) {
+        let mut_arr = arr
+        while mut_arr.next_elem()? is .Some(el) {
+            items.push(decode_todo_item(el, band, week_label)?)
+            count += 1
+        }
+    }
+    count
+}
+
+pub fn decode_todo_runway_frame(raw: [u8]) -> Result<TodoRunway, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "TodoRunway" {
+            return .Err(.Decode { message: "Expected TodoRunway response, got '${kind}'." })
+        }
+        let runway = data.field("runway")?
+        let items: Vec<TodoItem> = []
+        let now_count = push_todo_band(runway, "now", .Now, "", mut items)?
+        let coming_up_count: u64 = 0
+        if runway.opt_field("coming_up")? is .Some(weeks) {
+            let mut_w = weeks
+            while mut_w.next_elem()? is .Some(wk) {
+                let label = wk.str_or("label", "Coming up")?
+                coming_up_count += push_todo_band(wk, "todos", .ComingUp, label, mut items)?
+            }
+        }
+        let later_count = push_todo_band(runway, "later", .Later, "", mut items)?
+        let whenever_count = push_todo_band(runway, "whenever", .Whenever, "", mut items)?
+        let done_count = push_todo_band(runway, "done_this_week", .Done, "", mut items)?
+        let next_surface_title = match runway.opt_field("next_surface")? {
+            .Some(ns) => ns.str_or("title", "")?
+            .None => ""
+        }
+        let next_surface_label = match runway.opt_field("next_surface")? {
+            .Some(ns) => ns.str_or("label", "")?
+            .None => ""
+        }
+        let scanned_messages = match runway.opt_field("first_run")? {
+            .Some(fr) => fr.i64_or("scanned", 0)?
+            .None => 0
+        }
+        .Ok(TodoRunway {
+            header: runway.str_or("header", "")?
+            headline: runway.str_or("headline", "")?
+            empty_state: runway.str_or("empty_state", "")?
+            items: move items
+            now_count: now_count
+            coming_up_count: coming_up_count
+            later_count: later_count
+            whenever_count: whenever_count
+            done_count: done_count
+            catchup_count: runway.u64_or("catchup_count", 0)?
+            expired_since_last_looked: runway.u64_or("expired_since_last_looked", 0)?
+            next_surface_title: move next_surface_title
+            next_surface_label: move next_surface_label
+            scanned_messages: scanned_messages
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode TodoRunway JSON." })
+    }
+}
+
+pub fn decode_todo_change_frame(raw: [u8]) -> Result<TodoChange, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "TodoChange" {
+            return .Err(.Decode { message: "Expected TodoChange response, got '${kind}'." })
+        }
+        let ch = data.field("change")?
+        let changed_count: u64 = 0
+        if ch.opt_field("changed")? is .Some(arr) {
+            let mut_arr = arr
+            while mut_arr.next_elem()? is .Some(_) {
+                changed_count += 1
+            }
+        }
+        let undo_raw = ch.str_or("correction_undo", "")?
+        .Ok(TodoChange {
+            dry_run: ch.bool_or("dry_run", false)?
+            action: ch.str_or("action", "")?
+            summary: ch.str_or("summary", "")?
+            changed_count: changed_count
+            correction_undo: if undo_raw.is_empty() { .None } else { .Some(move undo_raw) }
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode TodoChange JSON." })
+    }
+}
+
+pub fn decode_now_frame(raw: [u8]) -> Result<NowSummary, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Now" {
+            return .Err(.Decode { message: "Expected Now response, got '${kind}'." })
+        }
+        let now = data.field("now")?
+        let breakthroughs: Vec<NowBreakthrough> = []
+        if now.opt_field("breakthroughs")? is .Some(arr) {
+            let mut_b = arr
+            while mut_b.next_elem()? is .Some(el) {
+                breakthroughs.push(NowBreakthrough {
+                    message_id: el.str_or("message_id", "")?
+                    thread_id: el.str_or("thread_id", "")?
+                    account_id: el.str_or("account_id", "")?
+                    sender_name: el.str_or("sender_name", "")?
+                    sender_email: el.str_or("sender_email", "")?
+                    subject: el.str_or("subject", "")?
+                    date: el.str_or("date", "")?
+                    home: el.str_or("home", "")?
+                    level: el.str_or("level", "important")?
+                    why: el.str_or("why", "")?
+                    unread: el.bool_or("unread", false)?
+                    starred: el.bool_or("starred", false)?
+                })
+            }
+        }
+        let total = now.u64_or("breakthrough_total", breakthroughs.len())?
+        .Ok(NowSummary {
+            header: now.str_or("header", "")?
+            headline: now.str_or("headline", "")?
+            item_count: now.u64_or("item_count", 0)?
+            empty_state: now.str_or("empty_state", "")?
+            breakthrough_total: total
+            breakthroughs: move breakthroughs
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode Now JSON." })
+    }
+}
+
+pub fn decode_mutation_result_frame(raw: [u8]) -> Result<MutationResult, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "MutationResult" {
+            return .Err(.Decode { message: "Expected MutationResult response, got '${kind}'." })
+        }
+        let res = data.field("result")?
+        let mid = res.str_or("mutation_id", "")?
+        .Ok(MutationResult {
+            requested: res.u64_or("requested", 0)?
+            succeeded: res.u64_or("succeeded", 0)?
+            skipped: res.u64_or("skipped", 0)?
+            failed: res.u64_or("failed", 0)?
+            mutation_id: if mid.is_empty() { .None } else { .Some(move mid) }
+            undo_unavailable: res.bool_or("undo_unavailable", false)?
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode MutationResult JSON." })
+    }
+}
+
+pub fn decode_move_outcome_frame(raw: [u8]) -> Result<MoveOutcome, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "MessageMoved" {
+            return .Err(.Decode { message: "Expected MessageMoved response, got '${kind}'." })
+        }
+        let o = data.field("outcome")?
+        .Ok(MoveOutcome {
+            account_id: o.str_or("account_id", "")?
+            message_id: o.str_or("message_id", "")?
+            thread_id: o.str_or("thread_id", "")?
+            from: o.str_or("from", "")?
+            to: o.str_or("to", "")?
+            sender: o.bool_or("sender", false)?
+            dry_run: o.bool_or("dry_run", false)?
+            copy: o.str_or("copy", "")?
+            correction_id: o.opt_i64("correction_id")?
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode MessageMoved JSON." })
+    }
+}
+
+pub fn decode_resolved_time_frame(raw: [u8]) -> Result<ResolvedTime, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "ResolvedTime" {
+            return .Err(.Decode { message: "Expected ResolvedTime response, got '${kind}'." })
+        }
+        if data.opt_field("resolution")? is .Some(res) {
+            let at = res.str_or("at", "")?
+            if !at.is_empty() {
+                return .Ok(ResolvedTime {
+                    input: res.str_or("input", "")?
+                    at: move at
+                    description: res.str_or("description", "")?
+                })
+            }
+        }
+        let err_msg = match data.opt_field("error")? {
+            .Some(e) => e.str_or("message", "Could not resolve time phrase.")?
+            .None => "Could not resolve time phrase."
+        }
+        .Err(.InvalidInput { message: move err_msg })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode ResolvedTime JSON." })
+    }
+}

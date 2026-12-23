@@ -1,3 +1,5 @@
+import { createMxrClient } from "mxr-sdk";
+
 import type { BridgeHealthResponse } from "@/lib/protocolCompatibility";
 import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 
@@ -11,9 +13,12 @@ function isObjectRecord(value: unknown): value is {
 }
 
 export async function fetchBridgeHealth(signal?: AbortSignal): Promise<BridgeHealthResponse> {
-  const response = await fetch(`${getBridgeBaseUrl()}/api/v1/health`, { signal });
-  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  const payload: unknown = await response.json();
+  const bridge = createMxrClient({
+    baseUrl: getBridgeBaseUrl(),
+    autoLocalToken: false,
+    retry: { maxRetries: 0 },
+  });
+  const payload: unknown = await bridge.get("/api/v1/health", { signal });
   if (!isObjectRecord(payload)) throw new Error("Invalid bridge health response");
 
   const protocolVersion = payload.protocol_version;

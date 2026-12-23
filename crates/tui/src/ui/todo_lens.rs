@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use mxr_client::types::{TodoChangeData, TodoData};
+use mxr_sdk::types::{TodoChangeData, TodoData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 
@@ -93,7 +93,7 @@ fn keys_line(page: &TodoPageState, selected: Option<&TodoData>, width: usize) ->
                     .iter()
                     .map(|key| (key.key.clone(), key.verb.clone()))
                     .collect(),
-                None => mxr_client::types::TODO_GUIDE
+                None => mxr_sdk::types::TODO_GUIDE
                     .keys
                     .iter()
                     .filter_map(|(id, verb)| {
@@ -755,7 +755,7 @@ fn draw_microsoft_preview(
     frame: &mut Frame,
     area: Rect,
     page: &TodoPageState,
-    preview: &mxr_client::types::MicrosoftTodoSendData,
+    preview: &mxr_sdk::types::MicrosoftTodoSendData,
     theme: &crate::theme::Theme,
 ) {
     frame.render_widget(Clear, area);
@@ -964,11 +964,11 @@ pub fn draw_prompt(
 pub(crate) mod tests {
     use super::*;
     use chrono::Utc;
-    use mxr_client::types::{
+    use mxr_core::id::{AccountId, MessageId};
+    use mxr_sdk::types::{
         TodoActionData, TodoActionKindData, TodoAmountData, TodoFirstRunData, TodoRunwayData,
         TodoStateData, TodoWeekData, TODO_GUIDE,
     };
-    use mxr_core::id::{AccountId, MessageId};
     use mxr_test_support::render_to_string;
 
     pub(crate) fn todo(id: &str, title: &str) -> TodoData {
@@ -1116,7 +1116,7 @@ pub(crate) mod tests {
             ),
             true,
         );
-        page.microsoft_preview = Some(mxr_client::types::MicrosoftTodoSendData {
+        page.microsoft_preview = Some(mxr_sdk::types::MicrosoftTodoSendData {
             todo_id: "todo_39".into(),
             dry_run: true,
             fingerprint: "reviewed".into(),

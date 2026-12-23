@@ -1,6 +1,6 @@
-import { EXPECTED_IPC_PROTOCOL_VERSION } from "@/lib/protocolCompatibility";
+import { PROTOCOL_VERSION } from "mxr-sdk";
 
-export const OFFLINE_MAIL_CACHE = `mxr-opened-mail-v1-ipc${EXPECTED_IPC_PROTOCOL_VERSION}`;
+export const OFFLINE_MAIL_CACHE = `mxr-opened-mail-v1-ipc${PROTOCOL_VERSION}`;
 export const OFFLINE_HEADER = "x-mxr-offline";
 
 export function isUnavailableResponse(response: Response): boolean {

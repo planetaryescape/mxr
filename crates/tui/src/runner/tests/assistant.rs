@@ -1,11 +1,11 @@
 use super::*;
 use crate::app::{AssistantCall, AssistantFocus};
-use mxr_client::types::{
+use mxr_sdk::types::{
     AssistantConversationData, AssistantDecisionData, AssistantDecisionKindData,
     AssistantDeleteData, AssistantItemData, AssistantPendingData, AssistantQuestionData,
     AssistantQuestionOptionData, AssistantStatusData,
 };
-use mxr_client::{ops, Command, Reply};
+use mxr_sdk::{ops, Command, Reply};
 use serde_json::json;
 
 fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
@@ -331,8 +331,8 @@ fn model_choice(
     label: &str,
     cloud: bool,
     reason: Option<&str>,
-) -> mxr_client::types::AssistantModelChoiceData {
-    mxr_client::types::AssistantModelChoiceData {
+) -> mxr_sdk::types::AssistantModelChoiceData {
+    mxr_sdk::types::AssistantModelChoiceData {
         id: id.into(),
         label: label.into(),
         cloud,
@@ -342,8 +342,8 @@ fn model_choice(
     }
 }
 
-fn models() -> mxr_client::types::AssistantModelsData {
-    mxr_client::types::AssistantModelsData {
+fn models() -> mxr_sdk::types::AssistantModelsData {
+    mxr_sdk::types::AssistantModelsData {
         current: Some("gemma4:latest".into()),
         choices: vec![
             model_choice("gemma4:latest", "Gemma 4", false, None),
@@ -394,11 +394,11 @@ fn enter_on_an_available_model_asks_the_daemon_to_set_it_and_a_disabled_one_says
     app.apply_assistant_result(
         sent[0].call.clone(),
         Ok(Reply::AssistantModelChange {
-            change: mxr_client::types::AssistantModelChangeData {
+            change: mxr_sdk::types::AssistantModelChangeData {
                 dry_run: false,
                 changed: true,
                 previous: Some("gemma4:latest".into()),
-                models: mxr_client::types::AssistantModelsData {
+                models: mxr_sdk::types::AssistantModelsData {
                     current: Some("claude-haiku-5-5".into()),
                     ..models()
                 },

@@ -25,3 +25,4 @@ mxr-v*.zip.sha256
 .astro/
 site/.playwright-cli/
 apps/desktop/.openapi-spec.json
+.blood/

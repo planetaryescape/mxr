@@ -136,7 +136,7 @@ pub trait TransportListener: Send {
 }
 
 /// A client-side dialer: opens one connection to a daemon endpoint. The shared
-/// [`mxr_client::IpcConnection`](../mxr_client/struct.IpcConnection.html) is
+/// [`mxr_sdk::IpcConnection`](../mxr_sdk/struct.IpcConnection.html) is
 /// generic over this.
 #[async_trait]
 pub trait Connector: Send + Sync {
@@ -151,7 +151,7 @@ pub trait Connector: Send + Sync {
     /// The byte-stream seam stays protocol-free — the transport crate never
     /// constructs an `Authenticate` frame. Instead a token-bearing connector
     /// (the TCP adapter) advertises its token here, and the shared IPC client
-    /// (`mxr_client::IpcConnection::connect_with`) performs the framed
+    /// (`mxr_sdk::IpcConnection::connect_with`) performs the framed
     /// handshake after the stream is up. `None` (the default, and every
     /// implicit-trust transport) means "send no handshake."
     fn auth_token(&self) -> Option<&str> {

@@ -1,5 +1,6 @@
 import { assertWorkspaceBinding, sameOwner, type WorkspaceBinding } from "@/lib/workspaceOwner";
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
+import type { components } from "@/api/generated";
 
 export interface SendReference {
   binding?: WorkspaceBinding;
@@ -7,17 +8,12 @@ export interface SendReference {
   accountId: string;
   draftId: string;
 }
-export interface SendOutcome {
-  identity: { operation_id: string; expected_revision: number };
-  state: "unknown" | "accepted" | "not_accepted" | "waiting";
-  local_message_id: string | null;
-  recovery?: {
-    retry_at: string | null;
-    attempts: number;
-    phase: string;
-    reason: string | null;
-  } | null;
-}
+type SendOutcomeResponse = Extract<components["schemas"]["ResponseData"], { kind: "SendOutcome" }>;
+export type SendRecovery = Extract<
+  components["schemas"]["ResponseData"],
+  { kind: "SendRecoveryPreview" | "SendReceipt" | "SendOutcome" }
+>;
+export type SendOutcome = NonNullable<SendOutcomeResponse["outcome"]>;
 const STORAGE_KEY = "mxr-reviewed-sends";
 function isReference(value: unknown): value is SendReference {
   return (
@@ -53,7 +49,7 @@ export function fetchSendOutcome(
   accountId: string,
   operationId: string,
   binding?: WorkspaceBinding,
-): Promise<{ outcome: SendOutcome | null }> {
+): Promise<SendOutcomeResponse> {
   if (!binding)
     return Promise.reject(
       new Error(
@@ -61,38 +57,39 @@ export function fetchSendOutcome(
       ),
     );
   assertWorkspaceBinding(binding);
-  return apiFetch(
-    `/api/v1/mail/send-outcomes/${encodeURIComponent(operationId)}?account_id=${encodeURIComponent(accountId)}`,
-    { binding },
-  );
+  return mxr().get("/api/v1/mail/send-outcomes/{operation_id}", {
+    params: {
+      path: { operation_id: operationId },
+      query: { account_id: accountId },
+    },
+    workspace: binding.workspace,
+  });
 }
 
 export function recoverSendOutcome(
   reference: SendReference,
   evidenceSha256?: string,
-): Promise<{
-  outcome: SendOutcome;
-  recoverable?: boolean;
-  reason?: string;
-  evidence_sha256?: string | null;
-}> {
+): Promise<SendRecovery> {
   if (!reference.binding)
     return Promise.reject(new Error("Recovery requires the original workspace owner"));
   assertWorkspaceBinding(reference.binding);
-  return apiFetch(
-    `/api/v1/mail/send-outcomes/${encodeURIComponent(reference.operationId)}/recover?account_id=${encodeURIComponent(reference.accountId)}`,
-    {
-      method: "POST",
-      binding: reference.binding,
-      body: {
-        dry_run: evidenceSha256 === undefined,
-        expected_evidence_sha256: evidenceSha256 ?? null,
-      },
+  return mxr().post("/api/v1/mail/send-outcomes/{operation_id}/recover", {
+    params: {
+      path: { operation_id: reference.operationId },
+      query: { account_id: reference.accountId },
     },
-  );
+    workspace: reference.binding.workspace,
+    body: {
+      dry_run: evidenceSha256 === undefined,
+      expected_evidence_sha256: evidenceSha256 ?? null,
+    },
+  });
 }
 
-export function operationAfterReview(defaultOperation: string, prior: SendOutcome | null): string {
+export function operationAfterReview(
+  defaultOperation: string,
+  prior: SendOutcome | null | undefined,
+): string {
   if (!prior) return defaultOperation;
   if (prior.state === "waiting")
     throw new Error(

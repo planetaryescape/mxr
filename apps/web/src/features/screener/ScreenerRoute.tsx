@@ -189,7 +189,8 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
         if (expiresAt !== undefined && Date.now() >= expiresAt) return;
         for (const [key, page] of before) restoreEntry(qc, key, page, entry);
         const restored = qc.getQueryData<ScreenerQueuePage>(["screener", accountId, allSenders]);
-        const at = restored?.entries.findIndex((row) => row.sender_email === entry.sender_email) ?? -1;
+        const at =
+          restored?.entries.findIndex((row) => row.sender_email === entry.sender_email) ?? -1;
         if (at >= 0) setFocused(at);
       };
       return { claim, putBack };

@@ -549,3 +549,13 @@ Run `scripts/cargo-test -p mxr-store --lib facet_lookups_use_message_ids` to che
 **Chosen**: `Launch` states what the app is. `Never` (the default) and `Program(path)` accept any daemon in the compatible protocol range. `ThisProgram` is for mxr itself. It starts the running binary as the daemon and keeps the exact build check for a daemon under a service manager.
 **Rejected**: The exact build check for every client: no outside app could connect to a supervised daemon. Starting the current program by default: an outside app would run itself with the argument `daemon`.
 **Where**: crates/client/src/session/launch.rs; crates/client/src/session.rs `build_check`
+
+### The TypeScript client follows the selected mailbox and never moves off it
+**Chosen**: `connectMxr` in `mxr-client/node` reads the same `client-connection.json` as the CLI, opens the paired host or the local daemon, and binds the client to the workspace it verified. A `guard` rereads the selection before each request, event-stream connection and batch of events, and fails with `selection_changed`. `MXR_BRIDGE_URL` or an explicit port path opens that bridge directly.
+**Rejected**: Leaving pairing to each app, which made `createLocalMxrClient` read the wrong mailbox on a paired machine; reconnecting to the new selection inside the same client, which can mix two mailboxes in one view.
+**Where**: `packages/mxr-client/src/connection.ts`, `connectMxr`, `verifyRemote`; `packages/mxr-client/src/client.ts`, `MxrClientOptions.guard`; `packages/mxr-client/src/sse.ts`, `openEventStream`
+
+### OpenAPI marks the routes that need a workspace, and a test compares the list with the bridge
+**Chosen**: `WorkspaceOwnerHeader` adds a required `X-Mxr-Workspace` header to the listed operations and all `/compose/session` routes. The integration test calls every documented local operation without the header and requires the refused set to equal the documented set. The TypeScript client requires `workspace` on those calls unless the client has one.
+**Rejected**: Describing the rule in prose, which let Undo Send call a route without a workspace and send the reply.
+**Where**: `crates/web/src/openapi_owner.rs`; `crates/web/tests/integration.rs`, `openapi_marks_exactly_the_operations_that_need_a_workspace_owner`; `packages/mxr-client/src/client.ts`, `RequiresWorkspace`, `OWNER_OPERATIONS`

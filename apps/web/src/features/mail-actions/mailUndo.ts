@@ -118,7 +118,7 @@ export function announceSuccess(
     `mutation-${mutationId ?? ids.join(",")}`,
     reverse ?? (action === "snooze" ? (expiresAt) => wakeSnoozed(ids, expiresAt) : null),
     claim,
-    mutationId,
+    mutationId ?? undefined,
   );
 }
 

@@ -1,0 +1,107 @@
+{
+  "name": "mxr-sdk",
+  "version": "0.1.8",
+  "description": "Typed TypeScript client for the mxr local HTTP bridge.",
+  "license": "MIT OR Apache-2.0",
+  "homepage": "https://mxr.sh/reference/bridge/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/planetaryescape/mxr.git",
+    "directory": "sdks/typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/planetaryescape/mxr/issues"
+  },
+  "keywords": [
+    "mxr",
+    "email",
+    "mail",
+    "client",
+    "sdk",
+    "local-first",
+    "openapi",
+    "sse",
+    "typescript"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
+    "./generated": {
+      "types": "./dist/generated.d.ts",
+      "default": "./dist/generated.js"
+    },
+    "./errors": {
+      "types": "./dist/errors.d.ts",
+      "default": "./dist/errors.js"
+    },
+    "./events": {
+      "types": "./dist/events.d.ts",
+      "default": "./dist/events.js"
+    },
+    "./sse": {
+      "types": "./dist/sse.d.ts",
+      "default": "./dist/sse.js"
+    },
+    "./workspace": {
+      "types": "./dist/workspace.d.ts",
+      "default": "./dist/workspace.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "node": [
+        "./dist/node.d.ts"
+      ],
+      "generated": [
+        "./dist/generated.d.ts"
+      ],
+      "errors": [
+        "./dist/errors.d.ts"
+      ],
+      "events": [
+        "./dist/events.d.ts"
+      ],
+      "sse": [
+        "./dist/sse.d.ts"
+      ],
+      "workspace": [
+        "./dist/workspace.d.ts"
+      ],
+      "testing": [
+        "./dist/testing.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.browser.json --noEmit && tsc -p test/tsconfig.json --noEmit",
+    "test": "npm run build && npm run typecheck && node --test test/*.test.mjs"
+  }
+}

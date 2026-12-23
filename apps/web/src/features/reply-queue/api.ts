@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 
 export interface ReplyQueueMessage {
   id: string;
@@ -11,12 +11,12 @@ export interface ReplyQueueMessage {
 }
 
 export function fetchReplyQueue() {
-  return apiFetch<{ messages: ReplyQueueMessage[] }>("/api/v1/mail/reply-later");
+  return mxr().get("/api/v1/mail/reply-later");
 }
 
 export function setReplyLater(messageId: string, flag: boolean) {
-  return apiFetch<unknown>(`/api/v1/mail/reply-later/${encodeURIComponent(messageId)}`, {
-    method: "POST",
+  return mxr().post("/api/v1/mail/reply-later/{message_id}", {
+    params: { path: { message_id: messageId } },
     body: { flag },
   });
 }

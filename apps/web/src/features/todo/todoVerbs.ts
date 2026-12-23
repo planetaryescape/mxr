@@ -259,9 +259,7 @@ export function correctRow(
       message: (change) => change.summary,
       reverse: (change) => {
         const token = change.correction_undo;
-        return token
-          ? undoBy((expiresAt) => undoTodoCorrection(todo.id, token, expiresAt))
-          : null;
+        return token ? undoBy((expiresAt) => undoTodoCorrection(todo.id, token, expiresAt)) : null;
       },
       failure: "Couldn't save that correction",
     },

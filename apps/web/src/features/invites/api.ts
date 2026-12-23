@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { CalendarMetadataView } from "@/features/mailbox/types";
 
 export interface CalendarInviteData {
@@ -12,7 +12,7 @@ export interface CalendarInviteData {
 }
 
 export function fetchInvites(account?: string) {
-  const query = new URLSearchParams({ limit: "200" });
-  if (account) query.set("account", account);
-  return apiFetch<{ invites: CalendarInviteData[] }>(`/api/v1/mail/invites?${query.toString()}`);
+  return mxr().get("/api/v1/mail/invites", {
+    params: { query: { limit: 200, account: account || undefined } },
+  });
 }

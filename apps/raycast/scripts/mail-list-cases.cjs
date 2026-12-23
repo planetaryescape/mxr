@@ -21,7 +21,7 @@ const record = {
 };
 const ledger = { records: [record], matching: 1, total: 1 };
 
-module.exports = ({ bridge, mount, row }) => {
+module.exports = ({ bridge, mount, row, toasts }) => {
   test("Messages hides read conversations while the Unread filter loads", async () => {
     const next = Promise.withResolvers();
     bridge(async (url) => {
@@ -231,6 +231,32 @@ module.exports = ({ bridge, mount, row }) => {
       assert.ok(ids.includes(expected));
     });
   }
+
+  test("Dismiss Alert says so when the alert could not be dismissed", async () => {
+    bridge((url) => {
+      if (url.pathname === "/api/v1/mail/now/breakthroughs/dismiss")
+        return Response.json({ error: "Store is busy", code: "internal" }, { status: 500 });
+      assert.equal(url.pathname, "/api/v1/mail/now");
+      return Response.json({
+        now: {
+          item_count: 0,
+          breakthroughs: [flagged("m1")],
+          breakthrough_total: 1,
+          people: { rows: [] },
+          due_soon: { todos: [] },
+          coming_up: [],
+        },
+      });
+    });
+    const view = await mount(createElement(Now, {}));
+    await waitForView(() => assert.equal(items(view).length, 1));
+    const action = items(view)[0]
+      .findAllByType("Action")
+      .find((node) => node.props.title === "Dismiss Alert");
+    await act(async () => action.props.onAction());
+    assert.equal(toasts().at(-1).style, "Failure");
+    assert.equal(toasts().at(-1).title, "Alert not dismissed");
+  });
 
   test("Notices offers Let Go of This Digest only on mail in the digest", async () => {
     const line = (id, source_name) => ({

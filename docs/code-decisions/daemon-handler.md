@@ -98,7 +98,7 @@ Paths are relative to `crates/daemon/src/handler/`.
 **Where**: thread_gist.rs, gist_numbers.rs.
 
 ### Sync and rebuild: claims release on drop, progress is per step, subscribe before trigger
-**Chosen**: the sync claim is moved into the task and dropped when it ends however it ends, so a panic or shutdown releases the account (a leaked claim leaves `sync_in_progress` stuck); analytics rebuild emits an `OperationProgress` per each of six SQL passes; event subscription happens before triggering so the first `OperationStarted` is not lost; a search-index scan that overlapped a rebuild is discarded; live-id checks are chunked so 500k ids never become one statement; semantic chunk persistence needs the `semantic-local` worker.
+**Chosen**: the sync claim is moved into the task and dropped when it ends however it ends, so a panic or shutdown releases the account (a leaked claim leaves `sync_in_progress` stuck); sync status reads the claim as well as the stored row, so a second request that joins a sync never sees the account as idle before the first one writes its row; analytics rebuild emits an `OperationProgress` per each of six SQL passes; event subscription happens before triggering so the first `OperationStarted` is not lost; a search-index scan that overlapped a rebuild is discarded; live-id checks are chunked so 500k ids never become one statement; semantic chunk persistence needs the `semantic-local` worker.
 **Rejected**: explicit release calls; subscribing after trigger; acting on a half-filled index.
 **Where**: diagnostics/mod.rs (sync task, analytics rebuild, event wait), diagnostics/search_resolve.rs.
 

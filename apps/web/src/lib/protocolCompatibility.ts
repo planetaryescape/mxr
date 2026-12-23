@@ -1,5 +1,4 @@
-export const EXPECTED_IPC_PROTOCOL_VERSION = 39;
-export const MIN_SUPPORTED_IPC_PROTOCOL_VERSION = 36;
+import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "mxr-sdk";
 
 export interface BridgeHealthResponse {
   status?: string;
@@ -39,13 +38,13 @@ export function evaluateProtocolCompatibility(
 ): ProtocolMismatch | undefined {
   if (typeof health.protocol_version === "number" && Number.isInteger(health.protocol_version)) {
     if (health.min_protocol_version === undefined) {
-      if (health.protocol_version === EXPECTED_IPC_PROTOCOL_VERSION) return undefined;
+      if (health.protocol_version === PROTOCOL_VERSION) return undefined;
     } else if (
       typeof health.min_protocol_version === "number" &&
       Number.isInteger(health.min_protocol_version) &&
       isIpcProtocolCompatible(
-        EXPECTED_IPC_PROTOCOL_VERSION,
-        MIN_SUPPORTED_IPC_PROTOCOL_VERSION,
+        PROTOCOL_VERSION,
+        MIN_PROTOCOL_VERSION,
         health.protocol_version,
         health.min_protocol_version,
       )
@@ -57,7 +56,7 @@ export function evaluateProtocolCompatibility(
   return {
     kind: "mismatch",
     actualProtocol: typeof health.protocol_version === "number" ? health.protocol_version : null,
-    requiredProtocol: EXPECTED_IPC_PROTOCOL_VERSION,
+    requiredProtocol: PROTOCOL_VERSION,
     updateSteps: buildProtocolUpdateSteps(),
     detail: "mxr Web needs a compatible bridge before it can safely use daemon APIs.",
   };

@@ -1,7 +1,7 @@
 use crate::theme::Theme;
 use crate::thread_context_rows::{context_rows, ContextRowKind};
 use chrono::{DateTime, Utc};
-use mxr_client::types::{ThreadContextData, ThreadGistData};
+use mxr_sdk::types::{ThreadContextData, ThreadGistData};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 

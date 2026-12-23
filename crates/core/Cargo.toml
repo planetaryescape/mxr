@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Mail types, traits and IDs behind mxr-client. No stable API: depend on mxr-client instead."
+description = "Mail types, traits and IDs behind mxr-sdk. No stable API: depend on mxr-sdk instead."
 publish = ["crates-io"]
 
 

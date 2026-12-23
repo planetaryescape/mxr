@@ -1,5 +1,5 @@
 use crate::app::delivery_actions::ClosedDelivery;
-use mxr_client::types::DeliveryData;
+use mxr_sdk::types::DeliveryData;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DeliveryFilter {

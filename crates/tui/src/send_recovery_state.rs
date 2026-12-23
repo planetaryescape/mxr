@@ -6,7 +6,7 @@ static WRITER: Mutex<()> = Mutex::new(());
 #[derive(Default, Serialize, Deserialize)]
 struct Recovery {
     #[serde(default)]
-    owners: HashMap<DraftId, mxr_client::types::ArchiveWorkspaceData>,
+    owners: HashMap<DraftId, mxr_sdk::types::ArchiveWorkspaceData>,
     #[serde(default)]
     compose: Option<(AccountId, std::path::PathBuf)>,
     #[serde(default)]
@@ -363,7 +363,7 @@ mod revision_owner_tests {
 #[cfg(not(test))]
 pub(crate) fn retain_owner(
     draft: &DraftId,
-    owner: &mxr_client::types::ArchiveWorkspaceData,
+    owner: &mxr_sdk::types::ArchiveWorkspaceData,
 ) -> std::io::Result<()> {
     let _lock = WRITER
         .lock()
@@ -383,9 +383,9 @@ pub(crate) fn retain_owner(
 }
 
 pub(crate) fn owner_for_command(
-    request: &mxr_client::Command,
-) -> std::io::Result<Option<mxr_client::types::ArchiveWorkspaceData>> {
-    use mxr_client::{ops, Command};
+    request: &mxr_sdk::Command,
+) -> std::io::Result<Option<mxr_sdk::types::ArchiveWorkspaceData>> {
+    use mxr_sdk::{ops, Command};
     let draft = match request {
         Command::GetDraft(ops::GetDraft { draft_id })
         | Command::DeleteDraft(ops::DeleteDraft { draft_id, .. })

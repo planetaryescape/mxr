@@ -1,6 +1,6 @@
 use crate::ipc::ipc_call;
-use mxr_client::{ops, Command, Mxr};
 use mxr_core::{Draft, MxrError, SendIdentity, SendOutcomeState};
+use mxr_sdk::{ops, Command, Mxr};
 
 use std::path::Path;
 

@@ -3,8 +3,8 @@
 Internal provider-agnostic types, IDs, and provider traits for mxr.
 
 crates.io carries `mxr-core` only because
-[`mxr-client`](https://crates.io/crates/mxr-client) depends on it. It has no
-stable API. To build an app on mxr, use `mxr-client`. Use `mxr-core` directly
+[`mxr-sdk`](https://crates.io/crates/mxr-sdk) depends on it. It has no
+stable API. To build an app on mxr, use `mxr-sdk`. Use `mxr-core` directly
 inside the mxr workspace when you are adding or changing provider adapters.
 
 ## What It Contains

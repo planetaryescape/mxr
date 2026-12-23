@@ -3,7 +3,7 @@
 > This document covers the full CI/CD pipeline: PR checks, release automation, scoped binary builds, Homebrew, changelog generation, and docs build checks.
 
 > **Current state note (`v0.6.297`)**
-> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh): artifact-affecting tags build macOS Apple Silicon, macOS Intel (`x86_64-apple-darwin`, with `--features web-ui` and without `semantic-local`), and Linux x86_64 CLI archives plus self-contained signed and notarised macOS DMGs and signed Tauri updater archives (`latest.json` plus `.app.tar.gz` and `.sig`), upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap (formula and cask for both Apple silicon and Intel); docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) and skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .` (with optional `cargo install --path crates/chime-player --locked` for notification chimes); crates.io carries only the Rust SDK: the `crates-io` job runs [scripts/publish_crates.sh](../../scripts/publish_crates.sh) after the GitHub Release is published and uploads `mxr-client` with `mxr-core`, `mxr-config`, `mxr-protocol` and `mxr-transport`. The app is not published there. The web app is embedded into the CLI release binary. The docs site is built in CI on `site/` changes and deployed separately via Cloudflare Pages Direct Upload (`mxr-mail`, `cf pages deployments create`), not by Vercel or the release workflow. Public macOS releases pass `require_signed_notarized: true` to `desktop-signed.yml`, failing unless Developer ID signing, Apple notarisation, stapling, `spctl` acceptance, `scripts/verify_macos_dylibs.sh`, and signed updater artifacts all pass. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
+> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh): artifact-affecting tags build macOS Apple Silicon, macOS Intel (`x86_64-apple-darwin`, with `--features web-ui` and without `semantic-local`), and Linux x86_64 CLI archives plus self-contained signed and notarised macOS DMGs and signed Tauri updater archives (`latest.json` plus `.app.tar.gz` and `.sig`), upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap (formula and cask for both Apple silicon and Intel); docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) and skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .` (with optional `cargo install --path crates/chime-player --locked` for notification chimes); crates.io carries only the Rust SDK: the `crates-io` job runs [scripts/publish_crates.sh](../../scripts/publish_crates.sh) after the GitHub Release is published and uploads `mxr-sdk` with `mxr-core`, `mxr-config`, `mxr-protocol` and `mxr-transport`. The app is not published there. The web app is embedded into the CLI release binary. The docs site is built in CI on `site/` changes and deployed separately via Cloudflare Pages Direct Upload (`mxr-mail`, `cf pages deployments create`), not by Vercel or the release workflow. Public macOS releases pass `require_signed_notarized: true` to `desktop-signed.yml`, failing unless Developer ID signing, Apple notarisation, stapling, `spctl` acceptance, `scripts/verify_macos_dylibs.sh`, and signed updater artifacts all pass. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
 
 ---
 
@@ -198,6 +198,8 @@ A run that fails before publication leaves a draft. A re-run on an already publi
 | `homebrew-verify` fails or is cancelled | Release is published and the tap is updated; only the macOS install check did not finish. | Re-run the failed `homebrew-verify` job alone (`gh run rerun <id> --failed`). It pushes nothing. |
 | A full workflow re-run after a successful publish | Nothing is written: the script sees a published release, confirms its asset names and sizes, and compares the published `.sha256` contents with this run's rebuilt ones. A mismatch (the rebuilt tarball differs) fails the job so Homebrew is not updated from checksums that do not match the published tarballs. A published release that is missing assets is never modified; ship a new version. | None needed when it passes. |
 
+GitHub cancels a job that waits 15 minutes for a hosted runner, which happens to the macOS jobs. [retry-unassigned-jobs.yml](../../.github/workflows/retry-unassigned-jobs.yml) starts such a job again after the run ends, up to the fifth attempt. It leaves jobs that ran and failed alone.
+
 If no `release.yml` run exists for a tag, dispatch it on the existing tag (`gh workflow run release.yml --ref vX.Y.Z`); the script reuses the draft.
 
 ### Pre-release checklist
@@ -371,7 +373,7 @@ Each archive contains:
 
 The build and signed desktop jobs have no Rust cache or `cache: npm` step: each release runs on a new tag, so a tag cannot restore another tag's cache, and on the self-hosted Mac runner `~/.npm` is already warm on disk (enforced by `scripts/release_workflow_test.sh`).
 
-Independent packages under `packages/` (nine Rust crates plus `packages/mxr-client`) are versioned in `release-please-config.json` and published via `.github/workflows/publish-packages.yml`: Rust `<crate>-v*` tags publish to crates.io, and `mxr-client-v*` tags publish `mxr-client` to npm with `id-token: write` OIDC provenance. The npm job fails until a trusted publisher is set up ([issue](../issues/mxr-client-npm-publish-fails.md)).
+Independent packages under `packages/` (nine standalone Rust crates) and the TypeScript SDK under `sdks/typescript/` are versioned in `release-please-config.json` and published via `.github/workflows/publish-packages.yml`: Rust `<crate>-v*` tags publish to crates.io, and `mxr-sdk-v*` tags publish `mxr-sdk` to npm with `id-token: write` OIDC provenance.
 
 ---
 
@@ -708,8 +710,8 @@ the tag (for example `v0.5.47`) matches `workspace.package.version` in
 
 After merging changes to the site or CLI help snapshots, [publish the docs](#docs-site-deployment) separately.
 
-`site/vercel.json` remains in the repository from the earlier Vercel setup;
-production traffic no longer deploys through Vercel.
+Production traffic does not go through Vercel. `site/vercel.json` turns off the
+deployments that the old Vercel project started for each push.
 
 ---
 

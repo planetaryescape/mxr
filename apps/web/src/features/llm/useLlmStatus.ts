@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 
 export type LlmStatus = components["schemas"]["LlmStatusSnapshot"];
 
 export function fetchLlmStatus(): Promise<{ status: LlmStatus }> {
-  return apiFetch<{ status: LlmStatus }>("/api/v1/platform/llm/status");
+  return mxr().get("/api/v1/platform/llm/status");
 }
 
 export const llmStatusQuery = {

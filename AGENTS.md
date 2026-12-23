@@ -24,7 +24,7 @@ use. Keep its examples consistent with the [site guides](site/src/content/docs/g
   tracked paths. Include new files in the index before checking links.
 - For site changes, follow [the site build steps](CONTRIBUTING.md#regenerate-and-verify-the-docs-site).
   Edit CLI help or the generator for generated reference changes.
-- Public TypeScript SDK exports under `packages/mxr-client/src/` may carry short
+- Public TypeScript SDK exports under `sdks/typescript/src/` may carry short
   JSDoc (`/** ... */`) doc comments for IDE hover help; implementation comments
   remain disallowed.
 

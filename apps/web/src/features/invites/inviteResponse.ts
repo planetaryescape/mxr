@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import { invalidateMailQueries } from "@/features/mail-actions/mailMutations";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
@@ -79,8 +79,7 @@ async function send(messageId: string, action: InviteAction, toastId: string) {
   setSending(messageId, true);
   toast.loading(`${VERB[action].doing}…`, { id: toastId, description: "Sending reply" });
   try {
-    await apiFetch<unknown>("/api/v1/mail/actions/invite/reply", {
-      method: "POST",
+    await mxr().post("/api/v1/mail/actions/invite/reply", {
       body: { message_id: messageId, action },
     });
     toast.success(`${VERB[action].done}`, { id: toastId, description: undefined });

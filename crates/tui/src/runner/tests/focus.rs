@@ -1,9 +1,7 @@
 use super::*;
 use crate::app::{PendingUndo, UndoAction};
-use mxr_client::types::{
-    DeskDoneItemData, DeskLaneData, DeskLaneKind, DeskRowData, PeopleSplitData,
-};
-use mxr_client::{ops, Command};
+use mxr_sdk::types::{DeskDoneItemData, DeskLaneData, DeskLaneKind, DeskRowData, PeopleSplitData};
+use mxr_sdk::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     let modifiers = match code {

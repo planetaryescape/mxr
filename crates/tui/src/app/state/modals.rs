@@ -2,12 +2,12 @@ use super::super::MutationEffect;
 use super::export_modal::ExportModalState;
 use crate::ui::label_picker::{LabelPicker, LabelPickerMode};
 use crate::ui::personal_category_picker::PersonalCategoryPicker;
-use mxr_client::types::{
-    DraftLengthHintData, ScreenerQueueEntryData, SenderProfileData, SnippetData, VoiceRegisterData,
-};
-use mxr_client::Command;
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::{Draft, Envelope};
+use mxr_sdk::types::{
+    DraftLengthHintData, ScreenerQueueEntryData, SenderProfileData, SnippetData, VoiceRegisterData,
+};
+use mxr_sdk::Command;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -429,7 +429,7 @@ impl SenderProfileModalState {
         self.active_tab = tab;
     }
 
-    pub fn recent_messages(&self) -> Vec<&mxr_client::types::SenderEmailReferenceData> {
+    pub fn recent_messages(&self) -> Vec<&mxr_sdk::types::SenderEmailReferenceData> {
         self.profile
             .as_ref()
             .map(|profile| {
@@ -459,7 +459,7 @@ impl SenderProfileModalState {
         self.selected_recent_index = self.selected_recent_index.saturating_sub(1);
     }
 
-    pub fn selected_recent_message(&self) -> Option<mxr_client::types::SenderEmailReferenceData> {
+    pub fn selected_recent_message(&self) -> Option<mxr_sdk::types::SenderEmailReferenceData> {
         self.recent_messages()
             .get(self.selected_recent_index)
             .map(|message| (*message).clone())
@@ -545,7 +545,7 @@ impl ScreenerModalState {
 pub struct ActivityModalState {
     pub visible: bool,
     pub loading: bool,
-    pub entries: Vec<mxr_client::types::ActivityEntry>,
+    pub entries: Vec<mxr_sdk::types::ActivityEntry>,
     pub selected_index: usize,
     pub error: Option<String>,
     pub paused: bool,
@@ -566,7 +566,7 @@ impl ActivityModalState {
         self.error = None;
     }
 
-    pub fn set_entries(&mut self, entries: Vec<mxr_client::types::ActivityEntry>) {
+    pub fn set_entries(&mut self, entries: Vec<mxr_sdk::types::ActivityEntry>) {
         self.loading = false;
         self.error = None;
         self.entries = entries;
@@ -595,7 +595,7 @@ impl ActivityModalState {
         }
     }
 
-    pub fn selected(&self) -> Option<&mxr_client::types::ActivityEntry> {
+    pub fn selected(&self) -> Option<&mxr_sdk::types::ActivityEntry> {
         self.entries.get(self.selected_index)
     }
 }
@@ -839,7 +839,7 @@ pub struct BriefingModalState {
     pub loading: bool,
     pub thread_id: Option<mxr_core::ThreadId>,
     pub body_markdown: Option<String>,
-    pub citations: Vec<mxr_client::types::CitationRefData>,
+    pub citations: Vec<mxr_sdk::types::CitationRefData>,
     pub generated_at: Option<chrono::DateTime<chrono::Utc>>,
     pub from_cache: bool,
     pub error: Option<String>,
@@ -860,7 +860,7 @@ impl BriefingModalState {
     pub fn set_briefing(
         &mut self,
         body: String,
-        citations: Vec<mxr_client::types::CitationRefData>,
+        citations: Vec<mxr_sdk::types::CitationRefData>,
         generated_at: chrono::DateTime<chrono::Utc>,
         from_cache: bool,
     ) {
@@ -894,7 +894,7 @@ pub struct ExpertModalState {
     pub visible: bool,
     pub loading: bool,
     pub query: Option<String>,
-    pub experts: Vec<mxr_client::types::ExpertSuggestionData>,
+    pub experts: Vec<mxr_sdk::types::ExpertSuggestionData>,
     pub error: Option<String>,
 }
 
@@ -906,7 +906,7 @@ impl ExpertModalState {
         self.experts.clear();
         self.error = None;
     }
-    pub fn set_experts(&mut self, experts: Vec<mxr_client::types::ExpertSuggestionData>) {
+    pub fn set_experts(&mut self, experts: Vec<mxr_sdk::types::ExpertSuggestionData>) {
         self.loading = false;
         self.experts = experts;
         self.error = None;
@@ -929,7 +929,7 @@ pub struct WhoisModalState {
     pub visible: bool,
     pub loading: bool,
     pub query: Option<String>,
-    pub entity: Option<mxr_client::types::EntityExplanationData>,
+    pub entity: Option<mxr_sdk::types::EntityExplanationData>,
     pub error: Option<String>,
 }
 
@@ -942,7 +942,7 @@ impl WhoisModalState {
         self.error = None;
     }
 
-    pub fn set_entity(&mut self, entity: mxr_client::types::EntityExplanationData) {
+    pub fn set_entity(&mut self, entity: mxr_sdk::types::EntityExplanationData) {
         self.loading = false;
         self.entity = Some(entity);
         self.error = None;

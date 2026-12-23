@@ -340,7 +340,7 @@ pub async fn handle_request_with_peer(
                 #[cfg(test)]
                 if let Response::Ok { data } = &response {
                     assert!(
-                        mxr_client::ops::reply_matches(req, data),
+                        mxr_sdk::ops::reply_matches(req, data),
                         "the Rust SDK does not accept this reply to {request}: {data:?}"
                     );
                 }

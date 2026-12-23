@@ -2,6 +2,9 @@ use crate::types::IpcMessage;
 use bytes::BytesMut;
 use tokio_util::codec::{Decoder, Encoder, LengthDelimitedCodec};
 
+/// Maximum serialized IPC frame size accepted and emitted by [`IpcCodec`].
+pub const IPC_MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+
 /// Tokio codec that frames [`IpcMessage`]s on the daemon socket:
 /// length-delimited JSON with a 4-byte length prefix and a 16 MiB frame cap.
 /// Malformed JSON surfaces as `io::ErrorKind::InvalidData` rather than
@@ -15,7 +18,7 @@ impl IpcCodec {
         Self {
             inner: LengthDelimitedCodec::builder()
                 .length_field_length(4)
-                .max_frame_length(16 * 1024 * 1024)
+                .max_frame_length(IPC_MAX_FRAME_BYTES)
                 .new_codec(),
         }
     }

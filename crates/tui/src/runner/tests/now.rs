@@ -1,7 +1,7 @@
 use super::*;
 use crate::ui::now_lens::tests::{page, populated};
-use mxr_client::types::{ModeDoneOutcomeData, ModeKindData};
-use mxr_client::{ops, Command};
+use mxr_sdk::types::{ModeDoneOutcomeData, ModeKindData};
+use mxr_sdk::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {
@@ -92,8 +92,8 @@ fn e_on_a_person_is_done_in_messages_and_u_undoes_it() {
     ));
 }
 
-pub(super) fn let_go_preview(threads: &[ThreadId]) -> mxr_client::types::UpdatesLetGoData {
-    mxr_client::types::UpdatesLetGoData {
+pub(super) fn let_go_preview(threads: &[ThreadId]) -> mxr_sdk::types::UpdatesLetGoData {
+    mxr_sdk::types::UpdatesLetGoData {
         dry_run: true,
         cut_at: chrono::Utc::now(),
         line: format!("Let go of {} updates from 2 sources.", threads.len()),

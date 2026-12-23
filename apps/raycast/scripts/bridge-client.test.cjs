@@ -5,6 +5,7 @@ const { after, beforeEach, test } = require("node:test");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const ts = require("typescript");
+const { WORKSPACE_PATH, workspaceReply } = require("./workspace-stub.cjs");
 
 let activeDataDirectory = mkdtempSync(join(tmpdir(), "mxr-bridge-client-tests-"));
 let prefDataDirectory = activeDataDirectory;
@@ -41,6 +42,9 @@ Module._load = function (request, parent, isMain) {
 };
 
 const client = require("../src/bridge/client.ts");
+const bridgeBase = () => client.bridge(async (mxr) => mxr.baseUrl);
+const request = (path, { method = "GET", ...options } = {}) =>
+  client.bridge((mxr) => mxr.request(method.toLowerCase(), path, options), options.signal);
 const SECRET = "a".repeat(64);
 
 after(() => {
@@ -102,16 +106,17 @@ test("local unpaired mode keeps existing loopback bridge and webBase behavior", 
   writeFileSync(join(activeDataDirectory, "bridge-token"), "local-secret");
   const seen = [];
   global.fetch = async (input, init = {}) => {
+    if (String(input).endsWith(WORKSPACE_PATH)) return workspaceReply();
     seen.push({ url: String(input), headers: init.headers });
     return Response.json({ ok: true });
   };
 
-  assert.equal(await client.bridgeBase(), "http://127.0.0.1:42901");
+  assert.equal(await bridgeBase(), "http://127.0.0.1:42901");
   assert.equal(await client.webBase(), "http://mxr.localhost:42901");
-  assert.deepEqual(await client.request("/api/v1/admin/ping"), { ok: true });
+  assert.deepEqual(await request("/api/v1/admin/ping"), { ok: true });
   assert.equal(seen.length, 1);
   assert.equal(seen[0].url, "http://127.0.0.1:42901/api/v1/admin/ping");
-  assert.equal(seen[0].headers.Authorization, "Bearer local-secret");
+  assert.equal(seen[0].headers.get("authorization"), "Bearer local-secret");
 });
 
 test("paired remote mode verifies remote readiness once and routes requests with paired bearer", async () => {
@@ -126,10 +131,10 @@ test("paired remote mode verifies remote readiness once and routes requests with
     return Response.json({ pong: true });
   };
 
-  assert.equal(await client.bridgeBase(), "https://mxr.justlivin.life");
+  assert.equal(await bridgeBase(), "https://mxr.justlivin.life");
   assert.equal(await client.webBase(), "https://mxr.justlivin.life");
-  assert.deepEqual(await client.request("/api/v1/admin/ping"), { pong: true });
-  assert.deepEqual(await client.request("/api/v1/mail/mailbox"), { pong: true });
+  assert.deepEqual(await request("/api/v1/admin/ping"), { pong: true });
+  assert.deepEqual(await request("/api/v1/mail/mailbox"), { pong: true });
   assert.deepEqual(
     seen.map((entry) => entry.url),
     [
@@ -139,7 +144,7 @@ test("paired remote mode verifies remote readiness once and routes requests with
     ],
   );
   for (const entry of seen) {
-    assert.equal(entry.headers.Authorization, `Bearer macbook-raycast:${SECRET}`);
+    assert.equal(entry.headers.get("authorization"), `Bearer macbook-raycast:${SECRET}`);
   }
 });
 
@@ -150,7 +155,7 @@ test("paired remote mode uses MXR_CONFIG_DIR when Raycast dataDirectory preferen
   process.env.MXR_CONFIG_DIR = envDir;
   global.fetch = async (input, init = {}) => {
     const url = String(input);
-    assert.equal(init.headers.Authorization, `Bearer macbook-raycast:${SECRET}`);
+    assert.equal(init.headers.get("authorization"), `Bearer macbook-raycast:${SECRET}`);
     if (url === "https://mail.example.test/api/v1/remote/ready") {
       return Response.json(readyPayload());
     }
@@ -159,7 +164,7 @@ test("paired remote mode uses MXR_CONFIG_DIR when Raycast dataDirectory preferen
   };
 
   assert.equal(await client.webBase(), "https://mail.example.test");
-  assert.deepEqual(await client.request("/api/v1/mail/mailbox"), { rows: [] });
+  assert.deepEqual(await request("/api/v1/mail/mailbox"), { rows: [] });
 });
 
 test("own-host setup uses local bridge only when workspace identity matches and never flips to remote", async () => {
@@ -174,7 +179,7 @@ test("own-host setup uses local bridge only when workspace identity matches and 
     urls.push(url);
     assert.ok(url.startsWith("http://127.0.0.1:42902/"), `unexpected remote call ${url}`);
     if (localDown) throw new TypeError("fetch failed: ECONNREFUSED");
-    assert.equal(init.headers.Authorization, "Bearer own-host-token");
+    assert.equal(init.headers.get("authorization"), "Bearer own-host-token");
     if (url === "http://127.0.0.1:42902/api/v1/mail/archive-operations/workspace") {
       return Response.json({
         kind: "ArchiveWorkspace",
@@ -186,21 +191,21 @@ test("own-host setup uses local bridge only when workspace identity matches and 
     return Response.json({ pong: true });
   };
 
-  assert.equal(await client.bridgeBase(), "http://127.0.0.1:42902");
+  assert.equal(await bridgeBase(), "http://127.0.0.1:42902");
   assert.equal(await client.webBase(), "http://mxr.localhost:42902");
-  assert.deepEqual(await client.request("/api/v1/admin/ping"), { pong: true });
+  assert.deepEqual(await request("/api/v1/admin/ping"), { pong: true });
   assert.deepEqual(
-    await client.request("/api/v1/admin/ping", {
+    await request("/api/v1/admin/ping", {
       headers: { "x-mxr-workspace": '{"workspace_id":"explicit","recovery_generation":"exp"}' },
     }),
     { pong: true },
   );
   assert.equal(
-    seenHeaders[0]["x-mxr-workspace"],
+    seenHeaders[0].get("x-mxr-workspace"),
     JSON.stringify({ workspace_id: "ws-1", recovery_generation: "gen-1" }),
   );
   assert.equal(
-    seenHeaders[1]["x-mxr-workspace"],
+    seenHeaders[1].get("x-mxr-workspace"),
     '{"workspace_id":"explicit","recovery_generation":"exp"}',
   );
   assert.deepEqual(urls, [
@@ -210,7 +215,7 @@ test("own-host setup uses local bridge only when workspace identity matches and 
   ]);
 
   localDown = true;
-  await assert.rejects(client.request("/api/v1/admin/ping"), (error) => {
+  await assert.rejects(request("/api/v1/admin/ping"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.match(error.message, /own mxr daemon/i);
     return true;
@@ -232,17 +237,17 @@ test("healthy unrelated local daemon never overrides the selected remote mailbox
       });
     }
     if (url === "https://mxr.justlivin.life/api/v1/remote/ready") {
-      assert.equal(init.headers.Authorization, `Bearer macbook-raycast:${SECRET}`);
+      assert.equal(init.headers.get("authorization"), `Bearer macbook-raycast:${SECRET}`);
       return Response.json(readyPayload());
     }
     assert.equal(url, "https://mxr.justlivin.life/api/v1/mail/mailbox");
-    assert.equal(init.headers.Authorization, `Bearer macbook-raycast:${SECRET}`);
+    assert.equal(init.headers.get("authorization"), `Bearer macbook-raycast:${SECRET}`);
     return Response.json({ rows: ["remote-mail"] });
   };
 
-  assert.equal(await client.bridgeBase(), "https://mxr.justlivin.life");
+  assert.equal(await bridgeBase(), "https://mxr.justlivin.life");
   assert.equal(await client.webBase(), "https://mxr.justlivin.life");
-  assert.deepEqual(await client.request("/api/v1/mail/mailbox"), { rows: ["remote-mail"] });
+  assert.deepEqual(await request("/api/v1/mail/mailbox"), { rows: ["remote-mail"] });
   assert.deepEqual(urls, [
     "http://127.0.0.1:42905/api/v1/mail/archive-operations/workspace",
     "https://mxr.justlivin.life/api/v1/remote/ready",
@@ -268,8 +273,8 @@ test("local daemon with matching workspace but different recovery generation lea
     return Response.json({ ok: true });
   };
 
-  assert.equal(await client.bridgeBase(), "https://mxr.justlivin.life");
-  assert.deepEqual(await client.request("/api/v1/admin/ping"), { ok: true });
+  assert.equal(await bridgeBase(), "https://mxr.justlivin.life");
+  assert.deepEqual(await request("/api/v1/admin/ping"), { ok: true });
 });
 
 test("paired remote mode falls back to remote when stale bridge-port is unreachable and stays pinned", async () => {
@@ -287,14 +292,14 @@ test("paired remote mode falls back to remote when stale bridge-port is unreacha
       return Response.json(readyPayload());
     }
     assert.equal(url, "https://mxr.justlivin.life/api/v1/admin/ping");
-    assert.equal(init.headers.Authorization, `Bearer macbook-raycast:${SECRET}`);
+    assert.equal(init.headers.get("authorization"), `Bearer macbook-raycast:${SECRET}`);
     return Response.json({ pong: true });
   };
 
-  assert.equal(await client.bridgeBase(), "https://mxr.justlivin.life");
+  assert.equal(await bridgeBase(), "https://mxr.justlivin.life");
   assert.equal(await client.webBase(), "https://mxr.justlivin.life");
-  assert.deepEqual(await client.request("/api/v1/admin/ping"), { pong: true });
-  assert.deepEqual(await client.request("/api/v1/admin/ping"), { pong: true });
+  assert.deepEqual(await request("/api/v1/admin/ping"), { pong: true });
+  assert.deepEqual(await request("/api/v1/admin/ping"), { pong: true });
   assert.equal(localProbeCount, 1);
 });
 
@@ -316,7 +321,7 @@ test("older host without /api/v1/remote/ready falls back to workspace verificati
     return Response.json({ rows: [] });
   };
 
-  assert.deepEqual(await client.request("/api/v1/mail/mailbox"), { rows: [] });
+  assert.deepEqual(await request("/api/v1/mail/mailbox"), { rows: [] });
   assert.deepEqual(urls, [
     "https://mxr.justlivin.life/api/v1/remote/ready",
     "https://mxr.justlivin.life/api/v1/mail/archive-operations/workspace",
@@ -328,7 +333,7 @@ test("older bare gateway returning 404 on workspace reports actionable --public-
   writePaired(activeDataDirectory);
   global.fetch = async () => new Response("", { status: 404 });
 
-  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+  await assert.rejects(request("/api/v1/mail/mailbox"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.status, 404);
     assert.equal(error.code, "remote_http_unavailable");
@@ -347,7 +352,7 @@ test("paired remote 401 reports an actionable revoked/expired mxr connect error"
     return Response.json({ error: "unauthorized", code: "unauthorized" }, { status: 401 });
   };
 
-  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+  await assert.rejects(request("/api/v1/mail/mailbox"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.status, 401);
     assert.equal(error.code, "remote_unauthorized");
@@ -373,7 +378,7 @@ test("remote workspace or grant mismatch is rejected before mail requests", asyn
     );
   };
 
-  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+  await assert.rejects(request("/api/v1/mail/mailbox"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.code, "remote_mismatch");
     assert.equal(error.remote, true);
@@ -387,7 +392,7 @@ test("draining remote host reports actionable stopping error", async () => {
   writePaired(activeDataDirectory);
   global.fetch = async () => Response.json(readyPayload({ accepting_mail: false }));
 
-  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+  await assert.rejects(request("/api/v1/mail/mailbox"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.code, "remote_stopping");
     assert.equal(error.remote, true);
@@ -413,7 +418,7 @@ test("read-only remote grant denial preserves the missing permission flag from t
     );
   };
 
-  await assert.rejects(client.request("/api/v1/mail/sync/all", { method: "POST" }), (error) => {
+  await assert.rejects(request("/api/v1/mail/sync/all", { method: "POST" }), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.remote, true);
     assert.match(error.message, /--allow-triage/);
@@ -430,7 +435,7 @@ test("invalid client-connection.json fails loudly and never falls back to local 
     return Response.json({ ok: true });
   };
 
-  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+  await assert.rejects(request("/api/v1/mail/mailbox"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.code, "invalid_connection_state");
     assert.match(error.message, /mxr connect --status/);
@@ -449,14 +454,14 @@ test("switching connections mid-session rejects requests instead of mixing works
     return Response.json({ rows: ["first-workspace"] });
   };
 
-  assert.deepEqual(await client.request("/api/v1/mail/mailbox"), { rows: ["first-workspace"] });
+  assert.deepEqual(await request("/api/v1/mail/mailbox"), { rows: ["first-workspace"] });
 
   writePaired(activeDataDirectory, {
     generation: 2,
     selected: { origin: "https://other.justlivin.life", workspace_id: "ws-2" },
   });
 
-  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+  await assert.rejects(request("/api/v1/mail/mailbox"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.code, "selection_changed");
     assert.equal(error.message, client.SELECTION_CHANGED_MESSAGE);
@@ -467,12 +472,13 @@ test("switching connections mid-session rejects requests instead of mixing works
 test("switching from local to remote mid-session rejects requests until reopened", async () => {
   writeFileSync(join(activeDataDirectory, "bridge-port"), "42908");
   writeFileSync(join(activeDataDirectory, "bridge-token"), "local-token");
-  global.fetch = async () => Response.json({ ok: true });
+  global.fetch = async (input) =>
+    String(input).endsWith(WORKSPACE_PATH) ? workspaceReply() : Response.json({ ok: true });
 
-  assert.deepEqual(await client.request("/api/v1/admin/ping"), { ok: true });
+  assert.deepEqual(await request("/api/v1/admin/ping"), { ok: true });
   writePaired(activeDataDirectory, { generation: 1 });
 
-  await assert.rejects(client.request("/api/v1/admin/ping"), (error) => {
+  await assert.rejects(request("/api/v1/admin/ping"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.code, "selection_changed");
     return true;
@@ -485,13 +491,14 @@ test("unpaired client-connection.json with null selected stays in local mode and
     JSON.stringify({ generation: 2, selected: null, pending_pairing: null, cleanup: [] }),
   );
   writeFileSync(join(activeDataDirectory, "bridge-port"), "42904");
-  assert.equal(await client.bridgeBase(), "http://127.0.0.1:42904");
+  global.fetch = async () => workspaceReply();
+  assert.equal(await bridgeBase(), "http://127.0.0.1:42904");
   assert.equal(await client.webBase(), "http://mxr.localhost:42904");
   writeFileSync(join(activeDataDirectory, "bridge-port"), "42999");
-  assert.equal(await client.bridgeBase(), "http://127.0.0.1:42904");
+  assert.equal(await bridgeBase(), "http://127.0.0.1:42904");
   client.resetSessionTarget();
   unlinkSync(join(activeDataDirectory, "bridge-port"));
-  await assert.rejects(client.bridgeBase(), /Check the mxr data folder/);
+  await assert.rejects(bridgeBase(), /Check the mxr data folder/);
 });
 
 test("bare remote gateway with web_enabled false hides webBase so Open in mxr is disabled", async () => {
@@ -505,7 +512,7 @@ test("bare remote gateway with web_enabled false hides webBase so Open in mxr is
   };
 
   assert.equal(await client.webBase(), undefined);
-  assert.deepEqual(await client.request("/api/v1/mail/mailbox"), { rows: [] });
+  assert.deepEqual(await request("/api/v1/mail/mailbox"), { rows: [] });
 });
 
 test("null readiness JSON returns remote_incompatible BridgeError instead of TypeError", async () => {
@@ -513,7 +520,7 @@ test("null readiness JSON returns remote_incompatible BridgeError instead of Typ
   global.fetch = async () =>
     new Response("null", { status: 200, headers: { "content-type": "application/json" } });
 
-  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+  await assert.rejects(request("/api/v1/mail/mailbox"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.code, "remote_incompatible");
     assert.equal(error.remote, true);
@@ -537,7 +544,7 @@ test("selection change while remote readiness is in flight prevents dispatching 
     return Response.json({ results: [] });
   };
 
-  await assert.rejects(client.request("/api/v1/mail/sync/all", { method: "POST" }), (error) => {
+  await assert.rejects(request("/api/v1/mail/sync/all", { method: "POST" }), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.code, "selection_changed");
     return true;
@@ -560,8 +567,8 @@ test("caller abort signal stops waiting on a slow shared readiness probe without
   };
 
   const controller = new AbortController();
-  const fastAbort = client.request("/api/v1/mail/now", { signal: controller.signal });
-  const patient = client.request("/api/v1/admin/ping");
+  const fastAbort = request("/api/v1/mail/now", { signal: controller.signal });
+  const patient = request("/api/v1/admin/ping");
   await new Promise((resolve) => setTimeout(resolve, 10));
   controller.abort();
 
@@ -581,11 +588,35 @@ test("MXR_CONFIG_DIR without bridge-port or saved remote fails instead of fallin
     return Response.json({ ok: true });
   };
 
-  await assert.rejects(client.request("/api/v1/mail/mailbox"), (error) => {
+  await assert.rejects(request("/api/v1/mail/mailbox"), (error) => {
     assert.equal(error.name, "BridgeError");
     assert.equal(error.code, "invalid_data_directory");
     assert.match(error.message, /MXR_CONFIG_DIR/);
     return true;
   });
   assert.equal(fetched, false);
+});
+
+test("a local daemon that changes mailbox under an open command asks for a restart", async () => {
+  writeFileSync(join(activeDataDirectory, "bridge-port"), "42909");
+  writeFileSync(join(activeDataDirectory, "bridge-token"), "local-token");
+  let actual = { workspace_id: "ws-1", recovery_generation: "gen-1" };
+  global.fetch = async (input) => {
+    if (String(input).endsWith(WORKSPACE_PATH)) return workspaceReply(actual);
+    return Response.json(
+      { error: "This draft belongs to another workspace.", code: "workspace_conflict" },
+      { status: 409, headers: { "x-mxr-workspace": JSON.stringify(actual) } },
+    );
+  };
+
+  await assert.rejects(request("/api/v1/mail/drafts"), {
+    code: "workspace_conflict",
+    message: "This draft belongs to another workspace.",
+  });
+
+  actual = { workspace_id: "ws-1", recovery_generation: "restored" };
+  await assert.rejects(request("/api/v1/mail/mailbox"), {
+    code: "selection_changed",
+    message: client.SELECTION_CHANGED_MESSAGE,
+  });
 });

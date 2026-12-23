@@ -2,8 +2,7 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "include": ["src/**/*", "raycast-env.d.ts"],
   "compilerOptions": {
-    "baseUrl": "../web/src",
-    "paths": { "@/api/generated": ["api/generated.ts"] },
+    "paths": { "@/api/generated": ["./node_modules/mxr-sdk/dist/generated.d.ts"] },
     "lib": ["ES2023"],
     "module": "commonjs",
     "target": "ES2023",

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 
 export interface InviteLocaleStrings {
   card_title: string;
@@ -61,7 +61,7 @@ const FALLBACK_LOCALE: LocaleBundle = {
 export function useLocale(): LocaleBundle {
   const { data } = useQuery({
     queryKey: ["i18n"],
-    queryFn: () => apiFetch<LocaleBundle>("/api/v1/i18n"),
+    queryFn: () => mxr().get("/api/v1/i18n"),
     staleTime: Infinity,
     gcTime: Infinity,
   });

@@ -1,11 +1,11 @@
 use super::*;
 use chrono::{Duration, TimeZone};
-use mxr_client::types::{
+use mxr_core::id::{AccountId, MessageId, ThreadId};
+use mxr_core::types::Address;
+use mxr_sdk::types::{
     ClosenessData, ComposerData, MessagesData, MessagesPreviewData, MessagesRowKindData,
     MessagesTopicData, PersonRefData, ThreadShapeData, TrimmedData, MESSAGES_GUIDE,
 };
-use mxr_core::id::{AccountId, MessageId, ThreadId};
-use mxr_core::types::Address;
 use mxr_test_support::render_to_string;
 
 pub(crate) fn now() -> DateTime<Utc> {
@@ -163,7 +163,7 @@ fn message(
         date: now() - Duration::hours(hours),
         text: text.into(),
         has_preserved_context: false,
-        source: Some(mxr_client::types::MessageTextSourceData::StoredBody),
+        source: Some(mxr_sdk::types::MessageTextSourceData::StoredBody),
         trimmed: TrimmedData {
             quote: !from_me,
             signature: !from_me,
@@ -251,8 +251,8 @@ fn render_at(page: &MessagesPageState, width: u16, selected_index: usize) -> Str
 #[test]
 fn people_are_rows_in_bands_beside_the_person_page() {
     let mut data = populated();
-    data.header = mxr_client::types::messages_copy::HISTORY_HEADER.into();
-    data.filter.turn = Some(mxr_client::types::MessagesTurnData::All);
+    data.header = mxr_sdk::types::messages_copy::HISTORY_HEADER.into();
+    data.filter.turn = Some(mxr_sdk::types::MessagesTurnData::All);
     data.row_count = 2;
     data.thread_count = 2;
     let filter = data.filter;

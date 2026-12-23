@@ -41,6 +41,12 @@ if ! grep -Fq 'bash scripts/ci_workflow_test.sh' <<<"$release_gates_block"; then
   exit 1
 fi
 
+sdk_conformance_block="$(sed -n '/^  sdk-conformance:/,/^  raycast:/p' "$workflow")"
+if ! grep -Fq 'bash scripts/check-sdk-conformance.sh' <<<"$sdk_conformance_block"; then
+  echo "SDK Conformance Suite job must run scripts/check-sdk-conformance.sh." >&2
+  exit 1
+fi
+
 raycast_block="$(sed -n '/^  raycast:/,/^  web-tests:/p' "$workflow")"
 if ! grep -Fq 'runs-on: macos-26' <<<"$raycast_block"; then
   echo "Raycast Typecheck and Tests must run on macos-26 so ray build can compile the AppKit Swift package." >&2

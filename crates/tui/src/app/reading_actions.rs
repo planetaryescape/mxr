@@ -1,13 +1,11 @@
 use super::input::plain_or_shift;
 use super::*;
 use crate::app::state::{ReadingConfirm, ReadingRow, ReadingUnsubscribeTarget, ReadingView};
-use mxr_client::types::{
-    ModeDoneOutcomeData, ModeKindData, ReadingFetchData, ReadingItemDetailData,
-};
-use mxr_client::{ops, Command};
 use mxr_core::id::ThreadId;
+use mxr_sdk::types::{ModeDoneOutcomeData, ModeKindData, ReadingFetchData, ReadingItemDetailData};
+use mxr_sdk::{ops, Command};
 
-pub(crate) const READING_MODE: &str = mxr_client::types::READING_GUIDE.mode;
+pub(crate) const READING_MODE: &str = mxr_sdk::types::READING_GUIDE.mode;
 
 struct Target {
     key: String,
@@ -88,8 +86,8 @@ impl App {
 
     pub(crate) fn set_reading_edition(
         &mut self,
-        edition: mxr_client::types::ReadingEditionData,
-        guide: Option<mxr_client::types::ModeGuideData>,
+        edition: mxr_sdk::types::ReadingEditionData,
+        guide: Option<mxr_sdk::types::ModeGuideData>,
     ) {
         let page = &mut self.mailbox.reading_page;
         page.edition = Some(edition);
@@ -445,7 +443,7 @@ impl App {
             || {
                 (
                     "mxr hasn't seen you read any of its issues yet".to_string(),
-                    mxr_client::types::ReadingUnsubscribeData::None,
+                    mxr_sdk::types::ReadingUnsubscribeData::None,
                 )
             },
             |source| (source.evidence.clone(), source.unsubscribe),
@@ -484,13 +482,13 @@ impl App {
     pub(crate) fn show_reading_unsubscribe_preview(
         &mut self,
         mut target: ReadingUnsubscribeTarget,
-        preview: mxr_client::types::UnsubscribePurgeResultData,
+        preview: mxr_sdk::types::UnsubscribePurgeResultData,
     ) {
         self.status_message = None;
-        target.method = mxr_client::types::ReadingUnsubscribeData::from(&preview.method);
+        target.method = mxr_sdk::types::ReadingUnsubscribeData::from(&preview.method);
         let preview_token = preview
             .preview_token
-            .filter(|_| target.method != mxr_client::types::ReadingUnsubscribeData::None);
+            .filter(|_| target.method != mxr_sdk::types::ReadingUnsubscribeData::None);
         self.mailbox.reading_page.confirm = Some(ReadingConfirm::Unsubscribe {
             target,
             message_count: preview.message_count,

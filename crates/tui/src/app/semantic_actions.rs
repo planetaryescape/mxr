@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn apply_semantic_action(&mut self, action: Action) {
@@ -46,11 +46,11 @@ impl App {
         }
     }
 
-    pub(crate) fn queue_semantic_request(&mut self, request: mxr_client::Command) {
+    pub(crate) fn queue_semantic_request(&mut self, request: mxr_sdk::Command) {
         self.modals.pending_semantic_dispatch.push(request);
     }
 
-    pub(crate) fn take_pending_semantic_dispatch(&mut self) -> Vec<mxr_client::Command> {
+    pub(crate) fn take_pending_semantic_dispatch(&mut self) -> Vec<mxr_sdk::Command> {
         std::mem::take(&mut self.modals.pending_semantic_dispatch)
     }
 }

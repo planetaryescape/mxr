@@ -1,11 +1,11 @@
 use super::*;
 use crate::app::ComposeAction;
-use mxr_client::testing::{FakeCall, FakeDaemon};
-use mxr_client::types::ArchiveWorkspaceData;
-use mxr_client::{ops, Command, Error, Reply};
+use mxr_sdk::testing::{FakeCall, FakeDaemon};
+use mxr_sdk::types::ArchiveWorkspaceData;
+use mxr_sdk::{ops, Command, Error, Reply};
 
-fn fixture_daemon() -> (mxr_client::Mxr, FakeDaemon) {
-    let (mxr, daemon) = mxr_client::testing::daemon();
+fn fixture_daemon() -> (mxr_sdk::Mxr, FakeDaemon) {
+    let (mxr, daemon) = mxr_sdk::testing::daemon();
     daemon.set_workspace(fixture_workspace());
     (mxr, daemon)
 }
@@ -43,7 +43,7 @@ async fn compose_editor_success_opens_send_confirmation() {
         invite_reply: None,
     };
     let mut app = App::new();
-    let (bg, mut daemon) = mxr_client::testing::daemon();
+    let (bg, mut daemon) = mxr_sdk::testing::daemon();
     let drain = tokio::spawn(async move {
         if let Some(call) = daemon.next_call().await {
             call.fail(Error::Disconnected {
@@ -188,8 +188,8 @@ fn assert_override_dispatched(app: &App) {
     }
 }
 
-fn desk_row(lane: mxr_client::types::DeskLaneKind) -> mxr_client::types::DeskRowData {
-    mxr_client::types::DeskRowData {
+fn desk_row(lane: mxr_sdk::types::DeskLaneKind) -> mxr_sdk::types::DeskRowData {
+    mxr_sdk::types::DeskRowData {
         lane,
         account_id: mxr_core::AccountId::new(),
         thread_id: mxr_core::ThreadId::new(),
@@ -211,8 +211,8 @@ fn desk_row(lane: mxr_client::types::DeskLaneKind) -> mxr_client::types::DeskRow
     }
 }
 
-fn desk_with(rows: Vec<mxr_client::types::DeskRowData>) -> crate::app::DeskPageState {
-    use mxr_client::types::{DeskLaneData, DeskLaneKind};
+fn desk_with(rows: Vec<mxr_sdk::types::DeskRowData>) -> crate::app::DeskPageState {
+    use mxr_sdk::types::{DeskLaneData, DeskLaneKind};
     let lane = |kind: DeskLaneKind| {
         let rows: Vec<_> = rows.iter().filter(|r| r.lane == kind).cloned().collect();
         (
@@ -300,7 +300,7 @@ fn requested(app: &App) -> Vec<Command> {
 
 #[test]
 fn trash_on_a_desk_row_targets_that_rows_messages() {
-    use mxr_client::types::DeskLaneKind;
+    use mxr_sdk::types::DeskLaneKind;
     let mut app = App::new();
     let unrelated = make_test_envelopes(1).remove(0);
     app.mailbox.envelopes = vec![unrelated.clone()];
@@ -795,7 +795,7 @@ fn c_adds_the_suggested_person_to_cc_and_ctrl_a_says_where_it_went() {
     let directory = tempfile::tempdir().unwrap();
     let mut app = App::new();
     let mut pending = recovery_pending(directory.path().join("reply.md"));
-    pending.suggested_collaborators = vec![mxr_client::types::SuggestedRecipientData {
+    pending.suggested_collaborators = vec![mxr_sdk::types::SuggestedRecipientData {
         email: "ana@example.com".into(),
         display_name: None,
         reason: "often copied".into(),

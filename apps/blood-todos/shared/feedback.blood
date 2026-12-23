@@ -1,0 +1,77 @@
+namespace todos_shared
+
+@derive(Copy, Eq)
+pub enum HapticKind {
+    None
+    Generic
+    Alignment
+    LevelChange
+}
+
+@derive(Copy, Eq)
+pub enum FeedbackCue {
+    Select
+    Tab
+    Complete
+    AllClear
+    Reopen
+    Snooze
+    DismissWarn
+    DismissCommit
+    OpenEmail
+    CloseEmail
+    Synced
+    Error
+}
+
+pub fn FeedbackCue.name(cue: FeedbackCue) -> str {
+    match cue {
+        .Select => "select"
+        .Tab => "tab"
+        .Complete => "complete"
+        .AllClear => "all_clear"
+        .Reopen => "reopen"
+        .Snooze => "snooze"
+        .DismissWarn => "dismiss_warn"
+        .DismissCommit => "dismiss_commit"
+        .OpenEmail => "open_email"
+        .CloseEmail => "close_email"
+        .Synced => "synced"
+        .Error => "error"
+    }
+}
+
+pub fn FeedbackCue.haptic(cue: FeedbackCue) -> HapticKind {
+    match cue {
+        .Select => .Alignment
+        .Tab => .Alignment
+        .Complete => .LevelChange
+        .AllClear => .LevelChange
+        .Reopen => .Generic
+        .Snooze => .Alignment
+        .DismissWarn => .LevelChange
+        .DismissCommit => .LevelChange
+        .OpenEmail => .Generic
+        .CloseEmail => .Generic
+        .Synced => .Generic
+        .Error => .LevelChange
+    }
+}
+
+@derive(Copy, Eq)
+pub struct FeedbackPrefs {
+    pub sound: bool
+    pub haptics: bool
+}
+
+pub fn encode_feedback_json(cue: FeedbackCue, prefs: FeedbackPrefs) -> str {
+    let haptic_str = match cue.haptic() {
+        .None => "none"
+        .Generic => "generic"
+        .Alignment => "alignment"
+        .LevelChange => "level_change"
+    }
+    let s_str = if prefs.sound { "true" } else { "false" }
+    let h_str = if prefs.haptics { "true" } else { "false" }
+    "{\"cue\":\"${cue.name()}\",\"haptic\":\"${haptic_str}\",\"sound\":${s_str},\"haptics\":${h_str}}"
+}

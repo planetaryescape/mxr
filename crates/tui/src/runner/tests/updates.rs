@@ -1,8 +1,8 @@
 use super::*;
 use crate::app::UpdatesRow;
 use crate::ui::updates_lens::tests::populated;
-use mxr_client::types::UPDATES_GUIDE;
-use mxr_client::{ops, Command};
+use mxr_sdk::types::UPDATES_GUIDE;
+use mxr_sdk::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     let modifiers = match code {
@@ -223,7 +223,7 @@ pub(super) fn sender_sweep_preview() -> App {
     assert!(matches!(
         crate::runner::sweep_request(&target, true, None),
         ops::SweepPlace {
-            place: mxr_client::types::MailPlaceData::PaperTrail,
+            place: mxr_sdk::types::MailPlaceData::PaperTrail,
             account_id: Some(ref id),
             sender_email: Some(ref email),
             dry_run: true,
@@ -232,8 +232,8 @@ pub(super) fn sender_sweep_preview() -> App {
     ));
     app.show_sweep_preview(crate::app::PendingSweepConfirm {
         target,
-        preview: mxr_client::types::SweepPreviewData {
-            place: mxr_client::types::MailPlaceData::PaperTrail,
+        preview: mxr_sdk::types::SweepPreviewData {
+            place: mxr_sdk::types::MailPlaceData::PaperTrail,
             sender_email: Some(sender_email),
             count: 143,
             pinned_excluded: 1,

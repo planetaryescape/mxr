@@ -6,12 +6,12 @@ use axum::{
     Json,
 };
 use base64::Engine;
-use mxr_client::IpcConnection;
 use mxr_core::{asks::AskAnswer, types::MessageFlags, Envelope, MessageId, ThreadId};
 use mxr_protocol::{
     ClientKind, DaemonEvent, IpcPayload, ModeKindData, OneTimeCodeData, Request, ResponseData,
     ThreadModesData,
 };
+use mxr_sdk::IpcConnection;
 use ring::{
     rand::SystemRandom,
     signature::{EcdsaKeyPair, ECDSA_P256_SHA256_FIXED_SIGNING},

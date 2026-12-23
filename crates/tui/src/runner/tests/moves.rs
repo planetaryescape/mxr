@@ -2,11 +2,11 @@ use super::*;
 use crate::app::NowRow;
 use crate::ui::now_lens::tests::{page, populated};
 use chrono::Utc;
-use mxr_client::types::{
+use mxr_sdk::types::{
     ArrivalBucketData, ArrivalCountData, ArrivalsData, DaemonEvent, ModeKindData, MoveChoiceData,
     NotSureData,
 };
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     let modifiers = match code {
@@ -105,12 +105,12 @@ pub(crate) fn arrivals(not_sure: Vec<NotSureData>) -> ArrivalsData {
         not_sure_line: (!not_sure.is_empty())
             .then(|| format!("{} emails I wasn't sure about. Where should these go?", not_sure.len())),
         not_sure_hint: (!not_sure.is_empty()).then(|| {
-            mxr_client::types::arrivals_copy::NOT_SURE_HINT.to_string()
+            mxr_sdk::types::arrivals_copy::NOT_SURE_HINT.to_string()
         }),
         not_sure_pending_total: u32::try_from(not_sure.len()).unwrap_or(u32::MAX),
         not_sure,
         track_record: Some("Last week mxr sorted 310 emails; you moved 2.".into()),
-        never_bury: mxr_client::types::arrivals_copy::NEVER_BURY.into(),
+        never_bury: mxr_sdk::types::arrivals_copy::NEVER_BURY.into(),
     }
 }
 
@@ -183,7 +183,7 @@ fn a_not_sure_question_answers_through_x_then_asks_about_the_sender_once() {
     ));
     assert_eq!(
         app.status_message.as_deref(),
-        Some(mxr_client::types::arrivals_copy::NOT_SURE_HINT),
+        Some(mxr_sdk::types::arrivals_copy::NOT_SURE_HINT),
         "the first question carries the hint"
     );
     app.mailbox.selected_index = 1;

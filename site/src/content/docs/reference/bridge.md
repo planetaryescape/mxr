@@ -17,14 +17,15 @@ The bridge serves an OpenAPI 3.1 spec at
 `http://mxr.localhost:42829/api/v1/openapi.json` (port and host configurable
 in `[bridge]`). The spec is authenticated like the rest of the bridge API. It
 covers every local `/api/v1` route with typed parameters, request bodies, and
-narrowed response schemas. The web app and Raycast extension use the
-zero-dependency TypeScript client under `packages/mxr-client`, generated from
+narrowed response schemas. It marks `X-Mxr-Workspace` as required on the routes
+that need it, and includes `/api/v1/remote/ready`, which only a paired host serves. The web app and Raycast extension use the
+zero-dependency TypeScript client under `sdks/typescript`, generated from
 this spec via `openapi-typescript`. Use the route tables below for operational
 detail.
 
 The [API route inventory](/reference/api-explorer/) reads the website's
 [`/openapi.json`](/openapi.json) download. OpenAPI CI checks both that
-checked-in export and `packages/mxr-client/src/generated.ts` against `mxr-web`.
+checked-in export and `sdks/typescript/src/generated.ts` against `mxr-web`.
 A daemon's `/api/v1/openapi.json` describes its installed version, which may
 differ from the website.
 
@@ -659,7 +660,7 @@ responses; they do not provide client-local files to a remote caller.
 | Method | Path | Purpose |
 |--------|------|---------|
 | `POST` | `/mail/labels/create` | `{name}` |
-| `POST` | `/mail/labels/rename` | `{from, to}` |
+| `POST` | `/mail/labels/rename` | `{old, new}` |
 | `POST` | `/mail/labels/delete` | `{name}` |
 
 ## `/api/v1/platform/*` — Rules, accounts, LLM, semantic, analytics
@@ -688,7 +689,7 @@ without an active inbox.
 | Method | Path | Purpose |
 |--------|------|---------|
 | `GET` | `/platform/saved-searches` | List |
-| `POST` | `/platform/saved-searches/create` | `{name, query, mode}` |
+| `POST` | `/platform/saved-searches/create` | `{name, query, search_mode?}` |
 | `POST` | `/platform/saved-searches/update` | `{name, new_name?, query?, search_mode?, sort?, icon?, position?}` — patch by current name. `icon` doubles as a CSS color tag; `position < 0` pins. |
 | `POST` | `/platform/saved-searches/delete` | `{name}` |
 | `POST` | `/platform/saved-searches/run` | `{name}` |
@@ -772,11 +773,30 @@ The daemon owns OAuth flows so the renderer never sees a refresh token.
 |--------|------|---------|
 | `GET` | `/platform/subscriptions` | Newsletter inventory + ROI |
 
+## `/api/v1/remote/access/*` — Remote sign-in settings
+
+Only a [remote mailbox host](/guides/remote-mailbox/) that serves the web app has
+these routes. They need a signed-in browser that may manage devices, not a bridge
+token.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| `GET` | `/remote/access/overview` | Passkeys, signed-in browsers and requests that wait for approval |
+| `POST` | `/remote/access/qr` | Create a one-time QR sign-in ticket |
+| `POST` | `/remote/access/passkeys/start` | Begin to add a passkey |
+| `POST` | `/remote/access/passkeys/finish` | `{ceremony_id, credential, name?}` — save the passkey |
+| `PUT` | `/remote/access/passkeys/{id}` | `{name}` — rename a passkey |
+| `DELETE` | `/remote/access/passkeys/{id}` | Remove a passkey |
+| `POST` | `/remote/access/browser-approvals/{id}/approve` or `/reject` | Answer a browser sign-in request |
+| `POST` | `/remote/access/pairings/{id}/approve` or `/reject` | Answer a client pairing request |
+| `POST` | `/remote/access/clients/{id}/revoke` | Remove a client's access |
+| `POST` | `/remote/access/sign-out` | Sign out this browser |
+
 ## Events stream
 
 Connect a WebSocket to `/api/v1/events` or an SSE stream to `/api/v1/events/stream`
 and you'll receive a JSON event per daemon update. The TypeScript shapes are in
-`packages/mxr-client/src/events.ts` (`DaemonEvent`) and `packages/mxr-client/src/generated.ts`. Common ones:
+`sdks/typescript/src/events.ts` (`DaemonEvent`) and `sdks/typescript/src/generated.ts`. Common ones:
 
 - `MutationCompleted` — your last mutation landed (or rolled back)
 - `SyncStarted` / `SyncFinished`
@@ -797,22 +817,23 @@ websocat -H "Authorization: Bearer $MXR_TOKEN" \
   ws://mxr.localhost:$MXR_PORT/api/v1/events
 ```
 
-## TypeScript client (`mxr-client`)
+## TypeScript client (`mxr-sdk`)
 
 ```bash
-npm install mxr-client
+npm install mxr-sdk
 ```
 
-Install [`mxr-client`](https://www.npmjs.com/package/mxr-client) (source in
-`packages/mxr-client`), the zero-dependency TypeScript client used by both the
+Install [`mxr-sdk`](https://www.npmjs.com/package/mxr-sdk) (source in
+`sdks/typescript`), the zero-dependency TypeScript client used by both the
 web app and the Raycast extension. Its root export is runtime-agnostic
-(browser, Bun, Deno and Node) and its `/node` export discovers local
-`bridge-port` and `bridge-token` files on disk:
+(browser, Bun, Deno and Node). Its `/node` export opens the mailbox that the mxr
+CLI uses, which is the daemon on this machine or the host you paired with
+`mxr connect`:
 
 ```ts
-import { createLocalMxrClient } from "mxr-client/node";
+import { connectMxr } from "mxr-sdk/node";
 
-const mxr = await createLocalMxrClient();
+const { client: mxr } = await connectMxr();
 const results = await mxr.get("/api/v1/mail/search", {
   params: { query: { q: 'subject:"Run failed"', limit: 10 } },
 });

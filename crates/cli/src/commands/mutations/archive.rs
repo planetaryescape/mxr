@@ -17,7 +17,7 @@ pub async fn archive_operation(
     }
     let list_mode = operation_id.is_none();
     let mut outcomes = Vec::new();
-    let journal = mxr_client::ArchiveJournal::new(&mxr_config::data_dir())?;
+    let journal = mxr_sdk::ArchiveJournal::new(&mxr_config::data_dir())?;
     let operations = if let Some(id) = operation_id {
         vec![journal.load(&id)?]
     } else {

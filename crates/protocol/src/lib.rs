@@ -46,15 +46,19 @@ mod codec;
 mod limits;
 mod remote;
 mod request_class;
+#[cfg(feature = "openapi")]
+mod schema;
 mod search_degraded;
 mod selection;
 mod types;
 
 pub use archive::*;
-pub use codec::IpcCodec;
+pub use codec::{IpcCodec, IPC_MAX_FRAME_BYTES};
 pub use limits::*;
 pub use remote::*;
 pub use request_class::*;
+#[cfg(feature = "openapi")]
+pub use schema::*;
 pub use search_degraded::*;
 pub use selection::*;
 pub use types::*;

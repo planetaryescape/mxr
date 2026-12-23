@@ -1,7 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "owned fixtures assert directly")]
 use crate::app::{App, ConnectionState, MailboxView};
-use mxr_client::types::ArchiveWorkspaceData;
 use mxr_core::{AccountId, Draft, DraftContent, DraftId, DraftIntent};
+use mxr_sdk::types::ArchiveWorkspaceData;
 
 #[test]
 fn a_reconnect_closes_the_error_and_refreshes_views_but_keeps_private_work() {

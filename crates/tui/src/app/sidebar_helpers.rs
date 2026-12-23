@@ -1,7 +1,7 @@
 use super::*;
 
 impl App {
-    fn mailbox_sidebar_account(&self, account: &mxr_client::types::AccountSummaryData) -> bool {
+    fn mailbox_sidebar_account(&self, account: &mxr_sdk::types::AccountSummaryData) -> bool {
         let restored_profile = self
             .diagnostics
             .page
@@ -236,7 +236,7 @@ impl App {
         }
     }
 
-    pub(crate) fn rail_entry(&self, id: &str) -> Option<&mxr_client::types::RailEntryData> {
+    pub(crate) fn rail_entry(&self, id: &str) -> Option<&mxr_sdk::types::RailEntryData> {
         self.mailbox
             .rail
             .as_ref()?
@@ -250,7 +250,7 @@ impl App {
             Some(rail) => rail
                 .entries
                 .iter()
-                .filter(|entry| entry.status == mxr_client::types::RailStatusData::Early)
+                .filter(|entry| entry.status == mxr_sdk::types::RailStatusData::Early)
                 .map(|entry| entry.id.clone())
                 .collect(),
             None => ["messages"].into_iter().map(String::from).collect(),

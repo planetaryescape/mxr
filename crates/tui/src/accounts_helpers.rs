@@ -1,10 +1,10 @@
 use crate::ipc::ipc_call;
-use mxr_client::types::{
+use mxr_core::{AccountId, MxrError};
+use mxr_sdk::types::{
     AccountConfigData, AccountEditModeData, AccountSendConfigData, AccountSourceData,
     AccountSummaryData, AccountSyncConfigData,
 };
-use mxr_client::{ops, Mxr};
-use mxr_core::{AccountId, MxrError};
+use mxr_sdk::{ops, Mxr};
 
 pub(crate) async fn load_accounts_page_accounts(
     bg: &Mxr,

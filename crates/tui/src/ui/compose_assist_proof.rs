@@ -1,4 +1,4 @@
-use mxr_client::types::{ComposeProposalData, TextChangeKindData};
+use mxr_sdk::types::{ComposeProposalData, TextChangeKindData};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use std::collections::BTreeMap;
@@ -46,7 +46,7 @@ pub fn draw(
 pub fn draw_model_picker(
     frame: &mut Frame,
     area: Rect,
-    models: &mxr_client::types::AssistantModelsData,
+    models: &mxr_sdk::types::AssistantModelsData,
     selected_index: usize,
     theme: &crate::theme::Theme,
 ) {
@@ -389,7 +389,7 @@ pub fn no_color_diff(proposal: &ComposeProposalData) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_client::types::{
+    use mxr_sdk::types::{
         AiLocalityData, AssistActionData, DraftProvenanceData, GapData, TextChangeData,
     };
     use ratatui::backend::TestBackend;

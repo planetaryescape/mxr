@@ -7,7 +7,7 @@ These entries replace comments in the code. When you change a choice, update its
 - [Daemon request handlers](daemon-handler.md): 60 decisions
 - [Daemon (outside the handlers)](daemon.md): 55 decisions
 - [TUI](tui.md): 44 decisions
-- [Web, Raycast and desktop apps](apps.md): 55 decisions
-- [Store, web bridge, protocol, core and client](store-web-protocol.md): 108 decisions
+- [Web, Raycast and desktop apps](apps.md): 57 decisions
+- [Store, web bridge, protocol, core and client](store-web-protocol.md): 110 decisions
 - [Providers, sync and transport](providers.md): 46 decisions
 - [Other crates](other-crates.md): 51 decisions

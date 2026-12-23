@@ -1,6 +1,6 @@
 use super::*;
-use mxr_client::types::SenderKindData;
-use mxr_client::{ops, Command};
+use mxr_sdk::types::SenderKindData;
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn apply_sender_kind_action(&mut self, action: Action) {
@@ -30,9 +30,9 @@ impl App {
             account_id: issue.account_id.clone(),
             sender_email: issue.sender_email.clone(),
             display: issue.source.clone(),
-            current: mxr_client::types::MailKindData {
+            current: mxr_sdk::types::MailKindData {
                 kind: SenderKindData::Reading,
-                rule: mxr_client::types::KindRuleData::ListUnsubscribe,
+                rule: mxr_sdk::types::KindRuleData::ListUnsubscribe,
                 reason: issue.why.clone(),
                 corrected: false,
             },

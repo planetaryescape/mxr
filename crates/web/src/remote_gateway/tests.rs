@@ -54,13 +54,13 @@ async fn fixture(missing_profile: bool) -> Fixture {
                         IpcPayload::Request(Request::GetDaemonIdentity) => Response::Ok { data: ResponseData::DaemonIdentity {
                             protocol_version: IPC_PROTOCOL_VERSION,
                             daemon_version: env!("CARGO_PKG_VERSION").into(),
-                            daemon_build_id: mxr_client::current_daemon_build_id(),
+                            daemon_build_id: mxr_sdk::current_daemon_build_id(),
                             daemon_pid: 1,
                         } },
                         IpcPayload::Request(Request::GetStatus) => Response::Ok { data: serde_json::from_value(serde_json::json!({
                             "kind":"Status", "uptime_secs":0, "accounts":[], "total_messages":0,
                             "protocol_version":IPC_PROTOCOL_VERSION, "daemon_version":env!("CARGO_PKG_VERSION"),
-                            "daemon_build_id":mxr_client::current_daemon_build_id(),
+                            "daemon_build_id":mxr_sdk::current_daemon_build_id(),
                         })).expect("status") },
                         IpcPayload::Request(Request::RemoteRead { client_id, mail_secret, request, .. }) => {
                             assert_eq!(client_id, "synthetic-client");
@@ -572,7 +572,7 @@ async fn paired_gateway_buffers_event_bursts_without_lagging() {
                                     data: ResponseData::DaemonIdentity {
                                         protocol_version: IPC_PROTOCOL_VERSION,
                                         daemon_version: env!("CARGO_PKG_VERSION").into(),
-                                        daemon_build_id: mxr_client::current_daemon_build_id(),
+                                        daemon_build_id: mxr_sdk::current_daemon_build_id(),
                                         daemon_pid: 1,
                                     },
                                 },

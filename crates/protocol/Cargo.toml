@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "IPC types between the mxr daemon and mxr-client. No stable API: depend on mxr-client instead."
+description = "IPC types between the mxr daemon and mxr-sdk. No stable API: depend on mxr-sdk instead."
 publish = ["crates-io"]
 
 
@@ -29,3 +29,7 @@ utoipa = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
+
+[[example]]
+name = "dump_ipc_schema"
+required-features = ["openapi"]

@@ -13,7 +13,7 @@ const apiFetchMock = vi.hoisted(() =>
   vi.fn<(path: string, init?: RequestInit) => Promise<unknown>>(),
 );
 
-vi.mock("@/api/client", () => ({ apiFetch: apiFetchMock }));
+vi.mock("@/api/client", async () => (await import("@/test/bridge")).mockBridge(apiFetchMock));
 
 const writeText = vi.fn<(text: string) => Promise<void>>();
 

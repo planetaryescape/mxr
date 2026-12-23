@@ -84,6 +84,29 @@ try_prebuilt_release() {
   fi
   [[ -z "$tag" || "$tag" == "latest" ]] && return 1
 
+  if [[ "$platform" == "macos" && "$target_arch" == "aarch64" ]]; then
+    local dmg_ver="${tag#v}"
+    local dmg_name="email-todos-${dmg_ver}-macos-arm64.dmg"
+    local dmg_url="https://github.com/${REPO}/releases/download/${tag}/${dmg_name}"
+    if curl -fsSLI "$dmg_url" >/dev/null 2>&1; then
+      echo "Downloading $dmg_url"
+      curl -fsSL "$dmg_url" -o "$tmp_dir/$dmg_name"
+      if curl -fsSLI "${dmg_url}.sha256" >/dev/null 2>&1; then
+        curl -fsSL "${dmg_url}.sha256" -o "$tmp_dir/$dmg_name.sha256"
+        verify_checksum "$dmg_name"
+      fi
+      local mount_dir="$tmp_dir/dmg-mount"
+      mkdir -p "$mount_dir"
+      hdiutil attach -nobrowse -readonly -mountpoint "$mount_dir" "$tmp_dir/$dmg_name" >/dev/null
+      if [[ -d "$mount_dir/Email To-Dos.app" ]]; then
+        install_macos_bundle "$mount_dir/Email To-Dos.app"
+        hdiutil detach "$mount_dir" -quiet || true
+        return 0
+      fi
+      hdiutil detach "$mount_dir" -quiet || true
+    fi
+  fi
+
   local archive="email-todos-${tag}-${platform}-${target_arch}.tar.gz"
   local url="https://github.com/${REPO}/releases/download/${tag}/${archive}"
 

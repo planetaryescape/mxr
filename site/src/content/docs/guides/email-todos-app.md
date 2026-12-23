@@ -29,13 +29,17 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 
 ## Install
 
-Install Email To-Dos with the install script on macOS or Linux:
+### macOS installer (.dmg)
+
+Download [email-todos-macos-arm64.dmg](https://github.com/planetaryescape/mxr/releases/latest/download/email-todos-macos-arm64.dmg), open it, and drag **Email To-Dos** into **Applications**.
+
+### Install script (macOS and Linux)
 
 ```bash
 curl -fsSL https://mxr.sh/install-email-todos.sh | bash
 ```
 
-The script checks GitHub Releases for a prebuilt archive first. When no prebuilt archive exists for your platform yet, it fetches the Blood client source, runs `./build.sh --release` with your local `blood` binary, and installs `Email To-Dos.app` into `/Applications` (or `~/.local/bin/email-todos` on Linux).
+The script checks GitHub Releases for a prebuilt `.dmg` or archive first. When no prebuilt build exists for your platform, it fetches the Blood client source, runs `./build.sh --release` with your local `blood` binary, and installs `Email To-Dos.app` into `/Applications` (or `~/.local/bin/email-todos` on Linux).
 
 ### Requirements
 

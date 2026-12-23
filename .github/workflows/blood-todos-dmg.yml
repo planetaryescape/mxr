@@ -1,0 +1,156 @@
+name: Email To-Dos DMG (macOS ARM64)
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version, with or without a leading v."
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Email To-Dos macOS DMG
+    runs-on: [self-hosted, macOS, ARM64, mxr-builder]
+    timeout-minutes: 30
+    env:
+      VERSION_INPUT: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve version and artifact names
+        run: |
+          VERSION="${VERSION_INPUT#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error ::Version must look like 1.2.3; got '$VERSION_INPUT'."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "DMG_NAME=email-todos-${VERSION}-macos-arm64.dmg" >> "$GITHUB_ENV"
+          echo "STABLE_DMG_NAME=email-todos-macos-arm64.dmg" >> "$GITHUB_ENV"
+
+      - name: Install Blood 0.0.19 (macOS ARM64)
+        run: |
+          BLOOD_ROOT="$RUNNER_TEMP/blood-v0.0.19"
+          if [[ -x "$HOME/.blood/bin/blood" ]] && "$HOME/.blood/bin/blood" --version | grep -Fq "0.0.19"; then
+            echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+          else
+            mkdir -p "$BLOOD_ROOT"
+            curl -fsSL -o "$BLOOD_ROOT/blood.tar.gz" \
+              "https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-macos-arm64.tar.gz"
+            echo "7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128  $BLOOD_ROOT/blood.tar.gz" | shasum -a 256 -c -
+            tar -xzf "$BLOOD_ROOT/blood.tar.gz" -C "$BLOOD_ROOT"
+            echo "$BLOOD_ROOT" >> "$GITHUB_PATH"
+          fi
+
+      - name: Import Apple Developer ID certificate
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_CERTIFICATE" ] || [ -z "$APPLE_CERTIFICATE_PASSWORD" ] \
+            || [ -z "$APPLE_SIGNING_IDENTITY" ] || [ -z "$KEYCHAIN_PASSWORD" ]; then
+            echo "::warning ::Apple signing secrets are not all set; Email To-Dos dmg will be ad-hoc signed."
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          KEYCHAIN_PATH="$RUNNER_TEMP/blood-todos-codesign.keychain-db"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/blood-todos-cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$RUNNER_TEMP/blood-todos-cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          rm -f "$RUNNER_TEMP/blood-todos-cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s \
+            -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH" > /dev/null
+          if ! security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep -qF "$APPLE_SIGNING_IDENTITY"; then
+            echo "::error ::The imported certificate does not provide APPLE_SIGNING_IDENTITY."
+            exit 1
+          fi
+          echo "SIGNED=true" >> "$GITHUB_ENV"
+          echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Prepare notarisation credentials
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          if [ "$SIGNED" != "true" ]; then
+            echo "NOTARIZED=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          if [ -z "$APPLE_API_ISSUER" ] || [ -z "$APPLE_API_KEY" ] || [ -z "$APPLE_API_PRIVATE_KEY" ]; then
+            echo "::warning ::Notarisation secrets not set; dmg will be signed only."
+            echo "NOTARIZED=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "::add-mask::$APPLE_API_ISSUER"
+          echo "::add-mask::$APPLE_API_KEY"
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+          printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          {
+            echo "NOTARIZED=true"
+            echo "NOTARIZE_KEY_PATH=$KEY_PATH"
+            echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+            echo "APPLE_API_KEY=$APPLE_API_KEY"
+          } >> "$GITHUB_ENV"
+
+      - name: Build Email To-Dos app and DMG
+        run: |
+          blood --version
+          blood pkg fetch
+          (cd clients/blood-todos && ./build.sh --release --no-dmg --version "$VERSION")
+          bash scripts/verify_macos_dylibs.sh "clients/blood-todos/dist/Email To-Dos.app/Contents/MacOS/email-todos-macos"
+          mkdir -p out
+          if [ "$SIGNED" = "true" ]; then
+            clients/blood-todos/packaging/build-dmg.sh \
+              --app "clients/blood-todos/dist/Email To-Dos.app" \
+              --out "out/$DMG_NAME" \
+              --sign "$APPLE_SIGNING_IDENTITY" \
+              --keychain "$KEYCHAIN_PATH"
+          else
+            clients/blood-todos/packaging/build-dmg.sh \
+              --app "clients/blood-todos/dist/Email To-Dos.app" \
+              --out "out/$DMG_NAME"
+          fi
+
+      - name: Notarise and staple the DMG
+        if: env.NOTARIZED == 'true'
+        run: |
+          DMG="out/$DMG_NAME"
+          xcrun notarytool submit "$DMG" \
+            --key "$NOTARIZE_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" \
+            --wait
+          bash scripts/staple_dmg.sh "$DMG"
+
+      - name: Prepare stable DMG name and checksums
+        run: |
+          cp "out/$DMG_NAME" "out/$STABLE_DMG_NAME"
+          (cd out && shasum -a 256 "$DMG_NAME" > "${DMG_NAME}.sha256")
+          (cd out && shasum -a 256 "$STABLE_DMG_NAME" > "${STABLE_DMG_NAME}.sha256")
+          ls -lh out/
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: blood-todos-dmg-arm64
+          path: |
+            out/*.dmg
+            out/*.dmg.sha256
+
+      - name: Clean up temporary signing keychain
+        if: always()
+        run: |
+          if [ -n "${KEYCHAIN_PATH:-}" ]; then security delete-keychain "$KEYCHAIN_PATH" || true; fi
+          if [ -n "${NOTARIZE_KEY_PATH:-}" ]; then rm -f "$NOTARIZE_KEY_PATH" || true; fi

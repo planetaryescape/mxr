@@ -6,8 +6,24 @@ repo_root="$(cd "$here/../.." && pwd)"
 cd "$here"
 
 release_flags=()
-if [[ "${1:-}" == "--release" || "${BLOOD_RELEASE:-0}" == "1" ]]; then
+build_dmg=0
+no_dmg=0
+app_version="0.1.0"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --release) release_flags=(--release --opt z --lto thin); build_dmg=1; shift ;;
+        --dmg) build_dmg=1; shift ;;
+        --no-dmg) no_dmg=1; shift ;;
+        --version) app_version="${2#v}"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+if [[ "${BLOOD_RELEASE:-0}" == "1" ]]; then
     release_flags=(--release --opt z --lto thin)
+    build_dmg=1
+fi
+if [[ "$no_dmg" == "1" ]]; then
+    build_dmg=0
 fi
 
 export PATH="$HOME/.blood/bin:/opt/homebrew/opt/lld/bin:$PATH"
@@ -34,7 +50,7 @@ if [[ "$os_name" == "Darwin" ]]; then
         cp packaging/AppIcon.icns "$app_dir/Contents/Resources/AppIcon.icns"
     fi
 
-    cat > "$app_dir/Contents/Info.plist" <<'EOF'
+    cat > "$app_dir/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -54,9 +70,9 @@ if [[ "$os_name" == "Darwin" ]]; then
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>${app_version}</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>${app_version}</string>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key>
@@ -67,6 +83,9 @@ if [[ "$os_name" == "Darwin" ]]; then
 </plist>
 EOF
     printf 'Built native macOS app: %s\n' "$here/$app_dir"
+    if [[ "$build_dmg" == "1" && -x "$here/packaging/build-dmg.sh" ]]; then
+        "$here/packaging/build-dmg.sh" --app "$here/$app_dir"
+    fi
 else
     blood build todos_native.main "${release_flags[@]}" -o dist/email-todos
     printf 'Built native binary: %s\n' "$here/dist/email-todos"

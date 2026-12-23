@@ -36,6 +36,7 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       expensive: ${{ steps.filter.outputs.expensive }}
       classifier: ${{ steps.filter.outputs.classifier }}
+      swift: ${{ steps.filter.outputs.swift }}
       rust_version: ${{ steps.rust-version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
@@ -485,6 +486,16 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Run cross-SDK conformance suite (Rust IPC, TypeScript HTTP, TypeScript IPC)
         run: bash scripts/check-sdk-conformance.sh
+
+  swift-sdk:
+    name: Swift SDK (MxrSDK)
+    runs-on: macos-15
+    needs: changes
+    if: needs.changes.outputs.swift == 'true' || needs.changes.outputs.expensive == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test Swift SDK and build example
+        run: bash scripts/check-swift-sdk.sh
 
   raycast:
     name: Raycast Typecheck and Tests

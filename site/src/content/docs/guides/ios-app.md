@@ -54,7 +54,19 @@ Tap the star beside a preview to save the conversation in **Boxes → Starred**.
 
 To hide message previews, turn off **Show snippet in Inbox** in Settings. Choose **Comfortable** under **Density** for a longer preview.
 
-By default, **Your turn** lists people waiting for a reply. Tap a name to open the conversation. If you have several conversations with that person, tap the subject to switch between them.
+By default, **Needs attention** appears at the top of the home view whenever
+high-stakes mail breaks through from any mode. Touch and hold a breakthrough
+row and choose **Dismiss alert** to clear the alert without archiving the
+email. **Your turn** follows with people waiting for a reply. Tap a name to
+open the conversation. If you have several conversations with that person, tap
+the subject to switch between them.
+
+Below the mode bundles, **Needs sorting** surfaces emails with uncertain
+placements so you can file them directly, and **Everything else in Inbox**
+counts unread inbox mail outside the visible mode rows so nothing disappears
+silently. In **Boxes** → **Updates**, post-cut arrivals sit below the digest
+as tappable rows before the next cut, and in **Boxes** → **To do**, undated
+tasks stay visible alongside a **Catch up** sheet for older items.
 
 - Type below the message for a quick reply. Tap the expand button to keep writing in the full composer, change recipients or attach files.
 - Close the composer to keep the reply and its uploaded files. Open the conversation to resume it.
@@ -116,10 +128,11 @@ Restart your gateway service after setting those variables, then allow notificat
 jq '.[] | {client_id, bundle_id, sandbox, updated_at}' "$MXR_APNS_DEVICES_PATH"
 ```
 
-What you get: one JSON entry per registered device showing the `client_id`, `bundle_id`, `sandbox` flag, and last update timestamp. Per-device notification filters sync through `GET` and `POST /api/v1/remote/push/preferences`: new and legacy devices default to people and to-dos only, while sign-in codes, updates, reading, and other mail stay off until you turn them on in **Boxes** → **Settings** → **Notifications**. The gateway dispatches APNs alerts for three daemon events:
+What you get: one JSON entry per registered device showing the `client_id`, `bundle_id`, `sandbox` flag, and last update timestamp. Per-device notification filters sync through `GET` and `POST /api/v1/remote/push/preferences`: new and legacy devices default to people, to-dos, and **Important mail** (high-stakes breakthroughs from any mode), while sign-in codes, updates, reading, and other mail stay off until you turn them on in **Boxes** → **Settings** → **Notifications**. The gateway dispatches APNs alerts for four daemon events and deduplicates per device and message so one email does not alert twice:
 
 | Daemon event | Notification | Deep link |
 |---|---|---|
+| `ImportantBreakthrough` | `Important: <sender>` with subject and reason | `mxr://thread/<thread_id>` |
 | `NewMessages` (1 message) | Sender name and subject or snippet | `mxr://thread/<thread_id>` |
 | `NewMessages` (multiple) | Count and latest sender/subject | `mxr://now` |
 | `MessageUnsnoozed` | Snoozed message returned | `mxr://now` |

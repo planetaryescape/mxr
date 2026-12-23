@@ -183,8 +183,11 @@ gist lines.
 
 The digest holds everything that arrived by the latest cut and that you
 haven't let go of. Anything left from an earlier digest folds into this
-one instead of stacking. Mail that arrives after the cut sits below the
-digest, quiet and uncounted, as "arriving for 16:30", until the next cut.
+one instead of stacking. Active importance breakthroughs bypass the cut and
+surface straight in **Needs a look** as soon as they arrive. Other mail that
+arrives after the cut sits below the digest as "arriving for 16:30" until the
+next cut, and you can expand and open those post-cut items early in the web
+app, iPhone app and Raycast.
 
 ```bash
 mxr notices --cut 08:00                    # the 08:00 cut, today or yesterday

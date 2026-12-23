@@ -281,9 +281,11 @@ the Mixer task is not deleted.
 mxr todos resolve TODO_ID SUGGESTION_ID preview
 ```
 
-Use `resolution.id` from a task's JSON as `SUGGESTION_ID`. A later email can
-produce a `Looks resolved` or revised-date offer with an exact quote. The
-task stays unchanged until you accept it. Follow
+Use `resolution.id` from a task's JSON as `SUGGESTION_ID`. A later incoming
+confirmation or your own sent completion reply on the same thread can produce
+a `Looks resolved` or revised-date offer with a verbatim quote from authored
+text. Replying in a thread without completion evidence does not mark a task
+done, and the task stays unchanged until you accept the offer. Follow
 [Review later evidence](/guides/todo-resolution/) to inspect, accept,
 dismiss or undo that offer.
 

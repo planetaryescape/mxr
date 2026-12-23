@@ -237,4 +237,32 @@ if ! grep -Fq 'RUSTC_WRAPPER: ""' <<<"$crates_io_job" && ! grep -Fq 'mozilla-act
     exit 1
 fi
 
+formula_dir="$dylib_tmp/formula-artifacts"
+mkdir -p "$formula_dir"
+printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  mxr-v0.6.369-macos-aarch64.tar.gz\n' > "$formula_dir/mxr-v0.6.369-macos-aarch64.tar.gz.sha256"
+printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  mxr-v0.6.369-macos-x86_64.tar.gz\n' > "$formula_dir/mxr-v0.6.369-macos-x86_64.tar.gz.sha256"
+printf 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc  mxr-v0.6.369-linux-x86_64.tar.gz\n' > "$formula_dir/mxr-v0.6.369-linux-x86_64.tar.gz.sha256"
+rendered_formula="$dylib_tmp/mxr.rb"
+bash scripts/render_homebrew_formula.sh "0.6.369" "$formula_dir" "$rendered_formula"
+if grep -Eq '^[[:space:]]*version "' "$rendered_formula"; then
+    echo "Rendered Homebrew formula must not set a redundant version field." >&2
+    exit 1
+fi
+if ! grep -Fq 'license any_of: ["MIT", "Apache-2.0"]' "$rendered_formula"; then
+    echo "Rendered Homebrew formula must use valid SPDX any_of license syntax." >&2
+    exit 1
+fi
+for expected in \
+    'releases/download/v0.6.369/mxr-v0.6.369-macos-aarch64.tar.gz' \
+    'releases/download/v0.6.369/mxr-v0.6.369-macos-x86_64.tar.gz' \
+    'releases/download/v0.6.369/mxr-v0.6.369-linux-x86_64.tar.gz' \
+    'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' \
+    'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' \
+    'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc'; do
+    if ! grep -Fq "$expected" "$rendered_formula"; then
+        echo "Rendered Homebrew formula is missing expected content: $expected" >&2
+        exit 1
+    fi
+done
+
 echo "release_workflow_test: ok"

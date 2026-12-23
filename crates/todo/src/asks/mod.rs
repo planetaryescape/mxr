@@ -1,9 +1,13 @@
 //! Deterministic asks judge. Facts and votes are retained before any item projection.
+mod attachments;
 mod calendar;
 mod completion;
 mod html;
+mod payment_details;
 mod sender_auth;
+pub use attachments::{include_attachments, AttachmentText};
 pub use html::include_html;
+pub use payment_details::extract_payment_details;
 mod candidates;
 pub use calendar::include_calendar;
 mod document;
@@ -213,6 +217,7 @@ where
         context_token: String::new(),
         calendar: None,
         html: None,
+        attachments: Vec::new(),
         llm_verdict: None,
         facts,
         units,

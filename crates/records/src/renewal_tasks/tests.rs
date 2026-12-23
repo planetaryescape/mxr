@@ -54,10 +54,7 @@ async fn review_is_inspectable_unchecked_and_preview_does_not_write() {
     assert_eq!(
         pass::file_from_todo(
             &fx.store,
-            &PassConfig {
-                now: at(2026, 10, 11),
-                tz: Utc
-            },
+            &PassConfig::new(at(2026, 10, 11), Utc),
             &task
         )
         .await

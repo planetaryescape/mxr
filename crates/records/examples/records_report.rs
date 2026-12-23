@@ -27,10 +27,7 @@ async fn main() -> anyhow::Result<()> {
     }
     let store = Store::new(&path).await?;
     let now = Utc::now();
-    let cfg = PassConfig {
-        now,
-        tz: chrono::Local,
-    };
+    let cfg = PassConfig::new(now, chrono::Local);
 
     let started = Instant::now();
     let mut scanned = 0;

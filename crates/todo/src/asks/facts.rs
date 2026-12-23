@@ -9,6 +9,11 @@ static NEXT_ACTION: Lazy<Regex> = Lazy::new(|| {
         r"(?i)\s+(?:and|then|but|however)\s+(?P<next>(?:please\s+)?(?:pay|sign|verify|send|provide|upload|book|contact)\b)",
     )
 });
+static INLINE_QUOTED_HEADER: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(
+        r"(?i)\s+on\s+(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,\s+)?(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+[0-9]{1,2}|[0-9]{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*),?\s+[0-9]{4}(?:,\s+at|\s+at)\s+[0-9]{1,2}:[0-9]{2}\b[^<\n]{0,120}(?:<[^>]+>|&lt;[^&]+&gt;)\s+wrote:",
+    )
+});
 
 pub(super) fn read(input: &AskInput<'_>) -> AskFacts {
     let owner_authored = (input.is_owner)(&input.from.email);
@@ -35,7 +40,26 @@ pub(super) fn read(input: &AskInput<'_>) -> AskFacts {
         })
         .into_iter()
         .collect();
-    let raw = input.body.unwrap_or_default();
+    let raw_in = input.body.unwrap_or_default();
+    let cleaned_raw: std::borrow::Cow<'_, str> = if raw_in
+        .chars()
+        .any(|c| matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' | '\u{034f}' | '\u{00ad}'))
+    {
+        std::borrow::Cow::Owned(
+            raw_in
+                .chars()
+                .filter(|c| {
+                    !matches!(
+                        c,
+                        '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' | '\u{034f}' | '\u{00ad}'
+                    )
+                })
+                .collect(),
+        )
+    } else {
+        std::borrow::Cow::Borrowed(raw_in)
+    };
+    let raw = cleaned_raw.as_ref();
     let authored = authored_text(raw, &earlier);
     let mut zones = vec![AskZone {
         kind: ZoneKind::Subject,
@@ -44,65 +68,83 @@ pub(super) fn read(input: &AskInput<'_>) -> AskFacts {
     }];
     let mut context = None;
     let mut context_author = None;
-    for line in raw.split_inclusive('\n') {
-        let trimmed = line.trim();
-        let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("--") && lower.contains("forwarded message")
-            || lower == "begin forwarded message:"
-        {
-            context = Some(ZoneKind::Forwarded);
-            context_author = attributed_address(trimmed);
-        } else if lower.starts_with("on ") && lower.ends_with("wrote:")
-            || lower.starts_with("--") && lower.contains("original message")
-            || lower.starts_with("from:")
-                && !authored.contains(trimmed)
-                && context != Some(ZoneKind::Forwarded)
-        {
-            context = Some(ZoneKind::Quoted);
-            context_author = attributed_address(trimmed);
-        } else if context.is_none()
-            && (trimmed == "--" || lower == "best regards," || lower == "kind regards,")
-        {
-            context = Some(ZoneKind::Signature);
-            context_author = Some(input.from.email.clone());
-        }
-        if matches!(context, Some(ZoneKind::Forwarded | ZoneKind::Quoted))
-            && lower.starts_with("from:")
-        {
-            context_author = attributed_address(trimmed);
-        }
-        let kind = context.unwrap_or_else(|| {
-            if trimmed.starts_with('>') {
-                ZoneKind::Quoted
-            } else if lower.contains("unsubscribe") || lower.contains("confidentiality notice") {
-                ZoneKind::Footer
-            } else if !trimmed.is_empty() && !authored.contains(trimmed) {
-                ZoneKind::Unattributed
-            } else if lower.contains("special offer")
-                || lower.contains("discount code")
-                || lower.contains("limited-time")
-            {
-                ZoneKind::Advertising
-            } else {
-                ZoneKind::Authored
-            }
-        });
-        let author = if matches!(kind, ZoneKind::Quoted | ZoneKind::Forwarded) {
-            context_author.clone()
+    for raw_line in raw.split_inclusive('\n') {
+        let split_inline = if context.is_none() {
+            INLINE_QUOTED_HEADER.find(raw_line).map(|m| m.start())
         } else {
-            Some(input.from.email.clone())
+            None
         };
-        if let Some(last) = zones
-            .last_mut()
-            .filter(|z| z.kind == kind && z.author == author)
-        {
-            last.text.push_str(line);
-        } else {
-            zones.push(AskZone {
-                kind,
-                author,
-                text: line.into(),
+        let parts: [Option<(&str, bool)>; 2] = match split_inline {
+            Some(at) => [
+                (!raw_line[..at].trim().is_empty()).then_some((&raw_line[..at], false)),
+                Some((&raw_line[at..], true)),
+            ],
+            None => [Some((raw_line, false)), None],
+        };
+        for (line, starts_inline_quote) in parts.into_iter().flatten() {
+            let trimmed = line.trim();
+            let lower = trimmed.to_ascii_lowercase();
+            if starts_inline_quote {
+                context = Some(ZoneKind::Quoted);
+                context_author = attributed_address(trimmed);
+            } else if lower.starts_with("--") && lower.contains("forwarded message")
+                || lower == "begin forwarded message:"
+            {
+                context = Some(ZoneKind::Forwarded);
+                context_author = attributed_address(trimmed);
+            } else if lower.starts_with("on ") && lower.ends_with("wrote:")
+                || lower.starts_with("--") && lower.contains("original message")
+                || lower.starts_with("from:")
+                    && !authored.contains(trimmed)
+                    && context != Some(ZoneKind::Forwarded)
+            {
+                context = Some(ZoneKind::Quoted);
+                context_author = attributed_address(trimmed);
+            } else if context.is_none()
+                && (trimmed == "--" || lower == "best regards," || lower == "kind regards,")
+            {
+                context = Some(ZoneKind::Signature);
+                context_author = Some(input.from.email.clone());
+            }
+            if matches!(context, Some(ZoneKind::Forwarded | ZoneKind::Quoted))
+                && lower.starts_with("from:")
+            {
+                context_author = attributed_address(trimmed);
+            }
+            let kind = context.unwrap_or_else(|| {
+                if trimmed.starts_with('>') {
+                    ZoneKind::Quoted
+                } else if lower.contains("unsubscribe") || lower.contains("confidentiality notice")
+                {
+                    ZoneKind::Footer
+                } else if !trimmed.is_empty() && !authored.contains(trimmed) {
+                    ZoneKind::Unattributed
+                } else if lower.contains("special offer")
+                    || lower.contains("discount code")
+                    || lower.contains("limited-time")
+                {
+                    ZoneKind::Advertising
+                } else {
+                    ZoneKind::Authored
+                }
             });
+            let author = if matches!(kind, ZoneKind::Quoted | ZoneKind::Forwarded) {
+                context_author.clone()
+            } else {
+                Some(input.from.email.clone())
+            };
+            if let Some(last) = zones
+                .last_mut()
+                .filter(|z| z.kind == kind && z.author == author)
+            {
+                last.text.push_str(line);
+            } else {
+                zones.push(AskZone {
+                    kind,
+                    author,
+                    text: line.into(),
+                });
+            }
         }
     }
     let shape = zones
@@ -330,7 +372,6 @@ fn wrapped_prose_continuation(text: &str, start: usize, at: usize, end: usize) -
         .unwrap_or_default()
         .trim_end_matches('\r');
     if !next_line.chars().next().is_some_and(char::is_lowercase)
-        || is_short_key_value_header(next_line)
         || next_line.starts_with("please ")
     {
         return false;

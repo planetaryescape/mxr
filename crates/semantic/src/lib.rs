@@ -1,14 +1,17 @@
+mod attachment_text;
 mod cpu;
 pub mod recipes;
 mod service;
 #[cfg(feature = "local")]
 mod stored_search;
 
+pub use attachment_text::{
+    extract_attachment_text, is_extractable_attachment, MAX_EXTRACTED_ATTACHMENT_BYTES,
+};
+
 #[cfg(feature = "local")]
 use anyhow::Context;
 use anyhow::{anyhow, Result};
-#[cfg(feature = "local")]
-use calamine::{open_workbook_auto, Reader};
 #[cfg(feature = "local")]
 use cpu::CpuExecutor;
 #[cfg(feature = "local")]
@@ -39,7 +42,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 #[cfg(feature = "local")]
-use std::path::{Path as StdPath, PathBuf};
+use std::path::PathBuf;
+#[cfg(all(test, feature = "local"))]
+use std::path::Path as StdPath;
 use std::sync::Arc;
 #[cfg(feature = "local")]
 use std::sync::Mutex;
@@ -2005,110 +2010,7 @@ fn build_chunks(
 
 #[cfg(feature = "local")]
 fn read_attachment_text(attachment: &AttachmentMeta) -> Option<String> {
-    let path = attachment.local_path.as_ref()?;
-    match attachment_kind(attachment, path) {
-        AttachmentKind::Text => read_text_attachment(path, false),
-        AttachmentKind::Html => read_text_attachment(path, true),
-        AttachmentKind::Pdf => read_pdf_attachment(path),
-        AttachmentKind::OfficeDocument => read_office_attachment(path),
-        AttachmentKind::Spreadsheet => read_spreadsheet_attachment(attachment, path),
-        AttachmentKind::Image => None,
-        AttachmentKind::Unknown => None,
-    }
-}
-
-#[cfg(feature = "local")]
-fn read_text_attachment(path: &StdPath, is_html: bool) -> Option<String> {
-    let content = std::fs::read_to_string(path).ok()?;
-    if is_html {
-        return normalized_nonempty(&clean(None, Some(&content), &ReaderConfig::default()).content);
-    }
-    normalized_nonempty(&content)
-}
-
-#[cfg(feature = "local")]
-fn read_office_attachment(path: &StdPath) -> Option<String> {
-    let markdown = undoc::to_markdown(path).ok()?;
-    normalized_nonempty(&markdown)
-}
-
-#[cfg(feature = "local")]
-fn read_spreadsheet_attachment(attachment: &AttachmentMeta, path: &StdPath) -> Option<String> {
-    let extension = attachment_extension(attachment, path);
-    let mime = attachment.mime_type.to_ascii_lowercase();
-    let undoc_text = should_try_undoc_spreadsheet(&mime, extension.as_deref())
-        .then(|| read_office_attachment(path))
-        .flatten();
-    let table_text = read_spreadsheet_tables(path);
-    combine_extracted_texts([undoc_text, table_text])
-}
-
-#[cfg(feature = "local")]
-fn read_spreadsheet_tables(path: &StdPath) -> Option<String> {
-    let mut workbook = open_workbook_auto(path).ok()?;
-    let mut sections = Vec::new();
-
-    for sheet_name in workbook.sheet_names().clone() {
-        let Ok(range) = workbook.worksheet_range(&sheet_name) else {
-            continue;
-        };
-
-        let mut rows = Vec::new();
-        for row in range.rows() {
-            let cells = row
-                .iter()
-                .map(ToString::to_string)
-                .map(|cell| normalize_text(&cell))
-                .filter(|cell| !cell.is_empty())
-                .collect::<Vec<_>>();
-            if !cells.is_empty() {
-                rows.push(cells.join(" | "));
-            }
-        }
-
-        if !rows.is_empty() {
-            sections.push(format!("sheet {sheet_name}\n{}", rows.join("\n")));
-        }
-    }
-
-    normalized_nonempty(&sections.join("\n\n"))
-}
-
-#[cfg(feature = "local")]
-fn should_try_undoc_spreadsheet(mime: &str, extension: Option<&str>) -> bool {
-    mime == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        || matches!(extension, Some("xlsx"))
-}
-
-#[cfg(feature = "local")]
-fn combine_extracted_texts<I>(parts: I) -> Option<String>
-where
-    I: IntoIterator<Item = Option<String>>,
-{
-    let mut combined = Vec::new();
-    for part in parts.into_iter().flatten() {
-        if combined.iter().any(|existing: &String| {
-            existing == &part || existing.contains(&part) || part.contains(existing)
-        }) {
-            continue;
-        }
-        combined.push(part);
-    }
-
-    if combined.is_empty() {
-        None
-    } else {
-        Some(combined.join("\n\n"))
-    }
-}
-
-#[cfg(feature = "local")]
-fn attachment_extension(attachment: &AttachmentMeta, path: &StdPath) -> Option<String> {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .or_else(|| attachment.filename.rsplit('.').next())
-        .map(|ext| ext.trim().to_ascii_lowercase())
-        .filter(|ext| !ext.is_empty())
+    extract_attachment_text(attachment).and_then(|raw| normalized_nonempty(&raw))
 }
 
 #[cfg(feature = "local")]
@@ -2119,89 +2021,6 @@ fn normalized_nonempty(text: &str) -> Option<String> {
     } else {
         Some(normalized)
     }
-}
-
-#[cfg(feature = "local")]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum AttachmentKind {
-    Text,
-    Html,
-    Pdf,
-    OfficeDocument,
-    Spreadsheet,
-    Image,
-    Unknown,
-}
-
-#[cfg(feature = "local")]
-fn attachment_kind(attachment: &AttachmentMeta, path: &StdPath) -> AttachmentKind {
-    let mime = attachment.mime_type.to_ascii_lowercase();
-    let extension = attachment_extension(attachment, path);
-    let extension = extension.as_deref();
-
-    if mime == "text/html" || matches!(extension, Some("html" | "htm")) {
-        return AttachmentKind::Html;
-    }
-
-    if mime.starts_with("text/")
-        || matches!(
-            mime.as_str(),
-            "application/json"
-                | "application/xml"
-                | "application/x-yaml"
-                | "application/yaml"
-                | "application/markdown"
-        )
-        || matches!(
-            extension,
-            Some("txt" | "md" | "markdown" | "json" | "xml" | "yaml" | "yml" | "csv" | "tsv")
-        )
-    {
-        return AttachmentKind::Text;
-    }
-
-    if mime == "application/pdf" || matches!(extension, Some("pdf")) {
-        return AttachmentKind::Pdf;
-    }
-
-    if matches!(
-        mime.as_str(),
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-    ) || matches!(extension, Some("docx" | "pptx"))
-    {
-        return AttachmentKind::OfficeDocument;
-    }
-
-    if matches!(
-        mime.as_str(),
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            | "application/vnd.ms-excel"
-            | "application/vnd.ms-excel.sheet.binary.macroenabled.12"
-            | "application/vnd.ms-excel.sheet.macroenabled.12"
-            | "application/vnd.oasis.opendocument.spreadsheet"
-    ) || matches!(extension, Some("xlsx" | "xlsm" | "xlsb" | "xls" | "ods"))
-    {
-        return AttachmentKind::Spreadsheet;
-    }
-
-    if mime.starts_with("image/")
-        || matches!(
-            extension,
-            Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "tif" | "tiff")
-        )
-    {
-        return AttachmentKind::Image;
-    }
-
-    AttachmentKind::Unknown
-}
-
-#[cfg(feature = "local")]
-fn read_pdf_attachment(path: &StdPath) -> Option<String> {
-    unpdf::to_markdown(path)
-        .ok()
-        .and_then(|markdown| normalized_nonempty(&markdown))
 }
 
 #[cfg(feature = "local")]

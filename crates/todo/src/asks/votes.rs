@@ -18,7 +18,23 @@ pattern!(
 );
 pattern!(
     PROMISE,
-    r"(?i)(?-u:\b)(?:i(?:'ll| will)|we(?:'ll| will)|i promise to|i can commit to)\s+(?:send|provide|upload|sign|pay|book|contact|return|prepare|complete|deliver|go through|update)(?-u:\b)"
+    r"(?i)(?-u:\b)(?:i(?:['\u{2019}]ll| will)|we(?:['\u{2019}]ll| will)|i promise to|i can commit to|and will)\s+(?:send|provide|upload|sign|pay|book|contact|return|prepare|complete|deliver|go through|update|reply|respond|get back|follow up|check|attempt|try|look into|forward)(?-u:\b)"
+);
+pattern!(
+    BARE_PROMISE,
+    r"(?i)^will\s+(?:attempt|try|check|look into|send|reply|respond|get back|follow up|update|fix|do|share|upload|sign|pay|provide|return|complete|review|forward|make sure)(?-u:\b)"
+);
+pattern!(
+    AND_WILL_PROMISE,
+    r"(?i)(?-u:\b)and\s+will\s+(?:forward|share|send|reply|respond|follow up|update|check|attempt|try|get back)(?-u:\b)"
+);
+pattern!(
+    LET_ME_PROMISE,
+    r"(?i)^(?:ok(?:ay)?,?\s+|sure,?\s+)?let\s+me\s+(?:check|look into|try|review|get back|send|follow up|see|ask|test|verify|confirm)(?-u:\b)"
+);
+pattern!(
+    ORDER_SHIPPING_NOTICE,
+    r"(?i)(?-u:\b)(?:order confirmation|thank you for your order|package ships|track your order|once (?:your|the) (?:order|package|item|parcel|shipment) (?:ships|is shipped|has shipped|dispatches|arrives))(?-u:\b)"
 );
 pattern!(OFFER_SPEAKER, r"(?i)(?-u:\b)(?:i|we) (?:can|could)\s+");
 pattern!(FUTURE_SPEAKER, r"(?i)(?-u:\b)(?:i|we)(?:'ll| will)\s+");
@@ -28,7 +44,25 @@ pattern!(
 );
 pattern!(
     CONDITIONAL,
-    r"(?i)(?:^if(?-u:\b)|(?-u:\b)(?:might|maybe|perhaps|would have|could have|feel free to|(?:don't|do not) hesitate to|should you (?:have|need|wish|want|require)|in case (?:of|you|it|they|this|that))(?-u:\b)|(?-u:\b)let (?:me|us) know if you have (?:any )?questions(?-u:\b))"
+    r"(?i)(?:^if(?-u:\b)|(?-u:\b)(?:might|maybe|perhaps|would have|could have|(?:don't|do not) hesitate to|should you (?:have|need|wish|want|require)|in case (?:of|you|it|they|this|that))(?-u:\b)|(?-u:\b)let (?:me|us) know if you have (?:any )?(?:other |further |additional |more )?(?:questions?|queries|concerns)(?-u:\b))"
+);
+pattern!(FEEL_FREE, r"(?i)(?-u:\b)feel free to(?-u:\b)");
+pattern!(PLEASE_FEEL_FREE, r"(?i)(?-u:\b)(?:please|kindly)\s+feel free to(?-u:\b)");
+pattern!(
+    NONPAYMENT_CONSEQUENCE,
+    r"(?i)(?-u:\b)(?:if we (?:don['\u{2019}]t|do not) receive|unless we receive)\s+(?:your )?payment(?-u:\b)"
+);
+pattern!(
+    SECURITY_COMPROMISE_SECTION,
+    r"(?i)(?-u:\b)(?:if this was not you|if you did not (?:make|request|initiate) this|if you didn['\u{2019}]t (?:make|request|initiate) this|treat your account as compromised|account has been temporarily suspended)(?-u:\b)"
+);
+pattern!(
+    PROMO_BOOK,
+    r"(?i)(?-u:\b)book (?:a |your )?(?:free )?(?:consultation|demo|discovery call|intro call)(?-u:\b)"
+);
+pattern!(
+    SPEAKER_OFFER_QUESTION,
+    r"(?i)(?-u:\b)(?:would you like me to|do you want me to|shall i)\s+$"
 );
 pattern!(IF_WORD, r"(?i)(?-u:\b)(?:if|unless)(?-u:\b)");
 pattern!(
@@ -74,11 +108,15 @@ pattern!(
 );
 pattern!(
     VERIFY,
-    r"(?i)(?-u:\b)(?:verify|confirm|activate) (?:your |the |this )?(?:email(?: address)?|identity|account|phone number|registration)(?-u:\b)"
+    r"(?i)(?-u:\b)(?:verify|confirm|activate) (?:your |the |this )?(?:[a-z0-9-]+\s+){0,2}(?:email(?: address)?|identity|account|phone number|registration)(?-u:\b)"
+);
+pattern!(
+    VERIFY_REQUESTED,
+    r"(?i)(?-u:\b)(?:requested that you|action\(s\):\s*verify email|activate your .{1,30} account)(?-u:\b)"
 );
 pattern!(
     SEND,
-    r"(?i)(?-u:\b)send (?:me |us |you |the |your |a |an |my |our )"
+    r"(?i)(?-u:\b)send (?:me |us |you |the |your |a |an |my |our |in |over |it(?-u:\b)|that(?-u:\b)|them(?-u:\b)|this(?-u:\b)|everything(?-u:\b)|back(?-u:\b)|(?:clear |updated |signed )?(?:photos?|photographs?|pictures?|images?|copies|docs?|documents?|details|info|information)(?-u:\b))"
 );
 pattern!(
     PROVIDE,
@@ -99,12 +137,28 @@ pattern!(
     r"(?i)^(?:what|when|where|who|which|how|does|do you|are you|is|would (?:this|that))(?-u:\b)"
 );
 pattern!(
+    COLON_QUESTION,
+    r"(?i):\s*(?:what|when|where|who|which|how|does|do you|are you|is|would (?:this|that))(?-u:\b)"
+);
+pattern!(
+    WH_CLAUSE_QUESTION,
+    r"(?i),\s*(?:(?:at|in|on|by|for|to|from|with|about)\s+)?(?:what|when|where|who|which|how|must we|should we|shall we)(?-u:\b)"
+);
+pattern!(
+    BARE_INTERROGATIVE,
+    r"(?i)^(?:how (?:much|many)|what (?:is|are|was|were|will|would|should|does|do|did)|when (?:is|are|will|was|were|did|can)|where (?:is|are|can|did|was)|who (?:is|are|was|were|can|will|should)|which \S+ (?:is|are|should|would|do|did|will))(?-u:\b)"
+);
+pattern!(
     CONTACT,
     r"(?i)(?-u:\b)contact (?:the |your |our |me(?-u:\b)|us(?-u:\b))"
 );
 pattern!(
     REPLY,
-    r"(?i)(?-u:\b)(?:reply|respond|let me know|let us know|what do you think|are you available|does (?:this|that) work|(?:can|could|would) you confirm|tell me (?:if|whether)|(?:share|send)(?: me| us)? your availability|would you have|shall we|are you (?:around|free))(?-u:\b)"
+    r"(?i)(?-u:\b)(?:reply|respond|let me know|let us know|what do you think|are you available|does (?:this|that) work|(?:can|could|would) you confirm|(?:please|kindly) (?:confirm|advise)|tell me (?:if|whether)|(?:share|send)(?: me| us)? your availability|would you have|shall we|are you (?:around|free))(?-u:\b)"
+);
+pattern!(
+    SURVEY_INVITE,
+    r"(?i)(?-u:\b)(?:complete a (?:short |quick |brief )?survey|take (?:a |our )?(?:short |quick |brief )?survey|customer satisfaction survey|spare a few moments to share your feedback|to add additional comments,?\s*reply to this email|please type your reply above this line)(?-u:\b)"
 );
 
 pattern!(
@@ -122,7 +176,31 @@ pattern!(
 );
 pattern!(
     CHANGE,
-    r"(?i)(?-u:\b)(?:make the change(?-u:\b)|check (?:the|your|this) |try )"
+    r"(?i)(?-u:\b)(?:make the change(?-u:\b)|(?:check|correct|fix|amend|update|remove|delete|ask) (?:the|your|this|my|our|their) |try )"
+);
+pattern!(
+    OUTBOUND_INTEREST,
+    r"(?i)(?-u:\b)(?:interested in (?:seeing|getting|receiving|having|reviewing)|would (?:like|love) to see)(?:\s+your|\s+the|\s+a)?\s+(?:portfolio|pricing|rates|quote|proposal|samples|examples|reviews|details|deck|brochure|catalog|catalogue|info|information)(?-u:\b)"
+);
+pattern!(
+    EXPIRING_CREDENTIAL,
+    r"(?i)(?-u:\b)(?:personal access tokens?|access tokens?|api (?:keys?|tokens?)|ssh keys?|deploy keys?|(?:ssl|tls) certificates?|oauth (?:tokens?|apps?)|signing (?:keys?|certificates?)|client secrets?)\s+(?:will expire|is expiring|are expiring|expires?\s+in)(?-u:\b)"
+);
+pattern!(
+    PERSONAL_REMINDER,
+    r"(?i)(?-u:\b)(?:just a (?:quick |gentle |friendly )?)?reminder\s+(?:on|in|about|for|regarding|to|:)\s+\S+"
+);
+pattern!(
+    PERSONAL_LETS,
+    r"(?i)(?-u:\b)let(?:['\u{2019}]s| us)\s+(?:have|get|set up|schedule|book|meet|test|share|review|send|do|try|check|move|start|launch|ship|run|ask|include|add)\s+\S+"
+);
+pattern!(
+    RENEW_DEADLINE,
+    r"(?i)(?-u:\b)renew (?:your (?:subscription|plan|membership|domain|policy|licence|license) )?by\s+\S+"
+);
+pattern!(
+    DEADLINE_CONTACT,
+    r"(?i)(?-u:\b)(?:final reminder to contact support|you have until .{1,30} to contact support|left to contact support|reply to this email by .{1,30} to get help)(?-u:\b)"
 );
 pattern!(
     PUBLIC_EVENT,
@@ -336,20 +414,39 @@ pub(super) fn label(
             Actor::Nobody,
         )];
     }
+    let wh_question = text.ends_with('?') && WH_CLAUSE_QUESTION.is_match(text);
+    let let_me_promise = !automated
+        && input.reply_capable
+        && LET_ME_PROMISE.is_match(text.trim_start());
+    let shipping_notice =
+        ORDER_SHIPPING_NOTICE.is_match(text) || ORDER_SHIPPING_NOTICE.is_match(input.subject);
     let state = if CANCELLED.is_match(text) {
         AskState::Cancelled
     } else if DONE.is_match(text) {
         AskState::Done
     } else if !REQUEST.is_match(text) && inherited_offer(prefix) {
         AskState::Hypothetical
-    } else if conditional_scope(text) || conditional_scope(preceding_sentence_clause(prefix)) {
+    } else if !wh_question
+        && !let_me_promise
+        && (conditional_scope(text) || conditional_scope(preceding_sentence_clause(prefix)))
+    {
         AskState::Conditional
     } else {
         AskState::Pending
     };
-    let promise = PROMISE.is_match(text) || (!REQUEST.is_match(text) && inherited_promise(prefix));
+    let promise = !shipping_notice
+        && (PROMISE.is_match(text) || (!REQUEST.is_match(text) && inherited_promise(prefix)));
     let promise_actor = if facts.owner_authored {
-        Actor::Owner
+        if facts.recipient_role == RecipientRole::AloneTo {
+            Actor::Nobody
+        } else {
+            Actor::Owner
+        }
+    } else if matches!(
+        facts.recipient_role,
+        RecipientRole::Cc | RecipientRole::Bcc | RecipientRole::List
+    ) {
+        Actor::Nobody
     } else {
         Actor::Correspondent
     };
@@ -470,12 +567,19 @@ pub(super) fn label(
         if action == ActionKind::Contact && SUPPORT_CONTACT.is_match(action_text) {
             continue;
         }
+        if action == ActionKind::Book && PROMO_BOOK.is_match(action_text) {
+            continue;
+        }
         let action_explicit = if automated
             && matches!(
                 action,
                 ActionKind::Send | ActionKind::Provide | ActionKind::Upload
             ) {
             REQUEST.is_match(action_text) || promise
+        } else if automated && action == ActionKind::Verify {
+            explicit
+                || VERIFY_REQUESTED.is_match(action_text)
+                || VERIFY_REQUESTED.is_match(input.subject)
         } else {
             explicit
         };
@@ -487,16 +591,27 @@ pub(super) fn label(
             pattern.find(action_text).map(|m| m.start())
         };
         if let Some(start) = start {
+            let verb_prefix = &action_text[..start];
+            if SPEAKER_OFFER_QUESTION.is_match(verb_prefix) {
+                continue;
+            }
+            let verb_promise = !shipping_notice
+                && !REQUEST.is_match(verb_prefix)
+                && (PROMISE.find(action_text).is_some_and(|m| m.start() <= start)
+                    || (!REQUEST.is_match(action_text) && inherited_promise(prefix)));
             let Some((act, action_actor, declined)) = action_speech(
-                &action_text[..start],
+                verb_prefix,
                 promise_actor,
                 actor,
-                promise,
+                verb_promise,
                 action_explicit,
                 action == ActionKind::Sign && SIGN_REQUIREMENT.is_match(action_text),
             ) else {
                 continue;
             };
+            if act == Act::Commitment && shipping_notice {
+                continue;
+            }
             if matches!(
                 action,
                 ActionKind::Send | ActionKind::Provide | ActionKind::Upload
@@ -508,7 +623,9 @@ pub(super) fn label(
                 && (crate::detect::SECURITY.is_match(text)
                     || crate::detect::SECURITY.is_match(input.subject)
                     || crate::detect::SECURITY
-                        .is_match(prefix.rsplit("\n\n").next().unwrap_or_default()))
+                        .is_match(prefix.rsplit("\n\n").next().unwrap_or_default())
+                    || SECURITY_COMPROMISE_SECTION.is_match(prefix)
+                    || SECURITY_COMPROMISE_SECTION.is_match(input.subject))
             {
                 votes.push(vote(
                     "security_notice",
@@ -522,7 +639,9 @@ pub(super) fn label(
             if action == ActionKind::Other && doc.kind == DocumentKind::FailedPayment {
                 continue;
             }
-            if action == ActionKind::Send && doc.kind == DocumentKind::Bill
+            if action == ActionKind::Send
+                && (doc.kind == DocumentKind::Bill
+                    || votes.iter().any(|v| v.tags.action == ActionKind::Sign))
                 || action == ActionKind::Other && REPLY.is_match(action_text)
             {
                 continue;
@@ -536,17 +655,102 @@ pub(super) fn label(
             ));
         }
     }
-    if promise && PAY_PROMISE.is_match(text) {
+    if promise
+        && !REQUEST.is_match(action_text)
+        && PAY_PROMISE.is_match(text)
+    {
         votes.push(vote(
             "promise_pay",
             Act::Commitment,
             state,
             ActionKind::Pay,
-            if facts.owner_authored {
-                Actor::Owner
-            } else {
-                Actor::Correspondent
-            },
+            promise_actor,
+        ));
+    }
+    if votes.is_empty()
+        && !automated
+        && input.reply_capable
+        && !shipping_notice
+        && promise_actor != Actor::Nobody
+        && (let_me_promise
+            || BARE_PROMISE.is_match(text.trim_start())
+            || AND_WILL_PROMISE.is_match(text))
+    {
+        votes.push(vote(
+            "conversational_promise",
+            Act::Commitment,
+            state,
+            ActionKind::Other,
+            promise_actor,
+        ));
+    }
+    if votes.is_empty()
+        && !facts.owner_authored
+        && actor == Actor::Owner
+        && due.is_some()
+        && RENEW_DEADLINE.is_match(action_text)
+    {
+        votes.push(vote(
+            "renew_deadline",
+            Act::Obligation,
+            state,
+            ActionKind::RenewOrCancel,
+            Actor::Owner,
+        ));
+    }
+    if votes.is_empty()
+        && !facts.owner_authored
+        && actor == Actor::Owner
+        && due.is_some()
+        && DEADLINE_CONTACT.is_match(action_text)
+    {
+        votes.push(vote(
+            "deadline_contact",
+            Act::Obligation,
+            state,
+            ActionKind::Contact,
+            Actor::Owner,
+        ));
+    }
+    if votes.is_empty()
+        && !facts.owner_authored
+        && actor == Actor::Owner
+        && EXPIRING_CREDENTIAL.is_match(action_text)
+    {
+        votes.push(vote(
+            "expiring_credential",
+            Act::Obligation,
+            state,
+            ActionKind::RenewOrCancel,
+            Actor::Owner,
+        ));
+    }
+    if votes.is_empty()
+        && !automated
+        && input.reply_capable
+        && !facts.owner_authored
+        && actor == Actor::Owner
+        && (PERSONAL_REMINDER.is_match(action_text) || PERSONAL_LETS.is_match(action_text))
+    {
+        votes.push(vote(
+            "personal_nudge",
+            Act::Request,
+            state,
+            ActionKind::Other,
+            Actor::Owner,
+        ));
+    }
+    if votes.is_empty()
+        && facts.owner_authored
+        && actor == Actor::Correspondent
+        && OUTBOUND_INTEREST.is_match(action_text)
+    {
+        votes.push(vote(
+            "outbound_interest",
+            Act::Request,
+            state,
+            ActionKind::Send,
+            actor,
         ));
     }
     if votes.is_empty()
@@ -579,7 +783,8 @@ pub(super) fn label(
             if public { Actor::Nobody } else { actor },
         ));
     }
-    if votes.is_empty() && super::reply::feedback_invitation(text) {
+    if votes.is_empty() && (super::reply::feedback_invitation(text) || SURVEY_INVITE.is_match(text))
+    {
         votes.push(vote(
             "optional_feedback",
             Act::Offer,
@@ -590,7 +795,16 @@ pub(super) fn label(
     }
     if votes.is_empty()
         && (REPLY.is_match(text)
-            || text.ends_with('?') && QUESTION.is_match(text) && !PLEASANTRY.is_match(text))
+            || text.ends_with('?')
+                && (QUESTION.is_match(text)
+                    || wh_question
+                    || (facts.zones[zone].kind != ZoneKind::Subject
+                        && COLON_QUESTION.is_match(text)))
+                && !PLEASANTRY.is_match(text)
+            || facts.owner_authored
+                && actor == Actor::Correspondent
+                && BARE_INTERROGATIVE.is_match(text)
+                && !PLEASANTRY.is_match(text))
     {
         let speech = salutation(text).map_or(text, |(_, rest)| rest).trim_start();
         let statement = (!speech.ends_with('?') && !REQUEST.is_match(speech))
@@ -613,6 +827,9 @@ pub(super) fn label(
             || REPLY
                 .find(speech)
                 .is_some_and(|response| response.start() == 0)
+            || (facts.owner_authored
+                && actor == Actor::Correspondent
+                && BARE_INTERROGATIVE.is_match(speech))
             || withdraws_previous_reply(speech);
         let fallback = if directed {
             (Act::Question, actor, false)
@@ -669,7 +886,11 @@ fn inherited_promise(prefix: &str) -> bool {
 
 fn actor(text: &str, prefix: &str, facts: &AskFacts, input: &AskInput<'_>) -> Actor {
     if facts.owner_authored {
-        return Actor::Correspondent;
+        return if facts.recipient_role == RecipientRole::AloneTo {
+            Actor::Nobody
+        } else {
+            Actor::Correspondent
+        };
     }
     let addressed = salutation(text).map(|(name, _)| name).or_else(|| {
         let mut paragraphs = prefix.rsplitn(2, "\n\n");
@@ -686,12 +907,27 @@ fn actor(text: &str, prefix: &str, facts: &AskFacts, input: &AskInput<'_>) -> Ac
         })
     });
     if let Some(name) = addressed {
-        let matches_name = |own: &str| {
-            own.eq_ignore_ascii_case(name)
+        let matches_part = |own: &str, part: &str| {
+            let part = part.trim();
+            own.eq_ignore_ascii_case(part)
                 || own
                     .split_whitespace()
                     .next()
-                    .is_some_and(|first| first.eq_ignore_ascii_case(name))
+                    .is_some_and(|first| first.eq_ignore_ascii_case(part))
+                || part
+                    .split_whitespace()
+                    .any(|token| {
+                        own.eq_ignore_ascii_case(token)
+                            || own
+                                .split_whitespace()
+                                .next()
+                                .is_some_and(|first| first.eq_ignore_ascii_case(token))
+                    })
+        };
+        let matches_name = |own: &str| {
+            name.split(" and ")
+                .flat_map(|s| s.split(" & "))
+                .any(|part| matches_part(own, part))
         };
         let known_other = std::iter::once(input.from)
             .chain(input.to)
@@ -740,7 +976,8 @@ fn actor(text: &str, prefix: &str, facts: &AskFacts, input: &AskInput<'_>) -> Ac
                 || facts
                     .owner_names
                     .iter()
-                    .any(|name| named_addressee(&prefix.trim_start().to_lowercase(), name)) =>
+                    .any(|name| named_addressee(&prefix.trim_start().to_lowercase(), name))
+                || mentioned_owner(text, prefix, facts) =>
         {
             Actor::Owner
         }
@@ -791,6 +1028,8 @@ fn parse_salutation(trimmed: &str) -> Option<(bool, &str, char, &str)> {
         "good afternoon",
         "good evening",
         "good morning",
+        "thank you",
+        "thanks",
         "howzit",
         "hello",
         "dear",
@@ -889,11 +1128,29 @@ fn named_addressee(text: &str, name: &str) -> bool {
                 .is_some_and(|first| text.starts_with(&format!("{first},"))))
 }
 
+fn mentioned_owner(text: &str, prefix: &str, facts: &AskFacts) -> bool {
+    let combined = format!("{prefix}\n{text}").to_ascii_lowercase();
+    facts.owner_addresses.iter().any(|addr| {
+        let a = addr.trim().to_ascii_lowercase();
+        !a.is_empty() && combined.contains(&format!("<{a}>"))
+    }) || facts.owner_names.iter().any(|name| {
+        let n = name.trim().to_ascii_lowercase();
+        !n.is_empty() && combined.contains(&format!("@{n}"))
+    })
+}
+
 fn conditional_scope(text: &str) -> bool {
+    let feel_free_conditional = FEEL_FREE.find(text).is_some_and(|ff| {
+        PLEASE_FEEL_FREE.is_match(text)
+            || !REQUEST.find(text).is_some_and(|req| req.end() <= ff.start())
+    });
     CONDITIONAL.is_match(text)
+        || feel_free_conditional
         || IF_WORD.find_iter(text).any(|condition| {
             !QUESTION_IF.find_iter(text).any(|question| {
                 question.start() <= condition.start() && question.end() >= condition.end()
+            }) && !NONPAYMENT_CONSEQUENCE.find_iter(text).any(|consequence| {
+                consequence.start() <= condition.start() && consequence.end() >= condition.end()
             })
         })
 }

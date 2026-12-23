@@ -69,6 +69,7 @@ mod auto_reminders;
 pub mod backup;
 mod backup_resources;
 mod body;
+pub use body::TodoAttachmentToFetch;
 mod calendar;
 mod categories;
 mod category_rules;

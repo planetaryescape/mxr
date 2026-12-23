@@ -3,7 +3,7 @@ use crate::{AccountId, MessageId};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-pub const ASKS_POLICY_VERSION: &str = "asks-r2c-19";
+pub const ASKS_POLICY_VERSION: &str = "asks-r2c-20";
 
 macro_rules! tags {
     ($name:ident { $($variant:ident),+ $(,)? }) => {
@@ -23,7 +23,8 @@ tags!(ZoneKind {
     Footer,
     Advertising,
     Unattributed,
-    Calendar
+    Calendar,
+    Attachment
 });
 tags!(RecipientRole {
     AloneTo,
@@ -127,6 +128,13 @@ pub struct AskSenderAlignment {
 pub struct AskHtmlEvidence {
     pub zone: usize,
     pub alignment: Option<AskSenderAlignment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AskAttachmentEvidence {
+    pub zone: usize,
+    pub filename: String,
 }
 
 /// UTF-8 byte offsets into the unmodified zone text; end is exclusive.
@@ -245,6 +253,8 @@ pub struct AskAssessment {
     pub calendar: Option<crate::CalendarMetadata>,
     #[serde(default)]
     pub html: Option<AskHtmlEvidence>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<AskAttachmentEvidence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub llm_verdict: Option<AskLlmVerdict>,
     pub facts: AskFacts,

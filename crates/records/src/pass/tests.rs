@@ -16,10 +16,7 @@ fn at(days: i64) -> DateTime<Utc> {
 }
 
 fn cfg() -> PassConfig<Utc> {
-    PassConfig {
-        now: at(30),
-        tz: Utc,
-    }
+    PassConfig::new(at(30), Utc)
 }
 
 struct Fx {
@@ -532,4 +529,50 @@ async fn duplicate_deliveries_sharing_latest_message_settle_after_one_pass() {
         .find(|r| r.id == manual_record_id)
         .expect("record survives reopening one of two deliveries");
     assert_eq!(remaining_record.delivered_at, Some(at(12)));
+}
+
+#[tokio::test]
+async fn sparse_invoice_email_files_record_from_downloaded_attachment_text() {
+    let mut fx = Fx::new().await;
+    let id = fx
+        .mail(
+            ("Northside Utilities", "billing@northside.example"),
+            "Your November Invoice",
+            "Please find your invoice attached.",
+            None,
+            at(10),
+        )
+        .await;
+    let mut body = fx.store.get_body(&id).await.expect("body").expect("present");
+    body.attachments.push(mxr_core::types::AttachmentMeta {
+        id: mxr_core::id::AttachmentId::new(),
+        message_id: id.clone(),
+        filename: "invoice-9904.pdf".into(),
+        mime_type: "application/pdf".into(),
+        disposition: mxr_core::types::AttachmentDisposition::Attachment,
+        content_id: None,
+        content_location: None,
+        size_bytes: 120,
+        local_path: Some(std::path::PathBuf::from("/virtual/invoice-9904.pdf")),
+        provider_id: "att-9904".into(),
+    });
+    fx.store.insert_body(&body).await.expect("insert body");
+
+    let mut pass_cfg = cfg();
+    pass_cfg.attachment_text = Some(|_| {
+        Some(
+            "| **Invoice Number** | INV-9904 |\n| **Total Due** | £184.50 |\n| **Invoice Date** | 12 March 2025 |"
+                .to_string(),
+        )
+    });
+
+    let summary = scan_messages(&fx.store, &pass_cfg, std::slice::from_ref(&id))
+        .await
+        .expect("scan");
+    assert_eq!(summary.filed, 1);
+    let records = fx.records().await;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].reference.as_deref(), Some("INV-9904"));
+    assert_eq!(records[0].amount_minor, Some(18_450));
+    assert_eq!(records[0].currency.as_deref(), Some("GBP"));
 }

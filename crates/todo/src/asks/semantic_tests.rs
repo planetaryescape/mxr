@@ -421,3 +421,276 @@ fn automated_footer_promo_and_boilerplate_lines_do_not_create_tasks() {
     .contains(&AskAnswer::AsksYou));
     assert!(answers(&judge("Please contact me tomorrow.", false)).contains(&AskAnswer::AsksYou));
 }
+
+#[test]
+fn self_sent_and_contingent_outbound_requests_keep_direction_accurate() {
+    let account = AccountId::new();
+    let owner = Address {
+        name: Some("Owner".into()),
+        email: "owner@example.com".into(),
+    };
+    let owner_addresses = vec!["owner@example.com".to_string()];
+    let is_owner = |email: &str| email.eq_ignore_ascii_case("owner@example.com");
+    let self_digest = assess(
+        &AskInput {
+            message_id: &MessageId::new(),
+            account_id: &account,
+            subject: "Daily digest",
+            body: Some("Please review the open tasks and send updates."),
+            from: &owner,
+            to: std::slice::from_ref(&owner),
+            cc: &[],
+            bcc: &[],
+            list_mail: false,
+            bulk: false,
+            owner_names: &["Owner".into()],
+            owner_addresses: &owner_addresses,
+            is_owner: &is_owner,
+            sent: chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 12, 18, 9, 0, 0)
+                .single()
+                .expect("date"),
+            predecessor: None,
+            owner_replied_afterwards: false,
+            reply_capable: true,
+        },
+        &Utc,
+        "self-test".into(),
+    );
+    assert!(!answers(&self_digest).contains(&AskAnswer::YouAskedThem));
+    assert!(!answers(&self_digest).contains(&AskAnswer::YouPromised));
+
+    let contingent = judge(
+        "I checked the draft and I am happy with it. One thing to fix before I\nsign: the title is wrong.\n\nPlease send me the corrected version and I'll sign and return it straight away.",
+        true,
+    );
+    assert!(answers(&contingent).contains(&AskAnswer::YouAskedThem));
+    assert!(!answers(&contingent).contains(&AskAnswer::YouPromised));
+
+    for body in [
+        "If we cut scope in half, which features should ship first?",
+        "How much budget has been spent on this project",
+        "Please correct your vendor records to use our updated email address.",
+        "Yes I’m interested in seeing your portfolio and pricing.",
+    ] {
+        assert!(
+            answers(&judge(body, true)).contains(&AskAnswer::YouAskedThem),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn conversational_promises_and_personal_nudges_separate_from_automated_notices() {
+    for body in [
+        "Thanks. I'm going through the data now and will reply here when I have the answer.",
+        "On it now. I'll send everything back in this thread.",
+        "Sure. Will attempt again",
+        "Let me check and give it a try, if it's worth it.",
+    ] {
+        assert!(
+            answers(&judge(body, false)).contains(&AskAnswer::TheyPromisedYou),
+            "{body}"
+        );
+    }
+
+    for body in [
+        "Hi Owner, reminder about the staging link so we can share it.",
+        "Yes, I like it. Let's have the wider team test and share their thoughts too!",
+    ] {
+        assert!(
+            answers(&judge(body, false)).contains(&AskAnswer::AsksYou),
+            "{body}"
+        );
+    }
+
+    let expiring = judge(
+        "One or more of your personal access tokens will expire in 7 days or less.",
+        false,
+    );
+    let expiring_unit = expiring
+        .units
+        .iter()
+        .find(|u| u.answer == AskAnswer::AsksYou)
+        .expect("expiring token ask");
+    let tags = expiring_unit.tags.as_ref().expect("tags");
+    assert_eq!(tags.action, ActionKind::RenewOrCancel);
+    assert!(tags.due.is_some());
+
+    let account = AccountId::new();
+    let owner = Address {
+        name: Some("Owner".into()),
+        email: "owner@example.com".into(),
+    };
+    let sender = Address {
+        name: Some("Shop".into()),
+        email: "orders@shop.example".into(),
+    };
+    let owner_addresses = vec!["owner@example.com".to_string()];
+    let is_owner = |email: &str| email.eq_ignore_ascii_case("owner@example.com");
+    let judge_auto = |subject: &str, body: &str| {
+        assess(
+            &AskInput {
+                message_id: &MessageId::new(),
+                account_id: &account,
+                subject,
+                body: Some(body),
+                from: &sender,
+                to: std::slice::from_ref(&owner),
+                cc: &[],
+                bcc: &[],
+                list_mail: false,
+                bulk: false,
+                owner_names: &["Owner".into()],
+                owner_addresses: &owner_addresses,
+                is_owner: &is_owner,
+                sent: chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 12, 18, 9, 0, 0)
+                    .single()
+                    .expect("date"),
+                predecessor: None,
+                owner_replied_afterwards: false,
+                reply_capable: false,
+            },
+            &Utc,
+            "auto-test".into(),
+        )
+    };
+    let shipping = judge_auto(
+        "Your Shop order confirmation",
+        "Thank you for your order. Once your package ships we will send an email with a link to track your order.",
+    );
+    assert!(!answers(&shipping).contains(&AskAnswer::TheyPromisedYou));
+
+    let auto_nudge = judge_auto(
+        "Weekly newsletter",
+        "Reminder: summer sale starts today. Let's have a look at the catalogue.",
+    );
+    assert!(!answers(&auto_nudge).contains(&AskAnswer::AsksYou));
+}
+
+#[test]
+fn real_world_html_bills_security_sections_and_inline_quotes_stay_clean() {
+    let account = AccountId::new();
+    let owner = Address {
+        name: Some("Owner".into()),
+        email: "owner@example.com".into(),
+    };
+    let sender = Address {
+        name: Some("Billing".into()),
+        email: "no-reply@billing.example".into(),
+    };
+    let owner_addresses = vec!["owner@example.com".to_string()];
+    let is_owner = |email: &str| email.eq_ignore_ascii_case("owner@example.com");
+    let judge_auto = |subject: &str, body: &str| {
+        assess(
+            &AskInput {
+                message_id: &MessageId::new(),
+                account_id: &account,
+                subject,
+                body: Some(body),
+                from: &sender,
+                to: std::slice::from_ref(&owner),
+                cc: &[],
+                bcc: &[],
+                list_mail: false,
+                bulk: false,
+                owner_names: &["Owner".into()],
+                owner_addresses: &owner_addresses,
+                is_owner: &is_owner,
+                sent: chrono::TimeZone::with_ymd_and_hms(&Utc, 2026, 10, 1, 9, 0, 0)
+                    .single()
+                    .expect("date"),
+                predecessor: None,
+                owner_replied_afterwards: false,
+                reply_capable: false,
+            },
+            &Utc,
+            "auto-test".into(),
+        )
+    };
+
+    let zwnj_bill = judge_auto(
+        "Your monthly payment is due",
+        "Your minimum monthly payment of £159.63 is due on\u{200c} 05 October 2026.",
+    );
+    assert!(answers(&zwnj_bill).contains(&AskAnswer::AsksYou));
+
+    let overdue_bill = judge_auto(
+        "Your cloud subscription will be deleted soon",
+        "Pay your bill by 02 November 2026 to continue using services. Your payment is overdue, and your subscription will be deleted if we don't receive payment by 02 November 2026.",
+    );
+    assert!(answers(&overdue_bill).contains(&AskAnswer::AsksYou));
+
+    let renew_notice = judge_auto(
+        "Keep listening",
+        "Renew by 13 October to keep listening.",
+    );
+    assert!(answers(&renew_notice).contains(&AskAnswer::AsksYou));
+
+    let activate_notice = judge_auto(
+        "Activate your Portal account",
+        "Your administrator has requested that you update your account by performing the following action(s): Verify Email.",
+    );
+    assert!(answers(&activate_notice).contains(&AskAnswer::AsksYou));
+
+    let auto_pay = judge_auto(
+        "Automatic Payment Reminder",
+        "Your monthly service is scheduled for automatic payment on 12/16/2026.\n\nSign in to your account to review your payment or update your payment method.",
+    );
+    assert!(!answers(&auto_pay).contains(&AskAnswer::AsksYou));
+
+    let security_suspension = judge_auto(
+        "Your account has been temporarily suspended",
+        "IF THIS WAS YOU\nNo further action is required.\n\nIF THIS WAS NOT YOU\nTreat your account as compromised:\n1. Verify your account 2FA policy.",
+    );
+    assert!(!answers(&security_suspension).contains(&AskAnswer::AsksYou));
+
+    assert!(
+        !answers(&judge(
+            "Book a free consultation call to discuss your upgrade.",
+            false
+        ))
+        .contains(&AskAnswer::AsksYou)
+    );
+    assert!(
+        !answers(&judge(
+            "Would you like me to send over the referral link?",
+            false
+        ))
+        .contains(&AskAnswer::AsksYou)
+    );
+    assert!(
+        !answers(&judge(
+            "The form was submitted. Please let me know if you have any other question.",
+            false
+        ))
+        .contains(&AskAnswer::AsksYouToReply)
+    );
+    assert!(
+        !answers(&judge(
+            "I will be available On Dec 9, 2026, at 23:55, Alex <alex@example.com> wrote: Please confirm you are able to make it.",
+            false
+        ))
+        .contains(&AskAnswer::AsksYouToReply)
+    );
+    assert!(
+        answers(&judge(
+            "Thanks Owner, please send it to finance@example.com feel free to copy me in.",
+            false
+        ))
+        .contains(&AskAnswer::AsksYou)
+    );
+    assert!(
+        answers(&judge(
+            "Please confirm if you have the documentation ready.",
+            false
+        ))
+        .contains(&AskAnswer::AsksYouToReply)
+    );
+    assert!(
+        answers(&judge(
+            "One question for clarity: is this intended to be client-facing?",
+            false
+        ))
+        .contains(&AskAnswer::AsksYouToReply)
+    );
+}

@@ -22,7 +22,8 @@ upgrades to be deliberate. `mxr-core`, `mxr-config`, `mxr-protocol` and
 `mxr-transport` are on crates.io only because the SDK depends on them.
 
 The npm package with the same name is the
-[TypeScript client](/reference/bridge/#typescript-client-mxr-sdk).
+[TypeScript client](/reference/bridge/#typescript-client-mxr-sdk). See the
+[SDKs guide](/guides/sdks/) for Rust, TypeScript, Swift, Blood, and the shared conformance suite.
 
 ## Standalone email crates
 

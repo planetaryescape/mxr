@@ -3,10 +3,15 @@ title: Start from Now
 description: Find people waiting on you and tasks due soon, then open their modes.
 ---
 
-Now is the front page: a short list of work from the five modes. Choose an
-item here, then finish it in its own mode. Now has no separate Done action.
-It shows at most ten things, in four sections that never change order:
+Now is the front page: a short list of work from the five modes, plus
+high-stakes alerts that break through from any mode and a count of unread
+inbox mail outside those views. Choose an item here, then finish it in its
+own mode. Now has no separate Done action. Its sections stay in a fixed order:
 
+- **Needs attention**: high-stakes mail from any mode, including Notices and
+  Newsletters, surfaced by the cross-mode importance watch (`imp-v2`). Only
+  items that sit outside your People rows appear here, up to ten at a time,
+  unread and urgent first.
 - **People**: whose turn it is with you, from Messages. Never the people you
   are waiting on.
 - **Due soon**: Todos' Now band, overdue first, then by act-by date.
@@ -16,16 +21,23 @@ It shows at most ten things, in four sections that never change order:
 - **For tonight**: from 17:00, one issue to read, from the newsletter you read
   most.
 
-Each section shows at most three items, then "and 11 more in Messages". A
+At the bottom, when unread inbox mail sits outside the visible mode rows,
+Now shows **Everything else in Inbox** with the unread count and sample
+senders so nothing in your inbox disappears silently.
+
+Each mode section shows at most three items, then "and 11 more in Messages". A
 long list of people becomes one line: "14 people waiting on you: 7 you write
 with, 7 others. Start with the three below." "You write with" are people
 you have written to; "others" are people who wrote to you and you have not
-answered, whether it is their first message or not. The headline, that line,
+answered, whether it is their first message or not. The headline counts
+breakthrough alerts alongside people waiting and things to act on. That line,
 "and 11 more in Messages", Messages' Your turn and the Messages count in the
 rail all count the same rows (a person once, a group thread once), so the
-numbers add up. A section with nothing in it disappears. When all four are
-empty, Now says "Clear" until another item surfaces. The caps live in the
-daemon, so the web app, the TUI and `mxr now` show the same ten things.
+numbers add up. A section with nothing in it disappears. When every section is
+empty, Now says "Clear" until another item surfaces, while still showing
+**Everything else in Inbox** if unread inbox mail remains outside the modes.
+The caps live in the daemon, so the web app, iPhone app, Raycast, the TUI and
+`mxr now` show the same sections and counts.
 
 Open [Records](/guides/records/) when you need a filed receipt, booking or
 reference. Records remain available there without adding work to Now.
@@ -68,8 +80,44 @@ Not now: Newsletters 5 this week
 ```
 
 That is the demo mailbox on a Saturday morning. Every row says which mode it
-came from and why. `mxr now` prints JSON by default, with the same sections,
-caps and lines.
+came from and why. `mxr now` prints JSON by default, including
+`breakthroughs`, `breakthrough_total`, and `unaccounted`.
+
+## Review or dismiss Needs attention alerts
+
+The cross-mode importance watch checks recent inbox mail from the last 30 days
+across every mode, including Notices and Newsletters, so an urgent flight
+cancellation, failed payment, security incident, or deadline cannot hide in a
+quiet bucket.
+
+- When a language model is configured for Commitments, it extracts structured
+  facts from each candidate (`kind`, `owner_must_act`, `harm_if_missed`,
+  `act_by`, and a one-line `reason`). Deterministic daemon rules decide
+  whether to interrupt: an email breaks through only when `harm_if_missed` is
+  serious, its kind may interrupt, and either you must act or it is an active
+  security incident or travel disruption.
+- Undated alerts clear once you read the message or after 7 days. Dated alerts
+  surface up to 14 days before `act_by` and mark **Urgent** only within 48
+  hours. Repeated alerts with the same sender and subject collapse to the
+  newest message.
+- When no language model is configured, a strict subject fast-path catches
+  explicit cancellations, failed payments, account lockouts, emergencies, and
+  legal notices on non-newsletter mail.
+
+Replying in the thread clears the alert on its own. To clear an alert without
+archiving the email or changing its mode, choose **Dismiss** on the row in the
+web app, touch and hold and choose **Dismiss alert** on iPhone, or run
+**Dismiss Alert** in Raycast. From the HTTP bridge:
+
+```bash
+curl -X POST -H "Authorization: Bearer $MXR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"message_ids":["MESSAGE_ID"],"thread_ids":["THREAD_ID"]}' \
+  "$MXR_BASE/api/v1/mail/now/breakthroughs/dismiss"
+```
+
+The endpoint returns `{"kind":"Ack"}` and removes the alert from every client
+while keeping the email in its mailbox.
 
 ## See where everything that arrived went
 

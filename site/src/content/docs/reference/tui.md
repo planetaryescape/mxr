@@ -11,7 +11,7 @@ MXR_DAEMON_ADDR='cmd://ssh -T host mxr daemon dial-stdio' mxr
 
 The TUI uses the same `MXR_DAEMON_ADDR` selection as the CLI and stdio MCP: `unix://`, `cmd://` or authenticated loopback `tcp://`. A remote mailbox loads even when the client has no local accounts. Editors, file pickers and attachment destinations remain on your client.
 
-Remote connection setup authenticates TCP before status, finishes within five seconds and requires the same IPC protocol version as the client (`protocol_version` in `mxr status --format json`). Package/build differences are accepted remotely; missing or unsupported protocol and connection failures do not start or query a local daemon. Account setup and credential/config maintenance through remote selections are unsupported; run them on the daemon host.
+Remote connection setup authenticates TCP before status, finishes within 30 seconds and requires the same IPC protocol version as the client (`protocol_version` in `mxr status --format json`). Package/build differences are accepted remotely; missing or unsupported protocol and connection failures do not start or query a local daemon. Account setup and credential/config maintenance through remote selections are unsupported; run them on the daemon host.
 
 The session retains its first workspace owner across background requests, reply prewarm, archive previews and reconnect. If the selected workspace changes, private drafts, attachments and pending outcomes remain under their original owner. Return to that workspace to recover them. A failed initial owner lookup requires explicit reopen before private work can continue.
 
@@ -93,7 +93,10 @@ the message came to.
 Press `gh` for [Now](/guides/now/), the front page of people waiting on you,
 tasks due soon, the Notices digest and an evening Newsletters pick. Open a row to
 continue in its mode: `Enter` on a person opens Messages on that
-conversation, and `r`, `a` and `f` reply, reply all and forward. `o` opens the
+conversation, and `r`, `a` and `f` reply, reply all and forward. On a **Not sure**
+row, `Enter` or `o` opens the email full width so you can inspect it before
+deciding; press `X` either from the row or from the opened email to move it, or
+`Esc` to return to Now. Elsewhere on Now, `o` opens the
 email itself, full width, since the modes draw no reader beside their list;
 `Esc` comes back to the mode. `gm` opens [Messages](/guides/messages/), `gx`
 opens [Todos](/guides/todos/), and `ge` opens [Records](/guides/records/). In

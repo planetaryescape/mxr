@@ -23,9 +23,108 @@ impl App {
         Ok(())
     }
 
-    /// Startup for a session that opens on Now. The two mail lists cost about
-    /// a second on a large mailbox and Now does not show them, so they load in
-    /// the background after the Now request.
+    pub fn prepare_for_now_startup(&mut self) {
+        self.mailbox.sidebar_selected = 0;
+        self.mailbox.pending_labels_refresh = true;
+        self.modals.pending_saved_search_refresh = true;
+        self.mailbox.pending_subscriptions_refresh = true;
+        self.diagnostics.pending_status_refresh = true;
+        self.mailbox.pending_desk_refresh = false;
+        self.apply(crate::action::Action::OpenNow);
+        self.accounts.page.refresh_pending = true;
+    }
+
+    pub(crate) fn cache_envelope(&mut self, envelope: Envelope) {
+        const MAX_ENVELOPE_CACHE: usize = 128;
+        if self.mailbox.envelope_cache.len() >= MAX_ENVELOPE_CACHE
+            && !self.mailbox.envelope_cache.contains_key(&envelope.id)
+        {
+            if let Some(evict) = self.mailbox.envelope_cache.keys().next().cloned() {
+                self.mailbox.envelope_cache.remove(&evict);
+            }
+        }
+        self.mailbox
+            .envelope_cache
+            .insert(envelope.id.clone(), envelope);
+    }
+
+    pub(crate) fn prefetch_candidates(&self) -> Vec<MessageId> {
+        let mut ids = Vec::new();
+        let mut push = |id: MessageId| {
+            let needs_env = !self.mailbox.envelope_cache.contains_key(&id);
+            let needs_body = !self.mailbox.body_cache.contains_key(&id);
+            if (needs_env || needs_body)
+                && !self.mailbox.in_flight_envelope_prefetches.contains(&id)
+                && !ids.contains(&id)
+            {
+                ids.push(id);
+            }
+        };
+        if self.screen != Screen::Mailbox {
+            return ids;
+        }
+        if let Some(item) = self
+            .mailbox
+            .trust
+            .arrivals_list
+            .as_ref()
+            .and_then(crate::app::state::ArrivalsListState::selected_item)
+        {
+            push(item.message_id.clone());
+            return ids;
+        }
+        match self.mailbox.mailbox_view {
+            MailboxView::Now => {
+                if let Some(row) = self.selected_now_row() {
+                    match row {
+                        crate::app::state::NowRow::NotSure(q) => push(q.message_id.clone()),
+                        crate::app::state::NowRow::Breakthrough(b) => push(b.message_id.clone()),
+                        crate::app::state::NowRow::Person(p) => push(p.row.message_id.clone()),
+                        crate::app::state::NowRow::Reading(r) => push(r.message_id.clone()),
+                        crate::app::state::NowRow::Todo(t) => {
+                            if let Some(id) = &t.todo.source_message_id {
+                                push(id.clone());
+                            }
+                        }
+                        crate::app::state::NowRow::Arrivals(_)
+                        | crate::app::state::NowRow::Updates(_) => {}
+                    }
+                }
+                if let Some(arrivals) = &self.mailbox.now_page.arrivals {
+                    for question in arrivals.not_sure.iter().take(3) {
+                        push(question.message_id.clone());
+                    }
+                }
+            }
+            MailboxView::Updates => {
+                if let Some(crate::app::state::UpdatesRow::Line(line)) = self.selected_updates_row()
+                {
+                    if let Some(id) = line
+                        .latest_message_id
+                        .clone()
+                        .or_else(|| line.fact_message_id.clone())
+                    {
+                        push(id);
+                    }
+                }
+            }
+            MailboxView::Todo => {
+                if let Some(todo) = self.selected_todo() {
+                    if let Some(id) = todo
+                        .action
+                        .as_ref()
+                        .and_then(|a| a.message_id.clone())
+                        .or_else(|| todo.source_message_id.clone())
+                    {
+                        push(id);
+                    }
+                }
+            }
+            _ => {}
+        }
+        ids
+    }
+
     pub async fn load_for_now(&mut self, mxr: &Mxr) -> Result<(), MxrError> {
         self.mailbox.labels = crate::client::load_labels(mxr).await?;
         self.mailbox.startup_inbox_label = self
@@ -306,5 +405,22 @@ mod tests {
             app.next_background_timeout_at(Duration::from_secs(60), expiry),
             Duration::from_secs(60)
         );
+    }
+
+    #[test]
+    fn prepare_for_now_startup_schedules_now_and_housekeeping_without_blocking() {
+        let mut app = App::new();
+        app.prepare_for_now_startup();
+        assert_eq!(app.mailbox.mailbox_view, MailboxView::Now);
+        assert!(app.mailbox.now_page.pending_refresh);
+        assert!(app.mailbox.now_page.pending_mark_seen);
+        assert!(app.mailbox.pending_rail_refresh);
+        assert!(app.mailbox.pending_labels_refresh);
+        assert!(app.modals.pending_saved_search_refresh);
+        assert!(app.mailbox.pending_subscriptions_refresh);
+        assert!(app.diagnostics.pending_status_refresh);
+        assert!(app.accounts.page.refresh_pending);
+        assert!(!app.mailbox.pending_all_envelopes_refresh);
+        assert!(!app.mailbox.pending_desk_refresh);
     }
 }

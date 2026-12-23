@@ -2,8 +2,8 @@
 
 > This document covers the full CI/CD pipeline: PR checks, release automation, scoped binary builds, Homebrew, changelog generation, and docs build checks.
 
-> **Current state note (`v0.6.297`)**
-> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh): artifact-affecting tags build macOS Apple Silicon, macOS Intel (`x86_64-apple-darwin`, with `--features web-ui` and without `semantic-local`), and Linux x86_64 CLI archives plus self-contained signed and notarised macOS DMGs and signed Tauri updater archives (`latest.json` plus `.app.tar.gz` and `.sig`), upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap (formula and cask for both Apple silicon and Intel); docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) and skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .` (with optional `cargo install --path crates/chime-player --locked` for notification chimes); crates.io carries only the Rust SDK: the `crates-io` job runs [scripts/publish_crates.sh](../../scripts/publish_crates.sh) after the GitHub Release is published and uploads `mxr-sdk` with `mxr-core`, `mxr-config`, `mxr-protocol` and `mxr-transport`. The app is not published there. The web app is embedded into the CLI release binary. The docs site is built in CI on `site/` changes and deployed separately via Cloudflare Pages Direct Upload (`mxr-mail`, `cf pages deployments create`), not by Vercel or the release workflow. Public macOS releases pass `require_signed_notarized: true` to `desktop-signed.yml`, failing unless Developer ID signing, Apple notarisation, stapling, `spctl` acceptance, `scripts/verify_macos_dylibs.sh`, and signed updater artifacts all pass. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
+> **Current state note (`v0.6.374`)**
+> The live release flow is: pushes to `main` run `release-please`, merged release PRs create the `vX.Y.Z` tag and a draft GitHub Release, and tag pushes run [.github/workflows/release.yml](../../.github/workflows/release.yml). Artifact builds are scoped by [scripts/release_change_scope.sh](../../scripts/release_change_scope.sh) (including `scripts/publish_crates.sh` and `packaging/homebrew/mxr.rb`): artifact-affecting tags build macOS Apple Silicon, macOS Intel (`x86_64-apple-darwin`, with `--features web-ui` and without `semantic-local`), and Linux x86_64 CLI archives plus self-contained signed and notarised macOS DMGs and signed Tauri updater archives (`latest.json` plus `.app.tar.gz` and `.sig`), upload them to that draft, publish it as Latest, and update the `planetaryescape/homebrew-mxr` tap (formula and cask for both Apple silicon and Intel); docs-only or version-only tags publish the GitHub Release/changelog (not marked Latest) and skip binary artifacts and Homebrew. Supported Cargo installs are `cargo install --git ...` and `cargo install --path .` (with optional `cargo install --path crates/chime-player --locked` for notification chimes); crates.io carries only the Rust SDK: the `crates-io` job clears `RUSTC_WRAPPER` and `SCCACHE_GHA_ENABLED`, runs [scripts/publish_crates.sh](../../scripts/publish_crates.sh) after the GitHub Release is published, and uploads `mxr-sdk` pinned to exact versions of `mxr-core`, `mxr-config`, `mxr-protocol` and `mxr-transport`. The app is not published there. The web app is embedded into the CLI release binary. The docs site is built in CI on `site/` changes and deployed separately via Cloudflare Pages Direct Upload (`mxr-mail`, `cf pages deployments create`), not by Vercel or the release workflow. Public macOS releases pass `require_signed_notarized: true` to `desktop-signed.yml`, failing unless Developer ID signing, Apple notarisation, stapling, `spctl` acceptance, `scripts/verify_macos_dylibs.sh`, and signed updater artifacts all pass. Read the checked-in workflows as the source of truth; the sections below include historical design context and earlier release-shape examples.
 
 ---
 
@@ -465,28 +465,37 @@ The formula template lives at [packaging/homebrew/mxr.rb](../../packaging/homebr
 class Mxr < Formula
   desc "Local-first terminal email client"
   homepage "https://github.com/planetaryescape/mxr"
-  version "__VERSION__"
-  license "MIT OR Apache-2.0"
+  license any_of: ["MIT", "Apache-2.0"]
 
   on_macos do
-    depends_on arch: :arm64
-
     on_arm do
-      url "https://github.com/planetaryescape/mxr/releases/download/v#{version}/mxr-v#{version}-macos-aarch64.tar.gz"
+      url "https://github.com/planetaryescape/mxr/releases/download/v__VERSION__/mxr-v__VERSION__-macos-aarch64.tar.gz"
       sha256 "__SHA256_MACOS_AARCH64__"
+    end
+
+    on_intel do
+      url "https://github.com/planetaryescape/mxr/releases/download/v__VERSION__/mxr-v__VERSION__-macos-x86_64.tar.gz"
+      sha256 "__SHA256_MACOS_X86_64__"
     end
   end
 
   on_linux do
+    depends_on "dbus"
+
     on_intel do
-      url "https://github.com/planetaryescape/mxr/releases/download/v#{version}/mxr-v#{version}-linux-x86_64.tar.gz"
+      url "https://github.com/planetaryescape/mxr/releases/download/v__VERSION__/mxr-v__VERSION__-linux-x86_64.tar.gz"
       sha256 "__SHA256_LINUX_X86_64__"
     end
   end
 
   def install
-    bin.install "mxr"
+    if File.exist?("bin/mxr")
+      bin.install "bin/mxr-runtime", "bin/mxr"
+    else
+      bin.install "mxr"
+    end
     bin.install "mxr-chime-player"
+    bin.install "mxr-mailmerge"
     prefix.install "LICENSE-MIT"
     prefix.install "LICENSE-APACHE"
     prefix.install "README.md"

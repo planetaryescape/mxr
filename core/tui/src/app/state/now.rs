@@ -81,10 +81,42 @@ impl NowPageState {
             arrivals
                 .not_sure
                 .retain(|question| &question.message_id != message_id);
-            if arrivals.not_sure.is_empty() {
-                arrivals.not_sure_line = None;
-            }
+            arrivals.not_sure_line = match arrivals.not_sure.len() {
+                0 => None,
+                1 => Some("1 email I wasn't sure about. Where should it go?".into()),
+                n => Some(format!(
+                    "{n} emails I wasn't sure about. Where should these go?"
+                )),
+            };
         }
+    }
+
+    pub fn remove_message(&mut self, message_id: &mxr_core::id::MessageId) {
+        self.remove_not_sure(message_id);
+        let Some(now) = self.now.as_mut() else {
+            return;
+        };
+        now.breakthroughs
+            .retain(|item| &item.message_id != message_id);
+        now.people
+            .rows
+            .retain(|person| &person.row.message_id != message_id);
+        now.due_soon
+            .todos
+            .retain(|todo| todo.todo.source_message_id.as_ref() != Some(message_id));
+        if now
+            .reading
+            .as_ref()
+            .is_some_and(|pick| &pick.message_id == message_id)
+        {
+            now.reading = None;
+        }
+        let shown = now.breakthroughs.len()
+            + now.people.rows.len()
+            + now.due_soon.todos.len()
+            + usize::from(now.updates.is_some())
+            + usize::from(now.reading.is_some());
+        now.item_count = u32::try_from(shown).unwrap_or(u32::MAX);
     }
 
     pub fn remove_thread(&mut self, thread_id: &ThreadId) {

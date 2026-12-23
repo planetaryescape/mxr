@@ -179,6 +179,64 @@ impl ReadingPageState {
         }
     }
 
+    pub fn remove_message(&mut self, message_id: &mxr_core::id::MessageId) {
+        if let Some(edition) = self.edition.as_mut() {
+            for band in &mut edition.bands {
+                band.items.retain(|item| &item.message_id != message_id);
+            }
+            edition.bands.retain(|band| !band.items.is_empty());
+            edition.later.retain(|item| &item.message_id != message_id);
+            edition.later_count = u32::try_from(edition.later.len()).unwrap_or(u32::MAX);
+        }
+        if self
+            .reader
+            .as_ref()
+            .is_some_and(|reader| &reader.item.message_id == message_id)
+        {
+            self.reader = None;
+            self.reader_focused = false;
+        }
+    }
+
+    pub fn set_later(&mut self, item_key: &str, later: bool) {
+        if let Some(reader) = self.reader.as_mut() {
+            if reader.item.item_key == item_key {
+                reader.item.on_later = later;
+            }
+        }
+        let Some(edition) = self.edition.as_mut() else {
+            return;
+        };
+        let mut matched: Option<ReadingItemData> = None;
+        for band in &mut edition.bands {
+            for item in &mut band.items {
+                if item.item_key == item_key {
+                    item.on_later = later;
+                    matched = Some(item.clone());
+                }
+                for link in &mut item.links {
+                    if link.item_key == item_key {
+                        link.on_later = later;
+                    }
+                }
+            }
+        }
+        if later {
+            if let Some(item) = matched {
+                if !edition
+                    .later
+                    .iter()
+                    .any(|existing| existing.item_key == item_key)
+                {
+                    edition.later.insert(0, item);
+                }
+            }
+        } else {
+            edition.later.retain(|item| item.item_key != item_key);
+        }
+        edition.later_count = u32::try_from(edition.later.len()).unwrap_or(u32::MAX);
+    }
+
     pub fn progress(&self) -> f64 {
         if self.reader_lines == 0 {
             return 0.0;

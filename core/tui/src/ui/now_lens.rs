@@ -519,7 +519,7 @@ fn arrivals_lines(
         .map(|(key, mode)| format!("{key} {}", mode.name()))
         .collect::<Vec<_>>()
         .join("  ");
-    let choices = format!("X then {choices}");
+    let choices = format!("\u{21b5}/o open email  \u{00b7}  X then {choices}");
     for question in &arrivals.not_sure {
         let selected = *index == view.selected_index;
         body.select(

@@ -99,14 +99,105 @@ fn requests_that_mark_something_seen_always_run() {
         account_id: None,
         mark_visit,
     };
+    let arrivals = |mark_seen| Request::GetArrivals {
+        account_id: None,
+        mark_seen,
+        since: None,
+    };
+    let todos = |mark_seen| Request::GetTodoRunway {
+        account_id: None,
+        mark_seen,
+    };
     assert!(ModeView::of(&updates(false)).is_some());
     assert!(ModeView::of(&updates(true)).is_none());
     assert!(ModeView::of(&reading(false)).is_some());
     assert!(ModeView::of(&reading(true)).is_none());
-    assert!(ModeView::of(&Request::GetArrivals {
-        account_id: None,
-        mark_seen: false,
-        since: None,
-    })
-    .is_none());
+    assert!(ModeView::of(&arrivals(false)).is_some());
+    assert!(ModeView::of(&arrivals(true)).is_none());
+    assert!(ModeView::of(&todos(false)).is_some());
+    assert!(ModeView::of(&todos(true)).is_none());
+}
+
+#[tokio::test]
+async fn arrivals_and_todo_runway_cache_read_only_requests() {
+    let fx = Fixture::new().await;
+    let first_arrivals = match request(
+        &fx,
+        Request::GetArrivals {
+            account_id: None,
+            mark_seen: false,
+            since: None,
+        },
+    )
+    .await
+    {
+        ResponseData::Arrivals { arrivals } => arrivals.generated_at,
+        other => panic!("expected Arrivals, got {other:?}"),
+    };
+    let second_arrivals = match request(
+        &fx,
+        Request::GetArrivals {
+            account_id: None,
+            mark_seen: false,
+            since: None,
+        },
+    )
+    .await
+    {
+        ResponseData::Arrivals { arrivals } => arrivals.generated_at,
+        other => panic!("expected Arrivals, got {other:?}"),
+    };
+    assert_eq!(second_arrivals, first_arrivals);
+
+    let first_todos = match request(
+        &fx,
+        Request::GetTodoRunway {
+            account_id: None,
+            mark_seen: false,
+        },
+    )
+    .await
+    {
+        ResponseData::TodoRunway { runway } => runway.generated_at,
+        other => panic!("expected TodoRunway, got {other:?}"),
+    };
+    let second_todos = match request(
+        &fx,
+        Request::GetTodoRunway {
+            account_id: None,
+            mark_seen: false,
+        },
+    )
+    .await
+    {
+        ResponseData::TodoRunway { runway } => runway.generated_at,
+        other => panic!("expected TodoRunway, got {other:?}"),
+    };
+    assert_eq!(second_todos, first_todos);
+}
+
+#[tokio::test]
+async fn shared_snapshot_is_reused_within_five_seconds() {
+    let fx = Fixture::new().await;
+    let _ = now_built_at(&fx).await;
+    let accounts = crate::handler::mailbox_accounts::scoped_cached_accounts(&fx.state, None)
+        .await
+        .expect("accounts");
+    let offset = chrono::Local::now().offset().to_string();
+    let changes = fx.state.store.change_feed().seq();
+    let now_sec = chrono::Utc::now().timestamp();
+    assert!(
+        fx.state
+            .mode_cache
+            .shared_snapshot(None, &accounts, &offset, now_sec + 1, changes)
+            .is_some(),
+        "wall-clock snapshot should be reused across adjacent seconds"
+    );
+    assert!(
+        fx.state
+            .mode_cache
+            .shared_snapshot(None, &accounts, &offset, now_sec + 10, changes)
+            .is_none(),
+        "snapshot should not be reused past 5s skew"
+    );
 }

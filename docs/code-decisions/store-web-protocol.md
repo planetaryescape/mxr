@@ -520,20 +520,25 @@ Run `scripts/cargo-test -p mxr-store --lib facet_lookups_use_message_ids` to che
 **Rejected**: matching by attachment id alone. Gmail attachment ids can change between fetches, which would download the file again and leave the old one behind. An IMAP id is built from the folder and UID, so a reused UID would show another message's file.
 **Where**: `crates/store/src/body.rs`, `cached_attachments_tx`.
 
-### The Rust SDK is mxr-client itself, and its internals sit behind a feature
-**Chosen**: `mxr-client` grew into the SDK. The default build exposes the session (`Mxr`), the operations, their types and errors. Daemon-process helpers, the raw connection and pairing code are public only with the `internal` feature, which the CLI, MCP, web bridge and daemon enable. The TUI and `crates/client/examples/inbox.rs` do not enable it, so they prove that the public API is enough. Each mxr release publishes the crate to crates.io.
-**Rejected**: A second SDK crate over `mxr-client`: two crates would own one connection.
-**Where**: crates/client/src/lib.rs `internal!`; crates/tui/Cargo.toml
+### The Rust SDK is mxr-sdk itself, and its internals sit behind a feature
+**Chosen**: `mxr-sdk` (`sdks/rust/`) is the Rust SDK. The default build exposes the session (`Mxr`), the operations, their types and errors. Daemon-process helpers, the raw connection and pairing code are public only with the `internal` feature, which the CLI, MCP, web bridge and daemon enable. The TUI and `sdks/rust/examples/inbox.rs` do not enable it, so they prove that the public API is enough. Each mxr release publishes `mxr-sdk` and its four workspace dependencies (`mxr-core`, `mxr-config`, `mxr-protocol`, `mxr-transport`) to crates.io pinned to exact versions.
+**Rejected**: A second SDK crate over the transport client: two crates would own one connection.
+**Where**: sdks/rust/src/lib.rs `internal!`; core/tui/Cargo.toml
 
 ### Each daemon operation is a typed value in the SDK
 **Chosen**: one table row for each request gives a struct, its setters and its answer type. `Mxr::call` returns that type. `Command` holds any operation, so an app can queue work and send it later. The conversion to `Request` and `reply_matches` are exhaustive, so a new request does not compile until it has a row. Daemon tests check every successful reply against `reply_matches`. The types module re-exports the core and protocol types, so an app needs one dependency.
 **Rejected**: One method for each operation, which cannot be queued or retried as a value. Returning `ResponseData`, which makes each app match every reply.
-**Where**: crates/client/src/ops.rs; crates/client/src/ops/table.rs; crates/daemon/src/handler/mod.rs `handle_request_with_peer`
+**Where**: sdks/rust/src/ops.rs; sdks/rust/src/ops/table.rs; core/daemon/src/handler/mod.rs `handle_request_with_peer`
 
 ### The SDK session owns timeout, reconnect and retry
 **Chosen**: one task runs the calls in order and bounds each one (60 seconds by default). After a timeout or a loss it opens a new connection. It repeats a call only when `classify_request` says that the request is a read, or when the request reads a file or image from the daemon. It never repeats a change. A call that finds the connection down waits for one reconnect attempt and fails with `Error::Unavailable` if that fails, so nothing is sent on a connection that the session gave up. Typed errors decide this, not error text. Every failed attempt of one outage reports the same `since`, so an app can show how long it has been offline. `on_event` runs before the call that caused the event returns, so an app sees events in order. `events()` is a bounded stream that reports `Event::Lagged` when the reader falls behind. Slow work uses `call_dedicated`, which has no time limit.
 **Rejected**: Reconnect policy in each app. Skipping a frame with an unknown id. A list of safe requests kept by hand, which goes out of date.
-**Where**: crates/client/src/session/worker.rs; crates/client/src/error.rs `lost_connection`
+**Where**: sdks/rust/src/session/worker.rs; sdks/rust/src/error.rs `lost_connection`
+
+### Opt-in read concurrency pools safe reads without duplicating events or changing default sessions
+**Chosen**: `Mxr::builder().read_concurrency(n)` defaults to `1` (single connection, preserving existing clients and single-accept test fixtures) and, when `n > 1` on non-`cmd://` transports, runs safe reads (`worker::may_repeat`) across a bounded pool of `n` lazy daemon connections while mutations stay strictly ordered on the primary worker. Each pooled slot drains and discards idle daemon events so socket buffers never fill and `on_event` never emits duplicates, drops its socket on idle timeout or primary disconnect/selection change, and falls back once to the primary worker on connection loss so outage reporting and daemon autostart remain single-owner.
+**Rejected**: Multiplexing reads on every default session (breaks single-connection `cmd://` bridges and existing fixtures) or letting pooled connections trigger daemon autostart and outage callbacks independently.
+**Where**: `sdks/rust/src/session/pool.rs`; `sdks/rust/src/session.rs` (`Builder::read_concurrency`, `Mxr::submit`); `sdks/rust/src/selected_daemon.rs` (`supports_pooled_reads`).
 
 ### One MailChanged event tells every client that mail changed
 **Chosen**: the store's commit hook reports each commit that touches a message or its labels, and the daemon sends one `MailChanged` after 250 ms without another, or every 5 seconds in a long burst. It covers each path that changes mail: any client, undo, rules and sync. The event names no account and carries no mail, so scoped agents receive it too. Clients read lists and counts again. An older client decodes it as `Unknown` and ignores it, so the protocol version does not change.
@@ -543,19 +548,19 @@ Run `scripts/cargo-test -p mxr-store --lib facet_lookups_use_message_ids` to che
 ### The SDK checks the workspace itself only for private work
 **Chosen**: the daemon refuses any request that names another workspace. A connection therefore checks once, and later requests for that workspace take one round trip. Requests that carry private drafts still check first, so a changed workspace never receives the text or reads a file. A request for a workspace the connection has not verified also checks first.
 **Rejected**: two extra round trips before each request. Relying on the daemon for drafts too, because the refusal comes after the text is sent.
-**Where**: crates/client/src/connection.rs `verified_workspace`; crates/daemon/src/handler/workspace_owner.rs
+**Where**: sdks/rust/src/connection.rs `verified_workspace`; core/daemon/src/handler/workspace_owner.rs
 
 ### An outside app checks the protocol, and mxr checks the build
 **Chosen**: `Launch` states what the app is. `Never` (the default) and `Program(path)` accept any daemon in the compatible protocol range. `ThisProgram` is for mxr itself. It starts the running binary as the daemon and keeps the exact build check for a daemon under a service manager.
 **Rejected**: The exact build check for every client: no outside app could connect to a supervised daemon. Starting the current program by default: an outside app would run itself with the argument `daemon`.
-**Where**: crates/client/src/session/launch.rs; crates/client/src/session.rs `build_check`
+**Where**: sdks/rust/src/session/launch.rs; sdks/rust/src/session.rs `build_check`
 
 ### The TypeScript client follows the selected mailbox and never moves off it
-**Chosen**: `connectMxr` in `mxr-client/node` reads the same `client-connection.json` as the CLI, opens the paired host or the local daemon, and binds the client to the workspace it verified. A `guard` rereads the selection before each request, event-stream connection and batch of events, and fails with `selection_changed`. `MXR_BRIDGE_URL` or an explicit port path opens that bridge directly.
+**Chosen**: `connectMxr` in `mxr-sdk/node` reads the same `client-connection.json` as the CLI, opens the paired host or the local daemon, and binds the client to the workspace it verified. A `guard` rereads the selection before each request, event-stream connection and batch of events, and fails with `selection_changed`. `MXR_BRIDGE_URL` or an explicit port path opens that bridge directly.
 **Rejected**: Leaving pairing to each app, which made `createLocalMxrClient` read the wrong mailbox on a paired machine; reconnecting to the new selection inside the same client, which can mix two mailboxes in one view.
-**Where**: `packages/mxr-client/src/connection.ts`, `connectMxr`, `verifyRemote`; `packages/mxr-client/src/client.ts`, `MxrClientOptions.guard`; `packages/mxr-client/src/sse.ts`, `openEventStream`
+**Where**: `sdks/typescript/src/connection.ts`, `connectMxr`, `verifyRemote`; `sdks/typescript/src/client.ts`, `MxrClientOptions.guard`; `sdks/typescript/src/sse.ts`, `openEventStream`
 
 ### OpenAPI marks the routes that need a workspace, and a test compares the list with the bridge
 **Chosen**: `WorkspaceOwnerHeader` adds a required `X-Mxr-Workspace` header to the listed operations and all `/compose/session` routes. The integration test calls every documented local operation without the header and requires the refused set to equal the documented set. The TypeScript client requires `workspace` on those calls unless the client has one.
 **Rejected**: Describing the rule in prose, which let Undo Send call a route without a workspace and send the reply.
-**Where**: `crates/web/src/openapi_owner.rs`; `crates/web/tests/integration.rs`, `openapi_marks_exactly_the_operations_that_need_a_workspace_owner`; `packages/mxr-client/src/client.ts`, `RequiresWorkspace`, `OWNER_OPERATIONS`
+**Where**: `core/web/src/openapi_owner.rs`; `core/web/tests/integration.rs`, `openapi_marks_exactly_the_operations_that_need_a_workspace_owner`; `sdks/typescript/src/client.ts`, `RequiresWorkspace`, `OWNER_OPERATIONS`

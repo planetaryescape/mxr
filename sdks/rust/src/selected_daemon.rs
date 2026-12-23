@@ -149,6 +149,10 @@ impl SelectedDaemonTarget {
         self.unix_path().is_none()
     }
 
+    pub(crate) fn supports_pooled_reads(&self) -> bool {
+        !matches!(self.address, TransportAddr::Cmd(_))
+    }
+
     fn connector(&self) -> Box<dyn Connector> {
         match &self.address {
             TransportAddr::Unix(path) => Box::new(UnixConnector::new(path.clone())),

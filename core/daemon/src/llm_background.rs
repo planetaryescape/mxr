@@ -259,7 +259,10 @@ mod tests {
                 text_plain: Some(
                     "Your download is ready. Thank you for buying the digital edition.".into(),
                 ),
-                text_html: None,
+                text_html: Some(
+                    r#"<script type="application/ld+json">{"@type":"Order","orderNumber":"AB-12345","orderStatus":"https://schema.org/OrderProcessing","merchant":{"@type":"Organization","name":"Acme Store"}}</script>"#
+                        .into(),
+                ),
                 attachments: Vec::new(),
                 fetched_at: chrono::Utc::now(),
                 metadata: mxr_core::types::MessageMetadata::default(),

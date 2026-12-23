@@ -101,6 +101,7 @@ mod mode_rules;
 mod modes;
 pub(crate) mod mutations;
 mod neural_mode;
+mod neural_parcel;
 mod notifications;
 mod now;
 mod owed;
@@ -218,6 +219,7 @@ pub(crate) fn evict_idle_caches(state: &AppState) {
     state.history_cache.evict_idle();
     mail_kind::evict_idle_authored_cache();
     neural_mode::evict_idle();
+    neural_parcel::evict_idle();
     {
         let mut reply_cache = state.reply_context_cache.lock();
         reply_cache.clear();

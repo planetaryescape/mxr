@@ -22,7 +22,7 @@ struct BackfillThenLive {
 
 impl BackfillThenLive {
     fn order(&self, key: &str) -> SyncedMessage {
-        self.synced(
+        let mut msg = self.synced(
             TestEnvelopeBuilder::new()
                 .provider_id(format!("order-{key}"))
                 .subject(format!(
@@ -31,7 +31,11 @@ impl BackfillThenLive {
                 .sender_address("Acme Store", "orders@mail.acme.com")
                 .recipient_address(Some("User"), ME),
             "Your download is ready. Thank you for buying the digital edition.",
-        )
+        );
+        msg.body.text_html = Some(format!(
+            r#"<script type="application/ld+json">{{"@type":"Order","orderNumber":"AB-{key}","orderStatus":"https://schema.org/OrderProcessing","merchant":{{"@type":"Organization","name":"Acme Store"}}}}</script>"#
+        ));
+        msg
     }
 
     fn with_alice(&self, key: &str, outbound: bool) -> SyncedMessage {

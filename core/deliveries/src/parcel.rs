@@ -1,18 +1,14 @@
-//! What the `mail-parcels` crate reads, in the words of this crate.
-
 use crate::arrival::{moments, Moments};
 use crate::data::normalize_carrier;
 use crate::{DeliveryStatus, DetectInput, ValidatedTracking};
-use mail_parcels::{find_parcel, Email, Parcel, Stage};
+use mail_parcels::{assess_parcel, Assessment, Email, Stage};
 
-/// A shorter number is the shop's own, and another shop can use it too.
 const COURIER_LENGTH: usize = 8;
-/// Courier numbers from this length on have no other use in an email.
 const SURE_LENGTH: usize = 16;
 
-pub(crate) fn find(input: &DetectInput) -> Option<Parcel> {
+pub(crate) fn assess(input: &DetectInput) -> Assessment {
     let body = [input.body_text];
-    find_parcel(&Email {
+    assess_parcel(&Email {
         sender: &format!("{} {}", input.from_name, input.from_domain),
         subject: input.subject,
         texts: if input.texts.is_empty() {
@@ -38,44 +34,74 @@ pub(crate) fn status(stage: Stage) -> DeliveryStatus {
     }
 }
 
-/// The number that the shop knows the parcel by.
-pub(crate) fn order(parcel: &Parcel) -> Option<String> {
+pub(crate) fn order(assessment: &Assessment) -> Option<String> {
     let short = |number: &String| number.len() < COURIER_LENGTH;
-    parcel
+    assessment
         .order
         .clone()
-        .or_else(|| parcel.tracking.clone().filter(short))
+        .or_else(|| assessment.tracking.clone().filter(short))
 }
 
-/// The parcel's tracking number, with the link of the courier when the number
-/// passes the courier's own check. Where the parcel names none, a checked
-/// number counts if no order number could pass the check by chance.
-pub(crate) fn tracking(parcel: &Parcel, checked: Vec<ValidatedTracking>) -> Vec<ValidatedTracking> {
-    let number = parcel.tracking.as_ref();
-    let Some(number) = number.filter(|number| number.len() >= COURIER_LENGTH) else {
-        return checked
-            .into_iter()
-            .filter(|checked| {
-                let sure = checked.number.len() >= SURE_LENGTH
-                    || checked.number.contains(|c: char| c.is_ascii_alphabetic());
-                sure && parcel.order.as_ref() != Some(&checked.number)
-            })
-            .take(1)
-            .collect();
-    };
-    let known = checked
-        .into_iter()
-        .find(|checked| checked.number.eq_ignore_ascii_case(number));
-    vec![known.unwrap_or_else(|| ValidatedTracking {
-        number: number.clone(),
-        carrier: parcel.courier.map(normalize_carrier).unwrap_or_default(),
-        tracking_url: None,
-    })]
+pub(crate) fn tracking(
+    assessment: &Assessment,
+    checked: Vec<ValidatedTracking>,
+) -> Vec<ValidatedTracking> {
+    let mut out: Vec<ValidatedTracking> = Vec::new();
+    let carrier_code = assessment
+        .courier
+        .map(normalize_carrier)
+        .unwrap_or_default();
+
+    for number in &assessment.tracking_numbers {
+        if number.len() < COURIER_LENGTH {
+            continue;
+        }
+        if assessment
+            .order
+            .as_ref()
+            .is_some_and(|ord| ord.eq_ignore_ascii_case(number))
+            && assessment.tracking_numbers.len() > 1
+        {
+            continue;
+        }
+        if out
+            .iter()
+            .any(|existing| existing.number.eq_ignore_ascii_case(number))
+        {
+            continue;
+        }
+        let known = checked
+            .iter()
+            .find(|c| c.number.eq_ignore_ascii_case(number))
+            .cloned();
+        out.push(known.unwrap_or_else(|| ValidatedTracking {
+            number: number.clone(),
+            carrier: carrier_code.clone(),
+            tracking_url: None,
+        }));
+    }
+
+    if out.is_empty() {
+        for candidate in checked {
+            let sure = candidate.number.len() >= SURE_LENGTH
+                || candidate.number.contains(|c: char| c.is_ascii_alphabetic())
+                || (!carrier_code.is_empty() && candidate.carrier == carrier_code);
+            let is_order = assessment
+                .order
+                .as_ref()
+                .is_some_and(|ord| ord.eq_ignore_ascii_case(&candidate.number));
+            if sure && !is_order {
+                out.push(candidate);
+                break;
+            }
+        }
+    }
+
+    out
 }
 
-/// When the parcel arrives, while that is still to come.
-pub(crate) fn arrives(parcel: &Parcel, input: &DetectInput) -> Moments {
-    match (&parcel.arrival, parcel.stage) {
+pub(crate) fn arrives(assessment: &Assessment, input: &DetectInput) -> Moments {
+    match (&assessment.arrival, assessment.stage) {
         (None, _) | (_, Stage::Collect | Stage::Delivered | Stage::Back | Stage::Cancelled) => {
             (None, None)
         }

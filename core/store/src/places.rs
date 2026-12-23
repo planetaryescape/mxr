@@ -288,7 +288,11 @@ const PLACE_COLUMNS: &str = r#"
     m.from_email, m.from_name, m.to_addrs, m.cc_addrs, m.subject, m.snippet, m.list_id,
     m.unsubscribe_method,
     m.in_reply_to AS evidence_reply,
-    EXISTS (SELECT 1 FROM delivery_messages dm WHERE dm.message_id = m.id) AS is_delivery,
+    EXISTS (
+        SELECT 1 FROM delivery_messages dm
+        JOIN deliveries d ON d.id = dm.delivery_id
+        WHERE dm.message_id = m.id AND d.dismissed_at IS NULL
+    ) AS is_delivery,
     EXISTS (SELECT 1 FROM calendar_invites ci WHERE ci.message_id = m.id) AS is_invite,
     EXISTS (SELECT 1 FROM message_pins p WHERE p.message_id = m.id) AS pinned,
     EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id) AS snoozed"#;

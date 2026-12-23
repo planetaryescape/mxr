@@ -131,3 +131,89 @@ async fn a_parcel_written_by_a_deferred_rescan_reaches_the_open_clients() {
     }
     assert!(changed, "clients refresh the parcel without a reload");
 }
+
+#[tokio::test]
+async fn dismissing_a_false_delivery_suppresses_repeat_templates_and_reopen_restores_it() {
+    let fx = Fixture::new().await;
+    let thread_a = ThreadId::new();
+    let msg_a = mail(
+        &fx,
+        &thread_a,
+        SHOP,
+        "Your order #48210 is confirmed",
+        "Thank you for your order.\nOrder number: 48210",
+        24,
+    )
+    .await;
+    assert_eq!(scan(&fx).await.created, 1);
+    let [created] = deliveries(&fx).await.try_into().expect("one delivery");
+
+    let dismissed = request(
+        &fx,
+        Request::DismissDelivery {
+            delivery_id: created.id.clone(),
+        },
+    )
+    .await;
+    assert!(matches!(dismissed, ResponseData::Ack));
+
+    let place = fx
+        .state
+        .store
+        .place_message(&msg_a)
+        .await
+        .unwrap()
+        .expect("message present");
+    assert!(
+        !place.is_delivery,
+        "dismissed delivery must clear is_delivery so mode routing can reclassify"
+    );
+
+    let thread_b = ThreadId::new();
+    let _msg_b = mail(
+        &fx,
+        &thread_b,
+        SHOP,
+        "Your order #99104 is confirmed",
+        "Thank you for your order.\nOrder number: 99104",
+        12,
+    )
+    .await;
+    assert_eq!(
+        scan(&fx).await.created,
+        0,
+        "matching non-tracked template from dismissed sender stays suppressed"
+    );
+
+    let thread_c = ThreadId::new();
+    let _msg_c = mail(
+        &fx,
+        &thread_c,
+        SHOP,
+        "Your order #99104 is confirmed",
+        "Good news, we posted your parcel.\nOrder number: 99104\nTracking number: 1Z5R89390357567127",
+        6,
+    )
+    .await;
+    assert_eq!(
+        scan(&fx).await.created,
+        1,
+        "a genuine tracked shipment from the same sender is not suppressed"
+    );
+
+    let reopened = request(
+        &fx,
+        Request::ReopenDelivery {
+            delivery_id: created.id.clone(),
+        },
+    )
+    .await;
+    assert!(matches!(reopened, ResponseData::Delivery { .. }));
+    let dismissals = fx
+        .state
+        .store
+        .list_delivery_dismissals_for_sender(&fx.account, SHOP)
+        .await
+        .unwrap();
+    assert!(dismissals.is_empty());
+}

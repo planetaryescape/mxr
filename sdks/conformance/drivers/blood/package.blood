@@ -1,0 +1,7 @@
+Package {
+    name: "mxr_sdk_conformance_driver"
+    entry: "mxr_sdk_conformance_driver.main"
+    deps: [
+        Dep { name: "mxr_sdk", source: .Path { path: "../../../blood" }, allow_ffi: true }
+    ]
+}

@@ -64,11 +64,18 @@ pub fn TransportAddr.describe(addr: TransportAddr) -> str {
 }
 
 @derive(Eq)
+pub struct SelectionSnapshot {
+    pub config_dir: str
+    pub raw_content: str = ""
+}
+
+@derive(Eq)
 pub struct DaemonTarget {
     pub addr: TransportAddr
     pub token: Option<str> = .None
     pub config_dir: str = ""
     pub workspace: Option<WorkspacePin> = .None
+    pub selection_snapshot: Option<SelectionSnapshot> = .None
 }
 
 pub fn DaemonTarget.unix(move path: str) -> DaemonTarget {
@@ -232,6 +239,31 @@ pub fn read_saved_remote_origin(config_dir: str) -> Option<str> needs { std.sys.
     }
 }
 
+pub fn capture_selection_snapshot(config_dir: str) -> SelectionSnapshot needs { std.sys.Fs } {
+    if config_dir.is_empty() {
+        return SelectionSnapshot { config_dir: "" }
+    }
+    let path = std.path.join(config_dir, "client-connection.json")
+    let content = read_small_secret_file(path, MAX_CONNECTION_STATE_BYTES) ?? ""
+    SelectionSnapshot {
+        config_dir: config_dir.clone()
+        raw_content: move content
+    }
+}
+
+pub fn verify_selection_unchanged(snapshot: SelectionSnapshot) -> Result<(), MxrError> needs { std.sys.Fs } {
+    if snapshot.config_dir.is_empty() {
+        return .Ok(())
+    }
+    let current = capture_selection_snapshot(snapshot.config_dir)
+    if current.raw_content != snapshot.raw_content {
+        return .Err(.SelectionChanged {
+            message: "Saved daemon selection in client-connection.json changed after connect."
+        })
+    }
+    .Ok(())
+}
+
 pub fn discover_target(instance_override: Option<str>) -> Result<DaemonTarget, MxrError> needs { std.sys.Env, std.sys.Fs } {
     let cfg_dir = default_config_dir(instance_override)
     if std.sys.Env.var("MXR_DAEMON_ADDR") is .Some(raw) && !raw.trim().is_empty() {
@@ -243,6 +275,7 @@ pub fn discover_target(instance_override: Option<str>) -> Result<DaemonTarget, M
             config_dir: move cfg_dir
         })
     }
+    let snap = capture_selection_snapshot(cfg_dir)
     let sock = default_socket_path(instance_override)
     if read_saved_remote_registration(cfg_dir) is .Some(reg) {
         let ws: Option<WorkspacePin> = if reg.workspace_id.is_empty() {
@@ -260,10 +293,12 @@ pub fn discover_target(instance_override: Option<str>) -> Result<DaemonTarget, M
             }
             config_dir: move cfg_dir
             workspace: move ws
+            selection_snapshot: .Some(move snap)
         })
     }
     .Ok(DaemonTarget {
         addr: .Unix { path: move sock }
         config_dir: move cfg_dir
+        selection_snapshot: .Some(move snap)
     })
 }

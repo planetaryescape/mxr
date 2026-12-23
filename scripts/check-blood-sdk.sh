@@ -17,9 +17,11 @@ fi
 blood pkg fetch
 blood check mxr_sdk
 blood check mxr_sdk_live_test
+blood check mxr_sdk_conformance_driver
 blood check todos_native
 blood lint mxr_sdk
 blood lint mxr_sdk_live_test
+blood lint mxr_sdk_conformance_driver
 blood lint todos_native
 blood test mxr_sdk
 blood test todos_shared
@@ -109,3 +111,9 @@ MXR_DATA_DIR="$data_dir" \
 MXR_SOCKET_PATH="$sock_path" \
 MXR_DAEMON_ADDR="unix://$sock_path" \
 blood run mxr_sdk_live_test.main
+
+if command -v node >/dev/null 2>&1; then
+  driver_bin="$tmp_dir/mxr-blood-conformance-driver"
+  blood build mxr_sdk_conformance_driver.main -o "$driver_bin"
+  MXR_BIN="$mxr_bin" node sdks/conformance/runner.mjs run --driver "$driver_bin"
+fi

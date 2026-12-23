@@ -121,6 +121,16 @@ the web, and names the file it read:
 mxr todos why TODO_ID
 ```
 
+To see every payment field with its source and the words it was read from, run:
+
+```bash
+mxr todos payment-details TODO_ID
+```
+
+This reads the email and its PDF, text and CSV attachments, and downloads one
+that is not on disk yet. It lists the sources it checked and marks fields to
+confirm with `[confirm]`.
+
 Check bank details against an earlier bill before you pay. mxr copies what the
 file says and cannot tell if it is genuine. To stop these downloads, set
 [`records.pdf_prefetch = false`](/reference/config/#records). A scanned bill needs

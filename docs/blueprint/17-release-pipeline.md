@@ -198,6 +198,8 @@ A run that fails before publication leaves a draft. A re-run on an already publi
 | `homebrew-verify` fails or is cancelled | Release is published and the tap is updated; only the macOS install check did not finish. | Re-run the failed `homebrew-verify` job alone (`gh run rerun <id> --failed`). It pushes nothing. |
 | A full workflow re-run after a successful publish | Nothing is written: the script sees a published release, confirms its asset names and sizes, and compares the published `.sha256` contents with this run's rebuilt ones. A mismatch (the rebuilt tarball differs) fails the job so Homebrew is not updated from checksums that do not match the published tarballs. A published release that is missing assets is never modified; ship a new version. | None needed when it passes. |
 
+GitHub cancels a job that waits 15 minutes for a hosted runner, which happens to the macOS jobs. [retry-unassigned-jobs.yml](../../.github/workflows/retry-unassigned-jobs.yml) starts such a job again after the run ends, up to the fifth attempt. It leaves jobs that ran and failed alone.
+
 If no `release.yml` run exists for a tag, dispatch it on the existing tag (`gh workflow run release.yml --ref vX.Y.Z`); the script reuses the draft.
 
 ### Pre-release checklist
@@ -708,8 +710,8 @@ the tag (for example `v0.5.47`) matches `workspace.package.version` in
 
 After merging changes to the site or CLI help snapshots, [publish the docs](#docs-site-deployment) separately.
 
-`site/vercel.json` remains in the repository from the earlier Vercel setup;
-production traffic no longer deploys through Vercel.
+Production traffic does not go through Vercel. `site/vercel.json` turns off the
+deployments that the old Vercel project started for each push.
 
 ---
 

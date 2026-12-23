@@ -100,3 +100,27 @@ cargo tree -p mxr-export -i mailbox-formats
 
 Use `packages/<name>/testdata/` for portable JSON fixtures and coverage matrices.
 Use `mxr-provider-fake::conformance` for provider adapter behavior.
+
+## Cross-SDK conformance (`sdks/conformance`)
+
+[`sdks/conformance`](https://github.com/planetaryescape/mxr/tree/main/sdks/conformance) verifies client SDKs across languages and wire transports against a real isolated `mxr` daemon and a fault-injecting proxy. Each SDK implements a small JSON-lines driver using only its public API.
+
+Run all available drivers from the repository root, or run one driver directly:
+
+```bash
+bash scripts/check-sdk-conformance.sh
+node sdks/conformance/runner.mjs run --driver "node sdks/conformance/drivers/ts-http.mjs"
+```
+
+Six drivers pass the suite:
+
+| SDK | Driver | Transport |
+| --- | --- | --- |
+| Rust (`mxr-sdk`) | `sdks/conformance/drivers/rust` | Direct IPC |
+| TypeScript (`mxr-sdk`) | `sdks/conformance/drivers/ts-http.mjs` | HTTP and SSE |
+| TypeScript (`mxr-sdk/node`) | `sdks/conformance/drivers/ts-ipc.mjs` | Direct IPC |
+| Swift (`MxrHTTP`) | `sdks/conformance/drivers/swift-driver` (`MxrSwiftHTTPDriver`) | HTTP and SSE |
+| Swift (`MxrIPC`) | `sdks/conformance/drivers/swift-driver` (`MxrSwiftIPCDriver`) | Direct IPC |
+| Blood (`mxr_sdk`) | `sdks/conformance/drivers/blood` | Direct IPC |
+
+The suite checks protocol handshakes, safe-read retry without retrying mutations, workspace conflict detection, live event reconnects, attachment upload and download, recoverable archive preview and commit workflows, and background job waiting. See the [SDKs guide](/guides/sdks/) for setup and usage.

@@ -843,13 +843,17 @@ const results = await mxr.get("/api/v1/mail/search", {
 });
 ```
 
+`mxr-sdk/node` also exports `connectMxrIpc()` for direct daemon IPC without HTTP, and `mxr-sdk/testing` exports `createFakeMxrBridge()` for in-memory unit tests. See the [SDKs guide](/guides/sdks/) for TypeScript, Rust, Swift, and Blood examples.
+
 ## Generating a typed client
 
-For TypeScript or Rust, start with the first-party SDKs before generating code
-from OpenAPI: `mxr-sdk` on npm (`sdks/typescript`) speaks this HTTP bridge, and
+For TypeScript, Rust, Swift, or Blood, start with the first-party [SDKs](/guides/sdks/)
+before generating code from OpenAPI: `mxr-sdk` on npm (`sdks/typescript`) speaks
+this HTTP bridge and direct IPC via `mxr-sdk/node`,
 [`mxr-sdk` on crates.io](/guides/public-rust-crates/#build-an-app-on-mxr-with-the-rust-sdk)
-(`sdks/rust`) speaks the daemon IPC protocol directly. For Python or other
-languages, generate a client from `/api/v1/openapi.json`:
+(`sdks/rust`) and `mxr_sdk` (`sdks/blood`) speak daemon IPC directly, and
+`MxrSDK` (`sdks/swift`) exports separate `MxrHTTP` and `MxrIPC` products. For
+Python or other languages, generate a client from `/api/v1/openapi.json`:
 
 ```bash
 curl -H "Authorization: Bearer $MXR_TOKEN" \

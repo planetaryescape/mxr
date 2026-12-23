@@ -1,0 +1,14 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+List unified detected calendar events across all sources
+
+Usage: mxr invites events [OPTIONS]
+
+Options:
+      --limit <LIMIT>          [default: 50]
+      --since-utc <SINCE_UTC>
+      --account <ACCOUNT>
+      --format <FORMAT>        [possible values: table, json, jsonl, csv, ids]
+  -h, --help                   Print help

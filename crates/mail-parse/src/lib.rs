@@ -9,6 +9,8 @@
 pub mod arrival;
 #[cfg(feature = "receiver-arc")]
 pub mod receiver_arc;
+#[cfg(feature = "recent-message")]
+pub mod recent_message;
 pub mod subject;
 
 use chrono::{DateTime, Utc};

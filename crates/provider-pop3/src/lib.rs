@@ -7,6 +7,8 @@ pub mod error;
 pub mod parse;
 
 use std::collections::BTreeSet;
+use std::fmt;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use mxr_core::error::MxrError;
@@ -16,6 +18,7 @@ use mxr_core::types::{
     system_labels, Label, LabelKind, MutateCaps, Mutation, PushCaps, Role, SearchCaps, SyncBatch,
     SyncCapabilities, SyncCaps, SyncCursor, SyncedMessage,
 };
+use mxr_mail_parse::recent_message::RecentMessage;
 
 pub use client::{probe_server_certificate_sha256, test_connection, Pop3Client};
 pub use config::{is_loopback_host, Pop3Config, Pop3TlsMode};
@@ -25,17 +28,39 @@ pub use error::Pop3Error;
 /// Maximum number of unseen POP3 messages fetched in a single `sync_messages` batch.
 pub const POP3_SYNC_PAGE_SIZE: usize = 100;
 
+/// Decides which fetched messages must stay on the server for now.
+#[async_trait]
+pub trait DeleteHold: fmt::Debug + Send + Sync {
+    /// Return the UIDLs that must not be deleted yet.
+    async fn held(&self, uidls: &BTreeSet<String>) -> Result<BTreeSet<String>, MxrError>;
+}
+
 /// POP3 implementation of [`MailSyncProvider`].
 #[derive(Debug, Clone)]
 pub struct Pop3Provider {
     account_id: AccountId,
     config: Pop3Config,
+    recent_message: RecentMessage,
+    delete_hold: Option<Arc<dyn DeleteHold>>,
 }
 
 impl Pop3Provider {
     /// Construct a new POP3 provider for an account.
-    pub const fn new(account_id: AccountId, config: Pop3Config) -> Self {
-        Self { account_id, config }
+    pub fn new(account_id: AccountId, config: Pop3Config) -> Self {
+        Self {
+            account_id,
+            config,
+            recent_message: RecentMessage::default(),
+            delete_hold: None,
+        }
+    }
+
+    /// With `leave_on_server = false`, keep a message that has attachments on
+    /// the server until `hold` releases it.
+    #[must_use]
+    pub fn with_delete_hold(mut self, hold: Arc<dyn DeleteHold>) -> Self {
+        self.delete_hold = Some(hold);
+        self
     }
 
     /// Borrow the provider's connection configuration.
@@ -61,6 +86,26 @@ impl Pop3Provider {
             .await
             .map_err(MxrError::from)?;
         Ok(client)
+    }
+
+    async fn download_message(&self, provider_message_id: &str) -> Result<Vec<u8>, MxrError> {
+        let mut client = self.connect_authenticated().await?;
+        let entries = client.uidl().await.map_err(MxrError::from)?;
+        let target = entries
+            .into_iter()
+            .find(|(_, uidl)| uidl == provider_message_id)
+            .map(|(msg_num, _)| msg_num);
+
+        let Some(msg_num) = target else {
+            let _ = client.quit().await;
+            return Err(MxrError::NotFound(format!(
+                "POP3 message not found: {provider_message_id}"
+            )));
+        };
+
+        let raw = client.retr(msg_num).await.map_err(MxrError::from)?;
+        let _ = client.quit().await;
+        Ok(raw)
     }
 }
 
@@ -88,6 +133,10 @@ impl MailSyncProvider for Pop3Provider {
             search: SearchCaps { server_side: false },
             push: PushCaps { streaming: false },
         }
+    }
+
+    fn exclusive_session(&self) -> bool {
+        true
     }
 
     fn describe_cursor(&self, cursor: &SyncCursor) -> String {
@@ -154,15 +203,20 @@ impl MailSyncProvider for Pop3Provider {
         let remaining_unseen = total_unseen.saturating_sub(page_len);
 
         let mut upserted = Vec::with_capacity(page_len);
-        let mut fetched_msg_nums = Vec::with_capacity(page_len);
+        let mut delete_now = BTreeSet::new();
+        let mut delete_later = BTreeSet::new();
 
         for (msg_num, uidl) in unseen.iter().take(page_len) {
             let raw = client.retr(*msg_num).await.map_err(MxrError::from)?;
             match parse::parse_pop3_message(&raw, uidl, &self.account_id) {
                 Ok(synced) => {
+                    if self.delete_hold.is_some() && !synced.body.attachments.is_empty() {
+                        delete_later.insert(uidl.clone());
+                    } else {
+                        delete_now.insert(uidl.clone());
+                    }
                     upserted.push(synced);
                     next_seen_uidls.insert(uidl.clone());
-                    fetched_msg_nums.push(*msg_num);
                 }
                 Err(err) => {
                     tracing::warn!(
@@ -177,8 +231,21 @@ impl MailSyncProvider for Pop3Provider {
 
         let mut deleted_provider_ids = Vec::new();
         if !self.config.leave_on_server {
-            for msg_num in fetched_msg_nums {
-                client.dele(msg_num).await.map_err(MxrError::from)?;
+            let waiting: BTreeSet<String> = decoded
+                .pending_delete()
+                .intersection(&current_uidls)
+                .cloned()
+                .collect();
+            let held = match &self.delete_hold {
+                Some(hold) if !waiting.is_empty() => hold.held(&waiting).await?,
+                _ => BTreeSet::new(),
+            };
+            delete_now.extend(waiting.difference(&held).cloned());
+            delete_later.extend(waiting.intersection(&held).cloned());
+            for (msg_num, uidl) in &entries {
+                if delete_now.remove(uidl) {
+                    client.dele(*msg_num).await.map_err(MxrError::from)?;
+                }
             }
             client.quit().await.map_err(MxrError::from)?;
             for seen in decoded.seen_uidls() {
@@ -187,6 +254,7 @@ impl MailSyncProvider for Pop3Provider {
                 }
             }
         } else {
+            delete_later.clear();
             for seen in decoded.seen_uidls() {
                 if !current_uidls.contains(seen) {
                     deleted_provider_ids.push(seen.clone());
@@ -201,7 +269,9 @@ impl MailSyncProvider for Pop3Provider {
             deleted_provider_ids,
             label_changes: Vec::new(),
             flag_updates: Vec::new(),
-            next_cursor: Pop3Cursor::new(next_seen_uidls).encode(),
+            next_cursor: Pop3Cursor::new(next_seen_uidls)
+                .with_pending_delete(delete_later)
+                .encode(),
             has_more: remaining_unseen > 0,
             threads_changed: Vec::new(),
             remaining_estimate: (total_unseen > 0)
@@ -238,22 +308,13 @@ impl MailSyncProvider for Pop3Provider {
         provider_message_id: &str,
         provider_attachment_id: &str,
     ) -> mxr_core::provider::Result<Vec<u8>> {
-        let mut client = self.connect_authenticated().await?;
-        let entries = client.uidl().await.map_err(MxrError::from)?;
-        let target = entries
-            .into_iter()
-            .find(|(_, uidl)| uidl == provider_message_id)
-            .map(|(msg_num, _)| msg_num);
-
-        let Some(msg_num) = target else {
-            let _ = client.quit().await;
-            return Err(MxrError::NotFound(format!(
-                "POP3 message not found: {provider_message_id}"
-            )));
-        };
-
-        let raw = client.retr(msg_num).await.map_err(MxrError::from)?;
-        let _ = client.quit().await;
+        let raw = self
+            .recent_message
+            .get_or_fetch(
+                provider_message_id,
+                self.download_message(provider_message_id),
+            )
+            .await?;
 
         parse::extract_attachment_bytes(&raw, provider_attachment_id)
     }
@@ -299,7 +360,7 @@ impl MailSyncProvider for Pop3Provider {
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "tests unwrap fixture setup")]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
 
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::TcpListener;
@@ -686,6 +747,148 @@ mod tests {
         assert!(second.upserted.is_empty());
         assert!(second.deleted_provider_ids.is_empty());
 
+        server.abort();
+    }
+
+    #[derive(Debug, Default)]
+    struct TestHold(Mutex<BTreeSet<String>>);
+
+    #[async_trait]
+    impl DeleteHold for TestHold {
+        async fn held(&self, uidls: &BTreeSet<String>) -> Result<BTreeSet<String>, MxrError> {
+            Ok(uidls
+                .intersection(&self.0.lock().unwrap())
+                .cloned()
+                .collect())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_held_message_stays_on_the_server_until_its_attachments_are_saved() {
+        let state = Arc::new(Mutex::new(MockPop3State {
+            username: "alice".to_string(),
+            password: "secret".to_string(),
+            messages: vec![
+                ("files".to_string(), TWO_FILES.as_bytes().to_vec()),
+                ("plain".to_string(), sample_email("hello", "Body A")),
+            ],
+            commands: Vec::new(),
+        }));
+        let on_server = || {
+            let guard = state.lock().unwrap();
+            guard
+                .messages
+                .iter()
+                .map(|(uidl, _)| uidl.clone())
+                .collect::<Vec<_>>()
+        };
+        let (port, server) = spawn_mock_pop3_server(Arc::clone(&state)).await;
+        let config = Pop3Config::new("127.0.0.1", port, "alice", "secret")
+            .with_tls_mode(Pop3TlsMode::None)
+            .with_leave_on_server(false);
+        let hold = Arc::new(TestHold(Mutex::new(BTreeSet::from(["files".to_string()]))));
+        let provider = Pop3Provider::new(AccountId::new(), config.clone())
+            .with_delete_hold(Arc::clone(&hold) as Arc<dyn DeleteHold>);
+
+        let first = provider.sync_messages(&SyncCursor::empty()).await.unwrap();
+        assert_eq!(first.upserted.len(), 2);
+        assert_eq!(on_server(), ["files"]);
+
+        let second = provider.sync_messages(&first.next_cursor).await.unwrap();
+        assert!(second.upserted.is_empty());
+        assert_eq!(on_server(), ["files"]);
+        assert_eq!(
+            provider.fetch_attachment("files", "2").await.unwrap(),
+            b"one"
+        );
+
+        hold.0.lock().unwrap().clear();
+        let third = provider.sync_messages(&second.next_cursor).await.unwrap();
+        assert!(on_server().is_empty());
+        assert!(third.deleted_provider_ids.is_empty());
+        let fourth = provider.sync_messages(&third.next_cursor).await.unwrap();
+        assert!(fourth.deleted_provider_ids.is_empty());
+
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn held_messages_follow_the_settings_after_the_hold_is_gone() {
+        for leave_on_server in [false, true] {
+            let state = Arc::new(Mutex::new(MockPop3State {
+                username: "alice".to_string(),
+                password: "secret".to_string(),
+                messages: vec![
+                    ("files".to_string(), TWO_FILES.as_bytes().to_vec()),
+                    ("kept-earlier".to_string(), sample_email("old", "Old")),
+                ],
+                commands: Vec::new(),
+            }));
+            let (port, server) = spawn_mock_pop3_server(Arc::clone(&state)).await;
+            let config = Pop3Config::new("127.0.0.1", port, "alice", "secret")
+                .with_tls_mode(Pop3TlsMode::None)
+                .with_leave_on_server(leave_on_server);
+            let cursor = Pop3Cursor::new(BTreeSet::from([
+                "files".to_string(),
+                "kept-earlier".to_string(),
+            ]))
+            .with_pending_delete(BTreeSet::from(["files".to_string()]))
+            .encode();
+
+            let batch = Pop3Provider::new(AccountId::new(), config)
+                .sync_messages(&cursor)
+                .await
+                .unwrap();
+
+            let left = state.lock().unwrap().messages.len();
+            assert_eq!(left, if leave_on_server { 2 } else { 1 });
+            assert!(batch.deleted_provider_ids.is_empty());
+            assert!(Pop3Cursor::decode(&batch.next_cursor)
+                .unwrap()
+                .pending_delete()
+                .is_empty());
+            server.abort();
+        }
+    }
+
+    const TWO_FILES: &str = concat!(
+        "Subject: Two files\r\n",
+        "MIME-Version: 1.0\r\n",
+        "Content-Type: multipart/mixed; boundary=\"b\"\r\n\r\n",
+        "--b\r\nContent-Type: text/plain\r\n\r\nHi\r\n",
+        "--b\r\nContent-Type: application/octet-stream\r\n",
+        "Content-Disposition: attachment; filename=\"one\"\r\n",
+        "Content-Transfer-Encoding: base64\r\n\r\nb25l\r\n",
+        "--b\r\nContent-Type: application/octet-stream\r\n",
+        "Content-Disposition: attachment; filename=\"two\"\r\n",
+        "Content-Transfer-Encoding: base64\r\n\r\ndHdv\r\n",
+        "--b--\r\n",
+    );
+
+    #[tokio::test]
+    async fn attachments_of_one_message_share_one_download() {
+        let state = Arc::new(Mutex::new(MockPop3State {
+            username: "alice".to_string(),
+            password: "secret".to_string(),
+            messages: vec![("uidl-a".to_string(), TWO_FILES.as_bytes().to_vec())],
+            commands: Vec::new(),
+        }));
+        let (port, server) = spawn_mock_pop3_server(Arc::clone(&state)).await;
+        let config =
+            Pop3Config::new("127.0.0.1", port, "alice", "secret").with_tls_mode(Pop3TlsMode::None);
+        let provider = Pop3Provider::new(AccountId::new(), config);
+
+        assert_eq!(
+            provider.fetch_attachment("uidl-a", "2").await.unwrap(),
+            b"one"
+        );
+        assert_eq!(
+            provider.fetch_attachment("uidl-a", "3").await.unwrap(),
+            b"two"
+        );
+
+        let commands = state.lock().unwrap().commands.clone();
+        assert_eq!(commands.iter().filter(|c| *c == "RETR 1").count(), 1);
         server.abort();
     }
 

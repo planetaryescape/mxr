@@ -800,6 +800,7 @@ pub struct GeneralConfig {
     pub hook_timeout: u64,
     pub attachment_dir: PathBuf,
     pub download_dir: PathBuf,
+    pub auto_download_attachments: bool,
     pub safety_policy: SafetyPolicy,
     #[serde(default = "default_locale")]
     pub locale: String,

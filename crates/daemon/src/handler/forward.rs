@@ -96,12 +96,7 @@ pub(super) async fn prepare_source(
             };
             let bytes = match cached {
                 Some(bytes) => bytes,
-                None => {
-                    state
-                        .get_provider(Some(&envelope.account_id))?
-                        .fetch_attachment(&envelope.provider_id, &attachment.provider_id)
-                        .await?
-                }
+                None => super::fetch_attachment_bytes(state, envelope, attachment).await?,
             };
             if attachment.size_bytes != 0 && bytes.len() as u64 != attachment.size_bytes {
                 return Err(HandlerError::from(format!(

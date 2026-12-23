@@ -9,6 +9,7 @@ impl Default for GeneralConfig {
             hook_timeout: 30,
             attachment_dir: crate::resolve::data_dir().join("attachments"),
             download_dir: crate::resolve::default_download_dir(),
+            auto_download_attachments: false,
             safety_policy: SafetyPolicy::Full,
             locale: "en".to_string(),
         }

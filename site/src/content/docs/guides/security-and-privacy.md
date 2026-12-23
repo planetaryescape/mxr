@@ -39,6 +39,11 @@ attachment cache as the files you open, so they open offline and their text
 is searchable. Set `records.pdf_prefetch = false` to download them only when
 you open them.
 
+With `general.auto_download_attachments = true`, the daemon downloads the
+attachments of all synced mail, spam included, to the same cache. This is off by
+default. See
+[the config reference](/reference/config/#auto_download_attachments).
+
 Records themselves are local rows in SQLite, read from your mail by rules
 and schema.org markup on your machine; no model sees them. The activity log
 records no record fields: Records' requests are not written to it.

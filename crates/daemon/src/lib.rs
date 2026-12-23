@@ -11,6 +11,7 @@ pub mod account_identity;
 pub mod activity;
 pub(crate) mod allocator;
 mod assistant;
+pub(crate) mod attachment_downloads;
 pub mod backup;
 pub(crate) mod bridge;
 pub mod bug_report;

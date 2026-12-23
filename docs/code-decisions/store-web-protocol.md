@@ -515,6 +515,11 @@ Run `scripts/cargo-test -p mxr-store --lib facet_lookups_use_message_ids` to che
 **Rejected**: Hand-rolling WebAuthn signature verification, placing QR secrets in HTTP query strings, allowing native Bearer tokens to register passkeys or approve devices, or breaking the existing `mxr web` / `mxr.app` `/api/v1/remote/browser-session` form contract.
 **Where**: `crates/store/migrations/129_remote_passkeys_and_approvals.sql`; `crates/store/src/remote_authority/passkeys.rs`; `crates/store/src/backup.rs`; `crates/protocol/src/remote.rs`; `crates/daemon/src/handler/remote.rs`; `crates/web/src/remote_passkey.rs`; `crates/web/src/remote_browser.rs`; `crates/web/src/remote_signin.{html,css,js}`; `apps/web/src/features/settings/RemoteAccessSection.tsx`.
 
+### A resync keeps a downloaded attachment only when the message is provably the same
+**Chosen**: writing a body replaces its attachment rows, so the stored path moves to the new rows when the raw headers match and every attachment has the same name, type, disposition and content id, in order. Without raw headers (JMAP), the attachment ids must match too.
+**Rejected**: matching by attachment id alone. Gmail attachment ids can change between fetches, which would download the file again and leave the old one behind. An IMAP id is built from the folder and UID, so a reused UID would show another message's file.
+**Where**: `crates/store/src/body.rs`, `cached_attachments_tx`.
+
 ### The Rust SDK is mxr-client itself, and its internals sit behind a feature
 **Chosen**: `mxr-client` grew into the SDK. The default build exposes the session (`Mxr`), the operations, their types and errors. Daemon-process helpers, the raw connection and pairing code are public only with the `internal` feature, which the CLI, MCP, web bridge and daemon enable. The TUI and `crates/client/examples/inbox.rs` do not enable it, so they prove that the public API is enough. Each mxr release publishes the crate to crates.io.
 **Rejected**: A second SDK crate over `mxr-client`: two crates would own one connection.

@@ -149,6 +149,8 @@ public actor MxrSSEStream {
     private let transport: any MxrSSELineTransport
     private var lastCursor: String?
     private var lastWorkspaceGeneration: UInt64
+    private var activeSubscriptionID: UUID?
+    private var activeFinish: (@Sendable () -> Void)?
     private var streamTask: Task<Void, Never>?
 
     public init(
@@ -167,47 +169,95 @@ public actor MxrSSEStream {
     }
 
     public func start(onUpdate: @escaping @Sendable (MxrStreamEvent) async -> Void) {
-        stop()
-        streamTask = Task { [weak self] in
-            guard let self else { return }
-            await self.runLoop(onUpdate: onUpdate)
-        }
+        _ = startSubscription(onUpdate: onUpdate, onFinish: nil)
     }
 
     public func events() -> AsyncStream<MxrStreamEvent> {
-        AsyncStream { continuation in
+        let subscriptionID = UUID()
+        return AsyncStream { continuation in
             Task { [weak self] in
                 guard let self else {
                     continuation.finish()
                     return
                 }
-                await self.start { update in
-                    continuation.yield(update)
-                }
+                await self.startSubscription(
+                    id: subscriptionID,
+                    onUpdate: { update in
+                        continuation.yield(update)
+                    },
+                    onFinish: {
+                        continuation.finish()
+                    }
+                )
             }
             continuation.onTermination = { [weak self] _ in
-                Task { await self?.stop() }
+                Task { await self?.stop(subscriptionID: subscriptionID) }
             }
         }
     }
 
     public func stop() {
-        streamTask?.cancel()
-        streamTask = nil
+        stopActiveSubscription()
     }
 
-    private func runLoop(onUpdate: @escaping @Sendable (MxrStreamEvent) async -> Void) async {
+    private func stop(subscriptionID: UUID) {
+        guard activeSubscriptionID == subscriptionID else { return }
+        stopActiveSubscription()
+    }
+
+    private func stopActiveSubscription() {
+        let finish = activeFinish
+        activeSubscriptionID = nil
+        activeFinish = nil
+        streamTask?.cancel()
+        streamTask = nil
+        finish?()
+    }
+
+    @discardableResult
+    private func startSubscription(
+        id: UUID = UUID(),
+        onUpdate: @escaping @Sendable (MxrStreamEvent) async -> Void,
+        onFinish: (@Sendable () -> Void)?
+    ) -> UUID {
+        stopActiveSubscription()
+        activeSubscriptionID = id
+        activeFinish = onFinish
+        streamTask = Task { [weak self] in
+            guard let self else {
+                onFinish?()
+                return
+            }
+            await self.runLoop(subscriptionID: id, onUpdate: onUpdate)
+            await self.finishIfActive(subscriptionID: id)
+        }
+        return id
+    }
+
+    private func finishIfActive(subscriptionID: UUID) {
+        guard activeSubscriptionID == subscriptionID else { return }
+        let finish = activeFinish
+        activeSubscriptionID = nil
+        activeFinish = nil
+        streamTask = nil
+        finish?()
+    }
+
+    private func runLoop(
+        subscriptionID: UUID,
+        onUpdate: @escaping @Sendable (MxrStreamEvent) async -> Void
+    ) async {
         var backoff = configuration.initialBackoffSeconds
-        while !Task.isCancelled {
+        while !Task.isCancelled && activeSubscriptionID == subscriptionID {
             let connectedAt = Date()
             do {
                 try await runOneStream(onUpdate: onUpdate)
-                if Task.isCancelled { break }
+                if Task.isCancelled || activeSubscriptionID != subscriptionID { break }
                 await onUpdate(.disconnected(nil))
             } catch is CancellationError {
                 break
             } catch let error as MxrError {
-                if error == .cancelled {
+                if error == .cancelled || activeSubscriptionID != subscriptionID {
                     break
                 }
                 await onUpdate(.disconnected(error))
@@ -215,9 +265,10 @@ public actor MxrSSEStream {
                     break
                 }
             } catch {
+                if activeSubscriptionID != subscriptionID { break }
                 await onUpdate(.disconnected(.transport(message: error.localizedDescription)))
             }
-            if Task.isCancelled { break }
+            if Task.isCancelled || activeSubscriptionID != subscriptionID { break }
             if Date().timeIntervalSince(connectedAt) > configuration.stableConnectionResetSeconds {
                 backoff = configuration.initialBackoffSeconds
             }
@@ -272,9 +323,6 @@ public actor MxrSSEStream {
             if let frame = parser.feedLine(line) {
                 await dispatch(frame: frame, decoder: decoder, onUpdate: onUpdate)
             }
-        }
-        if !Task.isCancelled, let trailing = parser.flush() {
-            await dispatch(frame: trailing, decoder: decoder, onUpdate: onUpdate)
         }
     }
 

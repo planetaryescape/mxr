@@ -362,18 +362,22 @@ public actor MxrIPCClient {
             }
 
             if self.configuration.localReadsOnly {
-                let restrictData = try await self.sendSetupRequest(.restrictToLocalReads)
-                guard case .ack = restrictData else {
-                    throw MxrError.protocolMismatch(
-                        serverVersion: 0,
-                        requiredMin: MxrProtocol.minSupportedVersion,
-                        message: "Daemon rejected RestrictToLocalReads."
-                    )
-                }
+                return
             }
         }
 
         startReaderLoop()
+
+        if configuration.localReadsOnly {
+            let restrictData = try await call(.restrictToLocalReads, timeout: configuration.handshakeTimeout)
+            guard case .ack = restrictData else {
+                throw MxrError.protocolMismatch(
+                    serverVersion: 0,
+                    requiredMin: MxrProtocol.minSupportedVersion,
+                    message: "Daemon rejected RestrictToLocalReads."
+                )
+            }
+        }
 
         let serverVersion: Int
         do {
@@ -457,6 +461,11 @@ public actor MxrIPCClient {
                         }
                     }
                 case .event(let event):
+                    do {
+                        try await enforceSelectionCurrent()
+                    } catch {
+                        break
+                    }
                     if event.event == "EventsLagged" {
                         emit(.lagged(skipped: event.skipped ?? 0))
                     } else {
@@ -468,18 +477,20 @@ public actor MxrIPCClient {
             } catch is CancellationError {
                 break
             } catch let error as MxrError {
-                failConnection(with: error)
+                await failConnection(with: error)
                 break
             } catch {
-                failConnection(with: .transport(message: error.localizedDescription))
+                await failConnection(with: .transport(message: error.localizedDescription))
                 break
             }
         }
     }
 
-    private func failConnection(with error: MxrError) {
+    private func failConnection(with error: MxrError) async {
         guard !closed else { return }
         closed = true
+        readerTask = nil
+        await transport.close()
         let waiting = pending
         pending.removeAll()
         for (_, continuation) in waiting {
@@ -595,19 +606,25 @@ public actor MxrIPCClient {
         seconds: TimeInterval,
         operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        try await withThrowingTaskGroup(of: T.self) { group in
-            group.addTask {
-                try await operation()
+        let transport = self.transport
+        return try await withTaskCancellationHandler {
+            try await withThrowingTaskGroup(of: T.self) { group in
+                group.addTask {
+                    try await operation()
+                }
+                group.addTask {
+                    try await Task.sleep(for: .seconds(seconds))
+                    await transport.close()
+                    throw MxrError.timeout(seconds: seconds)
+                }
+                guard let first = try await group.next() else {
+                    throw MxrError.cancelled
+                }
+                group.cancelAll()
+                return first
             }
-            group.addTask {
-                try await Task.sleep(for: .seconds(seconds))
-                throw MxrError.timeout(seconds: seconds)
-            }
-            guard let first = try await group.next() else {
-                throw MxrError.cancelled
-            }
-            group.cancelAll()
-            return first
+        } onCancel: {
+            Task { await transport.close() }
         }
     }
 }

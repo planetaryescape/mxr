@@ -18,12 +18,19 @@ struct MxrLiveIntegrationTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-        let candidates = [
+        var candidates = [
             repoRoot.appendingPathComponent("target-cli/debug/mxr").path,
-            repoRoot.appendingPathComponent("target-cli/release/mxr").path,
+            repoRoot.appendingPathComponent("target-cli/release/mxr").path
+        ]
+        if let pathEnv = ProcessInfo.processInfo.environment["PATH"] {
+            for dir in pathEnv.split(separator: ":") {
+                candidates.append(URL(fileURLWithPath: String(dir)).appendingPathComponent("mxr").path)
+            }
+        }
+        candidates.append(contentsOf: [
             "/opt/homebrew/bin/mxr",
             "/usr/local/bin/mxr"
-        ]
+        ])
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 

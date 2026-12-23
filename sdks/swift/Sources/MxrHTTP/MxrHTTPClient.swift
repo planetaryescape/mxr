@@ -14,6 +14,7 @@ public actor MxrHTTPClient {
     public nonisolated let workspaceTracker: MxrWorkspaceTracker
     public let decoder: JSONDecoder
     public let encoder: JSONEncoder
+    private var credentialEpoch: UInt64 = 0
     var inlineETags: [String: String] = [:]
     private var workspaceObserver: (@Sendable (MxrCredentials) -> Void)?
 
@@ -46,7 +47,11 @@ public actor MxrHTTPClient {
     }
 
     public func updateCredentials(_ newCredentials: MxrCredentials?) {
+        let changed = credentials != newCredentials
         credentials = newCredentials
+        if changed {
+            credentialEpoch &+= 1
+        }
         if let workspace = newCredentials?.workspaceIdentity {
             workspaceTracker.reset(to: workspace)
         } else {
@@ -213,7 +218,7 @@ public actor MxrHTTPClient {
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
         request.setValue(String(MxrProtocol.currentVersion), forHTTPHeaderField: MxrProtocol.protocolHeader)
-        if let wsHeader = resolvedWorkspaceHeader(for: creds) {
+        if configuration.enforceWorkspace, let wsHeader = resolvedWorkspaceHeader(for: creds) {
             request.setValue(wsHeader, forHTTPHeaderField: MxrProtocol.workspaceHeader)
         }
         if let cursor, !cursor.isEmpty {
@@ -348,6 +353,7 @@ public actor MxrHTTPClient {
         let shouldRetry = (allowRetry ?? request.method.isSafeRead) && request.method.isSafeRead
         let maxAttempts = shouldRetry ? (configuration.maxReadRetries + 1) : 1
         let expectedWorkspace = credentials?.workspaceIdentity ?? workspaceTracker.current
+        let startingEpoch = credentialEpoch
 
         var attempt = 0
         while true {
@@ -355,10 +361,14 @@ public actor MxrHTTPClient {
             if Task.isCancelled {
                 throw MxrError.cancelled
             }
+            try checkBinding()
+            try checkEpochUnchanged(startingEpoch)
             let response: MxrHTTPResponse
             do {
                 response = try await transport.send(prepared)
             } catch let error as MxrError {
+                try checkBinding()
+                try checkEpochUnchanged(startingEpoch)
                 if shouldRetry && attempt < maxAttempts && error.isRetryableRead {
                     let delay = retryDelay(attempt: attempt, error: error)
                     try await sleepForRetry(seconds: delay)
@@ -368,6 +378,8 @@ public actor MxrHTTPClient {
             } catch is CancellationError {
                 throw MxrError.cancelled
             } catch {
+                try checkBinding()
+                try checkEpochUnchanged(startingEpoch)
                 let host = prepared.url.host ?? prepared.url.absoluteString
                 let wrapped = MxrError.unreachable(host: host, detail: error.localizedDescription)
                 if shouldRetry && attempt < maxAttempts {
@@ -379,6 +391,7 @@ public actor MxrHTTPClient {
             }
 
             try checkBinding()
+            try checkEpochUnchanged(startingEpoch)
             try handleWorkspaceHeader(
                 response: response,
                 captureWorkspace: captureWorkspace,
@@ -483,6 +496,12 @@ public actor MxrHTTPClient {
 
     private func resolvedWorkspaceHeader(for creds: MxrCredentials) -> String? {
         creds.workspaceHeaderJSON ?? workspaceTracker.current?.headerJSON
+    }
+
+    private func checkEpochUnchanged(_ startingEpoch: UInt64) throws {
+        guard credentialEpoch == startingEpoch else {
+            throw MxrError.unauthorized(message: "The connected mailbox changed.")
+        }
     }
 
     private func checkBinding() throws {

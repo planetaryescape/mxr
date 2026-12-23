@@ -5,30 +5,38 @@ import MxrCore
 import os
 
 public final class MxrUnixSocketTransport: MxrIPCFrameTransport, @unchecked Sendable {
+    private struct DescriptorState {
+        var fd: Int32
+        var closed: Bool = false
+        var activeOperations: Int = 0
+    }
+
     public let path: String
     public var description: String { "unix://\(path)" }
     public var authToken: String? { nil }
     public var pipelinesDeclaration: Bool { false }
 
-    private let fdLock: OSAllocatedUnfairLock<Int32>
+    private let stateLock: OSAllocatedUnfairLock<DescriptorState>
     private let readQueue: DispatchQueue
     private let writeQueue: DispatchQueue
 
     private init(path: String, fd: Int32) {
         self.path = path
-        self.fdLock = OSAllocatedUnfairLock(initialState: fd)
+        self.stateLock = OSAllocatedUnfairLock(initialState: DescriptorState(fd: fd))
         self.readQueue = DispatchQueue(label: "xyz.planetaryescape.mxr.ipc.unix.read.\(fd)")
         self.writeQueue = DispatchQueue(label: "xyz.planetaryescape.mxr.ipc.unix.write.\(fd)")
     }
 
     deinit {
-        let fd = fdLock.withLock { current -> Int32 in
-            let old = current
-            current = -1
-            return old
+        let fdToClose: Int32 = stateLock.withLock { state in
+            state.closed = true
+            guard state.fd >= 0, state.activeOperations == 0 else { return -1 }
+            let fd = state.fd
+            state.fd = -1
+            return fd
         }
-        if fd >= 0 {
-            _ = Darwin.close(fd)
+        if fdToClose >= 0 {
+            _ = Darwin.close(fdToClose)
         }
     }
 
@@ -87,12 +95,13 @@ public final class MxrUnixSocketTransport: MxrIPCFrameTransport, @unchecked Send
 
     public func sendFrame(_ payload: Data) async throws {
         let frame = try MxrIPCFraming.encodeFrame(payload)
-        let fd = currentFD()
-        guard fd >= 0 else {
-            throw MxrError.transport(message: "Unix socket is closed.")
-        }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             writeQueue.async {
+                guard let fd = self.acquireDescriptor() else {
+                    continuation.resume(throwing: MxrError.transport(message: "Unix socket is closed."))
+                    return
+                }
+                defer { self.releaseDescriptor() }
                 do {
                     try Self.writeAll(fd: fd, data: frame)
                     continuation.resume()
@@ -104,12 +113,13 @@ public final class MxrUnixSocketTransport: MxrIPCFrameTransport, @unchecked Send
     }
 
     public func receiveFrame() async throws -> Data {
-        let fd = currentFD()
-        guard fd >= 0 else {
-            throw MxrError.transport(message: "Unix socket is closed.")
-        }
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
             readQueue.async {
+                guard let fd = self.acquireDescriptor() else {
+                    continuation.resume(throwing: MxrError.transport(message: "Unix socket is closed."))
+                    return
+                }
+                defer { self.releaseDescriptor() }
                 do {
                     let header = try Self.readExact(fd: fd, count: MxrIPCFraming.headerByteCount)
                     let length = try MxrIPCFraming.decodeLengthHeader(header)
@@ -123,19 +133,43 @@ public final class MxrUnixSocketTransport: MxrIPCFrameTransport, @unchecked Send
     }
 
     public func close() async {
-        let fd = fdLock.withLock { current -> Int32 in
-            let old = current
-            current = -1
-            return old
+        let (fdToShutdown, fdToClose): (Int32, Int32) = stateLock.withLock { state in
+            state.closed = true
+            guard state.fd >= 0 else { return (-1, -1) }
+            let fd = state.fd
+            if state.activeOperations == 0 {
+                state.fd = -1
+                return (fd, fd)
+            }
+            return (fd, -1)
         }
-        if fd >= 0 {
-            _ = Darwin.shutdown(fd, SHUT_RDWR)
-            _ = Darwin.close(fd)
+        if fdToShutdown >= 0 {
+            _ = Darwin.shutdown(fdToShutdown, SHUT_RDWR)
+        }
+        if fdToClose >= 0 {
+            _ = Darwin.close(fdToClose)
         }
     }
 
-    private func currentFD() -> Int32 {
-        fdLock.withLock { $0 }
+    private func acquireDescriptor() -> Int32? {
+        stateLock.withLock { state in
+            guard !state.closed, state.fd >= 0 else { return nil }
+            state.activeOperations += 1
+            return state.fd
+        }
+    }
+
+    private func releaseDescriptor() {
+        let fdToClose: Int32 = stateLock.withLock { state in
+            state.activeOperations -= 1
+            guard state.closed, state.activeOperations == 0, state.fd >= 0 else { return -1 }
+            let fd = state.fd
+            state.fd = -1
+            return fd
+        }
+        if fdToClose >= 0 {
+            _ = Darwin.close(fdToClose)
+        }
     }
 
     private static func writeAll(fd: Int32, data: Data) throws {

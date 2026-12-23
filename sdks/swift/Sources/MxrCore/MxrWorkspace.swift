@@ -74,22 +74,26 @@ public final class MxrWorkspaceTracker: Sendable {
 
     @discardableResult
     public func observe(_ workspace: MxrWorkspaceIdentity) -> Bool {
-        let callbacks: [@Sendable (MxrWorkspaceIdentity) -> Void] = state.withLock { state in
+        let (changed, callbacks): (Bool, [@Sendable (MxrWorkspaceIdentity) -> Void]) = state.withLock { state in
             let changed = state.current != nil && state.current != workspace
             state.current = workspace
-            guard changed else { return [] }
+            guard changed else { return (false, []) }
             state.generation &+= 1
-            return Array(state.listeners.values)
+            return (true, Array(state.listeners.values))
         }
         for callback in callbacks {
             callback(workspace)
         }
-        return !callbacks.isEmpty
+        return changed
     }
 
     public func reset(to workspace: MxrWorkspaceIdentity? = nil) {
         state.withLock { state in
+            let changed = state.current != nil && state.current != workspace
             state.current = workspace
+            if changed {
+                state.generation &+= 1
+            }
         }
     }
 

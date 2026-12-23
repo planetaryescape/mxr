@@ -315,4 +315,46 @@ struct MxrHTTPClientTests {
         let registered = try await client.claimPairing(serverURL: "https://mxr.example", requestID: "req-1", secrets: secrets)
         #expect(registered.client_id == "mac-1")
     }
+
+    @Test func rejectsRetryWhenRootCredentialsChangeDuringBackoff() async {
+        let switched = MxrCredentials(
+            serverURL: "https://other.example",
+            accessToken: "client-2:" + String(repeating: "b", count: 64),
+            deviceName: "Mac",
+            clientID: "client-2"
+        )
+        var clientRef: MxrHTTPClient?
+        let transport = ScriptedHTTPTransport { _, attempt in
+            if attempt == 1 {
+                return MxrHTTPResponse(statusCode: 503, data: Data("{\"error\":\"busy\"}".utf8))
+            }
+            return MxrHTTPResponse(statusCode: 200, data: Data("{\"accounts\":[]}".utf8))
+        }
+        let client = MxrHTTPClient(
+            credentials: makeCredentials(),
+            configuration: MxrHTTPConfiguration(maxReadRetries: 2, retryBaseDelay: 0.08, maxRetryDelay: 0.1),
+            transport: transport
+        )
+        clientRef = client
+
+        let requestTask = Task {
+            try await client.fetchAccounts()
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+        await clientRef?.updateCredentials(switched)
+
+        do {
+            _ = try await requestTask.value
+            Issue.record("Expected unauthorized after credential switch")
+        } catch let error as MxrError {
+            if case .unauthorized = error {
+                #expect(true)
+            } else {
+                Issue.record("Unexpected error: \(error)")
+            }
+        } catch {
+            Issue.record("Unexpected error type: \(error)")
+        }
+        #expect(transport.recordedRequests.count == 1)
+    }
 }

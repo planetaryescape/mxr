@@ -88,9 +88,8 @@ public enum MxrURLBuilder {
             throw MxrError.invalidURL
         }
         if !trimmed.contains("://") {
-            let isLocal = trimmed.hasPrefix("127.0.0.1")
-                || trimmed.hasPrefix("localhost")
-                || trimmed.hasPrefix("[::1]")
+            let host = URLComponents(string: "http://" + trimmed)?.host?.lowercased()
+            let isLocal = host == "127.0.0.1" || host == "localhost" || host == "::1" || host == "[::1]"
             trimmed = (isLocal ? "http://" : "https://") + trimmed
         }
         guard let url = URL(string: trimmed),

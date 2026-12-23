@@ -140,4 +140,47 @@ struct MxrSSEStreamTests {
         #expect(requests.count == 2)
         #expect(requests[1].value(forHTTPHeaderField: "Last-Event-ID") == nil)
     }
+
+    @Test func discardsTruncatedFrameAtEOFAndFinishesStreamOnTerminalAuthError() async {
+        let creds = MxrCredentials(
+            serverURL: "https://mxr.example",
+            accessToken: "client-1:" + String(repeating: "a", count: 64),
+            deviceName: "Mac",
+            clientID: "client-1"
+        )
+        let httpClient = MxrHTTPClient(credentials: creds)
+        let sseTransport = ScriptedSSETransport { _, attempt in
+            if attempt == 1 {
+                let lines = AsyncThrowingStream<String, Error> { continuation in
+                    continuation.yield("id: good-1")
+                    continuation.yield("data: {\"event\":\"MailChanged\"}")
+                    continuation.yield("")
+                    continuation.yield("id: truncated-2")
+                    continuation.yield("data: {\"event\":\"MailChanged\"")
+                    continuation.finish()
+                }
+                return (200, [:], lines)
+            }
+            return (401, [:], AsyncThrowingStream { $0.finish() })
+        }
+
+        let stream = MxrSSEStream(
+            client: httpClient,
+            configuration: MxrSSEConfiguration(initialBackoffSeconds: 0.01, maxBackoffSeconds: 0.02),
+            transport: sseTransport
+        )
+
+        var received: [MxrStreamEvent] = []
+        for await item in await stream.events() {
+            received.append(item)
+        }
+
+        let requests = sseTransport.recordedRequests
+        #expect(requests.count == 2)
+        #expect(requests[1].value(forHTTPHeaderField: "Last-Event-ID") == "good-1")
+        #expect(received.contains(where: {
+            if case .disconnected(let err) = $0, case .unauthorized = err { return true }
+            return false
+        }))
+    }
 }

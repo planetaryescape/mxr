@@ -114,7 +114,11 @@ public final class MxrWSSIPCTransport: MxrIPCFrameTransport, @unchecked Sendable
         task.resume()
 
         do {
-            let pipelines = try await delegate.waitForOpen(timeoutSeconds: timeout, host: normalizedOrigin)
+            let pipelines = try await delegate.waitForOpen(
+                task: task,
+                timeoutSeconds: timeout,
+                host: normalizedOrigin
+            )
             return MxrWSSIPCTransport(
                 origin: normalizedOrigin,
                 session: session,
@@ -185,31 +189,42 @@ private final class UpgradeDelegate: NSObject, URLSessionWebSocketDelegate, URLS
 
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    func waitForOpen(timeoutSeconds: TimeInterval, host: String) async throws -> Bool {
-        try await withThrowingTaskGroup(of: Bool.self) { group in
-            group.addTask {
-                try await withCheckedThrowingContinuation { continuation in
-                    let immediate: Result<Bool, Error>? = self.state.withLock { state in
-                        if let existing = state.result {
-                            return existing
+    func waitForOpen(
+        task: URLSessionWebSocketTask,
+        timeoutSeconds: TimeInterval,
+        host: String
+    ) async throws -> Bool {
+        try await withTaskCancellationHandler {
+            try await withThrowingTaskGroup(of: Bool.self) { group in
+                group.addTask {
+                    try await withCheckedThrowingContinuation { continuation in
+                        let immediate: Result<Bool, Error>? = self.state.withLock { state in
+                            if let existing = state.result {
+                                return existing
+                            }
+                            state.continuation = continuation
+                            return nil
                         }
-                        state.continuation = continuation
-                        return nil
-                    }
-                    if let immediate {
-                        continuation.resume(with: immediate)
+                        if let immediate {
+                            continuation.resume(with: immediate)
+                        }
                     }
                 }
+                group.addTask {
+                    try await Task.sleep(for: .seconds(timeoutSeconds))
+                    task.cancel(with: .goingAway, reason: nil)
+                    self.settle(.failure(MxrError.timeout(seconds: timeoutSeconds)))
+                    throw MxrError.timeout(seconds: timeoutSeconds)
+                }
+                guard let first = try await group.next() else {
+                    throw MxrError.unreachable(host: host)
+                }
+                group.cancelAll()
+                return first
             }
-            group.addTask {
-                try await Task.sleep(for: .seconds(timeoutSeconds))
-                throw MxrError.timeout(seconds: timeoutSeconds)
-            }
-            guard let first = try await group.next() else {
-                throw MxrError.unreachable(host: host)
-            }
-            group.cancelAll()
-            return first
+        } onCancel: {
+            task.cancel(with: .goingAway, reason: nil)
+            self.settle(.failure(MxrError.cancelled))
         }
     }
 

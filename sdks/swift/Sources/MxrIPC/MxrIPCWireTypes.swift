@@ -77,11 +77,7 @@ public enum MxrIPCPayload: Codable, Sendable, Equatable {
         case .response(let response):
             try response.encodeTaggedPayload(to: encoder)
         case .event(let event):
-            var fields = event.rawFields
-            if fields.isEmpty {
-                let data = try MxrJSON.makeEncoder().encode(event)
-                fields = (try? MxrJSON.makeDecoder().decode([String: MxrJSONValue].self, from: data)) ?? ["event": .string(event.event)]
-            }
+            var fields = event.mergedWireFields()
             fields["type"] = .string("Event")
             var single = encoder.singleValueContainer()
             try single.encode(fields)

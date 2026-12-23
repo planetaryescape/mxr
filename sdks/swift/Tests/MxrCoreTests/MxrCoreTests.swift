@@ -52,13 +52,22 @@ struct MxrCoreTests {
         #expect(tracker.current == second)
 
         unsubscribe()
-        _ = tracker.observe(third)
+        #expect(tracker.observe(third))
         #expect(tracker.generation == 2)
         #expect(seen.withLock { $0 } == [second])
+
+        tracker.reset(to: first)
+        #expect(tracker.generation == 3)
+        tracker.reset(to: first)
+        #expect(tracker.generation == 3)
+        tracker.reset(to: nil)
+        #expect(tracker.generation == 4)
     }
 
     @Test func urlBuilderNormalizesAndEncodesSegmentsOnce() throws {
         #expect(try MxrURLBuilder.normalizeBaseURL("127.0.0.1:4123/").absoluteString == "http://127.0.0.1:4123")
+        #expect(try MxrURLBuilder.normalizeBaseURL("localhost:4123").absoluteString == "http://localhost:4123")
+        #expect(try MxrURLBuilder.normalizeBaseURL("localhost.attacker.example").absoluteString == "https://localhost.attacker.example")
         #expect(try MxrURLBuilder.normalizeBaseURL("mxr.example.com///").absoluteString == "https://mxr.example.com")
         #expect(throws: MxrError.invalidURL) {
             _ = try MxrURLBuilder.normalizeBaseURL("   ")
@@ -112,6 +121,17 @@ struct MxrCoreTests {
         #expect(!decoded.isKnownEvent)
         #expect(decoded.rawFields["custom_flag"] == .bool(true))
         #expect(decoded.rawFields["count"] == .integer(42))
+
+        let constructed = MxrLiveEvent(
+            event: "FutureMailboxEvent",
+            account_id: "acct-9",
+            rawFields: ["custom_flag": .bool(true)]
+        )
+        let encoded = try MxrJSON.makeEncoder().encode(constructed)
+        let roundTripped = try MxrJSON.makeDecoder().decode(MxrLiveEvent.self, from: encoded)
+        #expect(roundTripped.event == "FutureMailboxEvent")
+        #expect(roundTripped.account_id == "acct-9")
+        #expect(roundTripped.rawFields["custom_flag"] == .bool(true))
     }
 
     @Test func jsonDecoderParsesFractionalStandardDayAndUnixDates() throws {

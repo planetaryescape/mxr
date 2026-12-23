@@ -18,7 +18,7 @@ Add the local package path in `Package.swift` or `project.yml`, then link only t
 
 ```swift
 dependencies: [
-    .package(path: "../../sdks/swift")
+    .package(name: "MxrSDK", path: "../../sdks/swift")
 ],
 targets: [
     .target(

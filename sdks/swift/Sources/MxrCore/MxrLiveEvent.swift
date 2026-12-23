@@ -56,22 +56,28 @@ public struct MxrLiveEvent: Codable, Sendable, Equatable {
         rawFields = rawObject
     }
 
-    public func encode(to encoder: Encoder) throws {
-        if !rawFields.isEmpty {
-            var single = encoder.singleValueContainer()
-            try single.encode(rawFields)
-            return
+    public func mergedWireFields() -> [String: MxrJSONValue] {
+        var fields = rawFields
+        fields.removeValue(forKey: "type")
+        fields["event"] = .string(event)
+        if let operation { fields["operation"] = .string(operation) }
+        if let boot_id { fields["boot_id"] = .string(boot_id) }
+        if let deadline_at {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime]
+            fields["deadline_at"] = .string(formatter.string(from: deadline_at))
         }
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(event, forKey: .event)
-        try container.encodeIfPresent(operation, forKey: .operation)
-        try container.encodeIfPresent(boot_id, forKey: .boot_id)
-        try container.encodeIfPresent(deadline_at, forKey: .deadline_at)
-        try container.encodeIfPresent(account_id, forKey: .account_id)
-        try container.encodeIfPresent(message_id, forKey: .message_id)
-        try container.encodeIfPresent(draft_id, forKey: .draft_id)
-        try container.encodeIfPresent(total, forKey: .total)
-        try container.encodeIfPresent(skipped, forKey: .skipped)
+        if let account_id { fields["account_id"] = .string(account_id) }
+        if let message_id { fields["message_id"] = .string(message_id) }
+        if let draft_id { fields["draft_id"] = .string(draft_id) }
+        if let total { fields["total"] = .integer(Int64(total)) }
+        if let skipped { fields["skipped"] = .integer(Int64(skipped)) }
+        return fields
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var single = encoder.singleValueContainer()
+        try single.encode(mergedWireFields())
     }
 
     public var isKnownEvent: Bool {
@@ -106,7 +112,7 @@ public struct MxrLiveEvent: Codable, Sendable, Equatable {
     }
 
     public func decodePayload<T: Decodable>(_ type: T.Type, using decoder: JSONDecoder = MxrJSON.makeDecoder()) throws -> T {
-        let data = try MxrJSON.makeEncoder().encode(rawFields)
+        let data = try MxrJSON.makeEncoder().encode(mergedWireFields())
         return try decoder.decode(type, from: data)
     }
 }

@@ -48,6 +48,10 @@ impl super::Store {
                               AND NULLIF(ci.uid, '') IS NOT NULL
                               AND earlier.uid = ci.uid
                               AND COALESCE(earlier.recurrence_id, '') = COALESCE(ci.recurrence_id, '')
+                              AND (
+                                  (NULLIF(ci.organizer_email, '') IS NULL AND NULLIF(earlier.organizer_email, '') IS NULL)
+                                  OR (NULLIF(ci.organizer_email, '') IS NOT NULL AND earlier.organizer_email = ci.organizer_email COLLATE NOCASE)
+                              )
                               AND COALESCE(earlier.sequence, 0) < COALESCE(ci.sequence, 0)
                         ) AS has_earlier_sequence
                  FROM calendar_invites ci
@@ -61,6 +65,10 @@ impl super::Store {
                              AND newer.message_id != ci.message_id
                              AND newer.uid = ci.uid
                              AND COALESCE(newer.recurrence_id, '') = COALESCE(ci.recurrence_id, '')
+                             AND (
+                                 (NULLIF(ci.organizer_email, '') IS NULL AND NULLIF(newer.organizer_email, '') IS NULL)
+                                 OR (NULLIF(ci.organizer_email, '') IS NOT NULL AND newer.organizer_email = ci.organizer_email COLLATE NOCASE)
+                             )
                              AND UPPER(COALESCE(newer.method, '')) IN ('REQUEST', 'CANCEL')
                              AND (
                                  COALESCE(newer.sequence, 0) > COALESCE(ci.sequence, 0)
@@ -89,6 +97,10 @@ impl super::Store {
                               AND NULLIF(ci.uid, '') IS NOT NULL
                               AND earlier.uid = ci.uid
                               AND COALESCE(earlier.recurrence_id, '') = COALESCE(ci.recurrence_id, '')
+                              AND (
+                                  (NULLIF(ci.organizer_email, '') IS NULL AND NULLIF(earlier.organizer_email, '') IS NULL)
+                                  OR (NULLIF(ci.organizer_email, '') IS NOT NULL AND earlier.organizer_email = ci.organizer_email COLLATE NOCASE)
+                              )
                               AND COALESCE(earlier.sequence, 0) < COALESCE(ci.sequence, 0)
                         ) AS has_earlier_sequence
                  FROM calendar_invites ci
@@ -101,6 +113,10 @@ impl super::Store {
                            AND newer.message_id != ci.message_id
                            AND newer.uid = ci.uid
                            AND COALESCE(newer.recurrence_id, '') = COALESCE(ci.recurrence_id, '')
+                           AND (
+                               (NULLIF(ci.organizer_email, '') IS NULL AND NULLIF(newer.organizer_email, '') IS NULL)
+                               OR (NULLIF(ci.organizer_email, '') IS NOT NULL AND newer.organizer_email = ci.organizer_email COLLATE NOCASE)
+                           )
                            AND UPPER(COALESCE(newer.method, '')) IN ('REQUEST', 'CANCEL')
                            AND (
                                COALESCE(newer.sequence, 0) > COALESCE(ci.sequence, 0)
@@ -292,6 +308,7 @@ impl super::Store {
         &self,
         account_id: Option<&AccountId>,
         limit: u32,
+        offset: u32,
     ) -> Result<Vec<(AccountId, MessageId, String, String, Option<String>)>, sqlx::Error> {
         let rows = if let Some(account_id) = account_id {
             sqlx::query(
@@ -309,10 +326,11 @@ impl super::Store {
                    )
                  GROUP BY m.id
                  ORDER BY m.date DESC
-                 LIMIT ?",
+                 LIMIT ? OFFSET ?",
             )
             .bind(account_id.as_str())
             .bind(limit as i64)
+            .bind(offset as i64)
             .fetch_all(self.reader())
             .await?
         } else {
@@ -330,9 +348,10 @@ impl super::Store {
                    )
                  GROUP BY m.id
                  ORDER BY m.date DESC
-                 LIMIT ?",
+                 LIMIT ? OFFSET ?",
             )
             .bind(limit as i64)
+            .bind(offset as i64)
             .fetch_all(self.reader())
             .await?
         };
@@ -377,6 +396,67 @@ impl super::Store {
     ) -> Result<(), sqlx::Error> {
         self.replace_calendar_invite_for_body(message_id, Some(calendar))
             .await
+    }
+
+    pub async fn update_calendar_invite_times(
+        &self,
+        message_id: &MessageId,
+        tzid: Option<&str>,
+        all_day: bool,
+        starts_at_utc: Option<chrono::DateTime<Utc>>,
+        ends_at_utc: Option<chrono::DateTime<Utc>>,
+    ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.writer().begin().await?;
+        let row = sqlx::query(
+            "SELECT id, metadata_json
+             FROM calendar_invites
+             WHERE message_id = ? AND starts_at_utc IS NULL
+             ORDER BY updated_at DESC
+             LIMIT 1",
+        )
+        .bind(message_id.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else {
+            tx.commit().await?;
+            return Ok(false);
+        };
+        let id: String = row.try_get("id")?;
+        let metadata_json: String = row.try_get("metadata_json")?;
+        let mut metadata: CalendarMetadata = decode_json(&metadata_json)?;
+        if metadata.tzid.is_none() {
+            metadata.tzid = tzid.map(str::to_string);
+        }
+        if all_day {
+            metadata.all_day = true;
+        }
+        metadata.starts_at_utc = starts_at_utc;
+        if metadata.ends_at_utc.is_none() {
+            metadata.ends_at_utc = ends_at_utc;
+        }
+        let updated_json = encode_json(&metadata)?;
+        let updated_at = Utc::now().timestamp();
+        sqlx::query(
+            "UPDATE calendar_invites
+             SET metadata_json = ?,
+                 starts_at_utc = ?,
+                 ends_at_utc = ?,
+                 tzid = ?,
+                 all_day = ?,
+                 updated_at = ?
+             WHERE id = ?",
+        )
+        .bind(updated_json)
+        .bind(metadata.starts_at_utc.map(|dt| dt.timestamp()))
+        .bind(metadata.ends_at_utc.map(|dt| dt.timestamp()))
+        .bind(metadata.tzid.as_deref())
+        .bind(i64::from(metadata.all_day))
+        .bind(updated_at)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(true)
     }
 
     pub(crate) async fn replace_calendar_invite_for_body(
@@ -429,6 +509,18 @@ pub(crate) async fn replace_calendar_invite_for_body_tx(
         ),
     );
     let mut normalized = calendar.clone();
+    if (normalized.tzid.is_none() || !normalized.all_day) && normalized.starts_at_utc.is_none() {
+        if let Some(raw_ics) = normalized.raw_ics.as_deref() {
+            let (tzid, all_day) =
+                mxr_core::calendar_time::recover_dtstart_params_from_raw_ics(raw_ics);
+            if normalized.tzid.is_none() {
+                normalized.tzid = tzid;
+            }
+            if all_day {
+                normalized.all_day = true;
+            }
+        }
+    }
     if normalized.starts_at_utc.is_none() {
         normalized.starts_at_utc = mxr_core::calendar_time::calendar_start_utc(&normalized);
     }
@@ -626,6 +718,129 @@ mod tests {
         assert_eq!(
             list_after_cancel[0].metadata.method.as_deref(),
             Some("CANCEL")
+        );
+    }
+
+    #[tokio::test]
+    async fn different_organizer_cannot_supersede_or_cancel_invite() {
+        let store = Store::in_memory().await.unwrap();
+        let account = crate::test_fixtures::test_account();
+        store.insert_account(&account).await.unwrap();
+
+        let original = insert_invite_msg(
+            &store,
+            &account.id,
+            "m-orig",
+            CalendarMetadata {
+                method: Some("REQUEST".into()),
+                summary: Some("Board Review".into()),
+                uid: Some("shared-uid@example.com".into()),
+                sequence: Some(0),
+                organizer: Some(mxr_core::types::CalendarPerson {
+                    email: "alice@example.com".into(),
+                    name: Some("Alice".into()),
+                    uri: None,
+                }),
+                starts_at: Some("20260601T090000Z".into()),
+                ..Default::default()
+            },
+        )
+        .await;
+
+        let spoofed_cancel = insert_invite_msg(
+            &store,
+            &account.id,
+            "m-spoof",
+            CalendarMetadata {
+                method: Some("CANCEL".into()),
+                summary: Some("Board Review".into()),
+                uid: Some("shared-uid@example.com".into()),
+                sequence: Some(5),
+                organizer: Some(mxr_core::types::CalendarPerson {
+                    email: "attacker@evil.example".into(),
+                    name: None,
+                    uri: None,
+                }),
+                starts_at: Some("20260601T090000Z".into()),
+                ..Default::default()
+            },
+        )
+        .await;
+
+        let list = store
+            .list_calendar_invites(20, Some(&account.id))
+            .await
+            .unwrap();
+        let ids: Vec<_> = list.iter().map(|r| r.message_id.clone()).collect();
+        assert!(ids.contains(&original));
+        assert!(ids.contains(&spoofed_cancel));
+    }
+
+    #[tokio::test]
+    async fn update_calendar_invite_times_preserves_saved_partstat() {
+        let store = Store::in_memory().await.unwrap();
+        let account = crate::test_fixtures::test_account();
+        store.insert_account(&account).await.unwrap();
+
+        let msg_id = insert_invite_msg(
+            &store,
+            &account.id,
+            "m-rsvp-norm",
+            CalendarMetadata {
+                method: Some("REQUEST".into()),
+                summary: Some("Sync".into()),
+                uid: Some("sync-uid@example.com".into()),
+                starts_at: Some("20260601T090000".into()),
+                attendees: vec![mxr_core::types::CalendarAttendee {
+                    email: "me@example.com".into(),
+                    name: None,
+                    uri: None,
+                    partstat: Some("NEEDS-ACTION".into()),
+                    role: None,
+                    rsvp: Some(true),
+                }],
+                ..Default::default()
+            },
+        )
+        .await;
+
+        sqlx::query("UPDATE calendar_invites SET starts_at_utc = NULL WHERE message_id = ?")
+            .bind(msg_id.as_str())
+            .execute(store.writer())
+            .await
+            .unwrap();
+
+        store
+            .update_calendar_invite_partstat(&msg_id, "me@example.com", "ACCEPTED")
+            .await
+            .unwrap();
+
+        let start = chrono::DateTime::parse_from_rfc3339("2026-06-01T08:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let end = start + chrono::Duration::hours(1);
+        let updated = store
+            .update_calendar_invite_times(
+                &msg_id,
+                Some("Europe/London"),
+                false,
+                Some(start),
+                Some(end),
+            )
+            .await
+            .unwrap();
+        assert!(updated);
+
+        let record = store
+            .get_calendar_invite_for_message(&msg_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.metadata.starts_at_utc, Some(start));
+        assert_eq!(record.metadata.tzid.as_deref(), Some("Europe/London"));
+        assert_eq!(
+            record.metadata.attendees[0].partstat.as_deref(),
+            Some("ACCEPTED")
         );
     }
 }

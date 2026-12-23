@@ -45,7 +45,7 @@ static WHEN_LINE_RE: LazyLock<Regex> = LazyLock::new(|| {
 
 static INLINE_DATETIME_RE: LazyLock<Regex> = LazyLock::new(|| {
     RegexBuilder::new(
-        r"(?i)\b(?:(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day)?,?\s+)?(?:\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*(?:\s+\d{4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?,?(?:\s+\d{4})?|\d{4}-\d{2}-\d{2})(?:\s*(?:at|@|,|\-|–)?\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?(?:\s*[\-–]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?)?",
+        r"(?i)\b(?:(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day)?,?\s+)?(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*(?:\s+\d{4})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?,?(?:\s+\d{4})?|\d{4}-\d{2}-\d{2})(?:\s*(?:at|@|,|\-|–)?\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?(?:\s*[\-–]\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)?)?)?",
     )
     .dfa_size_limit(64 * 1024)
     .build()
@@ -54,7 +54,7 @@ static INLINE_DATETIME_RE: LazyLock<Regex> = LazyLock::new(|| {
 
 static TZ_RE: LazyLock<Regex> = LazyLock::new(|| {
     RegexBuilder::new(
-        r"\b(UTC|GMT|BST|EST|EDT|CST|CDT|MST|MDT|PST|PDT|CET|CEST|SAST|IST|JST|AEST|AEDT|(?:Europe|America|Africa|Asia|Australia|Pacific)/[A-Za-z_]+)\b",
+        r"\b(UTC|GMT|BST|EST|EDT|CST|CDT|MST|MDT|PST|PDT|CET|CEST|SAST|IST|JST|AEST|AEDT|(?:Europe|America|Africa|Asia|Australia|Pacific)/[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+)*)\b",
     )
     .dfa_size_limit(32 * 1024)
     .build()

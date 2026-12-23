@@ -476,13 +476,20 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
         })
         .or_else(|| {
             let start = starts_at_utc?;
-            if let Some(dur) = component_property_value(event, "DURATION")
-                .and_then(mxr_core::calendar_time::parse_ics_duration)
-            {
-                return Some(start + dur);
+            if let Some(dur_raw) = component_property_value(event, "DURATION") {
+                let fallback = start_tzid
+                    .as_deref()
+                    .and_then(|tz| vtimezones.get(&tz.to_ascii_lowercase()).copied());
+                return mxr_core::calendar_time::add_ics_duration(
+                    starts_at.as_deref().unwrap_or(""),
+                    start,
+                    start_tzid.as_deref(),
+                    fallback,
+                    dur_raw,
+                );
             }
             if all_day {
-                return Some(start + chrono::Duration::days(1));
+                return start.checked_add_signed(chrono::Duration::days(1));
             }
             None
         });

@@ -96,13 +96,20 @@ impl Downloader {
         if crate::handler::normalise_missing_utc_invites(state, 50).await > 0 {
             next = Next::More;
         }
+        if !state.config_snapshot().general.auto_download_attachments {
+            *self = Self::new(self.limits);
+            return Ok(next);
+        }
+        let now = Instant::now();
+        self.paused.retain(|_, until| *until > now);
         let accounts = state.store.list_accounts().await.map_err(store_error)?;
         let enabled_accounts: Vec<_> = accounts
             .into_iter()
             .filter(|account| account.enabled)
             .collect();
         for account in &enabled_accounts {
-            if state.sync_provider_for_account(&account.id).is_none()
+            if self.paused.contains_key(&account.id)
+                || state.sync_provider_for_account(&account.id).is_none()
                 || last_sync_failed(state, &account.id).await?
             {
                 continue;
@@ -114,10 +121,6 @@ impl Downloader {
             {
                 next = Next::More;
             }
-        }
-        if !state.config_snapshot().general.auto_download_attachments {
-            *self = Self::new(self.limits);
-            return Ok(next);
         }
         if !self.cache_checked {
             forget_missing_files(state).await?;

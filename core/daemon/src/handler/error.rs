@@ -10,6 +10,8 @@ pub(crate) enum HandlerError {
     #[error("{0}")]
     InvalidRequest(String),
     #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
     SearchIndexUnavailable(String),
     #[error("Classification pending: this email is still sorting")]
     ClassificationPending,
@@ -113,6 +115,7 @@ impl HandlerError {
             Self::InvalidRequest(message) => {
                 Response::error_kinded(message, IpcErrorKind::InvalidRequest)
             }
+            Self::NotFound(message) => Response::error_kinded(message, IpcErrorKind::NotFound),
             Self::Core(error @ MxrError::ProviderAuth(_)) => {
                 Response::error_kinded(error.to_string(), IpcErrorKind::Auth)
             }

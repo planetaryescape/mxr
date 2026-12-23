@@ -678,7 +678,14 @@ pub fn assess_event(email: &Email<'_>) -> Assessment {
         let schema_events = extract_schema_events(html);
         if let Some(first) = schema_events.into_iter().next() {
             signs.push("schema_org");
-            let stage = refine_stage_from_text(first.stage, subject, &subject_and_open);
+            let mut stage = refine_stage_from_text(first.stage, subject, &subject_and_open);
+            if let Some(method) = email.ics_method {
+                match method.trim().to_ascii_uppercase().as_str() {
+                    "CANCEL" => stage = EventStage::Cancelled,
+                    "REPLY" => stage = EventStage::RsvpReply,
+                    _ => {}
+                }
+            }
             let needs_rsvp = matches!(stage, EventStage::Invited | EventStage::Proposed);
             return Assessment {
                 event: Some(CalendarEvent {
@@ -1271,5 +1278,32 @@ mod tests {
         .unwrap();
         assert_eq!(flight.kind, EventKind::Reservation);
         assert_eq!(flight.stage, EventStage::Reminder);
+    }
+
+    #[test]
+    fn authoritative_ics_cancel_overrides_schema_org_and_extracts_iso_and_nested_tz() {
+        let html = r#"<script type="application/ld+json">{"@type":"Event","name":"Launch Sync","startDate":"2026-07-01T14:00:00Z"}</script>"#;
+        let event = find_event(&Email {
+            sender: "Alice <alice@example.com>",
+            subject: "Launch Sync",
+            texts: &["Starts 2026-07-01T14:00:00Z in America/Argentina/Buenos_Aires"],
+            html: Some(html),
+            has_ics: true,
+            ics_method: Some("CANCEL"),
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(event.stage, EventStage::Cancelled);
+        assert_eq!(
+            event.timezone_text.as_deref(),
+            Some("America/Argentina/Buenos_Aires")
+        );
+
+        let (when, tz) = extract::extract_when_and_tz(
+            "Launch Sync",
+            "Meeting at 2026-07-01T14:30:00Z (America/Argentina/Buenos_Aires)",
+        );
+        assert_eq!(when.as_deref(), Some("2026-07-01T14:30:00Z"));
+        assert_eq!(tz.as_deref(), Some("America/Argentina/Buenos_Aires"));
     }
 }

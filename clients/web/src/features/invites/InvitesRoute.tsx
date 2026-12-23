@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Calendar, Check, Download, HelpCircle, MoreHorizontal, X } from "lucide-react";
+import { toast } from "sonner";
 
 import {
   downloadCalendarIcs,
@@ -58,14 +59,41 @@ function isRequest(metadata: CalendarMetadataView): boolean {
   return method === "" || method === "REQUEST";
 }
 
+const ALL_DAY_DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+
+function formatAllDayRange(startDate: Date, endDate: Date | null): string {
+  const startLabel = ALL_DAY_DATE_FORMAT.format(startDate);
+  if (!endDate) return startLabel;
+  const inclusiveEndMs =
+    endDate.getTime() > startDate.getTime()
+      ? endDate.getTime() - 86_400_000
+      : endDate.getTime();
+  const inclusiveEnd = new Date(inclusiveEndMs);
+  const endLabel = ALL_DAY_DATE_FORMAT.format(inclusiveEnd);
+  return endLabel === startLabel ? startLabel : `${startLabel} to ${endLabel}`;
+}
+
+function handleDownloadIcs(messageId: string): void {
+  void downloadCalendarIcs(messageId).catch((error: unknown) => {
+    const description = error instanceof Error ? error.message : String(error);
+    toast.error("Could not download .ics", { description });
+  });
+}
+
 function whenText(metadata: CalendarMetadataView): string {
   const startRaw = metadata.starts_at_utc || metadata.starts_at;
   if (!startRaw) return "";
   const endRaw = metadata.ends_at_utc || metadata.ends_at;
   const startDate = parseCalendarDate(startRaw);
+  const endDate = endRaw ? parseCalendarDate(endRaw) : null;
+  if (metadata.all_day && startDate) {
+    return formatAllDayRange(startDate, endDate);
+  }
   const start = formatLongDate(startRaw) || startRaw;
   if (!endRaw) return start;
-  const endDate = parseCalendarDate(endRaw);
   if (!startDate || !endDate) {
     return `${start} to ${endRaw}`;
   }
@@ -161,7 +189,7 @@ function InviteRow({ invite, rowProps }: { invite: CalendarInviteData; rowProps:
                 <DropdownMenuItem onSelect={() => handleComment("decline")}>
                   Decline with comment
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void downloadCalendarIcs(message_id)}>
+                <DropdownMenuItem onSelect={() => handleDownloadIcs(message_id)}>
                   Download .ics
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -171,7 +199,7 @@ function InviteRow({ invite, rowProps }: { invite: CalendarInviteData; rowProps:
           <RowVerb
             label="Download .ics"
             Icon={Download}
-            onClick={() => void downloadCalendarIcs(message_id)}
+            onClick={() => handleDownloadIcs(message_id)}
           />
         )
       }
@@ -198,12 +226,16 @@ const EVENT_STAGE_LABELS: Record<string, string> = {
 
 function eventWhenText(event: CalendarEventData): string {
   if (typeof event.starts_at_utc === "number") {
-    const startIso = new Date(event.starts_at_utc * 1000).toISOString();
+    const startDate = new Date(event.starts_at_utc * 1000);
+    const endDate =
+      typeof event.ends_at_utc === "number" ? new Date(event.ends_at_utc * 1000) : null;
+    if (event.all_day) {
+      return formatAllDayRange(startDate, endDate);
+    }
+    const startIso = startDate.toISOString();
     const start = formatLongDate(startIso) || event.starts_at_text || "";
-    if (typeof event.ends_at_utc === "number") {
-      const endIso = new Date(event.ends_at_utc * 1000).toISOString();
-      const startDate = new Date(event.starts_at_utc * 1000);
-      const endDate = new Date(event.ends_at_utc * 1000);
+    if (endDate) {
+      const endIso = endDate.toISOString();
       const sameDay = startDate.toDateString() === endDate.toDateString();
       const endText = sameDay
         ? endDate.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
@@ -253,7 +285,7 @@ function EventRow({ event, rowProps }: { event: CalendarEventData; rowProps: Lit
           <RowVerb
             label="Download .ics"
             Icon={Download}
-            onClick={() => void downloadCalendarIcs(event.message_id)}
+            onClick={() => handleDownloadIcs(event.message_id)}
           />
         ) : undefined
       }
@@ -293,6 +325,14 @@ export function InvitesRoute() {
           error={invites.error}
           onRetry={() => void invites.refetch()}
         />
+      ) : inviteRows.length === 0 && extraEvents.length === 0 && events.isPending ? (
+        <PageSkeleton rows={4} label="Loading detected events" />
+      ) : inviteRows.length === 0 && events.isError ? (
+        <PageError
+          title="Detected events unavailable"
+          error={events.error}
+          onRetry={() => void events.refetch()}
+        />
       ) : inviteRows.length === 0 && extraEvents.length === 0 ? (
         <PageEmpty
           title="No calendar invites"
@@ -307,16 +347,26 @@ export function InvitesRoute() {
               ))}
             </ul>
           ) : null}
-          {extraEvents.length > 0 ? (
+          {extraEvents.length > 0 || events.isError || events.isPending ? (
             <section aria-label="Detected events" className="space-y-2">
               <h2 className="text-xs font-medium uppercase tracking-wide text-text-3 px-2">
                 Detected events
               </h2>
-              <ul aria-label="Detected calendar events">
-                {extraEvents.map((event) => (
-                  <EventRow key={event.id} event={event} rowProps={rowProps(event.id)} />
-                ))}
-              </ul>
+              {events.isError ? (
+                <PageError
+                  title="Detected events unavailable"
+                  error={events.error}
+                  onRetry={() => void events.refetch()}
+                />
+              ) : events.isPending && extraEvents.length === 0 ? (
+                <PageSkeleton rows={2} label="Loading detected events" />
+              ) : (
+                <ul aria-label="Detected calendar events">
+                  {extraEvents.map((event) => (
+                    <EventRow key={event.id} event={event} rowProps={rowProps(event.id)} />
+                  ))}
+                </ul>
+              )}
             </section>
           ) : null}
         </div>

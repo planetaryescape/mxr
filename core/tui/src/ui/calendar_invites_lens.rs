@@ -75,9 +75,7 @@ pub fn draw(
             || format_when(meta.starts_at.as_deref()),
             |at| {
                 if meta.all_day {
-                    at.with_timezone(&chrono::Local)
-                        .format("%a %b %-d")
-                        .to_string()
+                    at.format("%a %b %-d").to_string()
                 } else {
                     at.with_timezone(&chrono::Local)
                         .format("%a %b %-d %H:%M")

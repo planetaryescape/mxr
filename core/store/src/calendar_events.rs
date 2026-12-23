@@ -134,9 +134,35 @@ impl super::Store {
         since_utc: Option<DateTime<Utc>>,
     ) -> Result<Vec<CalendarEventRecord>, sqlx::Error> {
         let since_ts = since_utc.map(|t| t.timestamp());
-        let rows =
-            match (account_id, since_ts) {
-                (Some(account_id), Some(since)) => sqlx::query(
+        let not_superseded = "NOT EXISTS (
+            SELECT 1
+            FROM calendar_invites ci
+            JOIN calendar_invites newer
+              ON newer.account_id = ci.account_id
+             AND newer.message_id != ci.message_id
+             AND NULLIF(ci.uid, '') IS NOT NULL
+             AND newer.uid = ci.uid
+             AND COALESCE(newer.recurrence_id, '') = COALESCE(ci.recurrence_id, '')
+             AND (
+                 (NULLIF(ci.organizer_email, '') IS NULL AND NULLIF(newer.organizer_email, '') IS NULL)
+                 OR (NULLIF(ci.organizer_email, '') IS NOT NULL AND newer.organizer_email = ci.organizer_email COLLATE NOCASE)
+             )
+             AND UPPER(COALESCE(newer.method, '')) IN ('REQUEST', 'CANCEL')
+             AND (
+                 COALESCE(newer.sequence, 0) > COALESCE(ci.sequence, 0)
+                 OR (
+                     COALESCE(newer.sequence, 0) = COALESCE(ci.sequence, 0)
+                     AND UPPER(COALESCE(newer.method, '')) = 'CANCEL'
+                     AND UPPER(COALESCE(ci.method, '')) != 'CANCEL'
+                 )
+             )
+            WHERE ci.account_id = calendar_events.account_id
+              AND ci.message_id = calendar_events.message_id
+              AND UPPER(COALESCE(ci.method, '')) != 'REPLY'
+        )";
+        let rows = match (account_id, since_ts) {
+            (Some(account_id), Some(since)) => {
+                let sql = format!(
                     "SELECT id, account_id, message_id, thread_id, source_kind, event_kind, stage,
                             title, starts_at_utc, ends_at_utc, starts_at_text, ends_at_text, tzid,
                             all_day, location_or_url, organizer, confirmation_ref, needs_rsvp,
@@ -145,15 +171,19 @@ impl super::Store {
                      FROM calendar_events
                      WHERE account_id = ?
                        AND (starts_at_utc IS NULL OR COALESCE(ends_at_utc, starts_at_utc) >= ?)
+                       AND {not_superseded}
                      ORDER BY COALESCE(starts_at_utc, updated_at) ASC
-                     LIMIT ?",
-                )
-                .bind(account_id.as_str())
-                .bind(since)
-                .bind(i64::from(limit))
-                .fetch_all(self.reader())
-                .await?,
-                (Some(account_id), None) => sqlx::query(
+                     LIMIT ?"
+                );
+                sqlx::query(sqlx::AssertSqlSafe(sql))
+                    .bind(account_id.as_str())
+                    .bind(since)
+                    .bind(i64::from(limit))
+                    .fetch_all(self.reader())
+                    .await?
+            }
+            (Some(account_id), None) => {
+                let sql = format!(
                     "SELECT id, account_id, message_id, thread_id, source_kind, event_kind, stage,
                             title, starts_at_utc, ends_at_utc, starts_at_text, ends_at_text, tzid,
                             all_day, location_or_url, organizer, confirmation_ref, needs_rsvp,
@@ -161,42 +191,53 @@ impl super::Store {
                             created_at, updated_at
                      FROM calendar_events
                      WHERE account_id = ?
+                       AND {not_superseded}
                      ORDER BY COALESCE(starts_at_utc, updated_at) DESC
-                     LIMIT ?",
-                )
-                .bind(account_id.as_str())
-                .bind(i64::from(limit))
-                .fetch_all(self.reader())
-                .await?,
-                (None, Some(since)) => sqlx::query(
+                     LIMIT ?"
+                );
+                sqlx::query(sqlx::AssertSqlSafe(sql))
+                    .bind(account_id.as_str())
+                    .bind(i64::from(limit))
+                    .fetch_all(self.reader())
+                    .await?
+            }
+            (None, Some(since)) => {
+                let sql = format!(
                     "SELECT id, account_id, message_id, thread_id, source_kind, event_kind, stage,
                             title, starts_at_utc, ends_at_utc, starts_at_text, ends_at_text, tzid,
                             all_day, location_or_url, organizer, confirmation_ref, needs_rsvp,
                             confidence, uid, input_fingerprint, model, caldav_href, caldav_etag,
                             created_at, updated_at
                      FROM calendar_events
-                     WHERE starts_at_utc IS NULL OR COALESCE(ends_at_utc, starts_at_utc) >= ?
+                     WHERE (starts_at_utc IS NULL OR COALESCE(ends_at_utc, starts_at_utc) >= ?)
+                       AND {not_superseded}
                      ORDER BY COALESCE(starts_at_utc, updated_at) ASC
-                     LIMIT ?",
-                )
-                .bind(since)
-                .bind(i64::from(limit))
-                .fetch_all(self.reader())
-                .await?,
-                (None, None) => sqlx::query(
+                     LIMIT ?"
+                );
+                sqlx::query(sqlx::AssertSqlSafe(sql))
+                    .bind(since)
+                    .bind(i64::from(limit))
+                    .fetch_all(self.reader())
+                    .await?
+            }
+            (None, None) => {
+                let sql = format!(
                     "SELECT id, account_id, message_id, thread_id, source_kind, event_kind, stage,
                             title, starts_at_utc, ends_at_utc, starts_at_text, ends_at_text, tzid,
                             all_day, location_or_url, organizer, confirmation_ref, needs_rsvp,
                             confidence, uid, input_fingerprint, model, caldav_href, caldav_etag,
                             created_at, updated_at
                      FROM calendar_events
+                     WHERE {not_superseded}
                      ORDER BY COALESCE(starts_at_utc, updated_at) DESC
-                     LIMIT ?",
-                )
-                .bind(i64::from(limit))
-                .fetch_all(self.reader())
-                .await?,
-            };
+                     LIMIT ?"
+                );
+                sqlx::query(sqlx::AssertSqlSafe(sql))
+                    .bind(i64::from(limit))
+                    .fetch_all(self.reader())
+                    .await?
+            }
+        };
         rows.into_iter().map(row_to_calendar_event).collect()
     }
 
@@ -205,9 +246,12 @@ impl super::Store {
         account_id: &AccountId,
         since_utc: DateTime<Utc>,
         limit: u32,
-    ) -> Result<Vec<MessageId>, sqlx::Error> {
+        offset: u32,
+    ) -> Result<Vec<(MessageId, i64, Option<String>)>, sqlx::Error> {
         let rows = sqlx::query(
-            "SELECT m.id
+            "SELECT m.id,
+                    COALESCE((SELECT MAX(ci.updated_at) FROM calendar_invites ci WHERE ci.message_id = m.id), 0) AS invite_rev,
+                    ce.input_fingerprint AS existing_fp
              FROM messages m
              LEFT JOIN calendar_events ce
                ON ce.account_id = m.account_id AND ce.message_id = m.id
@@ -215,17 +259,27 @@ impl super::Store {
                AND m.direction = 'inbound'
                AND (m.flags & 48) = 0
                AND m.date >= ?
-               AND ce.message_id IS NULL
+               AND (
+                   ce.message_id IS NULL
+                   OR (ce.source_kind = 'classified' AND ce.starts_at_utc IS NULL AND ce.model IS NULL)
+               )
              ORDER BY m.date DESC
-             LIMIT ?",
+             LIMIT ? OFFSET ?",
         )
         .bind(account_id.as_str())
         .bind(since_utc.timestamp())
         .bind(i64::from(limit))
+        .bind(i64::from(offset))
         .fetch_all(self.reader())
         .await?;
         rows.into_iter()
-            .map(|row| decode_id(row.try_get::<&str, _>("id")?))
+            .map(|row| {
+                Ok((
+                    decode_id(row.try_get::<&str, _>("id")?)?,
+                    row.try_get::<i64, _>("invite_rev")?,
+                    row.try_get::<Option<String>, _>("existing_fp")?,
+                ))
+            })
             .collect()
     }
 }
@@ -360,5 +414,127 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(upcoming.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn list_calendar_events_excludes_superseded_ics_rows() {
+        let store = Store::in_memory().await.unwrap();
+        let account = crate::test_fixtures::test_account();
+        store.insert_account(&account).await.unwrap();
+
+        let thread_id = ThreadId::from_provider_id("test", "superseded-thread");
+        let start = DateTime::parse_from_rfc3339("2026-07-05T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let now = Utc::now().timestamp();
+
+        let req_id = MessageId::from_provider_id("test", "ics-req-1");
+        let cancel_id = MessageId::from_provider_id("test", "ics-cancel-1");
+
+        for (msg_id, provider_id, method, stage) in [
+            (&req_id, "ics-req-1", "REQUEST", "invited"),
+            (&cancel_id, "ics-cancel-1", "CANCEL", "cancelled"),
+        ] {
+            let env = Envelope {
+                id: msg_id.clone(),
+                account_id: account.id.clone(),
+                provider_id: provider_id.into(),
+                thread_id: thread_id.clone(),
+                message_id_header: None,
+                in_reply_to: None,
+                references: Vec::new(),
+                from: Address {
+                    name: Some("Alice".into()),
+                    email: "alice@example.com".into(),
+                },
+                to: vec![Address {
+                    name: None,
+                    email: "user@example.com".into(),
+                }],
+                cc: Vec::new(),
+                bcc: Vec::new(),
+                subject: "Design review".into(),
+                date: Utc::now(),
+                flags: MessageFlags::empty(),
+                snippet: String::new(),
+                has_attachments: false,
+                size_bytes: 100,
+                unsubscribe: mxr_core::types::UnsubscribeMethod::None,
+                link_count: 0,
+                body_word_count: 10,
+                label_provider_ids: Vec::new(),
+                keywords: std::collections::BTreeSet::new(),
+            };
+            store.upsert_envelope(&env).await.unwrap();
+            let body = mxr_core::types::MessageBody {
+                message_id: msg_id.clone(),
+                text_plain: Some("Design review".into()),
+                text_html: None,
+                attachments: Vec::new(),
+                fetched_at: Utc::now(),
+                metadata: mxr_core::types::MessageMetadata {
+                    calendar: Some(mxr_core::types::CalendarMetadata {
+                        method: Some(method.into()),
+                        summary: Some("Design review".into()),
+                        uid: Some("design-uid@example.com".into()),
+                        sequence: Some(1),
+                        organizer: Some(mxr_core::types::CalendarPerson {
+                            email: "alice@example.com".into(),
+                            name: Some("Alice".into()),
+                            uri: None,
+                        }),
+                        starts_at: Some("20260705T100000Z".into()),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                },
+            };
+            store.insert_body(&body).await.unwrap();
+
+            store
+                .upsert_calendar_event(&CalendarEventRecord {
+                    id: format!("cal-ev:{msg_id}"),
+                    account_id: account.id.clone(),
+                    message_id: msg_id.clone(),
+                    thread_id: thread_id.clone(),
+                    source_kind: "ics".into(),
+                    event_kind: "meeting".into(),
+                    stage: stage.into(),
+                    title: "Design review".into(),
+                    starts_at_utc: Some(start),
+                    ends_at_utc: Some(start + chrono::Duration::hours(1)),
+                    starts_at_text: None,
+                    ends_at_text: None,
+                    tzid: None,
+                    all_day: false,
+                    location_or_url: None,
+                    organizer: Some("alice@example.com".into()),
+                    confirmation_ref: None,
+                    needs_rsvp: false,
+                    confidence: 1.0,
+                    uid: "design-uid@example.com".into(),
+                    input_fingerprint: "fp".into(),
+                    model: None,
+                    caldav_href: None,
+                    caldav_etag: None,
+                    created_at: now,
+                    updated_at: now,
+                })
+                .await
+                .unwrap();
+        }
+
+        let listed = store
+            .list_calendar_events(20, Some(&account.id), None)
+            .await
+            .unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].message_id, cancel_id);
+        assert_eq!(listed[0].stage, "cancelled");
+        assert!(store
+            .get_calendar_event_for_message(&req_id)
+            .await
+            .unwrap()
+            .is_some());
     }
 }

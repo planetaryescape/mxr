@@ -11,7 +11,7 @@ use mxr_protocol::{CalendarEventData, ResponseData};
 use mxr_store::CalendarEventRecord;
 use serde::Deserialize;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 pub(crate) const CALENDAR_EVENTS_POLICY_VERSION: &str = "cal-ev-v1";
@@ -19,10 +19,17 @@ const SCAN_WINDOW_DAYS: i64 = 30;
 const SCAN_BATCH: u32 = 32;
 const MAX_SCANNED_CACHE: usize = 8_192;
 
-static SCANNED_NON_EVENTS: OnceLock<Mutex<HashMap<AccountId, HashSet<MessageId>>>> =
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct CalendarEnrichOutcome {
+    pub processed: usize,
+    pub found: usize,
+    pub has_more_due: bool,
+}
+
+static SCANNED_NON_EVENTS: OnceLock<Mutex<HashMap<AccountId, HashMap<MessageId, i64>>>> =
     OnceLock::new();
 
-fn scanned_cache() -> &'static Mutex<HashMap<AccountId, HashSet<MessageId>>> {
+fn scanned_cache() -> &'static Mutex<HashMap<AccountId, HashMap<MessageId, i64>>> {
     SCANNED_NON_EVENTS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -30,63 +37,131 @@ pub(crate) async fn enrich_account(
     state: &AppState,
     account: &AccountId,
     now: DateTime<Utc>,
-) -> Result<usize, String> {
+) -> Result<CalendarEnrichOutcome, String> {
     let since = now - Duration::days(SCAN_WINDOW_DAYS);
-    let candidates = state
-        .store
-        .list_recent_calendar_candidate_ids(account, since, SCAN_BATCH * 4)
-        .await
-        .map_err(|e| e.to_string())?;
-    if candidates.is_empty() {
-        return Ok(0);
-    }
-
+    let page_size = SCAN_BATCH * 4;
+    let mut offset = 0u32;
     let mut found = 0usize;
     let mut processed = 0usize;
-    for message_id in candidates {
-        if processed >= SCAN_BATCH as usize {
+    let mut has_more_due = false;
+
+    loop {
+        let candidates = state
+            .store
+            .list_recent_calendar_candidate_ids(account, since, page_size, offset)
+            .await
+            .map_err(|e| e.to_string())?;
+        let page_len = candidates.len();
+        if page_len == 0 {
             break;
         }
-        let already_checked = scanned_cache()
-            .lock()
-            .ok()
-            .and_then(|map| map.get(account).map(|set| set.contains(&message_id)))
-            .unwrap_or(false);
-        if already_checked {
-            continue;
-        }
-        let Some(envelope) = state
-            .store
-            .get_envelope(&message_id)
-            .await
-            .map_err(|e| e.to_string())?
-        else {
-            continue;
-        };
-        let Some(body) = state
-            .store
-            .get_body(&message_id)
-            .await
-            .map_err(|e| e.to_string())?
-        else {
-            continue;
-        };
-        let is_live = (now - envelope.date) <= Duration::hours(24);
-        processed += 1;
-        match classify_and_persist_message(state, &envelope, &body, is_live).await? {
-            Some(_) => found += 1,
-            None => {
-                if let Ok(mut map) = scanned_cache().lock() {
-                    let set = map.entry(account.clone()).or_default();
-                    if set.len() >= MAX_SCANNED_CACHE {
-                        set.clear();
-                    }
-                    set.insert(message_id);
+        let mut remaining_in_page = 0u32;
+        for (idx, (message_id, invite_rev, existing_provisional_fp)) in
+            candidates.into_iter().enumerate()
+        {
+            if processed >= SCAN_BATCH as usize {
+                has_more_due = true;
+                break;
+            }
+            let already_checked = scanned_cache()
+                .lock()
+                .ok()
+                .and_then(|map| {
+                    map.get(account)
+                        .and_then(|entries| entries.get(&message_id).copied())
+                })
+                .is_some_and(|cached_rev| cached_rev == invite_rev);
+            if already_checked {
+                remaining_in_page += 1;
+                continue;
+            }
+            let Some(envelope) = state
+                .store
+                .get_envelope(&message_id)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                remaining_in_page += 1;
+                continue;
+            };
+            let Some(body) = state
+                .store
+                .get_body(&message_id)
+                .await
+                .map_err(|e| e.to_string())?
+            else {
+                remaining_in_page += 1;
+                continue;
+            };
+            let is_live = (now - envelope.date) <= Duration::hours(24)
+                && state
+                    .store
+                    .message_arrived_live(&message_id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            if let Some(existing_fp) = existing_provisional_fp.as_deref() {
+                if !is_live {
+                    remaining_in_page += 1;
+                    remember_skipped(account, message_id, invite_rev);
+                    continue;
+                }
+                let runtime = state.llm.for_feature(LlmFeature::Commitments);
+                let pinned = runtime.pin();
+                if !pinned.is_configured() || pinned.blocked_reason().is_some() {
+                    remaining_in_page += 1;
+                    continue;
+                }
+                let attempt_key = format!("calendar_event:v1:{message_id}");
+                if !runtime.background_attempt_due(&attempt_key, existing_fp) {
+                    remaining_in_page += 1;
+                    continue;
                 }
             }
+            processed += 1;
+            match classify_and_persist_message(state, &envelope, &body, is_live).await? {
+                Some(record) => {
+                    found += 1;
+                    if record.source_kind == "classified"
+                        && record.starts_at_utc.is_none()
+                        && record.model.is_none()
+                    {
+                        remaining_in_page += 1;
+                    }
+                }
+                None => {
+                    remaining_in_page += 1;
+                    remember_skipped(account, message_id, invite_rev);
+                }
+            }
+            if processed >= SCAN_BATCH as usize && idx + 1 < page_len {
+                has_more_due = true;
+                break;
+            }
         }
+        if has_more_due || page_len < page_size as usize {
+            break;
+        }
+        if processed >= SCAN_BATCH as usize {
+            has_more_due = true;
+            break;
+        }
+        offset = offset.saturating_add(remaining_in_page);
     }
-    Ok(found)
+    Ok(CalendarEnrichOutcome {
+        processed,
+        found,
+        has_more_due,
+    })
+}
+
+fn remember_skipped(account: &AccountId, message_id: MessageId, invite_rev: i64) {
+    if let Ok(mut map) = scanned_cache().lock() {
+        let entries = map.entry(account.clone()).or_default();
+        if entries.len() >= MAX_SCANNED_CACHE {
+            entries.clear();
+        }
+        entries.insert(message_id, invite_rev);
+    }
 }
 
 const EXTRACT_SYSTEM_PROMPT: &str = "Extract factual calendar event details from one email. Never invent dates, times, or locations.\n\
@@ -169,6 +244,7 @@ pub(crate) async fn classify_and_persist_message(
         "classified"
     };
 
+    let mut all_day = ics_meta.is_some_and(|c| c.all_day);
     let mut starts_at_utc = ics_meta
         .and_then(mxr_core::calendar_time::calendar_start_utc)
         .or_else(|| {
@@ -178,7 +254,12 @@ pub(crate) async fn classify_and_persist_message(
                     classified.timezone_text.as_deref(),
                     None,
                 )
-                .map(|(at, _)| at)
+                .map(|(at, parsed_all_day)| {
+                    if parsed_all_day {
+                        all_day = true;
+                    }
+                    at
+                })
             })
         });
     let mut ends_at_utc = ics_meta
@@ -196,7 +277,6 @@ pub(crate) async fn classify_and_persist_message(
     let mut tzid = ics_meta
         .and_then(|c| c.tzid.clone())
         .or_else(|| classified.timezone_text.clone());
-    let mut all_day = ics_meta.is_some_and(|c| c.all_day);
 
     let fp = mxr_store::assessment_fingerprint(&format!(
         "{CALENDAR_EVENTS_POLICY_VERSION}|{}|{}|{}|{}",
@@ -385,12 +465,11 @@ async fn extract_fields_with_llm(
 pub(crate) async fn export_message_ics(
     state: &AppState,
     message_id: &MessageId,
-) -> Result<(String, String), String> {
+) -> Result<(String, String), HandlerError> {
     if let Some(invite) = state
         .store
         .get_calendar_invite_for_message(message_id)
-        .await
-        .map_err(|e| e.to_string())?
+        .await?
     {
         if let Some(raw_ics) = invite.metadata.raw_ics.filter(|s| !s.trim().is_empty()) {
             let filename = ics_filename(invite.metadata.summary.as_deref().unwrap_or("event"));
@@ -400,12 +479,13 @@ pub(crate) async fn export_message_ics(
     let event = state
         .store
         .get_calendar_event_for_message(message_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("No calendar event found for message {message_id}"))?;
-    let starts_at = event
-        .starts_at_utc
-        .ok_or_else(|| "Calendar event has no resolved start timestamp".to_string())?;
+        .await?
+        .ok_or_else(|| {
+            HandlerError::NotFound(format!("Calendar event not found for message {message_id}"))
+        })?;
+    let starts_at = event.starts_at_utc.ok_or_else(|| {
+        HandlerError::InvalidRequest("Calendar event has no resolved start timestamp".to_string())
+    })?;
     let ends_at = event.ends_at_utc.unwrap_or_else(|| {
         if event.all_day {
             starts_at + Duration::days(1)
@@ -511,9 +591,7 @@ pub(crate) async fn list_events(
 }
 
 pub(crate) async fn export_ics(state: &AppState, message_id: &MessageId) -> HandlerResult {
-    let (ics, filename) = export_message_ics(state, message_id)
-        .await
-        .map_err(HandlerError::Message)?;
+    let (ics, filename) = export_message_ics(state, message_id).await?;
     Ok(ResponseData::CalendarIcs { ics, filename })
 }
 

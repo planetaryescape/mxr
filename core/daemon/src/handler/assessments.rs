@@ -686,11 +686,12 @@ pub(crate) async fn reconciler_loop(
             match super::calendar_events::enrich_account(&state, &account.id, chrono::Utc::now())
                 .await
             {
-                Ok(found) => {
-                    did_work |= found > 0;
+                Ok(outcome) => {
+                    did_work |= outcome.processed > 0 || outcome.found > 0 || outcome.has_more_due;
                 }
                 Err(error) => {
                     tracing::warn!(account = %account.id, %error, "calendar events enrichment pending");
+                    all_clean = false;
                 }
             }
             account_state.push((account, since, settled));

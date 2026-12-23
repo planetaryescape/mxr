@@ -3,11 +3,12 @@ use crate::commands::daemon_response_error;
 use crate::commands::selection::parse_message_id;
 use crate::commands::{ensure_message_account, expect_response, resolve_optional_account};
 use crate::ipc_client::IpcClient;
-use crate::output::{jsonl, resolve_format};
+use crate::output::{jsonl, resolve_format, terminal_block, terminal_text};
 use mxr_protocol::{
     CalendarEventData, CalendarInviteActionData, CalendarInviteData, CalendarInviteResponsePreview,
     Request, Response, ResponseData,
 };
+use std::io::IsTerminal;
 
 pub async fn show(
     message_id: String,
@@ -384,7 +385,15 @@ pub async fn export_ics(
                     serde_json::json!({ "path": path, "filename": filename, "bytes": ics.len() })
                 );
             }
-            OutputFormat::Csv => println!("{},{},{}", path.display(), filename, ics.len()),
+            OutputFormat::Csv => {
+                let mut writer = csv::Writer::from_writer(Vec::new());
+                writer.write_record([
+                    path.to_string_lossy().as_ref(),
+                    filename.as_str(),
+                    &ics.len().to_string(),
+                ])?;
+                print!("{}", String::from_utf8(writer.into_inner()?)?);
+            }
             OutputFormat::Ids => println!("{}", path.display()),
             OutputFormat::Table => println!("Wrote {} ({} bytes)", path.display(), ics.len()),
         }
@@ -406,7 +415,13 @@ pub async fn export_ics(
                 serde_json::json!({ "filename": filename, "ics": ics })
             );
         }
-        OutputFormat::Csv | OutputFormat::Ids | OutputFormat::Table => print!("{ics}"),
+        OutputFormat::Csv | OutputFormat::Ids | OutputFormat::Table => {
+            if std::io::stdout().is_terminal() {
+                println!("{}", terminal_block(&ics));
+            } else {
+                print!("{ics}");
+            }
+        }
     }
     Ok(())
 }
@@ -414,7 +429,12 @@ pub async fn export_ics(
 fn print_events(events: &[CalendarEventData], format: OutputFormat) -> anyhow::Result<()> {
     match format {
         OutputFormat::Json => println!("{}", serde_json::to_string_pretty(events)?),
-        OutputFormat::Jsonl => print!("{}", jsonl(events)?),
+        OutputFormat::Jsonl => {
+            let out = jsonl(events)?;
+            if !out.is_empty() {
+                println!("{out}");
+            }
+        }
         OutputFormat::Csv => {
             let mut writer = csv::Writer::from_writer(Vec::new());
             writer.write_record([
@@ -454,23 +474,28 @@ fn print_events(events: &[CalendarEventData], format: OutputFormat) -> anyhow::R
                 return Ok(());
             }
             for ev in events {
-                println!("{} [{} / {}]", ev.title, ev.event_kind, ev.stage);
+                println!(
+                    "{} [{} / {}]",
+                    terminal_text(&ev.title),
+                    terminal_text(&ev.event_kind),
+                    terminal_text(&ev.stage)
+                );
                 println!("Message: {}", ev.message_id);
                 if let Some(starts) = ev.starts_at_text.as_deref() {
-                    println!("When: {starts}");
+                    println!("When: {}", terminal_text(starts));
                 } else if let Some(ts) = ev.starts_at_utc {
                     if let Some(dt) = chrono::DateTime::from_timestamp(ts, 0) {
                         println!("When: {}", dt.to_rfc3339());
                     }
                 }
                 if let Some(loc) = ev.location_or_url.as_deref() {
-                    println!("Where: {loc}");
+                    println!("Where: {}", terminal_text(loc));
                 }
                 if let Some(org) = ev.organizer.as_deref() {
-                    println!("Organizer: {org}");
+                    println!("Organizer: {}", terminal_text(org));
                 }
                 if let Some(ref_code) = ev.confirmation_ref.as_deref() {
-                    println!("Reference: {ref_code}");
+                    println!("Reference: {}", terminal_text(ref_code));
                 }
             }
         }

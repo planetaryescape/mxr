@@ -1385,31 +1385,33 @@ impl JmapProvider {
         if synced.body.metadata.calendar.is_some() {
             return;
         }
-        let Some(att) = synced
+        let candidates: Vec<_> = synced
             .body
             .attachments
             .iter()
-            .find(|attachment| attachment.is_calendar())
+            .filter(|attachment| attachment.is_calendar())
             .cloned()
-        else {
-            return;
-        };
-        match self
-            .client
-            .download_blob(&att.provider_id, &att.filename, &att.mime_type)
-            .await
-        {
-            Ok(bytes) => {
-                synced.body.metadata.calendar =
-                    mxr_mail_parse::calendar_metadata_from_bytes(&bytes);
-            }
-            Err(error) => {
-                tracing::warn!(
-                    message_id = %synced.envelope.id,
-                    blob_id = %att.provider_id,
-                    error = %error,
-                    "failed to download JMAP calendar attachment"
-                );
+            .collect();
+        for att in candidates {
+            match self
+                .client
+                .download_blob(&att.provider_id, &att.filename, &att.mime_type)
+                .await
+            {
+                Ok(bytes) => {
+                    if let Some(cal) = mxr_mail_parse::calendar_metadata_from_bytes(&bytes) {
+                        synced.body.metadata.calendar = Some(cal);
+                        return;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        message_id = %synced.envelope.id,
+                        blob_id = %att.provider_id,
+                        error = %error,
+                        "failed to download JMAP calendar attachment"
+                    );
+                }
             }
         }
     }
@@ -1440,7 +1442,6 @@ fn build_jmap_calendar_reply_create(
                 { "partId": "t1", "type": "text/plain" },
                 {
                     "partId": "c1",
-                    "type": "text/calendar",
                     "header:Content-Type:asText": "text/calendar; charset=utf-8; method=REPLY"
                 }
             ]

@@ -15,7 +15,7 @@ use serde::Deserialize;
 use std::time::Duration as StdDuration;
 use tokio::time::Instant;
 
-pub(crate) const IMPORTANCE_POLICY_VERSION: &str = "imp-v2";
+pub(crate) const IMPORTANCE_POLICY_VERSION: &str = "imp-v3";
 const WATCH_WINDOW_DAYS: i64 = 30;
 const BATCH_CALLS: usize = 8;
 const BATCH_BUDGET: StdDuration = StdDuration::from_secs(15);

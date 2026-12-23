@@ -86,6 +86,7 @@ const TABLES: &[&str] = &[
     "context_briefings",
     "decision_log_v2",
     "calendar_invites",
+    "calendar_events",
     "message_keywords",
     "deliveries",
     "delivery_dismissals",

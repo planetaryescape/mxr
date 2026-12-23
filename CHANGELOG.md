@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.380](https://github.com/planetaryescape/mxr/compare/v0.6.379...v0.6.380) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deliveries:** keep unshipped order confirmations ordered and reject courier surveys ([#1435](https://github.com/planetaryescape/mxr/issues/1435)) ([dcacc5e](https://github.com/planetaryescape/mxr/commit/dcacc5eb01e3c1160e91aa5c6a91c35e2572fde6))
+
+
+### Documentation
+
+* describe attachment downloads, scanned PDFs and new delivery rules ([#1434](https://github.com/planetaryescape/mxr/issues/1434)) ([2ae4a34](https://github.com/planetaryescape/mxr/commit/2ae4a34d9606fb4e1d43e9ccdaae6e544e760464))
+
 ## [0.6.379](https://github.com/planetaryescape/mxr/compare/v0.6.378...v0.6.379) (2026-12-23)
 
 

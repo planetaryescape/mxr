@@ -10,7 +10,7 @@ settings:
     MXR_DEVELOPMENT_TEAM: WAVMJLFY95
     MXR_APP_BUNDLE_ID: xyz.planetaryescape.Mxr
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.6.379" # x-release-please-version
+    MARKETING_VERSION: "0.6.380" # x-release-please-version
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_STYLE: Automatic

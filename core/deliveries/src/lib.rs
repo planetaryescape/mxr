@@ -283,6 +283,15 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
             stage = Some(DeliveryStatus::OutForDelivery);
         }
     }
+    if matches!(
+        stage,
+        Some(DeliveryStatus::InfoReceived | DeliveryStatus::InTransit)
+    ) && schema.as_ref().and_then(|s| s.status).is_none()
+        && tracking.is_empty()
+        && is_order_confirmation_not_yet_shipped(input.subject, best_body)
+    {
+        stage = Some(DeliveryStatus::Ordered);
+    }
 
     let carrier = carrier_hint.or_else(|| {
         tracking
@@ -337,11 +346,15 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
     let meal_domain = data::is_meal_sender(input.from_name, input.from_domain, input.subject)
         && !schema_names_delivery;
     let digital_store =
-        data::is_digital_storefront(input.from_name, input.from_domain, input.subject)
+        (data::is_digital_storefront(input.from_name, input.from_domain, input.subject)
+            || (tracking.is_empty() && is_digital_download_body(best_body)))
             && !schema_names_delivery;
+    let subject_noise =
+        assessment.subject_is_review_survey || is_invoice_request_subject(input.subject);
     let noisy_non_parcel =
         assessment.post_delivery_noise || assessment.is_promo || assessment.is_subscription;
-    let is_parcel = !meal_domain && !digital_store && (has_parcel || schema_names_delivery);
+    let is_parcel =
+        !meal_domain && !digital_store && !subject_noise && (has_parcel || schema_names_delivery);
     let numberless_allowed = dedup_key.is_some()
         || schema_names_delivery
         || (!noisy_non_parcel
@@ -357,7 +370,7 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
         || (carrier_sender && valid_tracking)
         || (stage.is_some() && (order_number.is_some() || known_sender));
 
-    let decision = if meal_domain || digital_store {
+    let decision = if meal_domain || digital_store || subject_noise {
         Decision::Reject
     } else if is_parcel && numberless_allowed {
         Decision::Create
@@ -401,6 +414,54 @@ pub fn detect(input: &DetectInput) -> DeliverySignal {
         needs_item_enrichment,
         matched_signals: signals,
     }
+}
+
+fn is_order_confirmation_not_yet_shipped(subject: &str, body: &str) -> bool {
+    let subj = subject.to_ascii_lowercase();
+    let order_subject = subj.contains("order confirmation")
+        || subj.contains("order confirm")
+        || subj.contains("order's in safe hands")
+        || subj.contains("thank you for your order")
+        || subj.contains("thanks for your order")
+        || (subj.contains("order") && subj.contains("confirmed"));
+    if !order_subject {
+        return false;
+    }
+    let body_l = body.to_ascii_lowercase();
+    let shipped_already = body_l.contains("has been shipped")
+        || body_l.contains("has shipped")
+        || body_l.contains("has been dispatched")
+        || body_l.contains("has been despatched")
+        || body_l.contains("on its way")
+        || body_l.contains("out for delivery")
+        || body_l.contains("has been delivered");
+    if shipped_already {
+        return false;
+    }
+    body_l.contains("getting your order ready to be shipped")
+        || body_l.contains("notify you when it has been sent")
+        || body_l.contains("email you when it ships")
+        || body_l.contains("let you know when")
+        || body_l.contains("thank you for your purchase")
+        || body_l.contains("thank you for your order")
+        || body_l.contains("order summary")
+}
+
+fn is_digital_download_body(body: &str) -> bool {
+    let body_l = body.to_ascii_lowercase();
+    body_l.contains("pc-dig-")
+        || body_l.contains("digital download")
+        || body_l.contains("download code")
+        || body_l.contains("steam key")
+        || body_l.contains("license key")
+        || body_l.contains("licence key")
+        || body_l.contains("activation key")
+}
+
+fn is_invoice_request_subject(subject: &str) -> bool {
+    let subj = subject.to_ascii_lowercase();
+    subj.contains("invoice request")
+        || ((subj.starts_with("re:") || subj.starts_with("re[")) && subj.contains("invoice"))
 }
 
 pub fn compute_dedup_key(
@@ -472,6 +533,43 @@ mod tests {
             texts: &[],
             received_at: DateTime::UNIX_EPOCH,
         }
+    }
+
+    #[test]
+    fn order_confirmation_and_courier_survey_and_digital_key_guards_work() {
+        let shopify = detect(&input(
+            "Northside Goods",
+            "northside.example",
+            "Order #4606 confirmed",
+            "Thank you for your purchase!\nWe're getting your order ready to be shipped. We will notify you when it has been sent.\nOrder summary\nCeramic Mug x 1\nShipping £4.99",
+        ));
+        assert_eq!(shopify.decision, Decision::Create);
+        assert_eq!(shopify.stage, Some(DeliveryStatus::Ordered));
+
+        let survey = detect(&input(
+            "Evri",
+            "evri.com",
+            "How did your courier do?",
+            "Your courier delivered your parcel yesterday. Rate your courier for this delivery. Tracking number: H04GMA0008431271",
+        ));
+        assert_eq!(survey.decision, Decision::Reject);
+
+        let delivered_with_footer = detect(&input(
+            "Northside Goods",
+            "northside.example",
+            "Your parcel has been delivered",
+            "Good news, your order #4606 was delivered today.\nTracking number: 1Z5R89390357567127\nLeave a review on our website.",
+        ));
+        assert_eq!(delivered_with_footer.decision, Decision::Create);
+        assert_eq!(delivered_with_footer.stage, Some(DeliveryStatus::Delivered));
+
+        let digital_key = detect(&input(
+            "Game Store",
+            "gamestore.example",
+            "Order confirmed!",
+            "Your order #991827 has been confirmed. PC-DIG-QUEST-STANDARD-WW Platform: PC Quantity: 1",
+        ));
+        assert_eq!(digital_key.decision, Decision::Reject);
     }
 
     #[test]

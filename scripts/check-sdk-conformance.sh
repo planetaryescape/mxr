@@ -52,3 +52,13 @@ if command -v blood >/dev/null 2>&1; then
 else
   echo "Skipping Blood IPC conformance driver (blood compiler not installed on this runner)." >&2
 fi
+
+if [[ "$(uname -s)" == "Darwin" ]] && command -v swift >/dev/null 2>&1 && [[ "${SKIP_SWIFT_CONFORMANCE:-0}" != "1" ]]; then
+  echo "Building Swift SDK conformance drivers..." >&2
+  swift build --package-path sdks/conformance/drivers/swift-driver -Xswiftc -warnings-as-errors
+  swift_bin_dir="$(swift build --package-path sdks/conformance/drivers/swift-driver --show-bin-path)"
+  echo "Running SDK conformance suite against Swift HTTP driver..."
+  node sdks/conformance/runner.mjs run --driver "${swift_bin_dir}/MxrSwiftHTTPDriver"
+  echo "Running SDK conformance suite against Swift IPC driver..."
+  node sdks/conformance/runner.mjs run --driver "${swift_bin_dir}/MxrSwiftIPCDriver"
+fi

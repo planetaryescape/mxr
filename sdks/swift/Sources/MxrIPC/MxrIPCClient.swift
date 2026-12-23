@@ -8,6 +8,9 @@ public struct MxrIPCConfiguration: Sendable {
     public var handshakeTimeout: TimeInterval
     public var localReadsOnly: Bool
     public var enforceWorkspace: Bool
+    public var maxReadRetries: Int
+    public var reconnectInitialBackoff: TimeInterval
+    public var reconnectMaxBackoff: TimeInterval
 
     public init(
         clientKind: MxrClientKind = .human,
@@ -15,55 +18,97 @@ public struct MxrIPCConfiguration: Sendable {
         requestTimeout: TimeInterval = 30,
         handshakeTimeout: TimeInterval = 15,
         localReadsOnly: Bool = false,
-        enforceWorkspace: Bool = false
+        enforceWorkspace: Bool = false,
+        maxReadRetries: Int = 1,
+        reconnectInitialBackoff: TimeInterval = 0.05,
+        reconnectMaxBackoff: TimeInterval = 2.0
     ) {
         self.clientKind = clientKind
         self.protocolVersion = protocolVersion
-        self.requestTimeout = max(0.1, requestTimeout)
-        self.handshakeTimeout = max(0.1, handshakeTimeout)
+        self.requestTimeout = max(0.05, requestTimeout)
+        self.handshakeTimeout = max(0.05, handshakeTimeout)
         self.localReadsOnly = localReadsOnly
         self.enforceWorkspace = enforceWorkspace
+        self.maxReadRetries = max(0, maxReadRetries)
+        self.reconnectInitialBackoff = max(0.01, reconnectInitialBackoff)
+        self.reconnectMaxBackoff = max(reconnectInitialBackoff, reconnectMaxBackoff)
     }
 }
 
 public actor MxrIPCClient {
     public nonisolated let configuration: MxrIPCConfiguration
     public nonisolated let workspaceTracker: MxrWorkspaceTracker
+    public nonisolated let isRemote: Bool
+    public nonisolated let isOwnHost: Bool
 
-    private let transport: any MxrIPCFrameTransport
+    private var activeTransport: (any MxrIPCFrameTransport)?
+    private let transportFactory: (@Sendable () async throws -> any MxrIPCFrameTransport)?
     private let selectionStatePath: String?
     private let selectionGeneration: UInt64?
+    private let selectionState: MxrSavedConnectionState?
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
+    private var activeConnectionID = UUID()
     private var nextID: UInt64 = 1
     private var pending: [UInt64: CheckedContinuation<MxrIPCResponseData, Error>] = [:]
     private var eventSubscribers: [UUID: AsyncStream<MxrStreamEvent>.Continuation] = [:]
     private var readerTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
     private var closed = false
     private var reportedProtocolVersion: Int?
+    private var observedDaemonWorkspace: MxrWorkspaceIdentity?
+    private var pinnedWorkspace: MxrWorkspaceIdentity?
+
+    private static let ownHostProbeTimeout: TimeInterval = 1.0
 
     private init(
         transport: any MxrIPCFrameTransport,
+        transportFactory: (@Sendable () async throws -> any MxrIPCFrameTransport)?,
         configuration: MxrIPCConfiguration,
         workspaceTracker: MxrWorkspaceTracker,
         selectionStatePath: String?,
-        selectionGeneration: UInt64?
+        selectionGeneration: UInt64?,
+        selectionState: MxrSavedConnectionState?,
+        isRemote: Bool,
+        isOwnHost: Bool,
+        pinnedWorkspace: MxrWorkspaceIdentity?
     ) {
-        self.transport = transport
+        self.activeTransport = transport
+        self.transportFactory = transportFactory
         self.configuration = configuration
         self.workspaceTracker = workspaceTracker
         self.selectionStatePath = selectionStatePath
         self.selectionGeneration = selectionGeneration
+        self.selectionState = selectionState
+        self.isRemote = isRemote
+        self.isOwnHost = isOwnHost
+        self.pinnedWorkspace = pinnedWorkspace
         self.decoder = MxrJSON.makeDecoder()
         self.encoder = MxrJSON.makeEncoder()
     }
 
     public static func connect(
         configuration: MxrIPCConfiguration = MxrIPCConfiguration(),
+        configDir: String? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) async throws -> MxrIPCClient {
-        let target = try MxrDaemonDiscovery.resolve(environment: environment)
+        let target = try MxrDaemonDiscovery.resolve(configDir: configDir, environment: environment)
+        if case .pairedRemote(_, _, _, let expectedWorkspace?, _, let statePath, let generation, let state) = target,
+           let hostID = state?.selected?.host_id,
+           !hostID.isEmpty {
+            let localSocketPath = MxrDaemonDiscovery.defaultSocketPath(environment: environment)
+            if let ownHostClient = try? await probeOwnHostLocal(
+                socketPath: localSocketPath,
+                expectedWorkspace: expectedWorkspace,
+                configuration: configuration,
+                selectionStatePath: statePath,
+                selectionGeneration: generation,
+                selectionState: state
+            ) {
+                return ownHostClient
+            }
+        }
         return try await connect(target: target, configuration: configuration)
     }
 
@@ -74,31 +119,30 @@ public actor MxrIPCClient {
     ) async throws -> MxrIPCClient {
         try verifySelection(
             statePath: target.selectionStatePath,
-            expectedGeneration: target.selectionGeneration
+            expectedGeneration: target.selectionGeneration,
+            expectedState: target.selectionState
         )
-        let transport: any MxrIPCFrameTransport
+        let factory = makeTransportFactory(for: target, configuration: configuration)
+        let transport = try await factory()
         let initialWorkspace: MxrWorkspaceIdentity?
         switch target {
-        case .unixSocket(let path, _, _):
-            transport = try await MxrUnixSocketTransport.connect(path: path)
+        case .unixSocket:
             initialWorkspace = nil
-        case .pairedRemote(let origin, let clientID, let secret, let expectedWorkspace, let allowInsecureLoopback, _, _):
-            transport = try await MxrWSSIPCTransport.connect(
-                origin: origin,
-                clientID: clientID,
-                secret: secret,
-                allowInsecureLoopback: allowInsecureLoopback,
-                timeout: configuration.handshakeTimeout
-            )
+        case .pairedRemote(_, _, _, let expectedWorkspace, _, _, _, _):
             initialWorkspace = expectedWorkspace
         }
 
-        return try await connect(
+        return try await connectInternal(
             transport: transport,
+            transportFactory: factory,
             configuration: configuration,
             workspaceTracker: workspaceTracker ?? MxrWorkspaceTracker(initial: initialWorkspace),
             selectionStatePath: target.selectionStatePath,
-            selectionGeneration: target.selectionGeneration
+            selectionGeneration: target.selectionGeneration,
+            selectionState: target.selectionState,
+            isRemote: target.isRemote,
+            isOwnHost: false,
+            pinnedWorkspace: configuration.enforceWorkspace ? initialWorkspace : nil
         )
     }
 
@@ -109,16 +153,113 @@ public actor MxrIPCClient {
         selectionStatePath: String? = nil,
         selectionGeneration: UInt64? = nil
     ) async throws -> MxrIPCClient {
-        try verifySelection(statePath: selectionStatePath, expectedGeneration: selectionGeneration)
-        let client = MxrIPCClient(
+        try verifySelection(
+            statePath: selectionStatePath,
+            expectedGeneration: selectionGeneration,
+            expectedState: nil
+        )
+        return try await connectInternal(
             transport: transport,
+            transportFactory: nil,
             configuration: configuration,
             workspaceTracker: workspaceTracker,
             selectionStatePath: selectionStatePath,
-            selectionGeneration: selectionGeneration
+            selectionGeneration: selectionGeneration,
+            selectionState: nil,
+            isRemote: false,
+            isOwnHost: false,
+            pinnedWorkspace: configuration.enforceWorkspace ? workspaceTracker.current : nil
+        )
+    }
+
+    private static func probeOwnHostLocal(
+        socketPath: String,
+        expectedWorkspace: MxrWorkspaceIdentity,
+        configuration: MxrIPCConfiguration,
+        selectionStatePath: String?,
+        selectionGeneration: UInt64?,
+        selectionState: MxrSavedConnectionState?
+    ) async throws -> MxrIPCClient? {
+        var probeConfig = configuration
+        probeConfig.handshakeTimeout = min(configuration.handshakeTimeout, ownHostProbeTimeout)
+        probeConfig.requestTimeout = min(configuration.requestTimeout, ownHostProbeTimeout)
+        let target = MxrDaemonTarget.unixSocket(
+            path: socketPath,
+            selectionStatePath: selectionStatePath,
+            selectionGeneration: selectionGeneration,
+            selectionState: selectionState
+        )
+        let factory = makeTransportFactory(for: target, configuration: configuration)
+        let transport = try await MxrUnixSocketTransport.connect(path: socketPath)
+        let probeClient = try await connectInternal(
+            transport: transport,
+            transportFactory: factory,
+            configuration: probeConfig,
+            workspaceTracker: MxrWorkspaceTracker(initial: expectedWorkspace),
+            selectionStatePath: selectionStatePath,
+            selectionGeneration: selectionGeneration,
+            selectionState: selectionState,
+            isRemote: false,
+            isOwnHost: true,
+            pinnedWorkspace: expectedWorkspace
+        )
+        let observed = await probeClient.currentObservedWorkspace()
+        if observed == expectedWorkspace {
+            return probeClient
+        }
+        await probeClient.close()
+        return nil
+    }
+
+    private static func makeTransportFactory(
+        for target: MxrDaemonTarget,
+        configuration: MxrIPCConfiguration
+    ) -> @Sendable () async throws -> any MxrIPCFrameTransport {
+        switch target {
+        case .unixSocket(let path, _, _, _):
+            return {
+                try await MxrUnixSocketTransport.connect(path: path)
+            }
+        case .pairedRemote(let origin, let clientID, let secret, _, let allowInsecureLoopback, _, _, _):
+            let timeout = configuration.handshakeTimeout
+            return {
+                try await MxrWSSIPCTransport.connect(
+                    origin: origin,
+                    clientID: clientID,
+                    secret: secret,
+                    allowInsecureLoopback: allowInsecureLoopback,
+                    timeout: timeout
+                )
+            }
+        }
+    }
+
+    private static func connectInternal(
+        transport: any MxrIPCFrameTransport,
+        transportFactory: (@Sendable () async throws -> any MxrIPCFrameTransport)?,
+        configuration: MxrIPCConfiguration,
+        workspaceTracker: MxrWorkspaceTracker,
+        selectionStatePath: String?,
+        selectionGeneration: UInt64?,
+        selectionState: MxrSavedConnectionState?,
+        isRemote: Bool,
+        isOwnHost: Bool,
+        pinnedWorkspace: MxrWorkspaceIdentity?
+    ) async throws -> MxrIPCClient {
+        let client = MxrIPCClient(
+            transport: transport,
+            transportFactory: transportFactory,
+            configuration: configuration,
+            workspaceTracker: workspaceTracker,
+            selectionStatePath: selectionStatePath,
+            selectionGeneration: selectionGeneration,
+            selectionState: selectionState,
+            isRemote: isRemote,
+            isOwnHost: isOwnHost,
+            pinnedWorkspace: pinnedWorkspace
         )
         do {
-            try await client.performHandshake()
+            try await client.performHandshake(on: transport, emitConnected: true)
             return client
         } catch {
             await client.close()
@@ -128,6 +269,18 @@ public actor MxrIPCClient {
 
     public var daemonProtocolVersion: Int? {
         reportedProtocolVersion
+    }
+
+    public func currentObservedWorkspace() -> MxrWorkspaceIdentity? {
+        observedDaemonWorkspace
+    }
+
+    public func pinWorkspace(_ workspace: MxrWorkspaceIdentity) {
+        pinnedWorkspace = workspace
+    }
+
+    public func clearPinnedWorkspace() {
+        pinnedWorkspace = nil
     }
 
     public func events() -> AsyncStream<MxrStreamEvent> {
@@ -147,9 +300,13 @@ public actor MxrIPCClient {
     public func close() async {
         guard !closed else { return }
         closed = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
         readerTask?.cancel()
         readerTask = nil
-        await transport.close()
+        let transport = activeTransport
+        activeTransport = nil
+        await transport?.close()
         let waiting = pending
         pending.removeAll()
         for (_, continuation) in waiting {
@@ -177,24 +334,24 @@ public actor MxrIPCClient {
         return identity
     }
 
-    public func status() async throws -> MxrIPCStatus {
-        let data = try await call(.getStatus)
+    public func status(timeout: TimeInterval? = nil) async throws -> MxrIPCStatus {
+        let data = try await call(.getStatus, timeout: timeout)
         guard case .status(let status) = data else {
             throw MxrError.decoding(message: "Unexpected response to GetStatus.")
         }
         return status
     }
 
-    public func archiveWorkspace() async throws -> MxrWorkspaceIdentity {
-        let data = try await call(.getArchiveWorkspace)
+    public func archiveWorkspace(timeout: TimeInterval? = nil) async throws -> MxrWorkspaceIdentity {
+        let data = try await call(.getArchiveWorkspace, timeout: timeout)
         guard case .archiveWorkspace(let workspace) = data else {
             throw MxrError.decoding(message: "Unexpected response to GetArchiveWorkspace.")
         }
         return workspace
     }
 
-    public func listAccounts() async throws -> [MxrIPCAccountSummary] {
-        let data = try await call(.listAccounts)
+    public func listAccounts(expectedWorkspace: MxrWorkspaceIdentity? = nil, timeout: TimeInterval? = nil) async throws -> [MxrIPCAccountSummary] {
+        let data = try await call(.listAccounts, expectedWorkspace: expectedWorkspace, timeout: timeout)
         guard case .accounts(let accounts) = data else {
             throw MxrError.decoding(message: "Unexpected response to ListAccounts.")
         }
@@ -206,7 +363,9 @@ public actor MxrIPCClient {
         accountID: String? = nil,
         limit: UInt32 = 50,
         offset: UInt32 = 0,
-        labelRole: String? = nil
+        labelRole: String? = nil,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
     ) async throws -> [MxrIPCEnvelope] {
         let data = try await call(
             .listEnvelopes(
@@ -215,7 +374,9 @@ public actor MxrIPCClient {
                 limit: limit,
                 offset: offset,
                 labelRole: labelRole
-            )
+            ),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
         )
         guard case .envelopes(let envelopes) = data else {
             throw MxrError.decoding(message: "Unexpected response to ListEnvelopes.")
@@ -225,17 +386,31 @@ public actor MxrIPCClient {
 
     public func listLabels(
         accountID: String? = nil,
-        allAccounts: Bool = false
+        allAccounts: Bool = false,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
     ) async throws -> [MxrIPCLabel] {
-        let data = try await call(.listLabels(accountID: accountID, allAccounts: allAccounts))
+        let data = try await call(
+            .listLabels(accountID: accountID, allAccounts: allAccounts),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
         guard case .labels(let labels) = data else {
             throw MxrError.decoding(message: "Unexpected response to ListLabels.")
         }
         return labels
     }
 
-    public func systemMailboxCounts(accountID: String? = nil) async throws -> [MxrIPCSystemMailboxCount] {
-        let data = try await call(.systemMailboxCounts(accountID: accountID))
+    public func systemMailboxCounts(
+        accountID: String? = nil,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> [MxrIPCSystemMailboxCount] {
+        let data = try await call(
+            .systemMailboxCounts(accountID: accountID),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
         guard case .systemMailboxCounts(let counts) = data else {
             throw MxrError.decoding(message: "Unexpected response to SystemMailboxCounts.")
         }
@@ -250,7 +425,9 @@ public actor MxrIPCClient {
         mode: String? = nil,
         sort: String? = nil,
         explain: Bool = false,
-        limitFromConfig: Bool = false
+        limitFromConfig: Bool = false,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
     ) async throws -> MxrIPCSearchResults {
         let data = try await call(
             .search(
@@ -262,7 +439,9 @@ public actor MxrIPCClient {
                 sort: sort,
                 explain: explain,
                 limitFromConfig: limitFromConfig
-            )
+            ),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
         )
         guard case .searchResults(let results) = data else {
             throw MxrError.decoding(message: "Unexpected response to Search.")
@@ -272,9 +451,15 @@ public actor MxrIPCClient {
 
     public func getEventChanges(
         since cursor: String? = nil,
-        limit: UInt32? = nil
+        limit: UInt32? = nil,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
     ) async throws -> MxrLiveChangesResponse {
-        let data = try await call(.getEventChanges(since: cursor, limit: limit))
+        let data = try await call(
+            .getEventChanges(since: cursor, limit: limit),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
         guard case .eventChanges(let changes) = data else {
             throw MxrError.decoding(message: "Unexpected response to GetEventChanges.")
         }
@@ -284,36 +469,162 @@ public actor MxrIPCClient {
     public func call(
         _ request: MxrIPCRequest,
         expectedWorkspace: MxrWorkspaceIdentity? = nil,
-        timeout: TimeInterval? = nil
+        timeout: TimeInterval? = nil,
+        allowRetry: Bool? = nil
     ) async throws -> MxrIPCResponseData {
+        if Task.isCancelled {
+            throw MxrError.cancelled
+        }
         try await enforceSelectionCurrent()
         guard !closed else {
             throw MxrError.transport(message: "IPC connection is closed.")
         }
+
+        let resolvedExpectedWorkspace = expectedWorkspace
+            ?? pinnedWorkspace
+            ?? (configuration.enforceWorkspace ? workspaceTracker.current : nil)
+        let shouldRetry = (allowRetry ?? request.isSafeRead) && request.isSafeRead && transportFactory != nil
+        let maxAttempts = shouldRetry ? (1 + configuration.maxReadRetries) : 1
+        let effectiveTimeout = timeout ?? configuration.requestTimeout
+
+        if let resolvedExpectedWorkspace, request.requiresWorkspaceVerification {
+            try await verifyWorkspaceMatches(resolvedExpectedWorkspace, timeout: effectiveTimeout)
+        }
+
+        var attempt = 0
+        while true {
+            attempt += 1
+            if Task.isCancelled {
+                throw MxrError.cancelled
+            }
+            try await enforceSelectionCurrent()
+            let transport = try await ensureConnectedTransport()
+            do {
+                return try await sendSingleCall(
+                    request,
+                    on: transport,
+                    expectedWorkspace: resolvedExpectedWorkspace,
+                    timeout: effectiveTimeout
+                )
+            } catch let error as MxrError {
+                let isDisconnect: Bool
+                switch error {
+                case .transport, .unreachable:
+                    isDisconnect = true
+                default:
+                    isDisconnect = false
+                }
+                if shouldRetry && attempt < maxAttempts && isDisconnect && !closed && !Task.isCancelled {
+                    try await enforceSelectionCurrent()
+                    try await reconnectNow()
+                    continue
+                }
+                throw error
+            }
+        }
+    }
+
+    private func verifyWorkspaceMatches(
+        _ expected: MxrWorkspaceIdentity,
+        timeout: TimeInterval
+    ) async throws {
+        if let observed = observedDaemonWorkspace, observed != expected {
+            throw MxrError.workspaceConflict(
+                message: "Connected daemon serves a different workspace.",
+                expected: expected,
+                actual: observed
+            )
+        }
+        let transport = try await ensureConnectedTransport()
+        if let data = try? await sendSingleCall(
+            .getArchiveWorkspace,
+            on: transport,
+            expectedWorkspace: nil,
+            timeout: timeout
+        ), case .archiveWorkspace(let actual) = data {
+            observedDaemonWorkspace = actual
+            if actual != expected {
+                throw MxrError.workspaceConflict(
+                    message: "Connected daemon serves a different workspace.",
+                    expected: expected,
+                    actual: actual
+                )
+            }
+        }
+    }
+
+    private func ensureConnectedTransport() async throws -> any MxrIPCFrameTransport {
+        guard !closed else {
+            throw MxrError.transport(message: "IPC connection is closed.")
+        }
+        if let activeTransport {
+            return activeTransport
+        }
+        guard transportFactory != nil else {
+            throw MxrError.transport(message: "IPC connection is closed.")
+        }
+        try await reconnectNow()
+        guard let activeTransport else {
+            throw MxrError.transport(message: "Could not reconnect IPC transport.")
+        }
+        return activeTransport
+    }
+
+    private func reconnectNow() async throws {
+        guard !closed else {
+            throw MxrError.transport(message: "IPC connection is closed.")
+        }
+        guard let transportFactory else {
+            throw MxrError.transport(message: "IPC transport cannot reconnect.")
+        }
+        try await enforceSelectionCurrent()
+        let oldTransport = activeTransport
+        activeTransport = nil
+        readerTask?.cancel()
+        readerTask = nil
+        await oldTransport?.close()
+
+        let freshTransport = try await transportFactory()
+        activeTransport = freshTransport
+        do {
+            try await performHandshake(on: freshTransport, emitConnected: true)
+        } catch {
+            if activeTransport.map({ ObjectIdentifier($0 as AnyObject) }) == ObjectIdentifier(freshTransport as AnyObject) {
+                activeTransport = nil
+            }
+            await freshTransport.close()
+            throw error
+        }
+    }
+
+    private func sendSingleCall(
+        _ request: MxrIPCRequest,
+        on transport: any MxrIPCFrameTransport,
+        expectedWorkspace: MxrWorkspaceIdentity?,
+        timeout: TimeInterval
+    ) async throws -> MxrIPCResponseData {
         let id = nextID
         nextID &+= 1
-        let pinnedWorkspace = expectedWorkspace ?? (configuration.enforceWorkspace ? workspaceTracker.current : nil)
         let message = MxrIPCMessage(
             id: id,
             source: configuration.clientKind,
             payload: .request(request),
-            expectedWorkspace: pinnedWorkspace
+            expectedWorkspace: expectedWorkspace
         )
         let wireData = try encodeMessage(message)
-        let effectiveTimeout = timeout ?? configuration.requestTimeout
 
         return try await withThrowingTaskGroup(of: MxrIPCResponseData.self) { group in
             group.addTask {
-                try await self.sendAndAwaitResponse(id: id, wireData: wireData)
+                try await self.sendAndAwaitResponse(id: id, wireData: wireData, on: transport)
             }
             group.addTask {
                 do {
-                    try await Task.sleep(for: .seconds(effectiveTimeout))
+                    try await Task.sleep(for: .seconds(timeout))
                 } catch is CancellationError {
                     throw MxrError.cancelled
                 }
-                await self.cancelPending(id: id, with: MxrError.timeout(seconds: effectiveTimeout))
-                throw MxrError.timeout(seconds: effectiveTimeout)
+                await self.cancelPending(id: id, with: MxrError.timeout(seconds: timeout))
+                throw MxrError.timeout(seconds: timeout)
             }
             guard let first = try await group.next() else {
                 throw MxrError.cancelled
@@ -323,10 +634,13 @@ public actor MxrIPCClient {
         }
     }
 
-    private func performHandshake() async throws {
-        try await withTimeout(seconds: configuration.handshakeTimeout) {
-            if let token = self.transport.authToken {
-                let authData = try await self.sendSetupRequest(.authenticate(token: token))
+    private func performHandshake(
+        on transport: any MxrIPCFrameTransport,
+        emitConnected: Bool
+    ) async throws {
+        try await withTimeout(seconds: configuration.handshakeTimeout, transport: transport) {
+            if let token = transport.authToken {
+                let authData = try await self.sendSetupRequest(.authenticate(token: token), on: transport)
                 guard case .authenticated = authData else {
                     throw MxrError.protocolMismatch(
                         serverVersion: 0,
@@ -341,7 +655,8 @@ public actor MxrIPCClient {
                     .declareClient(
                         kind: self.configuration.clientKind,
                         protocolVersion: self.configuration.protocolVersion
-                    )
+                    ),
+                    on: transport
                 )
                 guard case .ack = declareData else {
                     throw MxrError.protocolMismatch(
@@ -360,16 +675,19 @@ public actor MxrIPCClient {
                 }
                 throw error
             }
-
-            if self.configuration.localReadsOnly {
-                return
-            }
         }
 
-        startReaderLoop()
+        let connectionID = UUID()
+        activeConnectionID = connectionID
+        startReaderLoop(connectionID: connectionID, transport: transport)
 
         if configuration.localReadsOnly {
-            let restrictData = try await call(.restrictToLocalReads, timeout: configuration.handshakeTimeout)
+            let restrictData = try await sendSingleCall(
+                .restrictToLocalReads,
+                on: transport,
+                expectedWorkspace: nil,
+                timeout: configuration.handshakeTimeout
+            )
             guard case .ack = restrictData else {
                 throw MxrError.protocolMismatch(
                     serverVersion: 0,
@@ -381,11 +699,27 @@ public actor MxrIPCClient {
 
         let serverVersion: Int
         do {
-            let identity = try await daemonIdentity()
+            let identityData = try await sendSingleCall(
+                .getDaemonIdentity,
+                on: transport,
+                expectedWorkspace: nil,
+                timeout: configuration.handshakeTimeout
+            )
+            guard case .daemonIdentity(let identity) = identityData else {
+                throw MxrError.decoding(message: "Unexpected response to GetDaemonIdentity.")
+            }
             serverVersion = identity.protocol_version
         } catch let error as MxrError {
             if case .daemon = error {
-                let currentStatus = try await status()
+                let statusData = try await sendSingleCall(
+                    .getStatus,
+                    on: transport,
+                    expectedWorkspace: nil,
+                    timeout: configuration.handshakeTimeout
+                )
+                guard case .status(let currentStatus) = statusData else {
+                    throw MxrError.decoding(message: "Unexpected response to GetStatus.")
+                }
                 serverVersion = currentStatus.protocol_version
             } else {
                 throw error
@@ -405,9 +739,15 @@ public actor MxrIPCClient {
             )
         }
 
-        if let workspace = try? await archiveWorkspace() {
+        if let wsData = try? await sendSingleCall(
+            .getArchiveWorkspace,
+            on: transport,
+            expectedWorkspace: nil,
+            timeout: configuration.handshakeTimeout
+        ), case .archiveWorkspace(let workspace) = wsData {
+            observedDaemonWorkspace = workspace
             if configuration.enforceWorkspace,
-               let expected = workspaceTracker.current,
+               let expected = pinnedWorkspace ?? workspaceTracker.current,
                expected != workspace {
                 throw MxrError.workspaceConflict(
                     message: "Connected daemon serves a different workspace.",
@@ -420,10 +760,15 @@ public actor MxrIPCClient {
         }
 
         try await enforceSelectionCurrent()
-        emit(.connected)
+        if emitConnected {
+            emit(.connected)
+        }
     }
 
-    private func sendSetupRequest(_ request: MxrIPCRequest) async throws -> MxrIPCResponseData {
+    private func sendSetupRequest(
+        _ request: MxrIPCRequest,
+        on transport: any MxrIPCFrameTransport
+    ) async throws -> MxrIPCResponseData {
         let message = MxrIPCMessage(
             id: 0,
             source: configuration.clientKind,
@@ -439,17 +784,19 @@ public actor MxrIPCClient {
         return try unwrapResponse(response)
     }
 
-    private func startReaderLoop() {
+    private func startReaderLoop(connectionID: UUID, transport: any MxrIPCFrameTransport) {
+        readerTask?.cancel()
         readerTask = Task { [weak self] in
             guard let self else { return }
-            await self.runReaderLoop()
+            await self.runReaderLoop(connectionID: connectionID, transport: transport)
         }
     }
 
-    private func runReaderLoop() async {
-        while !Task.isCancelled && !closed {
+    private func runReaderLoop(connectionID: UUID, transport: any MxrIPCFrameTransport) async {
+        while !Task.isCancelled && !closed && activeConnectionID == connectionID {
             do {
                 let bytes = try await transport.receiveFrame()
+                guard activeConnectionID == connectionID else { break }
                 let message = try decodeMessage(bytes)
                 switch message.payload {
                 case .response(let response):
@@ -477,41 +824,102 @@ public actor MxrIPCClient {
             } catch is CancellationError {
                 break
             } catch let error as MxrError {
-                await failConnection(with: error)
+                await handleTransportFailure(connectionID: connectionID, transport: transport, error: error)
                 break
             } catch {
-                await failConnection(with: .transport(message: error.localizedDescription))
+                await handleTransportFailure(
+                    connectionID: connectionID,
+                    transport: transport,
+                    error: .transport(message: error.localizedDescription)
+                )
                 break
             }
         }
     }
 
-    private func failConnection(with error: MxrError) async {
-        guard !closed else { return }
-        closed = true
+    private func handleTransportFailure(
+        connectionID: UUID,
+        transport: any MxrIPCFrameTransport,
+        error: MxrError
+    ) async {
+        guard !closed, activeConnectionID == connectionID else { return }
+        activeTransport = nil
         readerTask = nil
         await transport.close()
+
         let waiting = pending
         pending.removeAll()
         for (_, continuation) in waiting {
             continuation.resume(throwing: error)
         }
+
         emit(.disconnected(error))
-        let subscribers = eventSubscribers
-        eventSubscribers.removeAll()
-        for (_, subscriber) in subscribers {
-            subscriber.finish()
+
+        if transportFactory == nil {
+            closed = true
+            let subscribers = eventSubscribers
+            eventSubscribers.removeAll()
+            for (_, subscriber) in subscribers {
+                subscriber.finish()
+            }
+            return
+        }
+
+        if !eventSubscribers.isEmpty {
+            scheduleBackgroundReconnect()
         }
     }
 
-    private func sendAndAwaitResponse(id: UInt64, wireData: Data) async throws -> MxrIPCResponseData {
+    private func scheduleBackgroundReconnect() {
+        guard !closed, transportFactory != nil, reconnectTask == nil, !eventSubscribers.isEmpty else {
+            return
+        }
+        reconnectTask = Task { [weak self] in
+            guard let self else { return }
+            await self.runReconnectLoop()
+        }
+    }
+
+    private func runReconnectLoop() async {
+        defer { reconnectTask = nil }
+        var backoff = configuration.reconnectInitialBackoff
+        while !Task.isCancelled && !closed && !eventSubscribers.isEmpty && activeTransport == nil {
+            do {
+                try await Task.sleep(for: .seconds(backoff))
+            } catch {
+                break
+            }
+            if Task.isCancelled || closed || eventSubscribers.isEmpty || activeTransport != nil {
+                break
+            }
+            do {
+                try await reconnectNow()
+                break
+            } catch let error as MxrError {
+                if error.isTerminalAuthOrProtocol {
+                    await close()
+                    break
+                }
+                emit(.disconnected(error))
+            } catch {
+                emit(.disconnected(.transport(message: error.localizedDescription)))
+            }
+            backoff = min(configuration.reconnectMaxBackoff, backoff * 2.0)
+        }
+    }
+
+    private func sendAndAwaitResponse(
+        id: UInt64,
+        wireData: Data,
+        on transport: any MxrIPCFrameTransport
+    ) async throws -> MxrIPCResponseData {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 pending[id] = continuation
                 Task { [weak self] in
                     guard let self else { return }
                     do {
-                        try await self.transport.sendFrame(wireData)
+                        try await transport.sendFrame(wireData)
                     } catch {
                         await self.cancelPending(id: id, with: error)
                     }
@@ -538,6 +946,10 @@ public actor MxrIPCClient {
 
     private func removeSubscriber(_ id: UUID) {
         eventSubscribers.removeValue(forKey: id)
+        if eventSubscribers.isEmpty {
+            reconnectTask?.cancel()
+            reconnectTask = nil
+        }
     }
 
     private func encodeMessage(_ message: MxrIPCMessage) throws -> Data {
@@ -564,8 +976,8 @@ public actor MxrIPCClient {
             if code == "workspace_conflict" || code == "workspace_owner_required" {
                 throw MxrError.workspaceConflict(
                     message: message,
-                    expected: workspaceTracker.current,
-                    actual: nil
+                    expected: pinnedWorkspace ?? workspaceTracker.current,
+                    actual: observedDaemonWorkspace
                 )
             }
             if kind == .auth {
@@ -579,7 +991,8 @@ public actor MxrIPCClient {
         do {
             try Self.verifySelection(
                 statePath: selectionStatePath,
-                expectedGeneration: selectionGeneration
+                expectedGeneration: selectionGeneration,
+                expectedState: selectionState
             )
         } catch let error as MxrError {
             if case .selectionChanged = error {
@@ -590,10 +1003,15 @@ public actor MxrIPCClient {
         }
     }
 
-    private static func verifySelection(statePath: String?, expectedGeneration: UInt64?) throws {
+    private static func verifySelection(
+        statePath: String?,
+        expectedGeneration: UInt64?,
+        expectedState: MxrSavedConnectionState?
+    ) throws {
         let current = try MxrDaemonDiscovery.selectionIsCurrent(
             statePath: statePath,
-            expectedGeneration: expectedGeneration
+            expectedGeneration: expectedGeneration,
+            expectedState: expectedState
         )
         if !current {
             throw MxrError.selectionChanged(
@@ -604,10 +1022,10 @@ public actor MxrIPCClient {
 
     private func withTimeout<T: Sendable>(
         seconds: TimeInterval,
+        transport: any MxrIPCFrameTransport,
         operation: @escaping @Sendable () async throws -> T
     ) async throws -> T {
-        let transport = self.transport
-        return try await withTaskCancellationHandler {
+        try await withTaskCancellationHandler {
             try await withThrowingTaskGroup(of: T.self) { group in
                 group.addTask {
                     try await operation()

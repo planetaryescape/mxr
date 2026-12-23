@@ -125,8 +125,25 @@ public final class MxrURLSessionSSETransport: MxrSSELineTransport, @unchecked Se
         let stream = AsyncThrowingStream<String, Error> { continuation in
             let readerTask = Task {
                 do {
-                    for try await line in bytes.lines {
-                        continuation.yield(line)
+                    var lineBytes: [UInt8] = []
+                    lineBytes.reserveCapacity(256)
+                    for try await byte in bytes {
+                        if byte == 0x0A {
+                            if lineBytes.last == 0x0D {
+                                lineBytes.removeLast()
+                            }
+                            let line = String(decoding: lineBytes, as: UTF8.self)
+                            lineBytes.removeAll(keepingCapacity: true)
+                            continuation.yield(line)
+                        } else {
+                            lineBytes.append(byte)
+                        }
+                    }
+                    if !lineBytes.isEmpty {
+                        if lineBytes.last == 0x0D {
+                            lineBytes.removeLast()
+                        }
+                        continuation.yield(String(decoding: lineBytes, as: UTF8.self))
                     }
                     continuation.finish()
                 } catch is CancellationError {

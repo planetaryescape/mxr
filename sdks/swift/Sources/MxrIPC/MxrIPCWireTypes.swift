@@ -101,11 +101,21 @@ public enum MxrIPCRequest: Sendable, Equatable {
         offset: UInt32 = 0,
         labelRole: String? = nil
     )
+    case listThreads(
+        accountID: String? = nil,
+        labelID: String? = nil,
+        limit: UInt32 = 50,
+        offset: UInt32 = 0,
+        sort: String? = nil,
+        labelRole: String? = nil
+    )
     case getEnvelope(messageID: String)
     case getBody(messageID: String)
     case getThread(threadID: String, limit: UInt32? = nil)
     case listLabels(accountID: String? = nil, allAccounts: Bool = false)
+    case createLabel(name: String, color: String? = nil, accountID: String? = nil)
     case systemMailboxCounts(accountID: String? = nil)
+    case count(query: String, accountID: String? = nil, mode: String? = nil)
     case search(
         query: String,
         limit: UInt32 = 50,
@@ -116,6 +126,13 @@ public enum MxrIPCRequest: Sendable, Equatable {
         explain: Bool = false,
         limitFromConfig: Bool = false
     )
+    case previewArchive(identity: MxrArchiveIdentity, mutation: MxrMutationCommand)
+    case submitArchive(identity: MxrArchiveIdentity, reviewID: String, mutation: MxrMutationCommand)
+    case getArchiveOperation(identity: MxrArchiveIdentity)
+    case listJobs
+    case getJob(jobID: String)
+    case getAttachmentTransferMetadata(messageID: String, attachmentID: String)
+    case readAttachmentChunk(messageID: String, attachmentID: String, offset: UInt64, length: UInt32)
     case getEventChanges(since: String? = nil, limit: UInt32? = nil)
     case raw(cmd: String, fields: [String: MxrJSONValue], isSafeRead: Bool = false)
 
@@ -127,17 +144,25 @@ public enum MxrIPCRequest: Sendable, Equatable {
             .getArchiveWorkspace,
             .listAccounts,
             .listEnvelopes,
+            .listThreads,
             .getEnvelope,
             .getBody,
             .getThread,
             .listLabels,
             .systemMailboxCounts,
+            .count,
             .search,
+            .previewArchive,
+            .getArchiveOperation,
+            .listJobs,
+            .getJob,
+            .getAttachmentTransferMetadata,
+            .readAttachmentChunk,
             .getEventChanges:
             return true
         case .raw(_, _, let isSafeRead):
             return isSafeRead
-        case .declareClient, .restrictToLocalReads, .authenticate:
+        case .declareClient, .restrictToLocalReads, .authenticate, .createLabel, .submitArchive:
             return false
         }
     }
@@ -153,18 +178,37 @@ public enum MxrIPCRequest: Sendable, Equatable {
         case .getArchiveWorkspace: return "GetArchiveWorkspace"
         case .listAccounts: return "ListAccounts"
         case .listEnvelopes: return "ListEnvelopes"
+        case .listThreads: return "ListThreads"
         case .getEnvelope: return "GetEnvelope"
         case .getBody: return "GetBody"
         case .getThread: return "GetThread"
         case .listLabels: return "ListLabels"
+        case .createLabel: return "CreateLabel"
         case .systemMailboxCounts: return "SystemMailboxCounts"
+        case .count: return "Count"
         case .search: return "Search"
+        case .previewArchive: return "PreviewArchive"
+        case .submitArchive: return "SubmitArchive"
+        case .getArchiveOperation: return "GetArchiveOperation"
+        case .listJobs: return "ListJobs"
+        case .getJob: return "GetJob"
+        case .getAttachmentTransferMetadata: return "GetAttachmentTransferMetadata"
+        case .readAttachmentChunk: return "ReadAttachmentChunk"
         case .getEventChanges: return "GetEventChanges"
         case .raw(let cmd, _, _): return cmd
         }
     }
 
-    fileprivate func wireObject() -> [String: MxrJSONValue] {
+    var requiresWorkspaceVerification: Bool {
+        switch self {
+        case .declareClient, .restrictToLocalReads, .authenticate, .ping, .getStatus, .getDaemonIdentity, .getArchiveWorkspace:
+            return false
+        default:
+            return true
+        }
+    }
+
+    fileprivate func wireObject() throws -> [String: MxrJSONValue] {
         var object: [String: MxrJSONValue] = [
             "type": .string("Request"),
             "cmd": .string(commandName)
@@ -173,7 +217,7 @@ public enum MxrIPCRequest: Sendable, Equatable {
         case .declareClient(let kind, let protocolVersion):
             object["kind"] = .string(kind.rawValue)
             object["protocol_version"] = .integer(Int64(protocolVersion))
-        case .restrictToLocalReads, .ping, .getStatus, .getDaemonIdentity, .getArchiveWorkspace, .listAccounts:
+        case .restrictToLocalReads, .ping, .getStatus, .getDaemonIdentity, .getArchiveWorkspace, .listAccounts, .listJobs:
             break
         case .authenticate(let token):
             object["token"] = .string(token)
@@ -182,6 +226,17 @@ public enum MxrIPCRequest: Sendable, Equatable {
             object["account_id"] = accountID.map { .string($0) } ?? .null
             object["limit"] = .integer(Int64(limit))
             object["offset"] = .integer(Int64(offset))
+            if let labelRole {
+                object["label_role"] = .string(labelRole)
+            }
+        case .listThreads(let accountID, let labelID, let limit, let offset, let sort, let labelRole):
+            object["account_id"] = accountID.map { .string($0) } ?? .null
+            object["label_id"] = labelID.map { .string($0) } ?? .null
+            object["limit"] = .integer(Int64(limit))
+            object["offset"] = .integer(Int64(offset))
+            if let sort {
+                object["sort"] = .string(sort)
+            }
             if let labelRole {
                 object["label_role"] = .string(labelRole)
             }
@@ -199,8 +254,16 @@ public enum MxrIPCRequest: Sendable, Equatable {
             if allAccounts {
                 object["all_accounts"] = .bool(true)
             }
+        case .createLabel(let name, let color, let accountID):
+            object["name"] = .string(name)
+            object["color"] = color.map { .string($0) } ?? .null
+            object["account_id"] = accountID.map { .string($0) } ?? .null
         case .systemMailboxCounts(let accountID):
             object["account_id"] = accountID.map { .string($0) } ?? .null
+        case .count(let query, let accountID, let mode):
+            object["query"] = .string(query)
+            object["account_id"] = accountID.map { .string($0) } ?? .null
+            object["mode"] = mode.map { .string($0) } ?? .null
         case .search(let query, let limit, let offset, let accountID, let mode, let sort, let explain, let limitFromConfig):
             object["query"] = .string(query)
             object["limit"] = .integer(Int64(limit))
@@ -214,6 +277,25 @@ public enum MxrIPCRequest: Sendable, Equatable {
             if limitFromConfig {
                 object["limit_from_config"] = .bool(true)
             }
+        case .previewArchive(let identity, let mutation):
+            object["identity"] = try Self.toJSONValue(identity)
+            object["mutation"] = try Self.toJSONValue(mutation)
+        case .submitArchive(let identity, let reviewID, let mutation):
+            object["identity"] = try Self.toJSONValue(identity)
+            object["review_id"] = .string(reviewID)
+            object["mutation"] = try Self.toJSONValue(mutation)
+        case .getArchiveOperation(let identity):
+            object["identity"] = try Self.toJSONValue(identity)
+        case .getJob(let jobID):
+            object["job_id"] = .string(jobID)
+        case .getAttachmentTransferMetadata(let messageID, let attachmentID):
+            object["message_id"] = .string(messageID)
+            object["attachment_id"] = .string(attachmentID)
+        case .readAttachmentChunk(let messageID, let attachmentID, let offset, let length):
+            object["message_id"] = .string(messageID)
+            object["attachment_id"] = .string(attachmentID)
+            object["offset"] = .integer(Int64(offset))
+            object["length"] = .integer(Int64(length))
         case .getEventChanges(let since, let limit):
             if let since {
                 object["since"] = .string(since)
@@ -229,9 +311,14 @@ public enum MxrIPCRequest: Sendable, Equatable {
         return object
     }
 
+    private static func toJSONValue<T: Encodable>(_ value: T) throws -> MxrJSONValue {
+        let data = try MxrJSON.makeEncoder().encode(value)
+        return try MxrJSON.makeDecoder().decode(MxrJSONValue.self, from: data)
+    }
+
     fileprivate func encodeTaggedPayload(to encoder: Encoder) throws {
         var single = encoder.singleValueContainer()
-        try single.encode(wireObject())
+        try single.encode(try wireObject())
     }
 }
 
@@ -273,6 +360,15 @@ extension MxrIPCRequest: Codable {
             self = .getArchiveWorkspace
         case "ListAccounts":
             self = .listAccounts
+        case "ListJobs":
+            self = .listJobs
+        case "GetJob":
+            guard let jobID = object["job_id"]?.stringValue else {
+                throw DecodingError.dataCorrupted(
+                    DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Missing GetJob job_id.")
+                )
+            }
+            self = .getJob(jobID: jobID)
         default:
             var fields = object
             fields.removeValue(forKey: "type")
@@ -282,7 +378,7 @@ extension MxrIPCRequest: Codable {
     }
 
     public func encode(to encoder: Encoder) throws {
-        var object = wireObject()
+        var object = try wireObject()
         object.removeValue(forKey: "type")
         var single = encoder.singleValueContainer()
         try single.encode(object)
@@ -549,6 +645,145 @@ public struct MxrIPCEnvelope: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+public struct MxrIPCThread: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let account_id: String
+    public let subject: String
+    public let participants: [MxrAddress]
+    public let message_count: UInt32
+    public let unread_count: UInt32
+    public let latest_date: Date
+    public let snippet: String
+    public let message_ids: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case id, account_id, subject, participants, message_count, unread_count, latest_date, snippet, message_ids
+    }
+
+    public init(
+        id: String,
+        account_id: String,
+        subject: String,
+        participants: [MxrAddress] = [],
+        message_count: UInt32 = 0,
+        unread_count: UInt32 = 0,
+        latest_date: Date,
+        snippet: String = "",
+        message_ids: [String] = []
+    ) {
+        self.id = id
+        self.account_id = account_id
+        self.subject = subject
+        self.participants = participants
+        self.message_count = message_count
+        self.unread_count = unread_count
+        self.latest_date = latest_date
+        self.snippet = snippet
+        self.message_ids = message_ids
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        account_id = try container.decode(String.self, forKey: .account_id)
+        subject = try container.decodeIfPresent(String.self, forKey: .subject) ?? ""
+        participants = try container.decodeIfPresent([MxrAddress].self, forKey: .participants) ?? []
+        message_count = try container.decodeIfPresent(UInt32.self, forKey: .message_count) ?? 0
+        unread_count = try container.decodeIfPresent(UInt32.self, forKey: .unread_count) ?? 0
+        latest_date = try container.decode(Date.self, forKey: .latest_date)
+        snippet = try container.decodeIfPresent(String.self, forKey: .snippet) ?? ""
+        message_ids = try container.decodeIfPresent([String].self, forKey: .message_ids) ?? []
+    }
+}
+
+public struct MxrIPCThreadDetail: Codable, Sendable, Equatable {
+    public let thread: MxrIPCThread
+    public let messages: [MxrIPCEnvelope]
+
+    public init(thread: MxrIPCThread, messages: [MxrIPCEnvelope]) {
+        self.thread = thread
+        self.messages = messages
+    }
+}
+
+public struct MxrIPCAttachmentMeta: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let message_id: String
+    public let filename: String
+    public let mime_type: String
+    public let content_id: String?
+    public let content_location: String?
+    public let size_bytes: UInt64
+    public let provider_id: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, message_id, filename, mime_type, content_id, content_location, size_bytes, provider_id
+    }
+
+    public init(
+        id: String,
+        message_id: String,
+        filename: String,
+        mime_type: String,
+        content_id: String? = nil,
+        content_location: String? = nil,
+        size_bytes: UInt64 = 0,
+        provider_id: String = ""
+    ) {
+        self.id = id
+        self.message_id = message_id
+        self.filename = filename
+        self.mime_type = mime_type
+        self.content_id = content_id
+        self.content_location = content_location
+        self.size_bytes = size_bytes
+        self.provider_id = provider_id
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        message_id = try container.decodeIfPresent(String.self, forKey: .message_id) ?? ""
+        filename = try container.decodeIfPresent(String.self, forKey: .filename) ?? ""
+        mime_type = try container.decodeIfPresent(String.self, forKey: .mime_type) ?? "application/octet-stream"
+        content_id = try container.decodeIfPresent(String.self, forKey: .content_id)
+        content_location = try container.decodeIfPresent(String.self, forKey: .content_location)
+        size_bytes = try container.decodeIfPresent(UInt64.self, forKey: .size_bytes) ?? 0
+        provider_id = try container.decodeIfPresent(String.self, forKey: .provider_id) ?? ""
+    }
+}
+
+public struct MxrIPCMessageBody: Codable, Sendable, Equatable {
+    public let message_id: String
+    public let text_plain: String?
+    public let text_html: String?
+    public let attachments: [MxrIPCAttachmentMeta]
+
+    enum CodingKeys: String, CodingKey {
+        case message_id, text_plain, text_html, attachments
+    }
+
+    public init(
+        message_id: String,
+        text_plain: String? = nil,
+        text_html: String? = nil,
+        attachments: [MxrIPCAttachmentMeta] = []
+    ) {
+        self.message_id = message_id
+        self.text_plain = text_plain
+        self.text_html = text_html
+        self.attachments = attachments
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        message_id = try container.decode(String.self, forKey: .message_id)
+        text_plain = try container.decodeIfPresent(String.self, forKey: .text_plain)
+        text_html = try container.decodeIfPresent(String.self, forKey: .text_html)
+        attachments = try container.decodeIfPresent([MxrIPCAttachmentMeta].self, forKey: .attachments) ?? []
+    }
+}
+
 public struct MxrIPCLabel: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let account_id: String
@@ -625,14 +860,25 @@ public enum MxrIPCResponseData: Codable, Sendable, Equatable {
     case archiveWorkspace(MxrWorkspaceIdentity)
     case accounts([MxrIPCAccountSummary])
     case envelopes([MxrIPCEnvelope])
+    case threads([MxrIPCThread])
+    case thread(MxrIPCThreadDetail)
+    case body(MxrIPCMessageBody)
     case labels([MxrIPCLabel])
+    case label(MxrIPCLabel)
     case systemMailboxCounts([MxrIPCSystemMailboxCount])
+    case count(UInt32)
     case searchResults(MxrIPCSearchResults)
+    case archiveOperation(MxrArchiveOperation)
+    case jobs([MxrJob])
+    case job(MxrJob)
+    case attachmentTransferMetadata(MxrAttachmentTransferMeta)
+    case attachmentChunk(MxrAttachmentChunk)
     case eventChanges(MxrLiveChangesResponse)
     case raw(kind: String, fields: [String: MxrJSONValue])
 
     private enum KindKey: String, CodingKey {
-        case kind, workspace, accounts, envelopes, labels, mailboxes
+        case kind, workspace, accounts, envelopes, threads, body, labels, label, mailboxes
+        case count, operation, jobs, job, metadata, chunk
     }
 
     public init(from decoder: Decoder) throws {
@@ -655,12 +901,32 @@ public enum MxrIPCResponseData: Codable, Sendable, Equatable {
             self = .accounts(try container.decode([MxrIPCAccountSummary].self, forKey: .accounts))
         case "Envelopes":
             self = .envelopes(try container.decode([MxrIPCEnvelope].self, forKey: .envelopes))
+        case "Threads":
+            self = .threads(try container.decode([MxrIPCThread].self, forKey: .threads))
+        case "Thread":
+            self = .thread(try MxrIPCThreadDetail(from: decoder))
+        case "Body":
+            self = .body(try container.decode(MxrIPCMessageBody.self, forKey: .body))
         case "Labels":
             self = .labels(try container.decode([MxrIPCLabel].self, forKey: .labels))
+        case "Label":
+            self = .label(try container.decode(MxrIPCLabel.self, forKey: .label))
         case "SystemMailboxCounts":
             self = .systemMailboxCounts(try container.decode([MxrIPCSystemMailboxCount].self, forKey: .mailboxes))
+        case "Count":
+            self = .count(try container.decode(UInt32.self, forKey: .count))
         case "SearchResults":
             self = .searchResults(try MxrIPCSearchResults(from: decoder))
+        case "ArchiveOperation":
+            self = .archiveOperation(try container.decode(MxrArchiveOperation.self, forKey: .operation))
+        case "Jobs":
+            self = .jobs(try container.decode([MxrJob].self, forKey: .jobs))
+        case "Job":
+            self = .job(try container.decode(MxrJob.self, forKey: .job))
+        case "AttachmentTransferMetadata":
+            self = .attachmentTransferMetadata(try container.decode(MxrAttachmentTransferMeta.self, forKey: .metadata))
+        case "AttachmentChunk":
+            self = .attachmentChunk(try container.decode(MxrAttachmentChunk.self, forKey: .chunk))
         case "EventChanges":
             self = .eventChanges(try MxrLiveChangesResponse(from: decoder))
         default:
@@ -696,16 +962,54 @@ public enum MxrIPCResponseData: Codable, Sendable, Equatable {
             var container = encoder.container(keyedBy: KindKey.self)
             try container.encode("Envelopes", forKey: .kind)
             try container.encode(envelopes, forKey: .envelopes)
+        case .threads(let threads):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("Threads", forKey: .kind)
+            try container.encode(threads, forKey: .threads)
+        case .thread(let detail):
+            try encodeTagged(kind: "Thread", value: detail, to: encoder)
+        case .body(let body):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("Body", forKey: .kind)
+            try container.encode(body, forKey: .body)
         case .labels(let labels):
             var container = encoder.container(keyedBy: KindKey.self)
             try container.encode("Labels", forKey: .kind)
             try container.encode(labels, forKey: .labels)
+        case .label(let label):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("Label", forKey: .kind)
+            try container.encode(label, forKey: .label)
         case .systemMailboxCounts(let mailboxes):
             var container = encoder.container(keyedBy: KindKey.self)
             try container.encode("SystemMailboxCounts", forKey: .kind)
             try container.encode(mailboxes, forKey: .mailboxes)
+        case .count(let count):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("Count", forKey: .kind)
+            try container.encode(count, forKey: .count)
         case .searchResults(let results):
             try encodeTagged(kind: "SearchResults", value: results, to: encoder)
+        case .archiveOperation(let operation):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("ArchiveOperation", forKey: .kind)
+            try container.encode(operation, forKey: .operation)
+        case .jobs(let jobs):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("Jobs", forKey: .kind)
+            try container.encode(jobs, forKey: .jobs)
+        case .job(let job):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("Job", forKey: .kind)
+            try container.encode(job, forKey: .job)
+        case .attachmentTransferMetadata(let metadata):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("AttachmentTransferMetadata", forKey: .kind)
+            try container.encode(metadata, forKey: .metadata)
+        case .attachmentChunk(let chunk):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("AttachmentChunk", forKey: .kind)
+            try container.encode(chunk, forKey: .chunk)
         case .eventChanges(let changes):
             try encodeTagged(kind: "EventChanges", value: changes, to: encoder)
         case .raw(let kind, var fields):

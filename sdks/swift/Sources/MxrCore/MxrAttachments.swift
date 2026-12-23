@@ -43,6 +43,34 @@ public struct MxrAttachmentChunk: Codable, Sendable, Equatable {
     }
 }
 
+public struct MxrDownloadedAttachment: Sendable, Equatable {
+    public let messageID: String
+    public let attachmentID: String
+    public let filename: String
+    public let mimeType: String
+    public let lengthBytes: UInt64
+    public let sha256: String
+    public let data: Data
+
+    public init(
+        messageID: String,
+        attachmentID: String,
+        filename: String,
+        mimeType: String,
+        lengthBytes: UInt64,
+        sha256: String,
+        data: Data
+    ) {
+        self.messageID = messageID
+        self.attachmentID = attachmentID
+        self.filename = filename
+        self.mimeType = mimeType
+        self.lengthBytes = lengthBytes
+        self.sha256 = sha256
+        self.data = data
+    }
+}
+
 public struct MxrUploadedAttachment: Codable, Sendable, Equatable {
     public let draft_id: String
     public let revision: Int64

@@ -15,6 +15,7 @@ public actor MxrHTTPClient {
     public let decoder: JSONDecoder
     public let encoder: JSONEncoder
     private var credentialEpoch: UInt64 = 0
+    private var localTokenRefreshTask: Task<String, Error>?
     var inlineETags: [String: String] = [:]
     private var workspaceObserver: (@Sendable (MxrCredentials) -> Void)?
 
@@ -46,11 +47,29 @@ public actor MxrHTTPClient {
         self.encoder = MxrJSON.makeEncoder()
     }
 
+    public func forWorkspace(_ workspace: MxrWorkspaceIdentity) throws -> MxrHTTPClient {
+        let creds = try requireCredentials()
+        var pinnedConfig = configuration
+        pinnedConfig.enforceWorkspace = true
+        let updatedCreds = creds.updatingWorkspace(
+            id: workspace.workspace_id,
+            generation: workspace.recovery_generation
+        )
+        return MxrHTTPClient(
+            credentials: updatedCreds,
+            configuration: pinnedConfig,
+            workspaceTracker: MxrWorkspaceTracker(initial: workspace),
+            transport: transport
+        )
+    }
+
     public func updateCredentials(_ newCredentials: MxrCredentials?) {
         let changed = credentials != newCredentials
         credentials = newCredentials
         if changed {
             credentialEpoch &+= 1
+            localTokenRefreshTask?.cancel()
+            localTokenRefreshTask = nil
         }
         if let workspace = newCredentials?.workspaceIdentity {
             workspaceTracker.reset(to: workspace)
@@ -67,17 +86,24 @@ public actor MxrHTTPClient {
         credentialStorage.withLock { $0 }
     }
 
-    public func checkHealth(serverURL: String) async throws -> MxrHealthResponse {
+    public func checkHealth(
+        serverURL: String,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrHealthResponse {
         let base = try MxrURLBuilder.normalizeBaseURL(serverURL)
         let url = try MxrURLBuilder.buildURL(base: base, path: "/api/v1/health")
         let request = MxrHTTPRequest(
             method: .get,
             url: url,
-            headers: ["Accept": "application/json"]
+            headers: ["Accept": "application/json"],
+            timeout: timeout
         )
         let response = try await sendRaw(request, captureWorkspace: false, allowRetry: true)
         let health = try decode(MxrHealthResponse.self, from: response.data)
-        if !MxrProtocol.isServerVersionSupported(health.protocol_version) {
+        guard MxrProtocol.isCompatible(
+            remoteCurrent: health.protocol_version,
+            remoteMin: health.min_protocol_version
+        ) else {
             throw MxrError.protocolMismatch(
                 serverVersion: health.protocol_version,
                 requiredMin: MxrProtocol.minSupportedVersion
@@ -86,13 +112,17 @@ public actor MxrHTTPClient {
         return health
     }
 
-    public func fetchLocalDebugToken(serverURL: String) async throws -> String {
+    public func fetchLocalDebugToken(
+        serverURL: String,
+        timeout: TimeInterval? = nil
+    ) async throws -> String {
         let base = try MxrURLBuilder.normalizeBaseURL(serverURL)
         let url = try MxrURLBuilder.buildURL(base: base, path: "/api/v1/auth/local-token")
         let request = MxrHTTPRequest(
             method: .get,
             url: url,
-            headers: ["Accept": "application/json"]
+            headers: ["Accept": "application/json"],
+            timeout: timeout
         )
         let response = try await sendRaw(request, captureWorkspace: false, allowRetry: true)
         struct LocalTokenPayload: Decodable { let token: String }
@@ -120,7 +150,10 @@ public actor MxrHTTPClient {
 
         do {
             let ready: MxrRemoteReadyResponse = try await get("/api/v1/remote/ready")
-            if !MxrProtocol.isServerVersionSupported(ready.protocol_version) {
+            if !MxrProtocol.isCompatible(
+                remoteCurrent: ready.protocol_version,
+                remoteMin: ready.min_protocol_version
+            ) {
                 throw MxrError.protocolMismatch(
                     serverVersion: ready.protocol_version,
                     requiredMin: MxrProtocol.minSupportedVersion
@@ -179,34 +212,33 @@ public actor MxrHTTPClient {
         try await get("/api/v1/remote/ready")
     }
 
-    public func fetchAdminStatus() async throws -> MxrAdminStatusResponse {
-        try await get("/api/v1/admin/status")
+    public func fetchAdminStatus(timeout: TimeInterval? = nil) async throws -> MxrAdminStatusResponse {
+        try await get("/api/v1/admin/status", timeout: timeout)
     }
 
-    public func fetchArchiveWorkspace() async throws -> MxrWorkspaceIdentity {
-        struct WorkspaceEnvelope: Decodable { let workspace: MxrWorkspaceIdentity }
-        let env: WorkspaceEnvelope = try await get("/api/v1/mail/archive-operations/workspace")
+    public func fetchArchiveWorkspace(timeout: TimeInterval? = nil) async throws -> MxrWorkspaceIdentity {
+        struct WorkspaceEnvelope: Decodable, Sendable { let workspace: MxrWorkspaceIdentity }
+        let env: WorkspaceEnvelope = try await get("/api/v1/mail/archive-operations/workspace", timeout: timeout)
         return env.workspace
     }
 
-    public func fetchAccounts() async throws -> [MxrAccountSummary] {
-        let env: MxrAccountsEnvelope = try await get("/api/v1/platform/accounts")
+    public func fetchAccounts(timeout: TimeInterval? = nil) async throws -> [MxrAccountSummary] {
+        let env: MxrAccountsEnvelope = try await get("/api/v1/platform/accounts", timeout: timeout)
         return env.accounts
     }
 
-    public func fetchChanges(since cursor: String? = nil) async throws -> MxrLiveChangesResponse {
+    public func fetchChanges(since cursor: String? = nil, timeout: TimeInterval? = nil) async throws -> MxrLiveChangesResponse {
         var query: [URLQueryItem] = []
         if let cursor, !cursor.isEmpty {
             query.append(URLQueryItem(name: "since", value: cursor))
         }
-        return try await get("/api/v1/changes", query: query)
+        return try await get("/api/v1/changes", query: query, timeout: timeout)
     }
 
-    public func buildSSERequest(since cursor: String? = nil) throws -> URLRequest {
+    public func buildSSERequest(since cursor: String? = nil) async throws -> URLRequest {
+        try checkSelectionCurrent()
         try checkBinding()
-        guard let creds = credentials else {
-            throw MxrError.unauthorized(message: "Not signed in.")
-        }
+        let creds = try await ensureAccessTokenIfNeeded()
         let base = try MxrURLBuilder.normalizeBaseURL(creds.serverURL)
         var query: [URLQueryItem] = []
         if let cursor, !cursor.isEmpty {
@@ -216,7 +248,9 @@ public actor MxrHTTPClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
+        if !creds.accessToken.isEmpty {
+            request.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
+        }
         request.setValue(String(MxrProtocol.currentVersion), forHTTPHeaderField: MxrProtocol.protocolHeader)
         if configuration.enforceWorkspace, let wsHeader = resolvedWorkspaceHeader(for: creds) {
             request.setValue(wsHeader, forHTTPHeaderField: MxrProtocol.workspaceHeader)
@@ -230,37 +264,73 @@ public actor MxrHTTPClient {
 
     public func getRawData(
         segments: [String],
-        query: [URLQueryItem] = []
+        query: [URLQueryItem] = [],
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil,
+        allowRetry: Bool? = nil
     ) async throws -> Data {
-        let creds = try requireCredentials()
+        let creds = try await ensureAccessTokenIfNeeded()
         let base = try MxrURLBuilder.normalizeBaseURL(creds.serverURL)
         let url = try MxrURLBuilder.buildURL(base: base, pathSegments: segments, query: query)
-        return try await performGETRaw(url: url, creds: creds)
+        return try await performGETRaw(
+            url: url,
+            creds: creds,
+            timeout: timeout,
+            workspaceOverride: workspaceOverride,
+            allowRetry: allowRetry
+        )
     }
 
     public func getRawData(
         _ path: String,
-        query: [URLQueryItem] = []
+        query: [URLQueryItem] = [],
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil,
+        allowRetry: Bool? = nil
     ) async throws -> Data {
-        let creds = try requireCredentials()
+        let creds = try await ensureAccessTokenIfNeeded()
         let base = try MxrURLBuilder.normalizeBaseURL(creds.serverURL)
         let url = try MxrURLBuilder.buildURL(base: base, path: path, query: query)
-        return try await performGETRaw(url: url, creds: creds)
+        return try await performGETRaw(
+            url: url,
+            creds: creds,
+            timeout: timeout,
+            workspaceOverride: workspaceOverride,
+            allowRetry: allowRetry
+        )
     }
 
     public func get<T: Decodable & Sendable>(
         segments: [String],
-        query: [URLQueryItem] = []
+        query: [URLQueryItem] = [],
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil,
+        allowRetry: Bool? = nil
     ) async throws -> T {
-        let data = try await getRawData(segments: segments, query: query)
+        let data = try await getRawData(
+            segments: segments,
+            query: query,
+            timeout: timeout,
+            workspaceOverride: workspaceOverride,
+            allowRetry: allowRetry
+        )
         return try decode(T.self, from: data)
     }
 
     public func get<T: Decodable & Sendable>(
         _ path: String,
-        query: [URLQueryItem] = []
+        query: [URLQueryItem] = [],
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil,
+        allowRetry: Bool? = nil
     ) async throws -> T {
-        let data = try await getRawData(path, query: query)
+        let data = try await getRawData(
+            path,
+            query: query,
+            timeout: timeout,
+            workspaceOverride: workspaceOverride,
+            allowRetry: allowRetry
+        )
         return try decode(T.self, from: data)
     }
 
@@ -268,34 +338,61 @@ public actor MxrHTTPClient {
         _ path: String,
         body: Data,
         query: [URLQueryItem] = [],
-        requireWorkspace: Bool = false
+        requireWorkspace: Bool = false,
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil
     ) async throws -> Data {
-        let creds = try requireCredentials()
+        let creds = try await ensureAccessTokenIfNeeded()
         let base = try MxrURLBuilder.normalizeBaseURL(creds.serverURL)
         let url = try MxrURLBuilder.buildURL(base: base, path: path, query: query)
-        return try await performPOSTRawBytes(url: url, creds: creds, encodedBody: body, requireWorkspace: requireWorkspace)
+        return try await performPOSTRawBytes(
+            url: url,
+            creds: creds,
+            encodedBody: body,
+            requireWorkspace: requireWorkspace,
+            timeout: timeout,
+            workspaceOverride: workspaceOverride
+        )
     }
 
     public func postRawBytes(
         segments: [String],
         body: Data,
         query: [URLQueryItem] = [],
-        requireWorkspace: Bool = false
+        requireWorkspace: Bool = false,
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil
     ) async throws -> Data {
-        let creds = try requireCredentials()
+        let creds = try await ensureAccessTokenIfNeeded()
         let base = try MxrURLBuilder.normalizeBaseURL(creds.serverURL)
         let url = try MxrURLBuilder.buildURL(base: base, pathSegments: segments, query: query)
-        return try await performPOSTRawBytes(url: url, creds: creds, encodedBody: body, requireWorkspace: requireWorkspace)
+        return try await performPOSTRawBytes(
+            url: url,
+            creds: creds,
+            encodedBody: body,
+            requireWorkspace: requireWorkspace,
+            timeout: timeout,
+            workspaceOverride: workspaceOverride
+        )
     }
 
     public func post<B: Encodable & Sendable, T: Decodable & Sendable>(
         _ path: String,
         body: B,
         query: [URLQueryItem] = [],
-        requireWorkspace: Bool = false
+        requireWorkspace: Bool = false,
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil
     ) async throws -> T {
         let encodedBody = try encodeBody(body)
-        let data = try await postRawBytes(path, body: encodedBody, query: query, requireWorkspace: requireWorkspace)
+        let data = try await postRawBytes(
+            path,
+            body: encodedBody,
+            query: query,
+            requireWorkspace: requireWorkspace,
+            timeout: timeout,
+            workspaceOverride: workspaceOverride
+        )
         return try decode(T.self, from: data)
     }
 
@@ -303,10 +400,19 @@ public actor MxrHTTPClient {
         segments: [String],
         body: B,
         query: [URLQueryItem] = [],
-        requireWorkspace: Bool = false
+        requireWorkspace: Bool = false,
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil
     ) async throws -> T {
         let encodedBody = try encodeBody(body)
-        let data = try await postRawBytes(segments: segments, body: encodedBody, query: query, requireWorkspace: requireWorkspace)
+        let data = try await postRawBytes(
+            segments: segments,
+            body: encodedBody,
+            query: query,
+            requireWorkspace: requireWorkspace,
+            timeout: timeout,
+            workspaceOverride: workspaceOverride
+        )
         return try decode(T.self, from: data)
     }
 
@@ -314,46 +420,63 @@ public actor MxrHTTPClient {
         _ path: String,
         body: B,
         query: [URLQueryItem] = [],
-        requireWorkspace: Bool = false
+        requireWorkspace: Bool = false,
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil
     ) async throws -> Data {
         let encodedBody = try encodeBody(body)
-        return try await postRawBytes(path, body: encodedBody, query: query, requireWorkspace: requireWorkspace)
+        return try await postRawBytes(
+            path,
+            body: encodedBody,
+            query: query,
+            requireWorkspace: requireWorkspace,
+            timeout: timeout,
+            workspaceOverride: workspaceOverride
+        )
     }
 
     @discardableResult
     public func delete(
         _ path: String,
-        query: [URLQueryItem] = []
+        query: [URLQueryItem] = [],
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil
     ) async throws -> Data {
-        let creds = try requireCredentials()
+        let creds = try await ensureAccessTokenIfNeeded()
         let base = try MxrURLBuilder.normalizeBaseURL(creds.serverURL)
         let url = try MxrURLBuilder.buildURL(base: base, path: path, query: query)
-        return try await performDELETE(url: url, creds: creds)
+        return try await performDELETE(url: url, creds: creds, timeout: timeout, workspaceOverride: workspaceOverride)
     }
 
     @discardableResult
     public func delete(
         segments: [String],
-        query: [URLQueryItem] = []
+        query: [URLQueryItem] = [],
+        timeout: TimeInterval? = nil,
+        workspaceOverride: MxrWorkspaceIdentity? = nil
     ) async throws -> Data {
-        let creds = try requireCredentials()
+        let creds = try await ensureAccessTokenIfNeeded()
         let base = try MxrURLBuilder.normalizeBaseURL(creds.serverURL)
         let url = try MxrURLBuilder.buildURL(base: base, pathSegments: segments, query: query)
-        return try await performDELETE(url: url, creds: creds)
+        return try await performDELETE(url: url, creds: creds, timeout: timeout, workspaceOverride: workspaceOverride)
     }
 
     public func sendRaw(
         _ request: MxrHTTPRequest,
         captureWorkspace: Bool = false,
-        allowRetry: Bool? = nil
+        allowRetry: Bool? = nil,
+        allowAuthRefresh: Bool = false
     ) async throws -> MxrHTTPResponse {
+        try checkSelectionCurrent()
         try checkBinding()
         var prepared = request
         prepared.headers[MxrProtocol.protocolHeader] = String(MxrProtocol.currentVersion)
         let shouldRetry = (allowRetry ?? request.method.isSafeRead) && request.method.isSafeRead
         let maxAttempts = shouldRetry ? (configuration.maxReadRetries + 1) : 1
-        let expectedWorkspace = credentials?.workspaceIdentity ?? workspaceTracker.current
+        let expectedWorkspace = parsedExpectedWorkspace(from: prepared) ?? credentials?.workspaceIdentity ?? workspaceTracker.current
         let startingEpoch = credentialEpoch
+        let effectiveTimeout = prepared.timeout ?? configuration.requestTimeout
+        var refreshedAuth = false
 
         var attempt = 0
         while true {
@@ -361,12 +484,14 @@ public actor MxrHTTPClient {
             if Task.isCancelled {
                 throw MxrError.cancelled
             }
+            try checkSelectionCurrent()
             try checkBinding()
             try checkEpochUnchanged(startingEpoch)
             let response: MxrHTTPResponse
             do {
-                response = try await transport.send(prepared)
+                response = try await sendWithTimeout(prepared, seconds: effectiveTimeout)
             } catch let error as MxrError {
+                try checkSelectionCurrent()
                 try checkBinding()
                 try checkEpochUnchanged(startingEpoch)
                 if shouldRetry && attempt < maxAttempts && error.isRetryableRead {
@@ -378,6 +503,7 @@ public actor MxrHTTPClient {
             } catch is CancellationError {
                 throw MxrError.cancelled
             } catch {
+                try checkSelectionCurrent()
                 try checkBinding()
                 try checkEpochUnchanged(startingEpoch)
                 let host = prepared.url.host ?? prepared.url.absoluteString
@@ -390,8 +516,20 @@ public actor MxrHTTPClient {
                 throw wrapped
             }
 
+            try checkSelectionCurrent()
             try checkBinding()
             try checkEpochUnchanged(startingEpoch)
+            if response.statusCode == 401,
+               allowAuthRefresh,
+               configuration.autoLocalToken,
+               !refreshedAuth {
+                refreshedAuth = true
+                let usedToken = bearerToken(from: prepared.headers["Authorization"])
+                let freshToken = try await refreshLocalToken(failingToken: usedToken, timeout: effectiveTimeout)
+                prepared.headers["Authorization"] = "Bearer \(freshToken)"
+                attempt -= 1
+                continue
+            }
             try handleWorkspaceHeader(
                 response: response,
                 captureWorkspace: captureWorkspace,
@@ -420,6 +558,7 @@ public actor MxrHTTPClient {
     }
 
     func requireCredentials() throws -> MxrCredentials {
+        try checkSelectionCurrent()
         try checkBinding()
         guard let creds = credentials else {
             throw MxrError.unauthorized(message: "Not signed in.")
@@ -434,22 +573,160 @@ public actor MxrHTTPClient {
     }
 
     func sendDirectTransport(_ request: MxrHTTPRequest) async throws -> MxrHTTPResponse {
+        try checkSelectionCurrent()
         try checkBinding()
         var prepared = request
         prepared.headers[MxrProtocol.protocolHeader] = String(MxrProtocol.currentVersion)
-        return try await transport.send(prepared)
+        let effectiveTimeout = prepared.timeout ?? configuration.requestTimeout
+        return try await sendWithTimeout(prepared, seconds: effectiveTimeout)
     }
 
-    private func performGETRaw(url: URL, creds: MxrCredentials) async throws -> Data {
+    private func ensureAccessTokenIfNeeded() async throws -> MxrCredentials {
+        let creds = try requireCredentials()
+        if !creds.accessToken.isEmpty || !configuration.autoLocalToken {
+            return creds
+        }
+        let freshToken = try await refreshLocalToken(failingToken: "", timeout: configuration.requestTimeout)
+        return MxrCredentials(
+            serverURL: creds.serverURL,
+            accessToken: freshToken,
+            deviceName: creds.deviceName,
+            clientID: creds.clientID,
+            cleanupSecret: creds.cleanupSecret,
+            workspaceID: creds.workspaceID,
+            recoveryGeneration: creds.recoveryGeneration,
+            capabilities: creds.capabilities,
+            isSampleMode: creds.isSampleMode
+        )
+    }
+
+    private func refreshLocalToken(failingToken: String?, timeout: TimeInterval) async throws -> String {
+        let creds = try requireCredentials()
+        if let failingToken,
+           !creds.accessToken.isEmpty,
+           creds.accessToken != failingToken {
+            return creds.accessToken
+        }
+        if let existingTask = localTokenRefreshTask {
+            return try await existingTask.value
+        }
+        let serverURL = creds.serverURL
+        let transport = self.transport
+        let decoder = self.decoder
+        let task = Task<String, Error> {
+            let base = try MxrURLBuilder.normalizeBaseURL(serverURL)
+            let url = try MxrURLBuilder.buildURL(base: base, path: "/api/v1/auth/local-token")
+            let request = MxrHTTPRequest(
+                method: .get,
+                url: url,
+                headers: [
+                    "Accept": "application/json",
+                    MxrProtocol.protocolHeader: String(MxrProtocol.currentVersion)
+                ],
+                timeout: timeout
+            )
+            let response = try await Self.dispatchWithTimeout(
+                transport: transport,
+                request: request,
+                seconds: timeout
+            )
+            guard (200...299).contains(response.statusCode) else {
+                throw MxrError.unauthorized(message: "Could not refresh local bridge token.")
+            }
+            struct LocalTokenPayload: Decodable { let token: String }
+            let payload: LocalTokenPayload
+            do {
+                payload = try decoder.decode(LocalTokenPayload.self, from: response.data)
+            } catch {
+                throw MxrError.decoding(message: "Invalid local token response: \(error.localizedDescription)")
+            }
+            guard !payload.token.isEmpty else {
+                throw MxrError.unauthorized(message: "Local bridge returned an empty token.")
+            }
+            return payload.token
+        }
+        localTokenRefreshTask = task
+        do {
+            let freshToken = try await task.value
+            localTokenRefreshTask = nil
+            if let current = credentials, current.serverURL == serverURL {
+                credentials = MxrCredentials(
+                    serverURL: current.serverURL,
+                    accessToken: freshToken,
+                    deviceName: current.deviceName,
+                    clientID: current.clientID,
+                    cleanupSecret: current.cleanupSecret,
+                    workspaceID: current.workspaceID,
+                    recoveryGeneration: current.recoveryGeneration,
+                    capabilities: current.capabilities,
+                    isSampleMode: current.isSampleMode
+                )
+            }
+            return freshToken
+        } catch {
+            localTokenRefreshTask = nil
+            throw error
+        }
+    }
+
+    private func sendWithTimeout(
+        _ request: MxrHTTPRequest,
+        seconds: TimeInterval
+    ) async throws -> MxrHTTPResponse {
+        try await Self.dispatchWithTimeout(transport: transport, request: request, seconds: seconds)
+    }
+
+    private static func dispatchWithTimeout(
+        transport: any MxrHTTPTransport,
+        request: MxrHTTPRequest,
+        seconds: TimeInterval
+    ) async throws -> MxrHTTPResponse {
+        guard seconds > 0 && seconds.isFinite else {
+            return try await transport.send(request)
+        }
+        return try await withThrowingTaskGroup(of: MxrHTTPResponse.self) { group in
+            group.addTask {
+                try await transport.send(request)
+            }
+            group.addTask {
+                do {
+                    try await Task.sleep(for: .seconds(seconds))
+                } catch is CancellationError {
+                    throw MxrError.cancelled
+                }
+                throw MxrError.timeout(seconds: seconds)
+            }
+            guard let first = try await group.next() else {
+                throw MxrError.cancelled
+            }
+            group.cancelAll()
+            return first
+        }
+    }
+
+    private func performGETRaw(
+        url: URL,
+        creds: MxrCredentials,
+        timeout: TimeInterval?,
+        workspaceOverride: MxrWorkspaceIdentity?,
+        allowRetry: Bool?
+    ) async throws -> Data {
         var headers: [String: String] = [
-            "Accept": "application/json",
-            "Authorization": "Bearer \(creds.accessToken)"
+            "Accept": "application/json"
         ]
-        if let wsHeader = resolvedWorkspaceHeader(for: creds) {
+        if !creds.accessToken.isEmpty {
+            headers["Authorization"] = "Bearer \(creds.accessToken)"
+        }
+        if let wsHeader = workspaceOverride?.headerJSON ?? resolvedWorkspaceHeader(for: creds) {
             headers[MxrProtocol.workspaceHeader] = wsHeader
         }
-        let request = MxrHTTPRequest(method: .get, url: url, headers: headers)
-        let response = try await sendRaw(request, captureWorkspace: true, allowRetry: true)
+        let request = MxrHTTPRequest(method: .get, url: url, headers: headers, timeout: timeout)
+        let response = try await sendRaw(
+            request,
+            captureWorkspace: workspaceOverride == nil,
+            allowRetry: allowRetry ?? true,
+            allowAuthRefresh: true
+        )
         return response.data
     }
 
@@ -457,32 +734,58 @@ public actor MxrHTTPClient {
         url: URL,
         creds: MxrCredentials,
         encodedBody: Data,
-        requireWorkspace: Bool
+        requireWorkspace: Bool,
+        timeout: TimeInterval?,
+        workspaceOverride: MxrWorkspaceIdentity?
     ) async throws -> Data {
         var headers: [String: String] = [
             "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Authorization": "Bearer \(creds.accessToken)"
+            "Accept": "application/json"
         ]
-        if let wsHeader = resolvedWorkspaceHeader(for: creds) {
+        if !creds.accessToken.isEmpty {
+            headers["Authorization"] = "Bearer \(creds.accessToken)"
+        }
+        if let wsHeader = workspaceOverride?.headerJSON ?? resolvedWorkspaceHeader(for: creds) {
             headers[MxrProtocol.workspaceHeader] = wsHeader
         } else if requireWorkspace {
             throw MxrError.workspaceConflict(message: "Workspace identity is missing. Refresh first.")
         }
-        let request = MxrHTTPRequest(method: .post, url: url, headers: headers, body: encodedBody)
-        let response = try await sendRaw(request, captureWorkspace: false, allowRetry: false)
+        let request = MxrHTTPRequest(
+            method: .post,
+            url: url,
+            headers: headers,
+            body: encodedBody,
+            timeout: timeout
+        )
+        let response = try await sendRaw(
+            request,
+            captureWorkspace: false,
+            allowRetry: false,
+            allowAuthRefresh: true
+        )
         return response.data
     }
 
-    private func performDELETE(url: URL, creds: MxrCredentials) async throws -> Data {
-        var headers: [String: String] = [
-            "Authorization": "Bearer \(creds.accessToken)"
-        ]
-        if let wsHeader = resolvedWorkspaceHeader(for: creds) {
+    private func performDELETE(
+        url: URL,
+        creds: MxrCredentials,
+        timeout: TimeInterval?,
+        workspaceOverride: MxrWorkspaceIdentity?
+    ) async throws -> Data {
+        var headers: [String: String] = [:]
+        if !creds.accessToken.isEmpty {
+            headers["Authorization"] = "Bearer \(creds.accessToken)"
+        }
+        if let wsHeader = workspaceOverride?.headerJSON ?? resolvedWorkspaceHeader(for: creds) {
             headers[MxrProtocol.workspaceHeader] = wsHeader
         }
-        let request = MxrHTTPRequest(method: .delete, url: url, headers: headers)
-        let response = try await sendRaw(request, captureWorkspace: false, allowRetry: false)
+        let request = MxrHTTPRequest(method: .delete, url: url, headers: headers, timeout: timeout)
+        let response = try await sendRaw(
+            request,
+            captureWorkspace: false,
+            allowRetry: false,
+            allowAuthRefresh: true
+        )
         return response.data
     }
 
@@ -496,6 +799,38 @@ public actor MxrHTTPClient {
 
     private func resolvedWorkspaceHeader(for creds: MxrCredentials) -> String? {
         creds.workspaceHeaderJSON ?? workspaceTracker.current?.headerJSON
+    }
+
+    private func parsedExpectedWorkspace(from request: MxrHTTPRequest) -> MxrWorkspaceIdentity? {
+        guard let raw = request.headers[MxrProtocol.workspaceHeader] else {
+            return nil
+        }
+        return try? MxrWorkspaceIdentity.parseHeader(raw)
+    }
+
+    private func bearerToken(from header: String?) -> String? {
+        guard let header else { return nil }
+        if header.hasPrefix("Bearer ") {
+            return String(header.dropFirst("Bearer ".count))
+        }
+        return header
+    }
+
+    private func checkSelectionCurrent() throws {
+        guard let path = configuration.selectionStatePath,
+              let expected = configuration.expectedSelectionState else {
+            return
+        }
+        let isCurrent = try MxrProfilePaths.selectionIsCurrent(
+            statePath: path,
+            expectedGeneration: expected.generation,
+            expectedState: expected
+        )
+        if !isCurrent {
+            throw MxrError.selectionChanged(
+                message: "Saved connection changed. Close and reopen this client."
+            )
+        }
     }
 
     private func checkEpochUnchanged(_ startingEpoch: UInt64) throws {

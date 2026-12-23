@@ -8,6 +8,9 @@ public struct MxrHTTPConfiguration: @unchecked Sendable {
     public var retryBaseDelay: TimeInterval
     public var maxRetryDelay: TimeInterval
     public var enforceWorkspace: Bool
+    public var autoLocalToken: Bool
+    public var selectionStatePath: String?
+    public var expectedSelectionState: MxrSavedConnectionState?
     public var protocolClasses: [AnyClass]?
 
     public init(
@@ -17,6 +20,9 @@ public struct MxrHTTPConfiguration: @unchecked Sendable {
         retryBaseDelay: TimeInterval = 0.25,
         maxRetryDelay: TimeInterval = 4.0,
         enforceWorkspace: Bool = false,
+        autoLocalToken: Bool = false,
+        selectionStatePath: String? = nil,
+        expectedSelectionState: MxrSavedConnectionState? = nil,
         protocolClasses: [AnyClass]? = nil
     ) {
         self.requestTimeout = requestTimeout
@@ -25,6 +31,9 @@ public struct MxrHTTPConfiguration: @unchecked Sendable {
         self.retryBaseDelay = max(0, retryBaseDelay)
         self.maxRetryDelay = max(retryBaseDelay, maxRetryDelay)
         self.enforceWorkspace = enforceWorkspace
+        self.autoLocalToken = autoLocalToken
+        self.selectionStatePath = selectionStatePath
+        self.expectedSelectionState = expectedSelectionState
         self.protocolClasses = protocolClasses
     }
 }

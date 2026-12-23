@@ -38,6 +38,9 @@ Run one driver directly:
 ```bash
 node sdks/conformance/runner.mjs run --driver "node sdks/conformance/drivers/ts-http.mjs"
 node sdks/conformance/runner.mjs run --driver "node sdks/conformance/drivers/ts-ipc.mjs"
+swift build --package-path sdks/conformance/drivers/swift-driver -Xswiftc -warnings-as-errors
+node sdks/conformance/runner.mjs run --driver "$(swift build --package-path sdks/conformance/drivers/swift-driver --show-bin-path)/MxrSwiftHTTPDriver"
+node sdks/conformance/runner.mjs run --driver "$(swift build --package-path sdks/conformance/drivers/swift-driver --show-bin-path)/MxrSwiftIPCDriver"
 ```
 
 Filter by case ID substring or emit JSON output:
@@ -52,6 +55,7 @@ node sdks/conformance/runner.mjs run --driver "node sdks/conformance/drivers/ts-
 - `drivers/ts-http.mjs` tests the TypeScript `mxr-sdk` package over HTTP and SSE.
 - `drivers/ts-ipc.mjs` tests the TypeScript `mxr-sdk/node` entrypoint over direct framed IPC.
 - `drivers/blood/` tests the Blood `mxr_sdk` package over direct framed IPC using its public API only.
+- `drivers/swift-driver/` builds `MxrSwiftHTTPDriver` (`MxrCore` + `MxrHTTP`) and `MxrSwiftIPCDriver` (`MxrCore` + `MxrIPC`) using only public `MxrSDK` APIs on macOS.
 
 ## Driver protocol
 

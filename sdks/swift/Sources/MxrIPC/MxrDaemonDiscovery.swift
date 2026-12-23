@@ -1,83 +1,12 @@
 import Foundation
 import MxrCore
 
-public struct MxrSavedConnectionRegistration: Codable, Sendable, Equatable {
-    public let capabilities: [String]
-    public let origin: String
-    public let client_id: String
-    public let host_id: String
-    public let workspace_id: String
-    public let recovery_generation: String
-    public let mail_secret: String
-    public let cleanup_secret: String
-
-    enum CodingKeys: String, CodingKey {
-        case capabilities, origin, client_id, host_id, workspace_id, recovery_generation, mail_secret, cleanup_secret
-    }
-
-    public init(
-        capabilities: [String] = [MxrRemoteCapability.read],
-        origin: String,
-        client_id: String,
-        host_id: String,
-        workspace_id: String,
-        recovery_generation: String,
-        mail_secret: String,
-        cleanup_secret: String
-    ) {
-        self.capabilities = capabilities
-        self.origin = origin
-        self.client_id = client_id
-        self.host_id = host_id
-        self.workspace_id = workspace_id
-        self.recovery_generation = recovery_generation
-        self.mail_secret = mail_secret
-        self.cleanup_secret = cleanup_secret
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        capabilities = try container.decodeIfPresent([String].self, forKey: .capabilities) ?? [MxrRemoteCapability.read]
-        origin = try container.decode(String.self, forKey: .origin)
-        client_id = try container.decode(String.self, forKey: .client_id)
-        host_id = try container.decode(String.self, forKey: .host_id)
-        workspace_id = try container.decode(String.self, forKey: .workspace_id)
-        recovery_generation = try container.decode(String.self, forKey: .recovery_generation)
-        mail_secret = try container.decode(String.self, forKey: .mail_secret)
-        cleanup_secret = try container.decode(String.self, forKey: .cleanup_secret)
-    }
-
-    public var workspaceIdentity: MxrWorkspaceIdentity? {
-        guard !workspace_id.isEmpty, !recovery_generation.isEmpty else { return nil }
-        return MxrWorkspaceIdentity(workspace_id: workspace_id, recovery_generation: recovery_generation)
-    }
-}
-
-public struct MxrSavedConnectionState: Codable, Sendable, Equatable {
-    public let generation: UInt64
-    public let selected: MxrSavedConnectionRegistration?
-
-    enum CodingKeys: String, CodingKey {
-        case generation, selected
-    }
-
-    public init(generation: UInt64 = 0, selected: MxrSavedConnectionRegistration? = nil) {
-        self.generation = generation
-        self.selected = selected
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        generation = try container.decodeIfPresent(UInt64.self, forKey: .generation) ?? 0
-        selected = try container.decodeIfPresent(MxrSavedConnectionRegistration.self, forKey: .selected)
-    }
-}
-
 public enum MxrDaemonTarget: Sendable, Equatable {
     case unixSocket(
         path: String,
         selectionStatePath: String? = nil,
-        selectionGeneration: UInt64? = nil
+        selectionGeneration: UInt64? = nil,
+        selectionState: MxrSavedConnectionState? = nil
     )
     case pairedRemote(
         origin: String,
@@ -86,24 +15,34 @@ public enum MxrDaemonTarget: Sendable, Equatable {
         expectedWorkspace: MxrWorkspaceIdentity? = nil,
         allowInsecureLoopback: Bool = false,
         selectionStatePath: String? = nil,
-        selectionGeneration: UInt64? = nil
+        selectionGeneration: UInt64? = nil,
+        selectionState: MxrSavedConnectionState? = nil
     )
 
     public var selectionStatePath: String? {
         switch self {
-        case .unixSocket(_, let path, _):
+        case .unixSocket(_, let path, _, _):
             return path
-        case .pairedRemote(_, _, _, _, _, let path, _):
+        case .pairedRemote(_, _, _, _, _, let path, _, _):
             return path
         }
     }
 
     public var selectionGeneration: UInt64? {
         switch self {
-        case .unixSocket(_, _, let generation):
+        case .unixSocket(_, _, let generation, _):
             return generation
-        case .pairedRemote(_, _, _, _, _, _, let generation):
+        case .pairedRemote(_, _, _, _, _, _, let generation, _):
             return generation
+        }
+    }
+
+    public var selectionState: MxrSavedConnectionState? {
+        switch self {
+        case .unixSocket(_, _, _, let state):
+            return state
+        case .pairedRemote(_, _, _, _, _, _, _, let state):
+            return state
         }
     }
 
@@ -114,57 +53,46 @@ public enum MxrDaemonTarget: Sendable, Equatable {
 }
 
 public enum MxrDaemonDiscovery {
-    public static let defaultInstanceName = "mxr"
+    public static let defaultInstanceName = MxrProfilePaths.defaultInstanceName
 
     public static func instanceName(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> String {
-        if let raw = environment["MXR_INSTANCE"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !raw.isEmpty {
-            return raw
-        }
-        return defaultInstanceName
+        MxrProfilePaths.instanceName(environment: environment)
     }
 
     public static func configDirectory(
+        configDir: String? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL {
-        if let override = nonEmpty(environment["MXR_CONFIG_DIR"]) {
-            return URL(fileURLWithPath: override, isDirectory: true)
-        }
-        #if os(macOS)
-        return homeDirectory
-            .appendingPathComponent("Library", isDirectory: true)
-            .appendingPathComponent("Application Support", isDirectory: true)
-            .appendingPathComponent(instanceName(environment: environment), isDirectory: true)
-        #else
-        if let xdg = nonEmpty(environment["XDG_CONFIG_HOME"]) {
-            return URL(fileURLWithPath: xdg, isDirectory: true)
-                .appendingPathComponent(instanceName(environment: environment), isDirectory: true)
-        }
-        return homeDirectory
-            .appendingPathComponent(".config", isDirectory: true)
-            .appendingPathComponent(instanceName(environment: environment), isDirectory: true)
-        #endif
+        MxrProfilePaths.configDirectory(
+            configDir: configDir,
+            environment: environment,
+            homeDirectory: homeDirectory
+        )
     }
 
     public static func connectionStatePath(
+        configDir: String? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL {
-        configDirectory(environment: environment, homeDirectory: homeDirectory)
-            .appendingPathComponent("client-connection.json", isDirectory: false)
+        MxrProfilePaths.connectionStatePath(
+            configDir: configDir,
+            environment: environment,
+            homeDirectory: homeDirectory
+        )
     }
 
     public static func defaultSocketPath(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> String {
-        if let explicitPath = nonEmpty(environment["MXR_SOCKET_PATH"]) {
+        if let explicitPath = MxrProfilePaths.nonEmptyPreservingWhitespace(environment["MXR_SOCKET_PATH"]) {
             return explicitPath
         }
-        if let explicitSocket = nonEmpty(environment["MXR_SOCKET"]) {
+        if let explicitSocket = MxrProfilePaths.nonEmptyPreservingWhitespace(environment["MXR_SOCKET"]) {
             return explicitSocket
         }
         #if os(macOS)
@@ -176,7 +104,7 @@ public enum MxrDaemonDiscovery {
             .path
         #else
         let baseDir: URL
-        if let runtime = nonEmpty(environment["XDG_RUNTIME_DIR"]) {
+        if let runtime = MxrProfilePaths.nonEmptyPreservingWhitespace(environment["XDG_RUNTIME_DIR"]) {
             baseDir = URL(fileURLWithPath: runtime, isDirectory: true)
         } else {
             baseDir = URL(fileURLWithPath: "/tmp", isDirectory: true)
@@ -189,39 +117,28 @@ public enum MxrDaemonDiscovery {
     }
 
     public static func readConnectionState(at path: String) throws -> MxrSavedConnectionState {
-        let fileManager = FileManager.default
-        guard fileManager.fileExists(atPath: path) else {
-            return MxrSavedConnectionState()
-        }
-        let data: Data
-        do {
-            data = try Data(contentsOf: URL(fileURLWithPath: path))
-        } catch {
-            throw MxrError.transport(message: "Could not read client connection state at \(path): \(error.localizedDescription)")
-        }
-        do {
-            return try MxrJSON.makeDecoder().decode(MxrSavedConnectionState.self, from: data)
-        } catch {
-            throw MxrError.decoding(message: "Invalid saved client connection state at \(path); preserve it for recovery.")
-        }
+        try MxrProfilePaths.readConnectionState(at: path)
     }
 
     public static func selectionIsCurrent(
         statePath: String?,
-        expectedGeneration: UInt64?
+        expectedGeneration: UInt64?,
+        expectedState: MxrSavedConnectionState? = nil
     ) throws -> Bool {
-        guard let statePath, let expectedGeneration else {
-            return true
-        }
-        let current = try readConnectionState(at: statePath)
-        return current.generation == expectedGeneration
+        try MxrProfilePaths.selectionIsCurrent(
+            statePath: statePath,
+            expectedGeneration: expectedGeneration,
+            expectedState: expectedState
+        )
     }
 
     public static func resolve(
+        configDir: String? = nil,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) throws -> MxrDaemonTarget {
-        if let addr = nonEmpty(environment["MXR_DAEMON_ADDR"]) {
+        if configDir == nil,
+           let addr = MxrProfilePaths.nonEmptyPreservingWhitespace(environment["MXR_DAEMON_ADDR"]) {
             if addr.hasPrefix("unix://") {
                 let socketPath = String(addr.dropFirst("unix://".count))
                 guard !socketPath.isEmpty else {
@@ -234,11 +151,11 @@ public enum MxrDaemonDiscovery {
             )
         }
 
-        if let explicitSocket = nonEmpty(environment["MXR_SOCKET_PATH"]) ?? nonEmpty(environment["MXR_SOCKET"]) {
-            return .unixSocket(path: explicitSocket)
-        }
-
-        let stateURL = connectionStatePath(environment: environment, homeDirectory: homeDirectory)
+        let stateURL = connectionStatePath(
+            configDir: configDir,
+            environment: environment,
+            homeDirectory: homeDirectory
+        )
         let state = try readConnectionState(at: stateURL.path)
         if let selected = state.selected {
             return .pairedRemote(
@@ -248,7 +165,8 @@ public enum MxrDaemonDiscovery {
                 expectedWorkspace: selected.workspaceIdentity,
                 allowInsecureLoopback: false,
                 selectionStatePath: stateURL.path,
-                selectionGeneration: state.generation
+                selectionGeneration: state.generation,
+                selectionState: state
             )
         }
 
@@ -256,14 +174,8 @@ public enum MxrDaemonDiscovery {
         return .unixSocket(
             path: socketPath,
             selectionStatePath: stateURL.path,
-            selectionGeneration: state.generation
+            selectionGeneration: state.generation,
+            selectionState: state
         )
-    }
-
-    private static func nonEmpty(_ value: String?) -> String? {
-        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
-        }
-        return value
     }
 }

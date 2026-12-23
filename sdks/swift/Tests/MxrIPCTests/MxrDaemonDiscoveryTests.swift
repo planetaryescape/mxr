@@ -24,18 +24,34 @@ struct MxrDaemonDiscoveryTests {
 
         let bySocketPath = try MxrDaemonDiscovery.resolve(
             environment: [
+                "MXR_CONFIG_DIR": configDir.path,
                 "MXR_SOCKET_PATH": "/tmp/socket-path.sock",
                 "MXR_SOCKET": "/tmp/legacy-socket.sock"
             ],
             homeDirectory: tempDir
         )
-        #expect(bySocketPath == .unixSocket(path: "/tmp/socket-path.sock"))
+        if case .unixSocket(let path, let statePath, let generation, _) = bySocketPath {
+            #expect(path == "/tmp/socket-path.sock")
+            #expect(statePath == configDir.appendingPathComponent("client-connection.json").path)
+            #expect(generation == 0)
+        } else {
+            Issue.record("Expected unixSocket target, got \(bySocketPath)")
+        }
 
         let bySocketEnv = try MxrDaemonDiscovery.resolve(
-            environment: ["MXR_SOCKET": "/tmp/socket-only.sock"],
+            environment: [
+                "MXR_CONFIG_DIR": configDir.path,
+                "MXR_SOCKET": "/tmp/socket-only.sock"
+            ],
             homeDirectory: tempDir
         )
-        #expect(bySocketEnv == .unixSocket(path: "/tmp/socket-only.sock"))
+        if case .unixSocket(let path, let statePath, let generation, _) = bySocketEnv {
+            #expect(path == "/tmp/socket-only.sock")
+            #expect(statePath == configDir.appendingPathComponent("client-connection.json").path)
+            #expect(generation == 0)
+        } else {
+            Issue.record("Expected unixSocket target, got \(bySocketEnv)")
+        }
 
         let defaultTarget = try MxrDaemonDiscovery.resolve(
             environment: [
@@ -44,7 +60,7 @@ struct MxrDaemonDiscoveryTests {
             ],
             homeDirectory: tempDir
         )
-        if case .unixSocket(let path, let statePath, let generation) = defaultTarget {
+        if case .unixSocket(let path, let statePath, let generation, _) = defaultTarget {
             #expect(path.hasSuffix("/mxr-test/mxr.sock"))
             #expect(statePath == configDir.appendingPathComponent("client-connection.json").path)
             #expect(generation == 0)
@@ -71,10 +87,13 @@ struct MxrDaemonDiscoveryTests {
         try Data(savedJSON.utf8).write(to: stateURL)
 
         let remoteTarget = try MxrDaemonDiscovery.resolve(
-            environment: ["MXR_CONFIG_DIR": configDir.path],
+            environment: [
+                "MXR_CONFIG_DIR": configDir.path,
+                "MXR_SOCKET_PATH": "/tmp/socket-path.sock"
+            ],
             homeDirectory: tempDir
         )
-        if case .pairedRemote(let origin, let clientID, _, let ws, _, let statePath, let generation) = remoteTarget {
+        if case .pairedRemote(let origin, let clientID, _, let ws, _, let statePath, let generation, _) = remoteTarget {
             #expect(origin == "https://mail.example.com")
             #expect(clientID == "mac-1")
             #expect(ws == MxrWorkspaceIdentity(workspace_id: "ws-remote", recovery_generation: "gen-7"))

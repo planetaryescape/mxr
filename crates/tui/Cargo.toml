@@ -24,7 +24,7 @@ test = false
 anyhow = { workspace = true }
 mxr-client = { workspace = true }
 mxr-compose = { workspace = true }
-mxr-config = { workspace = true }
+mxr-config = { workspace = true, features = ["dev-instance"] }
 mxr-core = { workspace = true }
 mxr-html-worker = { workspace = true }
 mxr-mail-parse = { workspace = true }

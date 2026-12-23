@@ -254,7 +254,7 @@ function bridge(handler) {
 const syncActions = (view) =>
   view.root.findAll((node) => node.type === "Action" && node.props.title === "Sync Now");
 
-require("./mail-list-cases.cjs")({ bridge, mount, row });
+require("./mail-list-cases.cjs")({ bridge, mount, row, toasts: () => toasts });
 require("./reply-cases.cjs")({ bridge, render, row, nativeEditor, raycast, toasts: () => toasts });
 require("./widget-cases.cjs")({ bridge, mount, mounted, raycast, toasts: () => toasts });
 

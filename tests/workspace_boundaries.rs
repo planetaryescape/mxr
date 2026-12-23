@@ -189,3 +189,39 @@ fn rodio_belongs_to_chime_player_crate_not_root_mxr() {
         "mxr-chime-player should own the rodio audio dependency"
     );
 }
+
+#[test]
+fn only_mxr_binaries_default_to_the_dev_instance() {
+    let mut manifests = vec!["Cargo.toml".to_string()];
+    for entry in fs::read_dir(repo_root().join("crates")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        manifests.push(format!("crates/{name}/Cargo.toml"));
+    }
+    let enables = |manifest: &toml::Value, table: &str| {
+        manifest
+            .get(table)
+            .and_then(|table| table.get("mxr-config"))
+            .map(|dependency| {
+                dependency
+                    .get("features")
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(|features| {
+                        features
+                            .iter()
+                            .any(|feature| feature.as_str() == Some("dev-instance"))
+                    })
+            })
+    };
+    for path in manifests {
+        if !repo_root().join(&path).exists() {
+            continue;
+        }
+        let manifest = read_manifest(&path);
+        if path == "crates/client/Cargo.toml" {
+            assert_eq!(enables(&manifest, "dependencies"), Some(false), "{path}");
+            assert_eq!(enables(&manifest, "dev-dependencies"), Some(true), "{path}");
+        } else if let Some(enabled) = enables(&manifest, "dependencies") {
+            assert!(enabled, "{path} must enable mxr-config/dev-instance");
+        }
+    }
+}

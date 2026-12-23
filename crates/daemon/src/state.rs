@@ -2300,6 +2300,15 @@ impl AppState {
             .is_some_and(|run| run.background_syncs_queued > 0)
     }
 
+    /// Whether a background sync for `account_id` is queued or running. The
+    /// claim exists before the stored row says so.
+    pub(crate) fn background_sync_claimed(&self, account_id: &AccountId) -> bool {
+        self.sync_runs
+            .lock()
+            .get(account_id)
+            .is_some_and(|run| run.background_syncs_queued > 0 || run.background_syncs_running > 0)
+    }
+
     pub fn shutdown_receiver(&self) -> watch::Receiver<bool> {
         self.shutdown_tx.subscribe()
     }

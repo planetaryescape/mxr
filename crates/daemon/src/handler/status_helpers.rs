@@ -49,6 +49,7 @@ pub(super) async fn collect_status_snapshot(
             runtime_statuses.get(&account.id).cloned(),
             cursors.get(&account.id).cloned(),
             progress,
+            state.background_sync_claimed(&account.id),
         ));
     }
 
@@ -92,6 +93,7 @@ pub(super) async fn build_account_sync_status(
         runtime,
         cursor,
         state.sync_progress(account_id),
+        state.background_sync_claimed(account_id),
     ))
 }
 
@@ -673,6 +675,7 @@ fn account_sync_status(
     runtime: Option<SyncRuntimeStatus>,
     cursor: Option<mxr_core::types::SyncCursor>,
     progress: Option<mxr_protocol::SyncProgressData>,
+    background_sync_claimed: bool,
 ) -> AccountSyncStatus {
     let last_attempt_at = runtime
         .as_ref()
@@ -687,7 +690,8 @@ fn account_sync_status(
         .as_ref()
         .and_then(|row| row.backoff_until)
         .map(|dt| dt.to_rfc3339());
-    let sync_in_progress = runtime.as_ref().is_some_and(|row| row.sync_in_progress);
+    let sync_in_progress =
+        background_sync_claimed || runtime.as_ref().is_some_and(|row| row.sync_in_progress);
     let consecutive_failures = runtime.as_ref().map_or(0, |row| row.consecutive_failures);
     let healthy = last_error.is_none() && backoff_until.is_none() && last_success_at.is_some();
 

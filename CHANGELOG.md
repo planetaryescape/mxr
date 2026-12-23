@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.377](https://github.com/planetaryescape/mxr/compare/v0.6.376...v0.6.377) (2026-12-23)
+
+
+### Bug Fixes
+
+* replace unchecked looks done heuristic with content-verified resolution ([#1384](https://github.com/planetaryescape/mxr/issues/1384)) ([ee96b3a](https://github.com/planetaryescape/mxr/commit/ee96b3afb8394ec94354d32634f0d3f697bebcd1))
+
 ## [0.6.376](https://github.com/planetaryescape/mxr/compare/v0.6.375...v0.6.376) (2026-12-23)
 
 

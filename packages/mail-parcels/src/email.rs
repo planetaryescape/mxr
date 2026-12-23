@@ -171,8 +171,6 @@ pub(crate) fn buckets(sender: &str, subject: &str, text: &str, values: &[Value])
     seen.into_iter().map(|(_, bucket)| bucket).collect()
 }
 
-/// Marks the lines of a progress bar such as "Ordered / Shipped / Delivered",
-/// which name stages that are not true yet.
 fn steps(lines: &[&str]) -> Vec<bool> {
     let named: Vec<bool> = lines
         .iter()
@@ -190,6 +188,18 @@ fn steps(lines: &[&str]) -> Vec<bool> {
             out[from..from + run].fill(true);
         }
         from += run.max(1);
+    }
+    for (idx, line) in lines.iter().enumerate() {
+        if out[idx] || line.split_whitespace().count() > 10 {
+            continue;
+        }
+        let stage_count = STAGE_CUES
+            .names(STAGE_CUES.read(line).cues)
+            .filter(|name| *name != "future")
+            .count();
+        if stage_count >= STEPS {
+            out[idx] = true;
+        }
     }
     out
 }

@@ -118,7 +118,9 @@ Examples:
 
 This is still pragmatic, not magical. Dense field awareness is approximate recall control, not a new exact Boolean language. Literal lexical matches should still usually win when the words actually match.
 
-## Current OCR stance
+## OCR stance at the time of this audit
+
+> Superseded by PR 1406 (23 December 2026). `core/semantic/src/attachment_text.rs` now reads scanned PDFs with `pdftoppm` and `tesseract` again, for semantic indexing, Todos, Records and Deliveries. Image attachments are still not read. See [05-search.md](05-search.md).
 
 Before this pass, the semantic attachment path still had OCR fallbacks:
 

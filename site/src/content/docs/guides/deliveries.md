@@ -9,11 +9,19 @@ mxr watches incoming mail for shipping notifications, collapses the many emails 
 
 Three stages, all local-first:
 
-1. **Find the parcel** — an offline pass over each new message. It weighs the words of the email and decides whether it is about a parcel on its way to you, from any shop or courier and in about 30 languages. It reads the stage, the tracking number, the order number, the courier and the arrival day. `ParcelDelivery`/`Order` markup wins where the email has it. An advert, a digital purchase, a hot meal, groceries, a return and a parcel that you send are not deliveries.
-2. **LLM confirm + extract** (optional) — an email that the first stage turned down, but that still has the signs of a shipment, goes to your configured [LLM](/guides/llm-features/) to confirm it's really a shipment and pull out merchant, carrier, items, and ETA. An ETA comes only from words the email itself uses (such as "arriving Thursday"), resolved against the day the email was sent, so the model never writes a date. Any tracking number the model returns is re-checked against the checksum library before it's trusted.
-3. **Lifecycle** — emails are correlated (by tracking number, then merchant + order number) into one delivery. Its status moves forward, and at the door the latest email decides: out for delivery, missed, ready to collect or a problem. A "delivered" email resolves it automatically, also after a cancellation. A cancelled order leaves the active list after a day. Emails that you send make no delivery.
+1. **Find the parcel** — an offline pass over each new message. It weighs the words of the email and decides whether it is about a parcel on its way to you, from any shop or courier and in about 30 languages. It reads the stage, the tracking number, the order number, the courier and the arrival day. `ParcelDelivery`/`Order` markup wins where the email has it. An advert, a digital purchase, a hot meal, groceries, a return and a parcel that you send are not deliveries. Working-day spans ("3 to 5 working days") and dates in several languages become an arrival day. It also reads [attached dispatch notes](#attached-dispatch-notes-are-read-too).
+2. **LLM confirm + extract** (optional) — an email that the first stage is not sure about goes to your configured [LLM](/guides/llm-features/) to confirm it's really a shipment and pull out merchant, carrier, items, and ETA. An email that already makes a delivery goes there too when its stage is unclear or its items are missing. An ETA comes only from words the email itself uses (such as "arriving Thursday"), resolved against the day the email was sent, so the model never writes a date. Any tracking number the model returns is re-checked against the checksum library before it's trusted.
+3. **Lifecycle** — emails are correlated (by tracking number, then merchant + order number) into one delivery. An order that ships in several parcels becomes several deliveries when the emails give different tracking numbers, shipment links or items. Its status moves forward, and at the door the latest email decides: out for delivery, missed, ready to collect or a problem. A "delivered" email resolves it automatically, also after a cancellation. A cancelled order leaves the active list after a day. Emails that you send make no delivery.
 
-A string that merely *looks* like a tracking number inside an unrelated email (a finance code, a hosting receipt) won't create a delivery on its own. A parcel email with no tracking number and no order number doesn't create one either, because later emails could not be joined to it.
+A string that merely *looks* like a tracking number inside an unrelated email (a finance code, a hosting receipt) won't create a delivery on its own.
+
+A parcel email with no tracking number and no order number first joins an open delivery: the one in its thread, or the only one from that shop or courier within 21 days. If there is none, it makes a new delivery when the first stage is very sure, a courier sent it, or its markup describes a delivery. Otherwise it goes to the LLM step. A later email in the same thread adds the missing number to that delivery.
+
+### Attached dispatch notes are read too
+
+Some shops put the tracking number only in an attached PDF. When the file name, subject or preview mentions an order, a dispatch or a delivery, mxr downloads the attached PDF, text, HTML or Word file from your mail provider and reads it with the email. It does this for new mail as it arrives, and in the background for the last 90 days. Spam and trash are left out. It reads up to four files for each email.
+
+These downloads share the switch and the limits of [Records' PDFs](/reference/config/#records). To stop them, set `records.pdf_prefetch = false`. mxr then reads only the attachments that are already on disk. A scanned PDF needs [Poppler and Tesseract](/guides/semantic-search/#scanned-pdfs-need-poppler-and-tesseract).
 
 :::note[Detection is on by default]
 Set `[deliveries].enabled = false` in your [config](/reference/config/) to turn it off. The LLM step only runs when an LLM is [configured](/guides/llm-features/); without one, the first stage decides alone. When the model's endpoint is out, a shortlisted email waits and is checked by the model once the endpoint answers again (see [background work during an outage](/guides/llm-features/#background-work-waits-out-an-endpoint-outage)).
@@ -58,13 +66,15 @@ mxr deliveries resolve DELIVERY_ID    # mark delivered/done; leaves the active l
 mxr deliveries dismiss DELIVERY_ID    # hide a misfire; kept under --filter dismissed
 ```
 
-Both are single-row, non-destructive — the row and its provenance are retained. Take the last one back with:
+Dismissing also teaches mxr. Later emails from the same address with nearly the same subject no longer make a delivery. Numbers in the subject don't count, so "Order 1041 update" and "Order 2077 update" match. An email that has a tracking number or delivery markup still gets through, unless the dismissed one had it too.
+
+Both are non-destructive — the row and its provenance are retained. Take one back with:
 
 ```bash
 mxr deliveries reopen DELIVERY_ID     # the delivery returns as it was
 ```
 
-Reopening a resolved delivery also takes back what the resolve filed in Records: the record itself, or the delivery date when other mail shares that record. Reopening a dismissed one changes nothing in Records. A resolved parcel whose own mail says it arrived cannot be reopened.
+Reopening a resolved delivery also takes back what the resolve filed in Records: the record itself, or the delivery date when other mail shares that record. Reopening a dismissed one changes nothing in Records, and mxr forgets what that dismissal taught it. A resolved parcel whose own mail says it arrived cannot be reopened.
 
 ## A parcel with no news goes quiet and leaves the active list
 
@@ -114,7 +124,7 @@ mxr deliveries scan --since-days 90
 - **What's arriving this week, soonest first:** `mxr deliveries --format json list | jq -r 'map(select(.eta_until)) | sort_by(.eta_until) | .[] | "\(.eta_until[0:10])\t\(.merchant // .carrier)\t\(.status)"'` — a date-sorted arrival board.
 - **Which orders shipped but haven't landed:** `mxr deliveries --format json list --filter active | jq -r '.[] | select(.tracking_number) | "\(.merchant)\t\(.tracking_number)"'` — merchant + tracking for everything in transit.
 - **Audit detection before trusting it:** `mxr deliveries scan --since-days 30 --dry-run` — see the create/shortlist counts on a known window without writing a thing.
-- **Clear a stale misfire:** `mxr deliveries dismiss DELIVERY_ID` — hides one bad row without affecting the email.
+- **Clear a stale misfire:** `mxr deliveries dismiss DELIVERY_ID` — hides the bad row and stops later emails like it. The email itself does not change.
 
 ## Agent prompts that work
 
@@ -153,6 +163,6 @@ mxr records list --kind order
 ## See also
 
 - [LLM features](/guides/llm-features/) — the optional confirm-and-extract step and how to configure it
-- [Config](/reference/config/) — the `[deliveries]` section and the `delivery_extraction` LLM override
+- [Config](/reference/config/) — the `[deliveries]` section, the attachment limits under `[records]` and the `delivery_extraction` LLM override
 - [CLI: deliveries](/reference/cli/deliveries/) — every flag
 - [Security & privacy](/guides/security-and-privacy/) — detection is local; nothing is sent to carriers

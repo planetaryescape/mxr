@@ -133,7 +133,7 @@ Early development used **phase documents** (0 → 4) so agents and contributors 
 2. Add semantic schema + profile lifecycle in SQLite.
 3. Prove behavior with fake/deterministic embeddings before real models.
 4. Default English profile + lazy download; heavier/multilingual profiles explicit opt-in.
-5. Attachment-derived text is format-specific; **no OCR** for semantic indexing — image-only content simply does not become dense text (product rule in `docs/blueprint/semantic-search-audit.md`).
+5. Attachment-derived text is format-specific. Image attachments do not become dense text. Scanned PDFs did not either until PR 1406 (December 2026), which reads them with local OCR when `pdftoppm` and `tesseract` are installed.
 
 **Operator expectations:** Semantic enable/install/reindex/status must fail **open** to lexical search; rebuild-from-SQLite must remain possible after corruption or profile swap.
 
@@ -218,7 +218,7 @@ Phase docs mapped features to addenda; today, use **`docs/blueprint/16-addendum.
 | Saved-search CLI under `mxr search --save` | `mxr saved add` / `mxr saved run` |
 | Docs in mdBook | `site/` Starlight docs |
 | crates.io publish of all workspace crates | Git + release binaries + Homebrew; crates.io for the Rust SDK only |
-| Hybrid semantic doc § OCR | **No OCR** policy for semantic indexing |
+| Hybrid semantic doc § OCR | No OCR at first; local OCR for scanned PDFs since PR 1406 |
 | Experimental bridge (permissive CORS, loose auth) | v0.5+ managed bridge: `/api/v1`, token + host allowlist + OpenAPI |
 
 ---

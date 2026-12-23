@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.379](https://github.com/planetaryescape/mxr/compare/v0.6.378...v0.6.379) (2026-12-23)
+
+
+### Features
+
+* add to-do payment details, Blood Email To-Dos DMG installer, and Apps showcase ([#1432](https://github.com/planetaryescape/mxr/issues/1432)) ([c44d54d](https://github.com/planetaryescape/mxr/commit/c44d54dfe01ecb7a3c88e2440fc031b71bf6ecae))
+* **deliveries:** extract PDF and OCR attachment text for parcel classification ([#1417](https://github.com/planetaryescape/mxr/issues/1417)) ([d6395ea](https://github.com/planetaryescape/mxr/commit/d6395ea48d2b6f311bf96c077044efad8faca173))
+* **deliveries:** upgrade parcel classifier, lifecycle, dismissals, and neural hook ([#1415](https://github.com/planetaryescape/mxr/issues/1415)) ([6391308](https://github.com/planetaryescape/mxr/commit/63913088e0224fe49bd3ff91fd08beccfa4964d0))
+
+
+### Documentation
+
+* add SDKs guide and cross-SDK conformance reference ([#1425](https://github.com/planetaryescape/mxr/issues/1425)) ([02f4201](https://github.com/planetaryescape/mxr/commit/02f4201fc132bbca37c497010ec8625870170bf1))
+* align Swift SDK and conformance claims with code ([#1429](https://github.com/planetaryescape/mxr/issues/1429)) ([cc83d5d](https://github.com/planetaryescape/mxr/commit/cc83d5ddc2176a7e6b93ce102c305c84aad36b2d))
+* document importance watch, inbox safety net, and memory bounds ([#1426](https://github.com/planetaryescape/mxr/issues/1426)) ([e7228ed](https://github.com/planetaryescape/mxr/commit/e7228ed796abe294d4c6886834adbe31b2814f4d))
+* document Rust SDK read_concurrency and ModeCache clock guard ([#1431](https://github.com/planetaryescape/mxr/issues/1431)) ([f828a81](https://github.com/planetaryescape/mxr/commit/f828a813a917ccb9be920ea24068e403b8c48388))
+* fix paths, names and protocol facts after the layout move ([#1428](https://github.com/planetaryescape/mxr/issues/1428)) ([7b81675](https://github.com/planetaryescape/mxr/commit/7b816751a04d4b8efd854b2596433fbc2eb53105))
+
 ## [0.6.378](https://github.com/planetaryescape/mxr/compare/v0.6.377...v0.6.378) (2026-12-23)
 
 

@@ -375,7 +375,7 @@ The build and signed desktop jobs have no Rust cache or `cache: npm` step: each 
 
 Independent packages under `packages/` (nine standalone Rust crates) and the TypeScript SDK under `sdks/typescript/` are versioned in `release-please-config.json` and published via `.github/workflows/publish-packages.yml`: Rust `<crate>-v*` tags publish to crates.io, and `mxr-sdk-v*` tags publish `mxr-sdk` to npm with `id-token: write` OIDC provenance.
 
-Package releases are published without a draft step, and GitHub marks a new release as Latest by default. The config therefore sets `"make-latest": false` for every release that release-please creates. Only `scripts/publish_github_release.sh` marks a release as Latest, after the app downloads are attached. Before this setting, `mxr-sdk-v0.1.9` became Latest on 23 December 2026 and broke the `releases/latest` download links, because `v0.6.370` had no downloads and did not take the marker back.
+Package releases are published without a draft step, and GitHub marks a new release as Latest by default. The config therefore sets `"make-latest": false` for every release that release-please creates. Only `scripts/publish_github_release.sh` marks a release as Latest, after the app downloads are attached. Before this setting, `mxr-sdk-v0.1.9` became Latest on 23 December 2026 and broke the `releases/latest` download links, because `v0.6.370` had no downloads and did not take the marker back. On each package tag, the `latest-release` job in `publish-packages.yml` fails if Latest is not an app release with downloads.
 
 ---
 

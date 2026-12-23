@@ -2613,6 +2613,10 @@ impl AppState {
         mut config: mxr_config::MxrConfig,
     ) -> std::result::Result<mxr_config::MxrConfig, String> {
         self.mask_for_restore(&mut config);
+        #[cfg(test)]
+        if self._test_attachment_dir.is_some() && !self.config.read().search.semantic.enabled {
+            disable_semantic_in_unit_tests(&mut config);
+        }
         self.semantic
             .apply_config(config.search.semantic.clone())
             .await
@@ -2931,6 +2935,7 @@ impl AppState {
         let mut config = mxr_config::MxrConfig::default();
         let attachment_dir = test_attachment_dir()?;
         config.general.attachment_dir = attachment_dir.path().to_path_buf();
+        disable_semantic_in_unit_tests(&mut config);
         let store = Arc::new(Store::in_memory().await?);
         let runtime_tasks = RuntimeTasks::default();
         let background_db = Arc::new(Semaphore::new(BACKGROUND_DB_PERMITS));
@@ -3056,6 +3061,7 @@ impl AppState {
     ) -> anyhow::Result<Self> {
         let attachment_dir = test_attachment_dir()?;
         config.general.attachment_dir = attachment_dir.path().to_path_buf();
+        disable_semantic_in_unit_tests(&mut config);
         let store = Arc::new(Store::in_memory().await?);
         let runtime_tasks = RuntimeTasks::default();
         let background_db = Arc::new(Semaphore::new(BACKGROUND_DB_PERMITS));
@@ -3192,6 +3198,7 @@ impl AppState {
     ) -> anyhow::Result<(Self, Arc<mxr_provider_fake::FakeProvider>)> {
         let attachment_dir = test_attachment_dir()?;
         config.general.attachment_dir = attachment_dir.path().to_path_buf();
+        disable_semantic_in_unit_tests(&mut config);
         let store = Arc::new(Store::in_memory().await?);
         let runtime_tasks = RuntimeTasks::default();
         let background_db = Arc::new(Semaphore::new(BACKGROUND_DB_PERMITS));
@@ -3336,6 +3343,12 @@ fn test_attachment_dir() -> std::io::Result<tempfile::TempDir> {
     tempfile::Builder::new()
         .prefix("mxr-attachments-test-")
         .tempdir()
+}
+
+#[cfg(test)]
+fn disable_semantic_in_unit_tests(config: &mut mxr_config::MxrConfig) {
+    config.search.semantic.enabled = false;
+    config.search.semantic.auto_download_models = false;
 }
 
 /// A lexical index opened at startup, plus the path to mark once it is rebuilt

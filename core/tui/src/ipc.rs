@@ -15,6 +15,7 @@ pub(crate) async fn connect(
         .daemon(target)
         .client(mxr_sdk::types::ClientKind::Tui)
         .launch(Launch::ThisProgram)
+        .read_concurrency(4)
         .on_event(move |event| {
             let _ = result_tx.send(match event {
                 Event::Connection(state) => AsyncResult::ConnectionState(state),

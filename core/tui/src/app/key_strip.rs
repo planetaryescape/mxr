@@ -36,7 +36,8 @@ impl App {
                 NowRow::Todo(_) | NowRow::Reading(_) | NowRow::Breakthrough(_) => {
                     ("now.item", Vec::new())
                 }
-                NowRow::Arrivals(_) | NowRow::NotSure(_) => return None,
+                NowRow::NotSure(_) => ("now.not-sure", Vec::new()),
+                NowRow::Arrivals(_) => return None,
             },
             "messages" if self.selected_messages_row().is_some() => ("messages", Vec::new()),
             "messages" => ("messages.empty", Vec::new()),

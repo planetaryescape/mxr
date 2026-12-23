@@ -133,6 +133,16 @@ where
     tx.send(Box::pin(task))
 }
 
+pub(crate) fn spawn_interactive<F>(result_tx: &mpsc::UnboundedSender<AsyncResult>, task: F)
+where
+    F: Future<Output = AsyncResult> + Send + 'static,
+{
+    let result_tx = result_tx.clone();
+    tokio::spawn(async move {
+        let _ = result_tx.send(task.await);
+    });
+}
+
 pub(crate) fn enqueue_replaceable_request(
     pending: &mut VecDeque<ReplaceableRequest>,
     request: ReplaceableRequest,

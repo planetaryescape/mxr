@@ -746,6 +746,10 @@ impl App {
         self.diagnostics.pending_status_refresh = true;
         self.mailbox.pending_subscriptions_refresh = true;
         self.mailbox.pending_desk_refresh = true;
+        self.modes_changed();
+        if self.mailbox.mailbox_view == MailboxView::ArchiveMode {
+            self.mailbox.records_page.pending_refresh = true;
+        }
         if self.mailbox.mailbox_view == MailboxView::Snoozed {
             self.mailbox.pending_snoozed_refresh = true;
         }

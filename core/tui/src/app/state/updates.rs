@@ -79,4 +79,35 @@ impl UpdatesPageState {
             digest.routine.clear();
         }
     }
+
+    pub fn set_message_pinned(&mut self, message_id: &mxr_core::id::MessageId, pinned: bool) {
+        if let Some(digest) = self.digest.as_mut() {
+            for section in [
+                &mut digest.needs_a_look,
+                &mut digest.changed,
+                &mut digest.routine,
+            ] {
+                for line in section.iter_mut() {
+                    if line.latest_message_id.as_ref() == Some(message_id) {
+                        line.latest_message_pinned = pinned;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn remove_message(&mut self, message_id: &mxr_core::id::MessageId) {
+        if let Some(digest) = self.digest.as_mut() {
+            for section in [
+                &mut digest.needs_a_look,
+                &mut digest.changed,
+                &mut digest.routine,
+            ] {
+                section.retain(|line| {
+                    line.latest_message_id.as_ref() != Some(message_id)
+                        && line.fact_message_id.as_ref() != Some(message_id)
+                });
+            }
+        }
+    }
 }

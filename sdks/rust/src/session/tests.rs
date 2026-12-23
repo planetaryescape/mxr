@@ -690,3 +690,79 @@ async fn a_daemon_without_mailbox_counts_answers_unsupported_and_the_session_goe
     drop(mxr);
     soon(server).await.expect("server");
 }
+
+#[tokio::test]
+async fn read_concurrency_runs_safe_reads_in_parallel_and_recovers_dropped_pooled_socket() {
+    let (listener, target) = tcp().await;
+    let both_arrived = Arc::new(tokio::sync::Barrier::new(2));
+    let barrier = both_arrived.clone();
+    let (done_tx, mut done_rx) = oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        let mut primary = accept(&listener, "original").await;
+        let mut tasks = vec![tokio::spawn(async move {
+            while let Some(asked) = primary.next().await {
+                if matches!(asked.request, Request::Ping) {
+                    primary.answer(asked.id, ResponseData::Pong).await;
+                }
+            }
+        })];
+        let mut slot = 0usize;
+        loop {
+            let accepted = tokio::select! {
+                _ = &mut done_rx => break,
+                res = listener.accept() => match res {
+                    Ok((stream, _)) => stream,
+                    Err(_) => break,
+                },
+            };
+            let current_slot = slot;
+            slot += 1;
+            let barrier = barrier.clone();
+            tasks.push(tokio::spawn(async move {
+                let mut peer = Peer::greet(accepted, workspace("original")).await;
+                if current_slot < 2 {
+                    let first = peer.next().await.expect("first parallel read");
+                    assert!(matches!(first.request, Request::Ping));
+                    barrier.wait().await;
+                    peer.answer(first.id, ResponseData::Pong).await;
+                    if current_slot == 0 {
+                        if let Some(second) = peer.next().await {
+                            assert!(matches!(second.request, Request::Ping));
+                            drop(peer);
+                        }
+                        return;
+                    }
+                }
+                while let Some(asked) = peer.next().await {
+                    if matches!(asked.request, Request::Ping) {
+                        peer.answer(asked.id, ResponseData::Pong).await;
+                    }
+                }
+            }));
+        }
+        for task in tasks {
+            task.abort();
+        }
+    });
+
+    let mxr = Mxr::builder()
+        .daemon(target)
+        .read_concurrency(2)
+        .connect()
+        .await
+        .expect("connect");
+
+    let (a, b) = soon(async { tokio::join!(mxr.call(ops::Ping), mxr.call(ops::Ping)) }).await;
+    a.expect("first concurrent read");
+    b.expect("second concurrent read");
+
+    for _ in 0..4 {
+        soon(mxr.call(ops::Ping))
+            .await
+            .expect("recovers even when a pooled connection drops");
+    }
+
+    let _ = done_tx.send(());
+    drop(mxr);
+    soon(server).await.expect("server");
+}

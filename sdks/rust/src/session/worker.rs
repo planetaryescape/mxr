@@ -1,4 +1,4 @@
-use super::{bounded, Call, ConnectionState, Event, Link, Shared, Work};
+use super::{bounded, Call, ConnectionState, Event, Link, ReadPool, Shared, Work};
 use crate::connection::{ClientError, IpcConnection};
 use crate::error::Error;
 use mxr_protocol::{classify_request, IpcPayload, Request, RequestClass};
@@ -14,6 +14,7 @@ struct SelectionChanged;
 struct Worker {
     link: Arc<Link>,
     shared: Arc<Shared>,
+    pool: Option<Arc<ReadPool>>,
     connection: IpcConnection,
     /// False once the connection failed. It stays until its replacement has
     /// taken over the draft attachments the user reviewed on it.
@@ -25,6 +26,7 @@ struct Worker {
 pub(super) async fn run(
     link: Arc<Link>,
     shared: Arc<Shared>,
+    pool: Option<Arc<ReadPool>>,
     connection: Option<IpcConnection>,
     mut queue: mpsc::UnboundedReceiver<Call>,
 ) {
@@ -37,6 +39,7 @@ pub(super) async fn run(
             let mut worker = Worker {
                 link,
                 shared: shared.clone(),
+                pool: pool.clone(),
                 connection,
                 alive: true,
                 down_since: None,
@@ -46,6 +49,10 @@ pub(super) async fn run(
         Err(ended) => ended,
     };
     if let Some(SelectionChanged) = ended.err() {
+        shared.set_connected(false);
+        if let Some(pool) = &pool {
+            pool.reset();
+        }
         queue.close();
         while let Ok(call) = queue.try_recv() {
             let _ = call.reply.send(Err(Error::SelectionChanged));
@@ -127,7 +134,7 @@ impl Worker {
                     }
                     Err(error) => {
                         self.check_selection().await?;
-                        self.alive = false;
+                        self.mark_down();
                         if let Err(error) = self.reconnect(error).await? {
                             self.report_loss(error.to_string());
                             sleep(RETRY_PAUSE).await;
@@ -184,7 +191,7 @@ impl Worker {
         }
         let timed_out = matches!(result, Err(Error::Timeout { .. }));
         let reconnected = if timed_out {
-            self.alive = false;
+            self.mark_down();
             self.reconnect("request timed out; reconnecting without replay".into())
                 .await
                 .map(|_| ())
@@ -209,9 +216,17 @@ impl Worker {
         )
         .await;
         if matches!(&result, Err(error) if error.lost_connection()) {
-            self.alive = false;
+            self.mark_down();
         }
         result
+    }
+
+    fn mark_down(&mut self) {
+        self.alive = false;
+        self.shared.set_connected(false);
+        if let Some(pool) = &self.pool {
+            pool.reset();
+        }
     }
 
     fn report_loss(&mut self, reason: String) {
@@ -222,6 +237,7 @@ impl Worker {
     /// Replace the connection. The outer error ends the session.
     async fn reconnect(&mut self, reason: String) -> Result<Result<(), Error>, SelectionChanged> {
         self.check_selection().await?;
+        self.mark_down();
         if self.down_since.is_none() {
             self.report_loss(reason);
         }

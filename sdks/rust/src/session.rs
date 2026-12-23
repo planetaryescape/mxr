@@ -10,14 +10,17 @@ use crate::types::{
 };
 use crate::ArchiveJournal;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc, oneshot};
 
 mod launch;
+mod pool;
 mod worker;
 
 pub use launch::Launch;
+use pool::ReadPool;
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 const EVENT_BUFFER: usize = 1024;
@@ -79,6 +82,7 @@ pub struct Builder {
     launch: Launch,
     timeout: Option<Duration>,
     local_reads_only: bool,
+    read_concurrency: usize,
     on_event: Option<EventHandler>,
 }
 
@@ -122,6 +126,15 @@ impl Builder {
         self
     }
 
+    /// Allow up to `count` safe read operations to run concurrently on pooled
+    /// daemon connections. Mutations still run in order on the primary
+    /// connection. The default is `1`.
+    #[must_use]
+    pub fn read_concurrency(mut self, count: usize) -> Self {
+        self.read_concurrency = count.max(1);
+        self
+    }
+
     /// Call `handler` with each event, in order and before the call that caused
     /// it returns. It runs on the session's own task, so it must not block.
     #[must_use]
@@ -132,19 +145,21 @@ impl Builder {
 
     /// Connect once and return the session, or the reason it failed.
     pub async fn connect(self) -> Result<Mxr, Error> {
+        let read_concurrency = self.read_concurrency;
         let (shared, link) = self.prepare()?;
         shared.emit(Event::Connection(ConnectionState::Connecting));
         let connection = link.open().await?;
         let connection = link.greet(&shared, connection).await;
-        Ok(Mxr::start(shared, link, Some(connection)))
+        Ok(Mxr::start(shared, link, Some(connection), read_concurrency))
     }
 
     /// Return the session at once and connect in the background, trying until
     /// it works. Calls fail with [`Error::Unavailable`] until then.
     pub fn open(self) -> Result<Mxr, Error> {
+        let read_concurrency = self.read_concurrency;
         let (shared, link) = self.prepare()?;
         shared.emit(Event::Connection(ConnectionState::Connecting));
-        Ok(Mxr::start(shared, link, None))
+        Ok(Mxr::start(shared, link, None, read_concurrency))
     }
 
     fn prepare(self) -> Result<(Arc<Shared>, Arc<Link>), Error> {
@@ -175,6 +190,7 @@ pub struct Mxr {
     calls: mpsc::UnboundedSender<Call>,
     shared: Arc<Shared>,
     link: Option<Arc<Link>>,
+    pool: Option<Arc<ReadPool>>,
     workspace: Option<ArchiveWorkspaceData>,
 }
 
@@ -191,17 +207,32 @@ impl Mxr {
             launch: Launch::Never,
             timeout: Some(DEFAULT_TIMEOUT),
             local_reads_only: false,
+            read_concurrency: 1,
             on_event: None,
         }
     }
 
-    fn start(shared: Arc<Shared>, link: Arc<Link>, connection: Option<IpcConnection>) -> Self {
+    fn start(
+        shared: Arc<Shared>,
+        link: Arc<Link>,
+        connection: Option<IpcConnection>,
+        read_concurrency: usize,
+    ) -> Self {
         let (calls, queue) = mpsc::unbounded_channel();
-        tokio::spawn(worker::run(link.clone(), shared.clone(), connection, queue));
+        let pool = (read_concurrency > 1 && link.daemon.supports_pooled_reads())
+            .then(|| Arc::new(ReadPool::new(link.clone(), read_concurrency)));
+        tokio::spawn(worker::run(
+            link.clone(),
+            shared.clone(),
+            pool.clone(),
+            connection,
+            queue,
+        ));
         Self {
             calls,
             shared,
             link: Some(link),
+            pool,
             workspace: None,
         }
     }
@@ -214,6 +245,7 @@ impl Mxr {
             calls,
             shared: shared.clone(),
             link: None,
+            pool: None,
             workspace: None,
         };
         (session, queue, shared)
@@ -397,6 +429,30 @@ impl Mxr {
     }
 
     async fn submit(&self, work: Work) -> Result<Answer, Error> {
+        if let Some(pool) = &self.pool {
+            if worker::may_repeat(&work) && self.shared.is_connected() {
+                let retry_work = work.clone_read();
+                if let Some(result) = pool.call(self.workspace(), work).await {
+                    match result {
+                        Err(error) if error.lost_connection() => {
+                            if let Some(retry_work) = retry_work {
+                                return self.submit_primary(retry_work).await;
+                            }
+                            return Err(error);
+                        }
+                        other => return other,
+                    }
+                }
+                if let Some(retry_work) = retry_work {
+                    return self.submit_primary(retry_work).await;
+                }
+                return Err(Error::SessionEnded);
+            }
+        }
+        self.submit_primary(work).await
+    }
+
+    async fn submit_primary(&self, work: Work) -> Result<Answer, Error> {
         let (reply, answer) = oneshot::channel();
         self.calls
             .send(Call {
@@ -431,6 +487,15 @@ pub(crate) enum Work {
     },
 }
 
+impl Work {
+    fn clone_read(&self) -> Option<Self> {
+        match self {
+            Self::Command(command) => Some(Self::Command(command.clone())),
+            Self::Download { .. } | Self::Upload { .. } => None,
+        }
+    }
+}
+
 pub(crate) enum Answer {
     Reply(Box<Reply>),
     Downloaded(DownloadedAttachment),
@@ -454,6 +519,7 @@ struct Known {
 
 pub(crate) struct Shared {
     known: Mutex<Known>,
+    connected: AtomicBool,
     events: broadcast::Sender<Event>,
     on_event: Option<EventHandler>,
 }
@@ -462,9 +528,18 @@ impl Shared {
     fn new(on_event: Option<EventHandler>) -> Self {
         Self {
             known: Mutex::default(),
+            connected: AtomicBool::new(false),
             events: broadcast::channel(EVENT_BUFFER).0,
             on_event,
         }
+    }
+
+    fn is_connected(&self) -> bool {
+        self.connected.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_connected(&self, connected: bool) {
+        self.connected.store(connected, Ordering::Release);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Known> {
@@ -541,6 +616,7 @@ impl Link {
                 .unwrap_or_default()
                 .to_vec()
         });
+        shared.set_connected(true);
         shared.emit(Event::Connection(ConnectionState::Connected));
     }
 

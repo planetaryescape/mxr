@@ -212,7 +212,18 @@ impl App {
             .flatten();
         let not_sure = match row {
             Some(NowRow::NotSure(question)) => Some(question.mode),
-            _ => None,
+            _ => self
+                .mailbox
+                .now_page
+                .arrivals
+                .as_ref()
+                .and_then(|arrivals| {
+                    arrivals
+                        .not_sure
+                        .iter()
+                        .find(|question| question.message_id == message_id)
+                        .map(|question| question.mode)
+                }),
         };
         let new_sender = match row {
             Some(NowRow::Person(person)) => person.new_sender.clone(),
@@ -258,8 +269,65 @@ impl App {
         if menu.not_sure {
             self.mailbox.now_page.remove_not_sure(&menu.message_id);
             self.clamp_now_selection();
+            if self.mailbox.mailbox_view == MailboxView::Now
+                && self.mailbox.active_pane == ActivePane::MessageView
+                && self
+                    .mailbox
+                    .viewing_envelope
+                    .as_ref()
+                    .is_some_and(|env| env.id == menu.message_id)
+            {
+                self.mailbox.layout_mode = LayoutMode::TwoPane;
+                self.mailbox.active_pane = ActivePane::MailList;
+                self.clear_message_view_state();
+            }
             if !sender && sender_mode(mode) {
                 self.ask_always_for_sender(menu.message_id.clone(), mode);
+            }
+        } else if menu.current != Some(mode) {
+            if let Some(items) = self
+                .mailbox
+                .trust
+                .arrivals_list
+                .as_mut()
+                .and_then(|state| state.list.as_mut())
+                .map(|list| &mut list.items)
+            {
+                for item in items {
+                    if item.message_id == menu.message_id {
+                        item.bucket = ArrivalBucketData::from_mode(mode);
+                        item.chip =
+                            format!("\u{2192} {} \u{00b7} you moved this email", mode.name());
+                    }
+                }
+            }
+            match self.mailbox.mailbox_view {
+                MailboxView::Now => {
+                    self.mailbox.now_page.remove_message(&menu.message_id);
+                    self.clamp_now_selection();
+                }
+                MailboxView::Updates => {
+                    self.mailbox.updates_page.remove_message(&menu.message_id);
+                    self.mailbox.selected_index = self
+                        .mailbox
+                        .selected_index
+                        .min(self.mailbox.updates_page.row_count().saturating_sub(1));
+                }
+                MailboxView::Reading => {
+                    self.mailbox.reading_page.remove_message(&menu.message_id);
+                    self.mailbox.selected_index = self
+                        .mailbox
+                        .selected_index
+                        .min(self.mailbox.reading_page.row_count().saturating_sub(1));
+                }
+                MailboxView::People => {
+                    if let Some(topic) = self.selected_messages_topic() {
+                        if topic.latest == menu.message_id || topic.reply_to == menu.message_id {
+                            self.mailbox.messages_page.mark_done_here(&topic.thread_id);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         self.queue_move(menu.message_id, mode, sender, menu.not_sure);

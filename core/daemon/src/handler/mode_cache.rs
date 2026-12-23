@@ -8,7 +8,7 @@ use mxr_protocol::{MessagesFilterData, Request, ResponseData};
 use parking_lot::Mutex;
 use tokio::sync::watch;
 
-use super::{messages, now, rail, reading, updates, HandlerResult};
+use super::{arrivals, messages, now, rail, reading, todos, updates, HandlerResult};
 use crate::state::AppState;
 
 const MAX_AGE: Duration = Duration::from_secs(60);
@@ -16,7 +16,9 @@ const LAND_WAIT: Duration = Duration::from_millis(50);
 const MIN_REBUILD: Duration = Duration::from_secs(5);
 const ACTIVE: Duration = Duration::from_secs(90);
 const PROACTIVE_REFRESH_WINDOW: Duration = Duration::from_secs(30);
-const MAX_ENTRIES: usize = 8;
+const SHARED_SNAPSHOT_TTL: Duration = Duration::from_secs(5);
+const SHARED_SNAPSHOT_SKEW_SECS: i64 = 5;
+const MAX_ENTRIES: usize = 16;
 const TICK: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +27,13 @@ pub(crate) enum ModeView {
         account_id: Option<AccountId>,
     },
     Rail {
+        account_id: Option<AccountId>,
+    },
+    Arrivals {
+        account_id: Option<AccountId>,
+        since: Option<DateTime<Utc>>,
+    },
+    TodoRunway {
         account_id: Option<AccountId>,
     },
     Messages {
@@ -49,6 +58,20 @@ impl ModeView {
                 account_id: account_id.clone(),
             },
             Request::GetRail { account_id } => Self::Rail {
+                account_id: account_id.clone(),
+            },
+            Request::GetArrivals {
+                account_id,
+                mark_seen: false,
+                since,
+            } => Self::Arrivals {
+                account_id: account_id.clone(),
+                since: *since,
+            },
+            Request::GetTodoRunway {
+                account_id,
+                mark_seen: false,
+            } => Self::TodoRunway {
                 account_id: account_id.clone(),
             },
             Request::ListMessages {
@@ -85,6 +108,18 @@ impl ModeView {
         match self {
             Self::Now { account_id } => Box::pin(now::get_now(state, account_id.as_ref())).await,
             Self::Rail { account_id } => Box::pin(rail::get_rail(state, account_id.as_ref())).await,
+            Self::Arrivals { account_id, since } => {
+                Box::pin(arrivals::get_arrivals(
+                    state,
+                    account_id.as_ref(),
+                    false,
+                    *since,
+                ))
+                .await
+            }
+            Self::TodoRunway { account_id } => {
+                Box::pin(todos::get_runway(state, account_id.as_ref(), false)).await
+            }
             Self::Messages {
                 account_id,
                 filter,
@@ -144,6 +179,7 @@ struct SharedSnapshot {
 pub(crate) struct ModeCache {
     entries: Mutex<Vec<Entry>>,
     shared_snapshot: Mutex<Option<SharedSnapshot>>,
+    snapshot_building: tokio::sync::Mutex<()>,
     mutations: AtomicU64,
     wake: tokio::sync::Notify,
     #[cfg(test)]
@@ -151,6 +187,9 @@ pub(crate) struct ModeCache {
 }
 
 impl ModeCache {
+    pub(super) async fn lock_snapshot_build(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.snapshot_building.lock().await
+    }
     pub(super) fn shared_snapshot(
         &self,
         account_id: Option<&AccountId>,
@@ -161,15 +200,21 @@ impl ModeCache {
     ) -> Option<Arc<now::NowSnapshot>> {
         let slot = self.shared_snapshot.lock();
         let shared = slot.as_ref()?;
+        let wall_now = Utc::now().timestamp();
+        let same_window = shared.now_sec == now_sec
+            || (now_sec >= shared.now_sec
+                && now_sec - shared.now_sec <= SHARED_SNAPSHOT_SKEW_SECS
+                && (now_sec - wall_now).abs() <= 2
+                && (shared.now_sec - wall_now).abs() <= SHARED_SNAPSHOT_SKEW_SECS);
         (shared.account_id.as_ref() == account_id
             && shared.accounts == accounts
             && shared.offset == offset
-            && shared.now_sec == now_sec
+            && same_window
             && shared.changes == changes
             && shared.mutations == self.mutations.load(Ordering::Acquire)
             && shared.hour == local_hour()
-            && shared.built.elapsed() < Duration::from_secs(1))
-        .then(|| Arc::clone(&shared.snapshot))
+            && shared.built.elapsed() < SHARED_SNAPSHOT_TTL)
+            .then(|| Arc::clone(&shared.snapshot))
     }
 
     pub(super) fn remember_snapshot(
@@ -346,7 +391,7 @@ impl ModeCache {
             let mut slot = self.shared_snapshot.lock();
             if slot
                 .as_ref()
-                .is_some_and(|shared| shared.built.elapsed() >= Duration::from_secs(1))
+                .is_some_and(|shared| shared.built.elapsed() >= SHARED_SNAPSHOT_TTL)
             {
                 *slot = None;
             }

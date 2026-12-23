@@ -236,6 +236,27 @@ impl App {
         let Some((todo_id, suggestion_id)) = selected else {
             return;
         };
+        match action {
+            mxr_sdk::types::TodoResolutionActionData::Accept => {
+                self.remove_todo_rows(std::slice::from_ref(&todo_id));
+            }
+            mxr_sdk::types::TodoResolutionActionData::Dismiss => {
+                if let Some(runway) = self.mailbox.todo_page.runway.as_mut() {
+                    for todo in runway
+                        .now
+                        .iter_mut()
+                        .chain(runway.coming_up.iter_mut().flat_map(|w| w.todos.iter_mut()))
+                        .chain(runway.later.iter_mut())
+                        .chain(runway.whenever.iter_mut())
+                    {
+                        if todo.id == todo_id {
+                            todo.resolution = None;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
         self.queue_mutation(
             Command::ResolveTodoSuggestion(ops::ResolveTodoSuggestion {
                 todo_id,

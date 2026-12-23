@@ -30,8 +30,8 @@ use crate::editor::{edit_tui_config, open_diagnostics_pane_details, open_tui_log
 use crate::ipc::{ipc_call, ipc_try};
 use crate::local_io::{handle_result as handle_local_io_result, submit_bug_report_write};
 use crate::runtime::{
-    spawn_replaceable_request_worker, spawn_task_worker, submit_task, ReplaceableRequest,
-    ReplaceableRequestKey,
+    spawn_interactive, spawn_replaceable_request_worker, spawn_task_worker, submit_task,
+    ReplaceableRequest, ReplaceableRequestKey,
 };
 
 const SUMMARY_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(150);
@@ -427,9 +427,7 @@ pub async fn run() -> anyhow::Result<()> {
         app.apply(crate::action::Action::OpenMailboxScreen);
         app.status_message = Some(app.paired_remote_startup_status());
     } else {
-        app.load_for_now(&bg).await?;
-        app.apply(crate::action::Action::OpenNow);
-        app.accounts.page.refresh_pending = true;
+        app.prepare_for_now_startup();
     }
 
     let mut terminal = crate::terminal_session::init();
@@ -448,6 +446,7 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let replaceable = spawn_replaceable_request_worker(bg.clone(), result_tx.clone());
     let queued = spawn_task_worker(result_tx.clone());
+    let bg_low = spawn_task_worker(result_tx.clone());
     let local_io = spawn_task_worker(result_tx.clone());
     let assistant_io = spawn_task_worker(result_tx.clone());
 
@@ -521,22 +520,31 @@ pub async fn run() -> anyhow::Result<()> {
             }
         }
 
-        let body_fetch_ids = if !app.mailbox.priority_body_fetches.is_empty() {
+        if !app.mailbox.priority_body_fetches.is_empty() {
             let ids = std::mem::take(&mut app.mailbox.priority_body_fetches);
             for id in &ids {
                 app.mailbox
                     .queued_body_fetches
                     .retain(|queued| queued != id);
             }
-            Some(ids)
-        } else if !app.mailbox.queued_body_fetches.is_empty() {
-            Some(std::mem::take(&mut app.mailbox.queued_body_fetches))
-        } else {
-            None
-        };
-        if let Some(ids) = body_fetch_ids {
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
+                let requested = ids;
+                let result = ipc_call(
+                    &bg,
+                    ops::ListBodies {
+                        message_ids: requested.clone(),
+                    },
+                )
+                .await
+                .map(|replies::Bodies { bodies, failures }| (bodies, failures));
+                AsyncResult::Bodies { requested, result }
+            });
+        }
+        if !app.mailbox.queued_body_fetches.is_empty() {
+            let ids = std::mem::take(&mut app.mailbox.queued_body_fetches);
+            let bg = bg.clone();
+            let _ = submit_task(&bg_low, async move {
                 let requested = ids;
                 let result = ipc_call(
                     &bg,
@@ -1330,7 +1338,7 @@ pub async fn run() -> anyhow::Result<()> {
         {
             app.modals.pending_saved_search_refresh = false;
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            let _ = submit_task(&bg_low, async move {
                 let result: Result<Vec<mxr_core::types::SavedSearch>, MxrError> =
                     ipc_call(&bg, ops::ListSavedSearches).await;
                 AsyncResult::SavedSearchListRefreshed(result)
@@ -1592,7 +1600,7 @@ pub async fn run() -> anyhow::Result<()> {
         if app.accounts.page.refresh_pending {
             app.accounts.page.refresh_pending = false;
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            let _ = submit_task(&bg_low, async move {
                 let result = load_accounts_page_accounts(&bg).await;
                 AsyncResult::Accounts(result)
             });
@@ -1601,26 +1609,25 @@ pub async fn run() -> anyhow::Result<()> {
         if app.mailbox.pending_labels_refresh {
             app.mailbox.pending_labels_refresh = false;
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
-                let resp = ipc_call(
-                    &bg,
-                    ops::ListLabels {
-                        account_id: None,
-                        all_accounts: false,
-                    },
-                )
-                .await;
-                let all = ipc_call(
-                    &bg,
-                    ops::ListLabels {
-                        account_id: None,
-                        all_accounts: true,
-                    },
-                )
-                .await;
-                let counts = ipc_call(&bg, ops::SystemMailboxCounts { account_id: None })
-                    .await
-                    .unwrap_or_default();
+            let _ = submit_task(&bg_low, async move {
+                let (resp, all, counts) = tokio::join!(
+                    ipc_call(
+                        &bg,
+                        ops::ListLabels {
+                            account_id: None,
+                            all_accounts: false,
+                        },
+                    ),
+                    ipc_call(
+                        &bg,
+                        ops::ListLabels {
+                            account_id: None,
+                            all_accounts: true,
+                        },
+                    ),
+                    ipc_call(&bg, ops::SystemMailboxCounts { account_id: None }),
+                );
+                let counts = counts.unwrap_or_default();
                 let result = match resp {
                     Ok(labels) => Ok(match all {
                         Ok(all) => crate::client::sidebar_labels_across_accounts(
@@ -1639,7 +1646,7 @@ pub async fn run() -> anyhow::Result<()> {
         if app.mailbox.pending_all_envelopes_refresh {
             app.mailbox.pending_all_envelopes_refresh = false;
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            let _ = submit_task(&bg_low, async move {
                 let result = ipc_call(
                     &bg,
                     ops::ListEnvelopes {
@@ -1658,7 +1665,7 @@ pub async fn run() -> anyhow::Result<()> {
         if app.mailbox.pending_subscriptions_refresh {
             app.mailbox.pending_subscriptions_refresh = false;
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            let _ = submit_task(&bg_low, async move {
                 let result = ipc_call(
                     &bg,
                     ops::ListSubscriptions {
@@ -1777,7 +1784,7 @@ pub async fn run() -> anyhow::Result<()> {
         if app.mailbox.pending_desk_refresh {
             app.mailbox.pending_desk_refresh = false;
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            let _ = submit_task(&bg_low, async move {
                 let result = ipc_call(&bg, desk_request())
                     .await
                     .map(crate::app::DeskPageState::from);
@@ -1788,7 +1795,7 @@ pub async fn run() -> anyhow::Result<()> {
         if std::mem::take(&mut app.mailbox.focus_page.pending_refresh) {
             let owed_only = app.mailbox.focus_page.owed_only;
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 let owed = async {
                     match ipc_call(&bg, crate::app::focus_desk_request()).await {
                         Ok(replies::Desk { owed, people, .. }) => Ok((owed, people)),
@@ -1807,14 +1814,15 @@ pub async fn run() -> anyhow::Result<()> {
         }
 
         if std::mem::take(&mut app.mailbox.now_page.pending_refresh) {
+            let need_guide = app.mailbox.now_page.guide.is_none();
             let now_bg = bg.clone();
-            let _ = submit_task(&queued, async move {
-                AsyncResult::Now(fetch_now(&now_bg).await.map(Box::new))
+            spawn_interactive(&result_tx, async move {
+                AsyncResult::Now(fetch_now(&now_bg, need_guide).await.map(Box::new))
             });
             let mark_seen = std::mem::take(&mut app.mailbox.now_page.pending_mark_seen);
             let open_since = app.mailbox.now_page.arrivals.as_ref().map(|a| a.since);
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 AsyncResult::Arrivals(
                     ipc_call(
                         &bg,
@@ -1830,20 +1838,21 @@ pub async fn run() -> anyhow::Result<()> {
             });
         }
 
-        spawn_trust_fetches(&mut app, &bg, &queued);
+        spawn_trust_fetches(&mut app, &bg, &result_tx);
         crate::assistant_ipc::spawn_assistant_requests(&mut app, &bg, &assistant_io);
 
         if std::mem::take(&mut app.mailbox.messages_page.pending_refresh) {
+            let need_guide = app.mailbox.messages_page.guide.is_none();
             let bg = bg.clone();
             let filter = app.mailbox.messages_page.filter;
-            let _ = submit_task(&queued, async move {
-                AsyncResult::Messages(fetch_messages(&bg, filter).await.map(Box::new))
+            spawn_interactive(&result_tx, async move {
+                AsyncResult::Messages(fetch_messages(&bg, filter, need_guide).await.map(Box::new))
             });
         }
 
         if let Some((row_id, topic)) = app.mailbox.messages_page.pending_person.take() {
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 let resp = ipc_call(
                     &bg,
                     ops::GetPerson {
@@ -1867,7 +1876,7 @@ pub async fn run() -> anyhow::Result<()> {
 
         if let Some(thread_id) = app.mailbox.messages_page.pending_ack_preview.take() {
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 let resp = ipc_call(
                     &bg,
                     ops::AckMessage {
@@ -1885,11 +1894,11 @@ pub async fn run() -> anyhow::Result<()> {
             });
         }
 
-        spawn_reading_fetches(&mut app, &bg, &queued);
+        spawn_reading_fetches(&mut app, &bg, &result_tx);
 
         if std::mem::take(&mut app.mailbox.pending_rail_refresh) {
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 let resp = ipc_call(&bg, ops::GetRail { account_id: None }).await;
                 AsyncResult::Rail(resp)
             });
@@ -1904,21 +1913,22 @@ pub async fn run() -> anyhow::Result<()> {
                 .and_then(|now| now.updates.as_ref())
                 .map(|card| card.since);
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 AsyncResult::NowDigestPreview(preview_let_go(&bg, cut, None).await)
             });
         }
 
         if std::mem::take(&mut app.mailbox.updates_page.pending_refresh) {
+            let need_guide = app.mailbox.updates_page.guide.is_none();
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
-                AsyncResult::Updates(fetch_updates(&bg).await.map(Box::new))
+            spawn_interactive(&result_tx, async move {
+                AsyncResult::Updates(fetch_updates(&bg, true, need_guide).await.map(Box::new))
             });
         }
 
         if std::mem::take(&mut app.mailbox.updates_page.pending_latest_code) {
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 AsyncResult::LatestCodes(
                     ipc_call(
                         &bg,
@@ -1941,7 +1951,7 @@ pub async fn run() -> anyhow::Result<()> {
                 .map(|digest| digest.cut.at);
             let source = app.mailbox.updates_page.let_go_source.clone();
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 AsyncResult::UpdatesLetGoPreview(
                     preview_let_go(&bg, cut, source.clone())
                         .await
@@ -1952,13 +1962,14 @@ pub async fn run() -> anyhow::Result<()> {
 
         if std::mem::take(&mut app.mailbox.todo_page.pending_refresh) {
             let mark_seen = std::mem::take(&mut app.mailbox.todo_page.pending_mark_seen);
+            let need_guide = app.mailbox.todo_page.guide.is_none();
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
-                AsyncResult::TodoRunway(fetch_todo_runway(&bg, mark_seen).await)
+            spawn_interactive(&result_tx, async move {
+                AsyncResult::TodoRunway(fetch_todo_runway(&bg, mark_seen, need_guide).await)
             });
         }
 
-        spawn_records_fetches(&mut app, &bg, &queued);
+        spawn_records_fetches(&mut app, &bg, &result_tx);
 
         if let Some(request) = app.mailbox.todo_page.pending_microsoft.take() {
             let bg = bg.clone();
@@ -2079,17 +2090,16 @@ pub async fn run() -> anyhow::Result<()> {
         }
 
         if let Some(open) = app.mailbox.todo_page.pending_open.take() {
-            let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
-                let result = ipc_call(
-                    &bg,
-                    ops::GetEnvelope {
-                        message_id: open.message_id,
-                    },
-                )
-                .await;
-                AsyncResult::TodoEnvelopeOpened(result, open.link)
-            });
+            if let Some(envelope) = app.mailbox.envelope_cache.get(&open.message_id).cloned() {
+                app.open_todo_envelope(envelope, open.link);
+            } else {
+                let bg = bg.clone();
+                let need_body = !app.mailbox.body_cache.contains_key(&open.message_id);
+                spawn_interactive(&result_tx, async move {
+                    let result = fetch_envelope_and_body(&bg, open.message_id, need_body).await;
+                    AsyncResult::TodoEnvelopeOpened(result, open.link)
+                });
+            }
         }
 
         if let Some(message_id) = app.mailbox.pending_invite_open.take() {
@@ -2097,12 +2107,69 @@ pub async fn run() -> anyhow::Result<()> {
                 .compose
                 .viewing_voice_source
                 .then_some(app.compose.voice_source_request_id);
+            if voice_request.is_none() {
+                if let Some(envelope) = app.mailbox.envelope_cache.get(&message_id).cloned() {
+                    app.open_invite_envelope(envelope);
+                } else {
+                    let bg = bg.clone();
+                    let need_body = !app.mailbox.body_cache.contains_key(&message_id);
+                    spawn_interactive(&result_tx, async move {
+                        let result = fetch_envelope_and_body(&bg, message_id, need_body).await;
+                        AsyncResult::InviteEnvelopeOpened(result)
+                    });
+                }
+            } else if let Some(id) = voice_request {
+                let bg = bg.clone();
+                let need_body = !app.mailbox.body_cache.contains_key(&message_id);
+                spawn_interactive(&result_tx, async move {
+                    let result = fetch_envelope_and_body(&bg, message_id, need_body).await;
+                    AsyncResult::VoiceSourceOpened(id, result)
+                });
+            }
+        }
+
+        for message_id in app.prefetch_candidates() {
+            app.mailbox
+                .in_flight_envelope_prefetches
+                .insert(message_id.clone());
+            let need_env = !app.mailbox.envelope_cache.contains_key(&message_id);
+            let need_body = !app.mailbox.body_cache.contains_key(&message_id);
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
-                let result = ipc_call(&bg, ops::GetEnvelope { message_id }).await;
-                match voice_request {
-                    Some(id) => AsyncResult::VoiceSourceOpened(id, result),
-                    None => AsyncResult::InviteEnvelopeOpened(result),
+            let _ = submit_task(&bg_low, async move {
+                let (envelope, body) = tokio::join!(
+                    async {
+                        if need_env {
+                            ipc_call(
+                                &bg,
+                                ops::GetEnvelope {
+                                    message_id: message_id.clone(),
+                                },
+                            )
+                            .await
+                            .ok()
+                        } else {
+                            None
+                        }
+                    },
+                    async {
+                        if need_body {
+                            ipc_call(
+                                &bg,
+                                ops::GetBody {
+                                    message_id: message_id.clone(),
+                                },
+                            )
+                            .await
+                            .ok()
+                        } else {
+                            None
+                        }
+                    },
+                );
+                AsyncResult::EmailPrefetched {
+                    message_id,
+                    envelope,
+                    body,
                 }
             });
         }
@@ -2118,7 +2185,7 @@ pub async fn run() -> anyhow::Result<()> {
                 .chain(app.search.page.results.iter())
                 .cloned()
                 .collect::<Vec<_>>();
-            let _ = submit_task(&queued, async move {
+            let _ = submit_task(&bg_low, async move {
                 AsyncResult::CommitmentCounts(load_open_commitment_counts(&bg, envelopes).await)
             });
         }
@@ -2384,7 +2451,7 @@ pub async fn run() -> anyhow::Result<()> {
 
         if let Some(role) = app.mailbox.pending_role_fetch.take() {
             let bg = bg.clone();
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 let envelopes = ipc_call(
                     &bg,
                     ops::ListEnvelopes {
@@ -2403,7 +2470,7 @@ pub async fn run() -> anyhow::Result<()> {
         if let Some(label_id) = app.mailbox.pending_label_fetch.take() {
             let bg = bg.clone();
             let label_role = crate::client::unified_role_for(&app.mailbox.labels, &label_id);
-            let _ = submit_task(&queued, async move {
+            spawn_interactive(&result_tx, async move {
                 let envelopes = ipc_call(
                     &bg,
                     ops::ListEnvelopes {
@@ -3935,6 +4002,12 @@ pub async fn run() -> anyhow::Result<()> {
                         AsyncResult::Now(Ok(loaded)) => {
                             let (now, guide) = *loaded;
                             app.set_now(now, guide);
+                            if !app.mailbox.startup_modes_warmed
+                                && !app.is_paired_remote_read_only()
+                            {
+                                app.mailbox.startup_modes_warmed = true;
+                                warm_sibling_modes(&app, &bg, &bg_low);
+                            }
                         }
                         AsyncResult::Now(Err(e)) => {
                             app.status_message = Some(format!("Couldn't load Now: {e}"));
@@ -4114,13 +4187,21 @@ pub async fn run() -> anyhow::Result<()> {
                         | AsyncResult::RecordFilePreview(Err(e)) => {
                             app.status_message = Some(format!("Records: {e}"));
                         }
-                        AsyncResult::RecordEnvelopeOpened(Ok(envelope)) => {
+                        AsyncResult::RecordEnvelopeOpened(Ok((envelope, body))) => {
+                            if let Some(body) = body {
+                                app.mailbox.body_cache.insert(envelope.id.clone(), body);
+                            }
+                            app.cache_envelope(envelope.clone());
                             app.open_record_envelope(envelope);
                         }
                         AsyncResult::RecordEnvelopeOpened(Err(e)) => {
                             app.status_message = Some(format!("Open email failed: {e}"));
                         }
-                        AsyncResult::TodoEnvelopeOpened(Ok(envelope), link) => {
+                        AsyncResult::TodoEnvelopeOpened(Ok((envelope, body)), link) => {
+                            if let Some(body) = body {
+                                app.mailbox.body_cache.insert(envelope.id.clone(), body);
+                            }
+                            app.cache_envelope(envelope.clone());
                             app.open_todo_envelope(envelope, link);
                         }
                         AsyncResult::TodoEnvelopeOpened(Err(e), _) => {
@@ -4131,7 +4212,11 @@ pub async fn run() -> anyhow::Result<()> {
                                 continue;
                             }
                             match result {
-                                Ok(envelope) => {
+                                Ok((envelope, body)) => {
+                                    if let Some(body) = body {
+                                        app.mailbox.body_cache.insert(envelope.id.clone(), body);
+                                    }
+                                    app.cache_envelope(envelope.clone());
                                     app.screen = crate::app::Screen::Mailbox;
                                     app.open_invite_envelope(envelope);
                                     app.status_message = Some("Esc returns to the writing proof".into());
@@ -4142,11 +4227,58 @@ pub async fn run() -> anyhow::Result<()> {
                                 }
                             }
                         }
-                        AsyncResult::InviteEnvelopeOpened(Ok(envelope)) => {
+                        AsyncResult::InviteEnvelopeOpened(Ok((envelope, body))) => {
+                            if let Some(body) = body {
+                                app.mailbox.body_cache.insert(envelope.id.clone(), body);
+                            }
+                            app.cache_envelope(envelope.clone());
                             app.open_invite_envelope(envelope);
                         }
                         AsyncResult::InviteEnvelopeOpened(Err(e)) => {
                             app.status_message = Some(format!("Open invite failed: {e}"));
+                        }
+                        AsyncResult::EmailPrefetched {
+                            message_id,
+                            envelope,
+                            body,
+                        } => {
+                            app.mailbox.in_flight_envelope_prefetches.remove(&message_id);
+                            if let Some(envelope) = envelope {
+                                app.cache_envelope(envelope);
+                            }
+                            if let Some(body) = body {
+                                app.mailbox.body_cache.insert(message_id, body);
+                            }
+                        }
+                        AsyncResult::WarmMessages(loaded) => {
+                            if app.mailbox.messages_page.messages.is_none() {
+                                let (messages, guide) = *loaded;
+                                app.set_messages(messages, guide);
+                            }
+                        }
+                        AsyncResult::WarmTodoRunway(loaded) => {
+                            if app.mailbox.todo_page.runway.is_none() {
+                                let (runway, guide) = *loaded;
+                                app.set_todo_runway(runway, guide);
+                            }
+                        }
+                        AsyncResult::WarmUpdates(loaded) => {
+                            if app.mailbox.updates_page.digest.is_none() {
+                                let (digest, guide) = *loaded;
+                                app.set_updates_digest(digest, guide);
+                            }
+                        }
+                        AsyncResult::WarmReadingEdition(loaded) => {
+                            if app.mailbox.reading_page.edition.is_none() {
+                                let (edition, guide) = *loaded;
+                                app.set_reading_edition(edition, guide);
+                            }
+                        }
+                        AsyncResult::WarmRecordsLedger(loaded) => {
+                            if app.mailbox.records_page.ledger.is_none() {
+                                let (ledger, guide) = *loaded;
+                                app.set_records_ledger(ledger, guide);
+                            }
                         }
                         AsyncResult::Briefing(Ok(briefing)) => {
                             app.modals.briefing.set_briefing(
@@ -4199,7 +4331,7 @@ pub async fn run() -> anyhow::Result<()> {
                         AsyncResult::SavedSearchListRefreshed(Ok(searches)) => {
                             app.mailbox.saved_searches = searches;
                             let bg_inner = bg.clone();
-                            let _ = submit_task(&queued, async move {
+                            let _ = submit_task(&bg_low, async move {
                                 let result = ipc_call(
                                     &bg_inner,
                                     ops::ListSavedSearchUnreadCounts,
@@ -4609,9 +4741,125 @@ pub(crate) fn list_messages_request(
     }
 }
 
+async fn fetch_envelope_and_body(
+    bg: &Mxr,
+    message_id: mxr_core::MessageId,
+    need_body: bool,
+) -> Result<(mxr_core::Envelope, Option<mxr_core::MessageBody>), MxrError> {
+    let (envelope, body) = tokio::join!(
+        ipc_call(
+            bg,
+            ops::GetEnvelope {
+                message_id: message_id.clone(),
+            },
+        ),
+        async {
+            if need_body {
+                ipc_call(bg, ops::GetBody { message_id }).await.ok()
+            } else {
+                None
+            }
+        },
+    );
+    Ok((envelope?, body))
+}
+
+async fn fetch_mode_guide(
+    bg: &Mxr,
+    mode: &'static str,
+    need_guide: bool,
+) -> Option<mxr_sdk::types::ModeGuideData> {
+    if !need_guide {
+        return None;
+    }
+    match ipc_call(
+        bg,
+        ops::GetModeGuide {
+            mode: Some(mode.into()),
+        },
+    )
+    .await
+    {
+        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
+        _ => None,
+    }
+}
+
+fn warm_sibling_modes(
+    app: &App,
+    bg: &Mxr,
+    bg_low: &mpsc::UnboundedSender<crate::runtime::AsyncResultTask>,
+) {
+    if app.mailbox.messages_page.messages.is_none() {
+        let bg = bg.clone();
+        let filter = app.mailbox.messages_page.filter;
+        let need_guide = app.mailbox.messages_page.guide.is_none();
+        let _ = submit_task(bg_low, async move {
+            match fetch_messages(&bg, filter, need_guide).await {
+                Ok(loaded) => AsyncResult::WarmMessages(Box::new(loaded)),
+                Err(_) => AsyncResult::HtmlRendered,
+            }
+        });
+    }
+    if app.mailbox.todo_page.runway.is_none() {
+        let bg = bg.clone();
+        let need_guide = app.mailbox.todo_page.guide.is_none();
+        let _ = submit_task(bg_low, async move {
+            match fetch_todo_runway(&bg, false, need_guide).await {
+                Ok(loaded) => AsyncResult::WarmTodoRunway(Box::new(loaded)),
+                Err(_) => AsyncResult::HtmlRendered,
+            }
+        });
+    }
+    if app.mailbox.updates_page.digest.is_none() {
+        let bg = bg.clone();
+        let need_guide = app.mailbox.updates_page.guide.is_none();
+        let _ = submit_task(bg_low, async move {
+            match fetch_updates(&bg, false, need_guide).await {
+                Ok(loaded) => AsyncResult::WarmUpdates(Box::new(loaded)),
+                Err(_) => AsyncResult::HtmlRendered,
+            }
+        });
+    }
+    if app.mailbox.reading_page.edition.is_none() {
+        let bg = bg.clone();
+        let need_guide = app.mailbox.reading_page.guide.is_none();
+        let _ = submit_task(bg_low, async move {
+            match fetch_reading_edition(&bg, false, need_guide).await {
+                Ok(loaded) => AsyncResult::WarmReadingEdition(Box::new(loaded)),
+                Err(_) => AsyncResult::HtmlRendered,
+            }
+        });
+    }
+    if app.mailbox.records_page.ledger.is_none() {
+        let bg = bg.clone();
+        let filter = app.mailbox.records_page.filter.clone();
+        let need_guide = app.mailbox.records_page.guide.is_none();
+        let _ = submit_task(bg_low, async move {
+            let (ledger, guide) = tokio::join!(
+                ipc_call(
+                    &bg,
+                    ops::ListRecords {
+                        account_id: None,
+                        filter,
+                        limit: 200,
+                        offset: 0,
+                    },
+                ),
+                fetch_mode_guide(&bg, crate::app::ARCHIVE_MODE, need_guide),
+            );
+            match ledger {
+                Ok(ledger) => AsyncResult::WarmRecordsLedger(Box::new((ledger, guide))),
+                Err(_) => AsyncResult::HtmlRendered,
+            }
+        });
+    }
+}
+
 async fn fetch_messages(
     bg: &Mxr,
     filter: mxr_sdk::types::MessagesFilterData,
+    need_guide: bool,
 ) -> Result<
     (
         mxr_sdk::types::MessagesData,
@@ -4621,22 +4869,9 @@ async fn fetch_messages(
 > {
     let (messages, guide) = tokio::join!(
         ipc_call(bg, list_messages_request(filter)),
-        ipc_call(
-            bg,
-            ops::GetModeGuide {
-                mode: Some(crate::app::MESSAGES_MODE.into()),
-            },
-        ),
+        fetch_mode_guide(bg, crate::app::MESSAGES_MODE, need_guide),
     );
-    let messages = match messages {
-        Ok(messages) => messages,
-        Err(e) => return Err(e),
-    };
-    let guide = match guide {
-        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
-        _ => None,
-    };
-    Ok((messages, guide))
+    Ok((messages?, guide))
 }
 
 pub(crate) fn updates_let_go_outcome(
@@ -4716,6 +4951,8 @@ async fn preview_let_go(
 
 async fn fetch_updates(
     bg: &Mxr,
+    mark_seen: bool,
+    need_guide: bool,
 ) -> Result<
     (
         mxr_sdk::types::UpdatesDigestData,
@@ -4729,30 +4966,18 @@ async fn fetch_updates(
             ops::GetUpdatesDigest {
                 account_id: None,
                 cut: None,
-                mark_seen: true,
+                mark_seen,
                 expired: false,
             },
         ),
-        ipc_call(
-            bg,
-            ops::GetModeGuide {
-                mode: Some(crate::app::UPDATES_MODE.into()),
-            },
-        ),
+        fetch_mode_guide(bg, crate::app::UPDATES_MODE, need_guide),
     );
-    let digest = match digest {
-        Ok(digest) => digest,
-        Err(e) => return Err(e),
-    };
-    let guide = match guide {
-        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
-        _ => None,
-    };
-    Ok((digest, guide))
+    Ok((digest?, guide))
 }
 
 async fn fetch_now(
     bg: &Mxr,
+    need_guide: bool,
 ) -> Result<
     (
         mxr_sdk::types::NowData,
@@ -4762,27 +4987,15 @@ async fn fetch_now(
 > {
     let (now, guide) = tokio::join!(
         ipc_call(bg, ops::GetNow { account_id: None }),
-        ipc_call(
-            bg,
-            ops::GetModeGuide {
-                mode: Some(crate::app::NOW_MODE.into()),
-            },
-        ),
+        fetch_mode_guide(bg, crate::app::NOW_MODE, need_guide),
     );
-    let now = match now {
-        Ok(now) => now,
-        Err(e) => return Err(e),
-    };
-    let guide = match guide {
-        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
-        _ => None,
-    };
-    Ok((now, guide))
+    Ok((now?, guide))
 }
 
 async fn fetch_todo_runway(
     bg: &Mxr,
     mark_seen: bool,
+    need_guide: bool,
 ) -> Result<
     (
         mxr_sdk::types::TodoRunwayData,
@@ -4798,22 +5011,9 @@ async fn fetch_todo_runway(
                 mark_seen,
             },
         ),
-        ipc_call(
-            bg,
-            ops::GetModeGuide {
-                mode: Some(crate::app::TODO_MODE.into()),
-            },
-        ),
+        fetch_mode_guide(bg, crate::app::TODO_MODE, need_guide),
     );
-    let runway = match runway {
-        Ok(runway) => runway,
-        Err(e) => return Err(e),
-    };
-    let guide = match guide {
-        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
-        _ => None,
-    };
-    Ok((runway, guide))
+    Ok((runway?, guide))
 }
 
 pub(crate) fn records_undo(change: &mxr_sdk::types::RecordChangeData) -> Option<app::PendingUndo> {
@@ -4840,14 +5040,10 @@ pub(crate) fn records_undo(change: &mxr_sdk::types::RecordChangeData) -> Option<
 
 const RECORDS_ANSWER_LIST_LIMIT: u32 = 200;
 
-fn spawn_trust_fetches(
-    app: &mut App,
-    bg: &Mxr,
-    queued: &mpsc::UnboundedSender<crate::runtime::AsyncResultTask>,
-) {
+fn spawn_trust_fetches(app: &mut App, bg: &Mxr, result_tx: &mpsc::UnboundedSender<AsyncResult>) {
     if let Some(fetch) = app.mailbox.trust.pending_list.take() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             let result = ipc_call(
                 &bg,
                 ops::ListArrivals {
@@ -4867,21 +5063,17 @@ fn spawn_trust_fetches(
     if let Some(message_ids) = app.mailbox.trust.pending_chips.take() {
         app.mailbox.trust.chips_in_flight = true;
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             AsyncResult::ArrivalModes(ipc_call(&bg, ops::GetArrivalModes { message_ids }).await)
         });
     }
 }
 
-fn spawn_records_fetches(
-    app: &mut App,
-    bg: &Mxr,
-    queued: &mpsc::UnboundedSender<crate::runtime::AsyncResultTask>,
-) {
+fn spawn_records_fetches(app: &mut App, bg: &Mxr, result_tx: &mpsc::UnboundedSender<AsyncResult>) {
     let page = &mut app.mailbox.records_page;
     if page.pending_refresh && page.showing_subscriptions() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             AsyncResult::RecordSubscriptions(
                 ipc_call(&bg, ops::ListRecordSubscriptions { account_id: None })
                     .await
@@ -4892,7 +5084,8 @@ fn spawn_records_fetches(
     if std::mem::take(&mut page.pending_refresh) {
         let bg = bg.clone();
         let filter = page.filter.clone();
-        let _ = submit_task(queued, async move {
+        let need_guide = page.guide.is_none();
+        spawn_interactive(result_tx, async move {
             let (ledger, guide) = tokio::join!(
                 ipc_call(
                     &bg,
@@ -4903,24 +5096,15 @@ fn spawn_records_fetches(
                         offset: 0,
                     }
                 ),
-                ipc_call(
-                    &bg,
-                    ops::GetModeGuide {
-                        mode: Some(crate::app::ARCHIVE_MODE.into()),
-                    },
-                ),
+                fetch_mode_guide(&bg, crate::app::ARCHIVE_MODE, need_guide),
             );
-            let guide = match guide {
-                Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
-                _ => None,
-            };
             AsyncResult::RecordsLedger(ledger.map(|ledger| Box::new((ledger, guide))))
         });
     }
     if let Some(query) = page.pending_answer.take() {
         let list = page.answer_list;
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             AsyncResult::RecordsAnswer(
                 ipc_call(
                     &bg,
@@ -4941,7 +5125,7 @@ fn spawn_records_fetches(
     }
     if let Some(record_id) = page.pending_card.take() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             AsyncResult::RecordCard(
                 ipc_call(&bg, ops::GetRecord { record_id })
                     .await
@@ -4952,7 +5136,7 @@ fn spawn_records_fetches(
     if let Some(write) = page.pending_export.take() {
         let bg = bg.clone();
         let filter = page.filter.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             AsyncResult::RecordsExport(
                 ipc_call(
                     &bg,
@@ -4970,7 +5154,7 @@ fn spawn_records_fetches(
     }
     if let Some((record_id, edit)) = page.pending_fix_preview.take() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             AsyncResult::RecordFixPreview(
                 ipc_call(
                     &bg,
@@ -4988,7 +5172,7 @@ fn spawn_records_fetches(
     }
     if let Some(message_id) = page.pending_file_preview.take() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             AsyncResult::RecordFilePreview(
                 ipc_call(
                     &bg,
@@ -5004,10 +5188,17 @@ fn spawn_records_fetches(
         });
     }
     if let Some(message_id) = page.pending_open.take() {
-        let bg = bg.clone();
-        let _ = submit_task(queued, async move {
-            AsyncResult::RecordEnvelopeOpened(ipc_call(&bg, ops::GetEnvelope { message_id }).await)
-        });
+        if let Some(envelope) = app.mailbox.envelope_cache.get(&message_id).cloned() {
+            app.open_record_envelope(envelope);
+        } else {
+            let bg = bg.clone();
+            let need_body = !app.mailbox.body_cache.contains_key(&message_id);
+            spawn_interactive(result_tx, async move {
+                AsyncResult::RecordEnvelopeOpened(
+                    fetch_envelope_and_body(&bg, message_id, need_body).await,
+                )
+            });
+        }
     }
 }
 
@@ -5055,21 +5246,22 @@ pub(crate) fn todo_undo(change: &mxr_sdk::types::TodoChangeData) -> Option<app::
     })
 }
 
-fn spawn_reading_fetches(
-    app: &mut App,
-    bg: &Mxr,
-    queued: &mpsc::UnboundedSender<crate::runtime::AsyncResultTask>,
-) {
+fn spawn_reading_fetches(app: &mut App, bg: &Mxr, result_tx: &mpsc::UnboundedSender<AsyncResult>) {
     if std::mem::take(&mut app.mailbox.reading_page.pending_refresh) {
         let mark_visit = std::mem::take(&mut app.mailbox.reading_page.pending_mark_visit);
+        let need_guide = app.mailbox.reading_page.guide.is_none();
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
-            AsyncResult::ReadingEdition(fetch_reading_edition(&bg, mark_visit).await.map(Box::new))
+        spawn_interactive(result_tx, async move {
+            AsyncResult::ReadingEdition(
+                fetch_reading_edition(&bg, mark_visit, need_guide)
+                    .await
+                    .map(Box::new),
+            )
         });
     }
     if let Some(key) = app.reading_item_to_load() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             let result = ipc_call(
                 &bg,
                 ops::GetReadingItem {
@@ -5083,7 +5275,7 @@ fn spawn_reading_fetches(
     }
     if let Some((key, refresh)) = app.mailbox.reading_page.pending_fetch.take() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             let result = ipc_call(
                 &bg,
                 ops::FetchArticle {
@@ -5097,7 +5289,7 @@ fn spawn_reading_fetches(
     }
     if let Some(thread_ids) = app.mailbox.reading_page.pending_let_go_preview.take() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             let result = ipc_call(
                 &bg,
                 ops::SetModeDone {
@@ -5115,7 +5307,7 @@ fn spawn_reading_fetches(
     }
     if let Some(target) = app.mailbox.reading_page.pending_unsubscribe_preview.take() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             let result = ipc_call(
                 &bg,
                 ops::UnsubscribePurge {
@@ -5133,7 +5325,7 @@ fn spawn_reading_fetches(
     }
     if let Some(message_id) = app.mailbox.reading_page.pending_original.take() {
         let bg = bg.clone();
-        let _ = submit_task(queued, async move {
+        spawn_interactive(result_tx, async move {
             let result = ipc_call(&bg, ops::GetBody { message_id })
                 .await
                 .map(|body| {
@@ -5152,6 +5344,7 @@ fn spawn_reading_fetches(
 async fn fetch_reading_edition(
     bg: &Mxr,
     mark_visit: bool,
+    need_guide: bool,
 ) -> Result<
     (
         mxr_sdk::types::ReadingEditionData,
@@ -5167,22 +5360,9 @@ async fn fetch_reading_edition(
                 mark_visit,
             },
         ),
-        ipc_call(
-            bg,
-            ops::GetModeGuide {
-                mode: Some(crate::app::READING_MODE.into()),
-            },
-        ),
+        fetch_mode_guide(bg, crate::app::READING_MODE, need_guide),
     );
-    let edition = match edition {
-        Ok(edition) => edition,
-        Err(e) => return Err(e),
-    };
-    let guide = match guide {
-        Ok(mut guides) if !guides.is_empty() => Some(guides.remove(0)),
-        _ => None,
-    };
-    Ok((edition, guide))
+    Ok((edition?, guide))
 }
 
 #[cfg(test)]

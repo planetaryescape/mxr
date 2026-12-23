@@ -53,6 +53,10 @@ if ! grep -Fq '"draft": true' release-please-config.json || ! grep -Fq '"force-t
     echo "release-please must create releases as drafts and still create the tag." >&2
     exit 1
 fi
+if ! jq -e '."make-latest" == false and all(.packages[]; has("make-latest") | not)' release-please-config.json >/dev/null; then
+    echo "release-please must never mark a release as Latest; only publish_github_release.sh may, once the app downloads are attached." >&2
+    exit 1
+fi
 if grep -Fq 'softprops/action-gh-release' "$workflow"; then
     echo "Release workflow must publish through scripts/publish_github_release.sh, not an action that publishes before assets exist." >&2
     exit 1

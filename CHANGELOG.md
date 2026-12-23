@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.366](https://github.com/planetaryescape/mxr/compare/v0.6.365...v0.6.366) (2026-12-23)
+
+
+### Bug Fixes
+
+* clear RUSTC_WRAPPER in the crates.io publish job ([#1379](https://github.com/planetaryescape/mxr/issues/1379)) ([af7741a](https://github.com/planetaryescape/mxr/commit/af7741ad3911a367c121038086ab7b44e3b0e1a3))
+
+
+### Documentation
+
+* close mxr-client npm publish issue after 0.1.6 OIDC publish ([#1381](https://github.com/planetaryescape/mxr/issues/1381)) ([35511dc](https://github.com/planetaryescape/mxr/commit/35511dc6ff45e265a9df385fa98d7175f12267dd))
+
 ## [0.6.365](https://github.com/planetaryescape/mxr/compare/v0.6.364...v0.6.365) (2026-12-22)
 
 

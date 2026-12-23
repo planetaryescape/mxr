@@ -280,11 +280,8 @@ fn main() {
         let is_parcel = row.label.kind == "p";
         let sent = DateTime::from_timestamp(row.date, 0).unwrap_or_else(Utc::now);
 
-        let decision;
-        let signal;
-        if row.direction == "outbound" {
-            decision = Decision::Reject;
-            signal = None;
+        let (decision, signal) = if row.direction == "outbound" {
+            (Decision::Reject, None)
         } else {
             let mut texts: Vec<&str> = Vec::new();
             if !row.body_text.trim().is_empty() {
@@ -307,9 +304,8 @@ fn main() {
                 has_unsubscribe: row.has_unsubscribe,
                 received_at: sent,
             });
-            decision = sig.decision;
-            signal = Some(sig);
-        }
+            (sig.decision, Some(sig))
+        };
 
         let pred_create = decision == Decision::Create;
         let pred_shortlist = decision == Decision::ShortlistLlm;
@@ -366,7 +362,7 @@ fn main() {
                     } else {
                         let got = sig
                             .stage
-                            .map_or("none".to_string(), |s| s.as_str().to_string());
+                            .map_or_else(|| "none".to_string(), |s| s.as_str().to_string());
                         *stage_confusions
                             .entry((want_stage.as_str().to_string(), got.clone()))
                             .or_default() += 1;

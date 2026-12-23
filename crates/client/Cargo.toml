@@ -46,6 +46,7 @@ reqwest = { workspace = true }
 
 [dev-dependencies]
 async-trait = { workspace = true }
+mxr-config = { workspace = true, features = ["dev-instance"] }
 mxr-core = { workspace = true }
 mxr-transport = { workspace = true, features = ["test-util"] }
 temp-env = "0.3"

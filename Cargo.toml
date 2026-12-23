@@ -376,7 +376,7 @@ mxr-cli = { workspace = true }
 mxr-client = { workspace = true, features = ["internal"] }
 mxr-compose = { workspace = true }
 mxr-composer = { workspace = true }
-mxr-config = { workspace = true }
+mxr-config = { workspace = true, features = ["dev-instance"] }
 mxr-core = { workspace = true }
 mxr-deliveries = { workspace = true }
 mxr-todo = { workspace = true }

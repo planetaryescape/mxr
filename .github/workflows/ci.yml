@@ -197,6 +197,9 @@ jobs:
           workspaces: ". -> target-cli/publish"
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: bash scripts/publish_crates.sh --dry-run
+      - run: bash scripts/sdk_consumer_test.sh
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target-cli/publish
       - run: cargo test -p mxr-client --locked --doc --features test-util
       - run: cargo clippy -p mxr-client --example inbox --locked -- -D warnings
 

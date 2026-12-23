@@ -27,7 +27,7 @@ local = [
 ]
 
 [dependencies]
-mxr-config = { workspace = true }
+mxr-config = { workspace = true, features = ["dev-instance"] }
 mxr-core = { workspace = true }
 mxr-reader = { workspace = true }
 mxr-store = { workspace = true }

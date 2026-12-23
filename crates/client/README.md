@@ -31,8 +31,9 @@ async fn main() -> Result<(), mxr_client::Error> {
 }
 ```
 
-`Mxr::connect` uses the daemon that your mxr configuration selects. Set
-`MXR_SOCKET_PATH` to use another one.
+`Mxr::connect` uses the installed mxr and the daemon that its configuration
+selects, in debug and release builds. Set `MXR_INSTANCE` to use another
+instance, such as `mxr-dev`, or `MXR_SOCKET_PATH` to use another socket.
 
 ## What the session does for you
 

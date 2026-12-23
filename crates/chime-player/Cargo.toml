@@ -17,5 +17,5 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-mxr-config = { workspace = true }
+mxr-config = { workspace = true, features = ["dev-instance"] }
 rodio = { workspace = true }

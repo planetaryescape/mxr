@@ -12,6 +12,8 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "site/public/openapi.json"
+      - "sdks/ipc-schema.json"
+      - "scripts/dump-ipc-schema.sh"
       - "packages/mxr-client/src/generated.ts"
       - "apps/web/scripts/gen-bridge-types.mjs"
       - "apps/web/scripts/prepare-openapi-for-ts.mjs"
@@ -31,6 +33,8 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "site/public/openapi.json"
+      - "sdks/ipc-schema.json"
+      - "scripts/dump-ipc-schema.sh"
       - "packages/mxr-client/src/generated.ts"
       - "apps/web/scripts/gen-bridge-types.mjs"
       - "apps/web/scripts/prepare-openapi-for-ts.mjs"
@@ -150,3 +154,24 @@ jobs:
         with:
           name: openapi-spec
           path: .openapi/spec.json
+
+  ipc-schema:
+    name: IPC wire schema freshness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Verify committed IPC wire schema freshness
+        run: bash scripts/dump-ipc-schema.sh --check
+
+      - name: Run protocol IPC schema conformance tests
+        run: cargo test --locked -p mxr-protocol --features openapi --test ipc_schema
+
+      - name: Verify mxr-protocol builds and passes without openapi feature
+        run: cargo test --locked -p mxr-protocol --lib

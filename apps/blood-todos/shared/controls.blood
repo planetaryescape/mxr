@@ -1,0 +1,400 @@
+namespace todos_shared
+
+priv const PI_F32: f32 = 3.14159265
+priv const TAU_F32: f32 = 6.28318530
+priv const RING_PT: f32 = 38.0
+priv const NUMERAL_PT: f32 = 18.0
+priv const CHECK_PT: f32 = 34.0
+priv const LINE_RATIO: f32 = 16.0 / 13.0
+priv const CHECK_RADIUS: f32 = 10.0
+
+@derive(Copy, Eq)
+enum ButtonTone {
+    Primary
+    Plain
+    Quiet
+    Danger
+}
+
+struct SwitchItem {
+    label: str
+    count: str = ""
+    width: f32
+    dot: Option<ui.Color> = .None
+}
+
+fn text_style(mut v: ui.View<Msg>, ink: ui.Color, size: f32, face: u8) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(size, face) })
+}
+
+fn aligned_style(mut v: ui.View<Msg>, ink: ui.Color, size: f32, face: u8, align: ui.TextAlign) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(ink), font: ui.Font.aligned(size, face, align) })
+}
+
+fn draw_paragraph(mut v: ui.View<Msg>, key: str, text: str, style: ui.StyleId) {
+    v.text_box(key, text, .Fill, .Hug, style)
+}
+
+fn draw_measured(mut v: ui.View<Msg>, key: str, text: str, style: ui.StyleId, width: f32, font: ui.Font) {
+    let counted = v.measure_text("ll", font) == v.measure_text("WW", font)
+    let h: ui.Sizing = if counted { .Fixed { pt: estimate_lines(text, width, font.size_pt).to_f32() * font.size_pt * LINE_RATIO } } else { .Hug }
+    v.text_box(key, text, .Fill, h, style)
+}
+
+fn draw_heading(mut v: ui.View<Msg>, key: str, text: str, p: Palette) {
+    let st = text_style(mut v, p.muted, 11.0, ui.FACE_SEMIBOLD)
+    v.text(key, text, st)
+}
+
+fn draw_divider(mut v: ui.View<Msg>, key: str, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.border) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
+}
+
+fn draw_vdivider(mut v: ui.View<Msg>, key: str, p: Palette) {
+    let st = v.style(ui.Style { bg: .Some(p.border) })
+    v.rect(key, ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: st })
+}
+
+fn draw_pill(mut v: ui.View<Msg>, key: str, label: str, ink: ui.Color, p: Palette) {
+    let dot_st = v.style(ui.Style { bg: .Some(ink), corners: .Circle })
+    let label_st = text_style(mut v, ink, 11.5, ui.FACE_SEMIBOLD)
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+        v.rect("dot", ui.Box { w: .Fixed { pt: 5.5 }, h: .Fixed { pt: 5.5 }, style: dot_st })
+        v.decorative()
+        v.text("label", label, label_st)
+    }
+    let _ = p
+}
+
+fn draw_kind_glyph(mut v: ui.View<Msg>, kind: str, ink: ui.Color) {
+    v.canvas("glyph_${kind}", ui.Size { w: 14.0, h: 14.0 }) { mut c, _time =>
+        let st = ui.canvas.StrokeStyle { width: 1.35, ink, caps: ui.CAP_ROUND }
+        if kind == "bill" || kind == "payment_failed" {
+            c.arc(ui.canvas.Pt.new(7.0, 7.0), 5.2, 0.0, TAU_F32, st)
+            c.line(ui.canvas.Pt.new(7.0, 3.8), ui.canvas.Pt.new(7.0, 10.2), st)
+            c.line(ui.canvas.Pt.new(5.1, 5.4), ui.canvas.Pt.new(8.9, 5.4), st)
+            c.line(ui.canvas.Pt.new(5.1, 8.6), ui.canvas.Pt.new(8.9, 8.6), st)
+        } else if kind == "verify" {
+            c.line(ui.canvas.Pt.new(7.0, 1.8), ui.canvas.Pt.new(11.6, 3.7), st)
+            c.line(ui.canvas.Pt.new(11.6, 3.7), ui.canvas.Pt.new(10.8, 8.8), st)
+            c.line(ui.canvas.Pt.new(10.8, 8.8), ui.canvas.Pt.new(7.0, 12.2), st)
+            c.line(ui.canvas.Pt.new(7.0, 12.2), ui.canvas.Pt.new(3.2, 8.8), st)
+            c.line(ui.canvas.Pt.new(3.2, 8.8), ui.canvas.Pt.new(2.4, 3.7), st)
+            c.line(ui.canvas.Pt.new(2.4, 3.7), ui.canvas.Pt.new(7.0, 1.8), st)
+        } else if kind == "sign" || kind == "document" || kind == "lease" {
+            c.line(ui.canvas.Pt.new(2.4, 11.4), ui.canvas.Pt.new(10.8, 3.0), st)
+            c.line(ui.canvas.Pt.new(8.6, 2.4), ui.canvas.Pt.new(11.6, 5.4), st)
+            c.line(ui.canvas.Pt.new(2.4, 11.4), ui.canvas.Pt.new(5.2, 11.4), st)
+        } else if kind == "promise" {
+            c.arc(ui.canvas.Pt.new(7.0, 6.4), 4.6, 0.2, TAU_F32 - 0.55, st)
+            c.line(ui.canvas.Pt.new(4.2, 10.2), ui.canvas.Pt.new(2.6, 12.2), st)
+            c.line(ui.canvas.Pt.new(2.6, 12.2), ui.canvas.Pt.new(6.4, 11.1), st)
+        } else if kind == "renewal" || kind == "rsvp" || kind == "return" {
+            c.arc(ui.canvas.Pt.new(7.0, 7.0), 5.0, 0.0, TAU_F32, st)
+            c.line(ui.canvas.Pt.new(7.0, 4.1), ui.canvas.Pt.new(7.0, 7.2), st)
+            c.line(ui.canvas.Pt.new(7.0, 7.2), ui.canvas.Pt.new(9.4, 8.6), st)
+        } else {
+            c.arc(ui.canvas.Pt.new(7.0, 7.0), 2.5, 0.0, TAU_F32, st)
+        }
+    }
+    v.decorative()
+}
+
+fn draw_button(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    tone: ButtonTone,
+    w: ui.Sizing,
+    enabled: bool,
+    p: Palette,
+    move msg: Msg,
+) {
+    let id = v.scope_id().child(key)
+    let clear = ui.Color.clear()
+    let (ink, bg, hover, pressed) = match tone {
+        .Primary => (p.on_accent, p.accent_fill, p.accent_fill_hover, p.accent_fill_pressed)
+        .Plain => (p.text, clear, ui.Color.over_srgb(p.panel, p.text, 0.06), ui.Color.over_srgb(p.panel, p.text, 0.11))
+        .Quiet => (p.secondary, clear, ui.Color.over_srgb(p.bg, p.text, 0.05), ui.Color.over_srgb(p.bg, p.text, 0.09))
+        .Danger => (p.danger, clear, p.soft(p.danger), p.soft(p.danger))
+    }
+    let border_col: Option<ui.Color> = if tone is .Primary && p.is_dark { .Some(p.border_strong) } else { .None }
+    let st = v.style(ui.Style {
+        color: .Some(ink)
+        bg: .Some(bg)
+        border: border_col
+        border_w: if tone is .Primary && p.is_dark { 1.0 } else { 0.0 }
+        hover_bg: .Some(hover)
+        pressed_bg: .Some(pressed)
+        pressed_opacity: .Some(0.86)
+        radius: if tone is .Primary { 7.0 } else { 5.0 }
+        pad: ui.Insets.xy(if tone is .Primary { 13.0 } else { 8.0 }, 7.0)
+        font: ui.Font.aligned(12.5, if tone is .Primary { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
+        opacity: if enabled { 1.0 } else { 0.45 }
+        focus_for: id
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    v.button_box(key, label, w, .Fixed { pt: 30.0 }, st, move msg)
+    if !enabled { v.describe(ui.DISABLED, "") }
+}
+
+fn draw_switcher(
+    mut v: ui.View<Msg>,
+    key: str,
+    items: [SwitchItem],
+    selected: u64,
+    height: f32,
+    p: Palette,
+    pick: |u64| -> Msg,
+) {
+    let total: f32 = 0.0
+    for item in items { total += item.width }
+    let bar_st = v.style(ui.Style {
+        bg: .Some(p.text)
+        corners: .Capsule
+        transition: .Curve(ui.motion.MORPH.enter)
+    })
+    v.stack(key, ui.Box { w: .Fixed { pt: total }, h: .Fixed { pt: height } }) { mut v =>
+        v.row("items", ui.Box.fill()) { mut v =>
+            for i in 0..items.len() {
+                let item = items[i]
+                let on = i == selected
+                let hit_st = v.style(ui.Style {
+                    color: .Some(ui.Color.clear())
+                    bg: .Some(ui.Color.clear())
+                    font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+                    hover_bg: .Some(if on { ui.Color.clear() } else { p.text.with_alpha(0.035) })
+                    pressed_bg: .Some(ui.Color.clear())
+                    radius: 4.0
+                    focus_for: v.scope_id().child(item.label).child("hit")
+                    transition: .Curve(ui.motion.SWIFT.enter)
+                })
+                let label_st = aligned_style(mut v, if on { p.text } else { p.muted }, 12.5, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
+                let count_st = aligned_style(mut v, if on { p.secondary } else { p.muted }, 11.5, ui.FACE_TABULAR_MONO, .Center)
+                let msg = pick(i)
+                let spoken = if item.count.is_empty() { item.label.clone() } else { "${item.label}, ${item.count}" }
+                v.stack(item.label, ui.Box { w: .Fixed { pt: item.width }, h: .Fill }) { mut v =>
+                    v.button_box("hit", spoken, .Fill, .Fill, hit_st, move msg)
+                    v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                    v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
+                        if item.dot is .Some(ink) {
+                            let dot_st = v.style(ui.Style { bg: .Some(ink), corners: .Circle, opacity: if on { 1.0 } else { 0.6 } })
+                            v.rect("dot", ui.Box { w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 5.0 }, style: dot_st })
+                        }
+                        v.text("label", item.label, label_st)
+                        if !item.count.is_empty() { v.text("count", item.count, count_st) }
+                    }
+                }
+            }
+        }
+        v.col("rail_wrap", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+            v.decorative()
+            v.row("rail", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 } }) { mut v =>
+                let left: f32 = 0.0
+                for i in 0..items.len() {
+                    if i < selected { left += items[i].width }
+                }
+                v.spacer("left", .Fixed { pt: left + 10.0 }, .Fill)
+                if selected < items.len() {
+                    let w_bar = std.num.max<f32>(16.0, items[selected].width - 20.0)
+                    v.rect("plate", ui.Box { w: .Fixed { pt: w_bar }, h: .Fill, style: bar_st })
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_tick(mut c: ui.canvas.Ctx, center: ui.canvas.Pt, scale: f32, progress: f32, width: f32, ink: ui.Color) {
+    if progress <= 0.01 { return }
+    let a = center.translate(-4.4 * scale, 0.4 * scale)
+    let b = center.translate(-1.2 * scale, 3.5 * scale)
+    let d = center.translate(4.7 * scale, -3.3 * scale)
+    let first = ui.clamp01(progress / 0.36)
+    let second = ui.clamp01((progress - 0.36) / 0.64)
+    let st = ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND }
+    c.line(a, ui.canvas.Pt.new(a.x + (b.x - a.x) * first, a.y + (b.y - a.y) * first), st)
+    if second > 0.0 {
+        c.line(b, ui.canvas.Pt.new(b.x + (d.x - b.x) * second, b.y + (d.y - b.y) * second), st)
+    }
+}
+
+fn draw_check(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, p: Palette) {
+    let done = s.is_item_done(item)
+    let target: f32 = if done { 1.0 } else { 0.0 }
+    let fill = v.spring("check_fill", target, ui.motion.POP)
+    let wave = v.spring("check_wave", target, ui.motion.DRIFT)
+    v.stack("check", ui.Box { w: .Fixed { pt: CHECK_PT }, h: .Fixed { pt: CHECK_PT } }) { mut v =>
+        let toggle_id = v.scope_id().child("toggle")
+        let hovered = v.is_hovered(toggle_id)
+        let hint = v.spring("hint", if hovered && !done { 1.0 } else { 0.0 }, ui.motion.SWIFT)
+        let ring_ink = ui.Color.mix_srgb(ui.Color.mix_srgb(p.border_strong, p.ok, ui.clamp01(fill)), p.ok, hint)
+        v.canvas("mark", ui.Size { w: CHECK_PT, h: CHECK_PT }) { mut c, _time =>
+            let center = ui.canvas.Pt.new(CHECK_PT * 0.5, CHECK_PT * 0.5)
+            c.arc(center, CHECK_RADIUS - 0.75, 0.0, TAU_F32, ui.canvas.StrokeStyle { width: 1.5, ink: ring_ink })
+            if fill > 0.01 {
+                let radius = CHECK_RADIUS * fill
+                c.arc(center, radius * 0.5, 0.0, TAU_F32, ui.canvas.StrokeStyle { width: radius, ink: p.ok })
+            }
+            let glow = if done { 4.0 * wave * (1.0 - wave) } else { 0.0 }
+            if glow > 0.01 {
+                c.arc(center, CHECK_RADIUS + 4.5 * wave, 0.0, TAU_F32, ui.canvas.StrokeStyle {
+                    width: 0.6 + 1.8 * (1.0 - wave)
+                    ink: p.ok.with_alpha(glow * 0.52)
+                })
+                let spark_st = ui.canvas.StrokeStyle {
+                    width: 1.3
+                    ink: p.ok.with_alpha(glow * 0.78)
+                    caps: ui.CAP_ROUND
+                }
+                let dirs: [(f32, f32); 6] = [
+                    (1.0, 0.0)
+                    (0.5, 0.866)
+                    (-0.5, 0.866)
+                    (-1.0, 0.0)
+                    (-0.5, -0.866)
+                    (0.5, -0.866)
+                ]
+                let inner = CHECK_RADIUS + 2.5 + 3.0 * wave
+                let outer = inner + 3.2 * (1.0 - 0.4 * wave)
+                for d in dirs {
+                    let (dx, dy) = d
+                    c.line(
+                        ui.canvas.Pt.new(center.x + dx * inner, center.y + dy * inner),
+                        ui.canvas.Pt.new(center.x + dx * outer, center.y + dy * outer),
+                        spark_st,
+                    )
+                }
+            }
+            if hint > 0.01 && fill < 0.2 {
+                draw_tick(mut c, center, 1.0, 1.0, 1.65, p.ok.with_alpha(hint * 0.75))
+            }
+            draw_tick(mut c, center, 1.0, ui.clamp01((fill - 0.3) / 0.7), 2.0, p.on_ok)
+        }
+        v.decorative()
+        let hit_st = v.style(ui.Style {
+            color: .Some(ui.Color.clear())
+            bg: .Some(ui.Color.clear())
+            hover_bg: .Some(ui.Color.clear())
+            pressed_bg: .Some(p.soft(p.ok))
+            corners: .Circle
+            font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+            focus_for: toggle_id
+        })
+        v.button_box(
+            "toggle",
+            if done { "Reopen: ${item.title}" } else { "Mark done: ${item.title}" },
+            .Fill,
+            .Fill,
+            hit_st,
+            .ToggleDone { index },
+        )
+    }
+}
+
+fn draw_ring(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    let open = s.effective_open_count()
+    let done = s.effective_done_count()
+    let loading = s.loading
+    let loaded = s.has_loaded
+    let total = open + done
+    let clear = loaded && open == 0
+    let level = v.spring("ring_level", if total > 0 { done.to_f32() / total.to_f32() } else if clear { 1.0 } else { 0.0 }, ui.motion.DRIFT)
+    let rolled = v.spring("ring_count", open.to_f32(), ui.motion.REFLOW)
+    let cleared = v.spring("ring_clear", if clear { 1.0 } else { 0.0 }, ui.motion.MORPH)
+    let ink = ui.Color.mix_srgb(p.accent, p.ok, ui.clamp01(cleared))
+    v.stack("ring", ui.Box { w: .Fixed { pt: RING_PT }, h: .Fixed { pt: RING_PT } }) { mut v =>
+        v.canvas("dial", ui.Size { w: RING_PT, h: RING_PT }) { mut c, _time =>
+            let center = ui.canvas.Pt.new(RING_PT * 0.5, RING_PT * 0.5)
+            let top = -PI_F32 * 0.5
+            c.arc(center, 15.5, 0.0, TAU_F32, ui.canvas.StrokeStyle { width: 2.6, ink: p.track })
+            let shown = ui.clamp01(level)
+            if shown > 0.004 {
+                c.arc(center, 15.5, top, top + TAU_F32 * shown, ui.canvas.StrokeStyle { width: 2.6, ink, caps: ui.CAP_ROUND })
+            }
+            if loading {
+                c.arc(center, 15.5, top, top + 1.5, ui.canvas.StrokeStyle {
+                    width: 2.8
+                    ink: p.accent
+                    tail_feather_px: 18.0
+                    drift: .Spin { rad_per_s: 4.4 }
+                })
+            }
+            draw_tick(mut c, center, 1.25, ui.clamp01(cleared), 2.4, p.ok)
+        }
+        v.decorative()
+        if !clear {
+            v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                let window_st = v.style(ui.Style { clip_children: true })
+                let face_st = aligned_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD, .Center)
+                let base = std.f32.floor(rolled)
+                let turn = rolled - base
+                v.stack("window", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: NUMERAL_PT }, style: window_st }) { mut v =>
+                    v.text_box("first", if loaded { "${base.to_u64()}" } else { "" }, .Fill, .Fill, face_st)
+                    if turn > 0.001 {
+                        let _ = v.slide_text(0.0, -turn * NUMERAL_PT, 4.0)
+                        v.text_box("second", "${base.to_u64() + 1}", .Fill, .Fill, face_st)
+                        let _ = v.slide_text(0.0, (1.0 - turn) * NUMERAL_PT, 4.0)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_horizon_sanctuary(mut v: ui.View<Msg>, p: Palette) {
+    v.canvas("sanctuary", ui.Size { w: 220.0, h: 120.0 }) { mut c, _time =>
+        let cx: f32 = 110.0
+        let horizon_y: f32 = 90.0
+        let breath = ui.canvas.Drift.Breathe { period_ns: 4_200_000_000u64, low: 0.45 }
+        c.arc(ui.canvas.Pt.new(cx, horizon_y), 74.0, PI_F32, TAU_F32, ui.canvas.StrokeStyle {
+            width: 1.0
+            ink: p.ok.with_alpha(0.16)
+            caps: ui.CAP_ROUND
+            drift: breath
+        })
+        c.arc(ui.canvas.Pt.new(cx, horizon_y), 52.0, PI_F32, TAU_F32, ui.canvas.StrokeStyle {
+            width: 1.25
+            ink: p.ok.with_alpha(0.32)
+            caps: ui.CAP_ROUND
+            drift: breath
+        })
+        c.arc(ui.canvas.Pt.new(cx, horizon_y), 30.0, PI_F32, TAU_F32, ui.canvas.StrokeStyle {
+            width: 1.75
+            ink: p.ok.with_alpha(0.62)
+            caps: ui.CAP_ROUND
+        })
+        c.line(
+            ui.canvas.Pt.new(12.0, horizon_y),
+            ui.canvas.Pt.new(208.0, horizon_y),
+            ui.canvas.StrokeStyle { width: 1.2, ink: p.border_strong, caps: ui.CAP_ROUND },
+        )
+        draw_tick(mut c, ui.canvas.Pt.new(cx, horizon_y - 22.0), 1.7, 1.0, 2.4, p.ok)
+    }
+    v.decorative()
+}
+
+fn draw_skeleton_lines(mut v: ui.View<Msg>, key: str, width: f32, shares: [f32], p: Palette) {
+    let height = shares.len().to_f32() * 20.0
+    v.canvas(key, ui.Size { w: width, h: height }) { mut c, _time =>
+        for i in 0..shares.len() {
+            let y = 10.0 + i.to_f32() * 20.0
+            c.line(ui.canvas.Pt.new(5.0, y), ui.canvas.Pt.new(5.0 + (width - 10.0) * shares[i], y), ui.canvas.StrokeStyle {
+                width: 8.0
+                ink: p.track
+                caps: ui.CAP_ROUND
+                drift: .Breathe { period_ns: 1_600_000_000u64, low: 0.45 }
+            })
+        }
+    }
+    v.decorative()
+}
+
+fn draw_key_hint(mut v: ui.View<Msg>, cap: str, meaning: str, p: Palette) {
+    let cap_st = text_style(mut v, p.secondary, 11.0, ui.FACE_TABULAR_MONO)
+    let meaning_st = text_style(mut v, p.muted, 11.5, ui.FACE_REGULAR)
+    v.row(meaning, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+        v.text("k", cap, cap_st)
+        v.text("meaning", meaning, meaning_st)
+    }
+}

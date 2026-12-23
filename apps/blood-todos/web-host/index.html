@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Email To-Dos</title>
+<meta name="description" content="Keyboard-first email to-do list and important mail triage powered by mxr and Blood.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f2430'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' fill='none' stroke='%233dd19a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: dark; --page: #0e1015; --ink: #f3f5f8; --faint: #969fb2; --accent: #6fa8ff }
+  :root[data-theme="light"] { color-scheme: light; --page: #ffffff; --ink: #111318; --faint: #525b6c; --accent: #1f5bd8 }
+  * { box-sizing: border-box }
+  html, body, main { height: 100%; margin: 0; padding: 0; overflow: hidden; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, sans-serif }
+  body, main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0 }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0 }
+  #surface { position: relative; flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; overflow: hidden; user-select: none; touch-action: pan-y; background: var(--page) }
+  :is(#access, #access-overlay) input { color: var(--ink); caret-color: var(--accent); padding: 0 4px }
+  :is(#access, #access-overlay) input::placeholder { color: var(--faint); opacity: 1 }
+  :is(#access, #access-overlay) :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important } }
+  #error { position: fixed; left: 16px; right: 16px; bottom: 16px; margin: 0; padding: 12px 14px; border-radius: 10px; background: #36181a; border: 1px solid #b54545; color: #ffd4d4; z-index: 9999 }
+</style>
+</head>
+<body>
+  <main>
+    <h1 class="sr-only">Email To-Dos</h1>
+    <div id="surface" data-height="auto" data-capture-scroll="true" role="application" aria-label="Email To-Dos">
+      <canvas id="back" aria-hidden="true"></canvas>
+      <canvas id="labels" aria-hidden="true"></canvas>
+      <div id="access"></div>
+    </div>
+  </main>
+  <p id="error" role="alert" hidden></p>
+  <script type="module" src="bridge.js"></script>
+  <script type="module" src="host.js"></script>
+</body>
+</html>

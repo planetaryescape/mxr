@@ -1,0 +1,276 @@
+namespace todos_shared
+
+priv fn sender_ink(name: str, p: Palette) -> ui.Color {
+    let sum: u64 = 0
+    for i in 0..name.len() { sum += name.byte(i).to_u64() }
+    match sum % 4 {
+        0 => p.accent
+        1 => p.later
+        2 => p.ok
+        _ => p.warn
+    }
+}
+
+priv fn initial_of(name: str) -> str {
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if b >= 128u8 {
+            let dec = std.text.decode_char(name, i)
+            return name[i..i + dec.len].clone()
+        }
+        if b >= 48u8 {
+            let letter = name[i..i + 1].clone()
+            return sentence_case(letter)
+        }
+    }
+    "@"
+}
+
+priv fn draw_sender(mut v: ui.View<Msg>, doc: EmailDocument, width: f32, p: Palette) {
+    let (name, address) = split_address(doc.from)
+    let ink = sender_ink(name, p)
+    let avatar_st = v.style(ui.Style { bg: .Some(p.soft(ink)), corners: .Circle })
+    let initial_st = aligned_style(mut v, ink, 15.0, ui.FACE_SEMIBOLD, .Center)
+    let name_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
+    let small_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+    let budget = ((width - 60.0) / 6.8).to_u64()
+    v.row("sender", ui.Box { w: .Fill, align: .Center, gap: 11.0 }) { mut v =>
+        v.col("avatar", ui.Box { w: .Fixed { pt: 36.0 }, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, style: avatar_st }) { mut v =>
+            v.text_box("initial", initial_of(name), .Fill, .Hug, initial_st)
+            v.decorative()
+        }
+        v.col("who", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            v.text("name", truncate_line(if name.is_empty() { "Unknown sender" } else { name }, budget), name_st)
+            if !address.is_empty() { v.text("address", truncate_line(address, budget), small_st) }
+        }
+    }
+    let when = format_email_date(doc.date)
+    if !when.is_empty() { v.text("date", truncate_line(when, budget), small_st) }
+    if !doc.to.is_empty() { v.text("to", truncate_line("To ${doc.to}", budget), small_st) }
+    if !doc.cc.is_empty() { v.text("cc", truncate_line("Cc ${doc.cc}", budget), small_st) }
+}
+
+priv fn draw_body(mut v: ui.View<Msg>, doc: EmailDocument, width: f32, size: f32, p: Palette) {
+    let font = ui.Font.sized(size, ui.FACE_REGULAR)
+    let body_st = text_style(mut v, p.text, size, ui.FACE_REGULAR)
+    let note_st = text_style(mut v, p.accent, 11.5, ui.FACE_SEMIBOLD)
+    let rail_st = v.style(ui.Style { bg: .Some(p.accent), corners: .Capsule })
+    let tint_st = v.style(ui.Style {
+        bg: .Some(ui.Color.over_srgb(p.panel, p.accent, 0.06))
+        pad: ui.Insets { left: 10.0, top: 6.0, right: 10.0, bottom: 6.0, specified: true }
+    })
+    if doc.paragraphs.is_empty() {
+        let quiet_st = text_style(mut v, p.secondary, size, ui.FACE_REGULAR)
+        draw_paragraph(mut v, "empty", "This email has no text to show.", quiet_st)
+        return
+    }
+    let noted = false
+    v.col("body", ui.Box { w: .Fill, gap: 11.0 }) { mut v =>
+        for i in 0..doc.paragraphs.len() {
+            let marked = i < doc.highlights.len() && doc.highlights[i]
+            if marked {
+                v.row_at("mark", i, ui.Box { w: .Fill, gap: 0.0 }) { mut v =>
+                    v.rect("rail", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fill, style: rail_st })
+                    v.decorative()
+                    v.col("copy", ui.Box { w: .Fill, gap: 4.0, style: tint_st }) { mut v =>
+                        if !noted { v.text("note", "Why this is a to-do", note_st) }
+                        draw_measured(mut v, "text", doc.paragraphs[i], body_st, width - 24.0, font)
+                    }
+                }
+                noted = true
+            } else {
+                draw_measured(mut v, "p${i}", doc.paragraphs[i], body_st, width, font)
+            }
+        }
+    }
+}
+
+fn draw_email_by_key(mut v: ui.View<Msg>, s: AppState, cache_key: str, fallback_title: str, width: f32, large: bool, p: Palette) {
+    let subject_st = text_style(mut v, p.text, if large { 20.0 } else { 16.0 }, ui.FACE_SEMIBOLD)
+    let quiet_st = text_style(mut v, p.secondary, 13.0, ui.FACE_REGULAR)
+    if cache_key.is_empty() {
+        draw_paragraph(mut v, "no_email", "This item has no email linked to it.", quiet_st)
+        return
+    }
+    if s.email_cache.get_view(cache_key) is .Some(doc) {
+        v.col("email", ui.Box { w: .Fill, gap: if large { 14.0 } else { 11.0 } }) { mut v =>
+            draw_measured(mut v, "subject", if doc.subject.is_empty() { fallback_title } else { doc.subject }, subject_st, width, ui.Font.sized(if large { 20.0 } else { 16.0 }, ui.FACE_SEMIBOLD))
+            draw_sender(mut v, doc, width, p)
+            draw_divider(mut v, "rule", p)
+            draw_body(mut v, doc, width, if large { 14.0 } else { 13.0 }, p)
+        }
+        return
+    }
+    if s.email_errors.get_view(cache_key) is .Some(message) {
+        v.col("email_error", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            draw_paragraph(mut v, "title", "Could not open this email", subject_st)
+            draw_paragraph(mut v, "detail", message, quiet_st)
+            draw_button(mut v, "retry", "Try again", .Plain, .Hug, true, p, .RetryEmail)
+        }
+        return
+    }
+    v.col("email_loading", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+        draw_heading(mut v, "title", "Opening the email", p)
+        draw_skeleton_lines(mut v, "lines", width, [0.72, 0.38, 0.96, 0.90, 0.94, 0.55], p)
+    }
+}
+
+fn draw_email(mut v: ui.View<Msg>, s: AppState, item: TodoItem, width: f32, large: bool, p: Palette) {
+    if item.source_message_id.is_empty() {
+        draw_email_by_key(mut v, s, "", item.title, width, large, p)
+        return
+    }
+    draw_email_by_key(mut v, s, item.id, item.title, width, large, p)
+}
+
+fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp: ui.Size, p: Palette) {
+    let scrim_st = v.style(ui.Style {
+        bg: .Some(p.scrim)
+        overlay: true
+        blocks_input: true
+        fade_enter: true
+        fade_exit: true
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let margin: f32 = if vp.w > 760.0 { 48.0 } else { 14.0 }
+    let sheet_w = std.num.min<f32>(700.0, vp.w - margin * 2.0)
+    let sheet_h = std.num.max<f32>(260.0, vp.h - margin * 2.0)
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(p.panel)
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 18.0
+        corners: .Squircle
+        overlay: true
+        blocks_input: true
+        shadow_blur: 40.0
+        shadow_dy: 16.0
+        shadow_alpha: 0.42
+        fade_enter: true
+        fade_exit: true
+        enter_dy: 18.0
+        transition: .Curve(ui.motion.MORPH.enter)
+    })
+    let label_st = text_style(mut v, p.muted, 11.5, ui.FACE_SEMIBOLD)
+    let title_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
+    let done = s.is_item_done(item)
+    let title_chars = (std.num.max<f32>(80.0, sheet_w - 260.0) / 7.4).to_u64()
+    v.stack("reader", ui.Box { w: .Fill, h: .Fill, style: scrim_st }) { mut v =>
+        let clear_st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: clear_st })
+        v.on_click(.CloseEmailSheet)
+        v.decorative()
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("sheet", ui.Box { w: .Fixed { pt: sheet_w }, h: .Fixed { pt: sheet_h }, style: sheet_st }) { mut v =>
+                v.describe_dialog()
+                v.key(.Escape, ui.Mods {}, .CloseEmailSheet)
+                v.key(.Char { ch: 111u32 }, ui.Mods {}, .CloseEmailSheet)
+                v.key(.Char { ch: 106u32 }, ui.Mods {}, .SelectNext)
+                v.key(.Char { ch: 107u32 }, ui.Mods {}, .SelectPrev)
+                v.key(.Down, ui.Mods {}, .SelectNext)
+                v.key(.Up, ui.Mods {}, .SelectPrev)
+                v.key(.Char { ch: 101u32 }, ui.Mods {}, .ToggleSelectedDone)
+                v.key(.Char { ch: 100u32 }, ui.Mods { cmd: true }, .ToggleSelectedDone)
+                v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(20.0, 14.0) }) { mut v =>
+                    v.col("context", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.text("label", "Email behind this to-do", label_st)
+                        v.text("title", truncate_line(item.title, title_chars), title_st)
+                    }
+                    draw_button(mut v, "done", if done { "Reopen" } else { "Mark done" }, .Primary, .Fixed { pt: 104.0 }, true, p, .ToggleDone { index })
+                    draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CloseEmailSheet)
+                }
+                draw_divider(mut v, "rule", p)
+                v.scroll("scroll_${item.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.col("page", ui.Box { w: .Fill, pad: ui.Insets.xy(28.0, 22.0) }) { mut v =>
+                        draw_email(mut v, s, item, sheet_w - 56.0, true, p)
+                    }
+                }
+                if vp.w > 760.0 {
+                    draw_divider(mut v, "foot_rule", p)
+                    v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
+                        draw_key_hint(mut v, "J K", "Next, previous", p)
+                        draw_key_hint(mut v, "E", if done { "Reopen" } else { "Done" }, p)
+                        draw_key_hint(mut v, "Esc", "Close", p)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail, vp: ui.Size, p: Palette) {
+    let scrim_st = v.style(ui.Style {
+        bg: .Some(p.scrim)
+        overlay: true
+        blocks_input: true
+        fade_enter: true
+        fade_exit: true
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let margin: f32 = if vp.w > 760.0 { 48.0 } else { 14.0 }
+    let sheet_w = std.num.min<f32>(700.0, vp.w - margin * 2.0)
+    let sheet_h = std.num.max<f32>(260.0, vp.h - margin * 2.0)
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(p.panel)
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 16.0
+        corners: .Squircle
+        overlay: true
+        blocks_input: true
+        shadow_blur: 40.0
+        shadow_dy: 16.0
+        shadow_alpha: 0.42
+        fade_enter: true
+        fade_exit: true
+        enter_dy: 18.0
+        transition: .Curve(ui.motion.MORPH.enter)
+    })
+    let label_st = text_style(mut v, p.muted, 11.5, ui.FACE_SEMIBOLD)
+    let title_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
+    let title_chars = (std.num.max<f32>(80.0, sheet_w - 280.0) / 7.4).to_u64()
+    v.stack("reader", ui.Box { w: .Fill, h: .Fill, style: scrim_st }) { mut v =>
+        let clear_st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: clear_st })
+        v.on_click(.CloseEmailSheet)
+        v.decorative()
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("sheet", ui.Box { w: .Fixed { pt: sheet_w }, h: .Fixed { pt: sheet_h }, style: sheet_st }) { mut v =>
+                v.describe_dialog()
+                v.key(.Escape, ui.Mods {}, .CloseEmailSheet)
+                v.key(.Char { ch: 111u32 }, ui.Mods {}, .CloseEmailSheet)
+                v.key(.Char { ch: 106u32 }, ui.Mods {}, .SelectNext)
+                v.key(.Char { ch: 107u32 }, ui.Mods {}, .SelectPrev)
+                v.key(.Down, ui.Mods {}, .SelectNext)
+                v.key(.Up, ui.Mods {}, .SelectPrev)
+                v.key(.Char { ch: 101u32 }, ui.Mods {}, .ArchiveSelectedEmail)
+                v.key(.Char { ch: 97u32 }, ui.Mods {}, .OpenAddTodoSheet)
+                v.key(.Char { ch: 117u32 }, ui.Mods {}, .ToggleSelectedEmailRead)
+                v.key(.Char { ch: 115u32 }, ui.Mods {}, .ToggleSelectedEmailStar)
+                v.key(.Char { ch: 98u32 }, ui.Mods {}, .OpenSnoozePicker)
+                v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets.xy(20.0, 14.0) }) { mut v =>
+                    v.col("context", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.text("label", "Important email", label_st)
+                        v.text("title", truncate_line(item.subject, title_chars), title_st)
+                    }
+                    draw_button(mut v, "archive", "Archive", .Primary, .Fixed { pt: 88.0 }, true, p, .ArchiveSelectedEmail)
+                    draw_button(mut v, "add_todo", "Add to-do", .Plain, .Hug, true, p, .OpenAddTodoSheet)
+                    draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CloseEmailSheet)
+                }
+                draw_divider(mut v, "rule", p)
+                v.scroll("scroll_${item.message_id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.col("page", ui.Box { w: .Fill, pad: ui.Insets.xy(28.0, 22.0) }) { mut v =>
+                        draw_email_by_key(mut v, s, item.message_id, item.subject, sheet_w - 56.0, true, p)
+                    }
+                }
+                if vp.w > 760.0 {
+                    draw_divider(mut v, "foot_rule", p)
+                    v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
+                        draw_key_hint(mut v, "J/K", "Next, previous", p)
+                        draw_key_hint(mut v, "Esc", "Close", p)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,628 @@
+namespace todos_shared
+
+priv fn push_json_str(mut out: std.bytes.Bytes, text: str) {
+    std.json.push_str_with(mut out, text, std.json.PutStrOptions {})
+}
+
+pub fn encode_host_action_json(a: HostAction) -> str {
+    let out = std.bytes.Bytes.new()
+    match a {
+        .FetchRunway => {
+            out.push_str("{\"action\":\"fetch_runway\"}")
+        }
+        .FetchImportant => {
+            out.push_str("{\"action\":\"fetch_important\"}")
+        }
+        .MarkDone { todo_id } => {
+            out.push_str("{\"action\":\"done\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_byte(125u8)
+        }
+        .MarkUndo { todo_id } => {
+            out.push_str("{\"action\":\"undo\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_byte(125u8)
+        }
+        .Snooze { todo_id, when } => {
+            out.push_str("{\"action\":\"snooze\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_str(",\"when\":")
+            push_json_str(mut out, when)
+            out.push_byte(125u8)
+        }
+        .ClearSnooze { todo_id } => {
+            out.push_str("{\"action\":\"clear_snooze\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_byte(125u8)
+        }
+        .SetTodoDue { todo_id, due } => {
+            out.push_str("{\"action\":\"set_todo_due\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_str(",\"due\":")
+            push_json_str(mut out, due)
+            out.push_byte(125u8)
+        }
+        .EditTodo { todo_id, title, due, amount, counterparty } => {
+            out.push_str("{\"action\":\"edit_todo\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_str(",\"title\":")
+            push_json_str(mut out, title)
+            out.push_str(",\"due\":")
+            push_json_str(mut out, due)
+            out.push_str(",\"amount\":")
+            push_json_str(mut out, amount)
+            out.push_str(",\"counterparty\":")
+            push_json_str(mut out, counterparty)
+            out.push_byte(125u8)
+        }
+        .DismissPreview { todo_id } => {
+            out.push_str("{\"action\":\"dismiss_preview\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_byte(125u8)
+        }
+        .DismissCommit { todo_id } => {
+            out.push_str("{\"action\":\"dismiss_commit\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_byte(125u8)
+        }
+        .CorrectTodo { todo_id, reason } => {
+            out.push_str("{\"action\":\"correct_todo\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_str(",\"reason\":")
+            push_json_str(mut out, reason)
+            out.push_byte(125u8)
+        }
+        .LoadEmail { todo_id, message_id, thread_id } => {
+            out.push_str("{\"action\":\"load_email\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_str(",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_str(",\"thread_id\":")
+            push_json_str(mut out, thread_id)
+            out.push_byte(125u8)
+        }
+        .CreateTodoFromEmail { message_id, title, due } => {
+            out.push_str("{\"action\":\"add_todo\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_str(",\"title\":")
+            push_json_str(mut out, title)
+            out.push_str(",\"due\":")
+            push_json_str(mut out, due)
+            out.push_byte(125u8)
+        }
+        .ArchiveEmail { message_id } => {
+            out.push_str("{\"action\":\"archive_email\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_byte(125u8)
+        }
+        .ReadArchiveEmail { message_id } => {
+            out.push_str("{\"action\":\"read_archive_email\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_byte(125u8)
+        }
+        .TrashEmail { message_id } => {
+            out.push_str("{\"action\":\"trash_email\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_byte(125u8)
+        }
+        .MarkEmailRead { message_id, read } => {
+            out.push_str("{\"action\":\"mark_email_read\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_str(",\"read\":${read}}")
+        }
+        .StarEmail { message_id, starred } => {
+            out.push_str("{\"action\":\"star_email\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_str(",\"starred\":${starred}}")
+        }
+        .SnoozeEmail { message_id, until } => {
+            out.push_str("{\"action\":\"snooze_email\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_str(",\"until\":")
+            push_json_str(mut out, until)
+            out.push_byte(125u8)
+        }
+        .UnsnoozeEmail { message_id } => {
+            out.push_str("{\"action\":\"unsnooze_email\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_byte(125u8)
+        }
+        .ReclassifyEmail { message_id, mode } => {
+            out.push_str("{\"action\":\"reclassify_email\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_str(",\"mode\":")
+            push_json_str(mut out, mode)
+            out.push_byte(125u8)
+        }
+        .UndoMailMutation { mutation_id } => {
+            out.push_str("{\"action\":\"undo_mail\",\"mutation_id\":")
+            push_json_str(mut out, mutation_id)
+            out.push_byte(125u8)
+        }
+        .SavePrefs { dark, sound } => {
+            out.push_str("{\"action\":\"save_prefs\",\"dark\":${dark},\"sound\":${sound}}")
+        }
+    }
+    out.to_str() ?? "{}"
+}
+
+priv fn parse_fields(c: std.json.Cursor) -> Vec<FieldProvenance> fails { std.json.Bad } {
+    let out: Vec<FieldProvenance> = []
+    let mut_c = c
+    while mut_c.next_elem()? is .Some(el) {
+        let item = FieldProvenance {
+            field: el.str_or("field", "")?
+            source_label: el.str_or("source_label", "")?
+            evidence: el.str_or("evidence", "")?
+            checked: el.bool_or("checked", true)?
+        }
+        out.push(move item)
+    }
+    move out
+}
+
+priv fn parse_todo_item(c: std.json.Cursor, band: Band, week_label: str) -> TodoItem fails { std.json.Bad } {
+    let amount_display = match c.opt_field("amount")? {
+        .Some(a) => a.str_or("display", "")?
+        .None => ""
+    }
+    let looks_done_reason = match c.opt_field("looks_done")? {
+        .Some(l) => l.str_or("reason", "")?
+        .None => ""
+    }
+    let action_label = match c.opt_field("action")? {
+        .Some(a) => a.str_or("label", "")?
+        .None => ""
+    }
+    let action_domain = match c.opt_field("action")? {
+        .Some(a) => a.str_or("domain", "")?
+        .None => ""
+    }
+    let runway_pct: f32 = match c.opt_f64("runway")? {
+        .Some(v) => v.to_f32()
+        .None => -1.0
+    }
+    let fields = match c.opt_field("fields")? {
+        .Some(fc) => parse_fields(fc)?
+        .None => []
+    }
+    TodoItem {
+        id: c.str_or("id", "")?
+        kind: c.str_or("kind", "other")?
+        title: c.str_or("title", "")?
+        counterparty: c.str_or("counterparty", "")?
+        person_label: c.str_or("person_label", "")?
+        amount_display: move amount_display
+        when_label: c.str_or("when_label", "")?
+        overdue: c.bool_or("overdue", false)?
+        state: c.str_or("state", "open")?
+        origin: c.str_or("origin", "")?
+        why: c.str_or("why", "")?
+        next: c.str_or("next", "")?
+        looks_done_reason: move looks_done_reason
+        action_label: move action_label
+        action_domain: move action_domain
+        source_message_id: c.str_or("source_message_id", "")?
+        thread_id: c.str_or("thread_id", "")?
+        source_date: c.str_or("source_date", "")?
+        due_at: c.str_or("due_at", "")?
+        runway_pct: runway_pct
+        user_touched: c.bool_or("user_touched", false)?
+        band: band
+        week_label: week_label.clone()
+        fields: move fields
+    }
+}
+
+priv fn push_band_items(
+    c: std.json.Cursor,
+    key: str,
+    band: Band,
+    week_label: str,
+    mut items: Vec<TodoItem>,
+) -> u64 fails { std.json.Bad } {
+    let count: u64 = 0
+    if c.opt_field(key)? is .Some(arr) {
+        let mut_arr = arr
+        while mut_arr.next_elem()? is .Some(el) {
+            items.push(parse_todo_item(el, band, week_label)?)
+            count += 1
+        }
+    }
+    count
+}
+
+pub fn parse_runway_cursor(root: std.json.Cursor) -> TodoRunway fails { std.json.Bad } {
+    let items: Vec<TodoItem> = []
+    let now_count = push_band_items(root, "now", .Now, "", mut items)?
+    let coming_up_count: u64 = 0
+    if root.opt_field("coming_up")? is .Some(weeks) {
+        let mut_weeks = weeks
+        while mut_weeks.next_elem()? is .Some(wk) {
+            let label = wk.str_or("label", "Coming up")?
+            coming_up_count += push_band_items(wk, "todos", .ComingUp, label, mut items)?
+        }
+    }
+    let later_count = push_band_items(root, "later", .Later, "", mut items)?
+    let whenever_count = push_band_items(root, "whenever", .Whenever, "", mut items)?
+    let done_count = push_band_items(root, "done_this_week", .Done, "", mut items)?
+    let next_surface_title = match root.opt_field("next_surface")? {
+        .Some(ns) => ns.str_or("title", "")?
+        .None => ""
+    }
+    let next_surface_label = match root.opt_field("next_surface")? {
+        .Some(ns) => ns.str_or("label", "")?
+        .None => ""
+    }
+    let scanned_messages = match root.opt_field("first_run")? {
+        .Some(fr) => fr.i64_or("scanned", 0)?
+        .None => 0
+    }
+    TodoRunway {
+        header: root.str_or("header", "Things email asked you to do, ordered by when to act.")?
+        headline: root.str_or("headline", "")?
+        empty_state: root.str_or("empty_state", "")?
+        items: move items
+        now_count: now_count
+        coming_up_count: coming_up_count
+        later_count: later_count
+        whenever_count: whenever_count
+        done_count: done_count
+        catchup_count: root.u64_or("catchup_count", 0)?
+        expired_since_last_looked: root.u64_or("expired_since_last_looked", 0)?
+        next_surface_title: move next_surface_title
+        next_surface_label: move next_surface_label
+        scanned_messages: scanned_messages
+    }
+}
+
+pub fn parse_runway_json(bytes: [u8]) -> TodoRunway fails { std.json.Bad } {
+    parse_runway_cursor(std.json.Cursor.new(bytes))?
+}
+
+pub fn parse_change_summary(bytes: [u8], fallback: str) -> str {
+    let summary = try {
+        let root = std.json.Cursor.new(bytes)
+        root.str_or("summary", fallback)?
+    } catch {
+        std.json.Bad { .. } => fallback.clone()
+    }
+    if summary.is_empty() { fallback.clone() } else { move summary }
+}
+
+pub fn parse_mutation_id(bytes: [u8]) -> Option<str> {
+    try {
+        let root = std.json.Cursor.new(bytes)
+        let mid = root.str_or("mutation_id", "")?
+        if !mid.is_empty() { return .Some(move mid) }
+        let uid = root.str_or("undo_id", "")?
+        if !uid.is_empty() { return .Some(move uid) }
+        .None
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+priv fn format_address(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    let name = c.str_or("name", "")?
+    let email = c.str_or("email", "")?
+    if name.is_empty() { return move email }
+    if email.is_empty() { return move name }
+    "${name} <${email}>"
+}
+
+pub struct ThreadMessageMeta {
+    pub subject: str = ""
+    pub from: str = ""
+    pub to: str = ""
+    pub cc: str = ""
+    pub date: str = ""
+    pub snippet: str = ""
+}
+
+priv fn parse_addr_list(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
+    let parts: Vec<str> = []
+    if c.opt_field(key)? is .Some(tc) {
+        let mut_tc = tc
+        while mut_tc.next_elem()? is .Some(addr) {
+            let formatted = format_address(addr)?
+            if !formatted.is_empty() {
+                parts.push(move formatted)
+            }
+        }
+    }
+    std.text.join(parts, ", ")
+}
+
+pub fn parse_thread_message_meta(
+    bytes: [u8],
+    message_id: str,
+) -> ThreadMessageMeta fails { std.json.Bad } {
+    let root = std.json.Cursor.new(bytes)
+    let fallback = ThreadMessageMeta {}
+    if root.opt_field("messages")? is .Some(msgs) {
+        let mut_msgs = msgs
+        while mut_msgs.next_elem()? is .Some(m) {
+            let mid = m.str_or("id", "")?
+            let meta = ThreadMessageMeta {
+                subject: m.str_or("subject", "")?
+                from: match m.opt_field("from")? {
+                    .Some(fc) => format_address(fc)?
+                    .None => ""
+                }
+                to: parse_addr_list(m, "to")?
+                cc: parse_addr_list(m, "cc")?
+                date: m.str_or("date", "")?
+                snippet: m.str_or("snippet", "")?
+            }
+            if mid == message_id {
+                return move meta
+            }
+            if fallback.subject.is_empty() && fallback.from.is_empty() {
+                fallback = move meta
+            }
+        }
+    }
+    move fallback
+}
+
+priv fn starts_tag_ci(src: str, pos: u64, tag: str) -> bool {
+    if pos + tag.len() > src.len() { return false }
+    let i: u64 = 0
+    while i < tag.len() {
+        let a = src.byte(pos + i)
+        let la = if a >= 65u8 && a <= 90u8 { a + 32u8 } else { a }
+        if la != tag.byte(i) { return false }
+        i += 1
+    }
+    true
+}
+
+priv fn skip_until_tag_end(src: str, start: u64, end_tag: str) -> u64 {
+    let i = start
+    while i < src.len() {
+        if starts_tag_ci(src, i, end_tag) {
+            let j = i + end_tag.len()
+            while j < src.len() && src.byte(j) != 62u8 {
+                j += 1
+            }
+            return if j < src.len() { j + 1 } else { j }
+        }
+        i += 1
+    }
+    src.len()
+}
+
+priv const NAMED_ENTITIES: [(str, u32); 26] = [
+    ("amp", 38u32), ("lt", 60u32), ("gt", 62u32), ("quot", 34u32), ("apos", 39u32), ("nbsp", 160u32),
+    ("rsquo", 8217u32), ("lsquo", 8216u32), ("rdquo", 8221u32), ("ldquo", 8220u32), ("ndash", 8211u32),
+    ("mdash", 8212u32), ("hellip", 8230u32), ("bull", 8226u32), ("middot", 183u32), ("pound", 163u32),
+    ("euro", 8364u32), ("yen", 165u32), ("copy", 169u32), ("reg", 174u32), ("trade", 8482u32),
+    ("zwnj", 8204u32), ("zwj", 8205u32), ("shy", 173u32), ("rarr", 8594u32), ("eacute", 233u32),
+]
+
+priv fn is_invisible_scalar(scalar: u32) -> bool {
+    scalar == 173u32 || scalar == 847u32 || (scalar >= 8203u32 && scalar <= 8207u32) || scalar == 65279u32
+}
+
+priv fn is_space_scalar(scalar: u32) -> bool {
+    scalar <= 32u32 || scalar == 160u32 || (scalar >= 8192u32 && scalar <= 8202u32)
+}
+
+priv fn numeric_entity(html: str, start: u64, end: u64) -> u32 {
+    let hex = start < end && (html.byte(start) == 120u8 || html.byte(start) == 88u8)
+    let at = if hex { start + 1 } else { start }
+    if at >= end || end - at > 7 { return 0u32 }
+    let value: u32 = 0u32
+    for i in at..end {
+        let b = html.byte(i)
+        let digit = if b >= 48u8 && b <= 57u8 {
+            b - 48u8
+        } else if hex && b >= 97u8 && b <= 102u8 {
+            b - 87u8
+        } else if hex && b >= 65u8 && b <= 70u8 {
+            b - 55u8
+        } else {
+            return 0u32
+        }
+        value = value * (if hex { 16u32 } else { 10u32 }) + digit.to_u32()
+    }
+    if value > 1114111u32 || (value >= 55296u32 && value <= 57343u32) { 0u32 } else { value }
+}
+
+priv fn decode_entity(html: str, at: u64) -> (u32, u64) {
+    let end = at + 1
+    while end < html.len() && end - at <= 10 && html.byte(end) != 59u8 {
+        end += 1
+    }
+    if end >= html.len() || html.byte(end) != 59u8 { return (0u32, 0) }
+    let width = end + 1 - at
+    if end > at + 1 && html.byte(at + 1) == 35u8 {
+        let scalar = numeric_entity(html, at + 2, end)
+        return if scalar == 0u32 { (0u32, 0) } else { (scalar, width) }
+    }
+    for entity in NAMED_ENTITIES {
+        if html[at + 1..end] == entity.0 { return (entity.1, width) }
+    }
+    (0u32, 0)
+}
+
+pub fn html_to_plain_text(html: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(html.len())
+    let i: u64 = 0
+    let last_space = true
+    let newlines: u64 = 0
+    while i < html.len() {
+        let b = html.byte(i)
+        if b == 60u8 {
+            if starts_tag_ci(html, i, "<style") {
+                i = skip_until_tag_end(html, i + 6, "</style")
+                continue
+            }
+            if starts_tag_ci(html, i, "<script") {
+                i = skip_until_tag_end(html, i + 7, "</script")
+                continue
+            }
+            if starts_tag_ci(html, i, "<head") {
+                i = skip_until_tag_end(html, i + 5, "</head")
+                continue
+            }
+            let is_break = starts_tag_ci(html, i, "<br")
+                || starts_tag_ci(html, i, "</p")
+                || starts_tag_ci(html, i, "</div")
+                || starts_tag_ci(html, i, "</tr")
+                || starts_tag_ci(html, i, "</h1")
+                || starts_tag_ci(html, i, "</h2")
+                || starts_tag_ci(html, i, "</h3")
+                || starts_tag_ci(html, i, "</li")
+            while i < html.len() && html.byte(i) != 62u8 {
+                i += 1
+            }
+            if i < html.len() { i += 1 }
+            if is_break && newlines < 2 && !out.is_empty() {
+                out.push_byte(10u8)
+                newlines += 1
+                last_space = true
+            }
+            continue
+        }
+        if b == 38u8 {
+            let (scalar, width) = decode_entity(html, i)
+            if width > 0 {
+                i += width
+                if is_invisible_scalar(scalar) { continue }
+                if is_space_scalar(scalar) {
+                    if !last_space { out.push_byte(32u8); last_space = true }
+                    continue
+                }
+                out.push_scalar(scalar)
+                last_space = false
+                newlines = 0
+                continue
+            }
+        }
+        if b == 32u8 || b == 9u8 || b == 13u8 || b == 10u8 {
+            if !last_space {
+                out.push_byte(32u8)
+                last_space = true
+            }
+            i += 1
+            continue
+        }
+        out.push_byte(b)
+        last_space = false
+        newlines = 0
+        i += 1
+    }
+    (out.to_str() ?? "").trim()
+}
+
+priv fn cat_body(root: std.json.Cursor) -> str fails { std.json.Bad } {
+    let plain = root.str_or("text_plain", "")?.trim()
+    if !plain.is_empty() { return move plain }
+    html_to_plain_text(root.str_or("text_html", "")?)
+}
+
+pub fn parse_cat_body_text(bytes: [u8], fallback: str) -> str {
+    let body = try {
+        cat_body(std.json.Cursor.new(bytes))?
+    } catch {
+        std.json.Bad { .. } => (std.text.from_utf8_slice(bytes) ?? "").trim()
+    }
+    if body.is_empty() { fallback.clone() } else { move body }
+}
+
+pub fn parse_important_cursor(root: std.json.Cursor) -> ImportantFeed fails { std.json.Bad } {
+    let items: Vec<ImportantEmail> = []
+    if root.opt_field("breakthroughs")? is .Some(arr) {
+        let mut_arr = arr
+        while mut_arr.next_elem()? is .Some(el) {
+            items.push(ImportantEmail {
+                message_id: el.str_or("message_id", "")?
+                thread_id: el.str_or("thread_id", "")?
+                account_id: el.str_or("account_id", "")?
+                sender_name: el.str_or("sender_name", "")?
+                sender_email: el.str_or("sender_email", "")?
+                subject: el.str_or("subject", "")?
+                date: el.str_or("date", "")?
+                home: el.str_or("home", "")?
+                level: el.str_or("level", "important")?
+                why: el.str_or("why", "")?
+                unread: el.bool_or("unread", false)?
+                starred: el.bool_or("starred", false)?
+            })
+        }
+    }
+    let total = root.u64_or("breakthrough_total", items.len())?
+    ImportantFeed {
+        headline: root.str_or("headline", "")?
+        total: total
+        items: move items
+    }
+}
+
+pub fn parse_important_json(bytes: [u8]) -> ImportantFeed fails { std.json.Bad } {
+    parse_important_cursor(std.json.Cursor.new(bytes))?
+}
+
+pub fn parse_host_event_json(bytes: [u8]) -> HostEvent fails { std.json.Bad } {
+    let root = std.json.Cursor.new(bytes)
+    let kind = root.str_or("kind", "")?
+    if kind == "runway" {
+        let payload = root.field("runway")?
+        return .RunwayLoaded { runway: parse_runway_cursor(payload)? }
+    }
+    if kind == "important" {
+        let payload = root.field("important")?
+        return .ImportantLoaded { feed: parse_important_cursor(payload)? }
+    }
+    if kind == "mutation" {
+        return .MutationDone {
+            summary: root.str_or("summary", "Updated.")?
+            mutation_id: root.str_or("mutation_id", "")?
+            scope: root.str_or("scope", "todos")?
+        }
+    }
+    if kind == "dismiss_preview" {
+        return .DismissPreviewReady {
+            todo_id: root.str_or("todo_id", "")?
+            summary: root.str_or("summary", "Confirm dismissing this to-do.")?
+        }
+    }
+    if kind == "email_error" {
+        return .EmailFailed {
+            todo_id: root.str_or("todo_id", "")?
+            message: root.str_or("message", "The email could not be read.")?
+        }
+    }
+    if kind == "important_error" {
+        return .ImportantFailed {
+            message: root.str_or("message", "Could not load important emails.")?
+        }
+    }
+    if kind == "prefs" {
+        return .PrefsLoaded { dark: root.bool_or("dark", true)?, sound: root.bool_or("sound", true)? }
+    }
+    if kind == "email" {
+        let cat = match root.opt_field("cat")? {
+            .Some(c) => cat_body(c)?
+            .None => ""
+        }
+        let doc = EmailDocument {
+            todo_id: root.str_or("todo_id", "")?
+            message_id: root.str_or("message_id", "")?
+            subject: root.str_or("subject", "")?
+            from: root.str_or("from", "")?
+            to: root.str_or("to", "")?
+            cc: root.str_or("cc", "")?
+            date: root.str_or("date", "")?
+            body: if cat.is_empty() { root.str_or("body", "")? } else { move cat }
+        }
+        return .EmailLoaded { doc: move doc }
+    }
+    if kind == "error" {
+        return .HostError { message: root.str_or("message", "Request failed.")? }
+    }
+    let _ = root.field("now")?
+    .RunwayLoaded { runway: parse_runway_cursor(root)? }
+}

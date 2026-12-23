@@ -1,0 +1,248 @@
+namespace todos_shared
+
+priv const LAUNCHER_LIST_PT: f32 = 348.0
+
+fn launcher_search_id(is_overlay: bool) -> ui.Id {
+    if is_overlay {
+        ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame").child("top").child("search")
+    } else {
+        ui.key("window_root").child("frame").child("top").child("search")
+    }
+}
+
+priv fn bind_launcher_keys(mut v: ui.View<Msg>, s: AppState) {
+    let none = ui.Mods {}
+    let shift = ui.Mods { shift: true }
+    let cmd = ui.Mods { cmd: true }
+    let ctrl = ui.Mods { ctrl: true }
+    let hyper = ui.Mods { cmd: true, shift: true, opt: true, ctrl: true }
+    v.key(.Hotkey { id: 1u32 }, none, .ToggleLauncher)
+    v.key(.Char { ch: 116u32 }, hyper, .ToggleLauncher)
+    v.key(.Char { ch: 84u32 }, hyper, .ToggleLauncher)
+    v.key(.Char { ch: 107u32 }, cmd, .OpenCommandPalette)
+    v.key(.Char { ch: 107u32 }, ctrl, .OpenCommandPalette)
+    v.key(.Char { ch: 102u32 }, cmd, .FocusLauncherSearch)
+    v.key(.Char { ch: 114u32 }, cmd, .Refresh)
+    v.key(.Char { ch: 122u32 }, cmd, .UndoLast)
+    v.key(.Char { ch: 100u32 }, cmd, .ToggleSelectedDone)
+    v.key(.Char { ch: 111u32 }, cmd, .OpenEmailSheet)
+    v.key(.Enter, cmd, .OpenMainWindow)
+    v.key(.Char { ch: 109u32 }, ui.Mods { cmd: true, shift: true }, .ToggleSound)
+    v.key(.Char { ch: 108u32 }, ui.Mods { cmd: true, shift: true }, .ToggleTheme)
+    v.key(.Escape, none, .CloseLauncher)
+    if !(s.overlay is .None) { return }
+    v.key(.Down, none, .SelectNext)
+    v.key(.Up, none, .SelectPrev)
+    v.key(.Tab, none, .SwitchLauncherView)
+    v.key(.Char { ch: 106u32 }, none, .SelectNext)
+    v.key(.Char { ch: 107u32 }, none, .SelectPrev)
+    v.key(.Home, none, .SelectFirst)
+    v.key(.End, none, .SelectLast)
+    v.key(.Char { ch: 103u32 }, none, .SelectFirst)
+    v.key(.Char { ch: 71u32 }, shift, .SelectLast)
+    v.key(.PageDown, none, .PageDown)
+    v.key(.PageUp, none, .PageUp)
+    v.key(.Char { ch: 100u32 }, ctrl, .PageDown)
+    v.key(.Char { ch: 117u32 }, ctrl, .PageUp)
+    v.key(.Left, none, .InspectorLeft)
+    v.key(.Right, none, .InspectorRight)
+    v.key(.Char { ch: 104u32 }, none, .InspectorLeft)
+    v.key(.Char { ch: 108u32 }, none, .InspectorRight)
+    v.key(.Enter, none, .PrimaryAction)
+    v.key(.Space, none, .ToggleInspectorTab)
+    v.key(.Char { ch: 101u32 }, none, if s.view is .Important { .ArchiveSelectedEmail } else { .ToggleSelectedDone })
+    v.key(.Char { ch: 69u32 }, shift, .ReadArchiveSelectedEmail)
+    v.key(.Char { ch: 98u32 }, none, .OpenSnoozePicker)
+    v.key(.Char { ch: 118u32 }, none, .QuickSnooze { when: "tonight" })
+    v.key(.Char { ch: 109u32 }, none, .QuickSnooze { when: "tomorrow 9am" })
+    v.key(.Char { ch: 100u32 }, none, .QuickSnooze { when: "in 3d" })
+    v.key(.Char { ch: 68u32 }, shift, .OpenDeadlinePicker)
+    v.key(.Char { ch: 119u32 }, none, .QuickSnooze { when: "next week" })
+    v.key(.Char { ch: 44u32 }, none, .OpenEditTodo)
+    v.key(.Char { ch: 120u32 }, none, .OpenCorrectTodo)
+    v.key(.Char { ch: 97u32 }, none, .OpenAddTodoSheet)
+    v.key(.Char { ch: 117u32 }, none, .ToggleSelectedEmailRead)
+    v.key(.Char { ch: 115u32 }, none, .ToggleSelectedEmailStar)
+    v.key(.Char { ch: 35u32 }, shift, .RequestTrashSelectedEmail)
+    v.key(.Char { ch: 35u32 }, none, .RequestTrashSelectedEmail)
+    v.key(.Char { ch: 111u32 }, none, .OpenEmailSheet)
+    v.key(.Char { ch: 114u32 }, none, .Refresh)
+    v.key(.Char { ch: 105u32 }, none, .SelectView { index: 1 })
+    v.key(.Char { ch: 55u32 }, none, .SelectView { index: 1 })
+    v.key(.Char { ch: 116u32 }, none, .SelectView { index: 0 })
+    v.key(.Char { ch: 47u32 }, none, .FocusLauncherSearch)
+    v.key(.Char { ch: 63u32 }, shift, .ToggleShortcuts)
+    v.key(.Char { ch: 63u32 }, none, .ToggleShortcuts)
+    v.key(.Char { ch: 122u32 }, none, .UndoLast)
+    for i in 0..6u64 {
+        v.key(.Char { ch: 49u32 + i.to_u32() }, none, .SelectTab { index: i })
+        v.key(.Char { ch: 49u32 + i.to_u32() }, cmd, .SelectTab { index: i })
+    }
+    v.key(.Char { ch: 55u32 }, cmd, .SelectView { index: 1 })
+}
+
+priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height: f32, is_overlay: bool, p: Palette) {
+    let frame_st = v.style(ui.Style {
+        bg: .Some(p.bg)
+        border: .Some(p.border_strong)
+        border_w: 1.0
+        radius: 14.0
+        corners: .Squircle
+        overlay: is_overlay
+        blocks_input: is_overlay
+        clip_children: true
+        shadow_blur: 38.0
+        shadow_dy: 16.0
+        shadow_alpha: 0.48
+    })
+    let views: [SwitchItem; 2] = [
+        SwitchItem {
+            label: "To-Dos"
+            count: if s.has_loaded { "${s.effective_open_count()}" } else { "" }
+            width: 82.0
+        }
+        SwitchItem {
+            label: "Important"
+            count: if s.important_loaded { "${s.effective_important_total()}" } else { "" }
+            width: 106.0
+            dot: if s.effective_important_total() > 0 { .Some(p.warn) } else { .None }
+        }
+    ]
+    let list_w = std.num.min<f32>(LAUNCHER_LIST_PT, width * 0.46)
+    let detail_w = std.num.max<f32>(280.0, width - list_w - 1.0)
+    let foot_st = v.style(ui.Style { bg: .Some(p.rail) })
+    let sub_st = text_style(mut v, p.muted, 11.5, ui.FACE_TABULAR_MONO)
+
+    v.col("frame", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: frame_st }) { mut v =>
+        v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, align: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+            v.canvas("search_ic", ui.Size { w: 15.0, h: 15.0 }) { mut c, _time =>
+                let st = ui.canvas.StrokeStyle { width: 1.5, ink: p.muted, caps: ui.CAP_ROUND }
+                c.arc(ui.canvas.Pt.new(6.4, 6.4), 4.2, 0.0, 6.2831853, st)
+                c.line(ui.canvas.Pt.new(9.8, 9.8), ui.canvas.Pt.new(12.8, 12.8), st)
+            }
+            v.decorative()
+            let field_st = v.style(ui.Style {
+                color: .Some(if s.search.is_empty() { p.muted } else { p.text })
+                bg: .Some(ui.Color.clear())
+                caret_ink: .Some(p.accent)
+                font: ui.Font.sized(14.5, ui.FACE_REGULAR)
+                pad: ui.Insets.xy(2.0, 6.0)
+            })
+            let ph = if s.view is .Important { "Filter important  (/)" } else { "Filter to-dos  (/)" }
+            v.field("search", ph, s.search, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 32.0 }, style: field_st }) { move next =>
+                .SearchChanged { query: move next }
+            }
+            v.on_key(.Enter, ui.Mods {}, .BlurFocus)
+            if !s.search.is_empty() {
+                draw_button(mut v, "clear", "Clear", .Quiet, .Hug, true, p, .ClearSearch)
+            }
+            draw_switcher(mut v, "mode_switch", views, s.view.to_index(), 34.0, p) { index =>
+                .SelectView { index }
+            }
+            draw_button(mut v, "full_app", "Full app", .Quiet, .Hug, true, p, .OpenMainWindow)
+            draw_keycap(mut v, "esc_cap", "Esc", p)
+        }
+        draw_horizon(mut v, s, width, p)
+        if s.view is .Important {
+            let visible = s.visible_important_indices()
+            let selected = s.selected_important_index()
+            v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.scroll("launcher_imp_scroll", ui.Box { w: .Fixed { pt: list_w }, h: .Fill }) { mut v =>
+                    draw_important_list(mut v, s, visible, selected, list_w, p)
+                }
+                if selected is .Some(index) {
+                    draw_vdivider(mut v, "split_rule", p)
+                    v.col("detail_slot", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        draw_important_detail(mut v, s, s.important.items[index], detail_w, p)
+                    }
+                }
+            }
+        } else {
+            let visible = s.visible_indices()
+            let selected = s.selected_item_index()
+            v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.scroll("launcher_todo_scroll", ui.Box { w: .Fixed { pt: list_w }, h: .Fill }) { mut v =>
+                    draw_list(mut v, s, visible, selected, list_w, p)
+                }
+                if selected is .Some(index) {
+                    draw_vdivider(mut v, "split_rule", p)
+                    v.col("detail_slot", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        draw_detail(mut v, s, s.runway.items[index], index, detail_w, p)
+                    }
+                }
+            }
+        }
+        draw_divider(mut v, "foot_rule", p)
+        v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 12.0, pad: ui.Insets.xy(14.0, 0.0), style: foot_st }) { mut v =>
+            let status_txt = if s.in_flight > 0 {
+                "Saving…"
+            } else if s.view is .Important {
+                "${s.effective_important_total()} important"
+            } else {
+                "${s.effective_open_count()} open · ${s.effective_done_count()} done"
+            }
+            v.text("stat", status_txt, sub_st)
+            v.space()
+            if s.view is .Important {
+                draw_key_hint(mut v, "J/K", "Move", p)
+                draw_key_hint(mut v, "E", "Archive", p)
+                draw_key_hint(mut v, "A", "To-do", p)
+                draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
+            } else {
+                draw_key_hint(mut v, "H/J/K/L", "Nav", p)
+                draw_key_hint(mut v, "E", "Done", p)
+                draw_key_hint(mut v, "⇧D", "Deadline", p)
+                draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
+            }
+            draw_key_hint(mut v, "/", "Search", p)
+            draw_key_hint(mut v, "Tab", if s.view is .Important { "To-Dos" } else { "Mail" }, p)
+            draw_key_hint(mut v, "Esc", "Hide", p)
+        }
+    }
+}
+
+pub fn draw_launcher(s: AppState, mut v: ui.View<Msg>) {
+    let p = palette(s.dark_mode)
+    let vp = ui.Size { w: std.num.max<f32>(620.0, v.width()), h: std.num.max<f32>(400.0, v.height()) }
+    bind_launcher_keys(mut v, s)
+    v.stack("window_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        draw_launcher_body(mut v, s, vp.w, vp.h, false, p)
+        if s.email_modal_open && s.overlay is .None {
+            if s.view is .Important {
+                if s.selected_important_index() is .Some(index) {
+                    draw_important_reader(mut v, s, s.important.items[index], vp, p)
+                }
+            } else if s.selected_item_index() is .Some(index) {
+                draw_reader(mut v, s, s.runway.items[index], index, vp, p)
+            }
+        }
+        draw_active_overlay(mut v, s, vp, p)
+        draw_toast(mut v, s, vp, p)
+    }
+}
+
+fn draw_web_launcher_overlay(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
+    let scrim_st = v.style(ui.Style {
+        bg: .Some(p.scrim)
+        overlay: true
+        blocks_input: true
+        fade_enter: true
+        fade_exit: true
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let w = std.num.min<f32>(820.0, vp.w - 36.0)
+    let h = std.num.min<f32>(560.0, vp.h - 48.0)
+    v.stack("launcher_overlay", ui.Box { w: .Fill, h: .Fill, style: scrim_st }) { mut v =>
+        let clear_st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
+        v.rect("backdrop", ui.Box { w: .Fill, h: .Fill, style: clear_st })
+        v.on_click(.CloseLauncher)
+        v.decorative()
+        v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.stack("launcher_root", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+                v.describe_dialog()
+                bind_launcher_keys(mut v, s)
+                draw_launcher_body(mut v, s, w, h, true, p)
+            }
+        }
+    }
+}

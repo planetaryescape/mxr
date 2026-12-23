@@ -1,0 +1,237 @@
+namespace todos_shared
+
+priv const MAX_PARAGRAPHS: u64 = 400
+priv const MAX_PARAGRAPH_BYTES: u64 = 4000
+priv const WRAPPED_LINE_BYTES: u64 = 58
+priv const LONG_LINK_BYTES: u64 = 56
+priv const MIN_EVIDENCE_BYTES: u64 = 5
+
+fn clip_text(text: str, max_bytes: u64) -> str {
+    if text.len() <= max_bytes { return text.clone() }
+    let cut = text[0u64..text.floor_char_boundary(max_bytes)].trim()
+    cut.push("…")
+    move cut
+}
+
+priv fn compact_link(word: str) -> str {
+    if word.len() <= LONG_LINK_BYTES { return word.clone() }
+    let start = word.find("://") ?? word.len()
+    if start == word.len() { return word.clone() }
+    let host_end = word.find_from("/", start + 3) ?? word.len()
+    if host_end == word.len() { return clip_text(word, LONG_LINK_BYTES) }
+    "${word[0u64..host_end]}/…"
+}
+
+priv fn compact_line(line: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(line.len())
+    for word in line.split(" ") {
+        if word.is_empty() { continue }
+        if !out.is_empty() { out.push_byte(32u8) }
+        out.push_str(compact_link(word))
+    }
+    out.to_str() ?? line.clone()
+}
+
+priv fn starts_own_line(line: str) -> bool {
+    if line.starts_with("-") || line.starts_with("*") || line.starts_with(">") || line.starts_with("•") || line.starts_with("http") {
+        return true
+    }
+    let first = line.byte(0)
+    first >= 48u8 && first <= 57u8 && line[0u64..line.floor_char_boundary(4)].contains(". ")
+}
+
+pub fn email_paragraphs(body: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let current = ""
+    let previous_len: u64 = 0
+    for raw in body.lines() {
+        let line = compact_line(raw.trim())
+        if line.is_empty() {
+            if !current.is_empty() { out.push(clip_text(std.mem.take(mut current), MAX_PARAGRAPH_BYTES)) }
+            previous_len = 0
+            continue
+        }
+        let joins = !current.is_empty() && previous_len >= WRAPPED_LINE_BYTES && !starts_own_line(line)
+        previous_len = raw.trim().len()
+        if joins {
+            current.push(" ")
+            current.push(line)
+        } else {
+            if !current.is_empty() { out.push(clip_text(std.mem.take(mut current), MAX_PARAGRAPH_BYTES)) }
+            current = move line
+        }
+        if out.len() >= MAX_PARAGRAPHS {
+            out.push("This message is longer than this view shows.")
+            return move out
+        }
+    }
+    if !current.is_empty() { out.push(clip_text(current, MAX_PARAGRAPH_BYTES)) }
+    move out
+}
+
+priv fn squash(text: str) -> str {
+    let lowered = ascii_lower(text)
+    let out = std.bytes.Bytes.with_capacity(lowered.len())
+    let gap = false
+    for i in 0..lowered.len() {
+        let b = lowered.byte(i)
+        if b <= 32u8 {
+            gap = !out.is_empty()
+            continue
+        }
+        if gap {
+            out.push_byte(32u8)
+            gap = false
+        }
+        out.push_byte(b)
+    }
+    out.to_str() ?? move lowered
+}
+
+pub fn evidence_matches(paragraphs: Vec<str>, fields: Vec<FieldProvenance>) -> Vec<bool> {
+    let needles: Vec<str> = []
+    for field in fields {
+        if field.field == "counterparty" { continue }
+        let needle = squash(field.evidence)
+        if needle.len() >= MIN_EVIDENCE_BYTES { needles.push(move needle) }
+    }
+    let out: Vec<bool> = []
+    for paragraph in paragraphs {
+        let hit = false
+        if !needles.is_empty() {
+            let hay = squash(paragraph)
+            for needle in needles {
+                if hay.contains(needle) {
+                    hit = true
+                    break
+                }
+            }
+        }
+        out.push(hit)
+    }
+    move out
+}
+
+priv const WEEKDAYS: [str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+priv const MONTH_SHIFT: [u64; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
+
+priv fn digits(text: str, start: u64, end: u64) -> Option<u64> {
+    let value: u64 = 0
+    for i in start..end {
+        let b = text.byte(i)
+        if b < 48u8 || b > 57u8 { return .None }
+        value = value * 10 + (b - 48u8).to_u64()
+    }
+    .Some(value)
+}
+
+pub fn format_email_date(raw: str) -> str {
+    let text = raw.trim()
+    if text.len() < 10 || text.byte(4) != 45u8 || text.byte(7) != 45u8 { return move text }
+    let .Some(year) = digits(text, 0, 4) else { return move text }
+    let .Some(month) = digits(text, 5, 7) else { return move text }
+    let .Some(day) = digits(text, 8, 10) else { return move text }
+    if month < 1 || month > 12 || day < 1 || day > 31 || year < 1 { return move text }
+    let y = if month < 3 { year - 1 } else { year }
+    let weekday = (y + y / 4 - y / 100 + y / 400 + MONTH_SHIFT[month - 1] + day) % 7
+    let date = "${WEEKDAYS[weekday]} ${day} ${MONTHS[month - 1]} ${year}"
+    if text.len() < 16 || text.byte(13) != 58u8 { return move date }
+    if digits(text, 11, 13) is .None || digits(text, 14, 16) is .None { return move date }
+    let zone = if text.ends_with("Z") || text.ends_with("+00:00") { " UTC" } else { "" }
+    "${date}, ${text[11u64..16u64]}${zone}"
+}
+
+pub fn format_short_email_date(raw: str) -> str {
+    let text = raw.trim()
+    if text.len() < 10 || text.byte(4) != 45u8 || text.byte(7) != 45u8 { return truncate_line(text, 16) }
+    let .Some(month) = digits(text, 5, 7) else { return truncate_line(text, 16) }
+    let .Some(day) = digits(text, 8, 10) else { return truncate_line(text, 16) }
+    if month < 1 || month > 12 || day < 1 || day > 31 { return truncate_line(text, 16) }
+    let date = "${day} ${MONTHS[month - 1]}"
+    if text.len() < 16 || text.byte(13) != 58u8 { return move date }
+    if digits(text, 11, 13) is .None || digits(text, 14, 16) is .None { return move date }
+    "${date} · ${text[11u64..16u64]}"
+}
+
+pub fn split_address(raw: str) -> (str, str) {
+    let text = raw.trim()
+    let open = text.find("<") ?? text.len()
+    if open == text.len() { return (move text, "") }
+    let head = text[0u64..open].clone()
+    let tail = text[open + 1..text.len()].clone()
+    let name = head.replace("\"", "").trim()
+    let email = tail.replace(">", "").trim()
+    if name.is_empty() { (move email, "") } else { (move name, move email) }
+}
+
+pub fn sentence_case(text: str) -> str {
+    if text.is_empty() { return "" }
+    let first = text.byte(0)
+    if first < 97u8 || first > 122u8 { return text.clone() }
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    out.push_byte(first - 32u8)
+    out.push_str(text[1u64..text.len()])
+    out.to_str() ?? text.clone()
+}
+
+pub fn reason_text(raw: str) -> str {
+    let text = raw.trim()
+    let body = if text.starts_with("Here because: ") { text[14u64..text.len()].trim() } else { move text }
+    let clean = body.replace(" (rule)", "").replace(" (model)", "").replace(" (schema.org)", "").trim()
+    let lower = ascii_lower(clean)
+    if lower.starts_with("created automatically:") && lower.contains("verified origin") {
+        return "Detected from a trusted sender you regularly receive mail from."
+    }
+    if lower.starts_with("created automatically:") {
+        let rest = clean[22u64..clean.len()].trim()
+        if !rest.is_empty() { return sentence_case(rest) }
+    }
+    if clean.is_empty() { "The email asks you to do this." } else { sentence_case(clean) }
+}
+
+pub fn field_label(field: str) -> str {
+    if field == "due_at" { return "Due date" }
+    if field == "act_by_at" { return "Act by" }
+    if field == "surface_at" { return "Shows up" }
+    if field == "relevant_until" { return "Relevant until" }
+    if field == "action_url" { return "Link" }
+    if field == "event_start" { return "Event" }
+    if field == "counterparty" { return "From" }
+    sentence_case(field.replace("_", " "))
+}
+
+priv fn char_em(b: u8) -> f32 {
+    if b == 'W' || b == 'M' || b == 'm' || b == 'w' || b == '@' || b == '%' { return 0.86 }
+    if b == 'i' || b == 'l' || b == 'j' || b == 'I' || b == '.' || b == ',' || b == ':' || b == ';' || b == '|' || b == '!' || b == 39u8 { return 0.28 }
+    if b == 'f' || b == 't' || b == 'r' || b == '(' || b == ')' || b == '-' || b == '/' { return 0.38 }
+    if b >= 'A' && b <= 'Z' { return 0.70 }
+    if b >= '0' && b <= '9' { return 0.63 }
+    0.57
+}
+
+pub fn estimate_lines(text: str, width: f32, size: f32) -> u64 {
+    let room = std.num.max<f32>(1.0, width / std.num.max<f32>(1.0, size))
+    let lines: u64 = 1
+    let used: f32 = 0.0
+    let word: f32 = 0.0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b == ' ' || b == '\n' {
+            if used > 0.0 && used + word > room {
+                lines += 1
+                used = 0.0
+            }
+            used += word + 0.28
+            word = 0.0
+            if b == '\n' {
+                lines += 1
+                used = 0.0
+            }
+        } else if ui.utf8_is_lead(b) {
+            word += char_em(b)
+        }
+    }
+    if used > 0.0 && used + word > room { lines += 1 }
+    lines
+}

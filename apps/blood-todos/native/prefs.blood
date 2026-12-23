@@ -1,0 +1,36 @@
+namespace todos_native
+
+@derive(Copy)
+pub struct Prefs {
+    pub dark: bool
+    pub sound: bool
+}
+
+priv fn prefs_dir() -> Option<str> needs { std.sys.Env } {
+    let .Some(home) = std.sys.Env.var("HOME") else { return .None }
+    if home.trim().is_empty() { return .None }
+    .Some(std.path.join(home.trim(), "Library/Application Support/Email To-Dos"))
+}
+
+pub fn load_prefs() -> Option<todos_shared.HostEvent> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = prefs_dir() else { return .None }
+    try {
+        let bytes = std.sys.Fs.read(std.path.join(dir, "prefs.json"))?
+        let root = std.json.Cursor.new(bytes.view_of())
+        .Some(.PrefsLoaded { dark: root.bool_or("dark", true)?, sound: root.bool_or("sound", true)? })
+    } catch {
+        std.sys.IoError { .. } => .None
+        std.json.Bad { .. } => .None
+    }
+}
+
+pub fn save_prefs(prefs: Prefs) -> bool needs { std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = prefs_dir() else { return false }
+    try {
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text(std.path.join(dir, "prefs.json"), "{\"dark\":${prefs.dark},\"sound\":${prefs.sound}}")?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}

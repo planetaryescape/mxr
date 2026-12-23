@@ -1487,6 +1487,12 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "message_importance", column: "act_by_at", sql: "ALTER TABLE message_importance ADD COLUMN act_by_at INTEGER" },
         MigrationStep::Sql(include_str!("../migrations/134_importance_act_by.sql")),
     ]) },
+    Migration { version: 135, name: "delivery_lifecycle_and_dismissals", kind: MigrationKind::Composite(&[
+        MigrationStep::AddColumn { table: "deliveries", column: "stage_event_at", sql: "ALTER TABLE deliveries ADD COLUMN stage_event_at INTEGER" },
+        MigrationStep::AddColumn { table: "deliveries", column: "eta_event_at", sql: "ALTER TABLE deliveries ADD COLUMN eta_event_at INTEGER" },
+        MigrationStep::AddColumn { table: "deliveries", column: "shipment_id", sql: "ALTER TABLE deliveries ADD COLUMN shipment_id TEXT" },
+        MigrationStep::Sql(include_str!("../migrations/135_delivery_lifecycle_and_dismissals.sql")),
+    ]) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when

@@ -1,17 +1,11 @@
-//! Lifecycle: collapse the many emails of one shipment into a single delivery
-//! row. Correlates by tracking number, then merchant+order; the latest email
-//! decides between stages of the same rank, in whatever order the mail is
-//! scanned; resolves on delivered.
-//!
-//! The DB orchestration is [`apply`]; the merge/build math is pure
-//! ([`merge_into`], [`build_new`]) and unit-tested without a database.
-
 use crate::{compute_dedup_key, Decision, DeliverySignal, DeliveryStatus};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use mxr_core::id::{AccountId, DeliveryId, MessageId, ThreadId};
-use mxr_store::{Delivery, Store};
+use mxr_store::{Delivery, DeliveryItem, Store};
+use std::collections::HashSet;
 
-/// What [`apply`] did with a signal.
+const NUMBERLESS_MATCH_DAYS: i64 = 21;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplyOutcome {
     Created(DeliveryId),
@@ -28,9 +22,6 @@ impl ApplyOutcome {
     }
 }
 
-/// Apply a Stage-1/2 signal for one message: insert a new delivery or merge
-/// into the correlated existing one, then link provenance. `at` is when the
-/// message was sent.
 pub async fn apply(
     store: &Store,
     account_id: &AccountId,
@@ -43,69 +34,239 @@ pub async fn apply(
     if signal.decision != Decision::Create {
         return Ok(ApplyOutcome::Skipped);
     }
-    let Some(primary) = signal.dedup_key.clone() else {
-        return Ok(ApplyOutcome::Skipped);
-    };
     let stage = signal.stage.unwrap_or(DeliveryStatus::InTransit);
     let at = at.min(now);
-    let (id, created) = match find(store, account_id, signal).await? {
-        Some(mut d) => {
-            merge_into(&mut d, signal, stage, thread_id, at, now);
-            store.update_delivery(&d).await?;
-            (d.id, false)
-        }
-        None => {
-            let d = build_new(account_id, primary, signal, stage, thread_id, at, now);
-            let id = d.id.clone();
-            store.insert_delivery(&d).await?;
-            (id, true)
-        }
-    };
 
+    if let Some(mut d) = find_with_context(store, account_id, signal, thread_id, at).await? {
+        if d.dismissed_at.is_some() {
+            return Ok(ApplyOutcome::Skipped);
+        }
+        merge_into(&mut d, signal, stage, thread_id, at, now);
+        store.update_delivery(&d).await?;
+        store
+            .link_delivery_message(&d.id, message_id, thread_id, Some(stage.as_str()), now)
+            .await?;
+        return Ok(ApplyOutcome::Updated(d.id));
+    }
+
+    let primary = match resolve_new_dedup_key(store, account_id, signal, thread_id).await? {
+        Some(key) => key,
+        None => return Ok(ApplyOutcome::Skipped),
+    };
+    let d = build_new(account_id, primary, signal, stage, thread_id, at, now);
+    let id = d.id.clone();
+    store.insert_delivery(&d).await?;
     store
         .link_delivery_message(&id, message_id, thread_id, Some(stage.as_str()), now)
         .await?;
-    Ok(if created {
-        ApplyOutcome::Created(id)
-    } else {
-        ApplyOutcome::Updated(id)
-    })
+    Ok(ApplyOutcome::Created(id))
 }
 
-/// The delivery that a signal belongs to. An email that names only the order
-/// belongs to the order's latest delivery, whose key is its tracking number
-/// once an email has named one.
+async fn resolve_new_dedup_key(
+    store: &Store,
+    account_id: &AccountId,
+    signal: &DeliverySignal,
+    thread_id: Option<&ThreadId>,
+) -> anyhow::Result<Option<String>> {
+    if let Some(primary) = signal.dedup_key.clone() {
+        if store
+            .get_delivery_by_dedup(account_id, &primary)
+            .await?
+            .is_some()
+        {
+            if let Some(tag) = item_fingerprint(&signal.items) {
+                return Ok(Some(format!("{primary}|items:{tag}")));
+            }
+        }
+        return Ok(Some(primary));
+    }
+    Ok(thread_id.map(|tid| format!("thread:{}", tid.as_str())))
+}
+
 pub async fn find(
     store: &Store,
     account_id: &AccountId,
     signal: &DeliverySignal,
 ) -> anyhow::Result<Option<Delivery>> {
-    let Some(primary) = signal.dedup_key.as_deref() else {
+    find_with_context(store, account_id, signal, None, Utc::now()).await
+}
+
+pub async fn find_with_context(
+    store: &Store,
+    account_id: &AccountId,
+    signal: &DeliverySignal,
+    thread_id: Option<&ThreadId>,
+    at: DateTime<Utc>,
+) -> anyhow::Result<Option<Delivery>> {
+    if let Some(primary) = signal.dedup_key.as_deref() {
+        if let Some(found) = store.get_delivery_by_dedup(account_id, primary).await? {
+            if !is_distinct_parcel(&found, signal) {
+                return Ok(Some(found));
+            }
+        }
+        if let (Some(by_order), Some(order_number)) = (signal.order_key(), &signal.order_number) {
+            if by_order != primary {
+                if let Some(found) = store.get_delivery_by_dedup(account_id, &by_order).await? {
+                    if !is_distinct_parcel(&found, signal) {
+                        return Ok(Some(found));
+                    }
+                }
+            }
+            let same_shop = |d: &Delivery| {
+                compute_dedup_key(
+                    None,
+                    d.merchant.as_deref().or(d.carrier.as_deref()),
+                    d.order_number.as_deref(),
+                )
+                .as_deref()
+                    == Some(by_order.as_str())
+            };
+            let candidates: Vec<Delivery> = store
+                .deliveries_by_order(account_id, order_number)
+                .await?
+                .into_iter()
+                .filter(|d| same_shop(d) && !is_distinct_parcel(d, signal))
+                .collect();
+            if let Some(best) = pick_order_candidate(candidates, signal) {
+                return Ok(Some(best));
+            }
+        }
         return Ok(None);
-    };
-    if let Some(found) = store.get_delivery_by_dedup(account_id, primary).await? {
-        return Ok(Some(found));
     }
-    let (Some(by_order), Some(order_number)) = (signal.order_key(), &signal.order_number) else {
-        return Ok(None);
-    };
-    if by_order != primary {
-        return Ok(store.get_delivery_by_dedup(account_id, &by_order).await?);
-    }
-    let same_shop = |d: &Delivery| {
-        compute_dedup_key(
-            None,
-            d.merchant.as_deref().or(d.carrier.as_deref()),
-            d.order_number.as_deref(),
+
+    let since = at - Duration::days(NUMBERLESS_MATCH_DAYS);
+    let active = store
+        .active_deliveries_for_thread_or_shop(
+            account_id,
+            thread_id,
+            signal.merchant.as_deref(),
+            signal.carrier.as_deref(),
+            since,
         )
-        .as_deref()
-            == Some(primary)
-    };
-    Ok(store
-        .deliveries_by_order(account_id, order_number)
-        .await?
-        .into_iter()
-        .find(same_shop))
+        .await?;
+    if let Some(tid) = thread_id {
+        if let Some(found) = active
+            .iter()
+            .find(|d| d.thread_id.as_ref() == Some(tid))
+            .cloned()
+        {
+            return Ok(Some(found));
+        }
+        let thread_key = format!("thread:{}", tid.as_str());
+        if let Some(found) = store.get_delivery_by_dedup(account_id, &thread_key).await? {
+            return Ok(Some(found));
+        }
+    }
+    if active.len() == 1 {
+        return Ok(active.into_iter().next());
+    }
+    if let Some(merchant) = signal.merchant.as_deref().filter(|m| !m.trim().is_empty()) {
+        let same_merchant: Vec<Delivery> = active
+            .into_iter()
+            .filter(|d| {
+                d.merchant
+                    .as_deref()
+                    .is_some_and(|m| m.trim().eq_ignore_ascii_case(merchant.trim()))
+            })
+            .collect();
+        if same_merchant.len() == 1 {
+            return Ok(same_merchant.into_iter().next());
+        }
+    }
+    Ok(None)
+}
+
+fn is_distinct_parcel(existing: &Delivery, signal: &DeliverySignal) -> bool {
+    if let (Some(existing_track), Some(signal_track)) = (
+        existing.tracking_number.as_deref(),
+        signal.primary_tracking_number().as_deref(),
+    ) {
+        if !existing_track.eq_ignore_ascii_case(signal_track) {
+            return true;
+        }
+    }
+    if let (Some(existing_sid), Some(signal_sid)) = (
+        existing.shipment_id.as_deref(),
+        signal.shipment_id.as_deref(),
+    ) {
+        if !existing_sid.eq_ignore_ascii_case(signal_sid) {
+            return true;
+        }
+    }
+    if existing.tracking_number.is_none()
+        && signal.primary_tracking_number().is_none()
+        && !existing.items.is_empty()
+        && !signal.items.is_empty()
+        && !items_overlap(&existing.items, &signal.items)
+    {
+        return true;
+    }
+    false
+}
+
+fn pick_order_candidate(candidates: Vec<Delivery>, signal: &DeliverySignal) -> Option<Delivery> {
+    if candidates.is_empty() {
+        return None;
+    }
+    if let Some(sid) = signal.shipment_id.as_deref() {
+        if let Some(found) = candidates
+            .iter()
+            .find(|d| {
+                d.shipment_id
+                    .as_deref()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(sid))
+            })
+            .cloned()
+        {
+            return Some(found);
+        }
+    }
+    if !signal.items.is_empty() {
+        if let Some(found) = candidates
+            .iter()
+            .find(|d| !d.items.is_empty() && items_overlap(&d.items, &signal.items))
+            .cloned()
+        {
+            return Some(found);
+        }
+    }
+    candidates.into_iter().next()
+}
+
+fn item_tokens(items: &[DeliveryItem]) -> HashSet<String> {
+    items
+        .iter()
+        .flat_map(|item| {
+            item.name
+                .split(|c: char| !c.is_alphanumeric())
+                .map(str::to_lowercase)
+                .filter(|w| w.len() >= 3)
+        })
+        .collect()
+}
+
+fn items_overlap(a: &[DeliveryItem], b: &[DeliveryItem]) -> bool {
+    let ta = item_tokens(a);
+    let tb = item_tokens(b);
+    if ta.is_empty() || tb.is_empty() {
+        return true;
+    }
+    ta.intersection(&tb).next().is_some()
+}
+
+fn item_fingerprint(items: &[DeliveryItem]) -> Option<String> {
+    let mut tokens: Vec<String> = item_tokens(items).into_iter().collect();
+    if tokens.is_empty() {
+        return None;
+    }
+    tokens.sort_unstable();
+    let hash = tokens
+        .join(" ")
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |acc, byte| {
+            (acc ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    Some(format!("{hash:016x}"))
 }
 
 pub fn build_new(
@@ -119,6 +280,7 @@ pub fn build_new(
 ) -> Delivery {
     let delivered = stage == DeliveryStatus::Delivered;
     let resolved = stage.is_terminal() && stage != DeliveryStatus::Returned;
+    let says_when = signal.eta_from.is_some() || signal.eta_until.is_some();
     Delivery {
         id: DeliveryId::new(),
         account_id: account_id.clone(),
@@ -128,6 +290,7 @@ pub fn build_new(
         tracking_number: signal.primary_tracking_number(),
         tracking_url: signal.tracking_url.clone(),
         order_number: signal.order_number.clone(),
+        shipment_id: signal.shipment_id.clone(),
         status: stage.as_str().to_string(),
         eta_from: signal.eta_from,
         eta_until: signal.eta_until,
@@ -137,6 +300,8 @@ pub fn build_new(
         source: signal.source.as_str().to_string(),
         thread_id: thread_id.cloned(),
         last_event_at: at,
+        stage_event_at: Some(at),
+        eta_event_at: says_when.then_some(at),
         created_at: now,
         updated_at: now,
         resolved_at: resolved.then_some(now),
@@ -144,8 +309,6 @@ pub fn build_new(
     }
 }
 
-/// Merge a signal into an existing row: status, gap-fill fields, dedup-key
-/// migration, ETA refresh.
 pub fn merge_into(
     d: &mut Delivery,
     signal: &DeliverySignal,
@@ -154,9 +317,11 @@ pub fn merge_into(
     at: DateTime<Utc>,
     now: DateTime<Utc>,
 ) {
-    let latest = at >= d.last_event_at;
-    if DeliveryStatus::parse(&d.status).is_none_or(|current| follows(stage, current, latest)) {
+    let stage_ref = d.stage_event_at.unwrap_or(d.last_event_at);
+    let newer_stage = at >= stage_ref;
+    if DeliveryStatus::parse(&d.status).is_none_or(|current| follows(stage, current, newer_stage)) {
         d.status = stage.as_str().to_string();
+        d.stage_event_at = Some(at);
         if stage == DeliveryStatus::Delivered {
             d.delivered_at.get_or_insert(at);
             d.resolved_at.get_or_insert(now);
@@ -168,7 +333,11 @@ pub fn merge_into(
     }
 
     if let Some(key) = signal.dedup_key.clone() {
-        if signal.order_key().as_ref() != Some(&key) {
+        let is_tracking_upgrade = signal.primary_tracking_number().is_some()
+            && d.tracking_number.is_none()
+            && signal.order_key().as_ref() != Some(&key);
+        let is_thread_upgrade = d.dedup_key.starts_with("thread:");
+        if is_tracking_upgrade || is_thread_upgrade {
             d.dedup_key = key;
         }
     }
@@ -178,11 +347,15 @@ pub fn merge_into(
     }
     fill(&mut d.tracking_url, &signal.tracking_url);
     fill(&mut d.order_number, &signal.order_number);
+    fill(&mut d.shipment_id, &signal.shipment_id);
     fill(&mut d.merchant, &signal.merchant);
+
     let says_when = signal.eta_from.is_some() || signal.eta_until.is_some();
-    if says_when && (latest || d.eta_from.is_none() && d.eta_until.is_none()) {
+    let newer_eta = d.eta_event_at.is_none_or(|eta_at| at >= eta_at);
+    if says_when && (newer_eta || (d.eta_from.is_none() && d.eta_until.is_none())) {
         d.eta_from = signal.eta_from;
         d.eta_until = signal.eta_until;
+        d.eta_event_at = Some(at);
     }
     if d.items.is_empty() && !signal.items.is_empty() {
         d.items = signal.items.clone();
@@ -198,11 +371,8 @@ pub fn merge_into(
     d.updated_at = now;
 }
 
-/// Whether a delivery at `current` moves to `stage`. A parcel that a later
-/// email shows on its way was not cancelled after all, in whatever order the
-/// two are scanned.
-fn follows(stage: DeliveryStatus, current: DeliveryStatus, latest: bool) -> bool {
-    if !latest {
+fn follows(stage: DeliveryStatus, current: DeliveryStatus, newer_stage: bool) -> bool {
+    if !newer_stage {
         if stage == DeliveryStatus::Cancelled {
             return current.rank() < DeliveryStatus::InTransit.rank();
         }
@@ -262,22 +432,25 @@ mod tests {
             tracking_numbers,
             tracking_url: None,
             order_number: order.map(str::to_string),
+            shipment_id: None,
             merchant: merchant.map(str::to_string),
             eta_from: None,
             eta_until: None,
             items: vec![],
             dedup_key: compute_dedup_key(tracking, merchant, order),
             post_delivery_noise: false,
+            stage_uncertain: false,
+            needs_item_enrichment: false,
             matched_signals: vec![],
         }
     }
 
-    fn message(account_id: &AccountId, day: usize) -> Envelope {
+    fn message(account_id: &AccountId, thread_id: ThreadId, day: usize) -> Envelope {
         Envelope {
             id: MessageId::new(),
             account_id: account_id.clone(),
             provider_id: format!("m-{day}"),
-            thread_id: ThreadId::new(),
+            thread_id,
             message_id_header: None,
             in_reply_to: None,
             references: vec![],
@@ -302,8 +475,6 @@ mod tests {
         }
     }
 
-    /// Scans emails, each with the day it was sent on, and returns what is
-    /// stored.
     async fn stored(emails: &[(usize, DeliverySignal)]) -> Vec<Delivery> {
         let store = Store::in_memory().await.expect("a store");
         let account = Account {
@@ -315,14 +486,23 @@ mod tests {
             enabled: true,
         };
         store.insert_account(&account).await.expect("an account");
-        for (day, signal) in emails {
-            let message = message(&account.id, *day);
+        for (idx, (day, signal)) in emails.iter().enumerate() {
+            let tid = ThreadId::new();
+            let message = message(&account.id, tid.clone(), idx);
             store.upsert_envelope(&message).await.expect("a message");
             let at = now() + Duration::days(i64::try_from(*day).expect("a day"));
             let scan = now() + Duration::days(30);
-            apply(&store, &account.id, &message.id, None, signal, at, scan)
-                .await
-                .expect("applied");
+            apply(
+                &store,
+                &account.id,
+                &message.id,
+                Some(&tid),
+                signal,
+                at,
+                scan,
+            )
+            .await
+            .expect("applied");
         }
         store
             .list_deliveries(DeliveryListFilter::All)
@@ -365,6 +545,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_order_in_two_parcels_without_tracking_stays_separate_by_items() {
+        use DeliveryStatus::{Delivered, InTransit};
+        let parcel_a = DeliverySignal {
+            items: vec![DeliveryItem {
+                name: "Desk Lamp".into(),
+                quantity: Some(1),
+            }],
+            ..signal(InTransit, None, Some("Amazon"), Some("202-111-222"))
+        };
+        let parcel_b_sent = DeliverySignal {
+            items: vec![DeliveryItem {
+                name: "Coffee Grinder".into(),
+                quantity: Some(1),
+            }],
+            ..signal(InTransit, None, Some("Amazon"), Some("202-111-222"))
+        };
+        let parcel_b_delivered = DeliverySignal {
+            items: vec![DeliveryItem {
+                name: "Coffee Grinder".into(),
+                quantity: Some(1),
+            }],
+            ..signal(Delivered, None, Some("Amazon"), Some("202-111-222"))
+        };
+        let found = stored(&[(0, parcel_a), (1, parcel_b_sent), (2, parcel_b_delivered)]).await;
+        assert_eq!(found.len(), 2);
+        let active = found
+            .iter()
+            .find(|d| d.status == "in_transit")
+            .expect("lamp still in transit");
+        assert_eq!(active.items[0].name, "Desk Lamp");
+        let done = found
+            .iter()
+            .find(|d| d.status == "delivered")
+            .expect("grinder delivered");
+        assert_eq!(done.items[0].name, "Coffee Grinder");
+    }
+
+    #[tokio::test]
+    async fn out_of_order_equal_rank_scan_keeps_later_stage_event() {
+        use DeliveryStatus::{AttemptFail, InTransit, OutForDelivery};
+        let found = stored(&[
+            (1, signal(OutForDelivery, Some("1Z9"), None, None)),
+            (3, signal(InTransit, Some("1Z9"), None, None)),
+            (2, signal(AttemptFail, Some("1Z9"), None, None)),
+        ])
+        .await;
+        let [delivery] = found.try_into().expect("one delivery");
+        assert_eq!(delivery.status, "attempt_fail");
+    }
+
+    #[tokio::test]
+    async fn numberless_parcel_attaches_to_open_shop_delivery_or_creates_thread_row() {
+        use DeliveryStatus::{InTransit, OutForDelivery};
+        let opened = signal(InTransit, None, Some("Northside"), Some("48210"));
+        let update_no_num = signal(OutForDelivery, None, Some("Northside"), None);
+        let found = stored(&[(0, opened), (1, update_no_num)]).await;
+        let [delivery] = found.try_into().expect("attached to open shop delivery");
+        assert_eq!(delivery.status, "out_for_delivery");
+
+        let standalone = signal(OutForDelivery, None, Some("Tiny Shop"), None);
+        let created = stored(&[(0, standalone)]).await;
+        assert_eq!(created.len(), 1);
+        assert!(created[0].dedup_key.starts_with("thread:"));
+    }
+
+    #[tokio::test]
     async fn the_latest_email_decides_at_the_door_and_after_a_cancellation() {
         use DeliveryStatus::{
             AttemptFail, AvailableForPickup, Cancelled, Delivered, Exception, InTransit, Ordered,
@@ -402,22 +648,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn both_ends_of_the_arrival_change_together() {
+    async fn both_ends_of_the_arrival_change_together_in_any_scan_order() {
         let window = |from: Option<i64>, until: Option<i64>| DeliverySignal {
             eta_from: from.map(|day| now() + Duration::days(day)),
             eta_until: until.map(|day| now() + Duration::days(day)),
             ..signal(DeliveryStatus::InTransit, Some("1Z9"), None, None)
         };
-        let mut emails = vec![
-            (0, window(Some(5), Some(7))),
-            (1, window(None, Some(3))),
-            (2, window(None, None)),
-        ];
-        for _ in 0..2 {
+        for emails in [
+            vec![
+                (0, window(Some(5), Some(7))),
+                (1, window(None, Some(3))),
+                (2, window(None, None)),
+            ],
+            vec![
+                (0, window(Some(5), Some(7))),
+                (2, window(None, None)),
+                (1, window(None, Some(3))),
+            ],
+        ] {
             let [found] = stored(&emails).await.try_into().expect("one delivery");
             assert_eq!(found.eta_from, None);
             assert_eq!(found.eta_until, Some(now() + Duration::days(3)));
-            emails.reverse();
         }
     }
 }

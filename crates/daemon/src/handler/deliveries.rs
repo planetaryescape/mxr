@@ -6,12 +6,13 @@ use chrono::{Duration, Utc};
 use mail_signs::page_text;
 use mxr_core::id::{AccountId, DeliveryId, MessageId};
 use mxr_core::types::{Envelope, MessageDirection, MessageFlags, UnsubscribeMethod};
+use mxr_deliveries::dismissal::{matches_dismissal, normalize_subject_template, shape_bits};
 use mxr_deliveries::lifecycle::ApplyOutcome;
-use mxr_deliveries::{detect, extract, lifecycle, Decision, DetectInput};
+use mxr_deliveries::{detect, extract, lifecycle, Decision, DetectInput, DetectionSource};
 use mxr_llm::{BackfillHeldJob, LlmFeature};
 use mxr_protocol::{DeliveryData, DeliveryItemData, DeliveryScanSummary, ResponseData};
 use mxr_reader::{clean, ReaderConfig};
-use mxr_store::{Delivery, DeliveryListFilter};
+use mxr_store::{Delivery, DeliveryDismissalProfile, DeliveryListFilter};
 use std::collections::HashSet;
 
 const PARCEL_TEXT_MAX: usize = 32_000;
@@ -70,16 +71,56 @@ pub(super) async fn resolve_delivery(state: &AppState, delivery_id: &DeliveryId)
 }
 
 pub(super) async fn dismiss_delivery(state: &AppState, delivery_id: &DeliveryId) -> HandlerResult {
-    state
-        .store
-        .dismiss_delivery(delivery_id, Utc::now())
-        .await?;
+    let now = Utc::now();
+    let existing = state.store.get_delivery(delivery_id).await?;
+    state.store.dismiss_delivery(delivery_id, now).await?;
+    if let Some(delivery) = existing {
+        let message_ids = state.store.delivery_message_ids(delivery_id).await?;
+        for msg_id in message_ids.iter().take(4) {
+            if let Ok(Some(env)) = state.store.get_envelope(msg_id).await {
+                let from_domain = domain_of(&env.from.email);
+                let input = DetectInput {
+                    from_name: env.from.name.as_deref().unwrap_or(""),
+                    from_domain: &from_domain,
+                    subject: &env.subject,
+                    body_text: "",
+                    texts: &[],
+                    body_html: None,
+                    link_count: env.link_count,
+                    body_word_count: env.body_word_count,
+                    has_unsubscribe: !matches!(env.unsubscribe, UnsubscribeMethod::None),
+                    received_at: env.date,
+                };
+                let bits = shape_bits(
+                    &input,
+                    delivery.tracking_number.is_some(),
+                    delivery.order_number.is_some(),
+                    delivery.source == "schema",
+                );
+                let profile = DeliveryDismissalProfile {
+                    id: format!("{}:{}", delivery.id.as_str(), msg_id.as_str()),
+                    account_id: delivery.account_id.clone(),
+                    delivery_id: Some(delivery.id.clone()),
+                    sender_email: env.from.email.to_ascii_lowercase(),
+                    sender_domain: from_domain,
+                    subject_template: normalize_subject_template(&env.subject),
+                    shape_bits: bits,
+                    created_at: now,
+                };
+                let _ = state.store.insert_delivery_dismissal(&profile).await;
+            }
+        }
+        modes_changed(state, &delivery.account_id);
+    }
     Ok(ResponseData::Ack)
 }
 
 pub(super) async fn reopen_delivery(state: &AppState, delivery_id: &DeliveryId) -> HandlerResult {
     if !state.store.reopen_delivery(delivery_id, Utc::now()).await? {
         return Err("nothing to reopen: this delivery was not dismissed or marked by hand".into());
+    }
+    if let Ok(Some(row)) = state.store.get_delivery(delivery_id).await {
+        modes_changed(state, &row.account_id);
     }
     get_delivery(state, delivery_id).await
 }
@@ -240,7 +281,7 @@ async fn scan_one(
         .into_iter()
         .chain(body.as_ref().and_then(|b| b.text_plain.as_deref()))
         .collect();
-    let mut signal = detect(&DetectInput {
+    let detect_input = DetectInput {
         from_name,
         from_domain: &from_domain,
         subject: &envelope.subject,
@@ -251,57 +292,135 @@ async fn scan_one(
         body_word_count: envelope.body_word_count,
         has_unsubscribe: !matches!(envelope.unsubscribe, UnsubscribeMethod::None),
         received_at: envelope.date,
-    });
+    };
+    let mut signal = detect(&detect_input);
 
-    if signal.decision == Decision::ShortlistLlm {
+    if signal.decision != Decision::Reject {
+        let dismissals = state
+            .store
+            .list_delivery_dismissals_for_sender(&envelope.account_id, &envelope.from.email)
+            .await
+            .map_err(|e| e.to_string())?;
+        if !dismissals.is_empty() {
+            let tpl = normalize_subject_template(&envelope.subject);
+            let bits = shape_bits(
+                &detect_input,
+                !signal.tracking_numbers.is_empty(),
+                signal.order_number.is_some(),
+                signal.source == DetectionSource::Schema,
+            );
+            if matches_dismissal(&dismissals, &envelope.from.email, &tpl, bits) {
+                return Ok(outcome);
+            }
+        }
+    }
+
+    if signal.source != DetectionSource::Schema
+        && (signal.decision == Decision::ShortlistLlm
+            || (signal.decision == Decision::Create
+                && (signal.stage_uncertain || signal.confidence < 0.92)))
+    {
+        let links: Vec<&str> = signal.tracking_url.as_deref().into_iter().collect();
+        let attachments: Vec<&str> = body
+            .as_ref()
+            .map(|b| {
+                b.attachments
+                    .iter()
+                    .filter(|a| {
+                        a.disposition != mxr_core::types::AttachmentDisposition::Inline
+                            && !a.filename.is_empty()
+                    })
+                    .map(|a| a.filename.as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(neural) = super::neural_parcel::refine(
+            from_name,
+            &envelope.from.email,
+            &envelope.subject,
+            &cleaned,
+            &links,
+            &attachments,
+        ) {
+            if neural.is_parcel {
+                signal.decision = Decision::Create;
+                signal.confidence = signal.confidence.max(neural.parcel_prob);
+                if signal.stage.is_none() || signal.stage_uncertain || neural.stage_prob >= 0.80 {
+                    signal.stage = Some(neural.stage);
+                    signal.stage_uncertain = false;
+                }
+            } else {
+                signal.decision = Decision::Reject;
+            }
+        }
+    }
+
+    let wants_llm_enrich = signal.decision == Decision::ShortlistLlm
+        || (signal.decision == Decision::Create
+            && (signal.needs_item_enrichment || signal.stage_uncertain));
+
+    if wants_llm_enrich {
         if dry_run {
-            outcome.shortlisted = 1;
+            if signal.decision == Decision::ShortlistLlm {
+                outcome.shortlisted = 1;
+                outcome.model_calls = u32::from(llm_enabled);
+                return Ok(outcome);
+            }
             outcome.model_calls = u32::from(llm_enabled);
-            return Ok(outcome);
-        }
-        let held = llm_enabled
-            && scope == LlmScope::LiveOnly
-            && !state
-                .store
-                .message_arrived_live(message_id)
-                .await
-                .map_err(|e| e.to_string())?;
-        if held {
-            state
-                .llm
-                .record_backfill_hold(BackfillHeldJob::DeliveryExtraction, &message_id.as_str());
-        } else if llm_enabled {
-            let runtime = state.llm.for_feature(LlmFeature::DeliveryExtraction);
-            let enriched = extract::enrich(
-                &runtime,
-                &message_id.as_str(),
-                force_llm,
-                &extract::LlmInput {
-                    from_name,
-                    from_domain: &from_domain,
-                    subject: &envelope.subject,
-                    body_text: &cleaned,
-                    received_at: envelope.date,
-                    time_prefs: state.snooze_time_prefs(),
-                },
-                signal,
-            )
-            .await;
-            signal = enriched.signal;
-            outcome.model_calls = u32::from(enriched.sent);
-        }
-        if signal.decision == Decision::ShortlistLlm {
-            signal.decision = Decision::Reject;
+        } else {
+            let held = llm_enabled
+                && scope == LlmScope::LiveOnly
+                && !state
+                    .store
+                    .message_arrived_live(message_id)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            if held {
+                if signal.decision == Decision::ShortlistLlm {
+                    state.llm.record_backfill_hold(
+                        BackfillHeldJob::DeliveryExtraction,
+                        &message_id.as_str(),
+                    );
+                }
+            } else if llm_enabled {
+                let runtime = state.llm.for_feature(LlmFeature::DeliveryExtraction);
+                let enriched = extract::enrich(
+                    &runtime,
+                    &message_id.as_str(),
+                    force_llm,
+                    &extract::LlmInput {
+                        from_name,
+                        from_domain: &from_domain,
+                        subject: &envelope.subject,
+                        body_text: &cleaned,
+                        received_at: envelope.date,
+                        time_prefs: state.snooze_time_prefs(),
+                    },
+                    signal,
+                )
+                .await;
+                signal = enriched.signal;
+                outcome.model_calls = u32::from(enriched.sent);
+            }
+            if signal.decision == Decision::ShortlistLlm {
+                signal.decision = Decision::Reject;
+            }
         }
     }
 
     match signal.decision {
         Decision::Create => {
             if dry_run {
-                if lifecycle::find(&state.store, &envelope.account_id, &signal)
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .is_some()
+                if lifecycle::find_with_context(
+                    &state.store,
+                    &envelope.account_id,
+                    &signal,
+                    Some(&envelope.thread_id),
+                    envelope.date,
+                )
+                .await
+                .map_err(|e| e.to_string())?
+                .is_some()
                 {
                     outcome.updated = 1;
                 } else {

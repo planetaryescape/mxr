@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.373](https://github.com/planetaryescape/mxr/compare/v0.6.372...v0.6.373) (2026-12-23)
+
+
+### Features
+
+* **blood-sdk:** add attachment transfer, archive/job workflows, and conformance driver ([#1408](https://github.com/planetaryescape/mxr/issues/1408)) ([f040ee3](https://github.com/planetaryescape/mxr/commit/f040ee3c9d483267c804d2367916a200db54d568))
+* **swift-sdk:** add archive workflows, job waiting, and conformance drivers ([#1402](https://github.com/planetaryescape/mxr/issues/1402)) ([dda913b](https://github.com/planetaryescape/mxr/commit/dda913bdefded26eb43895fe9824a9444e589210))
+
+
+### Bug Fixes
+
+* keep app downloads on the latest GitHub release ([#1405](https://github.com/planetaryescape/mxr/issues/1405)) ([54c32a4](https://github.com/planetaryescape/mxr/commit/54c32a4a96d1ada09ee64ef2d2487c26cd023ef6))
+
 ## [0.6.372](https://github.com/planetaryescape/mxr/compare/v0.6.371...v0.6.372) (2026-12-23)
 
 

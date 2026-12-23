@@ -1126,6 +1126,14 @@ pub(crate) async fn post_sync_classification(
     }
 
     if config.todos_enabled() {
+        if !initial_backfill_in_progress {
+            crate::handler::todos::prefetch_document_attachments(
+                state,
+                Some(upserted_message_ids),
+                now,
+            )
+            .await;
+        }
         crate::handler::todos::scan_messages_at(state, upserted_message_ids, now).await;
     }
 

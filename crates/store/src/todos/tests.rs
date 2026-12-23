@@ -407,6 +407,7 @@ async fn ambiguous_legacy_preserves_closed_manual_history_without_freezing_unrel
         context_token: crate::asks_context_token().unwrap(),
         calendar: None,
         html: None,
+        attachments: Vec::new(),
         llm_verdict: None,
         facts: AskFacts {
             zones: vec![],
@@ -497,6 +498,7 @@ async fn saved_asks(
             context_token: crate::asks_context_token().unwrap(),
             calendar: None,
             html: None,
+            attachments: Vec::new(),
             llm_verdict: None,
             facts: AskFacts {
                 zones: vec![],

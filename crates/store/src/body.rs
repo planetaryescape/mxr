@@ -5,6 +5,14 @@ use sqlx::Row;
 
 type CachedBodyTexts = std::collections::HashMap<MessageId, (Option<String>, Option<String>)>;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TodoAttachmentToFetch {
+    pub account_id: AccountId,
+    pub message_id: MessageId,
+    pub attachment_id: String,
+    pub size_bytes: i64,
+}
+
 const EVIDENCE_TEXT_LIMIT: usize = 8192;
 
 pub(crate) const EVIDENCE_PAGE: &str =
@@ -104,8 +112,6 @@ impl super::Store {
             .collect()
     }
 
-    /// Update only the downloaded attachment row so a stale message body
-    /// cannot replace sibling attachments or calendar metadata.
     pub async fn set_attachment_cache(
         &self,
         message_id: &MessageId,
@@ -113,6 +119,7 @@ impl super::Store {
         path: &std::path::Path,
         size_bytes: u64,
     ) -> Result<bool, sqlx::Error> {
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
         let result = sqlx::query(
             "UPDATE attachments SET local_path = ?, size_bytes = ? WHERE message_id = ? AND id = ?",
         )
@@ -120,9 +127,178 @@ impl super::Store {
         .bind(i64::try_from(size_bytes).unwrap_or(i64::MAX))
         .bind(message_id.as_str())
         .bind(attachment_id.as_str())
-        .execute(self.writer())
+        .execute(&mut *tx)
         .await?;
-        Ok(result.rows_affected() == 1)
+        let updated = result.rows_affected() == 1;
+        if updated {
+            sqlx::query("UPDATE assessment_inputs SET revision = revision + 1 WHERE id = 1")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO assessment_thread_inputs(account_id, thread_id, revision, dirty)
+                 SELECT account_id, thread_id, (SELECT revision FROM assessment_inputs WHERE id = 1), 1
+                 FROM messages
+                 WHERE id = ?1 AND EXISTS (SELECT 1 FROM accounts own WHERE own.id = messages.account_id)
+                 ON CONFLICT(account_id, thread_id) DO UPDATE SET revision = excluded.revision, dirty = 1",
+            )
+            .bind(message_id.as_str())
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(updated)
+    }
+
+    pub async fn downloaded_attachments_for_messages(
+        &self,
+        account: &AccountId,
+        ids: &[MessageId],
+    ) -> Result<std::collections::HashMap<MessageId, Vec<AttachmentMeta>>, sqlx::Error> {
+        if ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        let rows = sqlx::query(
+            "SELECT a.id, a.message_id, a.filename, a.mime_type, a.disposition,
+                    a.content_id, a.content_location, a.size_bytes, a.local_path, a.provider_id
+             FROM attachments a
+             JOIN messages m ON m.id = a.message_id
+             WHERE m.account_id = ?1
+               AND m.id IN (SELECT value FROM json_each(?2))
+               AND a.local_path IS NOT NULL
+               AND a.disposition <> 'inline'
+             ORDER BY a.message_id, a.id",
+        )
+        .bind(account.as_str())
+        .bind(encode_json(&ids)?)
+        .fetch_all(self.reader())
+        .await?;
+        let mut by_message: std::collections::HashMap<MessageId, Vec<AttachmentMeta>> =
+            std::collections::HashMap::new();
+        for row in &rows {
+            let att = attachment_meta_from_row(row)?;
+            by_message
+                .entry(att.message_id.clone())
+                .or_default()
+                .push(att);
+        }
+        Ok(by_message)
+    }
+
+    pub async fn cached_attachments_bytes(&self) -> Result<i64, sqlx::Error> {
+        let total: Option<i64> = sqlx::query_scalar(
+            "SELECT SUM(size_bytes) FROM attachments WHERE local_path IS NOT NULL",
+        )
+        .fetch_one(self.reader())
+        .await?;
+        Ok(total.unwrap_or(0))
+    }
+
+    pub async fn todo_attachments_to_fetch(
+        &self,
+        message_ids: Option<&[MessageId]>,
+        since: chrono::DateTime<chrono::Utc>,
+        max_bytes: i64,
+        limit: u32,
+    ) -> Result<Vec<TodoAttachmentToFetch>, sqlx::Error> {
+        macro_rules! doc_and_hint_sql {
+            () => {
+                " AND (LOWER(a.mime_type) IN (
+                     'application/pdf',
+                     'text/plain',
+                     'text/html',
+                     'text/csv',
+                     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+                 ) OR LOWER(a.filename) LIKE '%.pdf'
+                   OR LOWER(a.filename) LIKE '%.txt'
+                   OR LOWER(a.filename) LIKE '%.html'
+                   OR LOWER(a.filename) LIKE '%.htm'
+                   OR LOWER(a.filename) LIKE '%.docx'
+                   OR LOWER(a.filename) LIKE '%.xlsx'
+                   OR LOWER(a.filename) LIKE '%.csv')
+                 AND (
+                     LOWER(a.filename) LIKE '%invoice%'
+                     OR LOWER(a.filename) LIKE '%inv-%'
+                     OR LOWER(a.filename) LIKE '%inv_%'
+                     OR LOWER(a.filename) LIKE '%bill%'
+                     OR LOWER(a.filename) LIKE '%statement%'
+                     OR LOWER(a.filename) LIKE '%payment%'
+                     OR LOWER(a.filename) LIKE '%levy%'
+                     OR LOWER(a.filename) LIKE '%account%'
+                     OR LOWER(a.filename) LIKE '%utility%'
+                     OR LOWER(a.filename) LIKE '%rent%'
+                     OR LOWER(a.filename) LIKE '%tax%'
+                     OR LOWER(a.filename) LIKE '%fee%'
+                     OR LOWER(a.filename) LIKE '%remittance%'
+                     OR LOWER(m.subject) LIKE '%invoice%'
+                     OR LOWER(m.subject) LIKE '%bill%'
+                     OR LOWER(m.subject) LIKE '%statement%'
+                     OR LOWER(m.subject) LIKE '%payment%'
+                     OR LOWER(m.subject) LIKE '%levy%'
+                     OR LOWER(m.subject) LIKE '%due%'
+                     OR LOWER(m.subject) LIKE '%pay%'
+                     OR LOWER(m.subject) LIKE '%account%'
+                     OR LOWER(m.snippet) LIKE '%invoice%'
+                     OR LOWER(m.snippet) LIKE '%attached%'
+                     OR LOWER(m.snippet) LIKE '%payment%'
+                     OR LOWER(m.snippet) LIKE '%amount due%'
+                     OR LOWER(m.snippet) LIKE '%please pay%'
+                 )"
+            };
+        }
+        let rows = if let Some(ids) = message_ids {
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            sqlx::query(concat!(
+                "SELECT m.account_id, a.message_id, a.id AS attachment_id, a.size_bytes
+                 FROM attachments a
+                 JOIN messages m ON m.id = a.message_id
+                 WHERE m.id IN (SELECT value FROM json_each(?1))
+                   AND m.direction = 'inbound'
+                   AND (m.flags & 48) = 0
+                   AND a.local_path IS NULL
+                   AND a.disposition <> 'inline'
+                   AND a.size_bytes <= ?2",
+                doc_and_hint_sql!(),
+                " ORDER BY m.date DESC, a.id ASC LIMIT ?3"
+            ))
+            .bind(encode_json(&ids)?)
+            .bind(max_bytes)
+            .bind(i64::from(limit))
+            .fetch_all(self.reader())
+            .await?
+        } else {
+            sqlx::query(concat!(
+                "SELECT m.account_id, a.message_id, a.id AS attachment_id, a.size_bytes
+                 FROM attachments a
+                 JOIN messages m ON m.id = a.message_id
+                 JOIN accounts acc ON acc.id = m.account_id AND acc.enabled = 1
+                 WHERE m.direction = 'inbound'
+                   AND (m.flags & 48) = 0
+                   AND m.date >= ?1
+                   AND a.local_path IS NULL
+                   AND a.disposition <> 'inline'
+                   AND a.size_bytes <= ?2",
+                doc_and_hint_sql!(),
+                " ORDER BY m.date DESC, a.id ASC LIMIT ?3"
+            ))
+            .bind(since.timestamp())
+            .bind(max_bytes)
+            .bind(i64::from(limit))
+            .fetch_all(self.reader())
+            .await?
+        };
+        rows.iter()
+            .map(|row| {
+                Ok(TodoAttachmentToFetch {
+                    account_id: decode_id(&row.try_get::<String, _>("account_id")?)?,
+                    message_id: decode_id(&row.try_get::<String, _>("message_id")?)?,
+                    attachment_id: row.try_get("attachment_id")?,
+                    size_bytes: row.try_get("size_bytes")?,
+                })
+            })
+            .collect()
     }
 
     pub async fn get_body(

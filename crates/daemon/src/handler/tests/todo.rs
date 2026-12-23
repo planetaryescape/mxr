@@ -14,6 +14,7 @@ use mxr_store::{CommitmentDirection, CommitmentStatus, ContactCommitmentRecord};
 use mxr_todo::pass;
 use std::collections::HashMap;
 
+mod attachment_evidence;
 mod bank_transfer;
 mod html_evidence;
 mod provenance_cases;

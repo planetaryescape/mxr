@@ -1320,6 +1320,7 @@ mod provenance_tests {
             context_token: "test".into(),
             calendar: None,
             html: None,
+            attachments: Vec::new(),
             llm_verdict: None,
             facts: AskFacts {
                 zones: vec![AskZone {

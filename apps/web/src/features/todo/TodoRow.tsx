@@ -50,6 +50,8 @@ function Details({
     thread.data?.messages.find((entry) => entry.id === todo.source_message_id) ??
     thread.data?.messages.at(-1);
   const gate = linkLine(todo);
+  const paymentDetails =
+    todo.fields.find((field) => field.field === "payment_details")?.evidence ?? null;
   const seenEvidence = new Set([todo.why]);
   const fields = orderedFields(todo.fields).map((field) => {
     const evidence = field.evidence && !seenEvidence.has(field.evidence) ? field.evidence : null;
@@ -93,6 +95,11 @@ function Details({
         <FieldLine label="Why">
           <span data-testid="todo-why">{todo.why}</span>
         </FieldLine>
+        {paymentDetails ? (
+          <FieldLine label="Payment">
+            <span data-testid="todo-payment-details">{paymentDetails}</span>
+          </FieldLine>
+        ) : null}
         {todo.next ? <FieldLine label="Next">{todo.next}</FieldLine> : null}
       </dl>
       {gate ? <p>{gate}</p> : null}

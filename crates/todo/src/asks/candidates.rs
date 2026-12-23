@@ -7,13 +7,13 @@ use std::ops::Range;
 
 static DUE: Lazy<Regex> = Lazy::new(|| {
     trigger_regex(
-        r"due|pay(?:ment)?\s+by|payable\s+by|no\s+later\s+than|deadline|on\s+or\s+before|by|before|expires|renew\s+by",
+        r"due|pay(?:ment)?\s+by|payable\s+by|no\s+later\s+than|deadline|on\s+or\s+before|by|before|until|expires|renew\s+by",
     )
 });
 static ALTERNATIVE_DATE: Lazy<Regex> = Lazy::new(|| trigger_regex("or"));
 static RELATIVE_DUE: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)(?-u:\b)within\s+(?:[0-9]{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:hours?|days?|weeks?)(?-u:\b)",
+        r"(?i)(?-u:\b)(?:within\s+(?:[0-9]{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:hours?|days?|weeks?)|expire(?:s|ing)?\s+(?P<in_rel>in\s+(?:[0-9]{1,3}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:hours?|days?|weeks?)))(?-u:\b)",
     )
 });
 static REF_PREFIX: Lazy<Regex> = Lazy::new(|| {
@@ -255,144 +255,172 @@ where
     Tz: TimeZone,
     Tz::Offset: std::fmt::Display,
 {
-    for (zone, source) in facts.zones.iter().enumerate() {
-        for (start, amount) in crate::money::find_candidates(&source.text) {
-            facts.amounts.push(AskAmount {
+    for zone in 0..facts.zones.len() {
+        extract_zone(facts, zone, anchor.clone(), email);
+    }
+}
+
+pub(super) fn extract_zone<Tz>(facts: &mut AskFacts, zone: usize, anchor: DateTime<Tz>, email: &str)
+where
+    Tz: TimeZone,
+    Tz::Offset: std::fmt::Display,
+{
+    let Some(source) = facts.zones.get(zone) else {
+        return;
+    };
+    let text = source.text.clone();
+    let amount_start = facts.amounts.len();
+    for (start, amount) in crate::money::find_candidates(&text) {
+        facts.amounts.push(AskAmount {
+            zone,
+            span: AskSpan {
+                start,
+                end: start + amount.text.len(),
+            },
+            minor: amount.minor,
+            currency: amount.currency,
+        });
+    }
+    for (matched, date_str) in date_matches(&text, &DUE) {
+        if let Some(date) = resolve_due_match(
+            &text,
+            matched.clone(),
+            date_str,
+            &anchor,
+            order_for(
+                &crate::action_link::email_domain(email).unwrap_or_default(),
+                facts
+                    .amounts
+                    .iter()
+                    .find(|a| a.zone == zone)
+                    .map(|a| a.currency.as_str()),
+            ),
+        ) {
+            facts.dates.push(AskDate {
                 zone,
                 span: AskSpan {
-                    start,
-                    end: start + amount.text.len(),
+                    start: matched.start,
+                    end: matched.end,
                 },
-                minor: amount.minor,
-                currency: amount.currency,
-            });
-        }
-        for (matched, date_str) in date_matches(&source.text, &DUE) {
-            if let Some(date) = resolve_due_match(
-                &source.text,
-                matched.clone(),
-                date_str,
-                &anchor,
-                order_for(
-                    &crate::action_link::email_domain(email).unwrap_or_default(),
-                    facts
-                        .amounts
-                        .iter()
-                        .find(|a| a.zone == zone)
-                        .map(|a| a.currency.as_str()),
-                ),
-            ) {
-                facts.dates.push(AskDate {
-                    zone,
-                    span: AskSpan {
-                        start: matched.start,
-                        end: matched.end,
-                    },
-                    at: date.at,
-                    checked: date.checked,
-                });
-            }
-        }
-        let units = super::facts::unit_spans(&source.text);
-        for (matched, date_str) in date_matches(&source.text, &ALTERNATIVE_DATE) {
-            let Some(unit) = units
-                .iter()
-                .find(|unit| matched.start >= unit.start && matched.end <= unit.end)
-            else {
-                continue;
-            };
-            if !facts.dates.iter().any(|date| {
-                inside(zone, unit, date.zone, &date.span) && date.span.end <= matched.start
-            }) {
-                continue;
-            }
-            if let Some(date) = resolve_due_match(
-                &source.text,
-                matched.clone(),
-                date_str,
-                &anchor,
-                order_for(
-                    &crate::action_link::email_domain(email).unwrap_or_default(),
-                    facts
-                        .amounts
-                        .iter()
-                        .find(|a| a.zone == zone)
-                        .map(|a| a.currency.as_str()),
-                ),
-            ) {
-                facts.dates.push(AskDate {
-                    zone,
-                    span: AskSpan {
-                        start: matched.start,
-                        end: matched.end,
-                    },
-                    at: date.at,
-                    checked: date.checked,
-                });
-            }
-        }
-        for matched in RELATIVE_DUE.find_iter(&source.text) {
-            if let Some(at) = mxr_core::natural_time::due_words(
-                &source.text,
-                matched.as_str(),
-                &anchor,
-                &mxr_core::natural_time::TimePrefs::default(),
-            )
-            .and_then(|d| d.unambiguous_at())
-            {
-                facts.dates.push(AskDate {
-                    zone,
-                    span: AskSpan {
-                        start: matched.start(),
-                        end: matched.end(),
-                    },
-                    at,
-                    checked: true,
-                });
-            }
-        }
-        let blocks = bank_blocks(&source.text);
-        for found in find_references(&source.text) {
-            let Some((kind, normalized)) = reference_parts(&source.text, &found) else {
-                continue;
-            };
-            if kind == "account" && is_billers_account(&source.text, &blocks, found.whole.start) {
-                continue;
-            }
-            let is_money = facts.amounts.iter().any(|amount| {
-                let span = amount.span.start..amount.span.end;
-                amount.zone == zone
-                    && span.start < found.value.end
-                    && found.value.start < span.end
-                    && reads_as_money(&source.text, found.value.clone(), span)
-            });
-            if is_money {
-                continue;
-            }
-            if [
-                "amount", "due", "total", "payment", "your", "our", "the", "this", "none",
-            ]
-            .contains(&normalized.as_str())
-            {
-                continue;
-            }
-            facts.references.push(AskReference {
-                zone,
-                span: AskSpan {
-                    start: found.whole.start,
-                    end: found.whole.end,
-                },
-                kind,
-                value: normalized,
+                at: date.at,
+                checked: date.checked,
             });
         }
     }
+    let units = super::facts::unit_spans(&text);
+    for (matched, date_str) in date_matches(&text, &ALTERNATIVE_DATE) {
+        let Some(unit) = units
+            .iter()
+            .find(|unit| matched.start >= unit.start && matched.end <= unit.end)
+        else {
+            continue;
+        };
+        if !facts
+            .dates
+            .iter()
+            .any(|date| inside(zone, unit, date.zone, &date.span) && date.span.end <= matched.start)
+        {
+            continue;
+        }
+        if let Some(date) = resolve_due_match(
+            &text,
+            matched.clone(),
+            date_str,
+            &anchor,
+            order_for(
+                &crate::action_link::email_domain(email).unwrap_or_default(),
+                facts
+                    .amounts
+                    .iter()
+                    .find(|a| a.zone == zone)
+                    .map(|a| a.currency.as_str()),
+            ),
+        ) {
+            facts.dates.push(AskDate {
+                zone,
+                span: AskSpan {
+                    start: matched.start,
+                    end: matched.end,
+                },
+                at: date.at,
+                checked: date.checked,
+            });
+        }
+    }
+    for captures in RELATIVE_DUE.captures_iter(&text) {
+        let Some(whole) = captures.get(0) else {
+            continue;
+        };
+        let phrase = captures
+            .name("in_rel")
+            .map_or(whole.as_str(), |m| m.as_str());
+        if let Some(at) = mxr_core::natural_time::due_words(
+            &text,
+            phrase,
+            &anchor,
+            &mxr_core::natural_time::TimePrefs::default(),
+        )
+        .and_then(|d| d.unambiguous_at())
+        {
+            facts.dates.push(AskDate {
+                zone,
+                span: AskSpan {
+                    start: whole.start(),
+                    end: whole.end(),
+                },
+                at,
+                checked: true,
+            });
+        }
+    }
+    let blocks = bank_blocks(&text);
+    for found in find_references(&text) {
+        let Some((kind, normalized)) = reference_parts(&text, &found) else {
+            continue;
+        };
+        if kind == "account" && is_billers_account(&text, &blocks, found.whole.start) {
+            continue;
+        }
+        let is_money = facts.amounts.iter().any(|amount| {
+            let span = amount.span.start..amount.span.end;
+            amount.zone == zone
+                && span.start < found.value.end
+                && found.value.start < span.end
+                && reads_as_money(&text, found.value.clone(), span)
+        });
+        if is_money {
+            continue;
+        }
+        if [
+            "amount", "due", "total", "payment", "your", "our", "the", "this", "none",
+        ]
+        .contains(&normalized.as_str())
+        {
+            continue;
+        }
+        facts.references.push(AskReference {
+            zone,
+            span: AskSpan {
+                start: found.whole.start,
+                end: found.whole.end,
+            },
+            kind,
+            value: normalized,
+        });
+    }
     let references = &facts.references;
-    facts.amounts.retain(|amount| {
-        !references
+    let mut index = amount_start;
+    while index < facts.amounts.len() {
+        let amount = &facts.amounts[index];
+        if references
             .iter()
             .any(|reference| inside(reference.zone, &reference.span, amount.zone, &amount.span))
-    });
+        {
+            facts.amounts.remove(index);
+        } else {
+            index += 1;
+        }
+    }
 }
 
 pub(super) fn inside(

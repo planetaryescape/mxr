@@ -44,9 +44,8 @@ use mail_signs::{opening, Page, Value};
 use weights::BUCKETS;
 
 const READ: usize = 8_000;
+const RAW_SCAN: usize = 32_000;
 const READ_SUBJECT: usize = 500;
-/// A text shorter than this is a line such as "View in your browser". The next
-/// text says what the email is about.
 const ENOUGH: usize = 40;
 const SHOW: f32 = 0.7;
 const SHOW_NUMBER: f32 = 0.0;
@@ -139,43 +138,90 @@ impl Stage {
     ];
 }
 
+/// What kind of email the scorer sees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Kind {
+    Parcel,
+    Meal,
+    Return,
+    Sent,
+    None,
+}
+
+impl Kind {
+    pub const ALL: [Self; 5] = [
+        Self::Parcel,
+        Self::Meal,
+        Self::Return,
+        Self::Sent,
+        Self::None,
+    ];
+}
+
+/// Full scoring result for an email, including uncertain probabilities, stage
+/// margin, and every positive-scoring tracking candidate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Assessment {
+    pub kind: Kind,
+    pub kind_odds: [f32; 5],
+    pub parcel_odds: f32,
+    pub stage: Stage,
+    pub stage_odds: f32,
+    pub stage_margin: f32,
+    pub tracking: Option<String>,
+    pub tracking_numbers: Vec<String>,
+    pub order: Option<String>,
+    pub courier: Option<&'static str>,
+    pub arrival: Option<Arrival>,
+    pub parcel: Option<Parcel>,
+}
+
 /// Finds the parcel that an email is about.
 ///
 /// It returns nothing for an advert, a digital purchase, a hot meal or
 /// groceries, goods that the reader sends back, or goods that the reader sends
 /// to somebody else.
 pub fn find_parcel(email: &Email) -> Option<Parcel> {
+    assess_parcel(email).parcel
+}
+
+/// Scores an email for parcel kind, stage, numbers, courier, and arrival, even
+/// when its parcel probability stays below the display threshold.
+pub fn assess_parcel(email: &Email) -> Assessment {
     let texts = email.texts;
     let primary = texts
         .iter()
-        .position(|text| text.trim().len() >= ENOUGH)
+        .position(|text| seen_opening(text, ENOUGH).len() >= ENOUGH)
         .or_else(|| (0..texts.len()).max_by_key(|index| texts[*index].len()));
     let mut best_scan = match primary {
         Some(index) => (Some(index), Scan::new(email, texts[index])),
         None => (None, Scan::new(email, "")),
     };
-    if best_scan.1.odds() < SHOW {
+    if best_scan.1.parcel_odds() < SHOW {
         for (index, text) in texts.iter().enumerate() {
             if Some(index) == primary || text.trim().is_empty() {
                 continue;
             }
             let alt = Scan::new(email, text);
-            if alt.odds() > best_scan.1.odds() {
+            if alt.parcel_odds() > best_scan.1.parcel_odds() {
                 best_scan = (Some(index), alt);
-                if best_scan.1.odds() >= SHOW {
+                if best_scan.1.parcel_odds() >= SHOW {
                     break;
                 }
             }
         }
     }
     let (chosen, scan) = best_scan;
-    let odds = scan.odds();
-    if odds < SHOW {
-        return None;
-    }
-    let stage = highest(&weights::stages(&scan.signs));
+    let kind_odds = scan.kind_odds();
+    let parcel_odds = kind_odds[0];
+    let kind = Kind::ALL[highest(&kind_odds)];
+    let stage_probs = odds(&weights::stages(&scan.signs));
+    let (stage_index, stage_odds, stage_margin) = top_two(&stage_probs);
+    let stage = Stage::ALL[stage_index];
     let Extracted {
         mut tracking,
+        mut tracking_candidates,
         mut order,
         mut day,
         mut hours,
@@ -187,6 +233,7 @@ pub fn find_parcel(email: &Email) -> Option<Parcel> {
         }
         let more = extract_details(email.subject, text);
         tracking.keep_best(more.tracking);
+        tracking_candidates.extend(more.tracking_candidates);
         order.keep_best(more.order);
         day.keep_best(more.day);
         hours.keep_best(more.hours);
@@ -194,23 +241,58 @@ pub fn find_parcel(email: &Email) -> Option<Parcel> {
             named = more.named;
         }
     }
+    tracking_candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut tracking_numbers = Vec::new();
+    for (score, raw) in tracking_candidates {
+        if score < SHOW_NUMBER {
+            continue;
+        }
+        let normalized = bare(&raw);
+        if !normalized.is_empty() && !tracking_numbers.contains(&normalized) {
+            tracking_numbers.push(normalized);
+        }
+    }
     let tracking = tracking.shown().map(|number| bare(&number));
+    if let Some(best) = &tracking {
+        if let Some(pos) = tracking_numbers.iter().position(|n| n == best) {
+            if pos > 0 {
+                let item = tracking_numbers.remove(pos);
+                tracking_numbers.insert(0, item);
+            }
+        } else {
+            tracking_numbers.insert(0, best.clone());
+        }
+    }
     let courier = couriers::sending(email.sender)
         .or_else(|| couriers::from_number(tracking.as_deref()?))
         .or(named);
-    let stage = Stage::ALL[stage];
+    let order = order.shown();
     let arrival = day
         .shown()
         .filter(|_| stage != Stage::Delivered)
         .map(|day| arrival::read(&day, hours.shown()));
-    Some(Parcel {
+    let parcel = (parcel_odds >= SHOW).then(|| Parcel {
         stage,
-        arrival,
+        arrival: arrival.clone(),
         courier,
+        tracking: tracking.clone(),
+        order: order.clone(),
+        odds: parcel_odds,
+    });
+    Assessment {
+        kind,
+        kind_odds,
+        parcel_odds,
+        stage,
+        stage_odds,
+        stage_margin,
         tracking,
-        order: order.shown(),
-        odds,
-    })
+        tracking_numbers,
+        order,
+        courier,
+        arrival,
+        parcel,
+    }
 }
 
 struct Scan {
@@ -222,6 +304,7 @@ struct Scan {
 
 struct Extracted {
     tracking: Best,
+    tracking_candidates: Vec<(f32, String)>,
     order: Best,
     day: Best,
     hours: Best,
@@ -246,8 +329,12 @@ impl Scan {
         }
     }
 
-    fn odds(&self) -> f32 {
-        odds(&weights::kinds(&self.signs))[0]
+    fn kind_odds(&self) -> [f32; 5] {
+        odds(&weights::kinds(&self.signs))
+    }
+
+    fn parcel_odds(&self) -> f32 {
+        self.kind_odds()[0]
     }
 
     fn extract(self) -> Extracted {
@@ -277,16 +364,21 @@ fn extract_from(joined: &str, subject_end: usize, values: Vec<Value>) -> Extract
         }
     }
     let (mut tracking, mut order) = (Best::default(), Best::default());
+    let mut tracking_candidates = Vec::new();
     if !values.is_empty() {
         let page = Page::new(&THING_CUES, joined, subject_end, values);
         for value in &page.values {
             let [a_tracking, an_order] = weights::numbers(&signs::buckets(&page, value));
             tracking.offer(a_tracking, value);
+            if a_tracking >= SHOW_NUMBER {
+                tracking_candidates.push((a_tracking, value.value.clone()));
+            }
             order.offer(an_order, value);
         }
     }
     Extracted {
         tracking,
+        tracking_candidates,
         order,
         day,
         hours,
@@ -333,6 +425,27 @@ fn highest(scores: &[f32]) -> usize {
         .unwrap_or_default()
 }
 
+fn top_two(scores: &[f32]) -> (usize, f32, f32) {
+    let mut best_i = 0;
+    let mut best = f32::NEG_INFINITY;
+    let mut second = f32::NEG_INFINITY;
+    for (i, &score) in scores.iter().enumerate() {
+        if score > best {
+            second = best;
+            best = score;
+            best_i = i;
+        } else if score > second {
+            second = score;
+        }
+    }
+    let margin = if second.is_finite() {
+        (best - second).max(0.0)
+    } else {
+        best
+    };
+    (best_i, best, margin)
+}
+
 fn bare(number: &str) -> String {
     number
         .chars()
@@ -342,23 +455,74 @@ fn bare(number: &str) -> String {
 }
 
 fn joined(subject: &str, text: &str) -> (String, usize) {
-    let subject = seen(&opening(subject, READ_SUBJECT).replace(['\r', '\n'], " "));
-    (
-        format!("{subject}\n{}", seen(opening(text, READ))),
-        subject.len(),
+    let subject = seen_opening(&subject.replace(['\r', '\n'], " "), READ_SUBJECT);
+    let body = seen_opening(text, READ);
+    (format!("{subject}\n{body}"), subject.len())
+}
+
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{feff}'
     )
 }
 
-/// The text without its invisible characters. Shops wrap order numbers in
-/// marks for the direction of writing.
-fn seen(text: &str) -> String {
-    text.chars()
-        .filter(|c| {
-            !matches!(c,
-                '\u{ad}' | '\u{34f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-                | '\u{2060}'..='\u{206f}' | '\u{feff}')
-        })
-        .collect()
+fn seen_opening(text: &str, limit: usize) -> String {
+    let scanned = opening(text, RAW_SCAN);
+    let mut out = String::with_capacity(limit.min(scanned.len()));
+    let mut prev: Option<char> = None;
+    let mut chars = scanned.chars().peekable();
+    let mut line_has_content = false;
+    let mut pending_space = false;
+
+    while let Some(c) = chars.next() {
+        if out.len() >= limit {
+            break;
+        }
+        if is_invisible(c) {
+            continue;
+        }
+        if c == '\r' || c == '\n' {
+            if line_has_content {
+                out.push('\n');
+                line_has_content = false;
+            }
+            pending_space = false;
+            prev = Some('\n');
+            continue;
+        }
+        if c == ' ' || c == '\t' || c == '\u{a0}' {
+            if line_has_content {
+                pending_space = true;
+            }
+            prev = Some(' ');
+            continue;
+        }
+        let mapped = if c == '\u{2019}'
+            && prev.is_some_and(char::is_alphanumeric)
+            && chars.peek().copied().is_some_and(char::is_alphabetic)
+        {
+            '\''
+        } else {
+            c
+        };
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        out.push(mapped);
+        line_has_content = true;
+        prev = Some(mapped);
+    }
+    if out.ends_with('\n') {
+        out.pop();
+    }
+    out
 }
 
 #[cfg(test)]
@@ -419,6 +583,63 @@ mod tests {
         );
         assert_eq!(parcel.order.as_deref(), Some("48210"));
         assert_eq!(parcel.tracking.as_deref(), Some("AB123456789GB"));
+    }
+
+    #[test]
+    fn invisible_preheader_and_inline_progress_bar_do_not_hide_dispatched_stage() {
+        let filler = "\u{034f} \u{200c} \u{00ad} ".repeat(400);
+        let body = format!(
+            "Dispatched: \u{2018}Ceramic Kettle...\u{2019}{filler}\n\
+             Your package was dispatched!\n\
+             Ordered Dispatched Out for delivery Delivered\n\
+             Arriving tomorrow\n\
+             Order # 202-5998110-1956353"
+        );
+        let got = find_parcel(&Email {
+            sender: "Amazon amazon.co.uk",
+            subject: "Dispatched: \u{2018}Ceramic Kettle...\u{2019}",
+            texts: &[&body],
+        })
+        .expect("a parcel");
+        assert_eq!(got.stage, Stage::Moving);
+        assert_eq!(got.order.as_deref(), Some("202-5998110-1956353"));
+    }
+
+    #[test]
+    fn curly_apostrophe_dpd_expecting_parcel_stays_preparing() {
+        let got = find_parcel(&Email {
+            sender: "DPD dpd.co.uk",
+            subject: "We're expecting your IKEA parcel",
+            texts: &[
+                "We\u{2019}re expecting your IKEA parcel. We'll be in touch when we have it and it's out for delivery.\n\
+                 We won't ask you to sign for your parcel, we'll take a photo of it instead in your open doorway as proof it has been delivered.\n\
+                 Your parcel: 1550 1797 031 176",
+            ],
+        })
+        .expect("a parcel");
+        assert_eq!(got.stage, Stage::Preparing);
+        assert_eq!(got.tracking.as_deref(), Some("15501797031176"));
+    }
+
+    #[test]
+    fn assess_parcel_exposes_kind_for_meals_and_multiple_tracking_numbers() {
+        let meal = assess_parcel(&Email {
+            sender: "Deliveroo deliveroo.co.uk",
+            subject: "Your order is on its way",
+            texts: &["Your rider is bringing your burger and fries.\nOrder #88412"],
+        });
+        assert_ne!(meal.kind, Kind::Parcel);
+        assert!(meal.parcel.is_none());
+
+        let multi = assess_parcel(&Email {
+            sender: "Northside northside.example",
+            subject: "Your order has shipped in two parcels",
+            texts: &["Good news, your order #48210 shipped today.\n\
+                 Tracking number: AB123456789GB\n\
+                 Tracking number: CD987654321GB"],
+        });
+        assert!(multi.parcel.is_some());
+        assert!(multi.tracking_numbers.len() >= 2);
     }
 }
 

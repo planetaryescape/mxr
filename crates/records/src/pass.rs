@@ -34,6 +34,17 @@ use std::collections::{BTreeMap, HashMap};
 pub struct PassConfig<Tz> {
     pub now: DateTime<Utc>,
     pub tz: Tz,
+    pub attachment_text: Option<fn(&mxr_core::types::AttachmentMeta) -> Option<String>>,
+}
+
+impl<Tz> PassConfig<Tz> {
+    pub const fn new(now: DateTime<Utc>, tz: Tz) -> Self {
+        Self {
+            now,
+            tz,
+            attachment_text: None,
+        }
+    }
 }
 
 /// Counts only: no titles, amounts or references, so a summary is safe to
@@ -281,7 +292,7 @@ where
     {
         return Ok(summary);
     }
-    let Some(message) = MessageText::load(store, row).await? else {
+    let Some(message) = MessageText::load(store, row, cfg.attachment_text).await? else {
         return Ok(summary);
     };
     summary.bodies_read = 1;
@@ -300,16 +311,48 @@ struct MessageText {
 }
 
 impl MessageText {
-    async fn load(store: &Store, row: &TodoScanRow) -> anyhow::Result<Option<Self>> {
+    async fn load(
+        store: &Store,
+        row: &TodoScanRow,
+        attachment_extractor: Option<fn(&mxr_core::types::AttachmentMeta) -> Option<String>>,
+    ) -> anyhow::Result<Option<Self>> {
         let Some(body) = store.get_body(&row.id).await? else {
             return Ok(None);
         };
-        let text = clean(
+        let mut text = clean(
             body.text_plain.as_deref(),
             body.text_html.as_deref(),
             &ReaderConfig::default(),
         )
         .content;
+        if let Some(extract) = attachment_extractor {
+            let mut appended = 0usize;
+            for attachment in body
+                .attachments
+                .iter()
+                .filter(|att| {
+                    att.local_path.is_some()
+                        && att.disposition != mxr_core::types::AttachmentDisposition::Inline
+                })
+                .take(4)
+            {
+                let Some(raw) = extract(attachment) else {
+                    continue;
+                };
+                let normalized = normalize_record_attachment(&raw);
+                if normalized.is_empty() {
+                    continue;
+                }
+                if appended + normalized.len() > 32 * 1024 {
+                    break;
+                }
+                if !text.is_empty() {
+                    text.push_str("\n\n");
+                }
+                text.push_str(&normalized);
+                appended += normalized.len();
+            }
+        }
         Ok(Some(Self {
             text,
             html: body.text_html,
@@ -328,6 +371,57 @@ impl MessageText {
             list_mail: self.list_mail,
         }
     }
+}
+
+fn normalize_record_attachment(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for raw_line in raw.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            if !out.is_empty() && !out.ends_with("\n\n") {
+                out.push('\n');
+            }
+            continue;
+        }
+        let normalized = if trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.len() >= 2
+        {
+            let inner = &trimmed[1..trimmed.len() - 1];
+            if inner
+                .chars()
+                .all(|ch| matches!(ch, '-' | ':' | '|' | ' ' | '\t'))
+            {
+                continue;
+            }
+            let cells: Vec<String> = inner
+                .split('|')
+                .map(|cell| cell.replace("**", "").replace("__", "").trim().to_string())
+                .filter(|cell| !cell.is_empty())
+                .collect();
+            if cells.is_empty() {
+                continue;
+            }
+            if cells.len() == 2 {
+                format!("{}: {}", cells[0].trim_end_matches(':'), cells[1])
+            } else {
+                cells.join(" | ")
+            }
+        } else {
+            trimmed
+                .trim_start_matches('#')
+                .replace("**", "")
+                .replace("__", "")
+                .trim()
+                .to_string()
+        };
+        if normalized.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&normalized);
+    }
+    out.trim().to_string()
 }
 
 #[derive(Debug, Clone)]
@@ -456,7 +550,7 @@ where
         .next()
         .ok_or_else(|| anyhow::anyhow!("message {message_id} not found"))?;
     let senders = Senders::load(store, &row.account_id).await?;
-    let message = MessageText::load(store, &row)
+    let message = MessageText::load(store, &row, cfg.attachment_text)
         .await?
         .unwrap_or_else(|| MessageText {
             text: row.snippet.clone(),
@@ -514,7 +608,7 @@ where
     let detected = match &row {
         Some(row) => {
             let senders = Senders::load(store, &row.account_id).await?;
-            match MessageText::load(store, row).await? {
+            match MessageText::load(store, row, cfg.attachment_text).await? {
                 Some(message) => {
                     detect(&message.input(row), &cfg.tz, senders.view(&row.from_email))
                         .into_iter()

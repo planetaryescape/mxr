@@ -32,7 +32,11 @@ const SENDER_BACKFILL: u32 = 1000;
 const ISSUER_FACETS: usize = 30;
 
 pub(crate) fn pass_config(now: DateTime<Utc>) -> PassConfig<Local> {
-    PassConfig { now, tz: Local }
+    PassConfig {
+        now,
+        tz: Local,
+        attachment_text: Some(mxr_semantic::extract_attachment_text),
+    }
 }
 
 fn enabled(state: &AppState) -> bool {
@@ -217,6 +221,11 @@ pub(crate) async fn prefetch_pdfs_within(state: &AppState, budget: u64, max_file
     if !fetched.is_empty() {
         if let Err(error) = state.semantic.enqueue_ingest_messages(&fetched).await {
             tracing::warn!(%error, "semantic reindex of record PDFs failed to enqueue");
+        }
+        if let Err(error) =
+            pass::scan_messages(&state.store, &pass_config(Utc::now()), &fetched).await
+        {
+            tracing::warn!(%error, "re-scanning records after PDF prefetch failed");
         }
         tracing::info!(pdfs = count, "prefetched record PDFs");
     }

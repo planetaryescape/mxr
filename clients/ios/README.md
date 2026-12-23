@@ -126,7 +126,7 @@ When archiving and exporting on a remote Mac over SSH:
 - `Sources/Shared/`: App Group share-handoff staging (`SharedComposeHandoff.swift`) compiled into both `Mxr` and `MxrShareExtension`.
 - `ShareExtension/`: iOS Share Extension (`ShareViewController.swift` and `Info.plist`).
 - `Config/`: App and extension entitlements (`Mxr.entitlements`, `MxrShareExtension.entitlements`) and generated `Info.plist`.
-- `Sources/MXCore/`: Keychain storage, typed API client (`MxrAPIClient.buildURL`), SSE event stream, SQLite WAL and FTS5 cache, outbox queue, HTML email canvas with tracker blocking, and bundled sample data.
+- `Sources/MXCore/`: Keychain storage, typed API client (`MxrAPIClient`, backed by `MxrCore` and `MxrHTTP` from [`sdks/swift`](../../sdks/swift/README.md) so no IPC code links into iOS), SSE event stream (`MxrSSEClient`), SQLite WAL and FTS5 cache, outbox queue, HTML email canvas with tracker blocking, and bundled sample data.
 - `Sources/MXDesign/`: Four themes (Dark, Light, Eclipse, Paper), a type factory using the system font for every role, directional two-stage swipe rows, Core Haptics, Low Tide canvas, and shared controls.
 - `Sources/MXApp/`: Root app entry, `mxr://` and `mailto:` URL handling, background refresh, push registration, the single-stack shell with its bottom bar (Search, Boxes, Compose), and optimistic state store.
 - `Sources/MXFeatures/`: Onboarding, Inbox home, Boxes sheet, Screener, People, Person page, To do, Updates, Arrivals, Reading, Newsletter reader, Archive, Mailbox lists, Thread reader, Compose, Search, Rules, Ask, Owed, Focus, Deliveries, Promises, Activity, Analytics, Subscriptions, and Settings.

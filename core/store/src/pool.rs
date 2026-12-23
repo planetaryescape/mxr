@@ -1487,11 +1487,12 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "message_importance", column: "act_by_at", sql: "ALTER TABLE message_importance ADD COLUMN act_by_at INTEGER" },
         MigrationStep::Sql(include_str!("../migrations/134_importance_act_by.sql")),
     ]) },
-    Migration { version: 135, name: "delivery_lifecycle_and_dismissals", kind: MigrationKind::Composite(&[
+    Migration { version: 135, name: "clear_unchecked_todo_looks_done", kind: MigrationKind::Sql(include_str!("../migrations/135_clear_unchecked_todo_looks_done.sql")) },
+    Migration { version: 136, name: "delivery_lifecycle_and_dismissals", kind: MigrationKind::Composite(&[
         MigrationStep::AddColumn { table: "deliveries", column: "stage_event_at", sql: "ALTER TABLE deliveries ADD COLUMN stage_event_at INTEGER" },
         MigrationStep::AddColumn { table: "deliveries", column: "eta_event_at", sql: "ALTER TABLE deliveries ADD COLUMN eta_event_at INTEGER" },
         MigrationStep::AddColumn { table: "deliveries", column: "shipment_id", sql: "ALTER TABLE deliveries ADD COLUMN shipment_id TEXT" },
-        MigrationStep::Sql(include_str!("../migrations/135_delivery_lifecycle_and_dismissals.sql")),
+        MigrationStep::Sql(include_str!("../migrations/136_delivery_lifecycle_and_dismissals.sql")),
     ]) },
 ];
 
@@ -2358,7 +2359,7 @@ pub(crate) mod tests {
                 (83..=106)
                     .chain([
                         108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
-                        123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134
+                        123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136
                     ])
                     .collect::<Vec<_>>(),
                 "from {from}"
@@ -2822,6 +2823,48 @@ pub(crate) mod tests {
             .expect("legacy IMAP row must remain under its original MessageId");
         assert_eq!(final_env.provider_id, "Archive:99");
         assert_eq!(final_env.label_provider_ids, vec!["Archive".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn migration_135_clears_unchecked_looks_done_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("legacy.db");
+        {
+            let store = Store::new(&db_path).await.unwrap();
+            let account = mxr_core::Account {
+                id: mxr_core::AccountId::new(),
+                name: "Test".into(),
+                email: "me@example.com".into(),
+                sync_backend: None,
+                send_backend: None,
+                enabled: true,
+            };
+            store.insert_account(&account).await.unwrap();
+            sqlx::query(
+                "INSERT INTO todos (
+                    id, account_id, kind, verb, title, state, origin, reason,
+                    field_sources, user_edited, rules_version, dedup_key,
+                    looks_done_reason, created_at, updated_at
+                 ) VALUES (
+                    't1', ?1, 'promise', 'send', 'Send the Q4 deck', 'open', 'rule',
+                    'I will send the Q4 deck', '{}', 0, 3, 'k1',
+                    'you wrote to them 14 Oct', 1000, 1000
+                 )",
+            )
+            .bind(account.id.as_str())
+            .execute(store.writer())
+            .await
+            .unwrap();
+            sqlx::query("DELETE FROM schema_migrations WHERE version >= 135")
+                .execute(store.writer())
+                .await
+                .unwrap();
+        }
+
+        let upgraded = Store::new(&db_path).await.unwrap();
+        let row = upgraded.get_todo("t1").await.unwrap().expect("todo exists");
+        assert!(row.looks_done_message_id.is_none());
+        assert!(row.looks_done_reason.is_none());
     }
 
     #[tokio::test]

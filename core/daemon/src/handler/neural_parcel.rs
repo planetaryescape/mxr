@@ -496,7 +496,7 @@ mod runtime {
 }
 
 #[cfg(feature = "local")]
-pub(super) fn refine(
+pub(super) async fn refine(
     from_name: &str,
     from_email: &str,
     subject: &str,
@@ -504,11 +504,31 @@ pub(super) fn refine(
     links: &[&str],
     attachments: &[&str],
 ) -> Option<NeuralParcelDecision> {
-    runtime::refine(from_name, from_email, subject, body, links, attachments)
+    let from_name = from_name.to_string();
+    let from_email = from_email.to_string();
+    let subject = subject.to_string();
+    let body = body.to_string();
+    let links: Vec<String> = links.iter().map(|s| (*s).to_string()).collect();
+    let attachments: Vec<String> = attachments.iter().map(|s| (*s).to_string()).collect();
+    tokio::task::spawn_blocking(move || {
+        let link_refs: Vec<&str> = links.iter().map(String::as_str).collect();
+        let att_refs: Vec<&str> = attachments.iter().map(String::as_str).collect();
+        runtime::refine(
+            &from_name,
+            &from_email,
+            &subject,
+            &body,
+            &link_refs,
+            &att_refs,
+        )
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 #[cfg(not(feature = "local"))]
-pub(super) fn refine(
+pub(super) async fn refine(
     _from_name: &str,
     _from_email: &str,
     _subject: &str,

@@ -9,8 +9,6 @@
 //! * [`action_link`] picks the link and checks the one-click gate: DMARC
 //!   pass, the link's registrable domain matching the sender's, and
 //!   earlier mail from that domain.
-//! * [`complete`] spots a later message that looks like the confirmation.
-//!   It only offers "looks done"; nothing closes a to-do on a guess.
 //! * [`pass`] runs it over mail: the post-sync scan, the newest-first first
 //!   run with its windows and one bounded catch-up, and
 //!   the sweep that expires and claims rows.
@@ -25,7 +23,6 @@
 pub mod accepted_promises;
 pub mod action_link;
 pub mod asks;
-pub mod complete;
 pub mod dates;
 pub mod detect;
 pub mod linked;

@@ -51,6 +51,10 @@ fn bare(s: &str) -> String {
         .to_ascii_lowercase()
 }
 
+fn trunc(s: &str, max_chars: usize) -> String {
+    s.chars().take(max_chars).collect()
+}
+
 fn label_stage_to_status(stage: &str) -> Option<DeliveryStatus> {
     Some(match stage {
         "ordered" => DeliveryStatus::Ordered,
@@ -316,10 +320,10 @@ fn main() {
                 fp += 1;
                 misses.push(format!(
                     "  FP #{idx} id={} kind={} from={} subj={:?} sig_stage={:?} key={:?}",
-                    &row.id[..8.min(row.id.len())],
+                    trunc(&row.id, 8),
                     row.label.kind,
                     row.from_email,
-                    &row.subject[..row.subject.len().min(60)],
+                    trunc(&row.subject, 60),
                     signal.as_ref().and_then(|s| s.stage),
                     signal.as_ref().and_then(|s| s.dedup_key.as_deref()),
                 ));
@@ -337,10 +341,10 @@ fn main() {
                     } else {
                         "reject"
                     },
-                    &row.id[..8.min(row.id.len())],
+                    trunc(&row.id, 8),
                     row.label.stage,
                     row.from_email,
-                    &row.subject[..row.subject.len().min(60)],
+                    trunc(&row.subject, 60),
                     row.label.needs_attachment,
                     signal.as_ref().and_then(|s| s.dedup_key.as_deref()),
                 ));
@@ -368,10 +372,10 @@ fn main() {
                             .or_default() += 1;
                         misses.push(format!(
                             "  STAGE #{idx} id={} want={} got={} subj={:?}",
-                            &row.id[..8.min(row.id.len())],
+                            trunc(&row.id, 8),
                             want_stage.as_str(),
                             got,
-                            &row.subject[..row.subject.len().min(60)],
+                            trunc(&row.subject, 60),
                         ));
                     }
                 }
@@ -428,15 +432,39 @@ fn main() {
                         ));
                     }
                 }
-                if row.label.arrival_day.is_some() {
+                if let Some(want_day) = row.label.arrival_day.as_deref() {
                     eta_total += 1;
-                    if sig.eta_from.is_some() || sig.eta_until.is_some() {
+                    let expected = mxr_deliveries::arrival::moments(
+                        &mail_parcels::Arrival {
+                            day: want_day.to_string(),
+                            last_day: None,
+                            from: None,
+                            until: None,
+                        },
+                        sent,
+                    );
+                    let got_dates = (
+                        sig.eta_from.map(|d| d.date_naive()),
+                        sig.eta_until.map(|d| d.date_naive()),
+                    );
+                    let want_dates = (
+                        expected.0.map(|d| d.date_naive()),
+                        expected.1.map(|d| d.date_naive()),
+                    );
+                    let ok = match want_dates {
+                        (None, None) => sig.eta_from.is_some() || sig.eta_until.is_some(),
+                        (wf, wu) => {
+                            let target = wu.or(wf);
+                            let actual = got_dates.1.or(got_dates.0);
+                            actual.is_some() && (actual == target || got_dates == want_dates)
+                        }
+                    };
+                    if ok {
                         eta_ok += 1;
                     } else {
                         misses.push(format!(
-                            "  ETA #{idx} id={} want={:?} got=None",
-                            &row.id[..8.min(row.id.len())],
-                            row.label.arrival_day,
+                            "  ETA #{idx} id={} want={want_day:?} ({want_dates:?}) got={got_dates:?}",
+                            trunc(&row.id, 8),
                         ));
                     }
                 }

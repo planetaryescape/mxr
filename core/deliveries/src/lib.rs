@@ -1,4 +1,4 @@
-mod arrival;
+pub mod arrival;
 pub mod data;
 pub mod dismissal;
 pub mod extract;

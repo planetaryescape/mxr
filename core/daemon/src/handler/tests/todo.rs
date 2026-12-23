@@ -166,6 +166,7 @@ struct Mail<'a> {
     auth: Option<&'a str>,
     sent: DateTime<Utc>,
     outbound: bool,
+    thread_id: Option<ThreadId>,
 }
 
 impl<'a> Mail<'a> {
@@ -183,13 +184,14 @@ impl<'a> Mail<'a> {
             auth: None,
             sent,
             outbound: false,
+            thread_id: None,
         }
     }
 }
 
 async fn put(fx: &Fixture, mail: Mail<'_>) -> MessageId {
     let id = MessageId::new();
-    let thread = ThreadId::new();
+    let thread = mail.thread_id.unwrap_or_default();
     let envelope = Envelope {
         id: id.clone(),
         account_id: fx.account.clone(),
@@ -1013,4 +1015,118 @@ async fn a_dismissed_hint_holds_for_every_client_until_shown_again() {
     assert_eq!(hint_seen(&[guide], "todo", "todo.catchup"), Some(false));
     request(&fx, set("todo.runway", false)).await;
     assert!(!runway(&todo_guide(&fx).await).seen);
+}
+
+#[tokio::test]
+async fn outbound_reply_requires_completion_evidence_on_the_same_thread() {
+    let fx = Fixture::new().await;
+    let now = Utc::now();
+    finish_first_run(&fx, now).await;
+
+    let thread = ThreadId::new();
+    let mut initial = Mail::new(
+        (super::desk::ME, super::desk::ME),
+        "Q4 deck",
+        "I'll send the Q4 deck by Friday.",
+        now - Duration::days(3),
+    );
+    initial.outbound = true;
+    initial.thread_id = Some(thread.clone());
+    let source_id = put(&fx, initial).await;
+    todos::scan_messages(&fx.state, std::slice::from_ref(&source_id)).await;
+
+    let todos_list = promise_rows(&fx).await;
+    assert_eq!(todos_list.len(), 1);
+    let todo_id = todos_list[0].id.clone();
+
+    let mut progress_reply = Mail::new(
+        (super::desk::ME, super::desk::ME),
+        "Re: Q4 deck",
+        "Still working on the Q4 deck, will send tomorrow.",
+        now - Duration::days(2),
+    );
+    progress_reply.outbound = true;
+    progress_reply.thread_id = Some(thread.clone());
+    let progress_id = put(&fx, progress_reply).await;
+    todos::scan_messages(&fx.state, std::slice::from_ref(&progress_id)).await;
+
+    let ResponseData::Todo { todo } = request(
+        &fx,
+        Request::GetTodo {
+            todo_id: todo_id.clone(),
+        },
+    )
+    .await
+    else {
+        panic!()
+    };
+    assert!(todo.looks_done.is_none());
+    assert!(todo.resolution.is_none());
+
+    let mut unrelated_thread_reply = Mail::new(
+        (super::desk::ME, super::desk::ME),
+        "Re: Q4 deck",
+        "I've sent the Q4 deck.",
+        now - Duration::hours(36),
+    );
+    unrelated_thread_reply.outbound = true;
+    let unrelated_id = put(&fx, unrelated_thread_reply).await;
+    todos::scan_messages(&fx.state, std::slice::from_ref(&unrelated_id)).await;
+
+    let ResponseData::Todo { todo } = request(
+        &fx,
+        Request::GetTodo {
+            todo_id: todo_id.clone(),
+        },
+    )
+    .await
+    else {
+        panic!()
+    };
+    assert!(todo.looks_done.is_none());
+    assert!(todo.resolution.is_none());
+
+    let mut completion_reply = Mail::new(
+        (super::desk::ME, super::desk::ME),
+        "Re: Q4 deck",
+        "I've sent the Q4 deck.",
+        now - Duration::hours(24),
+    );
+    completion_reply.outbound = true;
+    completion_reply.thread_id = Some(thread.clone());
+    let completion_id = put(&fx, completion_reply).await;
+    todos::scan_messages(&fx.state, std::slice::from_ref(&completion_id)).await;
+
+    let ResponseData::Todo { todo } = request(
+        &fx,
+        Request::GetTodo {
+            todo_id: todo_id.clone(),
+        },
+    )
+    .await
+    else {
+        panic!()
+    };
+    assert!(todo.looks_done.is_none());
+    let offer = todo.resolution.expect("evidenced outbound completion");
+    assert_eq!(offer.action, "complete");
+    assert_eq!(offer.status, "pending");
+    assert_eq!(offer.quote, "I've sent the Q4 deck.");
+    assert_eq!(offer.message_id, completion_id);
+
+    let mut contradiction_reply = Mail::new(
+        (super::desk::ME, super::desk::ME),
+        "Re: Q4 deck",
+        "Sorry, I haven't sent the Q4 deck yet.",
+        now - Duration::hours(12),
+    );
+    contradiction_reply.outbound = true;
+    contradiction_reply.thread_id = Some(thread);
+    let contradiction_id = put(&fx, contradiction_reply).await;
+    todos::scan_messages(&fx.state, std::slice::from_ref(&contradiction_id)).await;
+
+    let ResponseData::Todo { todo } = request(&fx, Request::GetTodo { todo_id }).await else {
+        panic!()
+    };
+    assert!(todo.resolution.is_none());
 }

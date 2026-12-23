@@ -1,3 +1,8 @@
+UPDATE deliveries SET stage_event_at = last_event_at WHERE stage_event_at IS NULL;
+UPDATE deliveries
+SET eta_event_at = last_event_at
+WHERE eta_event_at IS NULL AND (eta_from IS NOT NULL OR eta_until IS NOT NULL);
+
 CREATE TABLE IF NOT EXISTS delivery_dismissals (
     id TEXT PRIMARY KEY,
     account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

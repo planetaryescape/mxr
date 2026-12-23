@@ -7,7 +7,7 @@ const MAX_SPAN_DAYS: u32 = 90;
 
 pub(crate) type Moments = (Option<DateTime<Utc>>, Option<DateTime<Utc>>);
 
-pub(crate) fn moments(arrival: &Arrival, sent: DateTime<Utc>) -> Moments {
+pub fn moments(arrival: &Arrival, sent: DateTime<Utc>) -> Moments {
     let sent = sent.with_timezone(&Local).date_naive();
     let (first, last) = match &arrival.last_day {
         Some(words) => {
@@ -217,10 +217,13 @@ fn number(word: &str) -> Option<u32> {
 }
 
 fn month(word: &str) -> Option<u32> {
+    if word.starts_with("mard") || word.starts_with("mart") || word.starts_with("maand") {
+        return None;
+    }
     const TABLE: &[(u32, &[&str])] = &[
         (1, &["jan", "ene", "gen"]),
         (2, &["feb", "fév", "fev"]),
-        (3, &["mar", "mär", "maa"]),
+        (3, &["mar", "mär", "maar"]),
         (4, &["apr", "avr", "abr"]),
         (5, &["may", "mai", "mag", "mei"]),
         (6, &["jun", "jui", "giu"]),
@@ -245,7 +248,7 @@ fn month(word: &str) -> Option<u32> {
 fn weekday(word: &str) -> Option<Weekday> {
     const TABLE: &[(Weekday, &[&str])] = &[
         (Weekday::Mon, &["mon", "lun", "maan"]),
-        (Weekday::Tue, &["tue", "dien", "mar", "din"]),
+        (Weekday::Tue, &["tue", "dien", "mard", "mart", "din"]),
         (Weekday::Wed, &["wed", "mitt", "mer", "mié", "mie", "woen"]),
         (Weekday::Thu, &["thu", "donn", "jeu", "jue", "dond", "gio"]),
         (Weekday::Fri, &["fri", "frei", "ven", "vie", "vrij"]),
@@ -452,6 +455,22 @@ mod tests {
         assert_eq!(
             read("16 March", "13 March", "", ""),
             (String::new(), String::new())
+        );
+    }
+
+    #[test]
+    fn dutch_and_french_weekdays_do_not_collide_with_march() {
+        assert_eq!(
+            read("maandag 16 november 2026", "", "", ""),
+            (String::new(), "2026-11-16 23:59".into())
+        );
+        assert_eq!(
+            read("mardi 16 mars 2026", "", "", ""),
+            (String::new(), "2026-03-16 23:59".into())
+        );
+        assert_eq!(
+            read("16 maart 2026", "", "", ""),
+            (String::new(), "2026-03-16 23:59".into())
         );
     }
 }

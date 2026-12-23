@@ -46,7 +46,83 @@ async fn a_backup_from_before_alerts_had_a_date_is_inspectable() {
 
 #[tokio::test]
 async fn a_backup_from_before_delivery_dismissals_is_inspectable() {
-    inspect_released_backup(134).await;
+    inspect_released_backup(135).await;
+}
+
+#[tokio::test]
+async fn delivery_dismissals_round_trip_through_backup_and_restore() {
+    let source = tempfile::tempdir().unwrap();
+    let stage = tempfile::tempdir().unwrap();
+    let restored = tempfile::tempdir().unwrap();
+    let store = Store::fresh_backup(&source.path().join("mxr.db"))
+        .await
+        .unwrap();
+    let account = crate::test_fixtures::test_account();
+    store.insert_account(&account).await.unwrap();
+    let now = chrono::Utc::now();
+    let delivery = crate::Delivery {
+        id: mxr_core::id::DeliveryId::new(),
+        account_id: account.id.clone(),
+        dedup_key: "order:shop:101".into(),
+        status: "ordered".into(),
+        carrier: None,
+        tracking_number: None,
+        tracking_url: None,
+        order_number: Some("101".into()),
+        shipment_id: None,
+        merchant: Some("Shop".into()),
+        items: vec![],
+        eta_from: None,
+        eta_until: None,
+        delivered_at: None,
+        resolved_at: None,
+        dismissed_at: Some(now),
+        thread_id: None,
+        confidence: 0.85,
+        source: "heuristic".into(),
+        created_at: now,
+        last_event_at: now,
+        stage_event_at: Some(now),
+        eta_event_at: None,
+        updated_at: now,
+    };
+    store.insert_delivery(&delivery).await.unwrap();
+    let profile = crate::DeliveryDismissalProfile {
+        id: format!("{}:m1", delivery.id.as_str()),
+        account_id: account.id.clone(),
+        delivery_id: Some(delivery.id.clone()),
+        sender_email: "orders@shop.example".into(),
+        sender_domain: "shop.example".into(),
+        subject_template: "your order # is confirmed".into(),
+        shape_bits: 2,
+        created_at: now,
+    };
+    store
+        .dismiss_delivery_with_profiles(&delivery.id, now, std::slice::from_ref(&profile))
+        .await
+        .unwrap();
+    store.writer().close().await;
+
+    let manifest = write_manifest(
+        stage.path(),
+        populate(source.path(), stage.path()).await.unwrap(),
+    );
+    assert_eq!(manifest.schema_version, 136);
+    inspect(stage.path()).await.unwrap();
+    std::fs::copy(stage.path().join("mxr.db"), restored.path().join("mxr.db")).unwrap();
+    retire_restored(&restored.path().join("mxr.db"))
+        .await
+        .unwrap();
+    let restored_store = Store::new(&restored.path().join("mxr.db")).await.unwrap();
+    let loaded = restored_store
+        .list_delivery_dismissals_for_sender(&account.id, "orders@shop.example")
+        .await
+        .unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].id, profile.id);
+    assert_eq!(loaded[0].subject_template, profile.subject_template);
+    assert_eq!(loaded[0].shape_bits, profile.shape_bits);
+    assert_eq!(loaded[0].delivery_id, profile.delivery_id);
 }
 
 async fn inspect_released_backup(version: u32) {

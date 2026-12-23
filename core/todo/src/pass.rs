@@ -47,7 +47,6 @@ pub struct PassSummary {
     pub catchup: u64,
     pub catchup_overflow: u64,
     pub expired_at_birth: BTreeMap<String, u64>,
-    pub looks_done: u64,
     /// Open promise rows dismissed because their commitment is not a
     /// promise you made in mail you sent.
     pub not_promises: u64,
@@ -62,7 +61,6 @@ impl PassSummary {
         self.reopened += other.reopened;
         self.catchup += other.catchup;
         self.catchup_overflow += other.catchup_overflow;
-        self.looks_done += other.looks_done;
         self.not_promises += other.not_promises;
         for (kind, count) in &other.expired_at_birth {
             *self.expired_at_birth.entry(kind.clone()).or_default() += count;
@@ -277,9 +275,6 @@ where
     let flags = MessageFlags::from_bits_truncate(row.flags);
     if flags.intersects(MessageFlags::SPAM | MessageFlags::TRASH) {
         return Ok(summary);
-    }
-    if row.outbound {
-        summary.looks_done += offer_promises_kept(store, cfg, row).await?;
     }
     let stored = store
         .asks_for_messages(&row.account_id, std::slice::from_ref(&row.id))
@@ -771,33 +766,6 @@ where
 /// same millisecond.
 pub fn new_todo_id() -> String {
     format!("todo_{}", uuid::Uuid::new_v4().simple())
-}
-
-/// A message you sent in a thread where you promised something offers the
-/// promise as kept. "Sent something" isn't "kept the promise", so it only
-/// offers.
-async fn offer_promises_kept<Tz>(
-    store: &Store,
-    cfg: &PassConfig<Tz>,
-    row: &TodoScanRow,
-) -> anyhow::Result<u64> {
-    let mut offered = 0;
-    for todo in store
-        .list_open_promise_todos_for_thread(&row.account_id, &row.thread_id)
-        .await?
-    {
-        if todo.source_date.is_some_and(|source| row.date <= source) {
-            continue;
-        }
-        let reason = format!("you wrote to them {}", row.date.format("%-d %b"));
-        if store
-            .set_todo_looks_done(&todo.id, &row.id, &reason, cfg.now)
-            .await?
-        {
-            offered += 1;
-        }
-    }
-    Ok(offered)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]

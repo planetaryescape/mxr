@@ -73,31 +73,46 @@ pub(super) async fn resolve_delivery(state: &AppState, delivery_id: &DeliveryId)
 pub(super) async fn dismiss_delivery(state: &AppState, delivery_id: &DeliveryId) -> HandlerResult {
     let now = Utc::now();
     let existing = state.store.get_delivery(delivery_id).await?;
-    state.store.dismiss_delivery(delivery_id, now).await?;
     if let Some(delivery) = existing {
         let message_ids = state.store.delivery_message_ids(delivery_id).await?;
+        let mut profiles = Vec::new();
         for msg_id in message_ids.iter().take(4) {
             if let Ok(Some(env)) = state.store.get_envelope(msg_id).await {
+                let body = state.store.get_body(msg_id).await.ok().flatten();
+                let cleaned = clean(
+                    body.as_ref().and_then(|b| b.text_plain.as_deref()),
+                    body.as_ref().and_then(|b| b.text_html.as_deref()),
+                    &ReaderConfig::default(),
+                )
+                .content;
+                let html = body.as_ref().and_then(|b| b.text_html.as_deref());
+                let page = html.map(|h| page_text(h, PARCEL_TEXT_MAX));
+                let texts: Vec<&str> = page
+                    .as_deref()
+                    .into_iter()
+                    .chain(body.as_ref().and_then(|b| b.text_plain.as_deref()))
+                    .collect();
                 let from_domain = domain_of(&env.from.email);
                 let input = DetectInput {
                     from_name: env.from.name.as_deref().unwrap_or(""),
                     from_domain: &from_domain,
                     subject: &env.subject,
-                    body_text: "",
-                    texts: &[],
-                    body_html: None,
+                    body_text: &cleaned,
+                    texts: &texts,
+                    body_html: html,
                     link_count: env.link_count,
                     body_word_count: env.body_word_count,
                     has_unsubscribe: !matches!(env.unsubscribe, UnsubscribeMethod::None),
                     received_at: env.date,
                 };
+                let msg_signal = detect(&input);
                 let bits = shape_bits(
                     &input,
-                    delivery.tracking_number.is_some(),
-                    delivery.order_number.is_some(),
-                    delivery.source == "schema",
+                    !msg_signal.tracking_numbers.is_empty(),
+                    msg_signal.order_number.is_some(),
+                    msg_signal.source == DetectionSource::Schema,
                 );
-                let profile = DeliveryDismissalProfile {
+                profiles.push(DeliveryDismissalProfile {
                     id: format!("{}:{}", delivery.id.as_str(), msg_id.as_str()),
                     account_id: delivery.account_id.clone(),
                     delivery_id: Some(delivery.id.clone()),
@@ -106,11 +121,16 @@ pub(super) async fn dismiss_delivery(state: &AppState, delivery_id: &DeliveryId)
                     subject_template: normalize_subject_template(&env.subject),
                     shape_bits: bits,
                     created_at: now,
-                };
-                let _ = state.store.insert_delivery_dismissal(&profile).await;
+                });
             }
         }
+        state
+            .store
+            .dismiss_delivery_with_profiles(delivery_id, now, &profiles)
+            .await?;
         modes_changed(state, &delivery.account_id);
+    } else {
+        state.store.dismiss_delivery(delivery_id, now).await?;
     }
     Ok(ResponseData::Ack)
 }
@@ -341,7 +361,9 @@ async fn scan_one(
             &cleaned,
             &links,
             &attachments,
-        ) {
+        )
+        .await
+        {
             if neural.is_parcel {
                 signal.decision = Decision::Create;
                 signal.confidence = signal.confidence.max(neural.parcel_prob);
@@ -411,7 +433,7 @@ async fn scan_one(
     match signal.decision {
         Decision::Create => {
             if dry_run {
-                if lifecycle::find_with_context(
+                match lifecycle::find_with_context(
                     &state.store,
                     &envelope.account_id,
                     &signal,
@@ -420,11 +442,10 @@ async fn scan_one(
                 )
                 .await
                 .map_err(|e| e.to_string())?
-                .is_some()
                 {
-                    outcome.updated = 1;
-                } else {
-                    outcome.created = 1;
+                    Some(found) if found.dismissed_at.is_some() => {}
+                    Some(_) => outcome.updated = 1,
+                    None => outcome.created = 1,
                 }
             } else {
                 match lifecycle::apply(

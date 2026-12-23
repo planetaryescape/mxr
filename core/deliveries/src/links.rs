@@ -21,7 +21,7 @@ static TAG_STRIP: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"<[^>]+>"));
 
 static TRACKING_PARAM: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)(?:^|[?&])(?:tracknum|tracking|trackingnumber|tracking_number|trackingno|parcel|parcelnumber|parcel_number|consignment|waybill|awb|barcode|shipment_number|pieceid|numbers)=([A-Za-z0-9\-]{8,35})",
+        r"(?i)(?:^|[?&])(?:tracknum|trknbr|tracking|trackingnumber|tracking_number|trackingno|parcel|parcelnumber|parcel_number|consignment|waybill|awb|barcode|shipment_number|pieceid|numbers)=([A-Za-z0-9\-]{8,35})",
     )
 });
 
@@ -46,21 +46,24 @@ const TRACKING_AGGREGATORS: &[&str] = &[
     "sorted.com",
 ];
 
-const IGNORE_URL_HINTS: &[&str] = &[
-    "unsubscribe",
-    "privacy",
-    "terms",
-    "help",
-    "support",
+const IGNORE_HOSTS: &[&str] = &[
     "facebook.com",
     "instagram.com",
     "twitter.com",
     "x.com",
     "youtube.com",
     "linkedin.com",
-    "apple.com/app",
     "play.google.com",
     "apps.apple.com",
+];
+
+const IGNORE_URL_HINTS: &[&str] = &[
+    "unsubscribe",
+    "privacy",
+    "terms",
+    "help",
+    "support",
+    "apple.com/app",
     "ourapp",
     "yourdpd",
     "download",
@@ -96,10 +99,15 @@ pub fn extract(html: Option<&str>) -> LinkExtract {
         };
         let url = decode_entities(raw_href);
         let lower_url = url.to_ascii_lowercase();
-        if IGNORE_URL_HINTS.iter().any(|h| lower_url.contains(h)) {
+        let host = host_of(&lower_url);
+        let ignored_host = host.is_some_and(|h| {
+            IGNORE_HOSTS
+                .iter()
+                .any(|d| h == *d || h.ends_with(&format!(".{d}")))
+        });
+        if ignored_host || IGNORE_URL_HINTS.iter().any(|h| lower_url.contains(h)) {
             continue;
         }
-        let host = host_of(&lower_url);
         let host_carrier = host.and_then(carrier_from_domain);
         let is_aggregator = host.is_some_and(|h| {
             TRACKING_AGGREGATORS
@@ -224,5 +232,24 @@ mod tests {
             got.tracking_url.as_deref(),
             Some("https://www.dpd.co.uk/d/6d8GV7Uefmfp")
         );
+    }
+
+    #[test]
+    fn fedex_and_4px_links_are_not_filtered_as_x_com() {
+        let html = r#"
+            <a href="https://x.com/somebrand">Follow us</a>
+            <a href="https://www.fedex.com/fedextrack/?trknbr=1Z5R89390357567127">Track on FedEx</a>
+            <a href="https://track.4px.com/#/result/0/4PX3001234567890CN">Track 4PX</a>
+        "#;
+        let got = extract(Some(html));
+        assert_eq!(got.carrier.as_deref(), Some("fedex"));
+        assert!(got
+            .tracking_url
+            .as_deref()
+            .is_some_and(|u| u.contains("fedex.com")));
+        assert!(got
+            .tracking
+            .iter()
+            .any(|t| t.number == "1Z5R89390357567127"));
     }
 }

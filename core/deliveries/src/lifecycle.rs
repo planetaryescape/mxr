@@ -99,19 +99,15 @@ pub async fn find_with_context(
     at: DateTime<Utc>,
 ) -> anyhow::Result<Option<Delivery>> {
     if let Some(primary) = signal.dedup_key.as_deref() {
-        if let Some(found) = store.get_delivery_by_dedup(account_id, primary).await? {
-            if !is_distinct_parcel(&found, signal) {
-                return Ok(Some(found));
-            }
-        }
-        if let (Some(by_order), Some(order_number)) = (signal.order_key(), &signal.order_number) {
-            if by_order != primary {
-                if let Some(found) = store.get_delivery_by_dedup(account_id, &by_order).await? {
-                    if !is_distinct_parcel(&found, signal) {
-                        return Ok(Some(found));
-                    }
+        let by_order = signal.order_key();
+        if by_order.as_deref() != Some(primary) {
+            if let Some(found) = store.get_delivery_by_dedup(account_id, primary).await? {
+                if !is_distinct_parcel(&found, signal) {
+                    return Ok(Some(found));
                 }
             }
+        }
+        if let (Some(by_order), Some(order_number)) = (by_order, &signal.order_number) {
             let same_shop = |d: &Delivery| {
                 compute_dedup_key(
                     None,
@@ -121,29 +117,52 @@ pub async fn find_with_context(
                 .as_deref()
                     == Some(by_order.as_str())
             };
-            let candidates: Vec<Delivery> = store
+            let mut candidates: Vec<Delivery> = store
                 .deliveries_by_order(account_id, order_number)
                 .await?
                 .into_iter()
                 .filter(|d| same_shop(d) && !is_distinct_parcel(d, signal))
                 .collect();
+            if let Some(base) = store.get_delivery_by_dedup(account_id, &by_order).await? {
+                if !is_distinct_parcel(&base, signal) && !candidates.iter().any(|d| d.id == base.id)
+                {
+                    candidates.push(base);
+                }
+            }
             if let Some(best) = pick_order_candidate(candidates, signal) {
                 return Ok(Some(best));
+            }
+        } else if let Some(found) = store.get_delivery_by_dedup(account_id, primary).await? {
+            if !is_distinct_parcel(&found, signal) {
+                return Ok(Some(found));
+            }
+        }
+        if let Some(tid) = thread_id {
+            let thread_key = format!("thread:{}", tid.as_str());
+            if let Some(found) = store.get_delivery_by_dedup(account_id, &thread_key).await? {
+                if !is_distinct_parcel(&found, signal) && merchants_compatible(&found, signal) {
+                    return Ok(Some(found));
+                }
             }
         }
         return Ok(None);
     }
 
     let since = at - Duration::days(NUMBERLESS_MATCH_DAYS);
-    let active = store
+    let until = at + Duration::days(NUMBERLESS_MATCH_DAYS);
+    let active: Vec<Delivery> = store
         .active_deliveries_for_thread_or_shop(
             account_id,
             thread_id,
             signal.merchant.as_deref(),
             signal.carrier.as_deref(),
             since,
+            until,
         )
-        .await?;
+        .await?
+        .into_iter()
+        .filter(|d| !is_distinct_parcel(d, signal) && merchants_compatible(d, signal))
+        .collect();
     if let Some(tid) = thread_id {
         if let Some(found) = active
             .iter()
@@ -154,7 +173,9 @@ pub async fn find_with_context(
         }
         let thread_key = format!("thread:{}", tid.as_str());
         if let Some(found) = store.get_delivery_by_dedup(account_id, &thread_key).await? {
-            return Ok(Some(found));
+            if !is_distinct_parcel(&found, signal) && merchants_compatible(&found, signal) {
+                return Ok(Some(found));
+            }
         }
     }
     if active.len() == 1 {
@@ -174,6 +195,24 @@ pub async fn find_with_context(
         }
     }
     Ok(None)
+}
+
+fn merchants_compatible(existing: &Delivery, signal: &DeliverySignal) -> bool {
+    match (
+        existing
+            .merchant
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+        signal
+            .merchant
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty()),
+    ) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => true,
+    }
 }
 
 fn is_distinct_parcel(existing: &Delivery, signal: &DeliverySignal) -> bool {
@@ -347,8 +386,12 @@ pub fn merge_into(
     fill(&mut d.merchant, &signal.merchant);
 
     let says_when = signal.eta_from.is_some() || signal.eta_until.is_some();
-    let newer_eta = d.eta_event_at.is_none_or(|eta_at| at >= eta_at);
-    if says_when && (newer_eta || (d.eta_from.is_none() && d.eta_until.is_none())) {
+    let has_stored_eta = d.eta_from.is_some() || d.eta_until.is_some();
+    let eta_anchor = d
+        .eta_event_at
+        .or_else(|| has_stored_eta.then_some(d.last_event_at));
+    let newer_eta = eta_anchor.is_none_or(|eta_at| at >= eta_at);
+    if says_when && (newer_eta || !has_stored_eta) {
         d.eta_from = signal.eta_from;
         d.eta_until = signal.eta_until;
         d.eta_event_at = Some(at);
@@ -666,5 +709,117 @@ mod tests {
             assert_eq!(found.eta_from, None);
             assert_eq!(found.eta_until, Some(now() + Duration::days(3)));
         }
+    }
+
+    #[tokio::test]
+    async fn multi_parcel_tracking_upgrade_and_thread_and_merchant_guards_behave_cleanly() {
+        use DeliveryStatus::{Delivered, InTransit, OutForDelivery};
+
+        let mut lamp = signal(InTransit, None, Some("Amazon"), Some("202-1000-2000"));
+        lamp.items = vec![DeliveryItem {
+            name: "Desk Lamp".into(),
+            quantity: Some(1),
+        }];
+        let mut grinder = signal(InTransit, None, Some("Amazon"), Some("202-1000-2000"));
+        grinder.items = vec![DeliveryItem {
+            name: "Coffee Grinder".into(),
+            quantity: Some(1),
+        }];
+        let mut grinder_tracked = signal(
+            OutForDelivery,
+            Some("1Z5R89390357567127"),
+            Some("Amazon"),
+            Some("202-1000-2000"),
+        );
+        grinder_tracked.items = vec![DeliveryItem {
+            name: "Coffee Grinder".into(),
+            quantity: Some(1),
+        }];
+        let two = stored(&[(0, lamp), (1, grinder), (2, grinder_tracked)]).await;
+        assert_eq!(two.len(), 2);
+        let lamp_row = two
+            .iter()
+            .find(|d| d.items.iter().any(|i| i.name == "Desk Lamp"))
+            .expect("lamp row");
+        let grinder_row = two
+            .iter()
+            .find(|d| d.items.iter().any(|i| i.name == "Coffee Grinder"))
+            .expect("grinder row");
+        assert_eq!(lamp_row.status, "in_transit");
+        assert_eq!(lamp_row.tracking_number, None);
+        assert_eq!(grinder_row.status, "out_for_delivery");
+        assert_eq!(
+            grinder_row.tracking_number.as_deref(),
+            Some("1Z5R89390357567127")
+        );
+
+        let store = Store::in_memory().await.expect("in-memory store");
+        let account = Account {
+            id: AccountId::new(),
+            name: "Test".into(),
+            email: "reader@example.com".into(),
+            sync_backend: None,
+            send_backend: None,
+            enabled: true,
+        };
+        store
+            .insert_account(&account)
+            .await
+            .expect("insert account");
+        let thread = ThreadId::new();
+        let numberless = signal(InTransit, None, Some("Tiny Shop"), None);
+        let keyed = signal(
+            OutForDelivery,
+            Some("1Z5R89390357567127"),
+            Some("Tiny Shop"),
+            Some("TS-99"),
+        );
+        let msg1 = message(&account.id, thread.clone(), 1);
+        let msg2 = message(&account.id, thread.clone(), 2);
+        store.upsert_envelope(&msg1).await.expect("upsert msg1");
+        store.upsert_envelope(&msg2).await.expect("upsert msg2");
+        apply(
+            &store,
+            &account.id,
+            &msg1.id,
+            Some(&thread),
+            &numberless,
+            now(),
+            now(),
+        )
+        .await
+        .expect("apply numberless");
+        apply(
+            &store,
+            &account.id,
+            &msg2.id,
+            Some(&thread),
+            &keyed,
+            now() + Duration::days(1),
+            now() + Duration::days(1),
+        )
+        .await
+        .expect("apply keyed");
+        let upgraded = store
+            .list_deliveries(DeliveryListFilter::All)
+            .await
+            .expect("list deliveries");
+        assert_eq!(upgraded.len(), 1);
+        assert_eq!(
+            upgraded[0].tracking_number.as_deref(),
+            Some("1Z5R89390357567127")
+        );
+
+        let mut ups_a = signal(InTransit, Some("1Z111"), Some("Shop Alpha"), Some("A-1"));
+        ups_a.carrier = Some("ups".into());
+        let mut ups_b = signal(Delivered, None, Some("Shop Beta"), None);
+        ups_b.carrier = Some("ups".into());
+        let rows = stored(&[(0, ups_a), (1, ups_b)]).await;
+        assert_eq!(rows.len(), 2);
+        let alpha = rows
+            .iter()
+            .find(|d| d.merchant.as_deref() == Some("Shop Alpha"))
+            .expect("shop alpha");
+        assert_eq!(alpha.status, "in_transit");
     }
 }

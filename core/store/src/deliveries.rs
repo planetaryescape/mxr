@@ -247,6 +247,7 @@ impl super::Store {
         merchant: Option<&str>,
         carrier: Option<&str>,
         since: DateTime<Utc>,
+        until: DateTime<Utc>,
     ) -> Result<Vec<Delivery>, sqlx::Error> {
         let started_at = std::time::Instant::now();
         let rows = sqlx::query(delivery_select!(
@@ -254,11 +255,15 @@ impl super::Store {
                AND dismissed_at IS NULL \
                AND resolved_at IS NULL \
                AND delivered_at IS NULL \
-               AND last_event_at >= ?2 \
                AND ( \
                    (?3 IS NOT NULL AND thread_id = ?3) \
-                   OR (?4 IS NOT NULL AND lower(trim(merchant)) = lower(trim(?4))) \
-                   OR (?5 IS NOT NULL AND lower(trim(carrier)) = lower(trim(?5))) \
+                   OR ( \
+                       last_event_at >= ?2 AND last_event_at <= ?6 \
+                       AND ( \
+                           (?4 IS NOT NULL AND lower(trim(merchant)) = lower(trim(?4))) \
+                           OR (?5 IS NOT NULL AND lower(trim(carrier)) = lower(trim(?5))) \
+                       ) \
+                   ) \
                ) \
              ORDER BY (CASE WHEN ?3 IS NOT NULL AND thread_id = ?3 THEN 0 ELSE 1 END), last_event_at DESC \
              LIMIT 10"
@@ -268,6 +273,7 @@ impl super::Store {
         .bind(thread_id.map(ThreadId::as_str))
         .bind(merchant.filter(|s| !s.trim().is_empty()))
         .bind(carrier.filter(|s| !s.trim().is_empty()))
+        .bind(until.timestamp())
         .fetch_all(self.reader())
         .await?;
         trace_query(
@@ -333,13 +339,46 @@ impl super::Store {
         id: &DeliveryId,
         now: DateTime<Utc>,
     ) -> Result<(), sqlx::Error> {
+        self.dismiss_delivery_with_profiles(id, now, &[]).await
+    }
+
+    pub async fn dismiss_delivery_with_profiles(
+        &self,
+        id: &DeliveryId,
+        now: DateTime<Utc>,
+        profiles: &[DeliveryDismissalProfile],
+    ) -> Result<(), sqlx::Error> {
         let ts = now.timestamp();
-        sqlx::query("UPDATE deliveries SET dismissed_at = ?1, updated_at = ?2 WHERE id = ?3")
-            .bind(ts)
-            .bind(ts)
-            .bind(id.as_str())
-            .execute(self.writer())
-            .await?;
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let updated =
+            sqlx::query("UPDATE deliveries SET dismissed_at = ?1, updated_at = ?2 WHERE id = ?3")
+                .bind(ts)
+                .bind(ts)
+                .bind(id.as_str())
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+        if updated > 0 {
+            for profile in profiles {
+                sqlx::query(
+                    "INSERT OR REPLACE INTO delivery_dismissals
+                         (id, account_id, delivery_id, sender_email, sender_domain,
+                          subject_template, shape_bits, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )
+                .bind(&profile.id)
+                .bind(profile.account_id.as_str())
+                .bind(profile.delivery_id.as_ref().map(DeliveryId::as_str))
+                .bind(&profile.sender_email)
+                .bind(&profile.sender_domain)
+                .bind(&profile.subject_template)
+                .bind(i64::try_from(profile.shape_bits).unwrap_or(i64::MAX))
+                .bind(profile.created_at.timestamp())
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        tx.commit().await?;
         Ok(())
     }
 
@@ -410,7 +449,7 @@ impl super::Store {
         id: &DeliveryId,
         now: DateTime<Utc>,
     ) -> Result<bool, sqlx::Error> {
-        let mut tx = self.writer().begin().await?;
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
         let shown_again = sqlx::query(
             "UPDATE deliveries SET dismissed_at = NULL, updated_at = ?1
              WHERE id = ?2 AND dismissed_at IS NOT NULL",

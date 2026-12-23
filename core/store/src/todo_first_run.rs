@@ -346,24 +346,4 @@ impl super::Store {
             base16ct::lower::encode_string(&hasher.finalize())
         ))
     }
-
-    /// Open promise rows on a thread, for "you wrote to them after".
-    pub async fn list_open_promise_todos_for_thread(
-        &self,
-        account_id: &AccountId,
-        thread_id: &ThreadId,
-    ) -> Result<Vec<TodoRecord>, sqlx::Error> {
-        let sql = format!(
-            "SELECT {SELECT_COLUMNS} FROM todos
-             WHERE account_id = ? AND thread_id = ? AND kind = 'promise' AND state = 'open'"
-        );
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(account_id.as_str())
-            .bind(thread_id.as_str())
-            .fetch_all(self.reader())
-            .await?
-            .iter()
-            .map(row_to_todo)
-            .collect()
-    }
 }

@@ -15,6 +15,10 @@ pub trait MailSyncProvider: Send + Sync {
         self.capabilities().mutate.labels
     }
 
+    fn exclusive_session(&self) -> bool {
+        false
+    }
+
     /// Render an opaque cursor as a one-line human-readable string for
     /// daemon logs, `mxr doctor` output, and the status surface clients
     /// see. Adapters that own a structured private cursor (Gmail

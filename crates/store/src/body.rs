@@ -221,7 +221,7 @@ impl super::Store {
     }
 
     pub async fn insert_body(&self, body: &MessageBody) -> Result<(), sqlx::Error> {
-        let mut tx = self.writer().begin().await?;
+        let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
         insert_body_tx(&mut tx, body).await?;
         tx.commit().await?;
         Ok(())
@@ -243,6 +243,7 @@ pub(crate) async fn insert_body_tx(
         .headers
         .list_id;
     let metadata_json = encode_json(&metadata)?;
+    let cached = cached_attachments_tx(conn, body).await?;
 
     sqlx::query(
         "INSERT OR REPLACE INTO bodies (message_id, text_plain, text_html, fetched_at, metadata_json) VALUES (?, ?, ?, ?, ?)",
@@ -268,14 +269,17 @@ pub(crate) async fn insert_body_tx(
         .execute(&mut *conn)
         .await?;
 
-    for att in &body.attachments {
+    for (index, att) in body.attachments.iter().enumerate() {
+        let cached = cached
+            .get(index)
+            .filter(|cached| att.local_path.is_none() && cached.local_path.is_some());
         let att_id = att.id.as_str();
         let att_mid = att.message_id.as_str();
-        let local_path = att
-            .local_path
+        let local_path = cached
+            .map_or(&att.local_path, |cached| &cached.local_path)
             .as_ref()
             .map(|p| p.to_string_lossy().to_string());
-        let size_bytes = att.size_bytes as i64;
+        let size_bytes = cached.map_or(att.size_bytes, |cached| cached.size_bytes) as i64;
         let disposition = encode_attachment_disposition(att.disposition);
         sqlx::query(
             "INSERT OR REPLACE INTO attachments (id, message_id, filename, mime_type, disposition, content_id, content_location, size_bytes, local_path, provider_id)
@@ -303,6 +307,53 @@ pub(crate) async fn insert_body_tx(
     .await?;
 
     Ok(())
+}
+
+async fn cached_attachments_tx(
+    conn: &mut sqlx::SqliteConnection,
+    body: &MessageBody,
+) -> Result<Vec<AttachmentMeta>, sqlx::Error> {
+    if body.attachments.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mid = body.message_id.as_str();
+    let stored = sqlx::query(
+        "SELECT id, message_id, filename, mime_type, disposition, content_id, content_location,
+                size_bytes, local_path, provider_id
+         FROM attachments WHERE message_id = ? ORDER BY rowid",
+    )
+    .bind(&mid)
+    .fetch_all(&mut *conn)
+    .await?
+    .iter()
+    .map(attachment_meta_from_row)
+    .collect::<Result<Vec<_>, _>>()?;
+    if stored.len() != body.attachments.len()
+        || stored
+            .iter()
+            .all(|attachment| attachment.local_path.is_none())
+    {
+        return Ok(Vec::new());
+    }
+    let stored_headers: Option<String> = sqlx::query_scalar(
+        "SELECT json_extract(metadata_json, '$.raw_headers') FROM bodies WHERE message_id = ?",
+    )
+    .bind(&mid)
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten();
+    let same_message = stored_headers == body.metadata.raw_headers
+        && stored
+            .iter()
+            .zip(&body.attachments)
+            .all(|(stored, incoming)| {
+                (stored_headers.is_some() || stored.id == incoming.id)
+                    && stored.filename == incoming.filename
+                    && stored.mime_type == incoming.mime_type
+                    && stored.disposition == incoming.disposition
+                    && stored.content_id == incoming.content_id
+            });
+    Ok(if same_message { stored } else { Vec::new() })
 }
 
 fn encode_attachment_disposition(disposition: AttachmentDisposition) -> &'static str {
@@ -351,6 +402,82 @@ mod tests {
             local_path: None,
             provider_id: provider_id.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn a_resync_keeps_downloaded_files_of_the_same_message_only() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let envelope = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        store.upsert_envelope(&envelope).await.unwrap();
+        let synced = |headers: &str, provider_id: &str| {
+            let mut part = attachment(envelope.id.clone(), provider_id);
+            part.filename = "invoice.pdf".into();
+            let mut body = body(envelope.id.clone(), vec![part]);
+            body.metadata.raw_headers = Some(headers.into());
+            body
+        };
+        let first = synced("Message-ID: <one@example.com>\r\n", "token-1");
+        store.insert_body(&first).await.unwrap();
+        let path = std::path::Path::new("/cache/invoice.pdf");
+        store
+            .set_attachment_cache(&envelope.id, &first.attachments[0].id, path, 25)
+            .await
+            .unwrap();
+
+        let same = synced("Message-ID: <one@example.com>\r\n", "token-2");
+        store.insert_body(&same).await.unwrap();
+        let kept = store.get_body(&envelope.id).await.unwrap().unwrap();
+        assert_eq!(kept.attachments[0].id, same.attachments[0].id);
+        assert_eq!(kept.attachments[0].local_path.as_deref(), Some(path));
+        assert_eq!(kept.attachments[0].size_bytes, 25);
+
+        let reused = synced("Message-ID: <two@example.com>\r\n", "token-2");
+        store.insert_body(&reused).await.unwrap();
+        let replaced = store.get_body(&envelope.id).await.unwrap().unwrap();
+        assert_eq!(replaced.attachments[0].local_path, None);
+        assert_eq!(
+            store
+                .attachments_to_download(&account.id, &[], 10)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn body_writes_wait_for_another_process_instead_of_failing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mxr.db");
+        let first = Store::new(&path).await.unwrap();
+        let second = Store::new(&path).await.unwrap();
+        let account = test_account();
+        first.insert_account(&account).await.unwrap();
+        let envelope = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        first.upsert_envelope(&envelope).await.unwrap();
+        let body = body(
+            envelope.id.clone(),
+            vec![attachment(envelope.id.clone(), "part")],
+        );
+
+        let write = |store: Store| {
+            let body = body.clone();
+            tokio::spawn(async move {
+                for _ in 0..40 {
+                    store.insert_body(&body).await?;
+                }
+                Ok::<_, sqlx::Error>(())
+            })
+        };
+        let (one, two) = tokio::join!(write(first), write(second));
+        one.unwrap().unwrap();
+        two.unwrap().unwrap();
     }
 
     fn body(message_id: mxr_core::MessageId, attachments: Vec<AttachmentMeta>) -> MessageBody {

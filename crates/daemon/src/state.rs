@@ -1379,7 +1379,7 @@ impl AppState {
 
     async fn create_providers_from_config(
         config: &mxr_config::MxrConfig,
-        store: &Store,
+        store: &Arc<Store>,
     ) -> anyhow::Result<ProviderSetup> {
         if store.restore_pending().await? {
             return Ok(ProviderSetup {
@@ -1610,11 +1610,19 @@ impl AppState {
                         tls_cert_sha256.clone(),
                         *leave_on_server,
                     ) {
-                        Ok(pop3_cfg) => Some(Arc::new(mxr_provider_pop3::Pop3Provider::new(
-                            account_id.clone(),
-                            pop3_cfg,
-                        ))
-                            as Arc<dyn MailSyncProvider>),
+                        Ok(pop3_cfg) => {
+                            let mut provider =
+                                mxr_provider_pop3::Pop3Provider::new(account_id.clone(), pop3_cfg);
+                            if config.general.auto_download_attachments {
+                                provider = provider.with_delete_hold(Arc::new(
+                                    crate::attachment_downloads::KeepUntilDownloaded::new(
+                                        Arc::clone(store),
+                                        account_id.clone(),
+                                    ),
+                                ));
+                            }
+                            Some(Arc::new(provider) as Arc<dyn MailSyncProvider>)
+                        }
                         Err(error) => {
                             tracing::warn!(
                                 account = %key,
@@ -2007,6 +2015,19 @@ impl AppState {
                 .clone()
         };
         lock.lock_owned().await
+    }
+
+    pub(crate) fn try_acquire_provider_operation(
+        &self,
+        account_id: &AccountId,
+    ) -> Option<OwnedMutexGuard<()>> {
+        self.provider_operation_locks
+            .lock()
+            .entry(account_id.clone())
+            .or_insert_with(|| Arc::new(TokioMutex::new(())))
+            .clone()
+            .try_lock_owned()
+            .ok()
     }
 
     pub(crate) async fn acquire_attachment_materialization(
@@ -3824,7 +3845,7 @@ mod tests {
 
     #[tokio::test]
     async fn startup_reuses_a_provider_less_account_stored_under_its_existing_id() {
-        let store = Store::in_memory().await.unwrap();
+        let store = Arc::new(Store::in_memory().await.unwrap());
         let existing = mxr_core::Account {
             id: AccountId::from_provider_id("account", "bk@work.example"),
             name: "Work".into(),

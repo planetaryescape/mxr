@@ -35,7 +35,7 @@ authorizes raw IPC over the loopback TCP transport, so it only exists once you
 set `[transports.tcp] enabled = true`; `MXR_DAEMON_TOKEN_PATH` moves it, and
 `MXR_DAEMON_TOKEN` supplies the token directly with no file involved.
 
-The Tantivy search index and semantic model cache are local and rebuildable. Attachments opened or saved through mxr are written locally.
+The Tantivy search index and semantic model cache are local and rebuildable. Attachments opened or saved through mxr are written locally. With `general.auto_download_attachments = true` (off by default), the daemon downloads the attachments of all synced mail from your own mail provider to the same local cache.
 
 ## Credentials
 

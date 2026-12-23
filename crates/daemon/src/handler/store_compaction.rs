@@ -51,7 +51,7 @@ pub(super) fn check_room(required: u64, available: u64) -> Result<(), HandlerErr
 
 /// Free bytes on the disk that holds `dir`, measured at its nearest existing
 /// ancestor so a profile whose folder is not created yet still answers.
-fn available_disk_bytes(dir: &Path) -> nix::Result<u64> {
+pub(crate) fn available_disk_bytes(dir: &Path) -> nix::Result<u64> {
     let mut path = PathBuf::from(dir);
     while !path.exists() {
         if !path.pop() {

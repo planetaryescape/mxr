@@ -50,6 +50,7 @@ default_account = "personal"
 sync_interval = 60
 attachment_dir = "~/mxr/attachments"
 download_dir = "~/Downloads"
+auto_download_attachments = false
 
 [render]
 reader_mode = true

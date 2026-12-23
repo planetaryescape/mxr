@@ -47,6 +47,8 @@ mod approved_sends;
 pub use approved_sends::{ApprovedSendFile, SendApproval};
 mod arrival_ledger;
 mod arrivals;
+mod attachment_cache;
+pub use attachment_cache::{AttachmentToDownload, CachedAttachment};
 mod asks;
 mod asks_projection;
 mod compaction;

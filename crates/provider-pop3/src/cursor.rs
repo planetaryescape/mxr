@@ -15,6 +15,9 @@ pub enum Pop3Cursor {
         /// UIDLs already downloaded and persisted by mxr.
         #[serde(default)]
         seen_uidls: BTreeSet<String>,
+        /// UIDLs to delete from the server once their attachments are saved.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        pending_delete: BTreeSet<String>,
     },
 }
 
@@ -22,6 +25,7 @@ impl Default for Pop3Cursor {
     fn default() -> Self {
         Self::V1 {
             seen_uidls: BTreeSet::new(),
+            pending_delete: BTreeSet::new(),
         }
     }
 }
@@ -29,13 +33,30 @@ impl Default for Pop3Cursor {
 impl Pop3Cursor {
     /// Construct a version 1 cursor from a set of seen UIDLs.
     pub const fn new(seen_uidls: BTreeSet<String>) -> Self {
-        Self::V1 { seen_uidls }
+        Self::V1 {
+            seen_uidls,
+            pending_delete: BTreeSet::new(),
+        }
+    }
+
+    pub(crate) fn with_pending_delete(self, pending_delete: BTreeSet<String>) -> Self {
+        let Self::V1 { seen_uidls, .. } = self;
+        Self::V1 {
+            seen_uidls,
+            pending_delete,
+        }
     }
 
     /// Borrow the set of already-seen UIDLs.
     pub const fn seen_uidls(&self) -> &BTreeSet<String> {
         match self {
-            Self::V1 { seen_uidls } => seen_uidls,
+            Self::V1 { seen_uidls, .. } => seen_uidls,
+        }
+    }
+
+    pub(crate) const fn pending_delete(&self) -> &BTreeSet<String> {
+        match self {
+            Self::V1 { pending_delete, .. } => pending_delete,
         }
     }
 

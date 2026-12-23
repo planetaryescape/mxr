@@ -157,7 +157,7 @@ public struct SettingsView: View {
                 MXSectionHeader("About")
 
                 VStack(alignment: .leading, spacing: MXSpace.xs) {
-                    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+                    let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
                     let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
                     keyValueRow("Version", "\(version) (\(build))")
                 }

@@ -159,7 +159,7 @@ fn parse_message_body(
                 Some(raw_name) => mxr_core::text::sanitize_attachment_filename(raw_name, &fallback),
                 None => fallback,
             };
-            attachments.push(AttachmentMeta {
+            let attachment = AttachmentMeta {
                 id: AttachmentId::from_provider_id("pop3", &format!("{message_id}:{idx}")),
                 message_id: message_id.clone(),
                 filename,
@@ -170,7 +170,11 @@ fn parse_message_body(
                 size_bytes: part.decoded_len() as u64,
                 local_path: None,
                 provider_id: idx.to_string(),
-            });
+            };
+            if calendar.is_none() && attachment.is_calendar() {
+                calendar = mxr_mail_parse::calendar_metadata_from_bytes(&part.decoded());
+            }
+            attachments.push(attachment);
             continue;
         }
 
@@ -517,5 +521,51 @@ mod tests {
         let attachment_bytes =
             extract_attachment_bytes(raw, &synced.body.attachments[0].provider_id).unwrap();
         assert_eq!(attachment_bytes, b"%PDF-1.4\n");
+    }
+
+    #[test]
+    fn parses_application_ics_attachment_into_calendar_metadata() {
+        let raw = concat!(
+            "From: Alice <alice@example.com>\r\n",
+            "To: Bob <bob@example.com>\r\n",
+            "Subject: Clinic Booking\r\n",
+            "Date: Tue, 15 Dec 2026 10:00:00 +0000\r\n",
+            "Message-ID: <pop3-ics-1@example.com>\r\n",
+            "Content-Type: multipart/mixed; boundary=b2\r\n\r\n",
+            "--b2\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n\r\n",
+            "Booking attached.\r\n",
+            "--b2\r\n",
+            "Content-Type: application/ics; name=\"booking.ics\"\r\n",
+            "Content-Disposition: attachment; filename=\"booking.ics\"\r\n\r\n",
+            "BEGIN:VCALENDAR\r\n",
+            "METHOD:REQUEST\r\n",
+            "BEGIN:VEVENT\r\n",
+            "UID:pop3-ics-1@example.com\r\n",
+            "SUMMARY:Dentist Checkup\r\n",
+            "DTSTART:20260512T090000Z\r\n",
+            "DTEND:20260512T093000Z\r\n",
+            "END:VEVENT\r\n",
+            "END:VCALENDAR\r\n",
+            "--b2--\r\n",
+        )
+        .as_bytes();
+
+        let synced = parse_pop3_message(raw, "uidl-43", &AccountId::new()).unwrap();
+        let cal = synced
+            .body
+            .metadata
+            .calendar
+            .expect("parsed ics attachment");
+        assert_eq!(cal.uid.as_deref(), Some("pop3-ics-1@example.com"));
+        assert_eq!(cal.summary.as_deref(), Some("Dentist Checkup"));
+        assert_eq!(
+            cal.starts_at_utc.map(|dt| dt.timestamp()),
+            Some(1_778_576_400)
+        );
+        assert_eq!(
+            cal.ends_at_utc.map(|dt| dt.timestamp()),
+            Some(1_778_578_200)
+        );
     }
 }

@@ -325,3 +325,39 @@ private struct MxrPermissionErrorPayload: Decodable {
         let grant_command: String?
     }
 }
+
+public struct MxrCalendarEvent: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public let id: String
+    public let account_id: String
+    public let message_id: String
+    public let thread_id: String
+    public let source_kind: String
+    public let event_kind: String
+    public let stage: String
+    public let title: String
+    public let starts_at_utc: Int64?
+    public let ends_at_utc: Int64?
+    public let starts_at_text: String?
+    public let ends_at_text: String?
+    public let tzid: String?
+    public let all_day: Bool
+    public let location_or_url: String?
+    public let organizer: String?
+    public let confirmation_ref: String?
+    public let needs_rsvp: Bool
+    public let confidence: Double
+    public let uid: String
+    public let caldav_href: String?
+    public let caldav_etag: String?
+    public let created_at: Int64
+    public let updated_at: Int64
+}
+
+public struct MxrCalendarEventsResponse: Codable, Sendable, Equatable {
+    public let events: [MxrCalendarEvent]
+}
+
+public struct MxrCalendarIcsResponse: Codable, Sendable, Equatable {
+    public let ics: String
+    public let filename: String
+}

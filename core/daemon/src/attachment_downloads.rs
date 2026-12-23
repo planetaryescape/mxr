@@ -89,21 +89,42 @@ impl Downloader {
     }
 
     async fn run_pass(&mut self, state: &AppState) -> Result<Next, MxrError> {
-        if !state.config_snapshot().general.auto_download_attachments {
-            *self = Self::new(self.limits);
-            return Ok(Next::Idle);
-        }
         if state.is_restore_pending() {
             return Ok(Next::Idle);
+        }
+        let mut next = Next::Idle;
+        if crate::handler::normalise_missing_utc_invites(state, 50).await > 0 {
+            next = Next::More;
+        }
+        let accounts = state.store.list_accounts().await.map_err(store_error)?;
+        let enabled_accounts: Vec<_> = accounts
+            .into_iter()
+            .filter(|account| account.enabled)
+            .collect();
+        for account in &enabled_accounts {
+            if state.sync_provider_for_account(&account.id).is_none()
+                || last_sync_failed(state, &account.id).await?
+            {
+                continue;
+            }
+            if state.try_acquire_provider_operation(&account.id).is_some()
+                && crate::handler::rehydrate_attachment_only_invites(state, Some(&account.id), 10)
+                    .await
+                    > 0
+            {
+                next = Next::More;
+            }
+        }
+        if !state.config_snapshot().general.auto_download_attachments {
+            *self = Self::new(self.limits);
+            return Ok(next);
         }
         if !self.cache_checked {
             forget_missing_files(state).await?;
             self.cache_checked = true;
         }
-        let accounts = state.store.list_accounts().await.map_err(store_error)?;
-        let mut next = Next::Idle;
         self.low_disk = false;
-        for account in accounts.into_iter().filter(|account| account.enabled) {
+        for account in enabled_accounts {
             next = next.max(self.download_for_account(state, &account.id).await?);
         }
         if self.low_disk && !self.low_disk_reported {

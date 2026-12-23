@@ -5008,6 +5008,60 @@ struct InviteView<'a> {
 }
 
 #[derive(serde::Deserialize)]
+struct CalendarEventsQuery {
+    token: Option<String>,
+    limit: Option<u32>,
+    #[serde(default, alias = "account_id")]
+    account: Option<String>,
+    since_utc: Option<i64>,
+}
+
+async fn list_calendar_events(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(q): Query<CalendarEventsQuery>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, q.token.as_deref(), &state.config.auth_token)?;
+    let limit = q.limit.unwrap_or(200);
+    let account_id = q.account.as_deref().map(parse_account_id).transpose()?;
+    match ipc_request(
+        &state.config.socket_path,
+        Request::ListCalendarEvents {
+            account_id,
+            limit,
+            since_utc: q.since_utc,
+        },
+    )
+    .await?
+    {
+        ResponseData::CalendarEvents { events } => Ok(Json(json!({ "events": events }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
+async fn export_calendar_ics(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    AxumPath(message_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
+    match ipc_request(
+        &state.config.socket_path,
+        Request::ExportCalendarIcs {
+            message_id: parse_message_id(&message_id)?,
+        },
+    )
+    .await?
+    {
+        ResponseData::CalendarIcs { ics, filename } => {
+            Ok(Json(json!({ "ics": ics, "filename": filename })))
+        }
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
+#[derive(serde::Deserialize)]
 struct DeliveriesQuery {
     token: Option<String>,
     filter: Option<String>,

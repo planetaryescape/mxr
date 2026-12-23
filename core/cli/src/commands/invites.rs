@@ -5,8 +5,8 @@ use crate::commands::{ensure_message_account, expect_response, resolve_optional_
 use crate::ipc_client::IpcClient;
 use crate::output::{jsonl, resolve_format};
 use mxr_protocol::{
-    CalendarInviteActionData, CalendarInviteData, CalendarInviteResponsePreview, Request, Response,
-    ResponseData,
+    CalendarEventData, CalendarInviteActionData, CalendarInviteData, CalendarInviteResponsePreview,
+    Request, Response, ResponseData,
 };
 
 pub async fn show(
@@ -330,4 +330,150 @@ fn print_invite_table(invite: &CalendarInviteData) {
             println!("  - {warning}");
         }
     }
+}
+
+pub async fn list_events(
+    limit: u32,
+    since_utc: Option<i64>,
+    account: Option<String>,
+    format: Option<OutputFormat>,
+) -> anyhow::Result<()> {
+    let mut client = IpcClient::connect().await?;
+    let account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
+    let resp = client
+        .request(Request::ListCalendarEvents {
+            account_id: account_id.clone(),
+            limit,
+            since_utc,
+        })
+        .await?;
+    let events = expect_response(resp, |response| match response {
+        Response::Ok {
+            data: ResponseData::CalendarEvents { events },
+        } => Some(events),
+        _ => None,
+    })?;
+    print_events(&events, resolve_format(format))
+}
+
+pub async fn export_ics(
+    message_id: String,
+    out: Option<std::path::PathBuf>,
+    account: Option<String>,
+    format: Option<OutputFormat>,
+) -> anyhow::Result<()> {
+    let mut client = IpcClient::connect().await?;
+    let message_id = parse_message_id(&message_id)?;
+    let account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
+    ensure_message_account(&mut client, &message_id, account_id.as_ref()).await?;
+    let resp = client
+        .request(Request::ExportCalendarIcs { message_id })
+        .await?;
+    let (ics, filename) = expect_response(resp, |response| match response {
+        Response::Ok {
+            data: ResponseData::CalendarIcs { ics, filename },
+        } => Some((ics, filename)),
+        _ => None,
+    })?;
+    if let Some(path) = out {
+        std::fs::write(&path, &ics)?;
+        match resolve_format(format) {
+            OutputFormat::Json | OutputFormat::Jsonl => {
+                println!(
+                    "{}",
+                    serde_json::json!({ "path": path, "filename": filename, "bytes": ics.len() })
+                );
+            }
+            OutputFormat::Csv => println!("{},{},{}", path.display(), filename, ics.len()),
+            OutputFormat::Ids => println!("{}", path.display()),
+            OutputFormat::Table => println!("Wrote {} ({} bytes)", path.display(), ics.len()),
+        }
+        return Ok(());
+    }
+    match resolve_format(format) {
+        OutputFormat::Json => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "filename": filename,
+                    "ics": ics,
+                }))?
+            );
+        }
+        OutputFormat::Jsonl => {
+            println!(
+                "{}",
+                serde_json::json!({ "filename": filename, "ics": ics })
+            );
+        }
+        OutputFormat::Csv | OutputFormat::Ids | OutputFormat::Table => print!("{ics}"),
+    }
+    Ok(())
+}
+
+fn print_events(events: &[CalendarEventData], format: OutputFormat) -> anyhow::Result<()> {
+    match format {
+        OutputFormat::Json => println!("{}", serde_json::to_string_pretty(events)?),
+        OutputFormat::Jsonl => print!("{}", jsonl(events)?),
+        OutputFormat::Csv => {
+            let mut writer = csv::Writer::from_writer(Vec::new());
+            writer.write_record([
+                "message_id",
+                "event_kind",
+                "stage",
+                "title",
+                "starts_at_utc",
+                "starts_at_text",
+                "location_or_url",
+                "organizer",
+                "confirmation_ref",
+            ])?;
+            for ev in events {
+                writer.write_record([
+                    ev.message_id.to_string(),
+                    ev.event_kind.clone(),
+                    ev.stage.clone(),
+                    ev.title.clone(),
+                    ev.starts_at_utc.map_or_else(String::new, |v| v.to_string()),
+                    ev.starts_at_text.clone().unwrap_or_default(),
+                    ev.location_or_url.clone().unwrap_or_default(),
+                    ev.organizer.clone().unwrap_or_default(),
+                    ev.confirmation_ref.clone().unwrap_or_default(),
+                ])?;
+            }
+            print!("{}", String::from_utf8(writer.into_inner()?)?);
+        }
+        OutputFormat::Ids => {
+            for ev in events {
+                println!("{}", ev.message_id);
+            }
+        }
+        OutputFormat::Table => {
+            if events.is_empty() {
+                println!("No calendar events");
+                return Ok(());
+            }
+            for ev in events {
+                println!("{} [{} / {}]", ev.title, ev.event_kind, ev.stage);
+                println!("Message: {}", ev.message_id);
+                if let Some(starts) = ev.starts_at_text.as_deref() {
+                    println!("When: {starts}");
+                } else if let Some(ts) = ev.starts_at_utc {
+                    if let Some(dt) = chrono::DateTime::from_timestamp(ts, 0) {
+                        println!("When: {}", dt.to_rfc3339());
+                    }
+                }
+                if let Some(loc) = ev.location_or_url.as_deref() {
+                    println!("Where: {loc}");
+                }
+                if let Some(org) = ev.organizer.as_deref() {
+                    println!("Organizer: {org}");
+                }
+                if let Some(ref_code) = ev.confirmation_ref.as_deref() {
+                    println!("Reference: {ref_code}");
+                }
+            }
+        }
+    }
+    Ok(())
 }

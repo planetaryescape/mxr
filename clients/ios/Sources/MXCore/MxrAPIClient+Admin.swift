@@ -1,4 +1,5 @@
 import Foundation
+import MxrCore
 
 extension MxrAPIClient {
     public func fetchJobs() async throws -> [MxrJob] {
@@ -45,6 +46,30 @@ extension MxrAPIClient {
         if let accountID { query.append(URLQueryItem(name: "account", value: accountID)) }
         let env: MxrInvitesEnvelope = try await get("/api/v1/mail/invites", query: query)
         return env.invites
+    }
+
+    public func fetchCalendarEvents(
+        accountID: String? = nil,
+        limit: Int = 200,
+        sinceUTC: Int64? = nil
+    ) async throws -> [MxrCalendarEvent] {
+        do {
+            return try await sdkClient.fetchCalendarEvents(
+                accountID: accountID,
+                limit: limit,
+                sinceUTC: sinceUTC
+            )
+        } catch let error as MxrError {
+            throw MxrAPIError(sdkError: error)
+        }
+    }
+
+    public func exportCalendarIcs(messageID: String) async throws -> MxrCalendarIcsResponse {
+        do {
+            return try await sdkClient.exportCalendarIcs(messageID: messageID)
+        } catch let error as MxrError {
+            throw MxrAPIError(sdkError: error)
+        }
     }
 
     public func previewInviteReply(messageID: String, action: MxrInviteAction) async throws -> MxrInviteReplyPreview {

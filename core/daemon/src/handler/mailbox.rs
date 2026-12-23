@@ -279,76 +279,131 @@ pub(super) async fn backfill_invites(
     state: &AppState,
     account_id: Option<&AccountId>,
 ) -> HandlerResult {
-    let rehydrated = rehydrate_attachment_only_invites(state, account_id).await;
+    let rehydrated = rehydrate_attachment_only_invites(state, account_id, 500).await;
     let backfilled = state
         .store
         .backfill_calendar_invites_from_bodies(account_id)
         .await?;
+    let normalised = normalise_missing_utc_invites(state, 500).await;
     Ok(ResponseData::CalendarInviteBackfill {
-        backfilled,
+        backfilled: backfilled + normalised,
         rehydrated,
     })
 }
 
-async fn rehydrate_attachment_only_invites(
+pub(crate) async fn normalise_missing_utc_invites(state: &AppState, limit: u32) -> u64 {
+    let rows = match state.store.list_calendar_invites_missing_utc(limit).await {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!("normalise_missing_utc_invites: query failed: {error}");
+            return 0;
+        }
+    };
+    let mut updated = 0u64;
+    for row in rows {
+        let mut calendar = row
+            .metadata
+            .raw_ics
+            .as_deref()
+            .and_then(mxr_mail_parse::calendar_metadata_from_text)
+            .unwrap_or(row.metadata);
+        if calendar.starts_at_utc.is_none() {
+            calendar.starts_at_utc = mxr_core::calendar_time::calendar_start_utc(&calendar);
+        }
+        if calendar.ends_at_utc.is_none() {
+            calendar.ends_at_utc = mxr_core::calendar_time::calendar_end_utc(&calendar);
+        }
+        if calendar.starts_at_utc.is_none() {
+            continue;
+        }
+        if let Err(error) = state
+            .store
+            .update_calendar_invite_metadata(&row.message_id, &calendar)
+            .await
+        {
+            tracing::warn!(
+                message_id = %row.message_id,
+                "normalise_missing_utc_invites: update failed: {error}"
+            );
+            continue;
+        }
+        updated += 1;
+    }
+    updated
+}
+
+pub(crate) async fn rehydrate_attachment_only_invites(
     state: &AppState,
     account_id: Option<&AccountId>,
+    limit: u32,
 ) -> u64 {
-    let page_size: u32 = 200;
-    let mut after: Option<MessageId> = None;
-    let mut rehydrated: u64 = 0;
-    loop {
-        let envelopes = match next_envelope_page(&state.store, &mut after, page_size).await {
-            Ok(envelopes) => envelopes,
-            Err(error) => {
-                tracing::warn!("backfill_invites: list envelopes failed: {error}");
-                break;
-            }
-        };
-        if envelopes.is_empty() {
-            break;
+    let candidates = match state
+        .store
+        .list_unparsed_calendar_attachments(account_id, limit)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(error) => {
+            tracing::warn!("backfill_invites: list unparsed attachments failed: {error}");
+            return 0;
         }
-        let batch_len = envelopes.len() as u32;
-        for envelope in envelopes
-            .iter()
-            .filter(|envelope| account_id.is_none_or(|id| &envelope.account_id == id))
+    };
+    let mut rehydrated: u64 = 0;
+    for (acc_id, message_id, msg_provider_id, att_provider_id, local_path) in candidates {
+        let parsed = if let Some(path) = local_path.as_deref() {
+            match tokio::fs::read(path).await {
+                Ok(bytes) => mxr_mail_parse::calendar_metadata_from_bytes(&bytes),
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        if let Some(calendar) = parsed {
+            if state
+                .store
+                .update_calendar_invite_metadata(&message_id, &calendar)
+                .await
+                .is_ok()
+            {
+                rehydrated += 1;
+                continue;
+            }
+        }
+        let Some(provider) = state.sync_provider_for_account(&acc_id) else {
+            continue;
+        };
+        if let Ok(bytes) = provider
+            .fetch_attachment(&msg_provider_id, &att_provider_id)
+            .await
         {
-            let body = match state.store.get_body(&envelope.id).await {
-                Ok(Some(body)) => body,
-                Ok(None) => continue,
-                Err(error) => {
-                    tracing::warn!(message_id = %envelope.id, "backfill_invites: get_body failed: {error}");
+            if let Some(calendar) = mxr_mail_parse::calendar_metadata_from_bytes(&bytes) {
+                if let Err(error) = state
+                    .store
+                    .update_calendar_invite_metadata(&message_id, &calendar)
+                    .await
+                {
+                    tracing::warn!(message_id = %message_id, "backfill_invites: persist failed: {error}");
+                } else {
+                    rehydrated += 1;
                     continue;
                 }
-            };
-            if body.metadata.calendar.is_some()
-                || !body
-                    .attachments
-                    .iter()
-                    .any(mxr_core::AttachmentMeta::is_calendar)
-            {
-                continue;
-            }
-            let Some(provider) = state.sync_provider_for_account(&envelope.account_id) else {
-                continue;
-            };
-            match provider.fetch_message(&envelope.provider_id).await {
-                Ok(Some(mut synced)) if synced.body.metadata.calendar.is_some() => {
-                    keep_stored_sent_flag(&mut synced.envelope, envelope);
-                    if let Err(error) = state.sync_engine.persist_synced_message(&synced).await {
-                        tracing::warn!(message_id = %envelope.id, "backfill_invites: persist failed: {error}");
-                        continue;
-                    }
-                    rehydrated += 1;
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(message_id = %envelope.id, "backfill_invites: provider fetch failed: {error}");
-                }
             }
         }
-        if batch_len < page_size {
-            break;
+        match provider.fetch_message(&msg_provider_id).await {
+            Ok(Some(mut synced)) if synced.body.metadata.calendar.is_some() => {
+                if let Ok(Some(envelope)) = state.store.get_envelope(&message_id).await {
+                    keep_stored_sent_flag(&mut synced.envelope, &envelope);
+                }
+                if let Err(error) = state.sync_engine.persist_synced_message(&synced).await {
+                    tracing::warn!(message_id = %message_id, "backfill_invites: persist failed: {error}");
+                    continue;
+                }
+                rehydrated += 1;
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(message_id = %message_id, "backfill_invites: provider fetch failed: {error}");
+            }
         }
     }
     tracing::info!(
@@ -358,6 +413,7 @@ async fn rehydrate_attachment_only_invites(
     rehydrated
 }
 
+#[cfg(test)]
 async fn next_envelope_page(
     store: &mxr_store::Store,
     after: &mut Option<MessageId>,

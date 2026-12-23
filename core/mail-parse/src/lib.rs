@@ -332,6 +332,11 @@ pub fn calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMetada
         .or_else(|| legacy_calendar_metadata_from_text(calendar_text))
 }
 
+pub fn calendar_metadata_from_bytes(bytes: &[u8]) -> Option<CalendarMetadata> {
+    let text = mxr_core::calendar_time::decode_ics_bytes(bytes)?;
+    calendar_metadata_from_text(&text)
+}
+
 /// Strict viewer-attendee match used by the send path. Errors when no
 /// attendee matches an account address, or when multiple match (ambiguous
 /// account aliases — send path refuses to guess).
@@ -399,10 +404,13 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
     let unfolded = unfold(calendar_text);
     let calendar = read_calendar(&unfolded).ok()?;
     let method = property_value(&calendar.properties, "METHOD").map(str::to_string);
-    let event = calendar
+    let vtimezones = collect_vtimezone_offsets(&calendar.components);
+    let events: Vec<&ParsedCalendarComponent<'_>> = calendar
         .components
         .iter()
-        .find(|component| component.name.as_str().eq_ignore_ascii_case("VEVENT"))?;
+        .filter(|component| component.name.as_str().eq_ignore_ascii_case("VEVENT"))
+        .collect();
+    let event = select_primary_vevent(&events)?;
 
     let summary = component_property_value(event, "SUMMARY").map(str::to_string);
     let uid = component_property_value(event, "UID").map(str::to_string);
@@ -417,6 +425,12 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
     let rsvp_requested = attendees.iter().any(|attendee| attendee.rsvp == Some(true));
     let mut warnings = Vec::new();
 
+    if events.len() > 1 {
+        warnings.push(format!(
+            "calendar payload contains {} VEVENT components",
+            events.len()
+        ));
+    }
     if uid.is_none() {
         warnings.push("calendar invite is missing UID".to_string());
     }
@@ -426,6 +440,52 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
     if attendees.is_empty() {
         warnings.push("calendar invite has no attendees".to_string());
     }
+
+    let dtstart_prop = component_property(event, "DTSTART");
+    let dtend_prop = component_property(event, "DTEND");
+    let starts_at = dtstart_prop.map(|p| p.val.as_str().to_string());
+    let ends_at = dtend_prop.map(|p| p.val.as_str().to_string());
+    let start_tzid = dtstart_prop
+        .and_then(|p| property_param(p, "TZID"))
+        .map(|s| s.trim_matches('"').to_string());
+    let end_tzid = dtend_prop
+        .and_then(|p| property_param(p, "TZID"))
+        .map(|s| s.trim_matches('"').to_string())
+        .or_else(|| start_tzid.clone());
+    let start_is_date = dtstart_prop
+        .and_then(|p| property_param(p, "VALUE"))
+        .is_some_and(|v| v.eq_ignore_ascii_case("DATE"));
+
+    let start_parsed = starts_at.as_deref().and_then(|raw| {
+        let fallback = start_tzid
+            .as_deref()
+            .and_then(|tz| vtimezones.get(&tz.to_ascii_lowercase()).copied());
+        mxr_core::calendar_time::parse_ics_datetime(raw, start_tzid.as_deref(), fallback)
+    });
+    let starts_at_utc = start_parsed.map(|(at, _)| at);
+    let all_day = start_is_date || start_parsed.is_some_and(|(_, is_day)| is_day);
+
+    let ends_at_utc = ends_at
+        .as_deref()
+        .and_then(|raw| {
+            let fallback = end_tzid
+                .as_deref()
+                .and_then(|tz| vtimezones.get(&tz.to_ascii_lowercase()).copied());
+            mxr_core::calendar_time::parse_ics_datetime(raw, end_tzid.as_deref(), fallback)
+                .map(|(at, _)| at)
+        })
+        .or_else(|| {
+            let start = starts_at_utc?;
+            if let Some(dur) = component_property_value(event, "DURATION")
+                .and_then(mxr_core::calendar_time::parse_ics_duration)
+            {
+                return Some(start + dur);
+            }
+            if all_day {
+                return Some(start + chrono::Duration::days(1));
+            }
+            None
+        });
 
     if method.is_some()
         || summary.is_some()
@@ -441,8 +501,12 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
             sequence,
             recurrence_id: component_property_value(event, "RECURRENCE-ID").map(str::to_string),
             dtstamp: component_property_value(event, "DTSTAMP").map(str::to_string),
-            starts_at: component_property_value(event, "DTSTART").map(str::to_string),
-            ends_at: component_property_value(event, "DTEND").map(str::to_string),
+            starts_at,
+            ends_at,
+            starts_at_utc,
+            ends_at_utc,
+            tzid: start_tzid,
+            all_day,
             description: component_property_value(event, "DESCRIPTION").map(str::to_string),
             location: component_property_value(event, "LOCATION").map(str::to_string),
             status: component_property_value(event, "STATUS").map(str::to_string),
@@ -459,6 +523,59 @@ fn parse_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMeta
     } else {
         None
     }
+}
+
+fn select_primary_vevent<'a>(
+    events: &[&'a ParsedCalendarComponent<'a>],
+) -> Option<&'a ParsedCalendarComponent<'a>> {
+    if events.len() == 1 {
+        return events.first().copied();
+    }
+    let overrides: Vec<&ParsedCalendarComponent<'_>> = events
+        .iter()
+        .copied()
+        .filter(|e| component_property_value(e, "RECURRENCE-ID").is_some())
+        .collect();
+    if overrides.len() == 1 {
+        return overrides.first().copied();
+    }
+    events
+        .iter()
+        .copied()
+        .find(|e| {
+            component_property_value(e, "SUMMARY").is_some()
+                || component_property_value(e, "DTSTART").is_some()
+        })
+        .or_else(|| events.first().copied())
+}
+
+fn collect_vtimezone_offsets(
+    components: &[ParsedCalendarComponent<'_>],
+) -> std::collections::HashMap<String, chrono::FixedOffset> {
+    let mut map = std::collections::HashMap::new();
+    for component in components {
+        if !component.name.as_str().eq_ignore_ascii_case("VTIMEZONE") {
+            continue;
+        }
+        let Some(tzid) = component_property_value(component, "TZID") else {
+            continue;
+        };
+        let offset = component
+            .components
+            .iter()
+            .filter(|sub| {
+                sub.name.as_str().eq_ignore_ascii_case("STANDARD")
+                    || sub.name.as_str().eq_ignore_ascii_case("DAYLIGHT")
+            })
+            .find_map(|sub| {
+                component_property_value(sub, "TZOFFSETTO")
+                    .and_then(mxr_core::calendar_time::parse_ics_offset)
+            });
+        if let Some(offset) = offset {
+            map.insert(tzid.trim_matches('"').to_ascii_lowercase(), offset);
+        }
+    }
+    map
 }
 
 fn legacy_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMetadata> {
@@ -493,6 +610,10 @@ fn legacy_calendar_metadata_from_text(calendar_text: &str) -> Option<CalendarMet
             dtstamp: None,
             starts_at: None,
             ends_at: None,
+            starts_at_utc: None,
+            ends_at_utc: None,
+            tzid: None,
+            all_day: false,
             description: None,
             location: None,
             status: None,
@@ -1525,6 +1646,47 @@ mod tests {
             assert!(parsed.organizer.is_some(), "{name}");
             assert!(!parsed.attendees.is_empty(), "{name}");
         }
+
+        let london = calendar_metadata_from_text(cases[0].1).unwrap();
+        assert_eq!(london.tzid.as_deref(), Some("Europe/London"));
+        assert_eq!(
+            london.starts_at_utc.map(|t| t.to_rfc3339()).as_deref(),
+            Some("2026-05-20T15:00:00+00:00")
+        );
+        assert_eq!(
+            london.ends_at_utc.map(|t| t.to_rfc3339()).as_deref(),
+            Some("2026-05-20T15:30:00+00:00")
+        );
+        assert!(!london.all_day);
+
+        let with_duration = concat!(
+            "BEGIN:VCALENDAR\r\n",
+            "VERSION:2.0\r\n",
+            "METHOD:REQUEST\r\n",
+            "BEGIN:VTIMEZONE\r\n",
+            "TZID:Custom/Zone\r\n",
+            "BEGIN:STANDARD\r\n",
+            "TZOFFSETFROM:+0200\r\n",
+            "TZOFFSETTO:+0200\r\n",
+            "END:STANDARD\r\n",
+            "END:VTIMEZONE\r\n",
+            "BEGIN:VEVENT\r\n",
+            "UID:dur-1@example.com\r\n",
+            "DTSTART;TZID=Custom/Zone:20260520T110000\r\n",
+            "DURATION:PT45M\r\n",
+            "SUMMARY:Duration check\r\n",
+            "END:VEVENT\r\n",
+            "END:VCALENDAR\r\n",
+        );
+        let parsed_dur = calendar_metadata_from_bytes(with_duration.as_bytes()).unwrap();
+        assert_eq!(
+            parsed_dur.starts_at_utc.map(|t| t.to_rfc3339()).as_deref(),
+            Some("2026-05-20T09:00:00+00:00")
+        );
+        assert_eq!(
+            parsed_dur.ends_at_utc.map(|t| t.to_rfc3339()).as_deref(),
+            Some("2026-05-20T09:45:00+00:00")
+        );
     }
 
     #[test]

@@ -110,6 +110,7 @@ members = [
     "core/tui",
     "core/updates",
     "core/web",
+    "packages/mail-events",
     "sdks/rust",
 ]
 default-members = ["."]
@@ -165,6 +166,7 @@ significant_drop_in_scrutinee = "warn"
 
 [workspace.dependencies]
 mail-codes = "0.1.2"
+mail-events = { path = "packages/mail-events", version = "0.1.0" }
 mail-parcels = "0.1.5"
 mail-signs = "0.1.3"
 mxr-cli = { path = "core/cli", version = "0.6.0" }
@@ -372,6 +374,7 @@ utoipa-swagger-ui = { version = "10", features = ["axum", "vendored"] }
 [dependencies]
 libc = "0.2"
 mail-judge = { workspace = true, features = ["serde"] }
+mail-events = { workspace = true }
 mail-signs = { workspace = true }
 mxr-cli = { workspace = true }
 mxr-sdk = { workspace = true, features = ["internal"] }

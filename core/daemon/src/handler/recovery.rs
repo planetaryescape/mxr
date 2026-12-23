@@ -225,6 +225,8 @@ pub(super) fn allowed_while_paused(request: &mxr_protocol::Request) -> bool {
             | GetUpdatesDigest { .. }
             | GetPerson { .. }
             | ListInvites { .. }
+            | ListCalendarEvents { .. }
+            | ExportCalendarIcs { .. }
             | ListSnippets
             | GetDesk { .. }
             | GetNow { .. }

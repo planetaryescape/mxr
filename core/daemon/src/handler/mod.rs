@@ -26,6 +26,7 @@ mod assistant;
 mod auth_sessions;
 mod briefing;
 mod cadence;
+pub(crate) mod calendar_events;
 pub(crate) mod categories;
 pub(crate) mod category_rules;
 mod classifier_report;
@@ -85,6 +86,7 @@ mod llm_routes;
 pub(crate) mod local_read;
 mod mail_kind;
 mod mailbox;
+pub(crate) use mailbox::{normalise_missing_utc_invites, rehydrate_attachment_only_invites};
 mod mailbox_accounts;
 pub(crate) mod messages;
 mod messages_ack;
@@ -100,6 +102,7 @@ mod mode_marks;
 mod mode_rules;
 mod modes;
 pub(crate) mod mutations;
+mod neural_calendar;
 mod neural_mode;
 mod neural_parcel;
 mod notifications;
@@ -220,6 +223,7 @@ pub(crate) fn evict_idle_caches(state: &AppState) {
     mail_kind::evict_idle_authored_cache();
     neural_mode::evict_idle();
     neural_parcel::evict_idle();
+    neural_calendar::evict_if_idle();
     {
         let mut reply_cache = state.reply_context_cache.lock();
         reply_cache.clear();
@@ -524,6 +528,14 @@ async fn dispatch(
         Request::GetInvite { message_id } => mailbox::get_invite(state, message_id).await,
         Request::ListInvites { account_id, limit } => {
             mailbox::list_invites(state, account_id.as_ref(), *limit).await
+        }
+        Request::ListCalendarEvents {
+            account_id,
+            limit,
+            since_utc,
+        } => calendar_events::list_events(state, account_id.as_ref(), *limit, *since_utc).await,
+        Request::ExportCalendarIcs { message_id } => {
+            calendar_events::export_ics(state, message_id).await
         }
         Request::BackfillCalendarInvites { account_id } => {
             mailbox::backfill_invites(state, account_id.as_ref()).await

@@ -771,6 +771,16 @@ pub enum Request {
         account_id: Option<AccountId>,
         limit: u32,
     },
+    ListCalendarEvents {
+        #[serde(default)]
+        account_id: Option<AccountId>,
+        limit: u32,
+        #[serde(default)]
+        since_utc: Option<i64>,
+    },
+    ExportCalendarIcs {
+        message_id: MessageId,
+    },
     BackfillCalendarInvites {
         #[serde(default)]
         account_id: Option<AccountId>,
@@ -3239,6 +3249,8 @@ impl Request {
             | Self::GetBody { .. }
             | Self::GetInvite { .. }
             | Self::ListInvites { .. }
+            | Self::ListCalendarEvents { .. }
+            | Self::ExportCalendarIcs { .. }
             | Self::BackfillCalendarInvites { .. }
             | Self::RespondInvite { .. }
             | Self::PrepareInviteResponse { .. }
@@ -4051,6 +4063,13 @@ pub enum ResponseData {
     },
     Invites {
         invites: Vec<CalendarInviteData>,
+    },
+    CalendarEvents {
+        events: Vec<CalendarEventData>,
+    },
+    CalendarIcs {
+        ics: String,
+        filename: String,
     },
     CalendarInviteBackfill {
         /// Calendar-invite rows rebuilt from body metadata that was already
@@ -5162,6 +5181,8 @@ impl ResponseData {
             | Self::Body { .. }
             | Self::Invite { .. }
             | Self::Invites { .. }
+            | Self::CalendarEvents { .. }
+            | Self::CalendarIcs { .. }
             | Self::CalendarInviteBackfill { .. }
             | Self::InviteResponsePreview { .. }
             | Self::InviteResponseSent { .. }
@@ -5456,6 +5477,47 @@ pub struct CalendarInviteData {
     pub account_id: AccountId,
     pub message_id: MessageId,
     pub metadata: CalendarMetadata,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CalendarEventData {
+    pub id: String,
+    pub account_id: AccountId,
+    pub message_id: MessageId,
+    pub thread_id: ThreadId,
+    pub source_kind: String,
+    pub event_kind: String,
+    pub stage: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at_utc: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at_utc: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tzid: Option<String>,
+    #[serde(default)]
+    pub all_day: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location_or_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organizer: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmation_ref: Option<String>,
+    #[serde(default)]
+    pub needs_rsvp: bool,
+    pub confidence: f64,
+    pub uid: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caldav_href: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caldav_etag: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
 }

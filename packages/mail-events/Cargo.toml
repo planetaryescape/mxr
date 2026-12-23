@@ -1,0 +1,23 @@
+[package]
+name = "mail-events"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/planetaryescape/mxr"
+homepage = "https://github.com/planetaryescape/mxr/tree/main/packages/mail-events"
+description = "Detects and classifies calendar events, appointments, travel reservations, and tickets in email. Runs on the device."
+readme = "README.md"
+keywords = ["email", "calendar", "events", "ics", "booking"]
+categories = ["email", "text-processing"]
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+aho-corasick = "1"
+chrono = { workspace = true }
+mail-signs = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

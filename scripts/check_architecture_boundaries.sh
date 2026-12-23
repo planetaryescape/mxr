@@ -27,6 +27,7 @@ ROOT = Path.cwd()
 
 ALLOW = {
     "mxr": {
+        "mail-events",
         "mxr-assistant",
         "mxr-cli",
         "mxr-sdk",
@@ -74,6 +75,7 @@ ALLOW = {
     "mxr-assistant": {"mxr-llm"},
     "mxr-chime-player": {"mxr-config"},
     "mxr-sdk": {"mxr-config", "mxr-core", "mxr-protocol", "mxr-transport"},
+    "mail-events": set(),
     "mxr-core": set(),
     # The command line. It reaches the daemon over IPC, and its in-process
     # needs through the DaemonHost trait the `mxr` binary implements, so it

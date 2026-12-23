@@ -71,7 +71,20 @@ pub fn draw(
         let cancelled = is_cancelled(invite);
         let meta = &invite.metadata;
 
-        let when = format_when(meta.starts_at.as_deref());
+        let when = meta.starts_at_utc.map_or_else(
+            || format_when(meta.starts_at.as_deref()),
+            |at| {
+                if meta.all_day {
+                    at.with_timezone(&chrono::Local)
+                        .format("%a %b %-d")
+                        .to_string()
+                } else {
+                    at.with_timezone(&chrono::Local)
+                        .format("%a %b %-d %H:%M")
+                        .to_string()
+                }
+            },
+        );
         let summary = meta
             .summary
             .as_deref()

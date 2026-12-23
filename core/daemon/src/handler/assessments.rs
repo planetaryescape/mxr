@@ -683,6 +683,16 @@ pub(crate) async fn reconciler_loop(
                     tracing::warn!(account = %account.id, %error, "importance watch pending");
                 }
             }
+            match super::calendar_events::enrich_account(&state, &account.id, chrono::Utc::now())
+                .await
+            {
+                Ok(found) => {
+                    did_work |= found > 0;
+                }
+                Err(error) => {
+                    tracing::warn!(account = %account.id, %error, "calendar events enrichment pending");
+                }
+            }
             account_state.push((account, since, settled));
         }
         for (account, since, settled) in account_state {

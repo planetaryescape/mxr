@@ -163,6 +163,10 @@ export interface CalendarMetadataView {
   dtstamp?: string | null;
   starts_at?: string | null;
   ends_at?: string | null;
+  starts_at_utc?: string | null;
+  ends_at_utc?: string | null;
+  tzid?: string | null;
+  all_day?: boolean;
   description?: string | null;
   location?: string | null;
   status?: string | null;

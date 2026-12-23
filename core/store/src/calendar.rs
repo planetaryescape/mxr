@@ -40,10 +40,39 @@ impl super::Store {
     ) -> Result<Vec<CalendarInviteRecord>, sqlx::Error> {
         let rows = if let Some(account_id) = account_id {
             sqlx::query(
-                "SELECT id, account_id, message_id, metadata_json, created_at, updated_at
-                 FROM calendar_invites
-                 WHERE account_id = ?
-                 ORDER BY COALESCE(starts_at, updated_at) DESC
+                "SELECT ci.id, ci.account_id, ci.message_id, ci.metadata_json, ci.created_at, ci.updated_at,
+                        EXISTS (
+                            SELECT 1 FROM calendar_invites earlier
+                            WHERE earlier.account_id = ci.account_id
+                              AND earlier.message_id != ci.message_id
+                              AND NULLIF(ci.uid, '') IS NOT NULL
+                              AND earlier.uid = ci.uid
+                              AND COALESCE(earlier.recurrence_id, '') = COALESCE(ci.recurrence_id, '')
+                              AND COALESCE(earlier.sequence, 0) < COALESCE(ci.sequence, 0)
+                        ) AS has_earlier_sequence
+                 FROM calendar_invites ci
+                 WHERE ci.account_id = ?
+                   AND (
+                       NULLIF(ci.uid, '') IS NULL
+                       OR UPPER(COALESCE(ci.method, '')) = 'REPLY'
+                       OR NOT EXISTS (
+                           SELECT 1 FROM calendar_invites newer
+                           WHERE newer.account_id = ci.account_id
+                             AND newer.message_id != ci.message_id
+                             AND newer.uid = ci.uid
+                             AND COALESCE(newer.recurrence_id, '') = COALESCE(ci.recurrence_id, '')
+                             AND UPPER(COALESCE(newer.method, '')) IN ('REQUEST', 'CANCEL')
+                             AND (
+                                 COALESCE(newer.sequence, 0) > COALESCE(ci.sequence, 0)
+                                 OR (
+                                     COALESCE(newer.sequence, 0) = COALESCE(ci.sequence, 0)
+                                     AND UPPER(COALESCE(newer.method, '')) = 'CANCEL'
+                                     AND UPPER(COALESCE(ci.method, '')) != 'CANCEL'
+                                 )
+                             )
+                       )
+                   )
+                 ORDER BY COALESCE(ci.starts_at_utc, ci.updated_at) DESC
                  LIMIT ?",
             )
             .bind(account_id.as_str())
@@ -52,9 +81,38 @@ impl super::Store {
             .await?
         } else {
             sqlx::query(
-                "SELECT id, account_id, message_id, metadata_json, created_at, updated_at
-                 FROM calendar_invites
-                 ORDER BY COALESCE(starts_at, updated_at) DESC
+                "SELECT ci.id, ci.account_id, ci.message_id, ci.metadata_json, ci.created_at, ci.updated_at,
+                        EXISTS (
+                            SELECT 1 FROM calendar_invites earlier
+                            WHERE earlier.account_id = ci.account_id
+                              AND earlier.message_id != ci.message_id
+                              AND NULLIF(ci.uid, '') IS NOT NULL
+                              AND earlier.uid = ci.uid
+                              AND COALESCE(earlier.recurrence_id, '') = COALESCE(ci.recurrence_id, '')
+                              AND COALESCE(earlier.sequence, 0) < COALESCE(ci.sequence, 0)
+                        ) AS has_earlier_sequence
+                 FROM calendar_invites ci
+                 WHERE (
+                     NULLIF(ci.uid, '') IS NULL
+                     OR UPPER(COALESCE(ci.method, '')) = 'REPLY'
+                     OR NOT EXISTS (
+                         SELECT 1 FROM calendar_invites newer
+                         WHERE newer.account_id = ci.account_id
+                           AND newer.message_id != ci.message_id
+                           AND newer.uid = ci.uid
+                           AND COALESCE(newer.recurrence_id, '') = COALESCE(ci.recurrence_id, '')
+                           AND UPPER(COALESCE(newer.method, '')) IN ('REQUEST', 'CANCEL')
+                           AND (
+                               COALESCE(newer.sequence, 0) > COALESCE(ci.sequence, 0)
+                               OR (
+                                   COALESCE(newer.sequence, 0) = COALESCE(ci.sequence, 0)
+                                   AND UPPER(COALESCE(newer.method, '')) = 'CANCEL'
+                                   AND UPPER(COALESCE(ci.method, '')) != 'CANCEL'
+                               )
+                           )
+                     )
+                 )
+                 ORDER BY COALESCE(ci.starts_at_utc, ci.updated_at) DESC
                  LIMIT ?",
             )
             .bind(limit as i64)
@@ -63,7 +121,14 @@ impl super::Store {
         };
 
         rows.into_iter()
-            .map(row_to_calendar_invite_record)
+            .map(|row| {
+                let has_earlier: bool = row.try_get::<i64, _>("has_earlier_sequence")? != 0;
+                let mut record = row_to_calendar_invite_record(row)?;
+                if has_earlier {
+                    record.metadata.is_update = true;
+                }
+                Ok(record)
+            })
             .collect()
     }
 
@@ -223,6 +288,97 @@ impl super::Store {
         Ok(backfilled)
     }
 
+    pub async fn list_unparsed_calendar_attachments(
+        &self,
+        account_id: Option<&AccountId>,
+        limit: u32,
+    ) -> Result<Vec<(AccountId, MessageId, String, String, Option<String>)>, sqlx::Error> {
+        let rows = if let Some(account_id) = account_id {
+            sqlx::query(
+                "SELECT m.account_id, m.id AS message_id, m.provider_id AS msg_provider_id,
+                        a.provider_id AS att_provider_id, a.local_path
+                 FROM attachments a
+                 JOIN messages m ON m.id = a.message_id
+                 LEFT JOIN calendar_invites c ON c.message_id = a.message_id
+                 WHERE m.account_id = ?
+                   AND c.message_id IS NULL
+                   AND (
+                       LOWER(a.filename) LIKE '%.ics'
+                       OR LOWER(a.mime_type) LIKE 'text/calendar%'
+                       OR LOWER(a.mime_type) = 'application/ics'
+                   )
+                 GROUP BY m.id
+                 ORDER BY m.date DESC
+                 LIMIT ?",
+            )
+            .bind(account_id.as_str())
+            .bind(limit as i64)
+            .fetch_all(self.reader())
+            .await?
+        } else {
+            sqlx::query(
+                "SELECT m.account_id, m.id AS message_id, m.provider_id AS msg_provider_id,
+                        a.provider_id AS att_provider_id, a.local_path
+                 FROM attachments a
+                 JOIN messages m ON m.id = a.message_id
+                 LEFT JOIN calendar_invites c ON c.message_id = a.message_id
+                 WHERE c.message_id IS NULL
+                   AND (
+                       LOWER(a.filename) LIKE '%.ics'
+                       OR LOWER(a.mime_type) LIKE 'text/calendar%'
+                       OR LOWER(a.mime_type) = 'application/ics'
+                   )
+                 GROUP BY m.id
+                 ORDER BY m.date DESC
+                 LIMIT ?",
+            )
+            .bind(limit as i64)
+            .fetch_all(self.reader())
+            .await?
+        };
+
+        rows.into_iter()
+            .map(|row| {
+                Ok((
+                    decode_id(row.try_get::<&str, _>("account_id")?)?,
+                    decode_id(row.try_get::<&str, _>("message_id")?)?,
+                    row.try_get::<String, _>("msg_provider_id")?,
+                    row.try_get::<String, _>("att_provider_id")?,
+                    row.try_get::<Option<String>, _>("local_path")?,
+                ))
+            })
+            .collect()
+    }
+
+    pub async fn list_calendar_invites_missing_utc(
+        &self,
+        limit: u32,
+    ) -> Result<Vec<CalendarInviteRecord>, sqlx::Error> {
+        let rows = sqlx::query(
+            "SELECT id, account_id, message_id, metadata_json, created_at, updated_at
+             FROM calendar_invites
+             WHERE starts_at_utc IS NULL
+               AND (starts_at IS NOT NULL OR raw_ics IS NOT NULL)
+             ORDER BY updated_at DESC
+             LIMIT ?",
+        )
+        .bind(limit as i64)
+        .fetch_all(self.reader())
+        .await?;
+        rows.into_iter()
+            .map(row_to_calendar_invite_record)
+            .collect()
+    }
+
+    pub async fn update_calendar_invite_metadata(
+        &self,
+        message_id: &MessageId,
+        calendar: &CalendarMetadata,
+    ) -> Result<(), sqlx::Error> {
+        self.replace_calendar_invite_for_body(message_id, Some(calendar))
+            .await
+    }
+
     pub(crate) async fn replace_calendar_invite_for_body(
         &self,
         message_id: &MessageId,
@@ -272,39 +428,54 @@ pub(crate) async fn replace_calendar_invite_for_body_tx(
             calendar.method.as_deref().unwrap_or("")
         ),
     );
-    let metadata_json = encode_json(calendar)?;
+    let mut normalized = calendar.clone();
+    if normalized.starts_at_utc.is_none() {
+        normalized.starts_at_utc = mxr_core::calendar_time::calendar_start_utc(&normalized);
+    }
+    if normalized.ends_at_utc.is_none() {
+        normalized.ends_at_utc = mxr_core::calendar_time::calendar_end_utc(&normalized);
+    }
+
+    let metadata_json = encode_json(&normalized)?;
     let now = Utc::now().timestamp();
-    let organizer_email = calendar
+    let organizer_email = normalized
         .organizer
         .as_ref()
         .map(|organizer| organizer.email.clone());
-    let current_partstat = calendar
+    let current_partstat = normalized
         .attendees
         .iter()
         .find_map(|attendee| attendee.partstat.clone());
+    let starts_at_utc = normalized.starts_at_utc.map(|at| at.timestamp());
+    let ends_at_utc = normalized.ends_at_utc.map(|at| at.timestamp());
 
     sqlx::query(
         "INSERT INTO calendar_invites (
              id, account_id, message_id, method, uid, recurrence_id, sequence,
-             summary, starts_at, ends_at, organizer_email, current_partstat,
+             summary, starts_at, ends_at, starts_at_utc, ends_at_utc, tzid, all_day,
+             organizer_email, current_partstat,
              rsvp_requested, metadata_json, raw_ics, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id.as_str())
     .bind(account_id)
     .bind(message_id.as_str())
-    .bind(&calendar.method)
-    .bind(&calendar.uid)
-    .bind(&calendar.recurrence_id)
-    .bind(calendar.sequence)
-    .bind(&calendar.summary)
-    .bind(&calendar.starts_at)
-    .bind(&calendar.ends_at)
+    .bind(&normalized.method)
+    .bind(&normalized.uid)
+    .bind(&normalized.recurrence_id)
+    .bind(normalized.sequence)
+    .bind(&normalized.summary)
+    .bind(&normalized.starts_at)
+    .bind(&normalized.ends_at)
+    .bind(starts_at_utc)
+    .bind(ends_at_utc)
+    .bind(&normalized.tzid)
+    .bind(i64::from(normalized.all_day))
     .bind(organizer_email)
     .bind(current_partstat)
-    .bind(calendar.rsvp_requested)
+    .bind(normalized.rsvp_requested)
     .bind(metadata_json)
-    .bind(&calendar.raw_ics)
+    .bind(&normalized.raw_ics)
     .bind(now)
     .bind(now)
     .execute(&mut *conn)
@@ -325,4 +496,136 @@ fn row_to_calendar_invite_record(
         created_at: row.try_get("created_at")?,
         updated_at: row.try_get("updated_at")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Store;
+    use mxr_core::types::{Address, Envelope, MessageBody, MessageFlags};
+
+    async fn insert_invite_msg(
+        store: &Store,
+        account_id: &AccountId,
+        provider_id: &str,
+        calendar: CalendarMetadata,
+    ) -> MessageId {
+        let msg_id = MessageId::from_provider_id("test", provider_id);
+        let env = Envelope {
+            id: msg_id.clone(),
+            account_id: account_id.clone(),
+            provider_id: provider_id.to_string(),
+            thread_id: mxr_core::id::ThreadId::from_provider_id("test", provider_id),
+            message_id_header: None,
+            in_reply_to: None,
+            references: Vec::new(),
+            from: Address {
+                name: Some("Alice".into()),
+                email: "alice@example.com".into(),
+            },
+            to: vec![Address {
+                name: None,
+                email: "user@example.com".into(),
+            }],
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            subject: calendar.summary.clone().unwrap_or_default(),
+            date: Utc::now(),
+            flags: MessageFlags::empty(),
+            snippet: String::new(),
+            has_attachments: false,
+            size_bytes: 128,
+            unsubscribe: mxr_core::types::UnsubscribeMethod::None,
+            link_count: 0,
+            body_word_count: 10,
+            label_provider_ids: Vec::new(),
+            keywords: std::collections::BTreeSet::new(),
+        };
+        store.upsert_envelope(&env).await.unwrap();
+        let body = MessageBody {
+            message_id: msg_id.clone(),
+            text_plain: Some("invite".into()),
+            text_html: None,
+            attachments: Vec::new(),
+            fetched_at: Utc::now(),
+            metadata: MessageMetadata {
+                calendar: Some(calendar),
+                ..Default::default()
+            },
+        };
+        store.insert_body(&body).await.unwrap();
+        msg_id
+    }
+
+    #[tokio::test]
+    async fn list_calendar_invites_reconciles_sequences_and_cancels() {
+        let store = Store::in_memory().await.unwrap();
+        let account = crate::test_fixtures::test_account();
+        store.insert_account(&account).await.unwrap();
+
+        let _req0 = insert_invite_msg(
+            &store,
+            &account.id,
+            "m-req0",
+            CalendarMetadata {
+                method: Some("REQUEST".into()),
+                summary: Some("Planning".into()),
+                uid: Some("uid-1@example.com".into()),
+                sequence: Some(0),
+                starts_at: Some("20260601T090000Z".into()),
+                ..Default::default()
+            },
+        )
+        .await;
+
+        let req1 = insert_invite_msg(
+            &store,
+            &account.id,
+            "m-req1",
+            CalendarMetadata {
+                method: Some("REQUEST".into()),
+                summary: Some("Planning moved".into()),
+                uid: Some("uid-1@example.com".into()),
+                sequence: Some(1),
+                starts_at: Some("20260602T090000Z".into()),
+                ..Default::default()
+            },
+        )
+        .await;
+
+        let list = store
+            .list_calendar_invites(20, Some(&account.id))
+            .await
+            .unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].message_id, req1);
+        assert!(list[0].metadata.is_update);
+        assert!(list[0].metadata.starts_at_utc.is_some());
+
+        let cancel1 = insert_invite_msg(
+            &store,
+            &account.id,
+            "m-cancel1",
+            CalendarMetadata {
+                method: Some("CANCEL".into()),
+                summary: Some("Planning moved".into()),
+                uid: Some("uid-1@example.com".into()),
+                sequence: Some(1),
+                starts_at: Some("20260602T090000Z".into()),
+                ..Default::default()
+            },
+        )
+        .await;
+
+        let list_after_cancel = store
+            .list_calendar_invites(20, Some(&account.id))
+            .await
+            .unwrap();
+        assert_eq!(list_after_cancel.len(), 1);
+        assert_eq!(list_after_cancel[0].message_id, cancel1);
+        assert_eq!(
+            list_after_cancel[0].metadata.method.as_deref(),
+            Some("CANCEL")
+        );
+    }
 }

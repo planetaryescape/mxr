@@ -332,7 +332,7 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     plain_file(&bundle.join("manifest.json"))?;
     let manifest: BackupManifest =
         serde_json::from_slice(&std::fs::read(bundle.join("manifest.json"))?)?;
-    if manifest.format_version != 1 || !(81..=136).contains(&manifest.schema_version) {
+    if manifest.format_version != 1 || !(81..=137).contains(&manifest.schema_version) {
         return Err("Unsupported backup format or schema".into());
     }
     let mut names = BTreeSet::new();
@@ -397,6 +397,18 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
     if (111..115).contains(&manifest.schema_version) {
         sqlx::raw_sql(
             "DROP INDEX idx_message_arrivals_arrived_live; ALTER TABLE message_arrivals DROP COLUMN arrived_live;",
+        )
+        .execute(expected.writer())
+        .await?;
+    }
+    if manifest.schema_version < 137 {
+        sqlx::raw_sql(
+            "DROP TABLE IF EXISTS calendar_events; \
+             DROP INDEX IF EXISTS idx_calendar_invites_starts_at_utc; \
+             ALTER TABLE calendar_invites DROP COLUMN all_day; \
+             ALTER TABLE calendar_invites DROP COLUMN tzid; \
+             ALTER TABLE calendar_invites DROP COLUMN ends_at_utc; \
+             ALTER TABLE calendar_invites DROP COLUMN starts_at_utc;",
         )
         .execute(expected.writer())
         .await?;
@@ -846,7 +858,7 @@ pub async fn populate(source: &Path, stage: &Path) -> BackupResult<BackupManifes
     let version: i64 = sqlx::query_scalar("SELECT MAX(version) FROM source.schema_migrations")
         .fetch_one(&mut *connection)
         .await?;
-    if !(80..=136).contains(&version) {
+    if !(80..=137).contains(&version) {
         return Err("Unsupported source schema; upgrade before backup".into());
     }
     for required in [

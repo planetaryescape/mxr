@@ -26,7 +26,7 @@ const MAX_REASON_CHARS: usize = 180;
 
 const SYSTEM_PROMPT: &str = "You guard the one alert list that interrupts a busy person. Almost every email must stay out of it: expect about 1 in 100 to qualify, and most days to have none. A false alarm costs trust, and every email you keep out is still visible in its normal place.\n\
 Output STRICT JSON only with this exact schema:\n\
-{\"kind\":\"code|access_notice|security_incident|own_system_failing|receipt|money_problem|policy_update|service_notice|report|offer|travel_change|deadline|health_family|legal_official|conversation|other\",\"owner_must_act\":true|false,\"harm_if_missed\":\"none|minor|serious\",\"act_by\":\"YYYY-MM-DD or null\",\"reason\":\"one short plain-English sentence\"}\n\
+{\"kind\":\"code|access_notice|security_incident|own_system_failing|receipt|money_problem|policy_update|service_notice|report|offer|travel_change|calendar_change|deadline|health_family|legal_official|conversation|other\",\"owner_must_act\":true|false,\"harm_if_missed\":\"none|minor|serious\",\"act_by\":\"YYYY-MM-DD or null\",\"reason\":\"one short plain-English sentence\"}\n\
 \n\
 kind, pick the closest:\n\
 - code: verification codes, passcodes, magic links, verify-your-email requests.\n\
@@ -40,6 +40,7 @@ kind, pick the closest:\n\
 - report: scheduled or automated reports, metrics, scores, digests, newsletters.\n\
 - offer: marketing, rewards, upgrades, recruiters, sales.\n\
 - travel_change: the owner's own trip was cancelled, moved, or disrupted. Check-in reminders are other.\n\
+- calendar_change: a meeting, interview, or appointment the owner is attending was cancelled or moved to a new time.\n\
 - deadline: something the owner holds will lapse or be lost on a date.\n\
 - health_family: medical, school, childcare, or family matters.\n\
 - legal_official: courts, tax, immigration, government, insurers, solicitors.\n\
@@ -72,6 +73,7 @@ enum StakesKind {
     Report,
     Offer,
     TravelChange,
+    CalendarChange,
     Deadline,
     HealthFamily,
     LegalOfficial,
@@ -101,11 +103,15 @@ impl StakesKind {
                 | Self::OwnSystemFailing
                 | Self::MoneyProblem
                 | Self::TravelChange
+                | Self::CalendarChange
         )
     }
 
     const fn matters_without_an_action(self) -> bool {
-        matches!(self, Self::SecurityIncident | Self::TravelChange)
+        matches!(
+            self,
+            Self::SecurityIncident | Self::TravelChange | Self::CalendarChange
+        )
     }
 }
 
@@ -573,6 +579,13 @@ fn has_any_high_stakes_cue(lower: &str) -> bool {
     [
         "flight cancelled",
         "flight canceled",
+        "canceled event:",
+        "cancelled event:",
+        "appointment cancelled",
+        "appointment canceled",
+        "meeting cancelled",
+        "meeting canceled",
+        "rescheduled:",
         "payment failed",
         "card declined",
         "account suspended",

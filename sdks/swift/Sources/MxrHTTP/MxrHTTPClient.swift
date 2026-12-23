@@ -233,6 +233,30 @@ public actor MxrHTTPClient {
         return env.accounts
     }
 
+    public func fetchCalendarEvents(
+        accountID: String? = nil,
+        limit: Int = 200,
+        sinceUTC: Int64? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> [MxrCalendarEvent] {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let accountID, !accountID.isEmpty {
+            query.append(URLQueryItem(name: "account", value: accountID))
+        }
+        if let sinceUTC {
+            query.append(URLQueryItem(name: "since_utc", value: String(sinceUTC)))
+        }
+        let env: MxrCalendarEventsResponse = try await get("/api/v1/mail/events", query: query, timeout: timeout)
+        return env.events
+    }
+
+    public func exportCalendarIcs(
+        messageID: String,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalendarIcsResponse {
+        try await get(segments: ["api", "v1", "mail", "events", messageID, "ics"], timeout: timeout)
+    }
+
     public func fetchChanges(since cursor: String? = nil, timeout: TimeInterval? = nil) async throws -> MxrLiveChangesResponse {
         var query: [URLQueryItem] = []
         if let cursor, !cursor.isEmpty {

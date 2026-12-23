@@ -27,13 +27,8 @@ pub(super) async fn released_specialists(
         let Some(invite) = state.store.get_calendar_invite_for_message(message).await? else {
             continue;
         };
-        let end = invite
-            .metadata
-            .ends_at
-            .as_deref()
-            .or(invite.metadata.starts_at.as_deref())
-            .and_then(|at| DateTime::parse_from_rfc3339(at).ok());
-        if end.is_some_and(|at| at.with_timezone(&Utc) < now) {
+        let end = mxr_core::calendar_time::calendar_end_utc(&invite.metadata);
+        if end.is_some_and(|at| at < now) {
             released.insert(message.clone());
         }
     }

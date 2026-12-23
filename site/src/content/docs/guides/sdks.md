@@ -112,6 +112,8 @@ swift run --package-path sdks/swift MxrIPCExample --limit 5
 
 What you get: five recent envelopes fetched over the local Unix socket using only `MxrCore` and `MxrIPC`. The first-party iPhone client (`clients/ios/`) links only `MxrCore` and `MxrHTTP` so no IPC code compiles into iOS.
 
+For iOS or HTTP bridge callers, `MxrHTTPClient` and `MxrSSEStream` speak `/api/v1/*` and Server-Sent Events with single-flight 401 token refresh (`MxrBridgeDiscovery.connect()` discovers local `bridge-port`, `bridge-token`, and `client-connection.json` on macOS). Both `MxrHTTPClient` and `MxrIPCClient` include `previewArchive`, `submitArchive`, `waitForArchive` (backed by `MxrArchiveJournal`), and `waitForJob`. Verify the package and its conformance drivers from the repository root with `bash scripts/check-swift-sdk.sh`.
+
 ## Connect from Blood over native IPC
 
 Depend on `mxr_sdk` (`sdks/blood/`) with `allow_ffi: true` and provide `std.sys.Host` and `mxr_sdk.Tls` at your program root:
@@ -142,7 +144,7 @@ Run the cross-SDK conformance harness from the repository root to verify every a
 bash scripts/check-sdk-conformance.sh
 ```
 
-What you get: live pass/fail results for Rust IPC, TypeScript HTTP, TypeScript Node IPC, Swift HTTP, Swift IPC, and Blood IPC covering protocol handshakes, safe-read retries, non-retried mutations, workspace conflicts, live event reconnects, attachment transfers, recoverable archive previews and commits, and job waiting.
+What you get: live pass/fail results for Rust IPC, TypeScript HTTP, TypeScript Node IPC, Swift HTTP, Swift IPC, and Blood IPC across 15 cases covering profile and own-host discovery, `selection_changed`, protocol handshakes, safe-read retries, non-retried mutations, HTTP 401 token-refresh deduplication, timeouts and cancellation, workspace conflicts, live event reconnects, mail read and search roundtrips, SHA-256 verified attachment download, and recoverable archive preview, submit, and wait workflows.
 
 ## See also
 

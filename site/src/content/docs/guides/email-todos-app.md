@@ -11,7 +11,7 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 
 ## What it includes
 
-- **One codebase for native and web.** Shared UI and state live under `apps/blood-todos/shared/` with thin native and browser hosts.
+- **One codebase for native and web.** Shared UI and state live under `clients/blood-todos/shared/` with thin native and browser hosts.
 - **Floating mini launcher with a custom shortcut.** Open a compact launcher over your work to tick off or snooze items and dismiss with `Esc`. Record your own global shortcut in **Settings** (`⌘,` on macOS, `Ctrl+,` on Linux and Windows).
 - **Payment details with provenance.** Selecting a bill or payment to-do extracts the payee, bank details, reference and amount with source quotes and a verification check before you pay.
 - **Original email and attachments.** Read the source email beside the to-do in Clean, Plain or HTML mode (`F` cycles modes, `⇧F` opens HTML in your browser, `⇧O` opens attachments).
@@ -46,11 +46,11 @@ The script checks GitHub Releases for a prebuilt archive first. When no prebuilt
 ### Build manually from a local clone
 
 ```bash
-cd apps/blood-todos
+cd clients/blood-todos
 ./build.sh --release
 ```
 
-On macOS this produces `apps/blood-todos/dist/Email To-Dos.app` and `apps/blood-todos/dist/web/surface.wasm`. On Linux or Windows it writes the native executable to `apps/blood-todos/dist/`.
+On macOS this produces `clients/blood-todos/dist/Email To-Dos.app` and `clients/blood-todos/dist/web/surface.wasm`. On Linux or Windows it writes the native executable to `clients/blood-todos/dist/`.
 
 ### Launch the native app
 
@@ -69,7 +69,7 @@ email-todos
 ### Run the WebAssembly build locally
 
 ```bash
-node apps/blood-todos/web-host/server.mjs
+node clients/blood-todos/web-host/server.mjs
 ```
 
 Open `http://127.0.0.1:4173` in your browser. The local server binds to loopback only and forwards actions to your configured `mxr` binary.

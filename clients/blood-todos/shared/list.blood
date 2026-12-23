@@ -84,18 +84,6 @@ priv fn primary_datum(item: TodoItem, done: bool, p: Palette) -> (str, ui.Color,
     ("", p.muted, ui.FACE_REGULAR)
 }
 
-priv fn draw_runway_bar(mut v: ui.View<Msg>, item: TodoItem, width: f32, p: Palette) {
-    let used = ui.clamp01(item.runway_pct)
-    let ink = if item.overdue { p.danger } else if used > 0.6 { p.warn } else { p.accent }
-    let track_st = v.style(ui.Style { bg: .Some(p.track), corners: .Capsule, clip_children: true })
-    let fill_st = v.style(ui.Style { bg: .Some(ink), corners: .Capsule })
-    let fill_w = if used * width < 3.0 { 3.0 } else { used * width }
-    v.row("runway", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: 2.0 }, style: track_st }) { mut v =>
-        v.decorative()
-        v.rect("used", ui.Box { w: .Fixed { pt: fill_w }, h: .Fill, style: fill_st })
-    }
-}
-
 priv fn draw_row(mut v: ui.View<Msg>, s: AppState, raw_item: TodoItem, index: u64, selected: bool, show_rule: bool, width: f32, p: Palette) {
     let item = s.effective_todo(raw_item)
     let done = s.is_item_done(item)
@@ -125,7 +113,7 @@ priv fn draw_row(mut v: ui.View<Msg>, s: AppState, raw_item: TodoItem, index: u6
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
     let rail_st = v.style(ui.Style {
-        bg: .Some(if selected { accent } else if item.overdue && !done { p.danger.with_alpha(0.75) } else { ui.Color.clear() })
+        bg: .Some(if item.overdue && !done { p.danger.with_alpha(0.85) } else { ui.Color.clear() })
         transition: .Curve(ui.motion.SWIFT.enter)
     })
     let title_st = text_style(mut v, if done { p.muted } else { p.text }, 14.5, ui.FACE_SEMIBOLD)
@@ -137,7 +125,7 @@ priv fn draw_row(mut v: ui.View<Msg>, s: AppState, raw_item: TodoItem, index: u6
     let datum_st = aligned_style(mut v, datum_ink, datum_size, datum_face, .Right)
     let datum_w = if datum_text.is_empty() { 0.0 } else { v.measure_text(datum_text, ui.Font.sized(datum_size, datum_face)) + 6.0 }
     let main_w = std.num.max<f32>(120.0, width - 36.0 - 34.0 - 16.0)
-    let title_chars = ((main_w - datum_w - 14.0) / 7.8).to_u64()
+    let title_chars = (std.num.max<f32>(48.0, main_w - datum_w - 14.0) / 7.8).to_u64()
     let actor_str = row_actor(item)
     let extra_when = if !item.amount_display.is_empty() && !item.when_label.is_empty() && item.when_label != "no date" {
         " · ${item.when_label}"
@@ -182,9 +170,6 @@ priv fn draw_row(mut v: ui.View<Msg>, s: AppState, raw_item: TodoItem, index: u6
                                 v.text("looks", "Looks done", ok_st)
                             }
                         }
-                        if item.runway_pct >= 0.0 && !done {
-                            draw_runway_bar(mut v, item, if main_w < ROW_BAR_MAX { main_w } else { ROW_BAR_MAX }, p)
-                        }
                     }
                 }
             }
@@ -201,13 +186,241 @@ priv fn draw_section(mut v: ui.View<Msg>, item: TodoItem, count: u64, first: boo
     let title = section_title(item)
     let title_st = text_style(mut v, p.muted, 11.0, ui.FACE_SEMIBOLD)
     let count_st = text_style(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO)
-    let dot_st = v.style(ui.Style { bg: .Some(p.band_ink(item.band)), corners: .Circle })
     let pad = ui.Insets { left: 20.0, top: if first { 16.0 } else { 24.0 }, right: 20.0, bottom: 6.0, specified: true }
     v.row("section_${title}", ui.Box { w: .Fill, align: .Center, gap: 7.0, pad }) { mut v =>
-        v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: dot_st })
-        v.decorative()
         v.text("title", title, title_st)
         v.text("count", "${count}", count_st)
+    }
+}
+
+fn classify_load_error(raw: str) -> ErrorDetail {
+    let low = ascii_lower(raw)
+    if low.contains("timed out") || low.contains("timeout") || low.contains("too long") {
+        return ErrorDetail {
+            eyebrow: "TIMED OUT"
+            cause: "mxr did not finish responding before the timeout expired."
+            next_step: "Run mxr status to see whether the server is unreachable or busy syncing, then press R."
+            fix_command: "mxr status"
+            technical: ""
+        }
+    }
+    if low.contains("offline") {
+        return ErrorDetail {
+            eyebrow: "OFFLINE"
+            cause: "This device has no active network connection."
+            next_step: "Reconnect to the internet or Tailscale and the list will refresh automatically."
+            fix_command: ""
+            technical: ""
+        }
+    }
+    if low.contains("not find") || low.contains("not found") || low.contains("enoent") || low.contains("installed") {
+        return ErrorDetail {
+            eyebrow: "MXR NOT INSTALLED"
+            cause: "Could not find the mxr command-line binary."
+            next_step: "Install mxr or launch with MXR_BIN pointing to your mxr executable, then press R."
+            fix_command: "which mxr"
+            technical: raw.trim()
+        }
+    }
+    if low.contains("permission denied") || low.contains("denied") {
+        return ErrorDetail {
+            eyebrow: "PERMISSION DENIED"
+            cause: "System permissions blocked starting the mxr binary."
+            next_step: "Grant execute permission on mxr and press R to retry."
+            fix_command: ""
+            technical: raw.trim()
+        }
+    }
+    if low.contains("https://") || low.contains("http://") || low.contains("mxr_daemon_addr") || low.contains("websocket") {
+        return ErrorDetail {
+            eyebrow: "CANNOT REACH REMOTE MXR"
+            cause: "Could not connect to your remote mxr server."
+            next_step: "Check your internet or Tailscale connection, confirm the server is up and your token is valid, then run mxr status or press R."
+            fix_command: "mxr status"
+            technical: raw.trim()
+        }
+    }
+    if low.contains("daemon_unavailable") || low.contains("autostart=off") || low.contains("no compatible daemon") {
+        return ErrorDetail {
+            eyebrow: "MXR DAEMON STOPPED"
+            cause: "No local mxr daemon is listening on this machine."
+            next_step: "Start the local mxr daemon, then press R to retry."
+            fix_command: "mxr daemon start"
+            technical: raw.trim()
+        }
+    }
+    if low.contains("mail service") || low.contains("daemon") || low.contains("reach") || low.contains("connection") || low.contains("refused") || low.contains("server") {
+        return ErrorDetail {
+            eyebrow: "CANNOT REACH MXR SERVER"
+            cause: "Could not connect to your mxr mail service."
+            next_step: "Check that your mxr daemon is running and your internet or Tailscale connection is up, then press R."
+            fix_command: "mxr status"
+            technical: raw.trim()
+        }
+    }
+    ErrorDetail {
+        eyebrow: "SYNC FAILED"
+        cause: "mxr returned an error while loading your data."
+        next_step: "Inspect the technical detail below or run mxr status, then press R to retry."
+        fix_command: "mxr status"
+        technical: raw.trim()
+    }
+}
+
+priv fn draw_error_emblem(mut v: ui.View<Msg>, p: Palette) {
+    v.canvas("error_emblem", ui.Size { w: 48.0, h: 40.0 }) { mut c, _time =>
+        let ring = ui.canvas.StrokeStyle { width: 1.5, ink: p.border_strong, caps: ui.CAP_ROUND }
+        let warn = ui.canvas.StrokeStyle { width: 2.0, ink: p.danger, caps: ui.CAP_ROUND }
+        c.arc(ui.canvas.Pt.new(24.0, 20.0), 15.0, 0.55, 5.73, ring)
+        c.line(ui.canvas.Pt.new(24.0, 12.5), ui.canvas.Pt.new(24.0, 21.5), warn)
+        c.arc(ui.canvas.Pt.new(24.0, 26.2), 1.1, 0.0, 6.2831853, warn)
+    }
+    v.decorative()
+}
+
+fn draw_error_state(mut v: ui.View<Msg>, s: AppState, title: str, raw_error: str, diagnosed: ErrorDetail, width: f32, p: Palette) {
+    let info = if !diagnosed.eyebrow.is_empty() && !diagnosed.cause.is_empty() {
+        diagnosed
+    } else {
+        classify_load_error(raw_error)
+    }
+    let block_w = std.num.min<f32>(500.0, std.num.max<f32>(260.0, width - 48.0))
+    let wrap_st = v.style(ui.Style {
+        pad: ui.Insets { left: 24.0, top: 52.0, right: 24.0, bottom: 48.0, specified: true }
+        fade_enter: true
+        enter_dy: 8.0
+        transition: .Curve(ui.motion.GLIDE.enter)
+    })
+    let eye_st = text_style(mut v, p.danger, 11.0, ui.FACE_SEMIBOLD)
+    let title_st = text_style(mut v, p.text, 20.0, ui.FACE_SEMIBOLD)
+    let cause_st = text_style(mut v, p.text, 13.5, ui.FACE_REGULAR)
+    let step_lbl_st = text_style(mut v, p.muted, 10.5, ui.FACE_SEMIBOLD)
+    let step_st = text_style(mut v, p.secondary, 13.0, ui.FACE_REGULAR)
+    let cmd_st = text_style(mut v, p.accent, 12.5, ui.FACE_TABULAR_MONO)
+    let tech_st = text_style(mut v, p.muted, 11.5, ui.FACE_TABULAR_MONO)
+    let term_txt_st = text_style(mut v, p.secondary, 11.5, ui.FACE_TABULAR_MONO)
+    let step_edge_st = v.style(ui.Style { bg: .Some(p.accent), corners: .Capsule })
+    let console_st = v.style(ui.Style {
+        bg: .Some(p.well)
+        border: .Some(p.border)
+        border_w: 1.0
+        radius: 8.0
+        corners: .Squircle
+        pad: ui.Insets.xy(12.0, 10.0)
+    })
+    let tech_text = info.technical.trim()
+    let copy_payload = if !tech_text.is_empty() {
+        tech_text.clone()
+    } else {
+        raw_error.trim()
+    }
+    let can_run = is_runnable_fix_command(info.fix_command)
+    let show_console = s.fix_running || !s.fix_command_ran.is_empty()
+    v.col("error_outer", ui.Box { w: .Fill, align: .Center, style: wrap_st }) { mut v =>
+        v.col("error_card", ui.Box { w: .Fixed { pt: block_w }, gap: 14.0 }) { mut v =>
+            draw_error_emblem(mut v, p)
+            v.col("head", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                v.text("eyebrow", info.eyebrow, eye_st)
+                draw_paragraph(mut v, "title", title, title_st)
+            }
+            draw_paragraph(mut v, "cause", info.cause, cause_st)
+            if !info.next_step.is_empty() || !info.fix_command.is_empty() {
+                v.row("next_row", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    v.rect("edge", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fill, style: step_edge_st })
+                    v.decorative()
+                    v.col("next_col", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+                        v.text("lbl", "WHAT TO DO", step_lbl_st)
+                        if !info.next_step.is_empty() {
+                            draw_paragraph(mut v, "step", info.next_step, step_st)
+                        }
+                        if !info.fix_command.is_empty() {
+                            v.row("cmd_row", ui.Box { w: .Fill, align: .Center, gap: 10.0 }) { mut v =>
+                                v.col("cmd_text", ui.Box { w: .Fill }) { mut v =>
+                                    draw_paragraph(mut v, "cmd", "$ ${info.fix_command}", cmd_st)
+                                }
+                                if can_run {
+                                    let run_lbl = if s.fix_running { "Running…" } else { "▶ Run" }
+                                    draw_button(mut v, "run_cmd", run_lbl, .Plain, .Hug, !s.fix_running, p, .RunFixCommand {
+                                        command: info.fix_command.clone()
+                                    })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if show_console {
+                v.col("console", ui.Box { w: .Fill, gap: 6.0, style: console_st }) { mut v =>
+                    v.row("console_head", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                        v.text("cmd_ran", "$ ${s.fix_command_ran}", step_lbl_st)
+                        v.space()
+                        if s.fix_running {
+                            draw_pill(mut v, "st", "Running…", p.accent, p)
+                        } else if s.fix_ok {
+                            draw_pill(mut v, "st", "Exit 0 · retrying", p.ok, p)
+                        } else {
+                            draw_pill(mut v, "st", "Exit ${s.fix_exit_code}", p.danger, p)
+                        }
+                        if !s.fix_running && !s.fix_output.trim().is_empty() {
+                            draw_button(mut v, "copy_out", "Copy", .Quiet, .Hug, true, p, .CopyPaymentValue {
+                                label: "command output"
+                                value: s.fix_output.trim()
+                            })
+                        }
+                    }
+                    if s.fix_running {
+                        v.text("wait", "Running command…", tech_st)
+                    } else if s.fix_output.trim().is_empty() {
+                        v.text("empty_out", if s.fix_ok { "(completed with no output)" } else { "(no output)" }, tech_st)
+                    } else {
+                        let out_lines: Vec<str> = []
+                        for part in s.fix_output.split("\n") {
+                            let t = part.trim_end()
+                            if !t.is_empty() {
+                                out_lines.push(move t)
+                                if out_lines.len() >= 12 { break }
+                            }
+                        }
+                        for ix in 0..out_lines.len() {
+                            v.col_at("ol", ix, ui.Box { w: .Fill }) { mut v =>
+                                draw_paragraph(mut v, "line", out_lines[ix], term_txt_st)
+                            }
+                        }
+                    }
+                }
+            }
+            if !tech_text.is_empty() {
+                draw_divider(mut v, "diag_rule", p)
+                v.col("tech", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                    v.text("lbl", "DIAGNOSTICS", step_lbl_st)
+                    let lines: Vec<str> = []
+                    for part in tech_text.split("\n") {
+                        let t = part.trim()
+                        if !t.is_empty() { lines.push(move t) }
+                    }
+                    for ix in 0..lines.len() {
+                        v.col_at("dl", ix, ui.Box { w: .Fill }) { mut v =>
+                            draw_paragraph(mut v, "raw", lines[ix], tech_st)
+                        }
+                    }
+                }
+            }
+            v.row("actions", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+                draw_button(mut v, "retry", "Try again  R", .Primary, .Hug, true, p, .Refresh)
+                if !info.fix_command.is_empty() {
+                    draw_button(mut v, "copy_cmd", "Copy command", .Plain, .Hug, true, p, .CopyPaymentValue {
+                        label: "command"
+                        value: info.fix_command.clone()
+                    })
+                }
+                if !copy_payload.is_empty() {
+                    draw_button(mut v, "copy_err", "Copy diagnostics", .Quiet, .Hug, true, p, .CopyPaymentValue {
+                        label: "diagnostics"
+                        value: move copy_payload
+                    })
+                }
+            }
+        }
     }
 }
 
@@ -273,7 +486,7 @@ priv fn draw_empty(mut v: ui.View<Msg>, s: AppState, p: Palette) {
         _ => "Nothing in ${s.tab.label()}"
     }
     let has_other_open = s.effective_open_count() > 0 && !(s.tab is .AllOpen)
-    draw_sanctuary(mut v, s, title, upcoming, s.tab is .Now, false, false, has_other_open, p)
+    draw_sanctuary(mut v, s, title, upcoming, false, false, false, has_other_open, p)
 }
 
 priv fn draw_loading(mut v: ui.View<Msg>, width: f32, p: Palette) {
@@ -294,7 +507,7 @@ fn draw_list(mut v: ui.View<Msg>, s: AppState, visible: Vec<u64>, selected: Opti
             if s.load_error.is_empty() {
                 draw_loading(mut v, width, p)
             } else {
-                draw_sanctuary(mut v, s, "Could not load your to-dos", s.load_error, false, true, false, false, p)
+                draw_error_state(mut v, s, "Could not load your to-dos", s.load_error, s.load_diagnosis, width, p)
             }
             return
         }

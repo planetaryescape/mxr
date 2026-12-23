@@ -136,6 +136,7 @@ pub struct AttachmentMeta {
     pub filename: str = ""
     pub mime_type: str = ""
     pub size_bytes: u64 = 0
+    pub inline: bool = false
 }
 
 @derive(Eq)
@@ -275,6 +276,42 @@ pub struct TodoChange {
     pub summary: str = ""
     pub changed_count: u64 = 0
     pub correction_undo: Option<str> = .None
+}
+
+@derive(Eq)
+pub struct TodoPaymentField {
+    pub kind: str = ""
+    pub label: str = ""
+    pub value: str = ""
+    pub source_kind: str = ""
+    pub source_label: str = ""
+    pub attachment_index: u64 = 0
+    pub page: u64 = 0
+    pub quote: str = ""
+    pub verified: bool = true
+}
+
+@derive(Eq)
+pub struct TodoPaymentSource {
+    pub source_kind: str = ""
+    pub label: str = ""
+    pub attachment_index: u64 = 0
+    pub pages_checked: u64 = 0
+    pub status: str = ""
+}
+
+@derive(Eq)
+pub struct TodoPaymentDetails {
+    pub todo_id: str = ""
+    pub message_id: str = ""
+    pub sender: str = ""
+    pub received_at: str = ""
+    pub confirmation_notice: str = ""
+    pub fields: Vec<TodoPaymentField> = []
+    pub warnings: Vec<str> = []
+    pub sources_checked: Vec<TodoPaymentSource> = []
+    pub has_conflicts: bool = false
+    pub auto_collected_notice: bool = false
 }
 
 @derive(Eq)

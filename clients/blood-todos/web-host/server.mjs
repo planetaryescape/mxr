@@ -1,5 +1,6 @@
 import http from 'node:http'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -35,15 +36,242 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
 }
 
+const friendlyMxrError = (raw) => {
+  const text = String(raw || '').trim()
+  const lower = text.toLowerCase()
+  if (lower.includes('enoent') || lower.includes('not found') && lower.includes('spawn')) {
+    return 'mxr could not be started. Check that mxr is installed.'
+  }
+  if (lower.includes('etimedout') || lower.includes('killed') || lower.includes('sigterm') || lower.includes('timed out')) {
+    return 'mxr timed out after 45 seconds. The mail service may still be syncing or unreachable.'
+  }
+  if (lower.includes('connection closed') || lower.includes('cannot connect to daemon') || lower.includes('daemon')) {
+    return 'Could not reach the mxr mail service. Check that mxr is running and try again.'
+  }
+  return text || 'mxr returned an unexpected error.'
+}
+
+const sendNotFoundHtml = (res, pathname) => {
+  const safePath = String(pathname || '/').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Page not found · Email To-Dos</title><style>:root{color-scheme:light dark;font:15px/1.5 system-ui,-apple-system,sans-serif}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#0e1015;color:#f3f5f8}.card{max-width:420px;width:100%;padding:28px;border-radius:14px;background:#12151c;border:1px solid #2b3140;text-align:center}h1{margin:0 0 8px;font-size:20px}p{margin:0 0 20px}.muted{color:#969fb2;font-size:13.5px;word-break:break-word}.btn{display:inline-block;padding:9px 16px;border-radius:8px;background:#232934;color:#f3f5f8;text-decoration:none;font-weight:600;font-size:13.5px}.btn:focus-visible{outline:2px solid currentColor;outline-offset:2px}@media(prefers-color-scheme:light){body{background:#ffffff;color:#111318}.card{background:#fafbfd;border-color:#d5dae3}.muted{color:#525b6c}.btn{background:#222631;color:#ffffff}}</style></head><body><main class="card"><h1>Page not found</h1><p class="muted">No page exists at <code>${safePath}</code>.</p><a class="btn" href="/">Back to Email To-Dos</a></main></body></html>`
+  res.writeHead(404, {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+  })
+  res.end(html)
+}
+
+const cleanMxrStderr = (raw) => {
+  const lines = String(raw || '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !l.startsWith('{"error":'))
+    .map((l) => (l.startsWith('Error: ') ? l.slice(7) : l))
+  return lines.join(' · ') || String(raw || '').trim()
+}
+
+const FIX_COMMAND_ARGS = {
+  'mxr status': ['status'],
+  'mxr daemon start': ['daemon', 'start'],
+  'mxr daemon restart': ['daemon', 'restart'],
+  'mxr doctor': ['doctor'],
+  'mxr todos --format json': ['todos', '--format', 'json'],
+  'mxr now --format json': ['now', '--format', 'json'],
+}
+
+const runFixCommand = (command) => new Promise((resolve) => {
+  const args = FIX_COMMAND_ARGS[command]
+  if (!args) {
+    resolve({ kind: 'fix_command_result', command, ok: false, exit_code: -1, output: 'That command is not in the allowed recovery list.' })
+    return
+  }
+  execFile(
+    mxrBin,
+    args,
+    { timeout: 15_000, maxBuffer: 256 * 1024 },
+    (err, stdout, stderr) => {
+      const outTxt = String(stdout || '').trim()
+      const errTxt = cleanMxrStderr(stderr || '')
+      let combined = [outTxt, errTxt].filter(Boolean).join('\n')
+      if (!combined && err) combined = cleanMxrStderr(err.message || 'Command failed.')
+      if (combined.length > 2400) combined = `${combined.slice(0, 2400)}\n…`
+      const exitCode = err ? (typeof err.code === 'number' ? err.code : -1) : 0
+      resolve({
+        kind: 'fix_command_result',
+        command,
+        ok: !err,
+        exit_code: exitCode,
+        output: combined,
+      })
+    },
+  )
+})
+
+const probeMxrStatus = () => new Promise((resolve) => {
+  execFile(
+    mxrBin,
+    ['status', '--format', 'json'],
+    { timeout: 4_000, maxBuffer: 512 * 1024 },
+    (err, stdout, stderr) => {
+      const outText = String(stdout || '').trim()
+      if (outText) {
+        try {
+          const parsed = JSON.parse(outText)
+          if (parsed?.error) {
+            resolve({
+              ok: false,
+              timedOut: false,
+              errorKind: String(parsed.error.kind || 'error'),
+              errorMessage: String(parsed.error.message || stderr || '').trim(),
+            })
+            return
+          }
+          resolve({
+            ok: true,
+            timedOut: false,
+            targetDisplay: String(parsed?.daemon_target?.display || ''),
+            targetKind: String(parsed?.daemon_target?.kind || ''),
+            version: String(parsed?.daemon_version || ''),
+            healthClass: String(parsed?.health_class || 'healthy'),
+            repairRequired: Boolean(parsed?.repair_required),
+            restartRequired: Boolean(parsed?.restart_required),
+          })
+          return
+        } catch {}
+      }
+      const rawErr = cleanMxrStderr(stderr || err?.message || '')
+      const timedOut = Boolean(err?.killed) || /etimedout|timed out|sigterm/i.test(rawErr)
+      resolve({
+        ok: false,
+        timedOut,
+        errorKind: timedOut ? 'timed_out' : String(err?.code || 'exit_error'),
+        errorMessage: timedOut ? 'timed out after 4s' : (rawErr || 'mxr status failed'),
+      })
+    },
+  )
+})
+
+const diagnoseLoadFailure = async (commandLabel, rawErr) => {
+  const errText = cleanMxrStderr(rawErr || '')
+  const lower = errText.toLowerCase()
+  const isNotFound = lower.includes('enoent') || lower.includes('could not be started')
+  const isDenied = lower.includes('eacces') || lower.includes('permission denied')
+  const isTimeout = lower.includes('timed out') || lower.includes('etimedout') || lower.includes('sigterm')
+  if (isNotFound) {
+    return {
+      eyebrow: 'MXR NOT INSTALLED',
+      cause: 'Could not find the mxr executable at the configured path.',
+      next_step: 'Install mxr or start the server with MXR_BIN pointing to your mxr binary, then press R.',
+      fix_command: 'which mxr',
+      technical: `command: ${commandLabel}\nerror:   not found\nbinary:  ${mxrBin}`,
+    }
+  }
+  if (isDenied) {
+    return {
+      eyebrow: 'PERMISSION DENIED',
+      cause: 'System permissions blocked starting the mxr binary.',
+      next_step: 'Grant execute permission on mxr, then press R.',
+      fix_command: `chmod +x ${mxrBin}`,
+      technical: `command: ${commandLabel}\nerror:   permission denied\nbinary:  ${mxrBin}`,
+    }
+  }
+  const probe = await probeMxrStatus()
+  const allLower = `${lower} ${String(probe.errorKind || '').toLowerCase()} ${String(probe.errorMessage || '').toLowerCase()}`
+  const target = probe.targetDisplay || 'mxr'
+  const ver = probe.version ? `v${probe.version}` : ''
+  const health = probe.healthClass || 'ok'
+  const probeLine = probe.ok
+    ? `reachable (${target}${probe.targetKind ? `, ${probe.targetKind}` : ''}${ver ? `, ${ver}` : ''}, ${health})`
+    : probe.timedOut
+      ? 'timed out after 4s'
+      : `${probe.errorKind || 'error'}${probe.errorMessage ? ` · ${probe.errorMessage}` : ''}`
+  const technical = `command: ${commandLabel}\nerror:   ${errText || 'failed'}\nstatus:  ${probeLine}\nbinary:  ${mxrBin}`
+  if (probe.ok) {
+    if (probe.repairRequired) {
+      return {
+        eyebrow: 'REPAIR REQUIRED',
+        cause: `Connected to ${target} (${ver || health}), which reports that the mail store needs repair.`,
+        next_step: 'Run mxr doctor in your terminal to repair the store, then press R.',
+        fix_command: 'mxr doctor',
+        technical,
+      }
+    }
+    if (probe.restartRequired) {
+      return {
+        eyebrow: 'RESTART REQUIRED',
+        cause: `Connected to ${target} (${ver || health}), which needs a daemon restart.`,
+        next_step: 'Restart the mxr daemon, then press R.',
+        fix_command: 'mxr daemon restart',
+        technical,
+      }
+    }
+    if (isTimeout) {
+      const meta = ver ? `${ver}, ${health}` : health
+      return {
+        eyebrow: 'SLOW RESPONSE',
+        cause: `Connected to ${target} (${meta}), so the server is online, but ${commandLabel} did not finish within 45 seconds.`,
+        next_step: 'The server is likely busy syncing mail. Wait a few seconds and press R to retry.',
+        fix_command: 'mxr status',
+        technical,
+      }
+    }
+    const meta = ver ? `${ver}, ${health}` : health
+    return {
+      eyebrow: 'QUERY FAILED',
+      cause: `Connected to ${target} (${meta}), but ${commandLabel} returned an error.`,
+      next_step: 'Run the command below in your terminal to inspect the full output.',
+      fix_command: commandLabel,
+      technical,
+    }
+  }
+  const isRemote = allLower.includes('https://')
+    || allLower.includes('http://')
+    || allLower.includes('mxr_daemon_addr')
+    || allLower.includes('websocket')
+  if (isRemote) {
+    return {
+      eyebrow: 'CANNOT REACH REMOTE MXR',
+      cause: 'Could not connect to your remote mxr server.',
+      next_step: 'Check your internet or Tailscale connection, confirm the server is up and your token is valid, then run mxr status or press R.',
+      fix_command: 'mxr status',
+      technical,
+    }
+  }
+  if (probe.errorKind === 'daemon_unavailable' || allLower.includes('daemon_unavailable') || allLower.includes('no compatible daemon') || allLower.includes('autostart=off')) {
+    return {
+      eyebrow: 'MXR DAEMON STOPPED',
+      cause: 'No local mxr daemon is listening on this machine.',
+      next_step: 'Start the local mxr daemon, then press R to retry.',
+      fix_command: 'mxr daemon start',
+      technical,
+    }
+  }
+  if (allLower.includes('401') || allLower.includes('403') || allLower.includes('unauthorized') || allLower.includes('unpaired') || allLower.includes('auth')) {
+    return {
+      eyebrow: 'SIGN-IN REQUIRED',
+      cause: "The mxr server rejected this machine's credentials.",
+      next_step: 'Check your pairing or re-authenticate in your terminal, then press R.',
+      fix_command: 'mxr status',
+      technical,
+    }
+  }
+  return {
+    eyebrow: 'CANNOT REACH MXR SERVER',
+    cause: `Neither ${commandLabel} nor a 4-second mxr status check reached your mxr server.`,
+    next_step: 'Check your internet or Tailscale connection and confirm your mxr host is online, then press R.',
+    fix_command: 'mxr status',
+    technical,
+  }
+}
+
 const runMxr = (args) => new Promise((resolve, reject) => {
   execFile(
     mxrBin,
     args,
-    { timeout: 15_000, maxBuffer: 16 * 1024 * 1024 },
+    { timeout: 45_000, maxBuffer: 16 * 1024 * 1024 },
     (err, stdout, stderr) => {
       if (err) {
-        const msg = (stderr || err.message || 'mxr failed').trim()
-        reject(new Error(msg))
+        reject(new Error(friendlyMxrError(stderr || err.message || 'mxr failed')))
         return
       }
       resolve(stdout)
@@ -126,6 +354,60 @@ const formatAddr = (addr) => {
   return `${name} <${email}>`
 }
 
+const INLINE_ATTACHMENT_MIME = {
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+}
+
+const sanitizeHeaderFilename = (name) => {
+  const cleaned = String(name || 'attachment')
+    .replace(/[\r\n"\\/]/g, '_')
+    .replace(/[^\x20-\x7e]/g, '_')
+    .trim()
+  return cleaned || 'attachment'
+}
+
+const handleOpenAttachment = async (res, url) => {
+  const messageId = validateId(url.searchParams.get('message_id'), 'message id')
+  const rawIdx = url.searchParams.get('index') || ''
+  if (!/^[1-9][0-9]{0,3}$/.test(rawIdx)) {
+    throw new Error('Invalid attachment index.')
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'email-todos-att-'))
+  try {
+    const raw = await runMxr(['attachments', 'download', messageId, rawIdx, '--dir', tmpDir, '--format', 'json'])
+    const parsed = JSON.parse(raw)
+    const entry = Array.isArray(parsed) ? parsed[0] : parsed
+    const dlPath = typeof entry?.path === 'string' ? path.resolve(entry.path) : ''
+    const resolvedTmp = path.resolve(tmpDir)
+    if (!dlPath || !dlPath.startsWith(resolvedTmp + path.sep) || !fs.existsSync(dlPath)) {
+      throw new Error('Attachment file could not be read.')
+    }
+    const filename = typeof entry?.filename === 'string' && entry.filename.trim()
+      ? entry.filename.trim()
+      : path.basename(dlPath)
+    const ext = path.extname(filename).toLowerCase()
+    const inlineMime = INLINE_ATTACHMENT_MIME[ext]
+    const safeName = sanitizeHeaderFilename(filename)
+    const bytes = fs.readFileSync(dlPath)
+    res.writeHead(200, {
+      'content-type': inlineMime || 'application/octet-stream',
+      'content-disposition': `${inlineMime ? 'inline' : 'attachment'}; filename="${safeName}"`,
+      'content-length': String(bytes.length),
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+    })
+    res.end(bytes)
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
 const handleLoadEmail = async (body) => {
   const todoId = validateId(body?.todo_id, 'to-do id')
   const messageId = validateId(body?.message_id, 'message id')
@@ -160,7 +442,11 @@ const handleLoadEmail = async (body) => {
   let cat = null
   try {
     const parsed = JSON.parse(await runMxr(['cat', messageId, '--format', 'json']))
-    cat = { text_plain: parsed?.text_plain ?? null, text_html: parsed?.text_html ?? null }
+    cat = {
+      text_plain: parsed?.text_plain ?? null,
+      text_html: parsed?.text_html ?? null,
+      attachments: Array.isArray(parsed?.attachments) ? parsed.attachments : [],
+    }
   } catch (err) {
     if (!snippet) throw err
   }
@@ -190,6 +476,9 @@ const handleAction = async (body) => {
     const raw = await runMxr(['now', '--format', 'json'])
     const important = JSON.parse(raw)
     return { kind: 'important', important }
+  }
+  if (action === 'run_fix_command') {
+    return runFixCommand(String(body?.command || '').trim())
   }
   if (action === 'done') {
     const id = validateId(body?.todo_id, 'to-do id')
@@ -309,6 +598,12 @@ const handleAction = async (body) => {
   if (action === 'load_email') {
     return handleLoadEmail(body)
   }
+  if (action === 'extract_payment_details') {
+    const id = validateId(body?.todo_id, 'to-do id')
+    const raw = await runMxr(['todos', 'payment-details', '--format', 'json', id])
+    const details = JSON.parse(raw)
+    return { kind: 'payment_details', details }
+  }
   throw new Error(`Unknown action: ${String(action)}`)
 }
 
@@ -347,16 +642,36 @@ const server = http.createServer(async (req, res) => {
     }
     return
   }
-  if (req.method === 'POST' && url.pathname === '/api/todos/action') {
+  if (req.method === 'GET' && url.pathname === '/api/attachments/open') {
     try {
-      const body = await readJsonBody(req)
+      await handleOpenAttachment(res, url)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      const status = msg.startsWith('Invalid ') ? 400 : 502
+      sendJson(res, status, { kind: 'error', message: msg })
+    }
+    return
+  }
+  if (req.method === 'POST' && url.pathname === '/api/todos/action') {
+    let body = {}
+    try {
+      body = await readJsonBody(req)
       const result = await handleAction(body)
       sendJson(res, 200, result)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       const status = msg.startsWith('Invalid ') || msg.startsWith('Unknown ') || msg.startsWith('Unsupported ') ? 400 : 502
-      sendJson(res, status, { kind: 'error', message: msg })
+      let diagnosis = undefined
+      if (status === 502 && (body?.action === 'fetch_runway' || body?.action === 'fetch_important')) {
+        const cmdLabel = body.action === 'fetch_important' ? 'mxr now --format json' : 'mxr todos --format json'
+        diagnosis = await diagnoseLoadFailure(cmdLabel, msg)
+      }
+      sendJson(res, status, diagnosis ? { kind: 'error', message: msg, diagnosis } : { kind: 'error', message: msg })
     }
+    return
+  }
+  if (url.pathname.startsWith('/api/')) {
+    sendJson(res, 404, { kind: 'error', message: `Unknown API route: ${url.pathname}` })
     return
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -367,13 +682,11 @@ const server = http.createServer(async (req, res) => {
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '')
   const filePath = path.resolve(webRoot, rel)
   if (!filePath.startsWith(webRoot + path.sep) && filePath !== webRoot) {
-    res.writeHead(403)
-    res.end('Forbidden')
+    sendNotFoundHtml(res, url.pathname)
     return
   }
   if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-    res.writeHead(404)
-    res.end('Not found')
+    sendNotFoundHtml(res, url.pathname)
     return
   }
   const ext = path.extname(filePath)

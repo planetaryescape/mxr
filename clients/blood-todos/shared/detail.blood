@@ -27,13 +27,24 @@ priv fn draw_confirm(mut v: ui.View<Msg>, summary: str, enabled: bool, p: Palett
 priv fn is_internal_provenance(field: str) -> bool {
     field == "asks_fingerprint"
         || field == "asks_provenance"
+        || field == "act_by"
+        || field == "relevant_until"
+        || field == "shows_up"
+        || field == "surface_at"
+        || field == "kind"
+        || field == "title"
         || field.ends_with("_fingerprint")
         || field.ends_with("_provenance")
         || field.ends_with("_id")
 }
 
+fn is_payment_todo(item: TodoItem) -> bool {
+    item.kind == "bill" || item.kind == "payment_failed" || !item.amount_display.trim().is_empty()
+}
+
 priv fn draw_evidence(mut v: ui.View<Msg>, item: TodoItem, p: Palette) {
     let label_st = text_style(mut v, p.muted, 11.5, ui.FACE_MEDIUM)
+    let warn_lbl_st = text_style(mut v, p.warn, 11.5, ui.FACE_SEMIBOLD)
     let quote_st = text_style(mut v, p.text, 13.0, ui.FACE_REGULAR)
     let seen: Set<str> = Set.new()
     let shown: Vec<u64> = []
@@ -52,12 +63,19 @@ priv fn draw_evidence(mut v: ui.View<Msg>, item: TodoItem, p: Palette) {
         draw_heading(mut v, "title", "EVIDENCE FROM THE EMAIL", p)
         for s_ix in 0..shown.len() {
             let field = item.fields[shown[s_ix]]
-            let edge_st = v.style(ui.Style { bg: .Some(if field.checked { p.ok } else { p.warn }), corners: .Capsule })
-            v.row_at("field", s_ix, ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-                v.rect("edge", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fill, style: edge_st })
-                v.decorative()
-                v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                    v.text("label", if field.checked { field_label(field.field) } else { "${field_label(field.field)} · check date" }, label_st)
+            if !field.checked {
+                let edge_st = v.style(ui.Style { bg: .Some(p.warn), corners: .Capsule })
+                v.row_at("field", s_ix, ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    v.rect("edge", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fill, style: edge_st })
+                    v.decorative()
+                    v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.text("label", "${field_label(field.field)} · confirm", warn_lbl_st)
+                        draw_paragraph(mut v, "quote", "“${field.evidence.trim()}”", quote_st)
+                    }
+                }
+            } else {
+                v.col_at("field", s_ix, ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    v.text("label", field_label(field.field), label_st)
                     draw_paragraph(mut v, "quote", "“${field.evidence.trim()}”", quote_st)
                 }
             }
@@ -65,34 +83,212 @@ priv fn draw_evidence(mut v: ui.View<Msg>, item: TodoItem, p: Palette) {
     }
 }
 
-priv fn draw_actions(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, done: bool, narrow: bool, p: Palette) {
+priv fn draw_payment_details_section(mut v: ui.View<Msg>, s: AppState, item: TodoItem, width: f32, p: Palette) {
+    let loading = s.payment_loading_id == item.id
+    let cached = s.payment_cache.get_view(item.id)
+    let err = s.payment_errors.get_view(item.id)
+    if !loading && cached is .None && err is .None {
+        return
+    }
+    let quiet_st = text_style(mut v, p.secondary, 12.5, ui.FACE_REGULAR)
     let lbl_st = text_style(mut v, p.muted, 11.5, ui.FACE_MEDIUM)
-    v.col("actions", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-        v.row("primary", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
-            let done_lbl = if narrow {
-                if done { "Reopen" } else { "Mark done" }
-            } else if done {
-                "Reopen  E"
-            } else {
-                "Mark done  E"
-            }
-            let done_w: f32 = if narrow { 98.0 } else { 118.0 }
-            draw_button(mut v, "toggle_done", done_lbl, .Primary, .Fixed { pt: done_w }, true, p, .ToggleDone { index })
-            if !done {
-                let has_due = !item.when_label.is_empty() && item.when_label != "no date"
-                let due_lbl = if narrow {
-                    if has_due { "Deadline" } else { "+ Deadline" }
-                } else if has_due {
-                    "Deadline  ⇧D"
-                } else {
-                    "+ Deadline  ⇧D"
+    let ref_lbl_st = text_style(mut v, p.accent, 11.5, ui.FACE_SEMIBOLD)
+    let val_mono_st = text_style(mut v, p.text, 13.5, ui.FACE_TABULAR_MONO)
+    let val_text_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
+    let src_st = text_style(mut v, p.muted, 11.5, ui.FACE_REGULAR)
+    let quote_st = text_style(mut v, p.secondary, 11.5, ui.FACE_REGULAR)
+    let warn_st = text_style(mut v, p.warn, 12.0, ui.FACE_MEDIUM)
+    let ok_st = text_style(mut v, p.ok, 12.0, ui.FACE_SEMIBOLD)
+    let danger_st = text_style(mut v, p.danger, 12.0, ui.FACE_SEMIBOLD)
+
+    v.col("payment_details", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+        v.row("head", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            draw_heading(mut v, "title", "PAYMENT DETAILS", p)
+            v.space()
+            if !loading {
+                if cached is .Some(d_hdr) && !d_hdr.fields.is_empty() {
+                    draw_button(mut v, "copy_all", "Copy all  ⇧P", .Plain, .Hug, true, p, .CopyAllPaymentDetails)
                 }
-                draw_button(mut v, "deadline", due_lbl, .Plain, .Hug, true, p, .OpenDeadlinePicker)
+                draw_button(mut v, "reextract", "Re-check", .Quiet, .Hug, true, p, .ExtractSelectedPaymentDetails)
             }
-            if !item.source_message_id.is_empty() {
-                draw_button(mut v, "read_email", if narrow { "Email" } else { "Email  O" }, .Quiet, .Hug, true, p, .OpenEmailSheet)
+        }
+        if loading {
+            draw_paragraph(mut v, "loading_txt", "Reading email and attached PDFs for bank details and references…", quiet_st)
+            draw_skeleton_lines(mut v, "skel", width, [0.58, 0.82, 0.66], p)
+            draw_divider(mut v, "rule_pay", p)
+            return
+        }
+        if err is .Some(message) {
+            draw_paragraph(mut v, "err_txt", message, danger_st)
+            draw_button(mut v, "retry_pay", "Try again", .Plain, .Hug, true, p, .ExtractSelectedPaymentDetails)
+            draw_divider(mut v, "rule_pay", p)
+            return
+        }
+        if cached is .Some(details) {
+            let has_unverified = false
+            let has_ref = false
+            let has_bank = false
+            for i in 0..details.fields.len() {
+                let fk = details.fields[i].kind
+                if !details.fields[i].verified { has_unverified = true }
+                if fk == "reference" { has_ref = true }
+                if fk == "account_number" || fk == "iban" || fk == "sort_code" || fk == "branch_code" || fk == "routing_number" || fk == "bsb" {
+                    has_bank = true
+                }
             }
-            draw_button(mut v, "edit", if narrow { "Edit" } else { "Edit  ," }, .Quiet, .Hug, true, p, .OpenEditTodo)
+            let (ready_txt, ready_st) = if details.has_conflicts {
+                ("Conflict found · verify against original before paying", danger_st)
+            } else if has_unverified {
+                ("Unverified change · confirm via a trusted channel", danger_st)
+            } else if details.auto_collected_notice {
+                ("Auto-collected · confirm before paying manually", warn_st)
+            } else if has_bank && !has_ref {
+                ("Missing payment reference · check email or PDF", warn_st)
+            } else if !details.fields.is_empty() {
+                ("Ready to confirm · ${details.fields.len()} details extracted", ok_st)
+            } else {
+                ("Manual check needed · no details extracted", warn_st)
+            }
+            v.text("readiness", ready_txt, ready_st)
+
+            let severe = details.has_conflicts || has_unverified
+            let notice_edge = v.style(ui.Style { bg: .Some(if severe { p.danger } else { p.warn }), corners: .Capsule })
+            v.row("confirm_notice", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                v.rect("edge", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fill, style: notice_edge })
+                v.decorative()
+                v.col("copy", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                    draw_paragraph(mut v, "notice", details.confirmation_notice, if severe { danger_st } else { warn_st })
+                    if !details.sender.is_empty() {
+                        v.text("sender", "Email sender: ${details.sender}", src_st)
+                    }
+                }
+            }
+            for w_ix in 0..details.warnings.len() {
+                let w_edge = v.style(ui.Style { bg: .Some(if severe { p.danger } else { p.warn }), corners: .Capsule })
+                v.row_at("warn", w_ix, ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    v.rect("edge", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fill, style: w_edge })
+                    v.decorative()
+                    draw_paragraph(mut v, "txt", details.warnings[w_ix], if severe { danger_st } else { warn_st })
+                }
+            }
+            if details.fields.is_empty() {
+                draw_paragraph(mut v, "none", "No bank account, reference, or payment link was found. Open the original email or attachment to check.", quiet_st)
+            } else {
+                v.col("fields", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                    for f_ix in 0..details.fields.len() {
+                        let f = details.fields[f_ix]
+                        let is_ref = f.kind == "reference"
+                        let is_code = f.kind == "account_number"
+                            || f.kind == "sort_code"
+                            || f.kind == "branch_code"
+                            || f.kind == "bsb"
+                            || f.kind == "routing_number"
+                            || f.kind == "iban"
+                            || f.kind == "bic_swift"
+                            || is_ref
+                            || f.kind == "amount"
+                        v.col_at("pf", f_ix, ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+                            v.row("top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                                v.col("val_col", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                    let lbl = if !f.verified {
+                                        "${f.label} · confirm"
+                                    } else if is_ref {
+                                        "${f.label} · include on transfer"
+                                    } else {
+                                        f.label.clone()
+                                    }
+                                    let use_lbl_st = if !f.verified { warn_st } else if is_ref { ref_lbl_st } else { lbl_st }
+                                    v.text("lbl", lbl, use_lbl_st)
+                                    draw_paragraph(mut v, "val", f.value, if is_code { val_mono_st } else { val_text_st })
+                                }
+                                draw_button(mut v, "copy", "Copy", .Plain, .Hug, true, p, .CopyPaymentValue {
+                                    label: f.label.clone()
+                                    value: f.value.clone()
+                                })
+                            }
+                            v.row("prov", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                                v.text("src", "Source: ${f.source_label}", src_st)
+                                if f.attachment_index > 0 && !details.message_id.is_empty() {
+                                    draw_button(mut v, "open_src", "Open file", .Quiet, .Hug, true, p, .OpenAttachment {
+                                        message_id: details.message_id.clone()
+                                        index: f.attachment_index
+                                        filename: f.source_label.clone()
+                                    })
+                                } else if f.source_kind == "email_body" {
+                                    draw_button(mut v, "view_mail", "View email", .Quiet, .Hug, true, p, .SelectInspectorTab { index: 1 })
+                                }
+                            }
+                            if !f.quote.is_empty() {
+                                draw_paragraph(mut v, "quote", "“${f.quote}”", quote_st)
+                            }
+                        }
+                    }
+                }
+            }
+            if !details.sources_checked.is_empty() {
+                let src_names = std.bytes.Bytes.new()
+                for s_ix in 0..details.sources_checked.len() {
+                    if s_ix > 0 { src_names.push_str(", ") }
+                    let src = details.sources_checked[s_ix]
+                    src_names.push_str(src.label)
+                    if src.status == "unreadable" {
+                        src_names.push_str(" (unreadable)")
+                    } else if src.status == "scanned_or_empty" {
+                        src_names.push_str(" (scanned)")
+                    } else if src.status == "unsupported_format" {
+                        src_names.push_str(" (not PDF/text)")
+                    }
+                }
+                v.text("checked", "Sources: ${src_names.to_str() ?? ""}", src_st)
+            }
+            draw_divider(mut v, "rule_pay", p)
+        }
+    }
+}
+
+priv fn draw_actions(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, done: bool, narrow: bool, compact: bool, p: Palette) {
+    let lbl_st = text_style(mut v, p.muted, 11.5, ui.FACE_MEDIUM)
+    let done_lbl = if narrow {
+        if done { "Reopen" } else { "Mark done" }
+    } else if done {
+        "Reopen  E"
+    } else {
+        "Mark done  E"
+    }
+    let done_w: f32 = if narrow { 96.0 } else { 118.0 }
+    let has_due = !item.when_label.is_empty() && item.when_label != "no date"
+    let due_lbl = if narrow {
+        if has_due { "Deadline" } else { "+ Deadline" }
+    } else if has_due {
+        "Deadline  ⇧D"
+    } else {
+        "+ Deadline  ⇧D"
+    }
+    v.col("actions", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+        if compact {
+            v.row("primary", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                draw_button(mut v, "toggle_done", done_lbl, .Primary, .Fixed { pt: done_w }, true, p, .ToggleDone { index })
+                if !done {
+                    draw_button(mut v, "deadline", due_lbl, .Plain, .Hug, true, p, .OpenDeadlinePicker)
+                }
+            }
+            v.row("secondary", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                if !item.source_message_id.is_empty() {
+                    draw_button(mut v, "read_email", "Full email", .Quiet, .Hug, true, p, .OpenEmailSheet)
+                }
+                draw_button(mut v, "edit", "Edit", .Quiet, .Hug, true, p, .OpenEditTodo)
+            }
+        } else {
+            v.row("primary", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                draw_button(mut v, "toggle_done", done_lbl, .Primary, .Fixed { pt: done_w }, true, p, .ToggleDone { index })
+                if !done {
+                    draw_button(mut v, "deadline", due_lbl, .Plain, .Hug, true, p, .OpenDeadlinePicker)
+                }
+                if !item.source_message_id.is_empty() {
+                    draw_button(mut v, "read_email", if narrow { "Email" } else { "Email  O" }, .Quiet, .Hug, true, p, .OpenEmailSheet)
+                }
+                draw_button(mut v, "edit", if narrow { "Edit" } else { "Edit  ," }, .Quiet, .Hug, true, p, .OpenEditTodo)
+            }
         }
         if s.dismiss_preview is .Some(preview) && preview.todo_id == item.id {
             draw_confirm(mut v, preview.summary, true, p)
@@ -195,14 +391,21 @@ priv fn draw_source_email_meta(mut v: ui.View<Msg>, s: AppState, item: TodoItem,
     }
 }
 
-priv fn draw_details_page(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, narrow: bool, p: Palette) {
+priv fn draw_details_page(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, width: f32, narrow: bool, compact: bool, p: Palette) {
     let done = s.is_item_done(item)
     let body_st = text_style(mut v, p.text, 13.0, ui.FACE_REGULAR)
     let quiet_st = text_style(mut v, p.secondary, 12.5, ui.FACE_REGULAR)
     draw_facts(mut v, item, done, p)
-    draw_actions(mut v, s, item, index, done, narrow, p)
+    draw_actions(mut v, s, item, index, done, narrow, compact, p)
     draw_divider(mut v, "rule_why", p)
+    draw_payment_details_section(mut v, s, item, width, p)
     draw_source_email_meta(mut v, s, item, p)
+    if s.email_cache.get_view(item.id) is .Some(doc) {
+        if !visible_email_attachments(doc).is_empty() {
+            draw_attachments_section(mut v, doc, width, p)
+            draw_divider(mut v, "rule_att", p)
+        }
+    }
     v.col("why", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
         draw_heading(mut v, "title", "WHY IT IS HERE", p)
         draw_paragraph(mut v, "reason", reason_text(item.why), body_st)
@@ -220,15 +423,19 @@ priv fn draw_details_page(mut v: ui.View<Msg>, s: AppState, item: TodoItem, inde
     }
 }
 
-fn draw_detail(mut v: ui.View<Msg>, s: AppState, raw_item: TodoItem, index: u64, width: f32, p: Palette) {
+fn draw_detail(mut v: ui.View<Msg>, s: AppState, raw_item: TodoItem, index: u64, width: f32, show_back: bool, p: Palette) {
     let item = s.effective_todo(raw_item)
     let has_email = !item.source_message_id.is_empty()
-    let narrow = width < 405.0
+    let narrow = width < 460.0
+    let compact = width < 410.0
     let active_tab: u64 = if has_email { s.inspector_tab } else { 0 }
     let panel_st = v.style(ui.Style { bg: .Some(p.panel) })
     let single_tab_st = text_style(mut v, p.text, 12.5, ui.FACE_SEMIBOLD)
     v.col("detail", ui.Box { w: .Fill, h: .Fill, style: panel_st }) { mut v =>
-        v.row("pages", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: 20.0, top: 6.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
+        v.row("pages", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: if show_back { 12.0 } else { 20.0 }, top: 6.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
+            if show_back {
+                draw_button(mut v, "back_list", "← List", .Quiet, .Hug, true, p, .PhoneBackToList)
+            }
             if has_email {
                 let pages: [SwitchItem; 2] = [
                     SwitchItem { label: "Details", count: if narrow { "" } else { "H" }, width: if narrow { 72.0 } else { 88.0 } }
@@ -247,17 +454,12 @@ fn draw_detail(mut v: ui.View<Msg>, s: AppState, raw_item: TodoItem, index: u64,
         }
         draw_divider(mut v, "rule", p)
         v.scroll("page_${active_tab}_${item.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            let page_st = v.style(ui.Style {
-                fade_enter: true
-                enter_dy: 4.0
-                transition: .Curve(ui.motion.GLIDE.enter)
-            })
             let h_pad: f32 = if narrow { 16.0 } else { 24.0 }
-            v.col("page", ui.Box { w: .Fill, gap: 16.0, pad: ui.Insets.xy(h_pad, 18.0), style: page_st }) { mut v =>
+            v.col("page", ui.Box { w: .Fill, gap: 16.0, pad: ui.Insets.xy(h_pad, 18.0) }) { mut v =>
                 if active_tab == 1 {
                     draw_email(mut v, s, item, width - h_pad * 2.0, false, p)
                 } else {
-                    draw_details_page(mut v, s, item, index, narrow, p)
+                    draw_details_page(mut v, s, item, index, width - h_pad * 2.0, narrow, compact, p)
                 }
             }
         }

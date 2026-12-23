@@ -127,7 +127,19 @@ replaceOnce(
       if (tornDown || ui.dead || typeof ui.pushHostEvent !== 'function') return
       ui.pushHostEvent(String(e.detail ?? ''))
       send()
-    })`
+    })
+    window.__bloodMxrHost?.onReady?.()`
+)
+
+replaceOnce(
+  hostPath,
+  '        b.style.width = `${w}px`\n        b.style.height = `${h}px`',
+  `        b.style.width = \`\${w}px\`
+        b.style.height = \`\${h}px\`
+        const clippedSliver = !input && (w < 24 || h < 24)
+        b.style.display = clippedSliver ? 'none' : ''
+        if (clippedSliver) b.setAttribute('aria-hidden', 'true')
+        else b.removeAttribute('aria-hidden')`
 )
 
 replaceOnce(
@@ -140,19 +152,49 @@ replaceOnce(
 replaceOnce(
   hostPath,
   "const keyCode = key => key === 'Enter' ? 13",
-  `const modBits = e => (e.metaKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.ctrlKey ? 8 : 0)
+  `const isMacPlatform = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '')
+const modBits = e => (e.metaKey ? 1 : 0) | (e.shiftKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.ctrlKey ? 8 : 0)
+const chordModBits = e => {
+  const m = modBits(e)
+  if (!isMacPlatform && e.ctrlKey && !e.metaKey && !e.altKey) {
+    const k = typeof e.key === 'string' ? e.key.toLowerCase() : ''
+    if (k === ',' || k === 'k' || k === 'f' || k === 'r' || k === 'o' || k === 'enter' || (k >= '1' && k <= '7') || k === 'z' || (e.shiftKey && (k === 'l' || k === 'm' || k === 't' || e.code === 'Space'))) {
+      return (m & ~8) | 1
+    }
+  }
+  return m
+}
+const chordKeyCode = e => {
+  if (e.code === 'Space' || e.key === ' ') return 32
+  if (typeof e.code === 'string') {
+    const km = /^Key([A-Z])$/.exec(e.code)
+    if (km) return km[1].toLowerCase().codePointAt(0)
+    const dm = /^Digit([0-9])$/.exec(e.code)
+    if (dm) return dm[1].codePointAt(0)
+  }
+  return (typeof e.key === 'string' && e.key.length === 1) ? e.key.toLowerCase().codePointAt(0) : keyCode(e.key)
+}
 const isAppChord = e => {
-  if (e.metaKey && e.ctrlKey && e.altKey && e.shiftKey && typeof e.key === 'string' && e.key.toLowerCase() === 't') return true
-  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !isTextTarget(e.target) && (e.key === 'd' || e.key === 'u')) return true
+  const isAlnumOrSpace = e.code === 'Space' || e.key === ' ' || (typeof e.code === 'string' && (/^Key[A-Z]$/.test(e.code) || /^Digit[0-9]$/.test(e.code)))
   if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) return true
+  if (e.altKey && isAlnumOrSpace && !isTextTarget(e.target)) return true
+  if ((e.metaKey || e.ctrlKey) && (e.shiftKey || e.altKey) && isAlnumOrSpace) {
+    if (e.code === 'KeyI' && e.altKey && (e.metaKey || e.ctrlKey) && !e.shiftKey) return false
+    return true
+  }
+  if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !isTextTarget(e.target) && (e.key === 'd' || e.key === 'u' || e.key === 'e' || e.key === 'y')) return true
   if (!(e.metaKey || e.ctrlKey) || e.altKey) return false
   const k = typeof e.key === 'string' ? e.key.toLowerCase() : ''
-  if (k === 'k' || k === 'f' || k === 'r' || k === 'd' || k === 'o' || k === 'enter') return true
-  if (k >= '1' && k <= '7') return true
+  if (k === 'd' && e.ctrlKey && !e.metaKey && isTextTarget(e.target)) return false
+  if (k === ',' || k === 'k' || k === 'f' || k === 'r' || k === 'd' || k === 'o' || k === 'enter') return true
+  if (k >= '0' && k <= '7') return true
   if (k === 'z' && !isTextTarget(e.target)) return true
-  if (e.shiftKey && (k === 'l' || k === 'm')) return true
   return false
 }
+const isRepeatAllowed = e =>
+  e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'PageUp' || e.key === 'PageDown'
+  || e.key === 'j' || e.key === 'k' || e.key === 'J' || e.key === 'K'
+  || (e.ctrlKey && (e.key === 'd' || e.key === 'u' || e.key === 'e' || e.key === 'y'))
 const keyCode = key => key === 'Enter' ? 13
   : key === 'Backspace' ? 127
   : key === 'Delete' ? 63272
@@ -204,8 +246,8 @@ replaceOnce(
     if (isAppChord(e)) {
       e.preventDefault()
       setClass('pointer-focus', false)
-      const ch = keyCode(e.key) || e.key.toLowerCase().codePointAt(0)
-      if (!e.repeat) send(ev.key, modBits(e), ch)
+      const ch = chordKeyCode(e)
+      if (!e.repeat || isRepeatAllowed(e)) send(ev.key, chordModBits(e), ch)
       return
     }
     if (e.metaKey || e.altKey || e.ctrlKey) return
@@ -235,14 +277,14 @@ replaceOnce(
     if (code || isNavKey(e.key)) setClass('pointer-focus', false)
     if (code) {
       e.preventDefault()
-      if (!e.repeat || e.key === 'ArrowUp' || e.key === 'ArrowDown') send(ev.key, modBits(e), code)
+      if (!e.repeat || isRepeatAllowed(e)) send(ev.key, modBits(e), code)
       else if (wasPointer) send(ev.key, 0, 0)
       return
     }
     if (typeof e.key === 'string' && e.key.length === 1) {
       e.preventDefault()
       setClass('pointer-focus', false)
-      if (!e.repeat) send(ev.key, modBits(e), e.key.codePointAt(0))
+      if (!e.repeat || isRepeatAllowed(e)) send(ev.key, modBits(e), e.key.codePointAt(0))
       else if (wasPointer) send(ev.key, 0, 0)
       return
     }
@@ -256,8 +298,8 @@ replaceOnce(
   `      if (e.defaultPrevented || e.isComposing) return
       if (isAppChord(e)) {
         e.preventDefault()
-        const ch = keyCode(e.key) || e.key.toLowerCase().codePointAt(0)
-        if (!e.repeat) send(ev.key, modBits(e), ch)
+        const ch = chordKeyCode(e)
+        if (!e.repeat || isRepeatAllowed(e)) send(ev.key, chordModBits(e), ch)
         return
       }
       if (!noMod) return
@@ -270,10 +312,15 @@ replaceOnce(
 
 replaceOnce(
   hostPath,
+  "if (e.key === 'PageDown' || e.key === 'PageUp') {",
+  "if (false && (e.key === 'PageDown' || e.key === 'PageUp')) {"
+)
+replaceOnce(
+  hostPath,
   "      } else if (typeof e.key === 'string' && e.key.length === 1) {",
   `      } else if (keyCode(e.key)) {
         e.preventDefault()
-        send(ev.key, modBits(e), keyCode(e.key))
+        if (!e.repeat || isRepeatAllowed(e)) send(ev.key, modBits(e), keyCode(e.key))
       } else if (typeof e.key === 'string' && e.key.length === 1) {`
 )
 
@@ -331,4 +378,18 @@ replaceOnce(
   hostPath,
   'if (targetUsable && syncedFocus !== nextFocus && activeWasOwned) {',
   'if (targetUsable && syncedFocus !== nextFocus && (activeWasOwned || (focusMoved && (!active || active === document.body)))) {'
+)
+replaceOnce(
+  hostPath,
+  `  if (errEl) {
+    errEl.hidden = false
+    errEl.textContent = err?.message ?? String(err)
+  }`,
+  `  if (errEl) {
+    errEl.hidden = false
+    const msgEl = errEl.querySelector('.err-msg')
+    const txt = 'Email To-Dos could not start. Reload the page to try again.'
+    if (msgEl) msgEl.textContent = txt
+    else errEl.textContent = txt
+  }`
 )

@@ -12,7 +12,7 @@ case "$os" in
   Darwin) platform="macos" ;;
   Linux) platform="linux" ;;
   *)
-    echo "Unsupported OS: $os (build on Windows with apps/blood-todos/build.sh --release)" >&2
+    echo "Unsupported OS: $os (build on Windows with clients/blood-todos/build.sh --release)" >&2
     exit 1
     ;;
 esac

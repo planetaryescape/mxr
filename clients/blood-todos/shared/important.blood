@@ -2,7 +2,7 @@ namespace todos_shared
 
 priv fn important_level_ink(level: str, p: Palette) -> ui.Color {
     if level == "urgent" { return p.danger }
-    p.warn
+    p.accent
 }
 
 priv fn important_home_label(home: str) -> str {
@@ -15,10 +15,7 @@ priv fn important_home_label(home: str) -> str {
     sentence_case(home)
 }
 
-priv fn important_home_ink(home: str, p: Palette) -> ui.Color {
-    if home == "messages" { return p.later }
-    if home == "updates" || home == "notices" { return p.accent }
-    if home == "todos" { return p.warn }
+priv fn important_home_ink(_home: str, p: Palette) -> ui.Color {
     p.secondary
 }
 
@@ -86,7 +83,7 @@ priv fn draw_important_row(
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
     let rail_st = v.style(ui.Style {
-        bg: .Some(if selected { accent } else if item.level == "urgent" { p.danger.with_alpha(0.7) } else { ui.Color.clear() })
+        bg: .Some(if item.level == "urgent" { p.danger.with_alpha(0.85) } else { ui.Color.clear() })
         transition: .Curve(ui.motion.SWIFT.enter)
     })
     let sender = important_sender_label(item)
@@ -98,9 +95,9 @@ priv fn draw_important_row(
     let date_st = aligned_style(mut v, if item.level == "urgent" { p.danger } else { p.muted }, 11.0, ui.FACE_TABULAR_MONO, .Right)
     let date_w = if date_text.is_empty() { 0.0 } else { v.measure_text(date_text, ui.Font.sized(11.0, ui.FACE_TABULAR_MONO)) + 6.0 }
     let main_w = std.num.max<f32>(140.0, width - 54.0)
-    let sender_chars = ((main_w - date_w - 28.0) / 7.4).to_u64()
+    let sender_chars = (std.num.max<f32>(48.0, main_w - date_w - 28.0) / 7.4).to_u64()
     let subj_chars = (main_w / 6.9).to_u64()
-    let why_chars = ((main_w - 84.0) / 5.7).to_u64()
+    let why_chars = (std.num.max<f32>(48.0, main_w - 84.0) / 5.7).to_u64()
     let spoken = "${sender}: ${item.subject}"
 
     v.col("imp_${item.message_id}", ui.Box { w: .Fill }) { mut v =>
@@ -113,13 +110,11 @@ priv fn draw_important_row(
                 let pad = ui.Insets { left: 15.0, top: 10.0, right: 18.0, bottom: 10.0, specified: true }
                 v.row("body", ui.Box { w: .Fill, align: .Start, gap: 10.0, pad }) { mut v =>
                     v.col("dot_col", ui.Box { w: .Fixed { pt: 10.0 }, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
-                        let dot_st = if unread {
-                            v.style(ui.Style { bg: .Some(accent), corners: .Circle })
-                        } else {
-                            v.style(ui.Style { border: .Some(p.border_strong), border_w: 1.2, corners: .Circle })
+                        if unread {
+                            let dot_st = v.style(ui.Style { bg: .Some(accent), corners: .Circle })
+                            v.rect("unread", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
+                            v.decorative()
                         }
-                        v.rect("unread", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
-                        v.decorative()
                     }
                     v.col("main", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
                         v.row("head", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
@@ -173,14 +168,7 @@ fn draw_important_list(
             return
         }
         if !s.important_error.is_empty() && s.important.items.is_empty() {
-            let wrap_st = v.style(ui.Style { pad: ui.Insets.xy(36.0, 52.0), fade_enter: true, enter_dy: 8.0 })
-            let title_st = aligned_style(mut v, p.text, 18.0, ui.FACE_SEMIBOLD, .Center)
-            let detail_st = aligned_style(mut v, p.secondary, 13.5, ui.FACE_REGULAR, .Center)
-            v.col("imp_error", ui.Box { w: .Fill, gap: 12.0, align: .Center, style: wrap_st }) { mut v =>
-                v.text_box("title", "Could not load important emails", .Fill, .Hug, title_st)
-                v.text_box("detail", s.important_error, .Fill, .Hug, detail_st)
-                draw_button(mut v, "retry", "Try again", .Primary, .Fixed { pt: 112.0 }, true, p, .Refresh)
-            }
+            draw_error_state(mut v, s, "Could not load important emails", s.important_error, s.important_diagnosis, width, p)
             return
         }
         if visible.is_empty() {
@@ -210,7 +198,6 @@ fn draw_important_list(
         }
         let header_st = text_style(mut v, p.muted, 11.0, ui.FACE_SEMIBOLD)
         let count_st = text_style(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO)
-        let dot_st = v.style(ui.Style { bg: .Some(p.warn), corners: .Circle })
         let pad = ui.Insets { left: 18.0, top: 14.0, right: 18.0, bottom: 6.0, specified: true }
         let total = s.effective_important_total()
         let label = if total > visible.len() && s.search.trim().is_empty() {
@@ -219,8 +206,6 @@ fn draw_important_list(
             "${visible.len()}"
         }
         v.row("imp_section", ui.Box { w: .Fill, align: .Center, gap: 7.0, pad }) { mut v =>
-            v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: dot_st })
-            v.decorative()
             v.text("title", "IMPORTANT EMAILS", header_st)
             v.text("count", label, count_st)
         }
@@ -240,6 +225,7 @@ fn draw_important_detail(
     s: AppState,
     item: ImportantEmail,
     width: f32,
+    show_back: bool,
     p: Palette,
 ) {
     let unread = s.is_email_unread(item)
@@ -255,12 +241,18 @@ fn draw_important_detail(
     let why_body_st = text_style(mut v, p.text, 13.0, ui.FACE_REGULAR)
     let edge_st = v.style(ui.Style { bg: .Some(accent), corners: .Capsule })
 
-    let narrow = width < 405.0
+    let narrow = width < 460.0
+    let compact = width < 410.0
     let h_pad: f32 = if narrow { 16.0 } else { 20.0 }
     v.col("imp_detail", ui.Box { w: .Fill, h: .Fill, style: panel_st }) { mut v =>
-        v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { left: h_pad, top: 10.0, right: 16.0, bottom: 4.0, specified: true } }) { mut v =>
-            draw_pill(mut v, "lvl", level_label, accent, p)
-            v.text("sep", "·", sep_st)
+        v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad: ui.Insets { left: if show_back { 12.0 } else { h_pad }, top: 10.0, right: 16.0, bottom: 4.0, specified: true } }) { mut v =>
+            if show_back {
+                draw_button(mut v, "back_list", "← List", .Quiet, .Hug, true, p, .PhoneBackToList)
+            }
+            if item.level == "urgent" {
+                draw_pill(mut v, "lvl", level_label, accent, p)
+                v.text("sep", "·", sep_st)
+            }
             v.text("home", important_home_label(home), home_st)
             if starred {
                 draw_star_glyph(mut v, "st", true, p.warn)
@@ -268,21 +260,30 @@ fn draw_important_detail(
             v.space()
             draw_button(mut v, "expand", if narrow { "Full screen" } else { "Full screen  O" }, .Quiet, .Hug, true, p, .OpenEmailSheet)
         }
-        v.row("actions", ui.Box { w: .Fill, align: .Center, gap: 4.0, pad: ui.Insets { left: h_pad, top: 2.0, right: 16.0, bottom: 10.0, specified: true } }) { mut v =>
-            draw_button(mut v, "archive", if narrow { "Archive" } else { "Archive  E" }, .Primary, .Fixed { pt: if narrow { 82.0 } else { 98.0 } }, true, p, .ArchiveSelectedEmail)
-            draw_button(mut v, "add_todo", if narrow { "To-do" } else { "To-do  A" }, .Plain, .Hug, true, p, .OpenAddTodoSheet)
-            draw_button(mut v, "read", if narrow { if unread { "Read" } else { "Unread" } } else if unread { "Read  U" } else { "Unread  U" }, .Quiet, .Hug, true, p, .ToggleSelectedEmailRead)
-            draw_button(mut v, "star", if starred { "Unstar" } else if narrow { "Star" } else { "Star  S" }, .Quiet, .Hug, true, p, .ToggleSelectedEmailStar)
-            draw_button(mut v, "snooze", if narrow { "Snooze" } else { "Snooze  B" }, .Quiet, .Hug, true, p, .OpenSnoozePicker)
+        if compact {
+            v.col("actions", ui.Box { w: .Fill, gap: 4.0, pad: ui.Insets { left: h_pad, top: 2.0, right: 16.0, bottom: 10.0, specified: true } }) { mut v =>
+                v.row("a1", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                    draw_button(mut v, "archive", "Archive", .Primary, .Fixed { pt: 88.0 }, true, p, .ArchiveSelectedEmail)
+                    draw_button(mut v, "add_todo", "Add to-do", .Plain, .Hug, true, p, .OpenAddTodoSheet)
+                    draw_button(mut v, "snooze", "Snooze", .Quiet, .Hug, true, p, .OpenSnoozePicker)
+                }
+                v.row("a2", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                    draw_button(mut v, "read", if unread { "Mark read" } else { "Mark unread" }, .Quiet, .Hug, true, p, .ToggleSelectedEmailRead)
+                    draw_button(mut v, "star", if starred { "Unstar" } else { "Star" }, .Quiet, .Hug, true, p, .ToggleSelectedEmailStar)
+                }
+            }
+        } else {
+            v.row("actions", ui.Box { w: .Fill, align: .Center, gap: 4.0, pad: ui.Insets { left: h_pad, top: 2.0, right: 16.0, bottom: 10.0, specified: true } }) { mut v =>
+                draw_button(mut v, "archive", if narrow { "Archive" } else { "Archive  E" }, .Primary, .Fixed { pt: if narrow { 82.0 } else { 98.0 } }, true, p, .ArchiveSelectedEmail)
+                draw_button(mut v, "add_todo", if narrow { "To-do" } else { "To-do  A" }, .Plain, .Hug, true, p, .OpenAddTodoSheet)
+                draw_button(mut v, "read", if narrow { if unread { "Read" } else { "Unread" } } else if unread { "Read  U" } else { "Unread  U" }, .Quiet, .Hug, true, p, .ToggleSelectedEmailRead)
+                draw_button(mut v, "star", if starred { "Unstar" } else if narrow { "Star" } else { "Star  S" }, .Quiet, .Hug, true, p, .ToggleSelectedEmailStar)
+                draw_button(mut v, "snooze", if narrow { "Snooze" } else { "Snooze  B" }, .Quiet, .Hug, true, p, .OpenSnoozePicker)
+            }
         }
         draw_divider(mut v, "rule", p)
         v.scroll("imp_page_${item.message_id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            let page_st = v.style(ui.Style {
-                fade_enter: true
-                enter_dy: 4.0
-                transition: .Curve(ui.motion.GLIDE.enter)
-            })
-            v.col("page", ui.Box { w: .Fill, gap: 18.0, pad: ui.Insets.xy(h_pad, 18.0), style: page_st }) { mut v =>
+            v.col("page", ui.Box { w: .Fill, gap: 18.0, pad: ui.Insets.xy(h_pad, 18.0) }) { mut v =>
                 if !item.why.trim().is_empty() {
                     v.row("why_block", ui.Box { w: .Fill, gap: 11.0 }) { mut v =>
                         v.rect("edge", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fill, style: edge_st })

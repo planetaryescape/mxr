@@ -5,6 +5,11 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/../.." && pwd)"
 cd "$here"
 
+release_flags=()
+if [[ "${1:-}" == "--release" || "${BLOOD_RELEASE:-0}" == "1" ]]; then
+    release_flags=(--release --opt z --lto thin)
+fi
+
 export PATH="$HOME/.blood/bin:/opt/homebrew/opt/lld/bin:$PATH"
 if [[ -x "/opt/homebrew/opt/lld/bin/wasm-ld" && -z "${BLOOD_WASM_LD:-}" ]]; then
     export BLOOD_WASM_LD="/opt/homebrew/opt/lld/bin/wasm-ld"
@@ -16,13 +21,20 @@ blood pkg lock --offline 2>/dev/null || blood pkg lock
 blood check
 blood test
 
-blood build todos_native.main -o dist/email-todos-macos
+os_name="$(uname -s)"
+if [[ "$os_name" == "Darwin" ]]; then
+    blood build todos_native.main "${release_flags[@]}" -o dist/email-todos-macos
 
-app_dir="dist/Email To-Dos.app"
-rm -rf "$app_dir"
-mkdir -p "$app_dir/Contents/MacOS"
-cp dist/email-todos-macos "$app_dir/Contents/MacOS/email-todos-macos"
-cat > "$app_dir/Contents/Info.plist" <<'EOF'
+    app_dir="dist/Email To-Dos.app"
+    rm -rf "$app_dir"
+    mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
+    cp dist/email-todos-macos "$app_dir/Contents/MacOS/email-todos-macos"
+
+    if [[ -f packaging/AppIcon.icns ]]; then
+        cp packaging/AppIcon.icns "$app_dir/Contents/Resources/AppIcon.icns"
+    fi
+
+    cat > "$app_dir/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -31,6 +43,8 @@ cat > "$app_dir/Contents/Info.plist" <<'EOF'
   <string>en</string>
   <key>CFBundleExecutable</key>
   <string>email-todos-macos</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>com.bhekani.mxr.blood-todos</string>
   <key>CFBundleInfoDictionaryVersion</key>
@@ -43,6 +57,8 @@ cat > "$app_dir/Contents/Info.plist" <<'EOF'
   <string>0.1.0</string>
   <key>CFBundleVersion</key>
   <string>1</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key>
   <string>15.0</string>
   <key>NSHighResolutionCapable</key>
@@ -50,8 +66,13 @@ cat > "$app_dir/Contents/Info.plist" <<'EOF'
 </dict>
 </plist>
 EOF
+    printf 'Built native macOS app: %s\n' "$here/$app_dir"
+else
+    blood build todos_native.main "${release_flags[@]}" -o dist/email-todos
+    printf 'Built native binary: %s\n' "$here/dist/email-todos"
+fi
 
-blood build todos_web --cdylib --target wasm32-unknown-unknown -o dist/web/surface.wasm
+blood build todos_web --cdylib --target wasm32-unknown-unknown "${release_flags[@]}" -o dist/web/surface.wasm
 
 pkgs_dir="$repo_root/.blood/pkgs"
 if [[ ! -d "$pkgs_dir" ]]; then
@@ -70,5 +91,4 @@ cp -f web-host/{index.html,bridge.js,sound.js,strokes.js} dist/web/
 chmod u+w dist/web/*.js dist/web/*.wgsl dist/web/*.html
 node web-host/patch-host.mjs dist/web
 
-printf 'Built native macOS app: %s\n' "$here/$app_dir"
 printf 'Built web Wasm bundle: %s\n' "$here/dist/web"

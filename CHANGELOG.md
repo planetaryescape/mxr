@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.368](https://github.com/planetaryescape/mxr/compare/v0.6.367...v0.6.368) (2026-12-23)
+
+
+### Features
+
+* **protocol:** export daemon IPC JSON schema to sdks/ipc-schema.json ([#1387](https://github.com/planetaryescape/mxr/issues/1387)) ([42bb000](https://github.com/planetaryescape/mxr/commit/42bb000f3a2d7a324f021b3020db2309ef66bd6f))
+
+
+### Bug Fixes
+
+* connect SDK apps to the installed mxr and close open gaps ([#1388](https://github.com/planetaryescape/mxr/issues/1388)) ([76fbd88](https://github.com/planetaryescape/mxr/commit/76fbd883cd8ac0ba69b74d36cad1778b46e6aae5))
+
 ## [0.6.367](https://github.com/planetaryescape/mxr/compare/v0.6.366...v0.6.367) (2026-12-23)
 
 

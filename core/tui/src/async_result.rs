@@ -192,8 +192,43 @@ pub(crate) enum AsyncResult {
     SweepPreview(Result<crate::app::PendingSweepConfirm, MxrError>),
     PlaceSwept(Result<(u32, Vec<String>), MxrError>),
     CalendarInvites(Result<Vec<mxr_sdk::types::CalendarInviteData>, MxrError>),
-    VoiceSourceOpened(u64, Result<Envelope, MxrError>),
-    InviteEnvelopeOpened(Result<Envelope, MxrError>),
+    VoiceSourceOpened(u64, Result<(Envelope, Option<MessageBody>), MxrError>),
+    InviteEnvelopeOpened(Result<(Envelope, Option<MessageBody>), MxrError>),
+    EmailPrefetched {
+        message_id: MessageId,
+        envelope: Option<Envelope>,
+        body: Option<MessageBody>,
+    },
+    WarmMessages(
+        Box<(
+            mxr_sdk::types::MessagesData,
+            Option<mxr_sdk::types::ModeGuideData>,
+        )>,
+    ),
+    WarmTodoRunway(
+        Box<(
+            mxr_sdk::types::TodoRunwayData,
+            Option<mxr_sdk::types::ModeGuideData>,
+        )>,
+    ),
+    WarmUpdates(
+        Box<(
+            mxr_sdk::types::UpdatesDigestData,
+            Option<mxr_sdk::types::ModeGuideData>,
+        )>,
+    ),
+    WarmReadingEdition(
+        Box<(
+            mxr_sdk::types::ReadingEditionData,
+            Option<mxr_sdk::types::ModeGuideData>,
+        )>,
+    ),
+    WarmRecordsLedger(
+        Box<(
+            mxr_sdk::types::RecordLedgerData,
+            Option<mxr_sdk::types::ModeGuideData>,
+        )>,
+    ),
     RecordsLedger(
         Result<
             Box<(
@@ -209,8 +244,11 @@ pub(crate) enum AsyncResult {
     RecordsExport(Result<Box<mxr_sdk::types::RecordExportData>, MxrError>),
     RecordFixPreview(Result<Box<mxr_sdk::types::RecordChangeData>, MxrError>),
     RecordFilePreview(Result<Box<mxr_sdk::types::RecordChangeData>, MxrError>),
-    RecordEnvelopeOpened(Result<Envelope, MxrError>),
-    TodoEnvelopeOpened(Result<Envelope, MxrError>, Option<String>),
+    RecordEnvelopeOpened(Result<(Envelope, Option<MessageBody>), MxrError>),
+    TodoEnvelopeOpened(
+        Result<(Envelope, Option<MessageBody>), MxrError>,
+        Option<String>,
+    ),
     Briefing(Result<mxr_sdk::types::ThreadBriefingData, MxrError>),
     Whois(Result<mxr_sdk::types::EntityExplanationData, MxrError>),
     Expert(Result<Vec<mxr_sdk::types::ExpertSuggestionData>, MxrError>),

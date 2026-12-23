@@ -289,6 +289,9 @@ impl App {
             return;
         };
         let pinned = !line.latest_message_pinned;
+        self.mailbox
+            .updates_page
+            .set_message_pinned(&message_id, pinned);
         self.queue_mutation(
             Command::PinMessages(ops::PinMessages {
                 message_ids: vec![message_id.clone()],

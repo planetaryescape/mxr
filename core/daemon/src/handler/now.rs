@@ -89,6 +89,16 @@ where
         return Ok(snapshot);
     }
 
+    let _snapshot_guard = state.mode_cache.lock_snapshot_build().await;
+    let changes = state.store.change_feed().seq();
+    if let Some(snapshot) =
+        state
+            .mode_cache
+            .shared_snapshot(account_id, accounts, &offset, now.timestamp(), changes)
+    {
+        return Ok(snapshot);
+    }
+
     let inbox_and_digest = async {
         let mut inbox = inbox_modes(state, accounts).await?;
         let scope = super::updates_digest::Scope {

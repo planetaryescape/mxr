@@ -841,18 +841,18 @@ const results = await mxr.get("/api/v1/mail/search", {
 
 ## Generating a typed client
 
+For TypeScript or Rust, start with the first-party SDKs before generating code
+from OpenAPI: `mxr-sdk` on npm (`sdks/typescript`) speaks this HTTP bridge, and
+[`mxr-sdk` on crates.io](/guides/public-rust-crates/#build-an-app-on-mxr-with-the-rust-sdk)
+(`sdks/rust`) speaks the daemon IPC protocol directly. For Python or other
+languages, generate a client from `/api/v1/openapi.json`:
+
 ```bash
 curl -H "Authorization: Bearer $MXR_TOKEN" \
   "$MXR_BASE/api/v1/openapi.json" > spec.json
 
-# TypeScript
-npx openapi-typescript spec.json -o src/api.generated.ts
-
 # Python
 openapi-generator generate -i spec.json -g python -o ./mxr-py
-
-# Rust
-openapi-generator generate -i spec.json -g rust -o ./mxr-rs
 ```
 
 ## See also

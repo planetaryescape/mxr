@@ -78,13 +78,15 @@ pub(crate) fn with_unified_system_counts(
 }
 
 pub(crate) async fn load_labels(mxr: &Mxr) -> Result<Vec<Label>, Error> {
-    let labels = mxr.call(ops::ListLabels::new()).await?;
-    let Ok(all) = mxr.call(ops::ListLabels::new().all_accounts(true)).await else {
+    let (labels, all, counts) = tokio::join!(
+        mxr.call(ops::ListLabels::new()),
+        mxr.call(ops::ListLabels::new().all_accounts(true)),
+        mxr.call(ops::SystemMailboxCounts::new()),
+    );
+    let labels = labels?;
+    let Ok(all) = all else {
         return Ok(labels);
     };
-    let counts = mxr
-        .call(ops::SystemMailboxCounts::new())
-        .await
-        .unwrap_or_default();
+    let counts = counts.unwrap_or_default();
     Ok(sidebar_labels_across_accounts(labels, Some(&all), &counts))
 }

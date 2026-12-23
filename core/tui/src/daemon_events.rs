@@ -58,7 +58,11 @@ pub(super) fn handle_daemon_event(app: &mut App, event: DaemonEvent) {
             messages_synced,
         } => {
             app.mailbox.pending_labels_refresh = true;
-            app.mailbox.pending_all_envelopes_refresh = true;
+            if !app.mailbox.all_envelopes.is_empty()
+                || app.mailbox.mailbox_view == crate::app::MailboxView::Messages
+            {
+                app.mailbox.pending_all_envelopes_refresh = true;
+            }
             app.mailbox.pending_subscriptions_refresh = true;
             app.refresh_places();
             if app.mailbox.mailbox_view == crate::app::MailboxView::Todo {
@@ -275,10 +279,11 @@ pub(crate) fn refresh_after_event_gap(app: &mut App) {
     queue_active_list_fetch(app);
 }
 
-/// The task worker runs requests in order, so the startup mail lists wait
-/// until the Now request is queued ahead of them.
 pub(crate) fn release_deferred_startup_mail_lists(app: &mut App) {
     if !app.mailbox.startup_mail_lists_deferred || app.mailbox.now_page.pending_refresh {
+        return;
+    }
+    if app.mailbox.mailbox_view != crate::app::MailboxView::Messages {
         return;
     }
     app.mailbox.startup_mail_lists_deferred = false;
@@ -611,7 +616,7 @@ mod tests {
     use mxr_sdk::types::DaemonEvent;
 
     #[test]
-    fn startup_mail_lists_queue_only_after_the_now_request() {
+    fn startup_mail_lists_stay_lazy_while_viewing_now_and_load_for_mail_list() {
         let mut app = App::new();
         let inbox = mxr_core::LabelId::new();
         app.mailbox.startup_inbox_label = Some(inbox.clone());
@@ -624,6 +629,12 @@ mod tests {
         assert_eq!(app.mailbox.pending_label_fetch, None);
 
         app.mailbox.now_page.pending_refresh = false;
+        release_deferred_startup_mail_lists(&mut app);
+        assert!(!app.mailbox.pending_all_envelopes_refresh);
+        assert_eq!(app.mailbox.pending_label_fetch, None);
+        assert!(app.mailbox.startup_mail_lists_deferred);
+
+        app.mailbox.mailbox_view = crate::app::MailboxView::Messages;
         release_deferred_startup_mail_lists(&mut app);
         assert!(app.mailbox.pending_all_envelopes_refresh);
         assert_eq!(app.mailbox.pending_label_fetch, Some(inbox));

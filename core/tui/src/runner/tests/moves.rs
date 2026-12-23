@@ -240,6 +240,123 @@ fn a_not_sure_question_answers_through_x_then_asks_about_the_sender_once() {
 }
 
 #[test]
+fn a_not_sure_row_advertises_opening_and_moves_from_the_opened_email() {
+    let mut app = now_with_questions();
+    app.mailbox.selected_index = 1;
+    let first = match app.selected_now_row() {
+        Some(NowRow::NotSure(question)) => question.clone(),
+        other => panic!("expected a question, got {other:?}"),
+    };
+
+    let hints = app
+        .mode_strip_hints()
+        .expect("not-sure row should show a key strip");
+    assert!(
+        hints
+            .iter()
+            .any(|(key, label)| key == "o" && label == "Email"),
+        "missing open-email hint in {hints:?}"
+    );
+    assert!(
+        hints
+            .iter()
+            .any(|(key, label)| key == "X" && label == "Move"),
+        "missing move hint in {hints:?}"
+    );
+
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(
+        app.mailbox.pending_invite_open,
+        Some(first.message_id.clone())
+    );
+    app.mailbox.pending_invite_open = None;
+
+    press(&mut app, KeyCode::Char('o'));
+    assert_eq!(
+        app.mailbox.pending_invite_open,
+        Some(first.message_id.clone())
+    );
+    app.mailbox.pending_invite_open = None;
+
+    let mut env = make_test_envelopes(1).remove(0);
+    env.id = first.message_id.clone();
+    env.thread_id = first.thread_id.clone();
+    env.subject = first.subject.clone();
+    app.open_invite_envelope(env);
+    assert_eq!(app.mailbox.active_pane, ActivePane::MessageView);
+    assert_eq!(app.mailbox.layout_mode, LayoutMode::FullScreen);
+
+    press(&mut app, KeyCode::Char('X'));
+    let menu = app.mailbox.trust.move_menu.as_ref().expect("move menu");
+    assert!(
+        menu.not_sure,
+        "opened not-sure email keeps not_sure context"
+    );
+    press(&mut app, KeyCode::Char('u'));
+    assert_eq!(app.mailbox.active_pane, ActivePane::MailList);
+    assert_eq!(app.mailbox.layout_mode, LayoutMode::TwoPane);
+    assert_eq!(
+        app.mailbox
+            .now_page
+            .arrivals
+            .as_ref()
+            .unwrap()
+            .not_sure
+            .len(),
+        1
+    );
+    assert_eq!(
+        queued(&app).iter().filter_map(moved).collect::<Vec<_>>(),
+        vec![(
+            first.message_id,
+            ModeKindData::Updates,
+            false,
+            Some("not_sure")
+        )]
+    );
+}
+
+#[test]
+fn prefetch_candidates_include_focused_and_top_not_sure_messages_until_cached() {
+    let mut app = now_with_questions();
+    app.mailbox.selected_index = 1;
+    let first_id = match app.selected_now_row() {
+        Some(NowRow::NotSure(q)) => q.message_id.clone(),
+        other => panic!("expected not_sure row, got {other:?}"),
+    };
+    let candidates = app.prefetch_candidates();
+    assert_eq!(candidates.len(), 2);
+    assert_eq!(candidates[0], first_id);
+
+    let mut env = make_test_envelopes(1).remove(0);
+    env.id = first_id.clone();
+    app.cache_envelope(env);
+    app.mailbox.body_cache.insert(
+        first_id.clone(),
+        mxr_core::MessageBody {
+            message_id: first_id.clone(),
+            text_plain: Some("hello".into()),
+            text_html: None,
+            attachments: Vec::new(),
+            fetched_at: Utc::now(),
+            metadata: Default::default(),
+        },
+    );
+    let after = app.prefetch_candidates();
+    assert_eq!(after.len(), 1);
+    assert!(!after.contains(&first_id));
+}
+
+#[test]
+fn mutation_failure_refreshes_active_mode_for_optimistic_rollback() {
+    let mut app = now_with_questions();
+    app.mailbox.now_page.pending_refresh = false;
+    app.refresh_mailbox_after_mutation_failure();
+    assert!(app.mailbox.now_page.pending_refresh);
+    assert!(app.mailbox.pending_rail_refresh);
+}
+
+#[test]
 fn an_account_address_change_drops_every_cached_reply_context() {
     let mut app = inbox_app();
     let message = app.mailbox.envelopes[0].id.clone();

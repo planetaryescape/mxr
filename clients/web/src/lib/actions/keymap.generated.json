@@ -14604,6 +14604,15 @@
       ]
     },
     {
+      "id": "now.not-sure",
+      "actions": [
+        "now.open-email",
+        "modes.move",
+        "modes.move-sender",
+        "now.done"
+      ]
+    },
+    {
       "id": "messages",
       "actions": [
         "messages.reply",

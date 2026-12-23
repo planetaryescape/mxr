@@ -270,6 +270,9 @@ impl App {
                 self.mailbox.active_role = None;
                 self.mailbox.pending_role_fetch = None;
                 self.apply(Action::ClearFilter);
+                if self.mailbox.all_envelopes.is_empty() {
+                    self.mailbox.pending_all_envelopes_refresh = true;
+                }
             }
             Action::OpenSubscriptions => {
                 self.mailbox.mailbox_view = MailboxView::Subscriptions;

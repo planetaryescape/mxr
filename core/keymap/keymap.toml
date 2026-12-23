@@ -4678,6 +4678,10 @@ id = "now.item"
 actions = ["now.open", "now.done", "now.open-email"]
 
 [[strip]]
+id = "now.not-sure"
+actions = ["now.open-email", "modes.move", "modes.move-sender", "now.done"]
+
+[[strip]]
 id = "messages"
 actions = ["messages.reply", "messages.got-it", "messages.done", "messages.cycle-filter", "messages.to-do", "messages.pin"]
 

@@ -282,6 +282,13 @@ impl App {
         link: bool,
         domain: Option<String>,
     ) {
+        self.mailbox.reading_page.set_later(&key, later);
+        if self.mailbox.mailbox_view == MailboxView::Reading {
+            self.mailbox.selected_index = self
+                .mailbox
+                .selected_index
+                .min(self.mailbox.reading_page.row_count().saturating_sub(1));
+        }
         self.queue_mutation(
             Command::SetReadingLater(ops::SetReadingLater {
                 item_keys: vec![key.clone()],

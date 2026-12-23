@@ -157,8 +157,9 @@ pub(crate) async fn prefetch_pdfs(state: &AppState) -> u32 {
 }
 
 pub(crate) async fn prefetch_pdfs_within(state: &AppState, budget: u64, max_file: u64) -> u32 {
-    let used = match state.store.record_pdfs_on_disk().await {
-        Ok((bytes, _)) => u64::try_from(bytes).unwrap_or(0),
+    let _prefetch_guard = state.attachment_prefetch.lock().await;
+    let used = match state.store.cached_attachments_bytes().await {
+        Ok(bytes) => u64::try_from(bytes).unwrap_or(0),
         Err(error) => {
             tracing::warn!(%error, "record PDF budget check failed");
             return 0;

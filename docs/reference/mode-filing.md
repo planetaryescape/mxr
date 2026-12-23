@@ -21,7 +21,7 @@ Parcel trackers have no single source email to label.
 
 ## Current evidence predicate
 
-`EXTERNAL_FILING` in `crates/store/src/message_events.rs` requires:
+`EXTERNAL_FILING` in `core/store/src/message_events.rs` requires:
 
 - An inbox-removal event (`unlabeled` or `archived`) attributed to `sync`.
 - No later relevant inbox transition for that message and label, from any source.
@@ -40,7 +40,7 @@ list. Check both direct membership and the actual digest/edition projection.
 
 ## Write paths
 
-`replace_message_labels_tx` in `crates/store/src/message.rs` compares old and new
+`replace_message_labels_tx` in `core/store/src/message.rs` compares old and new
 inbox membership and records any transition in the same transaction as the label
 replacement. `set_message_labels` passes its actual event source; batched
 `apply_sync_upserts` passes `Sync`. Both callers take `BEGIN IMMEDIATE` before

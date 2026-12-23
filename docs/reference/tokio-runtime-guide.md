@@ -6,10 +6,10 @@ Read this before adding parallelism, background loops, or blocking work. The goa
 
 Current in-repo examples:
 
-- Runtime entry: [`crates/daemon/src/main.rs`](../../crates/daemon/src/main.rs)
-- Background account loops: [`crates/daemon/src/loops.rs`](../../crates/daemon/src/loops.rs)
-- Concurrent IPC request handling: [`crates/daemon/src/server.rs`](../../crates/daemon/src/server.rs)
-- Blocking image decode offload: [`crates/tui/src/terminal_images.rs`](../../crates/tui/src/terminal_images.rs)
+- Runtime entry: [`core/daemon/src/main.rs`](../../core/daemon/src/main.rs)
+- Background account loops: [`core/daemon/src/loops.rs`](../../core/daemon/src/loops.rs)
+- Concurrent IPC request handling: [`core/daemon/src/server.rs`](../../core/daemon/src/server.rs)
+- Blocking image decode offload: [`core/tui/src/terminal_images.rs`](../../core/tui/src/terminal_images.rs)
 
 ## Core mental model
 
@@ -239,7 +239,7 @@ Examples:
 
 Use `tokio::task::spawn_blocking`.
 
-We already do this correctly for terminal image decode in [`crates/tui/src/terminal_images.rs`](../../crates/tui/src/terminal_images.rs).
+We already do this correctly for terminal image decode in [`core/tui/src/terminal_images.rs`](../../core/tui/src/terminal_images.rs).
 
 ```rust
 let decoded = tokio::task::spawn_blocking(move || decode_image(path)).await??;

@@ -4,7 +4,7 @@ Status: logged, not fixed. No known occurrence.
 
 ## What
 
-`apply_mutation_batch` (`crates/daemon/src/handler/mutations.rs`) loads
+`apply_mutation_batch` (`core/daemon/src/handler/mutations.rs`) loads
 every envelope of the batch up front and builds each message's undo
 snapshot from that copy, before `apply_mutation_to_envelope` takes the
 account's provider lock (`state.acquire_provider_operation`). A mutation

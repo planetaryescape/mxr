@@ -4,7 +4,7 @@ Two behaviours differ from the lexical index on purpose, and one limitation of p
 
 ## Search `+c++` matches the word `c`; rules match the literal `c++`
 
-The index cuts query terms on non-alphanumeric characters (`tokenize_text_value` in `crates/search/src/query_builder.rs`), so `+c++` searches the token `c` and finds any mail with the word "c". A rule's `c++` matches the literal text `c++`, as `+c++` in a rule does too (`StringMatch::whole_word`). The two forms disagree for the same typed word. Making search keep the raw token needs a mirror field in Tantivy, which means a schema change and a full rebuild on upgrade, for a query that is rare. Until a user reports it, the difference stays.
+The index cuts query terms on non-alphanumeric characters (`tokenize_text_value` in `core/search/src/query_builder.rs`), so `+c++` searches the token `c` and finds any mail with the word "c". A rule's `c++` matches the literal text `c++`, as `+c++` in a rule does too (`StringMatch::whole_word`). The two forms disagree for the same typed word. Making search keep the raw token needs a mirror field in Tantivy, which means a schema change and a full rebuild on upgrade, for a query that is rare. Until a user reports it, the difference stays.
 
 ## Indexing ignores `render.html_command`
 
@@ -16,4 +16,4 @@ A client that pages through results while the index stops or starts can get a pa
 
 ## Very large or structurally complex documents lose their layout on the read side
 
-The read side does not parse a document over the mail-HTML budget in `crates/reader/src/html_limits.rs` (2 MiB, 20,000 tags, 64 attributes in a tag, 20,000 cells, 64 cells in a row, 200,000 grid slots). It shows the tag-stripped text instead, so tables and lists lose their layout. The send side refuses such a document; the read-side gaps in that budget are closed by running every parse in a helper process (`docs/issues/html-render-isolation.md`).
+The read side does not parse a document over the mail-HTML budget in `core/reader/src/html_limits.rs` (2 MiB, 20,000 tags, 64 attributes in a tag, 20,000 cells, 64 cells in a row, 200,000 grid slots). It shows the tag-stripped text instead, so tables and lists lose their layout. The send side refuses such a document; the read-side gaps in that budget are closed by running every parse in a helper process (`docs/issues/html-render-isolation.md`).

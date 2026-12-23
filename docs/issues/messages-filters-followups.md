@@ -8,12 +8,12 @@ while the new filter's query is pending, so the person page unmounts and comes
 back when the answer lands.
 
 Invariant: a filter change within one account keeps the previous answer on
-screen (`placeholderData` in `apps/web/src/features/messages/api.ts`). The
+screen (`placeholderData` in `clients/web/src/features/messages/api.ts`). The
 placeholder only receives the previous query when the observer survives the
 change.
 
 Status: not reproduced in the app's route shape. Probe at `d574d0e29`, with
-`/messages/$threadId` nested under `/messages` as in `apps/web/src/routeTree.gen.ts`:
+`/messages/$threadId` nested under `/messages` as in `clients/web/src/routeTree.gen.ts`:
 the skeleton never shows, the person page stays mounted, and the path becomes
 `/messages` (`MessagesRoute.test.tsx`, nested probe, sampled every 5 ms for 100 ms
 after the click). The existing test mounts `/messages` and `/messages/$threadId`

@@ -2,7 +2,7 @@
 
 Status: deferred from R1b. A decision about classifier signals, so it is not made in the generator rung.
 
-The generated demo's machine and list families (`crates/provider-fake/src/fixtures/scenarios/bulk/`) set no raw headers. The only automation signal they carry is `List-Unsubscribe`, on newsletters and promotions. Real transactional and bulk mail carries more: `Auto-Submitted`, `Precedence`, `List-Id`, `Feedback-ID`, `Authentication-Results`. Today's classifier reads some of these (`mail_evidence.rs`, `mail_kind.rs`), so a corpus without them tests the rules that fall back to the sender's address and body, and understates what the classifier does with real mail.
+The generated demo's machine and list families (`core/provider-fake/src/fixtures/scenarios/bulk/`) set no raw headers. The only automation signal they carry is `List-Unsubscribe`, on newsletters and promotions. Real transactional and bulk mail carries more: `Auto-Submitted`, `Precedence`, `List-Id`, `Feedback-ID`, `Authentication-Results`. Today's classifier reads some of these (`mail_evidence.rs`, `mail_kind.rs`), so a corpus without them tests the rules that fall back to the sender's address and body, and understates what the classifier does with real mail.
 
 After R1b, every remaining who and home miss on the full set is "possible personal mail; no decisive list or automation evidence": the travel senders, spam and the phishing lookalike (blueprint 32, "Baseline: today's classifier on the full set").
 

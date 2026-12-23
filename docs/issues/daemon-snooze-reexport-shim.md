@@ -4,7 +4,7 @@
 
 ## What happens
 
-`crates/daemon/src/snooze.rs` is a `pub use` of `mxr_config::snooze`, kept "for backward
+`core/daemon/src/snooze.rs` is a `pub use` of `mxr_config::snooze`, kept "for backward
 compatibility" according to its deleted header comment.
 
 ## Smallest fix

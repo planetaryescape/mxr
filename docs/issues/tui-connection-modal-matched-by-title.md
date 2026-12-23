@@ -2,7 +2,7 @@
 
 ## Where
 
-`crates/tui/src/app/mod.rs`, `App::set_connection_state`, the `ConnectionState::Connected` branch.
+`core/tui/src/app/mod.rs`, `App::set_connection_state`, the `ConnectionState::Connected` branch.
 
 ## Problem
 

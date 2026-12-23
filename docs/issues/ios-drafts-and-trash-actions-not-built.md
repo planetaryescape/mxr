@@ -2,7 +2,7 @@
 
 **Status:** open · **Severity:** low · **Found:** 2026-12-20
 
-`apps/ios/DESIGN_SPEC.md` designed these actions, but the app does not have them.
+`clients/ios/DESIGN_SPEC.md` designed these actions, but the app does not have them.
 Checked against `origin/main` `22fb1b137`.
 
 ## Drafts changed on two devices

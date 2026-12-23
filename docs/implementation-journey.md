@@ -16,7 +16,7 @@ This document replaces the phased implementation tree under `docs/implementation
 
 Early development used **phase documents** (0 → 4) so agents and contributors could execute dependency-ordered work: each phase ended in something **usable**, not speculative infrastructure. The phases were always **descriptive execution aids**; the **normative** contract for the product is the blueprint, IPC, CLI parity rules.
 
-**Layout note (important for readers of old notes):** Plans referred to crates as `mxr-core`, `mxr-store`, etc. The repo today uses short directory names (`crates/core`, `crates/store`, …) with the **repo-root `mxr` package** as the single install surface. Internal crates are `publish = false`; shipping is `cargo install --git …`, Homebrew, etc. — not publishing twenty crates to crates.io (that multi-crate publish story in old Phase 4 text is **historical**).
+**Layout note (important for readers of old notes):** Plans referred to crates as `mxr-core`, `mxr-store`, etc. The repo today uses short directory names (`core/core`, `core/store`, …) with the **repo-root `mxr` package** as the single install surface. Internal crates are `publish = false`; shipping is `cargo install --git …`, Homebrew, etc. — not publishing twenty crates to crates.io (that multi-crate publish story in old Phase 4 text is **historical**).
 
 ---
 
@@ -28,7 +28,7 @@ Early development used **phase documents** (0 → 4) so agents and contributors 
 
 - **Toolchain:** Pin via `rust-toolchain.toml` so CI and contributors agree on Rust version.
 - **CI:** Warnings-as-errors (`-D warnings`) was the bar early; keep CI representative of “mergeable” even if local iteration is looser.
-- **Virtual workspace → root binary:** The unified `mxr` binary and `crates/*` boundaries are intentional; duplicating logic outside the daemon for “convenience” violates the architecture.
+- **Virtual workspace → root binary:** The unified `mxr` binary and `core/*` boundaries are intentional; duplicating logic outside the daemon for “convenience” violates the architecture.
 
 ---
 
@@ -96,7 +96,7 @@ Early development used **phase documents** (0 → 4) so agents and contributors 
 | Old plan | What actually won |
 |----------|-------------------|
 | mdBook under `docs/book/` | **Astro/starlight site** under `site/` (user docs + API explorer consuming OpenAPI) |
-| Publish many internal crates to crates.io | **Single user-facing CLI** install via git + release artifacts + Homebrew; crates.io carries only the Rust SDK (`mxr-client` and the four crates it needs), and release archives include companion binaries used by `mxr` (`mxr-chime-player`, `mxr-mailmerge`) |
+| Publish many internal crates to crates.io | **Single user-facing CLI** install via git + release artifacts + Homebrew; crates.io carries only the Rust SDK (`mxr-sdk` and the four crates it needs), and release archives include companion binaries used by `mxr` (`mxr-chime-player`, `mxr-mailmerge`) |
 | Four-target musl matrix as mandatory | **Current matrix** in `.github/workflows/release.yml` (truth for what we build) |
 | `git-cliff` / commitlint as specified | **Whatever release automation we run today** (don’t treat old appendix as law) |
 | “Adapter kit” scaffolding in the long Phase 4 doc | **Principle unchanged:** adapters implement `MailSyncProvider` / `MailSendProvider`; community adapters are welcome but must respect crate boundaries |
@@ -119,7 +119,7 @@ Early development used **phase documents** (0 → 4) so agents and contributors 
 
 **Parity philosophy:** Strive for **every real capability** reachable over HTTP that external clients need. The `Request` enum and HTTP map **1:1-ish**, not mathematically identical (some IPC is internal batching; generic envelopes exist). When adding IPC variants, treat **CLI + TUI + bridge** as the default shipping set unless there is a deliberate exclusion.
 
-**Verification:** OpenAPI conformance / schemathesis in CI (`openapi-conformance.yml`), integration tests in `crates/web`, and periodic diff of routes vs `utoipa` path list.
+**Verification:** OpenAPI conformance / schemathesis in CI (`openapi-conformance.yml`), integration tests in `core/web`, and periodic diff of routes vs `utoipa` path list.
 
 ---
 

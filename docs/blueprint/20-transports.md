@@ -26,17 +26,17 @@ HTTP bridge (mxr-web): REST + WS + SPA gateway — consumes a Connector; NOT a S
 
 Three principles, each with a decision-log entry:
 
-- **Frozen protocol.** `IpcMessage` / `Request` / `ResponseData` / `DaemonEvent` and `IpcCodec` framing (4-byte length prefix, JSON body, 16 MiB cap — `crates/protocol/src/codec.rs`) are identical on every transport. `IPC_PROTOCOL_VERSION` is `36` (`crates/protocol/src/lib.rs`) and does not move per transport. From protocol 29 onward, clients decode unrecognised daemon events as `DaemonEvent::Unknown`. Original workspace ownership introduced protocol 11. Category-rule request/response variants require protocol 10 because older peers reject unknown enum variants; immutable draft attachments introduced protocol 9 and to-do resolution introduced protocol 8. The ecosystem premium is on the protocol, not transport pluggability (the Podman/varlink regret — see D052, D055).
+- **Frozen protocol.** `IpcMessage` / `Request` / `ResponseData` / `DaemonEvent` and `IpcCodec` framing (4-byte length prefix, JSON body, 16 MiB cap — `core/protocol/src/codec.rs`) are identical on every transport. `IPC_PROTOCOL_VERSION` is `39` (`core/protocol/src/lib.rs`) and does not move per transport. From protocol 29 onward, clients decode unrecognised daemon events as `DaemonEvent::Unknown`. Original workspace ownership introduced protocol 11. Category-rule request/response variants require protocol 10 because older peers reject unknown enum variants; immutable draft attachments introduced protocol 9 and to-do resolution introduced protocol 8. The ecosystem premium is on the protocol, not transport pluggability (the Podman/varlink regret — see D052, D055).
 - **Byte-stream-level abstraction.** An adapter produces a connected `AsyncRead + AsyncWrite` stream plus peer/auth evidence — nothing more. Not a typed-RPC `Transport` (tarpc), which would exclude curl/jq/scripts/non-Rust agents against mxr's CLI-first JSON shape (D055).
 - **HTTP is a gateway.** `mxr-web` translates REST/WS into the same `Request` enum and *uses* a client transport; it is not a `ServerTransport`. Discovery measured it: ~100 lines transport plumbing, ~5,500 lines presentation (D052).
 
-Where transports are named in code: the daemon's `build_transports` factory (`crates/daemon/src/server.rs:409`) is the only place concrete `ServerTransport` types are constructed; the accept loop iterates a `Vec<Box<dyn ServerTransport>>` and threads each connection's `PeerInfo` into dispatch. The client side is generic over a `Connector` through the shared `mxr_client::IpcConnection` (`IpcConnection::connect_with`).
+Where transports are named in code: the daemon's `build_transports` factory (`core/daemon/src/server.rs`) is the only place concrete `ServerTransport` types are constructed; the accept loop iterates a `Vec<Box<dyn ServerTransport>>` and threads each connection's `PeerInfo` into dispatch. The client side is generic over a `Connector` through the shared `mxr_sdk::IpcConnection` (`IpcConnection::connect_with`).
 
 ---
 
 ## 2. Trait reference (as built)
 
-All in `crates/transport` (`mxr-transport`), a pure byte-stream leaf crate depending on **no** internal `mxr-*` crate. Its default/runtime dependencies are only `tokio` / `async-trait` / `thiserror` / `tracing`; the `conformance` feature (§5) additionally pulls an optional `futures` (for `poll!` in the cancel-safety check). Object-safe `#[async_trait]` traits, consumed as `Box<dyn _>` — the provider-adapter shape (D053).
+All in `core/transport` (`mxr-transport`), a pure byte-stream leaf crate depending on **no** internal `mxr-*` crate. Its default/runtime dependencies are only `tokio` / `async-trait` / `thiserror` / `tracing`; the `conformance` feature (§5) additionally pulls an optional `futures` (for `poll!` in the cancel-safety check). Object-safe `#[async_trait]` traits, consumed as `Box<dyn _>` — the provider-adapter shape (D053).
 
 ### `ServerTransport` (`src/lib.rs`)
 
@@ -63,7 +63,7 @@ The `stop_accepting` / `cleanup` split is deliberate: during an upgrade restart 
 |---|---|
 | `async connect(&self) -> Result<BoxedIo>` | Open one connection. |
 | `describe(&self) -> String` | What this connector dials. |
-| `auth_token(&self) -> Option<&str>` | Bearer token, if any. The byte-stream seam stays protocol-free: the connector advertises a token here, and `mxr_client::IpcConnection::connect_with` performs the framed `Authenticate` handshake. Default `None` skips token authentication on implicit-trust transports. Every connection still declares its client kind. |
+| `auth_token(&self) -> Option<&str>` | Bearer token, if any. The byte-stream seam stays protocol-free: the connector advertises a token here, and `mxr_sdk::IpcConnection::connect_with` performs the framed `Authenticate` handshake. Default `None` skips token authentication on implicit-trust transports. Every connection still declares its client kind. |
 
 `BoxedIo = Box<dyn AsyncReadWrite + Send + Unpin>`; `AsyncReadWrite` is blanket-implemented for any `AsyncRead + AsyncWrite`, so the boxed connection drops straight into `Framed<_, IpcCodec>`.
 
@@ -125,7 +125,7 @@ Leaving UDS-only removes implicit protections one at a time (Caddy / Tailscale m
 | **TCP loopback** | `TcpServerTransport` | `TokenRequired` | **none** — any local process, and browsers via DNS-rebinding / `0.0.0.0` tricks | bearer token even on loopback; **refuse non-loopback bind** (no TLS in scope) |
 | **TCP remote** | — (out of scope) | — | none | mTLS or refuse; recommend deferring remote entirely (D054/Q2) |
 
-The serve core enforces the TCP row: `TokenRequired` peers get `IpcErrorKind::Auth` on every request — and no events — until a successful `Authenticate` (`ConnectionAuth`, `crates/daemon/src/serve.rs:56`). UDS/memory/stdio start trusted and skip token authentication. Every transport still requires the client declaration before ordinary requests and events.
+The serve core enforces the TCP row: `TokenRequired` peers get `IpcErrorKind::Auth` on every request — and no events — until a successful `Authenticate` (`ConnectionAuth`, `core/daemon/src/serve.rs`). UDS/memory/stdio start trusted and skip token authentication. Every transport still requires the client declaration before ordinary requests and events.
 
 ---
 
@@ -135,11 +135,12 @@ After token authentication where required, send this framed IPC message
 (`Cli`, `Tui`, `Web`, `Agent` and `Mcp` all use the same common client setup):
 
 ```json
-{"id":1,"source":"mcp","payload":{"type":"Request","cmd":"DeclareClient","kind":"mcp","protocol_version":36}}
+{"id":1,"source":"mcp","payload":{"type":"Request","cmd":"DeclareClient","kind":"mcp","protocol_version":39}}
 ```
 
 The daemon sends an `Ack` with the same id before any event. Both kind fields
-must agree and the protocol revision must match exactly. The declared kind
+must agree, and the protocol revision must be from 36 to 39
+(`MIN_COMPATIBLE_IPC_PROTOCOL_VERSION` to `IPC_PROTOCOL_VERSION`). The declared kind
 stays fixed for the connection. Conflicting later source tags and repeated
 or late declarations are rejected; they cannot switch request or event
 profiles. A missing declaration admits no ordinary request and releases no
@@ -165,7 +166,7 @@ same-user process can still declare itself `cli`.
 
 ## 4. Auth: the token gate
 
-One additive protocol request (`Request::Authenticate { token }` → `ResponseData::Authenticated`), **no `IPC_PROTOCOL_VERSION` bump** — additive-only, an old client never emits it, and the only transport that requires it (TCP) is new (D054). The gate is connection-scoped state in the serve core, not the transport (which stays protocol-free) and not the stateless dispatcher (which has no connection notion). The `Authenticated` ack is sent inline. Events remain withheld until the subsequent client declaration is acknowledged. The token is a dedicated IPC secret — `MXR_DAEMON_TOKEN` env > `<config_dir>/daemon-token` (0600, atomic create), via `mxr_config::resolve_daemon_token` (`crates/config/src/resolve.rs:172`) — distinct from the HTTP bridge token (reusing it would leak: the bridge hands its token to any loopback caller). Comparison is constant-time; the `TcpConnector` refuses non-loopback targets so the token is never sent in plaintext off-machine.
+One additive protocol request (`Request::Authenticate { token }` → `ResponseData::Authenticated`), **no `IPC_PROTOCOL_VERSION` bump** — additive-only, an old client never emits it, and the only transport that requires it (TCP) is new (D054). The gate is connection-scoped state in the serve core, not the transport (which stays protocol-free) and not the stateless dispatcher (which has no connection notion). The `Authenticated` ack is sent inline. Events remain withheld until the subsequent client declaration is acknowledged. The token is a dedicated IPC secret — `MXR_DAEMON_TOKEN` env > `<config_dir>/daemon-token` (0600, atomic create), via `mxr_config::resolve_daemon_token` (`core/config/src/resolve.rs`) — distinct from the HTTP bridge token (reusing it would leak: the bridge hands its token to any loopback caller). Comparison is constant-time; the `TcpConnector` refuses non-loopback targets so the token is never sent in plaintext off-machine.
 
 ---
 
@@ -173,7 +174,7 @@ One additive protocol request (`Request::Authenticate { token }` → `ResponseDa
 
 Mirrors the provider adapter kit (`03-providers.md`). The whole point: a community member writes, conformance-tests, and ships an out-of-tree transport crate against published `mxr-transport` docs without reading daemon source.
 
-**First question — do you need an in-tree trait impl at all?** The *recommended* community path is out-of-process: a `cmd://` connector over `mxr daemon dial-stdio` (`crates/cli/src/cli/mod.rs`). SSH, containers, and tunnels all become one-line byte pipes with zero new daemon trust surface (Docker's `connhelper` model):
+**First question — do you need an in-tree trait impl at all?** The *recommended* community path is out-of-process: a `cmd://` connector over `mxr daemon dial-stdio` (`core/cli/src/cli/mod.rs`). SSH, containers, and tunnels all become one-line byte pipes with zero new daemon trust surface (Docker's `connhelper` model):
 
 ```
 MXR_DAEMON_ADDR="cmd://ssh -T host mxr daemon dial-stdio"      # SSH
@@ -199,14 +200,14 @@ If you do need a trait impl, the checklist:
    }
    ```
 
-   `run_transport_conformance` pins the transport contract — bind; accept yields a connected bidirectional stream plus `PeerInfo`; a payload at the protocol's **16 MiB max-frame size round-trips each way** (proving the transport carries the full byte envelope, so a transport capped below the cap fails here rather than silently in production); `accept` is **cancel-safe** across a parked-then-dropped future; `stop_accepting` refuses further connections without hanging; `cleanup` is idempotent; and `connector.auth_token()` ⟺ `capabilities.auth.token` ⟺ the accepted `PeerAuth::TokenRequired` are **tri-coherent**. It is **protocol-free**: it never frames through `IpcCodec`, never sends a `Request`, never touches an `AppState` — it uses a documented `MAX_PROTOCOL_FRAME_BYTES` const mirroring `crates/protocol/src/codec.rs`, so the leaf crate needs no `mxr-protocol` dependency.
+   `run_transport_conformance` pins the transport contract — bind; accept yields a connected bidirectional stream plus `PeerInfo`; a payload at the protocol's **16 MiB max-frame size round-trips each way** (proving the transport carries the full byte envelope, so a transport capped below the cap fails here rather than silently in production); `accept` is **cancel-safe** across a parked-then-dropped future; `stop_accepting` refuses further connections without hanging; `cleanup` is idempotent; and `connector.auth_token()` ⟺ `capabilities.auth.token` ⟺ the accepted `PeerAuth::TokenRequired` are **tri-coherent**. It is **protocol-free**: it never frames through `IpcCodec`, never sends a `Request`, never touches an `AppState` — it uses a documented `MAX_PROTOCOL_FRAME_BYTES` const mirroring `core/protocol/src/codec.rs`, so the leaf crate needs no `mxr-protocol` dependency.
 
 4. **Study the references.** `UdsServerTransport` (`src/uds.rs`, the production reference) and `MemoryTransport` (`src/memory.rs`, behind `test-util`, the in-memory reference). `examples/transport-skeleton/` is a compilable all-stub starting point (standalone `[workspace]`, `publish = false`, depends only on `mxr-transport`).
 5. **Package as a crate** depending on `mxr-transport` only.
 
 ### Transport conformance vs protocol conformance (the split)
 
-`mxr-transport`'s `conformance` module tests the **transport contract** — what an adapter author must prove. The daemon's serve-core corpus (`crates/daemon/src/serve/ipc_conformance.rs`) tests **protocol behavior** — id correlation, out-of-order completion, lane back-pressure, event fan-out, framing edges, the `Authenticate` gate. That corpus already runs every scenario over the real UDS / in-memory / TCP transports through `bind`/`accept`/`connect`, so protocol behavior is proven transport-independent in-tree. An out-of-tree author does **not** re-run it (it needs `AppState`, the private serve loop, the lane constants — all daemon-internal); they only prove their byte stream and its lifecycle, which is exactly the transport suite. This split is what lets the transport suite live in a daemon-free leaf crate (D057).
+`mxr-transport`'s `conformance` module tests the **transport contract** — what an adapter author must prove. The daemon's serve-core corpus (`core/daemon/src/serve/ipc_conformance.rs`) tests **protocol behavior** — id correlation, out-of-order completion, lane back-pressure, event fan-out, framing edges, the `Authenticate` gate. That corpus already runs every scenario over the real UDS / in-memory / TCP transports through `bind`/`accept`/`connect`, so protocol behavior is proven transport-independent in-tree. An out-of-tree author does **not** re-run it (it needs `AppState`, the private serve loop, the lane constants — all daemon-internal); they only prove their byte stream and its lifecycle, which is exactly the transport suite. This split is what lets the transport suite live in a daemon-free leaf crate (D057).
 
 ---
 
@@ -226,8 +227,8 @@ Evaluate `tokio-listener` (TCP/UDS/stdio/sd_fds/vsock in one dependency) at the 
 
 ### Known follow-ups
 
-- **5d — in-process web bridge (deferred).** Q5's daemon-hosted bridge over an in-memory `Connector` (skip the socket round-trip to itself) is a latency-only win with no behavior change. Deferred because it requires rethreading `mxr-web`'s ~50 `socket_path` call sites onto a `Connector`; the landing seam is the two connect points in `crates/web/src/lib.rs` (`ipc_request_with_id`, `bridge_events`). See D054.
-- **Phase-4 UDS `stop_accepting` test flake (closed 2026-11-22).** The flaky `uds::tests::stop_accepting_refuses_new_connections_but_defers_unlink` was removed in the test cull. `conformance::tests::uds_transport_conforms` covers the same contract: after `stop_accepting`, accept fails without hanging and a late connection reads as EOF (`crates/transport/src/conformance.rs`).
+- **5d — in-process web bridge (deferred).** Q5's daemon-hosted bridge over an in-memory `Connector` (skip the socket round-trip to itself) is a latency-only win with no behavior change. Deferred because it requires rethreading `mxr-web`'s ~50 `socket_path` call sites onto a `Connector`; the landing seam is the two connect points in `core/web/src/lib.rs` (`ipc_request_with_id`, `bridge_events`). See D054.
+- **Phase-4 UDS `stop_accepting` test flake (closed 2026-11-22).** The flaky `uds::tests::stop_accepting_refuses_new_connections_but_defers_unlink` was removed in the test cull. `conformance::tests::uds_transport_conforms` covers the same contract: after `stop_accepting`, accept fails without hanging and a late connection reads as EOF (`core/transport/src/conformance.rs`).
 
 ---
 

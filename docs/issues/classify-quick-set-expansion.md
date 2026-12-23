@@ -2,7 +2,7 @@
 
 Status: deferred from R1b (blueprint 32, build order). Not a bug; a gap between the design and what the quick set holds.
 
-Blueprint 32 describes the quick set as about 2,000 emails: every near-miss twin, every attention timeline, and a seeded sample of ordinary cases. Today it is the 147 labelled emails of the curated demo fixtures and the 24 twin pairs (`crates/provider-fake/src/fixtures/scenarios/curated.rs` and `twins.rs`). R1b made `mxr classify eval --set full` grade every labelled email of the 50,000-message demo and put that in CI, so the 147 are no longer the only regression gate. The quick set is still what an agent runs after every change, and it is thin for that.
+Blueprint 32 describes the quick set as about 2,000 emails: every near-miss twin, every attention timeline, and a seeded sample of ordinary cases. Today it is the 147 labelled emails of the curated demo fixtures and the 24 twin pairs (`core/provider-fake/src/fixtures/scenarios/curated.rs` and `twins.rs`). R1b made `mxr classify eval --set full` grade every labelled email of the 50,000-message demo and put that in CI, so the 147 are no longer the only regression gate. The quick set is still what an agent runs after every change, and it is thin for that.
 
 ## What to do
 

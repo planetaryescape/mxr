@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.9](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.8...mxr-sdk-v0.1.9) (2026-12-23)
+
+
+### Features
+
+* **sdk:** close TypeScript SDK parity gaps and add cross-SDK conformance suite ([#1396](https://github.com/planetaryescape/mxr/issues/1396)) ([10daff5](https://github.com/planetaryescape/mxr/commit/10daff50905ceaf5b01b74486d38e08476448f98))
+
 ## [0.1.8](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.7...mxr-sdk-v0.1.8) (2026-12-23)
 
 

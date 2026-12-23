@@ -10,7 +10,7 @@ license = "MIT OR Apache-2.0"
 
 [dependencies]
 async-trait = "0.1"
-mxr-transport = { path = "../../crates/transport" }
+mxr-transport = { path = "../../core/transport" }
 tokio = { version = "1", features = ["io-util"] }
 
 [dev-dependencies]
@@ -18,5 +18,5 @@ tokio = { version = "1", features = ["io-util"] }
 # the dev-dependency so the commented `#[tokio::test]` below can prove this
 # adapter upholds the transport contract — the provider kit's
 # `mxr-provider-fake` conformance pattern, for transports.
-mxr-transport = { path = "../../crates/transport", features = ["conformance"] }
+mxr-transport = { path = "../../core/transport", features = ["conformance"] }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "io-util"] }

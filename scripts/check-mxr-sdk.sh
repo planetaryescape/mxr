@@ -4,11 +4,11 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-tsc_bin="./apps/web/node_modules/.bin/tsc"
-esbuild_bin="./apps/web/node_modules/.bin/esbuild"
+tsc_bin="./clients/web/node_modules/.bin/tsc"
+esbuild_bin="./clients/web/node_modules/.bin/esbuild"
 
 if [[ ! -x "$tsc_bin" || ! -x "$esbuild_bin" ]]; then
-  echo "Install apps/web dependencies first (npm --prefix apps/web ci --ignore-scripts)." >&2
+  echo "Install clients/web dependencies first (npm --prefix clients/web ci --ignore-scripts)." >&2
   exit 1
 fi
 

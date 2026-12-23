@@ -1,0 +1,18 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Calm the exact Todos or Notices revision you opened. Get the row id, account_id and seen_revision from `mxr todos` or `mxr notices` with `--format json`
+
+Usage: mxr modes seen [OPTIONS] --account <ACCOUNT> --revision <REVISION> <MODE> <ROW_ID>
+
+Arguments:
+  <MODE>    [possible values: todos, notices]
+  <ROW_ID>
+
+Options:
+      --account <ACCOUNT>
+      --revision <REVISION>
+      --dry-run
+      --format <FORMAT>      [possible values: table, json, jsonl, csv, ids]
+  -h, --help                 Print help

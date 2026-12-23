@@ -11,9 +11,9 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-mxr-compose = { path = "../crates/compose" }
-mxr-protocol = { path = "../crates/protocol" }
-mxr-search = { path = "../crates/search" }
+mxr-compose = { path = "../core/compose" }
+mxr-protocol = { path = "../core/protocol" }
+mxr-search = { path = "../core/search" }
 serde_json = "1"
 
 [[bin]]

@@ -4,7 +4,7 @@
 
 ## Transport and discovery match the Rust SDK
 
-The client speaks 4-byte big-endian length-prefixed UTF-8 JSON frames capped at 16 MiB, as defined in [sdks/ipc-schema.json](../ipc-schema.json) and [crates/protocol/src/lib.rs](../../crates/protocol/src/lib.rs). It never spawns the `mxr` CLI binary and carries no HTTP bridge code.
+The client speaks 4-byte big-endian length-prefixed UTF-8 JSON frames capped at 16 MiB, as defined in [sdks/ipc-schema.json](../ipc-schema.json) and [core/protocol/src/lib.rs](../../core/protocol/src/lib.rs). It never spawns the `mxr` CLI binary and carries no HTTP bridge code.
 
 Paired remote `wss://` connections use audited operating system TLS through a small C shim ([native/mxr_tls.c](native/mxr_tls.c)): Apple `Network.framework` on macOS and OpenSSL 3 on Linux. The client upgrades to `/api/v1/remote/ipc` with `Authorization: Bearer <client_id>:<mail_secret>`, verifies `Sec-WebSocket-Accept`, rejects redirects and non-101 responses, masks outgoing frames, and answers server pings.
 

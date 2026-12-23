@@ -13,7 +13,7 @@ Build software on top of your email without writing a sync engine or search
 index. mxr (say "Mixer") is local-first email infrastructure that syncs Gmail,
 Outlook, IMAP, JMAP and POP3 to your computer and exposes your mailbox over
 HTTP, SSE, direct IPC, CLI and MCP. Use the built-in CLI, terminal UI, Mac app,
-[iOS app](apps/ios/README.md) and Raycast extension, or build your own client
+[iOS app](clients/ios/README.md) and Raycast extension, or build your own client
 with the [TypeScript, Rust, Swift and Blood SDKs](sdks/README.md). You keep
 your address. Your provider still hosts your mail.
 
@@ -112,17 +112,17 @@ We timed mxr 0.6.306 and gog 0.34.1 on an Apple M3 Max after sync and indexing.
 
 ## Read both alerts in Raycast
 
-[Open the demo inbox in Raycast](apps/raycast/README.md#try-it-with-sample-mail).
+[Open the demo inbox in Raycast](clients/raycast/README.md#try-it-with-sample-mail).
 Search for `from:notifications@github.com subject:failed` and press
 <kbd>⌘D</kbd> to read each alert beside the results.
 
-[![Raycast shows both GitHub alerts beside the failed run for commit 9f8e7d6.](apps/raycast/media/search.jpg)](apps/raycast/README.md#try-it-with-sample-mail)
+[![Raycast shows both GitHub alerts beside the failed run for commit 9f8e7d6.](clients/raycast/media/search.jpg)](clients/raycast/README.md#try-it-with-sample-mail)
 
 The [Raycast extension](https://www.raycast.com/bhekanik/mxr) uses the
 same local API you can build on. Its
-[Copy Latest Code](apps/raycast/src/copy-code.ts) command asks the
-[HTTP bridge](apps/raycast/src/bridge/mail.ts) for a current sign-in code.
-The mxr daemon syncs mail and [extracts the codes](crates/daemon/src/handler/codes.rs).
+[Copy Latest Code](clients/raycast/src/copy-code.ts) command asks the
+[HTTP bridge](clients/raycast/src/bridge/mail.ts) for a current sign-in code.
+The mxr daemon syncs mail and [extracts the codes](core/daemon/src/handler/codes.rs).
 
 ## One mailbox for your apps and scripts
 
@@ -164,13 +164,15 @@ or run tests, follow the [contributor guide](CONTRIBUTING.md).
 <summary>Find your way around the source</summary>
 
 [Architecture](ARCHITECTURE.md) traces a request from client to provider.
-[SDKs](sdks/README.md) cover the Rust and TypeScript client packages.
+[Core crates](core/README.md) hold the daemon, providers, storage, search and terminal tools.
+[SDKs](sdks/README.md) cover the Rust, TypeScript, Swift and Blood client packages.
+[Clients](clients/README.md) hold the web, desktop, iOS, Raycast and Blood apps.
 [Project docs](docs/README.md) separate current guides from design history.
 [Agent instructions](AGENTS.md) list development constraints.
 
 Cargo writes to `target-cli/` by default. The web app, Raycast extension
 and docs site each have their own npm lockfile. The
-[web app](apps/web/package.json) pulls
+[web app](clients/web/package.json) pulls
 [reader v0.1.3](https://github.com/planetaryescape/reader/tree/v0.1.3)
 from GitHub.
 

@@ -1,7 +1,7 @@
 # Adding a Locale to mxr
 
 mxr's user-facing strings live in a single locale provider at
-[`crates/core/src/i18n.rs`](../../crates/core/src/i18n.rs). The default
+[`core/core/src/i18n.rs`](../../core/core/src/i18n.rs). The default
 shipped locale is English (`en`). Translations are pure-Rust additive
 constants — no extraction tools, no Fluent/ICU runtime dependency.
 
@@ -21,7 +21,7 @@ language tag; unknown codes fall back to `EN`. Selection is case-insensitive.
 
 ## Adding a new locale
 
-1. Open `crates/core/src/i18n.rs`.
+1. Open `core/core/src/i18n.rs`.
 2. Add a new `pub const` next to `EN`, populating every field on
    `InviteStrings` and `StatusStrings`. Look at `EN` for the field
    inventory. Each field needs a non-empty string.

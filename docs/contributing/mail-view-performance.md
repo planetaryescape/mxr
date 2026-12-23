@@ -68,7 +68,7 @@ Keep detail evidence and attachments in the comparison, even though lists use co
 Find the focused regression tests before you change a path:
 
 ```sh
-rg -n 'history_cache|future|same_generation|late|returned' crates/daemon/src/handler/tests/messages.rs crates/store/src/conversation_summaries.rs
+rg -n 'history_cache|future|same_generation|late|returned' core/daemon/src/handler/tests/messages.rs core/store/src/conversation_summaries.rs
 ```
 
 Do not send or change real mail to test performance. Mailbox snapshots, replies and traces are private data. Keep them out of committed documentation.

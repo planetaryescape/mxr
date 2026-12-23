@@ -1,6 +1,6 @@
 name: Desktop (signed build)
 
-# Reusable: builds the Tauri shell in apps/desktop into a signed .dmg and
+# Reusable: builds the Tauri shell in clients/desktop into a signed .dmg and
 # signed updater archives (.app.tar.gz and .sig), uploading them as the
 # `desktop-dmg-<arch>` artifact. Called by desktop.yml (manual dispatch,
 # nothing published) and by release.yml (attached to the draft release before
@@ -103,7 +103,7 @@ jobs:
           node-version: 24
 
       - name: Install the Tauri CLI
-        working-directory: apps/desktop
+        working-directory: clients/desktop
         run: npm ci --ignore-scripts
 
       # A temporary keychain, as in Tauri's example, so the private key never
@@ -194,16 +194,16 @@ jobs:
           ARCHIVE="$(find "$RUNNER_TEMP/cli-artifact" -maxdepth 1 -name "mxr-v*-macos-${ARCH}.tar.gz" | head -n1)"
           test -n "$ARCHIVE"
           STAGE="$RUNNER_TEMP/cli-extract"
-          mkdir -p "$STAGE" apps/desktop/src-tauri/binaries
+          mkdir -p "$STAGE" clients/desktop/src-tauri/binaries
           tar -xzf "$ARCHIVE" -C "$STAGE"
           test -x "$STAGE/mxr"
           test -x "$STAGE/mxr-chime-player"
-          install -m 755 "$STAGE/mxr" "apps/desktop/src-tauri/binaries/mxr-engine-${TARGET_TRIPLE}"
-          install -m 755 "$STAGE/mxr-chime-player" "apps/desktop/src-tauri/binaries/mxr-chime-player-${TARGET_TRIPLE}"
+          install -m 755 "$STAGE/mxr" "clients/desktop/src-tauri/binaries/mxr-engine-${TARGET_TRIPLE}"
+          install -m 755 "$STAGE/mxr-chime-player" "clients/desktop/src-tauri/binaries/mxr-chime-player-${TARGET_TRIPLE}"
           if [ "$SIGNED" = "true" ]; then
             for BIN in \
-              "apps/desktop/src-tauri/binaries/mxr-engine-${TARGET_TRIPLE}" \
-              "apps/desktop/src-tauri/binaries/mxr-chime-player-${TARGET_TRIPLE}"
+              "clients/desktop/src-tauri/binaries/mxr-engine-${TARGET_TRIPLE}" \
+              "clients/desktop/src-tauri/binaries/mxr-chime-player-${TARGET_TRIPLE}"
             do
               codesign --force --options runtime --timestamp \
                 --keychain "$KEYCHAIN_PATH" --sign "$APPLE_SIGNING_IDENTITY" "$BIN"
@@ -215,7 +215,7 @@ jobs:
       # The version comes from the release tag, not the committed 0.0.0, so the
       # app, its Info.plist and the dmg name agree with the release.
       - name: Build the dmg
-        working-directory: apps/desktop
+        working-directory: clients/desktop
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}

@@ -38,8 +38,8 @@ test('resolves npm tasks and script files from the directory of each command', (
   const manifest = JSON.stringify({ scripts: { test: 'node --test', build: 'tsc' } });
   assert.deepEqual(audit({
     'site/package.json': manifest,
-    'apps/cli/package.json': manifest,
-    'apps/cli/README.md': 'npm test\nnpm --prefix ../../site run build',
+    'clients/cli/package.json': manifest,
+    'clients/cli/README.md': 'npm test\nnpm --prefix ../../site run build',
     'scripts/check': '',
     'README.md': '```sh\n(cd site && npm test)\n./scripts/check\ncd site\nnpm run build\n```\n`npm --prefix site test`',
     'CONTRIBUTING.md': 'npm --prefix site run unknown\nnpm --prefix app test',
@@ -51,7 +51,7 @@ test('resolves npm tasks and script files from the directory of each command', (
 
 test('checks package names rather than binary names and flags personal paths', () => {
   assert.deepEqual(audit({
-    'crates/foo/Cargo.toml': '[package]\nname = "foo"\n[[bin]]\nname = "bar"',
+    'core/foo/Cargo.toml': '[package]\nname = "foo"\n[[bin]]\nname = "bar"',
     'scripts/cargo-test': '',
     'README.md': 'cargo test -p foo\ncargo build --locked --package=bar\n/home/person/code/mxr\nscripts/cargo-test -p missing',
   }).errors, [
@@ -73,9 +73,9 @@ test('resolves root-relative and balanced parenthesised destinations from nested
 test('flags personal paths in nested entry documents', () => {
   assert.deepEqual(audit({
     'docs/AGENTS.md': '/Users/example/project',
-    'apps/app/CONTRIBUTING.md': '/home/example/project',
+    'clients/app/CONTRIBUTING.md': '/home/example/project',
   }).errors, [
     'docs/AGENTS.md:1: replace the personal home directory with a portable path',
-    'apps/app/CONTRIBUTING.md:1: replace the personal home directory with a portable path',
+    'clients/app/CONTRIBUTING.md:1: replace the personal home directory with a portable path',
   ]);
 });

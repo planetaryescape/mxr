@@ -22,16 +22,16 @@ D150 in `docs/blueprint/15-decision-log.md`:
 
 ## Code
 
-- `crates/llm/src/trace/`: the spans. `langfuse.rs` builds them with the
+- `core/llm/src/trace/`: the spans. `langfuse.rs` builds them with the
   OpenTelemetry API; `off.rs` is the same calls doing nothing, used without
   the feature. Functions whose callers are all `#[cfg(feature = "langfuse")]`
   (`finish_completion_attempt`, `finish_chat_attempt`, `fail_attempt`) exist
   only in `langfuse.rs`.
-- `crates/daemon/src/llm_tracing.rs`: reads the variables, refuses
+- `core/daemon/src/llm_tracing.rs`: reads the variables, refuses
   non-loopback URLs, runs the OTLP/HTTP exporter and reports its state to
   `mxr doctor`.
-- `crates/daemon/src/assistant/`: the `assistant-turn` span.
-- `crates/assistant/src/turn.rs`: the tool spans (`call_tool`).
+- `core/daemon/src/assistant/`: the `assistant-turn` span.
+- `core/assistant/src/turn.rs`: the tool spans (`call_tool`).
 
 ## Verification
 

@@ -100,7 +100,7 @@ Inspect the two sides separately:
 
 ```bash
 cargo info mail-query
-rg -n "mail_query|register_filter|QueryNode" crates/search
+rg -n "mail_query|register_filter|QueryNode" core/search
 ```
 
 What you get: package metadata from crates.io, then the mxr-specific execution layer that consumes it.
@@ -113,7 +113,7 @@ the root `Cargo.toml`.
 
 ```bash
 rg -n "mail-query|mail-threading|list-unsubscribe|mailbox-formats|mail-signs|mail-judge|mail-codes|mail-parcels|mail-conformance" \
-  Cargo.toml crates/*/Cargo.toml packages/*/Cargo.toml Cargo.lock README.md CONTRIBUTING.md docs site/src/content/docs
+  Cargo.toml core/*/Cargo.toml packages/*/Cargo.toml Cargo.lock README.md CONTRIBUTING.md docs site/src/content/docs
 ```
 
 What you get: every mxr doc or manifest that names the public crates.

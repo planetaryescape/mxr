@@ -31,7 +31,7 @@ mxr does not load adapter crates as runtime plugins. To use a new adapter today,
 
 ## References
 
-- `crates/provider-fake/`
-- `crates/provider-imap/`
+- `core/provider-fake/`
+- `core/provider-imap/`
 - `examples/adapter-skeleton/`
 - `site/src/content/docs/reference/conformance.md`

@@ -11,5 +11,5 @@ license = "MIT OR Apache-2.0"
 [dependencies]
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
-mxr-core = { path = "../../crates/core" }
-mxr-provider-fake = { path = "../../crates/provider-fake" }
+mxr-core = { path = "../../core/core" }
+mxr-provider-fake = { path = "../../core/provider-fake" }

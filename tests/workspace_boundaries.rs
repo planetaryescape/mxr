@@ -16,8 +16,8 @@ fn read_manifest(path: &str) -> toml::Value {
 
 #[test]
 fn provider_crates_do_not_depend_on_compose() {
-    let crates_dir = repo_root().join("crates");
-    for entry in fs::read_dir(crates_dir).unwrap() {
+    let core_dir = repo_root().join("core");
+    for entry in fs::read_dir(core_dir).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name();
         let name = name.to_string_lossy();
@@ -25,7 +25,7 @@ fn provider_crates_do_not_depend_on_compose() {
             continue;
         }
 
-        let manifest_path = format!("crates/{name}/Cargo.toml");
+        let manifest_path = format!("core/{name}/Cargo.toml");
         let manifest = read_manifest(&manifest_path);
         let dependencies = manifest
             .get("dependencies")
@@ -42,8 +42,8 @@ fn provider_crates_do_not_depend_on_compose() {
 #[test]
 fn provider_send_crates_depend_on_outbound() {
     for manifest_path in [
-        "crates/provider-gmail/Cargo.toml",
-        "crates/provider-smtp/Cargo.toml",
+        "core/provider-gmail/Cargo.toml",
+        "core/provider-smtp/Cargo.toml",
     ] {
         let manifest = read_manifest(manifest_path);
         let dependencies = manifest
@@ -183,7 +183,7 @@ fn rodio_belongs_to_chime_player_crate_not_root_mxr() {
         "root mxr package should not depend on rodio"
     );
 
-    let chime = read_manifest("crates/chime-player/Cargo.toml");
+    let chime = read_manifest("core/chime-player/Cargo.toml");
     let chime_deps = chime
         .get("dependencies")
         .and_then(toml::Value::as_table)

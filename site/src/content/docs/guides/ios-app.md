@@ -195,7 +195,7 @@ Once you reconnect, tap **Send** or attach a file. If the server suggests differ
 Use macOS with Xcode 26 or later and `xcodegen`. Choose a dedicated simulator because the UI tests clear the app’s saved credentials on it. Substitute the name of your simulator in the command.
 
 ```bash
-cd apps/ios
+cd clients/ios
 xcodegen generate
 xcodebuild test -project Mxr.xcodeproj -scheme Mxr \
   -destination 'platform=iOS Simulator,name=iPhone 18 Pro' \
@@ -204,7 +204,7 @@ xcodebuild test -project Mxr.xcodeproj -scheme Mxr \
   PROVISIONING_PROFILE_SPECIFIER= SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
 ```
 
-Add `-only-testing:MxrTests` to run just the unit tests. The UI tests use fictional mail by default. The [iOS README](https://github.com/planetaryescape/mxr/tree/main/apps/ios#run-unit-and-ui-tests) explains how to test a gateway with a separate mailbox.
+Add `-only-testing:MxrTests` to run just the unit tests. The UI tests use fictional mail by default. The [iOS README](https://github.com/planetaryescape/mxr/tree/main/clients/ios#run-unit-and-ui-tests) explains how to test a gateway with a separate mailbox.
 
 ## See also
 

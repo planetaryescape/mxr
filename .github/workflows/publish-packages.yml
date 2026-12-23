@@ -163,7 +163,7 @@ jobs:
             }
           '
       - name: Install TypeScript and esbuild tooling
-        working-directory: apps/web
+        working-directory: clients/web
         run: npm ci --ignore-scripts
       - name: Build, typecheck, test, bundle, and lint package
         run: bash scripts/check-mxr-sdk.sh

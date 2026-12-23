@@ -1,0 +1,24 @@
+---
+source: core/tui/tests/snapshots.rs
+expression: snapshot
+---
+"                                                                                                    "
+"                                                                                                    "
+"                                                                                                    "
+"               ╭ Archive messages ──────────────────────────────────────────────────╮               "
+"               │Archive 3 selected messages?                                        │               "
+"               │                                                                    │               "
+"               │                                                                    │               "
+"               │[Enter/y] confirm   [Esc/n/q] cancel                                │               "
+"               │                                                                    │               "
+"               │                                                                    │               "
+"               │                                                                    │               "
+"               │                                                                    │               "
+"               │                                                                    │               "
+"               │                                                                    │               "
+"               │                                                                    │               "
+"               │                                                                    │               "
+"               ╰────────────────────────────────────────────────────────────────────╯               "
+"                                                                                                    "
+"                                                                                                    "
+"                                                                                                    "

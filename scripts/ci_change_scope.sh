@@ -32,7 +32,7 @@ classify_path() {
     site/scripts/cli-reference-examples.json|site/scripts/demo-search-examples.json)
       rust=true
       ;;
-    Cargo.toml|Cargo.lock|rust-toolchain*|build.rs|crates/*|sdks/rust/*|sdks/conformance/*|scripts/check-sdk-conformance.sh|src/*|.sqlx/*)
+    Cargo.toml|Cargo.lock|rust-toolchain*|build.rs|core/*|sdks/rust/*|sdks/conformance/*|scripts/check-sdk-conformance.sh|src/*|.sqlx/*)
       rust=true
       ;;
     deny.toml|tests/*|benches/*|examples/*|scripts/test_quality_audit.sh|scripts/test_quality_audit_test.sh|scripts/check_architecture_boundaries.sh|scripts/check_architecture_boundaries_test.sh|scripts/s08c_headless_smoke.py)
@@ -50,42 +50,42 @@ classify_path() {
   # relationship workers, and safety only checks drafts, so the rules,
   # relationship and safety crates can't.
   case "$path" in
-    crates/provider-fake/src/fixtures*|crates/provider-fake/src/lib.rs)
+    core/provider-fake/src/fixtures*|core/provider-fake/src/lib.rs)
       classifier=true
       ;;
-    crates/todo/src/*|crates/records/src/*|crates/deliveries/src/*|crates/updates/src/*|crates/reading/src/*|crates/reader/src/*)
+    core/todo/src/*|core/records/src/*|core/deliveries/src/*|core/updates/src/*|core/reading/src/*|core/reader/src/*)
       classifier=true
       ;;
-    crates/daemon/src/loops.rs|crates/daemon/src/handler/classify_eval.rs|crates/daemon/src/handler/classify_eval_asks.rs)
+    core/daemon/src/loops.rs|core/daemon/src/handler/classify_eval.rs|core/daemon/src/handler/classify_eval_asks.rs)
       classifier=true
       ;;
-    crates/daemon/src/handler/deliveries.rs|crates/daemon/src/handler/todos.rs|crates/daemon/src/handler/todo_resolution*|crates/daemon/src/handler/asks_upgrade.rs|crates/daemon/src/handler/records.rs|crates/daemon/src/handler/reading/*|crates/daemon/src/handler/updates.rs)
+    core/daemon/src/handler/deliveries.rs|core/daemon/src/handler/todos.rs|core/daemon/src/handler/todo_resolution*|core/daemon/src/handler/asks_upgrade.rs|core/daemon/src/handler/records.rs|core/daemon/src/handler/reading/*|core/daemon/src/handler/updates.rs)
       classifier=true
       ;;
-    crates/daemon/src/handler/arrival_placement.rs|crates/daemon/src/handler/arrival_rules.rs|\
-    crates/daemon/src/handler/sender_context.rs|crates/daemon/src/handler/todo_timing.rs|\
-    crates/daemon/src/handler/mode_marks.rs|crates/daemon/src/handler/update_schedule.rs)
+    core/daemon/src/handler/arrival_placement.rs|core/daemon/src/handler/arrival_rules.rs|\
+    core/daemon/src/handler/sender_context.rs|core/daemon/src/handler/todo_timing.rs|\
+    core/daemon/src/handler/mode_marks.rs|core/daemon/src/handler/update_schedule.rs)
       classifier=true
       ;;
     # Who and home: the stored assessment, where an arrival goes, and the
     # rules those read.
-    crates/daemon/src/handler/assessments.rs|crates/daemon/src/handler/ask_assessments.rs|crates/daemon/src/handler/arrivals.rs|crates/daemon/src/handler/mail_kind.rs|crates/daemon/src/handler/conversation_shape.rs|crates/daemon/src/handler/mode_rules.rs|crates/daemon/src/handler/desk_lanes.rs)
+    core/daemon/src/handler/assessments.rs|core/daemon/src/handler/ask_assessments.rs|core/daemon/src/handler/arrivals.rs|core/daemon/src/handler/mail_kind.rs|core/daemon/src/handler/conversation_shape.rs|core/daemon/src/handler/mode_rules.rs|core/daemon/src/handler/desk_lanes.rs)
       classifier=true
       ;;
-    crates/daemon/src/handler/tests/mode_bench/*|crates/core/src/mail_evidence.rs)
+    core/daemon/src/handler/tests/mode_bench/*|core/core/src/mail_evidence.rs)
       classifier=true
       ;;
-    crates/daemon/src/handler/tests/classify_eval_*|crates/daemon/src/handler/tests/snapshots/mxr__handler__tests__classify_eval_full__*)
+    core/daemon/src/handler/tests/classify_eval_*|core/daemon/src/handler/tests/snapshots/mxr__handler__tests__classify_eval_full__*)
       classifier=true
       ;;
   esac
 
   case "$path" in
-    apps/web/*)
+    clients/web/*)
       apps_web=true
       web=true
       ;;
-    crates/web/*|crates/protocol/*)
+    core/web/*|core/protocol/*)
       web=true
       swift=true
       ;;
@@ -93,7 +93,7 @@ classify_path() {
     # A release-please changelog bump does not change those types.
     sdks/typescript/CHANGELOG.md)
       ;;
-    apps/raycast/*|sdks/typescript/*|sdks/conformance/*|scripts/check-mxr-sdk.sh|scripts/check-sdk-conformance.sh)
+    clients/raycast/*|sdks/typescript/*|sdks/conformance/*|scripts/check-mxr-sdk.sh|scripts/check-sdk-conformance.sh)
       web=true
       ;;
     # Web unit tests check these docs against the web keymap and TUI parity.
@@ -109,13 +109,13 @@ classify_path() {
   esac
 
   case "$path" in
-    sdks/swift/*|sdks/conformance/*|apps/ios/*|scripts/check-swift-sdk.sh|sdks/ipc-schema.json)
+    sdks/swift/*|sdks/conformance/*|clients/ios/*|scripts/check-swift-sdk.sh|sdks/ipc-schema.json)
       swift=true
       ;;
   esac
 
   case "$path" in
-    sdks/blood/*|sdks/conformance/*|apps/blood-todos/*|workspace.blood|package.lock|scripts/check-blood-sdk.sh|sdks/ipc-schema.json|crates/protocol/*|crates/transport/*)
+    sdks/blood/*|sdks/conformance/*|clients/blood-todos/*|workspace.blood|package.lock|scripts/check-blood-sdk.sh|sdks/ipc-schema.json|core/protocol/*|core/transport/*)
       blood=true
       ;;
   esac
@@ -162,9 +162,9 @@ version_only_manifest() {
   local path="$1" normalize before after
   case "$path" in
     Cargo.lock) normalize=normalize_lock ;;
-    Cargo.toml | crates/*/Cargo.toml | sdks/rust/Cargo.toml) normalize=normalize_manifest ;;
+    Cargo.toml | core/*/Cargo.toml | sdks/rust/Cargo.toml) normalize=normalize_manifest ;;
     sdks/typescript/package.json) normalize=normalize_mxr_sdk_package ;;
-    apps/ios/project.yml) normalize=normalize_ios_project ;;
+    clients/ios/project.yml) normalize=normalize_ios_project ;;
     *) return 1 ;;
   esac
   before="$(git show "${base}:${path}")" || return 1

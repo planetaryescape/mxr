@@ -401,6 +401,15 @@ jobs:
       require_signed_notarized: true
     secrets: inherit
 
+  blood-todos:
+    name: Email To-Dos app (Apple silicon)
+    needs: [plan]
+    if: needs.plan.outputs.has_artifacts == 'true'
+    uses: ./.github/workflows/blood-todos-dmg.yml
+    with:
+      version: ${{ github.ref_name }}
+    secrets: inherit
+
   github-release:
     name: GitHub Release
     runs-on: ubuntu-24.04
@@ -410,7 +419,7 @@ jobs:
     concurrency:
       group: release-publish-${{ github.ref }}
       cancel-in-progress: false
-    needs: [plan, release-smoke, build-binaries, desktop, desktop-intel]
+    needs: [plan, release-smoke, build-binaries, desktop, desktop-intel, blood-todos]
     if: >-
       always()
       && needs.plan.result == 'success'
@@ -421,6 +430,8 @@ jobs:
         || (needs.plan.outputs.has_artifacts != 'true' && needs.desktop.result == 'skipped'))
       && (needs.desktop-intel.result == 'success'
         || (needs.plan.outputs.has_artifacts != 'true' && needs.desktop-intel.result == 'skipped'))
+      && (needs.blood-todos.result == 'success'
+        || (needs.plan.outputs.has_artifacts != 'true' && needs.blood-todos.result == 'skipped'))
     steps:
       - uses: actions/checkout@v7
         with:

@@ -6,6 +6,7 @@ priv fn select_id(mut s: AppState, move id: str) {
     s.dismiss_preview = .None
     s.emit_feedback(.Select)
     s.ensure_selected_email_loaded()
+    s.ensure_selected_payment_loaded()
 }
 
 priv fn select_important_id(mut s: AppState, move id: str) {
@@ -61,23 +62,31 @@ priv fn short_name(text: str) -> str {
     truncate_line(text.trim(), 28)
 }
 
-priv fn toggle_item_done(mut s: AppState, index: u64) {
+priv fn toggle_item_done(mut s: AppState, index: u64, mut cmds: ui.Cmds<Msg>) {
     if index >= s.runway.items.len() { return }
     let item = s.effective_todo(s.runway.items[index])
     let id = item.id.clone()
     let was_done = s.is_item_done(s.runway.items[index])
+    let position = s.selected_position()
     s.selected_id = id.clone()
     s.dismiss_preview = .None
     s.begin_mutation()
     s.clear_status()
     s.optimistic_done.insert(id.clone(), !was_done)
     if was_done {
+        if s.completing_todo_id == id { s.completing_todo_id = "" }
         s.emit_feedback(.Reopen)
         s.set_status("Reopened “${short_name(item.title)}”", .Ok)
         s.outbox.push(.MarkUndo { todo_id: move id })
+        s.settle_selection(position)
         return
     }
     s.email_modal_open = false
+    s.completing_todo_id = id.clone()
+    s.completing_pos = position
+    s.completing_gen += 1
+    let gen = s.completing_gen
+    cmds.after(std.time.millis(480), .FinishCompleteAnimation { todo_id: id.clone(), generation: gen })
     s.pending_undo_id = id.clone()
     s.undo_id = id.clone()
     s.last_undo = .TodoReopen { todo_id: id.clone() }
@@ -194,7 +203,16 @@ priv fn commit_correct_todo(mut s: AppState, move reason: str) {
     s.pending_undo_id = id.clone()
     s.undo_id = id.clone()
     s.last_undo = .TodoReopen { todo_id: id.clone() }
-    s.set_status("Removed (${reason}).", .Ok)
+    let reason_copy = if reason == "not-a-todo" {
+        "Marked as not a to-do."
+    } else if reason == "not-mine" {
+        "Marked as not yours."
+    } else if reason == "already-done" {
+        "Marked as already done."
+    } else {
+        "Removed from to-dos."
+    }
+    s.set_status(reason_copy, .Ok)
     s.outbox.push(.CorrectTodo { todo_id: move id, reason: move reason })
     s.settle_selection(position)
     s.emit_feedback(.DismissCommit)
@@ -211,8 +229,11 @@ priv fn undo_last(mut s: AppState) {
             s.begin_mutation()
             let _ = s.optimistic_hidden_todos.remove(todo_id)
             s.hidden_id = ""
+            if s.completing_todo_id == todo_id { s.completing_todo_id = "" }
             s.optimistic_done.insert(todo_id.clone(), false)
             s.restore_id = todo_id.clone()
+            s.selected_id = todo_id.clone()
+            s.reveal_selection = true
             s.set_status("Reopened.", .Ok)
             s.emit_feedback(.Reopen)
             s.outbox.push(.MarkUndo { todo_id: move todo_id })
@@ -427,18 +448,31 @@ priv fn create_todo_from_email(mut s: AppState, move title: str, move due: str) 
 }
 
 priv fn save_prefs(mut s: AppState) {
-    s.outbox.push(.SavePrefs { dark: s.dark_mode, sound: s.sound_enabled })
+    s.outbox.push(.SavePrefs {
+        dark: s.dark_mode
+        sound: s.sound_enabled
+        haptics: s.haptics_enabled
+        frosted: s.frosted_sidebar
+        hotkey: s.launcher_hotkey
+    })
 }
 
 pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Refresh => {
-            if s.loading { return }
+            if s.loading && s.important_loading { return }
             s.loading = true
             s.important_loading = true
             s.refresh_requested = true
             s.load_error = ""
+            s.load_diagnosis = ErrorDetail {}
             s.important_error = ""
+            s.important_diagnosis = ErrorDetail {}
+            s.fix_running = false
+            s.fix_command_ran = ""
+            s.fix_output = ""
+            s.fix_ok = false
+            s.fix_exit_code = 0
             s.dismiss_preview = .None
             s.emit_feedback(.Tab)
             s.outbox.push(.FetchRunway)
@@ -447,6 +481,8 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SelectView { index } => {
             let next = AppView.from_index(index)
             s.overlay = .None
+            s.phone_detail_open = false
+            s.completing_todo_id = ""
             if next == s.view { return }
             s.view = next
             s.email_modal_open = false
@@ -465,6 +501,8 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SelectTab { index } => {
             let next = FilterTab.from_index(index)
             s.overlay = .None
+            s.phone_detail_open = false
+            s.completing_todo_id = ""
             if s.view is .Important {
                 s.view = .Todos
                 s.tab = next
@@ -479,12 +517,20 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .SelectItem { index } => {
             if index < s.runway.items.len() {
+                s.phone_detail_open = true
                 select_id(mut s, s.runway.items[index].id.clone())
             }
         }
         .SelectImportant { index } => {
             if index < s.important.items.len() {
+                s.phone_detail_open = true
                 select_important_id(mut s, s.important.items[index].message_id.clone())
+            }
+        }
+        .PhoneBackToList => {
+            if s.phone_detail_open {
+                s.phone_detail_open = false
+                s.emit_feedback(.Tab)
             }
         }
         .SelectNext => move_selection(mut s, 1)
@@ -493,6 +539,15 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .SelectLast => jump_selection(mut s, true)
         .PageDown => move_selection(mut s, 6)
         .PageUp => move_selection(mut s, -6)
+        .ScrollDetail { delta } => {
+            s.detail_scroll_delta += delta
+        }
+        .ScrollDetailPage { down } => {
+            s.detail_scroll_page = if down { 1i8 } else { -1i8 }
+        }
+        .ScrollDetailEdge { to_bottom } => {
+            s.detail_scroll_edge = if to_bottom { 1i8 } else { -1i8 }
+        }
         .InspectorLeft => {
             if s.view is .Todos && s.inspector_tab != 0 {
                 s.inspector_tab = 0
@@ -500,10 +555,13 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             }
         }
         .InspectorRight => {
-            if s.view is .Todos && s.inspector_tab != 1 {
-                s.inspector_tab = 1
-                s.emit_feedback(.Tab)
-                s.ensure_selected_email_loaded()
+            if s.view is .Todos {
+                s.phone_detail_open = true
+                if s.inspector_tab != 1 {
+                    s.inspector_tab = 1
+                    s.emit_feedback(.Tab)
+                    s.ensure_selected_email_loaded()
+                }
             }
         }
         .SidebarPrev => {
@@ -617,16 +675,30 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.search = ""
             s.emit_feedback(.Tab)
             s.sync_selection()
-            cmds.focus(search_id())
+            if s.launcher_open {
+                cmds.focus(launcher_search_id(s.titlebar_inset == 0.0))
+            } else {
+                cmds.focus(search_id())
+            }
         }
         .FocusSearch => {
             s.overlay = .None
-            cmds.focus(search_id())
+            if s.launcher_open {
+                cmds.focus(launcher_search_id(s.titlebar_inset == 0.0))
+            } else {
+                cmds.focus(search_id())
+            }
         }
-        .ToggleDone { index } => toggle_item_done(mut s, index)
+        .ToggleDone { index } => toggle_item_done(mut s, index, mut cmds)
         .ToggleSelectedDone => {
             if s.view is .Important { return }
-            if s.selected_item_index() is .Some(index) { toggle_item_done(mut s, index) }
+            if s.selected_item_index() is .Some(index) { toggle_item_done(mut s, index, mut cmds) }
+        }
+        .FinishCompleteAnimation { todo_id, generation } => {
+            if s.completing_todo_id == todo_id && s.completing_gen == generation {
+                s.completing_todo_id = ""
+                s.settle_selection(s.completing_pos)
+            }
         }
         .PrimaryAction => {
             if s.view is .Important {
@@ -755,7 +827,10 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .ConfirmDismiss => confirm_dismiss(mut s)
         .CancelDismiss => {
-            if !(s.overlay is .None) {
+            if s.recording_hotkey {
+                s.recording_hotkey = false
+                s.emit_feedback(.Tab)
+            } else if !(s.overlay is .None) {
                 s.overlay = .None
                 s.emit_feedback(.Tab)
                 cmds.focus(ui.Id.none())
@@ -769,6 +844,10 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             } else if !s.search.is_empty() {
                 s.search = ""
                 s.sync_selection()
+                cmds.focus(ui.Id.none())
+            } else if s.phone_detail_open {
+                s.phone_detail_open = false
+                s.emit_feedback(.Tab)
                 cmds.focus(ui.Id.none())
             } else {
                 s.clear_status()
@@ -826,14 +905,139 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.emit_feedback(.CloseEmail)
             cmds.focus(ui.Id.none())
         }
+        .CycleEmailRenderMode => {
+            s.email_render_mode = s.email_render_mode.next()
+            s.emit_feedback(.Tab)
+            s.set_status("Email view: ${s.email_render_mode.label()}", .Info)
+        }
+        .SetEmailRenderMode { mode } => {
+            if s.email_render_mode == mode { return }
+            s.email_render_mode = mode
+            s.emit_feedback(.Tab)
+        }
+        .OpenEmailHtmlBrowser => {
+            let key = if s.view is .Important { s.selected_important_id.clone() } else { s.selected_id.clone() }
+            if s.email_cache.get_view(key) is .Some(doc) {
+                if doc.html_body.is_empty() {
+                    s.set_status("This email has no HTML version.", .Warn)
+                    return
+                }
+                s.emit_feedback(.OpenEmail)
+                s.outbox.push(.OpenEmailHtml { subject: doc.subject.clone(), html: doc.html_body.clone() })
+            } else {
+                s.set_status("Open the email first to view HTML.", .Info)
+            }
+        }
+        .OpenAttachment { message_id, index, filename } => {
+            if message_id.is_empty() || index == 0 { return }
+            s.emit_feedback(.OpenEmail)
+            s.set_status("Opening ${filename}…", .Info)
+            s.outbox.push(.OpenAttachment { message_id: move message_id, index, filename: move filename })
+        }
+        .OpenFirstAttachment => {
+            let key = if s.view is .Important { s.selected_important_id.clone() } else { s.selected_id.clone() }
+            if s.email_cache.get_view(key) is .Some(doc) {
+                let picked: Option<EmailAttachment> = .None
+                for att in doc.attachments {
+                    if !att.inline {
+                        picked = .Some(att.clone())
+                        break
+                    }
+                }
+                if picked is .None && !doc.attachments.is_empty() {
+                    picked = .Some(doc.attachments[0].clone())
+                }
+                if picked is .Some(att) {
+                    s.emit_feedback(.OpenEmail)
+                    s.set_status("Opening ${att.filename}…", .Info)
+                    s.outbox.push(.OpenAttachment {
+                        message_id: doc.message_id.clone()
+                        index: att.index
+                        filename: move att.filename
+                    })
+                    return
+                }
+            }
+            s.set_status("This email has no attachments.", .Warn)
+        }
+        .ExtractSelectedPaymentDetails => {
+            if !(s.view is .Todos) { return }
+            let .Some(idx) = s.selected_item_index() else { return }
+            let tid = s.runway.items[idx].id.clone()
+            s.inspector_tab = 0
+            s.phone_detail_open = true
+            if s.payment_loading_id == tid { return }
+            let _ = s.payment_errors.remove(tid)
+            s.payment_loading_id = tid.clone()
+            s.payment_manual_request = true
+            s.emit_feedback(.Tab)
+            s.set_status("Checking email and attachments for payment details…", .Info)
+            s.outbox.push(.ExtractPaymentDetails { todo_id: move tid })
+        }
+        .CopyPaymentValue { label, value } => {
+            if value.trim().is_empty() { return }
+            s.emit_feedback(.Tab)
+            s.set_status("Copied ${label}.", .Ok)
+            s.outbox.push(.CopyText { label: move label, text: move value })
+        }
+        .CopyAllPaymentDetails => {
+            if s.payment_cache.get_view(s.selected_id) is .Some(details) {
+                if details.fields.is_empty() {
+                    s.set_status("No payment details to copy.", .Warn)
+                    return
+                }
+                let buf = std.bytes.Bytes.new()
+                for i in 0..details.fields.len() {
+                    let f = details.fields[i]
+                    buf.push_str(f.label)
+                    buf.push_str(": ")
+                    buf.push_str(f.value)
+                    if !f.source_label.is_empty() {
+                        buf.push_str(" (")
+                        buf.push_str(f.source_label)
+                        buf.push_str(")")
+                    }
+                    buf.push_str("\n")
+                }
+                if !details.sender.is_empty() {
+                    buf.push_str("Sender: ")
+                    buf.push_str(details.sender)
+                    buf.push_str("\n")
+                }
+                if details.has_conflicts {
+                    buf.push_str("WARNING: Conflicting payment details found. Confirm before paying.\n")
+                }
+                if !details.confirmation_notice.is_empty() {
+                    buf.push_str("Note: ")
+                    buf.push_str(details.confirmation_notice)
+                }
+                let text = buf.to_str() ?? ""
+                if text.is_empty() { return }
+                s.emit_feedback(.Tab)
+                s.set_status("Copied ${details.fields.len()} payment details.", .Ok)
+                s.outbox.push(.CopyText { label: "all payment details", text: move text })
+            } else {
+                s.set_status("Press P first to extract payment details.", .Info)
+            }
+        }
         .RetryEmail => {
             if s.view is .Important {
-                let _ = s.email_errors.remove(s.selected_important_id)
+                if s.selected_important_index() is .Some(idx) {
+                    let mid = s.important.items[idx].message_id.clone()
+                    let _ = s.email_errors.remove(mid)
+                } else {
+                    let _ = s.email_errors.remove(s.selected_important_id)
+                }
                 s.emit_feedback(.Tab)
                 s.ensure_selected_important_email_loaded()
                 return
             }
-            let _ = s.email_errors.remove(s.selected_id)
+            if s.selected_item_index() is .Some(idx) {
+                let tid = s.runway.items[idx].id.clone()
+                let _ = s.email_errors.remove(tid)
+            } else {
+                let _ = s.email_errors.remove(s.selected_id)
+            }
             s.emit_feedback(.Tab)
             s.ensure_selected_email_loaded()
         }
@@ -889,7 +1093,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.selected_important_index() is .None { return }
             s.overlay = .TrashConfirm
             s.emit_feedback(.DismissWarn)
-            cmds.focus(trash_confirm_btn_id())
+            cmds.focus(trash_keep_btn_id())
         }
         .ConfirmTrashSelectedEmail => {
             confirm_trash_selected_email(mut s)
@@ -944,6 +1148,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             on_mut(mut s, move chosen, mut cmds)
         }
         .ToggleShortcuts => {
+            s.recording_hotkey = false
             if s.overlay is .Shortcuts {
                 s.overlay = .None
                 cmds.focus(ui.Id.none())
@@ -952,6 +1157,71 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 s.emit_feedback(.Tab)
                 cmds.focus(overlay_close_id())
             }
+        }
+        .OpenSettings => {
+            s.recording_hotkey = false
+            if s.overlay is .Settings {
+                s.overlay = .None
+                cmds.focus(ui.Id.none())
+            } else {
+                s.overlay = .Settings
+                s.emit_feedback(.Tab)
+                cmds.focus(overlay_close_id())
+            }
+        }
+        .ToggleHaptics => {
+            s.haptics_enabled = !s.haptics_enabled
+            if s.haptics_enabled { s.emit_feedback(.Tab) }
+            save_prefs(mut s)
+        }
+        .ToggleFrostedSidebar => {
+            s.frosted_sidebar = !s.frosted_sidebar
+            s.emit_feedback(.Tab)
+            save_prefs(mut s)
+        }
+        .StartRecordHotkey => {
+            s.recording_hotkey = !s.recording_hotkey
+            s.emit_feedback(.Tab)
+        }
+        .CancelRecordHotkey => {
+            s.recording_hotkey = false
+            s.emit_feedback(.Tab)
+        }
+        .SetLauncherHotkey { spec } => {
+            if !spec.has_modifier() {
+                s.set_status("Include at least one modifier key (Cmd, Ctrl, Opt, or Shift).", .Warn)
+                return
+            }
+            s.launcher_hotkey = spec
+            s.hotkey_dirty = true
+            s.recording_hotkey = false
+            s.emit_feedback(.Synced)
+            s.set_status("Launcher shortcut set to ${spec.format_display(s.is_macos)}.", .Ok)
+            save_prefs(mut s)
+        }
+        .ToggleHotkeyMod { which } => {
+            let next = s.launcher_hotkey
+            if which == 0 { next.cmd = !next.cmd }
+            else if which == 1 { next.shift = !next.shift }
+            else if which == 2 { next.opt = !next.opt }
+            else if which == 3 { next.ctrl = !next.ctrl }
+            if !next.has_modifier() {
+                s.set_status("Keep at least one modifier key active.", .Warn)
+                return
+            }
+            s.launcher_hotkey = next
+            s.hotkey_dirty = true
+            s.recording_hotkey = false
+            s.emit_feedback(.Tab)
+            save_prefs(mut s)
+        }
+        .ResetLauncherHotkey => {
+            s.launcher_hotkey = HotkeySpec.default_for_os(s.is_macos)
+            s.hotkey_dirty = true
+            s.recording_hotkey = false
+            s.emit_feedback(.Tab)
+            s.set_status("Reset launcher shortcut to ${s.launcher_hotkey.format_display(s.is_macos)}.", .Ok)
+            save_prefs(mut s)
         }
         .ToggleTheme => {
             s.dark_mode = !s.dark_mode
@@ -965,6 +1235,16 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .UndoLast => undo_last(mut s)
         .DismissStatus => s.clear_status()
+        .RunFixCommand { command } => {
+            if s.fix_running || !is_runnable_fix_command(command) { return }
+            s.fix_running = true
+            s.fix_command_ran = command.clone()
+            s.fix_output = ""
+            s.fix_ok = false
+            s.fix_exit_code = 0
+            s.emit_feedback(.Tab)
+            s.outbox.push(.RunFixCommand { command: move command })
+        }
         .ArmStatusExpiry => cmds.after(std.time.millis(1000), .TickStatus { generation: s.status_generation })
         .TickStatus { generation } => {
             if generation != s.status_generation || s.status_message.is_empty() || s.status_tone is .Danger { return }

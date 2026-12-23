@@ -1,0 +1,15 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Extract payment details and references from the source email and attached PDFs with verbatim provenance
+
+Usage: mxr todos payment-details [OPTIONS] <TODO_ID>
+
+Arguments:
+  <TODO_ID>
+
+Options:
+      --account <ACCOUNT>  Limit to one account; the default covers every account
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

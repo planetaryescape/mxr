@@ -96,6 +96,22 @@ async fn get_todo(
     passthrough(response)
 }
 
+async fn get_payment_details(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(todo_id): AxumPath<String>,
+    Query(query): Query<RunwayQuery>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    let response = dispatch(
+        &state,
+        &headers,
+        query.token.as_deref(),
+        Request::GetTodoPaymentDetails { todo_id },
+    )
+    .await?;
+    passthrough(response)
+}
+
 async fn get_catchup(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -328,6 +344,7 @@ pub(crate) fn extend_mail(router: Router<AppState>) -> Router<AppState> {
         .route("/todos/{todo_id}/resolution", post(resolve_suggestion))
         .route("/todos/in/{state}", get(list_in_state))
         .route("/todos/{todo_id}", get(get_todo))
+        .route("/todos/{todo_id}/payment-details", get(get_payment_details))
         .route("/todos/{todo_id}/schedule", post(schedule))
         .route("/todos/{todo_id}/edit", post(edit))
 }

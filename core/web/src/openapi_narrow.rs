@@ -299,6 +299,7 @@ fn response_variants_for(op_id: &str) -> Option<&'static [&'static str]> {
         "mail_todo_correct" => Some(&["TodoChange"]),
         "mail_todo_edit" => Some(&["TodoChange"]),
         "mail_todo_get" => Some(&["Todo"]),
+        "mail_todo_payment_details" => Some(&["TodoPaymentDetails"]),
         "mail_todo_resolve" => Some(&["TodoChange"]),
         "mail_todo_schedule" => Some(&["TodoChange"]),
         "mail_todo_undo_correction" => Some(&["TodoChange"]),

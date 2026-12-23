@@ -7,15 +7,20 @@ priv enum WinId {
 }
 
 priv const HOTKEY_LAUNCHER_ID: u32 = 1u32
-priv const MAC_VK_ANSI_T: u32 = 17u32
 
 priv fn app_shell(s: todos_shared.AppState, mut sh: ui.app.Shell<WinId, todos_shared.Msg>) {
     let theme = if s.dark_mode { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
     let base = ui.app.WindowSpec.standard(1160.0, 780.0)
+    let tb: ui.app.Toolbar = if s.is_macos {
+        .Unified { sidebar_w: if s.frosted_sidebar && s.sidebar_open { 216.0 } else { 0.0 } }
+    } else {
+        .None
+    }
     let main_spec = ui.app.WindowSpec {
         kind: .Standard {
             initial_size: ui.app.Size { w: 1160.0, h: 780.0 }
             min: .Some(ui.app.Size { w: 680.0, h: 560.0 })
+            toolbar: tb
             close: .Hide
             visible: s.main_open
         }
@@ -51,6 +56,7 @@ priv fn app_on(mut s: todos_shared.AppState, move msg: todos_shared.Msg, mut cmd
 }
 
 priv fn fire_native_haptic(mut r: ui.app.Runner<WinId, todos_shared.Msg>, target: WinId, kind: todos_shared.HapticKind) needs { ui.WindowHost } {
+    if !(std.os.target() is .MacOs) { return }
     let raw = match kind {
         .None => return
         .Alignment => ui.HAPTIC_ALIGNMENT
@@ -62,8 +68,20 @@ priv fn fire_native_haptic(mut r: ui.app.Runner<WinId, todos_shared.Msg>, target
     }
 }
 
+priv fn copy_to_native_clipboard(mut r: ui.app.Runner<WinId, todos_shared.Msg>, target: WinId, text: str) -> bool needs { ui.WindowHost } {
+    let copied = false
+    let bytes = std.bytes.of_str(text)
+    let _ = r.with_window(target) { mut sh =>
+        let handle = sh.core.host_handle()
+        if handle != 0u64 {
+            copied = ui.WindowHost.clipboard_write(handle, bytes.view_of()) == 1u64
+        }
+    }
+    copied
+}
+
 priv fn reveal_keyboard_selection(mut r: ui.app.Runner<WinId, todos_shared.Msg>, mut state: todos_shared.AppState) {
-    if !state.reveal_selection && !state.cmd_reveal { return }
+    if !todos_shared.needs_scroll_sync(state) { return }
     let target = if state.launcher_open { WinId.Launcher } else { WinId.Main }
     let .Some(ix) = r.find_slot(target) else { return }
     let leased = r.take_slot(ix)
@@ -87,20 +105,54 @@ priv fn latest_cue(first: todos_shared.FeedbackCue, ch: std.sync.Channel<todos_s
 }
 
 priv fn send_actions(
+    mut r: ui.app.Runner<WinId, todos_shared.Msg>,
+    active_win: WinId,
+    mut state: todos_shared.AppState,
     move actions: Vec<todos_shared.HostAction>,
     ch: std.sync.Channel<todos_shared.HostAction>,
-) needs { std.sys.Env, std.sys.Fs } {
+) needs { std.sys.Env, std.sys.Fs, ui.WindowHost } {
     for action in move actions {
-        if action is .SavePrefs { dark, sound } {
-            let _ = save_prefs(Prefs { dark, sound })
-        } else {
-            let _ = ch.try_send(move action)
+        match move action {
+            .SavePrefs { dark, sound, haptics, frosted, hotkey } => {
+                let _ = save_prefs(Prefs { dark, sound, haptics, frosted, hotkey })
+            }
+            .CopyText { label, text } => {
+                if !copy_to_native_clipboard(mut r, active_win, text) {
+                    state.apply_host_event(.NoticeError { message: "Could not copy ${label} to clipboard." })
+                }
+            }
+            other => {
+                let _ = ch.try_send(move other)
+            }
         }
     }
 }
 
+priv fn sync_launcher_hotkey(mut r: ui.app.Runner<WinId, todos_shared.Msg>, mut state: todos_shared.AppState) needs { ui.WindowHost } {
+    if !state.hotkey_dirty { return }
+    if std.os.target() is .Linux {
+        state.hotkey_status = "unsupported"
+        state.hotkey_dirty = false
+        return
+    }
+    let vk = if state.is_macos { state.launcher_hotkey.mac_vk() } else { state.launcher_hotkey.win_vk() }
+    let mods = state.launcher_hotkey.to_mods()
+    let registered = false
+    let _ = r.with_window(.Main) { mut sh =>
+        registered = sh.register_hotkey(HOTKEY_LAUNCHER_ID, vk, mods)
+    }
+    state.hotkey_status = if registered { "active" } else { "conflict" }
+    state.hotkey_dirty = false
+}
+
 priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks, ui.WindowHost, mxr_sdk.Tls } {
     let daemon_target = mxr_sdk.discover_target(.None)
+    let mxr_bin = resolve_mxr_bin()
+    let mxr_info_str = match daemon_target {
+        .Ok(t) => t.describe()
+        .Err(_) => mxr_bin.clone()
+    }
+    let preview_dir = std.path.join(temp_root(), "email-todos-preview")
     let sound_dir = prepare_sound_bank()
     let req_ch = std.sync.Channel.new<todos_shared.HostAction>(64u64)
     let resp_ch = std.sync.Channel.new<todos_shared.HostEvent>(64u64)
@@ -110,12 +162,14 @@ priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std
     scope {
         let worker = fork {
             let worker_target = daemon_target.clone()
+            let worker_bin = mxr_bin.clone()
+            let worker_preview = preview_dir.clone()
             let client_slot: Option<mxr_sdk.Client> = .None
             loop {
                 let act = try { req_ch.recv()? } catch {
                     std.sync.ChannelClosed { .. } => break
                 }
-                let ev = execute_action(worker_target, mut client_slot, move act)
+                let ev = execute_action(worker_target, mut client_slot, worker_bin, worker_preview, move act)
                 let _ = resp_ch.try_send(move ev)
             }
             if move client_slot is .Some(c) {
@@ -135,26 +189,31 @@ priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std
             }
         }
 
+        let is_mac = std.os.target() is .MacOs
         let state = todos_shared.AppState.new()
-        state.titlebar_inset = 36.0
+        state.is_macos = is_mac
+        state.platform_name = match std.os.target() {
+            .MacOs => "macOS"
+            .Linux => "Linux"
+            .Windows => "Windows"
+            .Wasm => "Web"
+        }
+        state.titlebar_inset = if is_mac { 36.0 } else { 0.0 }
+        state.launcher_hotkey = todos_shared.HotkeySpec.default_for_os(is_mac)
+        state.mxr_info = move mxr_info_str
         if load_prefs() is .Some(saved) { state.apply_host_event(move saved) }
-        send_actions(state.take_actions(), req_ch)
+        let init_acts = state.take_actions()
+        for act in move init_acts {
+            let _ = req_ch.try_send(move act)
+        }
 
         let r = ui.app.Runner.open<WinId, todos_shared.Msg>()
         defer r.close()
         r.set_idle_wait_ms(40u64)
-        let hotkey_registered = false
         let prev_launcher_open = state.launcher_open
 
         while r.next(mut state, app_shell, app_draw, app_on) {
-            if !hotkey_registered {
-                let hyper = ui.Mods { cmd: true, shift: true, opt: true, ctrl: true }
-                let _ = r.with_window(.Main) { mut sh =>
-                    if sh.register_hotkey(HOTKEY_LAUNCHER_ID, MAC_VK_ANSI_T, hyper) {
-                        hotkey_registered = true
-                    }
-                }
-            }
+            sync_launcher_hotkey(mut r, mut state)
             let changed = state.launcher_open != prev_launcher_open
             prev_launcher_open = state.launcher_open
             loop {
@@ -174,7 +233,8 @@ priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std
                 let _ = r.send(mut state, active_win, .ArmStatusExpiry, app_on)
             }
             reveal_keyboard_selection(mut r, mut state)
-            send_actions(state.take_actions(), req_ch)
+            let pending = state.take_actions()
+            send_actions(mut r, active_win, mut state, move pending, req_ch)
             let cues = state.take_feedback()
             let fi: u64 = 0
             while fi < cues.len() {

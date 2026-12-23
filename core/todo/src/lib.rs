@@ -28,6 +28,7 @@ pub mod detect;
 pub mod linked;
 pub mod money;
 pub mod pass;
+pub mod payment_details;
 pub mod provenance;
 pub mod schema_org;
 pub mod text;

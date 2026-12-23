@@ -3,7 +3,6 @@ namespace todos_shared
 priv const SIDEBAR_PT: f32 = 216.0
 priv const SIDEBAR_BREAK_PT: f32 = 820.0
 const WIDE_PT: f32 = 860.0
-const DETAIL_PT: f32 = 416.0
 const STATUS_MILLIS: i64 = 6000
 
 fn page_id() -> ui.Id {
@@ -32,11 +31,18 @@ priv fn bind_keys(mut v: ui.View<Msg>, s: AppState) {
     let cmd = ui.Mods { cmd: true }
     let opt = ui.Mods { opt: true }
     let ctrl = ui.Mods { ctrl: true }
-    let hyper = ui.Mods { cmd: true, shift: true, opt: true, ctrl: true }
     v.key(.Hotkey { id: 1u32 }, none, .ToggleLauncher)
-    v.key(.Char { ch: 116u32 }, hyper, .ToggleLauncher)
-    v.key(.Char { ch: 84u32 }, hyper, .ToggleLauncher)
+    let hk_mods = s.launcher_hotkey.to_mods()
+    if s.launcher_hotkey.ch == 32u32 {
+        v.key(.Space, hk_mods, .ToggleLauncher)
+    } else {
+        let lo = if s.launcher_hotkey.ch >= 65u32 && s.launcher_hotkey.ch <= 90u32 { s.launcher_hotkey.ch + 32u32 } else { s.launcher_hotkey.ch }
+        let hi = if lo >= 97u32 && lo <= 122u32 { lo - 32u32 } else { lo }
+        v.key(.Char { ch: lo }, hk_mods, .ToggleLauncher)
+        v.key(.Char { ch: hi }, hk_mods, .ToggleLauncher)
+    }
     if s.launcher_open && s.titlebar_inset == 0.0 { return }
+    v.key(.Char { ch: 44u32 }, cmd, .OpenSettings)
     v.key(.Char { ch: 107u32 }, cmd, .OpenCommandPalette)
     v.key(.Char { ch: 107u32 }, ctrl, .OpenCommandPalette)
     v.key(.Char { ch: 102u32 }, cmd, .FocusSearch)
@@ -45,7 +51,9 @@ priv fn bind_keys(mut v: ui.View<Msg>, s: AppState) {
     v.key(.Char { ch: 100u32 }, cmd, .ToggleSelectedDone)
     v.key(.Char { ch: 111u32 }, cmd, .OpenEmailSheet)
     v.key(.Char { ch: 109u32 }, ui.Mods { cmd: true, shift: true }, .ToggleSound)
+    v.key(.Char { ch: 77u32 }, ui.Mods { cmd: true, shift: true }, .ToggleSound)
     v.key(.Char { ch: 108u32 }, ui.Mods { cmd: true, shift: true }, .ToggleTheme)
+    v.key(.Char { ch: 76u32 }, ui.Mods { cmd: true, shift: true }, .ToggleTheme)
     v.key(.Up, opt, .SidebarPrev)
     v.key(.Down, opt, .SidebarNext)
     for i in 0..6u64 {
@@ -62,10 +70,14 @@ priv fn bind_keys(mut v: ui.View<Msg>, s: AppState) {
     v.key(.End, none, .SelectLast)
     v.key(.Char { ch: 103u32 }, none, .SelectFirst)
     v.key(.Char { ch: 71u32 }, shift, .SelectLast)
-    v.key(.PageDown, none, .PageDown)
-    v.key(.PageUp, none, .PageUp)
-    v.key(.Char { ch: 100u32 }, ctrl, .PageDown)
-    v.key(.Char { ch: 117u32 }, ctrl, .PageUp)
+    v.key(.PageDown, none, .ScrollDetailPage { down: true })
+    v.key(.PageUp, none, .ScrollDetailPage { down: false })
+    v.key(.Char { ch: 100u32 }, ctrl, .ScrollDetailPage { down: true })
+    v.key(.Char { ch: 117u32 }, ctrl, .ScrollDetailPage { down: false })
+    v.key(.Char { ch: 74u32 }, shift, .ScrollDetail { delta: 104.0 })
+    v.key(.Char { ch: 75u32 }, shift, .ScrollDetail { delta: -104.0 })
+    v.key(.Char { ch: 101u32 }, ctrl, .ScrollDetail { delta: 48.0 })
+    v.key(.Char { ch: 121u32 }, ctrl, .ScrollDetail { delta: -48.0 })
     v.key(.Left, none, .InspectorLeft)
     v.key(.Right, none, .InspectorRight)
     v.key(.Char { ch: 104u32 }, none, .InspectorLeft)
@@ -86,9 +98,15 @@ priv fn bind_keys(mut v: ui.View<Msg>, s: AppState) {
     v.key(.Char { ch: 117u32 }, none, .ToggleSelectedEmailRead)
     v.key(.Char { ch: 115u32 }, none, .ToggleSelectedEmailStar)
     v.key(.Char { ch: 35u32 }, shift, .RequestTrashSelectedEmail)
+    v.key(.Char { ch: 35u32 }, opt, .RequestTrashSelectedEmail)
     v.key(.Char { ch: 35u32 }, none, .RequestTrashSelectedEmail)
     v.key(.Backspace, none, .RequestTrashSelectedEmail)
     v.key(.Char { ch: 111u32 }, none, .OpenEmailSheet)
+    v.key(.Char { ch: 79u32 }, shift, .OpenFirstAttachment)
+    v.key(.Char { ch: 112u32 }, none, .ExtractSelectedPaymentDetails)
+    v.key(.Char { ch: 80u32 }, shift, .CopyAllPaymentDetails)
+    v.key(.Char { ch: 102u32 }, none, .CycleEmailRenderMode)
+    v.key(.Char { ch: 70u32 }, shift, .OpenEmailHtmlBrowser)
     v.key(.Char { ch: 114u32 }, none, .Refresh)
     v.key(.Char { ch: 105u32 }, none, .SelectView { index: 1 })
     v.key(.Char { ch: 55u32 }, none, .SelectView { index: 1 })
@@ -150,15 +168,6 @@ priv fn draw_rail_item(
         v.button_box("hit", spoken, .Fill, .Fill, hit_st, move msg)
         v.describe(if row.active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-            if row.dot is .Some(ink) {
-                let dot_st = v.style(ui.Style { bg: .Some(ink), corners: .Circle, opacity: if row.active { 1.0 } else { 0.72 } })
-                v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 }, style: dot_st })
-                v.decorative()
-            } else {
-                let bar_st = v.style(ui.Style { bg: .Some(if row.active { p.accent } else { p.border_strong }), corners: .Capsule })
-                v.rect("dot", ui.Box { w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 2.0 }, style: bar_st })
-                v.decorative()
-            }
             v.text("label", row.label, lbl_st)
             v.space()
             if !row.hint.is_empty() && hovered && !row.active {
@@ -172,8 +181,13 @@ priv fn draw_rail_item(
 }
 
 priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+    let rail_bg = if s.is_macos && s.frosted_sidebar && s.titlebar_inset > 0.0 {
+        p.rail.with_alpha(0.68)
+    } else {
+        p.rail
+    }
     let rail_st = v.style(ui.Style {
-        bg: .Some(p.rail)
+        bg: .Some(rail_bg)
         pad: ui.Insets { left: 12.0, top: 14.0 + s.titlebar_inset, right: 12.0, bottom: 12.0, specified: true }
     })
     let title_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
@@ -200,8 +214,11 @@ priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
             draw_ring(mut v, s, p)
             v.col("meta", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
                 v.text("app", "Email To-Dos", title_st)
+                let is_load_err = !s.has_loaded && !s.load_error.is_empty()
                 let sub = if s.in_flight > 0 {
                     "Saving…"
+                } else if is_load_err {
+                    "Unable to sync"
                 } else if !s.has_loaded {
                     "Loading…"
                 } else if s.effective_open_count() == 0 {
@@ -209,7 +226,8 @@ priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
                 } else {
                     "${s.effective_open_count()} open · ${s.effective_done_count()} done"
                 }
-                v.text("sub", sub, sub_st)
+                let use_sub_st = if is_load_err { text_style(mut v, p.danger, 11.5, ui.FACE_MEDIUM) } else { sub_st }
+                v.text("sub", sub, use_sub_st)
             }
         }
         v.stack("cmd_trigger", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, style: cmd_st }) { mut v =>
@@ -217,7 +235,7 @@ priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
             v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
                 v.text("lbl", "Command…", cmd_lbl_st)
                 v.space()
-                draw_keycap(mut v, "k", "⌘K", p)
+                draw_keycap(mut v, "k", if s.is_macos { "⌘K" } else { "Ctrl+K" }, p)
             }
         }
         v.col("todos_nav", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
@@ -242,98 +260,20 @@ priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
         draw_divider(mut v, "rail_foot_rule", p)
         v.col("rail_utils", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
             v.row("u1", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                let syncing = s.loading && s.important_loading
                 draw_button(mut v, "shortcuts", "Keys ?", .Quiet, .Fill, true, p, .ToggleShortcuts)
-                draw_button(mut v, "refresh", "Refresh", .Quiet, .Fill, !s.loading, p, .Refresh)
+                draw_button(mut v, "refresh", if syncing { "Syncing…" } else { "Refresh" }, .Quiet, .Fill, !syncing, p, .Refresh)
             }
             v.row("u2", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-                draw_button(mut v, "sound", if s.sound_enabled { "Sound on" } else { "Muted" }, .Quiet, .Fill, true, p, .ToggleSound)
-                draw_button(mut v, "theme", if s.dark_mode { "Light" } else { "Dark" }, .Quiet, .Fill, true, p, .ToggleTheme)
+                draw_button(mut v, "settings", if s.is_macos { "Settings ⌘," } else { "Settings" }, .Quiet, .Fill, true, p, .OpenSettings)
+                draw_button(mut v, "theme", if s.dark_mode { "Light" } else { "Dark" }, .Quiet, .Hug, true, p, .ToggleTheme)
             }
         }
     }
 }
 
-fn draw_horizon(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
-    if s.view is .Important {
-        let urgent: u64 = 0
-        let unread_imp: u64 = 0
-        let read_imp: u64 = 0
-        for item in s.important.items {
-            if s.is_email_hidden(item.message_id) { continue }
-            if item.level == "urgent" {
-                urgent += 1
-            } else if s.is_email_unread(item) {
-                unread_imp += 1
-            } else {
-                read_imp += 1
-            }
-        }
-        let imp_counts: [u64; 3] = [urgent, unread_imp, read_imp]
-        let imp_inks: [ui.Color; 3] = [p.danger, p.warn, p.muted]
-        let imp_keys: [str; 3] = ["imp_urgent", "imp_unread", "imp_read"]
-        let total = urgent + unread_imp + read_imp
-        let parts: u64 = 0
-        for c in imp_counts { if c > 0 { parts += 1 } }
-        let empty_st = v.style(ui.Style { bg: .Some(p.track) })
-        let gaps = if parts > 1 { (parts - 1).to_f32() * 2.0 } else { 0.0 }
-        v.row("horizon", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 }, gap: 2.0 }) { mut v =>
-            v.decorative()
-            if total == 0 {
-                v.rect("empty", ui.Box { w: .Fill, h: .Fill, style: empty_st })
-            }
-            for i in 0..3u64 {
-                if imp_counts[i] == 0 { continue }
-                let seg_st = v.style(ui.Style {
-                    bg: .Some(imp_inks[i])
-                    opacity: if i == 2 { 0.36 } else { 0.92 }
-                    fade_enter: true
-                    fade_exit: true
-                    transition: .Curve(ui.motion.REFLOW.enter)
-                })
-                let share = imp_counts[i].to_f32() / total.to_f32()
-                v.rect(imp_keys[i], ui.Box { w: .Fixed { pt: (width - gaps) * share }, h: .Fill, style: seg_st })
-                v.spring_size()
-            }
-        }
-        return
-    }
-    let bands: [Band; 5] = [.Done, .Now, .ComingUp, .Later, .Whenever]
-    let counts: [u64; 5] = [
-        s.effective_done_count()
-        s.open_in_band(.Now)
-        s.open_in_band(.ComingUp)
-        s.open_in_band(.Later)
-        s.open_in_band(.Whenever)
-    ]
-    let total: u64 = 0
-    let parts: u64 = 0
-    for count in counts {
-        total += count
-        if count > 0 { parts += 1 }
-    }
-    let empty_st = v.style(ui.Style { bg: .Some(p.track) })
-    let gaps = if parts > 1 { (parts - 1).to_f32() * 2.0 } else { 0.0 }
-    v.row("horizon", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 }, gap: 2.0 }) { mut v =>
-        v.decorative()
-        if total == 0 {
-            v.rect("empty", ui.Box { w: .Fill, h: .Fill, style: empty_st })
-        }
-        for i in 0..5u64 {
-            if counts[i] == 0 { continue }
-            let band = bands[i]
-            let active = s.tab is .AllOpen || band == s.tab.band()
-            let seg_st = v.style(ui.Style {
-                bg: .Some(p.band_ink(band))
-                opacity: if active { 0.92 } else { 0.24 }
-                fade_enter: true
-                fade_exit: true
-                transition: .Curve(ui.motion.REFLOW.enter)
-            })
-            let share = counts[i].to_f32() / total.to_f32()
-            v.rect(band.label(), ui.Box { w: .Fixed { pt: (width - gaps) * share }, h: .Fill, style: seg_st })
-            v.spring_size()
-        }
-    }
+fn draw_horizon(mut v: ui.View<Msg>, _s: AppState, _width: f32, p: Palette) {
+    draw_divider(mut v, "horizon", p)
 }
 
 priv fn draw_compact_nav(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
@@ -347,7 +287,6 @@ priv fn draw_compact_nav(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palett
             label: "Important"
             count: if s.important_loaded { "${s.effective_important_total()}" } else { "" }
             width: 108.0
-            dot: if s.effective_important_total() > 0 { .Some(p.warn) } else { .None }
         }
     ]
     let pad = ui.Insets { left: if s.titlebar_inset > 0.0 { 78.0 } else { 14.0 }, top: 6.0, right: 14.0, bottom: 2.0, specified: true }
@@ -363,7 +302,8 @@ priv fn draw_compact_nav(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palett
         if width >= 540.0 {
             draw_button(mut v, "theme", if s.dark_mode { "Light" } else { "Dark" }, .Quiet, .Hug, true, p, .ToggleTheme)
         }
-        draw_button(mut v, "refresh", "Refresh", .Quiet, .Hug, !s.loading, p, .Refresh)
+        let syncing = s.loading && s.important_loading
+        draw_button(mut v, "refresh", if syncing { "Syncing…" } else { "Refresh" }, .Quiet, .Hug, !syncing, p, .Refresh)
     }
     if s.view is .Todos {
         let band_pad = ui.Insets.xy(10.0, 2.0)
@@ -493,64 +433,76 @@ priv fn draw_no_selection(mut v: ui.View<Msg>, p: Palette) {
     }
 }
 
-priv fn draw_content(mut v: ui.View<Msg>, s: AppState, width: f32, height: f32, p: Palette) {
+priv fn draw_content(mut v: ui.View<Msg>, s: AppState, width: f32, _height: f32, p: Palette) {
     let wide = width >= 720.0
     if s.view is .Important {
         let visible = s.visible_important_indices()
         let selected = s.selected_important_index()
         let show_detail = selected is .Some(_)
-        let group = if wide {
-            v.open_row("content", ui.Box { w: .Fill, h: .Fill })
-        } else {
-            v.open_col("content", ui.Box { w: .Fill, h: .Fill })
+        if !wide {
+            v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                if s.phone_detail_open && selected is .Some(index) {
+                    v.col("detail_slot", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        draw_important_detail(mut v, s, s.important.items[index], width, true, p)
+                    }
+                } else {
+                    v.scroll("important_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        draw_important_list(mut v, s, visible, selected, width, p)
+                    }
+                }
+            }
+            return
         }
-        let detail_w_pt: f32 = if width > 980.0 { 476.0 } else { DETAIL_PT }
-        let list_w = if wide && show_detail { width - detail_w_pt - 1.0 } else { width }
-        v.scroll("important_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            draw_important_list(mut v, s, visible, selected, list_w, p)
-        }
-        if show_detail {
-            if wide { draw_vdivider(mut v, "split_rule", p) } else { draw_divider(mut v, "split_rule", p) }
-            let detail_h: ui.Sizing = if wide { .Fill } else { .Fixed { pt: std.num.max<f32>(260.0, height * 0.46) } }
-            let detail_w: ui.Sizing = if wide { .Fixed { pt: detail_w_pt } } else { .Fill }
-            v.col("detail_slot", ui.Box { w: detail_w, h: detail_h }) { mut v =>
-                if selected is .Some(index) {
-                    draw_important_detail(mut v, s, s.important.items[index], if wide { detail_w_pt } else { width }, p)
+        let detail_w_pt: f32 = std.num.max<f32>(360.0, (width - 1.0) * 0.5)
+        let list_w = if show_detail { width - detail_w_pt - 1.0 } else { width }
+        v.row("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.scroll("important_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                draw_important_list(mut v, s, visible, selected, list_w, p)
+            }
+            if show_detail {
+                draw_vdivider(mut v, "split_rule", p)
+                v.col("detail_slot", ui.Box { w: .Fixed { pt: detail_w_pt }, h: .Fill }) { mut v =>
+                    if selected is .Some(index) {
+                        draw_important_detail(mut v, s, s.important.items[index], detail_w_pt, false, p)
+                    }
                 }
             }
         }
-        v.end(move group)
         return
     }
     let visible = s.visible_indices()
     let selected = s.selected_item_index()
     let show_detail = selected is .Some(_)
-    let group = if wide {
-        v.open_row("content", ui.Box { w: .Fill, h: .Fill })
-    } else {
-        v.open_col("content", ui.Box { w: .Fill, h: .Fill })
-    }
-    let detail_w_pt: f32 = if width > 980.0 { 436.0 } else { DETAIL_PT }
-    let list_w = if wide && show_detail { width - detail_w_pt - 1.0 } else { width }
-    v.scroll(list_scroll_key(s.tab), ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        draw_list(mut v, s, visible, selected, list_w, p)
-    }
-    if show_detail {
-        if wide {
-            draw_vdivider(mut v, "split_rule", p)
-        } else {
-            draw_divider(mut v, "split_rule", p)
+    if !wide {
+        v.col("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if s.phone_detail_open && selected is .Some(index) {
+                v.col("detail_slot", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    draw_detail(mut v, s, s.runway.items[index], index, width, true, p)
+                }
+            } else {
+                v.scroll(list_scroll_key(s.tab), ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    draw_list(mut v, s, visible, selected, width, p)
+                }
+            }
         }
-        let detail_h: ui.Sizing = if wide { .Fill } else { .Fixed { pt: std.num.max<f32>(240.0, height * 0.44) } }
-        let detail_w: ui.Sizing = if wide { .Fixed { pt: detail_w_pt } } else { .Fill }
-        v.col("detail_slot", ui.Box { w: detail_w, h: detail_h }) { mut v =>
-            match selected {
-                .Some(index) => draw_detail(mut v, s, s.runway.items[index], index, if wide { detail_w_pt } else { width }, p)
-                .None => draw_no_selection(mut v, p)
+        return
+    }
+    let detail_w_pt: f32 = std.num.max<f32>(360.0, (width - 1.0) * 0.5)
+    let list_w = if show_detail { width - detail_w_pt - 1.0 } else { width }
+    v.row("content", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.scroll(list_scroll_key(s.tab), ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            draw_list(mut v, s, visible, selected, list_w, p)
+        }
+        if show_detail {
+            draw_vdivider(mut v, "split_rule", p)
+            v.col("detail_slot", ui.Box { w: .Fixed { pt: detail_w_pt }, h: .Fill }) { mut v =>
+                match selected {
+                    .Some(index) => draw_detail(mut v, s, s.runway.items[index], index, detail_w_pt, false, p)
+                    .None => draw_no_selection(mut v, p)
+                }
             }
         }
     }
-    v.end(move group)
 }
 
 priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
@@ -559,8 +511,10 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
     let pad = ui.Insets.xy(20.0, 8.0)
     draw_divider(mut v, "foot_rule", p)
     v.row("footer", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad }) { mut v =>
-        draw_key_hint(mut v, "H/J/K/L", "Navigate", p)
         if s.view is .Important {
+            draw_key_hint(mut v, "J/K", "Nav", p)
+            draw_key_hint(mut v, "⌃D/⌃U", "Scroll pane", p)
+            draw_key_hint(mut v, "F", "Format", p)
             draw_key_hint(mut v, "E", "Archive", p)
             draw_key_hint(mut v, "A", "Add to-do", p)
             draw_key_hint(mut v, "U", "Read", p)
@@ -568,13 +522,19 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
             draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
             draw_key_hint(mut v, "#", "Trash", p)
         } else {
+            draw_key_hint(mut v, "H/J/K/L", "Nav", p)
+            draw_key_hint(mut v, "⌃D/⌃U", "Scroll pane", p)
+            if s.inspector_tab == 1 {
+                draw_key_hint(mut v, "F", "Format", p)
+            }
             draw_key_hint(mut v, "E", "Done", p)
             draw_key_hint(mut v, "⇧D", "Deadline", p)
             draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
             draw_key_hint(mut v, ",", "Edit", p)
             draw_key_hint(mut v, "/", "Search", p)
         }
-        draw_key_hint(mut v, "⌘K", "Commands", p)
+        draw_key_hint(mut v, if s.is_macos { "⌘K" } else { "Ctrl+K" }, "Commands", p)
+        draw_key_hint(mut v, if s.is_macos { "⌘," } else { "Ctrl+," }, "Settings", p)
         draw_key_hint(mut v, "?", "Keys", p)
         v.space()
         if s.runway.scanned_messages > 0 && width > 860.0 {
@@ -587,10 +547,13 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
     if s.status_message.is_empty() { return }
     let failed = s.status_tone is .Danger
     let warn = s.status_tone is .Warn
+    let info = s.status_tone is .Info
     let dot_ink = if failed {
         ui.Color.from_rgb(0xFF7B7Bu32, 1.0)
     } else if warn {
         ui.Color.from_rgb(0xF5B041u32, 1.0)
+    } else if info {
+        p.toast_accent
     } else {
         ui.Color.from_rgb(0x3DD19Au32, 1.0)
     }
@@ -622,11 +585,10 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
     let narrow_vp = vp.w < 540.0
     let align_left_col = vp.w >= 980.0 && s.sidebar_open && !s.launcher_open
     let toast_w = if align_left_col {
-        std.num.min<f32>(460.0, vp.w - SIDEBAR_PT - 460.0)
+        std.num.min<f32>(560.0, vp.w - SIDEBAR_PT - 180.0)
     } else {
-        std.num.min<f32>(480.0, vp.w - 32.0)
+        std.num.min<f32>(540.0, vp.w - 32.0)
     }
-    let budget = (std.num.max<f32>(110.0, toast_w - 190.0) / 7.2).to_u64()
     let remain_frac = ui.clamp01(s.status_remaining_secs.to_f32() / 6.0)
     let bar_track_st = v.style(ui.Style { bg: .Some(p.toast_text.with_alpha(0.10)) })
     let bar_fill_st = v.style(ui.Style {
@@ -641,10 +603,10 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
     let toast_align: ui.Align = if align_left_col { .Start } else { .Center }
     v.col("toast_layer", ui.Box { w: .Fill, h: .Fill, align: toast_align, justify: .End, pad: toast_pad, style: layer_st }) { mut v =>
         v.col("toast_${s.status_generation}", ui.Box { w: .Fixed { pt: toast_w }, h: .Hug, style: toast_st }) { mut v =>
-            v.row("row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0, pad: ui.Insets { left: 16.0, top: 8.0, right: 10.0, bottom: 8.0, specified: true } }) { mut v =>
+            v.row("row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0, pad: ui.Insets { left: 16.0, top: 9.0, right: 10.0, bottom: 9.0, specified: true } }) { mut v =>
                 v.rect("dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
                 v.decorative()
-                v.text_box("text", truncate_line(s.status_message, budget), .Fill, .Hug, text_st)
+                draw_paragraph(mut v, "text", s.status_message, text_st)
                 if !failed && s.status_remaining_secs > 0 {
                     v.text("secs", "${s.status_remaining_secs}s", count_st)
                 }
@@ -658,7 +620,9 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
                         font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
                         transition: .Curve(ui.motion.SWIFT.enter)
                     })
-                    if s.can_undo() {
+                    if failed {
+                        v.button_box("retry", "Retry", .Fixed { pt: 52.0 }, .Fixed { pt: 28.0 }, link_st, .Refresh)
+                    } else if s.can_undo() {
                         v.button_box("undo", if narrow_vp { "Undo" } else { "Undo Z" }, .Fixed { pt: if narrow_vp { 52.0 } else { 64.0 } }, .Fixed { pt: 28.0 }, link_st, .UndoLast)
                     }
                     v.button_box("dismiss", "Close", .Fixed { pt: 52.0 }, .Fixed { pt: 28.0 }, link_st, .DismissStatus)
@@ -717,7 +681,67 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn active_detail_scroll_id(s: AppState) -> Option<ui.Id> {
+    if s.email_modal_open && s.overlay is .None {
+        let sheet = ui.key("window_root").child("reader").child("center").child("sheet")
+        if s.view is .Important {
+            if s.selected_important_id.is_empty() { return .None }
+            return .Some(sheet.child("scroll_${s.selected_important_id}"))
+        }
+        if s.selected_id.is_empty() { return .None }
+        return .Some(sheet.child("scroll_${s.selected_id}"))
+    }
+    let slot = if s.launcher_open {
+        let split = if s.titlebar_inset == 0.0 {
+            ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame").child("split")
+        } else {
+            ui.key("window_root").child("frame").child("split")
+        }
+        split.child("detail_slot")
+    } else {
+        page_id().child("content").child("detail_slot")
+    }
+    if s.view is .Important {
+        if s.selected_important_id.is_empty() { return .None }
+        return .Some(slot.child("imp_detail").child("imp_page_${s.selected_important_id}"))
+    }
+    let .Some(idx) = s.selected_item_index() else { return .None }
+    let item = s.runway.items[idx]
+    let tab: u64 = if item.source_message_id.is_empty() { 0 } else { s.inspector_tab }
+    .Some(slot.child("detail").child("page_${tab}_${item.id}"))
+}
+
+pub fn needs_scroll_sync(s: AppState) -> bool {
+    s.reveal_selection || s.cmd_reveal || s.detail_scroll_delta != 0.0 || s.detail_scroll_page != 0i8 || s.detail_scroll_edge != 0i8
+}
+
 pub fn reveal_selected_row(mut w: ui.Scene<Msg>, mut s: AppState) {
+    if s.detail_scroll_delta != 0.0 || s.detail_scroll_page != 0i8 || s.detail_scroll_edge != 0i8 {
+        let delta = s.detail_scroll_delta
+        let page = s.detail_scroll_page
+        let edge = s.detail_scroll_edge
+        s.detail_scroll_delta = 0.0
+        s.detail_scroll_page = 0i8
+        s.detail_scroll_edge = 0i8
+        if active_detail_scroll_id(s) is .Some(sc) {
+            if w.rect_of(sc) is .Some(view) && w.rect_of(sc.child("page")) is .Some(content) {
+                let max_scroll = std.num.max<f32>(0.0, content.h - view.h)
+                let shift = if edge > 0i8 {
+                    max_scroll + 1000.0
+                } else if edge < 0i8 {
+                    -(max_scroll + 1000.0)
+                } else if page != 0i8 {
+                    let step = std.num.max<f32>(120.0, view.h * 0.55)
+                    if page > 0i8 { step } else { -step }
+                } else {
+                    delta
+                }
+                if shift != 0.0 && w.eph.scroll_by(sc, shift, max_scroll, w.now_ns) {
+                    w.invalidate()
+                }
+            }
+        }
+    }
     if s.cmd_reveal && s.overlay is .CommandPalette {
         s.cmd_reveal = false
         let sc = ui.key("window_root").child("overlay").child("center").child("sheet").child("cmd_list")

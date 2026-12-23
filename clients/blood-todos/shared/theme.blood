@@ -112,7 +112,7 @@ pub fn palette(dark: bool) -> Palette {
             accent_fill_pressed: ui.Color.from_rgb(0x161922u32, 1.0)
             on_accent: white
             danger: ui.Color.from_rgb(0xC42B2Bu32, 1.0)
-            warn: ui.Color.from_rgb(0xB45309u32, 1.0)
+            warn: ui.Color.from_rgb(0x9A4206u32, 1.0)
             ok: ui.Color.from_rgb(0x047857u32, 1.0)
             on_ok: white
             later: ui.Color.from_rgb(0x6050C8u32, 1.0)

@@ -4,20 +4,68 @@ namespace todos_native
 pub struct Prefs {
     pub dark: bool
     pub sound: bool
+    pub haptics: bool
+    pub frosted: bool
+    pub hotkey: todos_shared.HotkeySpec
 }
 
 priv fn prefs_dir() -> Option<str> needs { std.sys.Env } {
-    let .Some(home) = std.sys.Env.var("HOME") else { return .None }
-    if home.trim().is_empty() { return .None }
-    .Some(std.path.join(home.trim(), "Library/Application Support/Email To-Dos"))
+    match std.os.target() {
+        .MacOs => {
+            let .Some(home) = std.sys.Env.var("HOME") else { return .None }
+            if home.trim().is_empty() { return .None }
+            .Some(std.path.join(home.trim(), "Library/Application Support/Email To-Dos"))
+        }
+        .Windows => {
+            if std.sys.Env.var("APPDATA") is .Some(ad) && !ad.trim().is_empty() {
+                return .Some(std.path.join(ad.trim(), "Email To-Dos"))
+            }
+            let .Some(home) = std.sys.Env.var("USERPROFILE") else { return .None }
+            if home.trim().is_empty() { return .None }
+            .Some(std.path.join(home.trim(), "AppData/Roaming/Email To-Dos"))
+        }
+        _ => {
+            if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(xdg) && !xdg.trim().is_empty() {
+                return .Some(std.path.join(xdg.trim(), "email-todos"))
+            }
+            let .Some(home) = std.sys.Env.var("HOME") else { return .None }
+            if home.trim().is_empty() { return .None }
+            .Some(std.path.join(home.trim(), ".config/email-todos"))
+        }
+    }
 }
 
 pub fn load_prefs() -> Option<todos_shared.HostEvent> needs { std.sys.Env, std.sys.Fs } {
     let .Some(dir) = prefs_dir() else { return .None }
+    let is_mac = std.os.target() is .MacOs
+    let plat = match std.os.target() {
+        .MacOs => "macOS"
+        .Linux => "Linux"
+        .Windows => "Windows"
+        .Wasm => "Web"
+    }
     try {
         let bytes = std.sys.Fs.read(std.path.join(dir, "prefs.json"))?
         let root = std.json.Cursor.new(bytes.view_of())
-        .Some(.PrefsLoaded { dark: root.bool_or("dark", true)?, sound: root.bool_or("sound", true)? })
+        let hk = todos_shared.HotkeySpec.default_for_os(is_mac)
+        if root.opt_field("hotkey")? is .Some(hc) {
+            hk = todos_shared.HotkeySpec {
+                ch: hc.u64_or("ch", 116)?.to_u32()
+                cmd: hc.bool_or("cmd", hk.cmd)?
+                shift: hc.bool_or("shift", hk.shift)?
+                opt: hc.bool_or("opt", hk.opt)?
+                ctrl: hc.bool_or("ctrl", hk.ctrl)?
+            }
+        }
+        .Some(.PrefsLoaded {
+            dark: root.bool_or("dark", true)?
+            sound: root.bool_or("sound", true)?
+            haptics: root.bool_or("haptics", true)?
+            frosted: root.bool_or("frosted", true)?
+            hotkey: hk
+            is_macos: is_mac
+            platform_name: plat
+        })
     } catch {
         std.sys.IoError { .. } => .None
         std.json.Bad { .. } => .None
@@ -26,9 +74,11 @@ pub fn load_prefs() -> Option<todos_shared.HostEvent> needs { std.sys.Env, std.s
 
 pub fn save_prefs(prefs: Prefs) -> bool needs { std.sys.Env, std.sys.Fs } {
     let .Some(dir) = prefs_dir() else { return false }
+    let hk = prefs.hotkey
+    let json = "{\"dark\":${prefs.dark},\"sound\":${prefs.sound},\"haptics\":${prefs.haptics},\"frosted\":${prefs.frosted},\"hotkey\":{\"ch\":${hk.ch},\"cmd\":${hk.cmd},\"shift\":${hk.shift},\"opt\":${hk.opt},\"ctrl\":${hk.ctrl}}}"
     try {
         std.sys.Fs.make_dir_all(dir)?
-        std.sys.write_text(std.path.join(dir, "prefs.json"), "{\"dark\":${prefs.dark},\"sound\":${prefs.sound}}")?
+        std.sys.write_text(std.path.join(dir, "prefs.json"), json)?
         true
     } catch {
         std.sys.IoError { .. } => false

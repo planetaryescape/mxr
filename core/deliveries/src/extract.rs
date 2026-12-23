@@ -1,12 +1,3 @@
-//! Optional local-LLM confirm + enrich for shortlisted candidates.
-//!
-//! Runs only on `Decision::ShortlistLlm` candidates (and to enrich items/ETA on
-//! high-confidence heuristic creates). Mirrors the codebase's extraction
-//! handlers: a strict-JSON system prompt, `serde_json` parse, field validation.
-//! Anti-hallucination: any LLM-emitted tracking number is re-validated against
-//! the checksum library before it is trusted. Disabled/blocked LLM degrades to
-//! the original heuristic signal — never errors the caller.
-
 use crate::{tracking, Decision, DeliverySignal, DeliveryStatus, DetectionSource};
 use chrono::{DateTime, Local, Utc};
 use mxr_core::natural_time::{due_words, TimePrefs};
@@ -17,33 +8,52 @@ use mxr_llm::{
 use mxr_store::DeliveryItem;
 use serde::Deserialize;
 
-const SYSTEM_PROMPT: &str = "You classify and extract package-delivery details from a single email. \
-Output STRICT JSON and nothing else, with this schema:\n\
-{\"is_shipment_related\": bool, \
-\"status\": \"ordered|info_received|in_transit|out_for_delivery|attempt_fail|available_for_pickup|delivered|exception|returned|expired|cancelled|null\", \
-\"merchant\": str|null, \"carrier\": str|null, \"tracking_number\": str|null, \
-\"tracking_url\": str|null, \"order_number\": str|null, \
-\"items\": [{\"name\": str, \"quantity\": int|null}], \
-\"eta_from\": str|null, \"eta_until\": str|null, \
-\"confidence\": 0.0}\n\n\
-Rules: set is_shipment_related=true only for emails about a physical package/order \
-shipment (order confirmation, shipped, out-for-delivery, delivered, delay/exception). \
-Marketing/deals, digital receipts, and subscription emails are NOT shipment-related. \
-A code-like string that resembles a tracking number is NOT enough on its own — \
-finance, crypto, hosting, security/verification, and SaaS-receipt emails often \
-contain reference codes or hashes that look like tracking numbers; these are NOT \
-shipments. Only set is_shipment_related=true when the email is clearly from a \
-merchant or carrier about a physical parcel the recipient is receiving. \
-Copy the tracking number verbatim if present, else null. Do not invent values. \
-eta_from and eta_until are the words in the email that say when the parcel \
-arrives, copied exactly as written, or null: for example \"arriving Thursday\". \
-For a window such as \"between 2pm and 4pm\", copy the start into eta_from and \
-the end into eta_until. Never work out a date or time yourself. Return JSON only.";
+pub const DELIVERY_EXTRACT_VERSION: &str = "delivery-llm-v2";
+
+const SYSTEM_PROMPT: &str = "You state facts about whether a single email is about a physical parcel delivery and extract its fields.\n\
+Output STRICT JSON only with this exact schema:\n\
+{\"kind\":\"parcel|meal|return|sent|promo|digital|review|other\",\
+\"status\":\"ordered|info_received|in_transit|out_for_delivery|attempt_fail|available_for_pickup|delivered|exception|returned|expired|cancelled|null\",\
+\"merchant\":str|null,\"carrier\":str|null,\"tracking_numbers\":[str],\
+\"tracking_url\":str|null,\"order_number\":str|null,\
+\"items\":[{\"name\":str,\"quantity\":int|null}],\
+\"eta_from\":str|null,\"eta_until\":str|null,\
+\"evidence_quote\":str|null,\"confidence\":0.0}\n\n\
+kind rules:\n\
+- parcel: physical goods travelling to the reader or their household (order confirmed for shipping/collection, preparing, dispatched, out for delivery, missed, ready to collect, delivered, delayed/customs/problem, returned to sender, cancelled).\n\
+- meal: hot food or grocery delivery slot (Deliveroo, Uber Eats, Just Eat, Ocado, supermarket delivery).\n\
+- return: goods the reader is sending back to a shop or a refund for a return.\n\
+- sent: goods the reader sold or is sending to someone else (including trade-ins).\n\
+- promo: adverts, deals, free-shipping offers, abandoned carts, back-in-stock notices.\n\
+- digital: software, subscriptions, e-books, tickets, bookings, SaaS invoices, cloud receipts.\n\
+- review: post-delivery survey or review request.\n\
+- other: anything else, including email bounce notices or security/account notices.\n\n\
+stage rules: pick what is true NOW, ignoring progress bars or future-tense sentences such as \"we will tell you when it is out for delivery\" or \"photo as proof it has been delivered\".\n\
+Copy tracking numbers verbatim if present, else []. Never invent values.\n\
+items: concise physical product names mentioned in the email (up to 5, without prices), else [].\n\
+eta_from and eta_until: exact words from the email saying when the parcel arrives, else null. Never compute a date yourself.\n\
+Return JSON only.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum FactKind {
+    Parcel,
+    Meal,
+    Return,
+    Sent,
+    Promo,
+    Digital,
+    Review,
+    #[serde(other)]
+    Other,
+}
 
 #[derive(Debug, Deserialize)]
 struct LlmDelivery {
     #[serde(default)]
-    is_shipment_related: bool,
+    kind: Option<FactKind>,
+    #[serde(default)]
+    is_shipment_related: Option<bool>,
     #[serde(default)]
     status: Option<String>,
     #[serde(default)]
@@ -53,18 +63,32 @@ struct LlmDelivery {
     #[serde(default)]
     tracking_number: Option<String>,
     #[serde(default)]
+    tracking_numbers: Vec<String>,
+    #[serde(default)]
     tracking_url: Option<String>,
     #[serde(default)]
     order_number: Option<String>,
     #[serde(default)]
     items: Vec<LlmItem>,
-    /// Words the email copies for when, resolved by `due_words`. Never a date.
     #[serde(default)]
     eta_from: Option<String>,
     #[serde(default)]
     eta_until: Option<String>,
     #[serde(default)]
+    #[allow(dead_code)]
+    evidence_quote: Option<String>,
+    #[serde(default)]
     confidence: f32,
+}
+
+impl LlmDelivery {
+    fn is_parcel(&self) -> bool {
+        match self.kind {
+            Some(FactKind::Parcel) => true,
+            Some(_) => false,
+            None => self.is_shipment_related.unwrap_or(false),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -79,27 +103,26 @@ pub struct LlmInput<'a> {
     pub from_domain: &'a str,
     pub subject: &'a str,
     pub body_text: &'a str,
-    /// When the email was sent. "Thursday" in it means the Thursday of that
-    /// week, not the next one after today.
     pub received_at: DateTime<Utc>,
-    /// The user's snooze hours, which the time parser uses for a day named
-    /// without a time.
     pub time_prefs: TimePrefs,
 }
 
-/// Confirm + enrich a shortlisted candidate. On confirmation, returns a signal
-/// with `decision = Create`, deterministic fields preferred and gaps filled
-/// from the model. On rejection, returns `Reject`. If the LLM is
-/// disabled/blocked/erroring, returns `base` unchanged so the caller can fall
-/// back to heuristic-only handling.
-///
-/// The model copies the words that say when the parcel arrives; those are
-/// checked against the text it read and resolved against the send time. Words
-/// the text doesn't say leave the field unset.
-///
-/// `message_key` names the message for the background gate: a message that
-/// already failed is not re-sent while it backs off, and one that succeeded
-/// is not re-sent at all. `force` (explicit user backfill) skips the gate.
+#[derive(Debug, Clone)]
+pub struct Enrichment {
+    pub signal: DeliverySignal,
+    pub sent: bool,
+}
+
+pub fn fingerprint(input: &LlmInput<'_>) -> String {
+    let raw = format!(
+        "{DELIVERY_EXTRACT_VERSION}|{}|{}|{}",
+        input.from_domain.to_ascii_lowercase(),
+        input.subject.trim(),
+        truncate(input.body_text, 2000),
+    );
+    mxr_store::assessment_fingerprint(&raw)
+}
+
 pub async fn enrich(
     runtime: &FeatureLlmRuntime,
     message_key: &str,
@@ -107,13 +130,13 @@ pub async fn enrich(
     input: &LlmInput<'_>,
     base: DeliverySignal,
 ) -> Enrichment {
-    const FINGERPRINT: &str = "";
+    let fp = fingerprint(input);
     let unsent = |signal| Enrichment {
         signal,
         sent: false,
     };
     let sent = |signal| Enrichment { signal, sent: true };
-    if !force && !runtime.background_attempt_due(message_key, FINGERPRINT) {
+    if !force && !runtime.background_attempt_due(message_key, &fp) {
         return unsent(base);
     }
     let email_block = format!(
@@ -139,11 +162,11 @@ pub async fn enrich(
         Ok(r) => r,
         Err(LlmError::Disabled | LlmError::PrivacyBlocked(_)) => return unsent(base),
         Err(error @ LlmError::CircuitOpen { .. }) => {
-            runtime.record_background_failure(message_key, FINGERPRINT, &error);
+            runtime.record_background_failure(message_key, &fp, &error);
             return unsent(base);
         }
         Err(error) => {
-            runtime.record_background_failure(message_key, FINGERPRINT, &error);
+            runtime.record_background_failure(message_key, &fp, &error);
             tracing::warn!(message = message_key, %error, "delivery LLM enrich failed; using heuristic");
             return sent(base);
         }
@@ -152,7 +175,7 @@ pub async fn enrich(
     let parsed: LlmDelivery = match serde_json::from_str(extract_json(&resp.content)) {
         Ok(p) => p,
         Err(error) => {
-            runtime.record_background_attempt(message_key, FINGERPRINT, false);
+            runtime.record_background_attempt(message_key, &fp, false);
             tracing::warn!(
                 message = message_key,
                 %error,
@@ -163,9 +186,14 @@ pub async fn enrich(
             return sent(base);
         }
     };
-    runtime.record_background_attempt(message_key, FINGERPRINT, true);
+    runtime.record_background_attempt(message_key, &fp, true);
 
-    if !parsed.is_shipment_related {
+    if !parsed.is_parcel() {
+        let keep_high_conf_create = base.decision == Decision::Create
+            && (base.source == DetectionSource::Schema || base.confidence >= 0.88);
+        if keep_high_conf_create {
+            return sent(base);
+        }
         return sent(DeliverySignal {
             decision: Decision::Reject,
             ..base
@@ -181,18 +209,6 @@ pub async fn enrich(
     ))
 }
 
-/// What [`enrich`] decided, and whether it sent the message to the model.
-/// A call that failed in flight counts as sent; a refusal before sending
-/// (disabled, privacy-blocked, paused, backing off) does not.
-#[derive(Debug, Clone)]
-pub struct Enrichment {
-    pub signal: DeliverySignal,
-    pub sent: bool,
-}
-
-/// Merge LLM output into the heuristic signal: deterministic/schema fields win,
-/// the LLM only fills gaps. The LLM tracking number is re-validated, and its
-/// time words are checked against `text` (the email the model read).
 fn merge(
     mut base: DeliverySignal,
     llm: LlmDelivery,
@@ -200,29 +216,48 @@ fn merge(
     received_at: DateTime<Utc>,
     prefs: TimePrefs,
 ) -> DeliverySignal {
+    let was_shortlisted = base.decision == Decision::ShortlistLlm;
     base.decision = Decision::Create;
-    if base.source != DetectionSource::Schema {
+    if was_shortlisted && base.source != DetectionSource::Schema {
         base.source = DetectionSource::Llm;
     }
     base.confidence = base.confidence.max(llm.confidence.clamp(0.0, 1.0));
 
-    if base.tracking_numbers.is_empty() {
-        if let Some(raw) = llm.tracking_number.as_deref() {
-            let validated = tracking::extract(raw);
-            if !validated.is_empty() {
-                base.tracking_numbers = validated;
-            }
-        }
-    }
-
-    if base.stage.is_none() {
-        base.stage = llm.status.as_deref().and_then(DeliveryStatus::parse);
-    }
     if base.carrier.is_none() {
         base.carrier = llm
             .carrier
             .filter(|c| !c.trim().is_empty())
             .map(|c| crate::data::normalize_carrier(&c));
+    }
+
+    if base.tracking_numbers.is_empty() {
+        let carrier_hint = base.carrier.as_deref();
+        let mut validated = Vec::new();
+        for raw in llm
+            .tracking_numbers
+            .iter()
+            .map(String::as_str)
+            .chain(llm.tracking_number.as_deref())
+        {
+            if let Some(vt) = tracking::validate_single(raw, carrier_hint) {
+                if !validated
+                    .iter()
+                    .any(|e: &tracking::ValidatedTracking| e.number == vt.number)
+                {
+                    validated.push(vt);
+                }
+            }
+        }
+        if !validated.is_empty() {
+            base.tracking_numbers = validated;
+        }
+    }
+
+    if base.stage.is_none() || base.stage_uncertain {
+        if let Some(parsed_stage) = llm.status.as_deref().and_then(DeliveryStatus::parse) {
+            base.stage = Some(parsed_stage);
+            base.stage_uncertain = false;
+        }
     }
     if base.tracking_url.is_none() {
         base.tracking_url = llm.tracking_url.filter(|s| !s.trim().is_empty());
@@ -247,27 +282,26 @@ fn merge(
             .items
             .into_iter()
             .filter(|i| !i.name.trim().is_empty())
+            .take(5)
             .map(|i| DeliveryItem {
-                name: i.name,
+                name: i.name.trim().to_string(),
                 quantity: i.quantity,
             })
             .collect();
+        base.needs_item_enrichment = false;
     }
 
     if base.dedup_key.is_none() {
-        base.dedup_key = crate::compute_dedup_key(
+        base.dedup_key = crate::compute_dedup_key_with_shipment(
             base.primary_tracking_number().as_deref(),
-            base.merchant.as_deref(),
+            base.merchant.as_deref().or(base.carrier.as_deref()),
             base.order_number.as_deref(),
+            base.shipment_id.as_deref(),
         );
     }
     base
 }
 
-/// The instant the model's copied words say, or `None` when the email doesn't
-/// contain them or the parser can't read them. The email's own send time is
-/// "now" for the words, and the daemon's local zone is used, as the snooze
-/// phrases are.
 fn resolve_when(
     words: Option<&str>,
     text: &str,
@@ -288,8 +322,6 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-/// Pull the JSON object out of a completion that may be wrapped in prose or
-/// ```json fences.
 fn extract_json(content: &str) -> &str {
     let trimmed = content.trim();
     let start = trimmed.find('{');
@@ -322,7 +354,7 @@ mod tests {
             ) -> Result<CompletionResponse, LlmError> {
                 *self.msgs.lock().expect("msgs lock") = req.messages.clone();
                 Ok(CompletionResponse {
-                    content: r#"{"is_shipment_related": false}"#.into(),
+                    content: r#"{"kind": "other"}"#.into(),
                     model: "stub".into(),
                     finish_reason: Some("stop".into()),
                 })
@@ -353,10 +385,7 @@ mod tests {
         let _ = enrich(&feature, "msg-1", false, &input, base_signal()).await;
 
         let msgs = cap.msgs.lock().expect("msgs lock");
-        assert!(
-            msgs[0].content.contains(mxr_llm::UNTRUSTED_MAIL_GUARD),
-            "system prompt must carry the shared injection guard"
-        );
+        assert!(msgs[0].content.contains(mxr_llm::UNTRUSTED_MAIL_GUARD));
         let user = &msgs[1].content;
         let begin = user
             .find(mxr_llm::UNTRUSTED_MAIL_BEGIN)
@@ -367,10 +396,7 @@ mod tests {
         let body = user
             .find("PACKAGE-BODY-MARKER")
             .expect("email body present");
-        assert!(
-            begin < body && body < end,
-            "email content must sit between the untrusted-content markers"
-        );
+        assert!(begin < body && body < end);
     }
 
     fn sent() -> DateTime<Utc> {
@@ -383,16 +409,19 @@ mod tests {
 
     fn llm_when(eta_from: Option<&str>, eta_until: Option<&str>) -> LlmDelivery {
         LlmDelivery {
-            is_shipment_related: true,
+            kind: Some(FactKind::Parcel),
+            is_shipment_related: None,
             status: None,
             merchant: None,
             carrier: None,
             tracking_number: None,
+            tracking_numbers: vec![],
             tracking_url: None,
             order_number: None,
             items: vec![],
             eta_from: eta_from.map(str::to_string),
             eta_until: eta_until.map(str::to_string),
+            evidence_quote: None,
             confidence: 0.8,
         }
     }
@@ -452,46 +481,63 @@ mod tests {
             tracking_numbers: vec![],
             tracking_url: None,
             order_number: None,
+            shipment_id: None,
             merchant: Some("Acme".into()),
             eta_from: None,
             eta_until: None,
             items: vec![],
             dedup_key: None,
             post_delivery_noise: false,
+            stage_uncertain: false,
+            needs_item_enrichment: false,
             matched_signals: vec![],
         }
     }
 
     #[test]
-    fn merge_drops_hallucinated_tracking_number() {
+    fn merge_drops_hallucinated_tracking_number_and_accepts_uk_courier_formats() {
         let llm = LlmDelivery {
-            is_shipment_related: true,
+            kind: Some(FactKind::Parcel),
+            is_shipment_related: None,
             status: Some("in_transit".into()),
             merchant: None,
-            carrier: None,
-            tracking_number: Some("not-a-real-number-123".into()),
+            carrier: Some("Evri".into()),
+            tracking_number: None,
+            tracking_numbers: vec!["not-a-real-number-123".into(), "H00A1B1234567890".into()],
             tracking_url: None,
             order_number: Some("A-9".into()),
-            items: vec![],
+            items: vec![LlmItem {
+                name: "Blue Kettle".into(),
+                quantity: Some(1),
+            }],
             eta_from: None,
             eta_until: None,
-            confidence: 0.5,
+            evidence_quote: None,
+            confidence: 0.8,
         };
         let merged = merge(base_signal(), llm, "", sent(), TimePrefs::default());
-        assert!(
-            merged.tracking_numbers.is_empty(),
-            "checksum-invalid dropped"
+        assert_eq!(
+            merged.primary_tracking_number().as_deref(),
+            Some("H00A1B1234567890")
         );
-        assert_eq!(merged.dedup_key.as_deref(), Some("acme|a-9"));
+        assert_eq!(merged.items.len(), 1);
+        assert_eq!(merged.items[0].name, "Blue Kettle");
     }
 
     #[test]
-    fn merge_keeps_the_key_the_detector_gave_the_parcel() {
+    fn merge_refines_uncertain_stage_and_keeps_existing_dedup_key() {
         let mut base = base_signal();
-        base.tracking_numbers = vec![];
-        base.order_number = Some("A-9".into());
+        base.decision = Decision::Create;
+        base.stage = Some(DeliveryStatus::OutForDelivery);
+        base.stage_uncertain = true;
         base.dedup_key = Some("1Z999".into());
-        let merged = merge(base, llm_when(None, None), "", sent(), TimePrefs::default());
+        let llm = LlmDelivery {
+            status: Some("info_received".into()),
+            ..llm_when(None, None)
+        };
+        let merged = merge(base, llm, "", sent(), TimePrefs::default());
+        assert_eq!(merged.stage, Some(DeliveryStatus::InfoReceived));
+        assert!(!merged.stage_uncertain);
         assert_eq!(merged.dedup_key.as_deref(), Some("1Z999"));
     }
 
@@ -545,11 +591,7 @@ mod tests {
             let signal = enrich(&feature, "msg-1", false, &input, base_signal())
                 .await
                 .signal;
-            assert_eq!(
-                signal.decision,
-                Decision::ShortlistLlm,
-                "falls back to heuristic"
-            );
+            assert_eq!(signal.decision, Decision::ShortlistLlm);
         }
         assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
 

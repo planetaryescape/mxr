@@ -127,7 +127,6 @@
   "core/search/src/query_builder.rs": 11,
   "core/semantic/src/lib.rs": 6,
   "core/store/src/auto_reminders.rs": 5,
-  "core/store/src/deliveries.rs": 2,
   "core/store/src/keywords.rs": 2,
   "core/store/src/message_flags.rs": 3,
   "core/store/src/message.rs": 9,

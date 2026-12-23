@@ -56,6 +56,7 @@ DROP TRIGGER IF EXISTS assessment_input_rule_treatments_delete;
 DROP TRIGGER IF EXISTS assessment_input_calendar_invites_insert;
 DROP TRIGGER IF EXISTS assessment_input_calendar_invites_update;
 DROP TRIGGER IF EXISTS assessment_input_calendar_invites_delete;
+DROP TRIGGER IF EXISTS assessment_input_deliveries_dismiss_update;
 DROP TRIGGER IF EXISTS assessment_input_delivery_messages_insert;
 DROP TRIGGER IF EXISTS assessment_input_delivery_messages_update;
 DROP TRIGGER IF EXISTS assessment_input_delivery_messages_delete;

@@ -724,7 +724,11 @@ fn desk_messages_sql(active_threads: &str, evidence_mode: Evidence) -> String {
                 )) AS trashed,
                 EXISTS (SELECT 1 FROM snoozed s WHERE s.message_id = m.id) AS snoozed,
                 EXISTS (SELECT 1 FROM calendar_invites ci WHERE ci.message_id = m.id) AS is_invite,
-                EXISTS (SELECT 1 FROM delivery_messages dm WHERE dm.message_id = m.id) AS is_delivery
+                EXISTS (
+                    SELECT 1 FROM delivery_messages dm
+                    JOIN deliveries d ON d.id = dm.delivery_id
+                    WHERE dm.message_id = m.id AND d.dismissed_at IS NULL
+                ) AS is_delivery
             -- CROSS JOIN keeps the thread list as the outer loop, so each
             -- thread is a thread_id index lookup. A plain JOIN let the
             -- planner walk the account's whole mailbox instead.

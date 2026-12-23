@@ -380,21 +380,21 @@ mod runtime {
 
     fn loaded() -> Option<Arc<LoadedModel>> {
         let spec = spec()?;
-        match CACHE
+        let initial = CACHE
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(Instant::now())
-        {
+            .get(Instant::now());
+        match initial {
             CacheLookup::Hit(model) => return Some(model),
             CacheLookup::Backoff => return None,
             CacheLookup::Miss => {}
         }
         let _gate = LOAD_GATE.lock().unwrap_or_else(PoisonError::into_inner);
-        match CACHE
+        let rechecked = CACHE
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(Instant::now())
-        {
+            .get(Instant::now());
+        match rechecked {
             CacheLookup::Hit(model) => return Some(model),
             CacheLookup::Backoff => return None,
             CacheLookup::Miss => {}

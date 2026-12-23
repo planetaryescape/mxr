@@ -839,6 +839,8 @@ const results = await mxr.get("/api/v1/mail/search", {
 });
 ```
 
+`mxr-sdk/node` also exports `connectMxrIpc()` for direct daemon IPC without HTTP, and `mxr-sdk/testing` exports `createFakeMxrBridge()` for in-memory unit tests. See the [SDKs guide](/guides/sdks/) for TypeScript, Rust, Swift, and Blood examples.
+
 ## Generating a typed client
 
 For TypeScript or Rust, start with the first-party SDKs before generating code

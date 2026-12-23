@@ -317,7 +317,7 @@ const REMOTE_ONLY: &str =
     summary = "Passkeys, pending approvals and paired devices of a remote host",
     description = REMOTE_ONLY,
     responses(
-        (status = 200, body = RemoteAccessOverviewResponse),
+        (status = 200, description = "Remote access overview", body = RemoteAccessOverviewResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -330,7 +330,7 @@ fn access_overview() {}
     summary = "Start passkey registration",
     description = REMOTE_ONLY,
     responses(
-        (status = 200, body = RemotePasskeyStartResponse),
+        (status = 200, description = "Passkey registration challenge", body = RemotePasskeyStartResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -344,7 +344,7 @@ fn access_passkey_start() {}
     description = REMOTE_ONLY,
     request_body = crate::remote_passkey::PasskeyRegisterFinish,
     responses(
-        (status = 201, body = RemotePasskeyResponse),
+        (status = 201, description = "Saved passkey", body = RemotePasskeyResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -359,7 +359,7 @@ fn access_passkey_finish() {}
     params(("id" = String, Path)),
     request_body = crate::remote_passkey::RenamePasskeyBody,
     responses(
-        (status = 200, body = RemotePasskeyResponse),
+        (status = 200, description = "Renamed passkey", body = RemotePasskeyResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -373,7 +373,7 @@ fn access_passkey_rename() {}
     description = REMOTE_ONLY,
     params(("id" = String, Path)),
     responses(
-        (status = 200, body = OkResponse),
+        (status = 200, description = "Passkey deleted", body = OkResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -386,7 +386,7 @@ fn access_passkey_delete() {}
     summary = "Create a QR sign-in link",
     description = REMOTE_ONLY,
     responses(
-        (status = 200, body = RemoteQrTicketResponse),
+        (status = 200, description = "QR sign-in ticket", body = RemoteQrTicketResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -400,7 +400,7 @@ fn access_qr() {}
     description = REMOTE_ONLY,
     params(("id" = String, Path)),
     responses(
-        (status = 200, body = RemoteBrowserApprovalResponse),
+        (status = 200, description = "Approved browser sign-in", body = RemoteBrowserApprovalResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -414,7 +414,7 @@ fn access_browser_approve() {}
     description = REMOTE_ONLY,
     params(("id" = String, Path)),
     responses(
-        (status = 200, body = OkResponse),
+        (status = 200, description = "Browser sign-in rejected", body = OkResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -428,7 +428,7 @@ fn access_browser_reject() {}
     description = REMOTE_ONLY,
     params(("id" = String, Path)),
     responses(
-        (status = 200, body = RemoteDevicePairingResponse),
+        (status = 200, description = "Approved device pairing", body = RemoteDevicePairingResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -442,7 +442,7 @@ fn access_pairing_approve() {}
     description = REMOTE_ONLY,
     params(("id" = String, Path)),
     responses(
-        (status = 200, body = OkResponse),
+        (status = 200, description = "Device pairing rejected", body = OkResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -456,7 +456,7 @@ fn access_pairing_reject() {}
     description = REMOTE_ONLY,
     params(("id" = String, Path)),
     responses(
-        (status = 200, body = RemoteDeviceClientResponse),
+        (status = 200, description = "Revoked device client", body = RemoteDeviceClientResponse),
         (status = 401, description = "Sign in again")
     )
 )]
@@ -469,7 +469,7 @@ fn access_client_revoke() {}
     summary = "End this browser session",
     description = REMOTE_ONLY,
     responses(
-        (status = 200, body = OkResponse),
+        (status = 200, description = "Browser session ended", body = OkResponse),
         (status = 401, description = "Sign in again")
     )
 )]

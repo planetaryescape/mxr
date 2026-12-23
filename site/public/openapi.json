@@ -13231,6 +13231,7 @@
         ],
         "responses": {
           "200": {
+            "description": "Approved browser sign-in",
             "content": {
               "application/json": {
                 "schema": {
@@ -13263,6 +13264,7 @@
         ],
         "responses": {
           "200": {
+            "description": "Browser sign-in rejected",
             "content": {
               "application/json": {
                 "schema": {
@@ -13295,6 +13297,7 @@
         ],
         "responses": {
           "200": {
+            "description": "Revoked device client",
             "content": {
               "application/json": {
                 "schema": {
@@ -13317,6 +13320,7 @@
         "operationId": "access_overview",
         "responses": {
           "200": {
+            "description": "Remote access overview",
             "content": {
               "application/json": {
                 "schema": {
@@ -13349,6 +13353,7 @@
         ],
         "responses": {
           "200": {
+            "description": "Approved device pairing",
             "content": {
               "application/json": {
                 "schema": {
@@ -13381,6 +13386,7 @@
         ],
         "responses": {
           "200": {
+            "description": "Device pairing rejected",
             "content": {
               "application/json": {
                 "schema": {
@@ -13413,6 +13419,7 @@
         },
         "responses": {
           "201": {
+            "description": "Saved passkey",
             "content": {
               "application/json": {
                 "schema": {
@@ -13435,6 +13442,7 @@
         "operationId": "access_passkey_start",
         "responses": {
           "200": {
+            "description": "Passkey registration challenge",
             "content": {
               "application/json": {
                 "schema": {
@@ -13477,6 +13485,7 @@
         },
         "responses": {
           "200": {
+            "description": "Renamed passkey",
             "content": {
               "application/json": {
                 "schema": {
@@ -13507,6 +13516,7 @@
         ],
         "responses": {
           "200": {
+            "description": "Passkey deleted",
             "content": {
               "application/json": {
                 "schema": {
@@ -13529,6 +13539,7 @@
         "operationId": "access_qr",
         "responses": {
           "200": {
+            "description": "QR sign-in ticket",
             "content": {
               "application/json": {
                 "schema": {
@@ -13551,6 +13562,7 @@
         "operationId": "access_sign_out",
         "responses": {
           "200": {
+            "description": "Browser session ended",
             "content": {
               "application/json": {
                 "schema": {

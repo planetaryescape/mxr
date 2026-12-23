@@ -12,7 +12,7 @@ static NOMINAL_REQUEST: Lazy<Regex> = Lazy::new(|| {
 });
 static COMMITMENT: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)^(?:'ll|\s+(?:will|(?:am|are|is) going to|promise to|can commit to))\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$",
+        r"(?i)(?:^(?:['\u{2019}]ll|\s+(?:will|(?:am|are|is) going to|promise to|can commit to))|\band\s+(?:(?:i|we)(?:['\u{2019}]ll|\s+will)|will))\s+(?:(?:\p{L}+ly|also|still|soon|then|just)\s+)*$",
     )
 });
 static OFFER: Lazy<Regex> = Lazy::new(|| {

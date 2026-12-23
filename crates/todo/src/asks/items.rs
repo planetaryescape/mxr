@@ -96,11 +96,13 @@ pub fn detections(answer: &AskAssessment, envelope: &Envelope) -> Vec<(usize, De
                     checked: d.checked,
                 });
             let mut fields = FieldSources::default();
+            let unit_source = if answer.facts.zones[unit.zone].kind == ZoneKind::Attachment {
+                FieldSource::Attachment
+            } else {
+                FieldSource::Rule
+            };
             for key in ["kind", "title", "quote"] {
-                fields.set(
-                    key,
-                    FieldProvenance::with_evidence(FieldSource::Rule, quote),
-                );
+                fields.set(key, FieldProvenance::with_evidence(unit_source, quote));
             }
             fields.set(
                 "requester",
@@ -129,40 +131,48 @@ pub fn detections(answer: &AskAssessment, envelope: &Envelope) -> Vec<(usize, De
                 FieldProvenance::with_evidence(FieldSource::Rule, &counterparty.email),
             );
             if let Some(a) = &amount {
-                fields.set(
-                    "amount",
-                    FieldProvenance::with_evidence(
-                        if tags
-                            .amount
-                            .and_then(|i| answer.facts.amounts.get(i))
-                            .is_some_and(|a| {
-                                answer.html.as_ref().is_some_and(|html| html.zone == a.zone)
-                            })
-                        {
+                let amount_source = tags
+                    .amount
+                    .and_then(|i| answer.facts.amounts.get(i))
+                    .map_or(FieldSource::Rule, |a| {
+                        if answer.html.as_ref().is_some_and(|html| html.zone == a.zone) {
                             FieldSource::Schema
+                        } else if answer
+                            .facts
+                            .zones
+                            .get(a.zone)
+                            .is_some_and(|z| z.kind == ZoneKind::Attachment)
+                        {
+                            FieldSource::Attachment
                         } else {
                             FieldSource::Rule
-                        },
-                        &a.text,
-                    ),
+                        }
+                    });
+                fields.set(
+                    "amount",
+                    FieldProvenance::with_evidence(amount_source, &a.text),
                 );
             }
             if let Some(d) = &due {
                 let checked = d.checked;
-                let mut provenance = FieldProvenance::with_evidence(
-                    if tags
-                        .due
-                        .and_then(|i| answer.facts.dates.get(i))
-                        .is_some_and(|d| {
-                            answer.html.as_ref().is_some_and(|html| html.zone == d.zone)
-                        })
-                    {
-                        FieldSource::Schema
-                    } else {
-                        FieldSource::Rule
+                let due_source = tags.due.and_then(|i| answer.facts.dates.get(i)).map_or(
+                    FieldSource::Rule,
+                    |d| {
+                        if answer.html.as_ref().is_some_and(|html| html.zone == d.zone) {
+                            FieldSource::Schema
+                        } else if answer
+                            .facts
+                            .zones
+                            .get(d.zone)
+                            .is_some_and(|z| z.kind == ZoneKind::Attachment)
+                        {
+                            FieldSource::Attachment
+                        } else {
+                            FieldSource::Rule
+                        }
                     },
-                    &d.words,
                 );
+                let mut provenance = FieldProvenance::with_evidence(due_source, &d.words);
                 provenance.checked = checked;
                 fields.set("due_at", provenance);
             }
@@ -244,11 +254,93 @@ pub fn detections(answer: &AskAssessment, envelope: &Envelope) -> Vec<(usize, De
                 },
                 kind,
             );
+            let attachment_evidence_zone = [
+                (answer.facts.zones[unit.zone].kind == ZoneKind::Attachment).then_some(unit.zone),
+                tags.amount
+                    .and_then(|i| answer.facts.amounts.get(i))
+                    .map(|a| a.zone)
+                    .filter(|&z| answer.facts.zones[z].kind == ZoneKind::Attachment),
+                tags.due
+                    .and_then(|i| answer.facts.dates.get(i))
+                    .map(|d| d.zone)
+                    .filter(|&z| answer.facts.zones[z].kind == ZoneKind::Attachment),
+                tags.reference
+                    .and_then(|i| answer.facts.references.get(i))
+                    .map(|r| r.zone)
+                    .filter(|&z| answer.facts.zones[z].kind == ZoneKind::Attachment),
+            ]
+            .into_iter()
+            .flatten()
+            .next();
+
+            let payment_details = if kind == TodoKind::Bill {
+                let authored_details = super::payment_details::extract_payment_details(quote)
+                    .or_else(|| {
+                        (bills == 1 && answer.facts.zones[unit.zone].kind == ZoneKind::Authored)
+                            .then(|| {
+                                super::payment_details::extract_payment_details(
+                                    &answer.facts.zones[unit.zone].text,
+                                )
+                            })
+                            .flatten()
+                    })
+                    .map(|details| (FieldSource::Rule, None, details));
+                authored_details.or_else(|| {
+                    let ordered_zones = attachment_evidence_zone.into_iter().chain(
+                        answer
+                            .attachments
+                            .iter()
+                            .map(|att| att.zone)
+                            .filter(|&z| Some(z) != attachment_evidence_zone),
+                    );
+                    ordered_zones.into_iter().find_map(|zone| {
+                        if bills > 1 && Some(zone) != attachment_evidence_zone {
+                            return None;
+                        }
+                        let text = answer.facts.zones.get(zone)?.text.as_str();
+                        let details = super::payment_details::extract_payment_details(text)?;
+                        Some((FieldSource::Attachment, Some(zone), details))
+                    })
+                })
+            } else {
+                None
+            };
+
+            let attachment_zone = attachment_evidence_zone
+                .or_else(|| payment_details.as_ref().and_then(|(_, zone, _)| *zone));
+            if let Some(zone) = attachment_zone {
+                if let Some(att) = answer.attachments.iter().find(|att| att.zone == zone) {
+                    fields.set(
+                        "attachment",
+                        FieldProvenance::with_evidence(FieldSource::Attachment, &att.filename),
+                    );
+                }
+            }
+
+            if let Some((source, _, details)) = &payment_details {
+                fields.set(
+                    "payment_details",
+                    FieldProvenance::with_evidence(*source, details),
+                );
+            }
+
             let doc_type = if kind == TodoKind::Bill {
-                crate::detect::bank_transfer_evidence(link.is_some(), quote).map(|evidence| {
+                let bank_evidence = crate::detect::bank_transfer_evidence(link.is_some(), quote)
+                    .map(|evidence| (FieldSource::Rule, evidence.to_string()))
+                    .or_else(|| {
+                        let (source, _, details) = payment_details.as_ref()?;
+                        (!link.is_some()).then(|| (*source, details.clone()))
+                    })
+                    .or_else(|| {
+                        let zone = attachment_zone?;
+                        let text = answer.facts.zones.get(zone)?.text.as_str();
+                        crate::detect::bank_transfer_evidence(link.is_some(), text)
+                            .map(|evidence| (FieldSource::Attachment, evidence.to_string()))
+                    });
+                bank_evidence.map(|(source, evidence)| {
                     fields.set(
                         "payment_method",
-                        FieldProvenance::with_evidence(FieldSource::Rule, evidence),
+                        FieldProvenance::with_evidence(source, evidence),
                     );
                     "bill_bank".to_string()
                 })

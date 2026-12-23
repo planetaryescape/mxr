@@ -5,13 +5,16 @@ use crate::ui::received_label::{received_label, DisplayZone};
 use crate::ui::sanitize::one_line;
 use crate::ui::updates_peek::preview_lines;
 
-const FIELD_LABELS: [(&str, &str); 10] = [
+const FIELD_LABELS: [(&str, &str); 13] = [
     ("title", "What"),
     ("kind", "Kind"),
     ("counterparty", "Who"),
     ("amount", "Amount"),
     ("due_at", "Due"),
     ("act_by_at", "Act by"),
+    ("payment_details", "Payment details"),
+    ("payment_method", "Method"),
+    ("attachment", "Attachment"),
     ("surface_at", "Shows up"),
     ("relevant_until", "Lets go"),
     ("action_url", "Link"),

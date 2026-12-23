@@ -18,10 +18,7 @@ async fn missing_amount_currency_and_insufficient_history_are_honest() {
     }
     pass::scan_messages(
         &fx.store,
-        &PassConfig {
-            now: at(2026, 10, 11),
-            tz: Utc,
-        },
+        &PassConfig::new(at(2026, 10, 11), Utc),
         &ids[..1],
     )
     .await
@@ -29,10 +26,7 @@ async fn missing_amount_currency_and_insufficient_history_are_honest() {
     assert!(fx.plan(at(2026, 10, 11)).await.is_empty());
     pass::scan_messages(
         &fx.store,
-        &PassConfig {
-            now: at(2026, 10, 11),
-            tz: Utc,
-        },
+        &PassConfig::new(at(2026, 10, 11), Utc),
         &ids[1..],
     )
     .await

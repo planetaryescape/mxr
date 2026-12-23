@@ -146,6 +146,10 @@ pub(super) async fn prepare(
             })
             .collect();
         let source_bodies = state.store.asks_source_bodies(account, &ids).await?;
+        let downloaded_attachments = state
+            .store
+            .downloaded_attachments_for_messages(account, &ids)
+            .await?;
         let plain_bodies: HashMap<_, _> = source_bodies
             .iter()
             .map(|(id, (plain, html, _))| {
@@ -186,6 +190,25 @@ pub(super) async fn prepare(
                 .chain(&message.bcc)
                 .map(|a| (a, is_owner(&a.email)))
                 .collect();
+            let extracted_attachments: Vec<(String, String)> = downloaded_attachments
+                .get(&message.id)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|att| {
+                            mxr_semantic::extract_attachment_text(att)
+                                .map(|text| (att.filename.clone(), text))
+                        })
+                        .take(6)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let attachment_digests: Vec<(&str, String)> = extracted_attachments
+                .iter()
+                .map(|(filename, text)| {
+                    (filename.as_str(), mxr_store::assessment_fingerprint(text))
+                })
+                .collect();
             let fingerprint = mxr_store::assessment_fingerprint(&serde_json::json!({
                 "policy": ASKS_POLICY_VERSION,
                 "message": [message.id, message.from, message.to, message.cc, message.bcc, message.subject, message.date, body, bulk, message.evidence.headers.auto_generated, message.list_id, list_mail, reply_capable],
@@ -195,6 +218,7 @@ pub(super) async fn prepare(
                 "context_token": context_token,
                 "calendar": calendar,
                 "html": [html, &source.map(|(_, _, metadata)| metadata)],
+                "attachments": attachment_digests,
                 "trusted_authentication_services": trusted_services,
             }).to_string());
             timezone
@@ -233,6 +257,14 @@ pub(super) async fn prepare(
                 &timezone,
             );
             mxr_todo::asks::include_calendar(&mut answer, calendar);
+            let attachment_inputs: Vec<mxr_todo::asks::AttachmentText<'_>> = extracted_attachments
+                .iter()
+                .map(|(filename, text)| mxr_todo::asks::AttachmentText {
+                    filename: filename.as_str(),
+                    text: text.as_str(),
+                })
+                .collect();
+            mxr_todo::asks::include_attachments(&mut answer, &input, &attachment_inputs, &timezone);
             answer.context_token = context_token.clone();
             answers.push(answer);
         }

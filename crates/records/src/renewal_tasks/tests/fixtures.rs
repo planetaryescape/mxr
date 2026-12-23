@@ -24,10 +24,7 @@ impl Fx {
             .await;
         pass::scan_messages(
             &self.store,
-            &PassConfig {
-                now: at(2026, 10, 11),
-                tz: Utc,
-            },
+            &PassConfig::new(at(2026, 10, 11), Utc),
             std::slice::from_ref(&id),
         )
         .await

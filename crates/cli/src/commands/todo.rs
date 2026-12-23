@@ -824,6 +824,9 @@ fn field_label(field: &str) -> &str {
     match field {
         "due_at" => "due",
         "act_by_at" => "act by",
+        "payment_details" => "payment",
+        "payment_method" => "method",
+        "attachment" => "attachment",
         "surface_at" => "shows up",
         "relevant_until" => "matters until",
         "action_url" => "button",

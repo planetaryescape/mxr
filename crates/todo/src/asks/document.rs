@@ -5,7 +5,7 @@ use regex::Regex;
 
 macro_rules! pattern {
     ($name:ident, $pattern:literal) => {
-        static $name: Lazy<Regex> = Lazy::new(|| crate::bounded_regex($pattern));
+        pub(super) static $name: Lazy<Regex> = Lazy::new(|| crate::bounded_regex($pattern));
     };
 }
 pattern!(
@@ -22,7 +22,7 @@ pattern!(
 );
 pattern!(
     AUTO,
-    r"(?i)(?-u:\b)(?:will be (?:collected|taken|debited|charged)|we(?:'ll| will) collect|automatically (?:paid|collected)|autopay|scheduled (?:direct debit|payment)|direct debit (?:will|is scheduled))(?-u:\b)"
+    r"(?i)(?-u:\b)(?:will be (?:collected|taken|debited|charged)|we(?:'ll| will) collect|automatically (?:paid|collected)|autopay|scheduled (?:direct debit|payment|for automatic payment)|automatic payment (?:reminder|on)|direct debit (?:will|is scheduled))(?-u:\b)"
 );
 pattern!(
     FAILED_DIRECT,
@@ -30,11 +30,11 @@ pattern!(
 );
 pattern!(
     UPDATE_PAYMENT_DIRECT,
-    r"(?i)(?-u:\b)update your (?:card|payment details|payment method|bank details|billing information|billing details)(?-u:\b)"
+    r"(?i)(?-u:\b)update your (?:card|payment details|payment method|payment information|bank details|billing information|billing details)(?-u:\b)"
 );
 pattern!(
     UPDATE_PAYMENT_ADVICE,
-    r"(?i)(?:^\s*to update your (?:card|payment details|payment method|bank details|billing information|billing details)|(?-u:\b)(?:how to update your (?:card|payment details|payment method|bank details|billing information|billing details)|always go directly|never click|avoid clicking|phishing|scam|fraud))(?-u:\b)"
+    r"(?i)(?:^\s*to update your (?:card|payment details|payment method|payment information|bank details|billing information|billing details)|(?-u:\b)(?:how to update your (?:card|payment details|payment method|payment information|bank details|billing information|billing details)|(?:sign|log) in to your account to (?:review your payment or )?update your (?:card|payment details|payment method|payment information|bank details|billing)|always go directly|never click|avoid clicking|phishing|scam|fraud))(?-u:\b)"
 );
 pattern!(FAILED_OF_PREFIX, r"(?i)(?-u:\b)(?:payment|payout) of ");
 pattern!(
@@ -47,15 +47,22 @@ pattern!(
 );
 pattern!(
     BILL_DIRECT,
-    r"(?i)(?-u:\b)(?:invoice|bill|arrears of|settle (?:the |your |this )?(?:current |outstanding )?(?:arrears|balance|account|amount)|amount (?:due|owed|outstanding)|(?:payment|balance) is (?:now )?(?:due|payable)|you owe|(?-u:\b)eft(?-u:\b)|send me your half|balance (?:due|outstanding)|payment (?:is )?(?:due|overdue)|minimum payment|please pay|pay (?:by|now)|past due)(?-u:\b)"
+    r"(?i)(?-u:\b)(?:invoice|bill|arrears of|settle (?:the |your |this )?(?:current |outstanding )?(?:arrears|balance|account|amount)|amount (?:due|owed|outstanding)|(?:payment|balance) is (?:now )?(?:due|payable)|you owe|(?-u:\b)eft(?-u:\b)|send me your half|balance (?:due|outstanding)|payment (?:is )?(?:due|overdue)|minimum (?:monthly )?payment|please pay|pay (?:by|now)|past due)(?-u:\b)"
 );
 pattern!(BILL_OF_PREFIX, r"(?i)(?-u:\b)(?:payment|balance) of ");
 pattern!(BILL_OF_SUFFIX, r"(?i)^ is (?:now )?(?:due|payable)(?-u:\b)");
 pattern!(
     STATEMENT,
-    r"(?i)(?-u:\b)(?:statement|minimum payment)(?-u:\b)"
+    r"(?i)(?-u:\b)(?:statement|minimum (?:monthly )?payment)(?-u:\b)"
 );
-pattern!(MINIMUM, r"(?i)(?-u:\b)minimum (?:payment|amount)(?-u:\b)");
+pattern!(
+    MINIMUM,
+    r"(?i)(?-u:\b)minimum (?:monthly )?(?:payment|amount)(?-u:\b)"
+);
+pattern!(
+    OVERDUE_BILL,
+    r"(?i)(?-u:\b)(?:pay your bill by|your payment is overdue|payment is past due|(?:subscription|account).{0,40}will be deleted.{0,40}(?:receive (?:your )?payment|pay))(?-u:\b)"
+);
 pattern!(
     NOW,
     r"(?i)(?-u:\b)(?:(?:due|payable|pay|required|needed|owed)\s+now|now\s+(?:due|payable|overdue)|immediately|overdue|past due)(?-u:\b)"
@@ -70,7 +77,7 @@ pattern!(
     r"(?i)(?-u:\b)pay (?:at the (?:meter|door|gate|desk|counter|venue|till)|on (?:arrival|delivery|the day))(?-u:\b)"
 );
 
-fn is_failed(text: &str) -> bool {
+pub(super) fn is_failed(text: &str) -> bool {
     FAILED_DIRECT.is_match(text)
         || (UPDATE_PAYMENT_DIRECT.is_match(text) && !UPDATE_PAYMENT_ADVICE.is_match(text))
         || crate::find_bounded_gap(text, &FAILED_OF_PREFIX, &FAILED_OF_SUFFIX, 1, 90, |ch| {
@@ -79,7 +86,7 @@ fn is_failed(text: &str) -> bool {
         .is_some()
 }
 
-fn is_bill(text: &str) -> bool {
+pub(super) fn is_bill(text: &str) -> bool {
     BILL_DIRECT.is_match(text)
         || crate::find_bounded_gap(text, &BILL_OF_PREFIX, &BILL_OF_SUFFIX, 1, 80, |ch| {
             !matches!(ch, '!' | '?' | '\n')
@@ -157,6 +164,7 @@ pub(super) fn read(
     let required_fields_present = match kind {
         DocumentKind::Bill => {
             (unique_positive && (has_date || has(&NOW)))
+                || (has(&OVERDUE_BILL) && (has_date || has(&NOW)))
                 || (reply_capable && has(&PERSONAL_PAYMENT) && !has(&ON_SITE_PAYMENT))
         }
         DocumentKind::Statement => unique_positive && has_date && has(&MINIMUM),

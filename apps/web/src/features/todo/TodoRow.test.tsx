@@ -196,4 +196,27 @@ describe("TodoRow", () => {
     expect(within(row).getByTestId("todo-when")).toHaveClass("text-cue");
     expect(within(row).getByTestId("todo-when")).not.toHaveClass("text-danger");
   });
+
+  test("renders extracted payment details when present in field sources", () => {
+    renderRow(
+      todoFixture({
+        id: "todo-payment-details",
+        thread_id: null,
+        fields: [
+          {
+            field: "payment_details",
+            source: "attachment",
+            checked: true,
+            evidence: "Bank: FNB · Account: 6200123456 · Branch code: 250655",
+            source_label: "an attachment in the email",
+          },
+        ],
+      }),
+      "now",
+      { details: true },
+    );
+    expect(screen.getByTestId("todo-payment-details")).toHaveTextContent(
+      "Bank: FNB · Account: 6200123456 · Branch code: 250655",
+    );
+  });
 });

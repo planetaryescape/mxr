@@ -3,8 +3,8 @@ use super::todo_timing::{resolve_phrase, retime_record};
 use super::todo_view::{already_over_label, bands, empty_state, headline, start_of_week, to_data};
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
-use chrono::{DateTime, Local, Utc};
-use mxr_core::id::{AccountId, MessageId};
+use chrono::{DateTime, Duration, Local, Utc};
+use mxr_core::id::{AccountId, AttachmentId, MessageId};
 use mxr_protocol::{
     todo_copy, ResponseData, TodoCatchupData, TodoCatchupDecisionData, TodoChangeData,
     TodoEditData, TodoFirstRunData, TodoKindCountData, TodoResolutionActionData, TodoRunwayData,
@@ -22,6 +22,117 @@ use std::collections::HashMap;
 const MODE: &str = "todo";
 const FIRST_RUN_PAGES_PER_TICK: u32 = 1;
 const FIRST_RUN_PAGE_SIZE: u32 = 100;
+const SYNC_ATTACHMENT_PREFETCH_LIMIT: u32 = 4;
+const TICK_ATTACHMENT_PREFETCH_LIMIT: u32 = 6;
+const ATTACHMENT_PREFETCH_WINDOW_DAYS: i64 = 90;
+
+pub(crate) async fn prefetch_document_attachments(
+    state: &AppState,
+    message_ids: Option<&[MessageId]>,
+    now: DateTime<Utc>,
+) -> Vec<MessageId> {
+    let config = state.config_snapshot();
+    if !config.todos_enabled() || !config.records.pdf_prefetch {
+        return Vec::new();
+    }
+    let budget = config.records.pdf_budget_mb.saturating_mul(1024 * 1024);
+    let max_file = config.records.pdf_max_file_mb.saturating_mul(1024 * 1024);
+    let limit = if message_ids.is_some() {
+        SYNC_ATTACHMENT_PREFETCH_LIMIT
+    } else {
+        TICK_ATTACHMENT_PREFETCH_LIMIT
+    };
+    prefetch_document_attachments_within(state, message_ids, now, budget, max_file, limit).await
+}
+
+pub(crate) async fn prefetch_document_attachments_within(
+    state: &AppState,
+    message_ids: Option<&[MessageId]>,
+    now: DateTime<Utc>,
+    budget: u64,
+    max_file: u64,
+    limit: u32,
+) -> Vec<MessageId> {
+    let used = match state.store.cached_attachments_bytes().await {
+        Ok(bytes) => u64::try_from(bytes).unwrap_or(0),
+        Err(error) => {
+            tracing::warn!(%error, "to-do attachment budget check failed");
+            return Vec::new();
+        }
+    };
+    let mut remaining = budget.saturating_sub(used);
+    if remaining == 0 {
+        return Vec::new();
+    }
+    let since = now - Duration::days(ATTACHMENT_PREFETCH_WINDOW_DAYS);
+    let wanted = match state
+        .store
+        .todo_attachments_to_fetch(
+            message_ids,
+            since,
+            i64::try_from(max_file).unwrap_or(i64::MAX),
+            limit,
+        )
+        .await
+    {
+        Ok(wanted) => wanted,
+        Err(error) => {
+            tracing::warn!(%error, "to-do attachment prefetch lookup failed");
+            return Vec::new();
+        }
+    };
+    let mut fetched = Vec::new();
+    for item in wanted {
+        let declared = u64::try_from(item.size_bytes).unwrap_or(0);
+        if remaining == 0 || declared > remaining {
+            break;
+        }
+        let Ok(attachment_id) = item.attachment_id.parse::<AttachmentId>() else {
+            continue;
+        };
+        let cap = remaining.min(max_file);
+        match super::materialize_attachment_capped(
+            state,
+            &item.message_id,
+            &attachment_id,
+            Some(cap),
+        )
+        .await
+        {
+            Ok(super::Materialized::Written { bytes, .. }) => {
+                remaining = remaining.saturating_sub(bytes);
+                if !fetched.contains(&item.message_id) {
+                    fetched.push(item.message_id);
+                }
+            }
+            Ok(super::Materialized::TooLarge { bytes }) => {
+                if let Err(error) = state
+                    .store
+                    .set_attachment_size(
+                        &item.attachment_id,
+                        i64::try_from(bytes).unwrap_or(i64::MAX),
+                    )
+                    .await
+                {
+                    tracing::warn!(%error, "recording an attachment's real size failed");
+                }
+            }
+            Err(error) => {
+                tracing::debug!(message = %item.message_id, %error, "to-do attachment prefetch skipped");
+            }
+        }
+    }
+    if !fetched.is_empty() {
+        if let Err(error) = state.semantic.enqueue_ingest_messages(&fetched).await {
+            tracing::warn!(%error, "semantic reindex of prefetched attachments failed to enqueue");
+        }
+        tracing::info!(
+            attachments = fetched.len(),
+            "prefetched candidate document attachments"
+        );
+    }
+    fetched
+}
 
 #[cfg(test)]
 pub(crate) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
@@ -170,6 +281,11 @@ pub(crate) async fn tick(
             surfaced = swept.surfaced.len(),
             "to-do sweep"
         );
+    }
+    let prefetched = prefetch_document_attachments(state, None, now).await;
+    if !prefetched.is_empty() {
+        scan_messages_at(state, &prefetched, now).await;
+        running = true;
     }
     running |= super::todo_resolution::drain(state, now).await?;
     Ok(running)

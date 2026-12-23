@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 pub enum FieldSource {
     Schema,
     Ics,
+    Attachment,
     Rule,
     Table,
     Model,
@@ -20,6 +21,7 @@ impl FieldSource {
         match self {
             Self::Schema => "schema",
             Self::Ics => "ics",
+            Self::Attachment => "attachment",
             Self::Rule => "rule",
             Self::Table => "table",
             Self::Model => "model",
@@ -31,6 +33,7 @@ impl FieldSource {
         match self {
             Self::Schema => "schema.org markup in the email",
             Self::Ics => "the calendar invite",
+            Self::Attachment => "an attachment in the email",
             Self::Rule => "a pattern in the email",
             Self::Table => "the lead-time table",
             Self::Model => "a model",

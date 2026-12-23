@@ -873,6 +873,7 @@ fn source_label(source: FieldSource) -> &'static str {
     match source {
         FieldSource::Schema => "schema.org",
         FieldSource::Ics => "calendar invite",
+        FieldSource::Attachment => "attachment",
         FieldSource::Rule | FieldSource::Table => "rule",
         FieldSource::Model => "model",
         FieldSource::User => "you",

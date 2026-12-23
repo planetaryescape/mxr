@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.10](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.9...mxr-sdk-v0.1.10) (2026-12-23)
+
+
+### Features
+
+* add to-do payment details, Blood Email To-Dos DMG installer, and Apps showcase ([#1432](https://github.com/planetaryescape/mxr/issues/1432)) ([c44d54d](https://github.com/planetaryescape/mxr/commit/c44d54dfe01ecb7a3c88e2440fc031b71bf6ecae))
+
 ## [0.1.9](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.8...mxr-sdk-v0.1.9) (2026-12-23)
 
 

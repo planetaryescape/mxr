@@ -114,9 +114,15 @@ fn build_wav_bytes(cue: todos_shared.FeedbackCue) -> Vec<u8> {
     std.bytes.Bytes.into_vec(move b)
 }
 
+priv fn temp_root() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("TMPDIR") is .Some(v) && !v.trim().is_empty() { return v.trim() }
+    if std.sys.Env.var("TEMP") is .Some(v) && !v.trim().is_empty() { return v.trim() }
+    if std.sys.Env.var("TMP") is .Some(v) && !v.trim().is_empty() { return v.trim() }
+    "/tmp"
+}
+
 pub fn prepare_sound_bank() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
-    let base = (std.sys.Env.var("TMPDIR") ?? "").trim()
-    let dir = std.path.join(if base.is_empty() { "/tmp" } else { base }, BANK_NAME)
+    let dir = std.path.join(temp_root(), BANK_NAME)
     let cues: [todos_shared.FeedbackCue; 12] = [
         .Select, .Tab, .Complete, .AllClear, .Reopen, .Snooze,
         .DismissWarn, .DismissCommit, .OpenEmail, .CloseEmail, .Synced, .Error,
@@ -134,15 +140,31 @@ pub fn prepare_sound_bank() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     if ready { .Some(move dir) } else { .None }
 }
 
-pub fn play_sound_cue(dir: str, cue: todos_shared.FeedbackCue) -> bool needs { std.sys.Process } {
-    let path = std.path.join(dir, "${cue.name()}.wav")
-    let cmd = std.sys.command("/usr/bin/afplay")
-    cmd.args = ["-v", "0.4", move path]
+priv fn try_play_cmd(bin: str, move args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(bin)
+    cmd.args = move args
     cmd.timeout_ns = 3_000_000_000u64
     try {
         let out = std.sys.run_bytes(cmd, 4096u64)?
         out.status == .Code { code: 0u8 }
     } catch {
         std.sys.IoError { .. } => false
+    }
+}
+
+pub fn play_sound_cue(dir: str, cue: todos_shared.FeedbackCue) -> bool needs { std.sys.Process } {
+    let path = std.path.join(dir, "${cue.name()}.wav")
+    match std.os.target() {
+        .MacOs => try_play_cmd("/usr/bin/afplay", ["-v", "0.4", move path])
+        .Linux => {
+            if try_play_cmd("pw-play", ["--volume", "0.4", path.clone()]) { return true }
+            if try_play_cmd("paplay", [path.clone()]) { return true }
+            try_play_cmd("aplay", ["-q", move path])
+        }
+        .Windows => {
+            let safe = path.replace("'", "''")
+            try_play_cmd("powershell", ["-NoProfile", "-WindowStyle", "Hidden", "-Command", "(New-Object Media.SoundPlayer '${safe}').PlaySync()"])
+        }
+        .Wasm => false
     }
 }

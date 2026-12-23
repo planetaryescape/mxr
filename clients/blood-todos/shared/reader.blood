@@ -1,16 +1,5 @@
 namespace todos_shared
 
-priv fn sender_ink(name: str, p: Palette) -> ui.Color {
-    let sum: u64 = 0
-    for i in 0..name.len() { sum += name.byte(i).to_u64() }
-    match sum % 4 {
-        0 => p.accent
-        1 => p.later
-        2 => p.ok
-        _ => p.warn
-    }
-}
-
 priv fn initial_of(name: str) -> str {
     for i in 0..name.len() {
         let b = name.byte(i)
@@ -28,9 +17,8 @@ priv fn initial_of(name: str) -> str {
 
 priv fn draw_sender(mut v: ui.View<Msg>, doc: EmailDocument, width: f32, p: Palette) {
     let (name, address) = split_address(doc.from)
-    let ink = sender_ink(name, p)
-    let avatar_st = v.style(ui.Style { bg: .Some(p.soft(ink)), corners: .Circle })
-    let initial_st = aligned_style(mut v, ink, 15.0, ui.FACE_SEMIBOLD, .Center)
+    let avatar_st = v.style(ui.Style { bg: .Some(p.well), border: .Some(p.border), border_w: 1.0, corners: .Circle })
+    let initial_st = aligned_style(mut v, p.secondary, 15.0, ui.FACE_SEMIBOLD, .Center)
     let name_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
     let small_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
     let budget = ((width - 60.0) / 6.8).to_u64()
@@ -85,6 +73,166 @@ priv fn draw_body(mut v: ui.View<Msg>, doc: EmailDocument, width: f32, size: f32
     }
 }
 
+priv fn draw_render_mode_bar(mut v: ui.View<Msg>, s: AppState, doc: EmailDocument, narrow: bool, p: Palette) {
+    let lbl_st = text_style(mut v, p.muted, 11.5, ui.FACE_MEDIUM)
+    let mode_idx: u64 = match s.email_render_mode {
+        .Clean => 0
+        .Plain => 1
+        .Html => 2
+    }
+    let items: [SwitchItem; 3] = [
+        SwitchItem { label: "Clean", width: 58.0 }
+        SwitchItem { label: "Plain", width: 54.0 }
+        SwitchItem { label: "HTML", width: 56.0 }
+    ]
+    v.row("render_mode", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+        if !narrow { v.text("fmt_lbl", "Format", lbl_st) }
+        draw_switcher(mut v, "fmt_switch", items, mode_idx, 28.0, p) { ix =>
+            let m = match ix {
+                1 => EmailRenderMode.Plain
+                2 => EmailRenderMode.Html
+                _ => EmailRenderMode.Clean
+            }
+            .SetEmailRenderMode { mode: m }
+        }
+        draw_keycap(mut v, "fmt_key", "F", p)
+        v.space()
+        if !doc.html_body.is_empty() {
+            draw_button(mut v, "open_html", if narrow { "HTML ⇧F" } else { "Open HTML  ⇧F" }, .Plain, .Hug, true, p, .OpenEmailHtmlBrowser)
+        }
+    }
+}
+
+fn format_bytes_short(bytes: u64) -> str {
+    if bytes == 0 { return "" }
+    if bytes < 1024 { return "${bytes} B" }
+    if bytes < 1024 * 1024 {
+        let kb = (bytes + 512) / 1024
+        return "${kb} KB"
+    }
+    let tenths = (bytes * 10 + 524_288) / 1_048_576
+    let whole = tenths / 10
+    let rem = tenths % 10
+    "${whole}.${rem} MB"
+}
+
+priv fn attachment_kind_tag(mime: str, filename: str) -> str {
+    let m = ascii_lower(mime)
+    let f = ascii_lower(filename)
+    if m.contains("pdf") || f.ends_with(".pdf") { return "PDF" }
+    if m.contains("csv") || f.ends_with(".csv") { return "CSV" }
+    if m.contains("spreadsheet") || m.contains("excel") || f.ends_with(".xlsx") || f.ends_with(".xls") { return "SHEET" }
+    if m.contains("word") || f.ends_with(".docx") || f.ends_with(".doc") { return "DOC" }
+    if m.starts_with("image/") || f.ends_with(".png") || f.ends_with(".jpg") || f.ends_with(".jpeg") || f.ends_with(".webp") { return "IMG" }
+    if m.contains("calendar") || f.ends_with(".ics") { return "INVITE" }
+    if m.contains("zip") || f.ends_with(".zip") { return "ZIP" }
+    if m.starts_with("text/") || f.ends_with(".txt") { return "TEXT" }
+    "FILE"
+}
+
+fn visible_email_attachments(doc: EmailDocument) -> Vec<EmailAttachment> {
+    let out: Vec<EmailAttachment> = []
+    for att in doc.attachments {
+        if !att.inline { out.push(att.clone()) }
+    }
+    if !out.is_empty() { return move out }
+    for att in doc.attachments {
+        if !att.filename.trim().is_empty() { out.push(att.clone()) }
+    }
+    move out
+}
+
+fn draw_attachments_section(mut v: ui.View<Msg>, doc: EmailDocument, width: f32, p: Palette) {
+    let list = visible_email_attachments(doc)
+    if list.is_empty() { return }
+    let name_st = text_style(mut v, p.text, 12.5, ui.FACE_MEDIUM)
+    let meta_st = text_style(mut v, p.muted, 11.5, ui.FACE_TABULAR_MONO)
+    let narrow = width < 360.0
+    let name_budget = (std.num.max<f32>(90.0, width - 170.0) / 7.2).to_u64()
+    v.col("attachments", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        draw_heading(mut v, "title", if list.len() == 1 { "ATTACHMENT" } else { "ATTACHMENTS (${list.len()})" }, p)
+        for i in 0..list.len() {
+            let att = list[i]
+            let tag = attachment_kind_tag(att.mime_type, att.filename)
+            let sz = format_bytes_short(att.size_bytes)
+            let meta = if sz.is_empty() { tag } else { "${tag} · ${sz}" }
+            let open_lbl = if i == 0 && !narrow { "Open  ⇧O" } else { "Open" }
+            let row_st = v.style(ui.Style {
+                bg: .Some(ui.Color.over_srgb(p.panel, p.text, 0.03))
+                border: .Some(p.border)
+                border_w: 1.0
+                radius: 8.0
+                corners: .Squircle
+                pad: ui.Insets.xy(10.0, 7.0)
+            })
+            v.row_at("att", i, ui.Box { w: .Fill, align: .Center, gap: 9.0, style: row_st }) { mut v =>
+                v.canvas("clip", ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
+                    let st = ui.canvas.StrokeStyle { width: 1.4, ink: p.muted, caps: ui.CAP_ROUND }
+                    c.line(ui.canvas.Pt.new(4.5, 9.5), ui.canvas.Pt.new(9.5, 4.5), st)
+                    c.arc(ui.canvas.Pt.new(8.2, 5.8), 3.0, -2.35, 0.78, st)
+                    c.line(ui.canvas.Pt.new(10.4, 7.9), ui.canvas.Pt.new(5.8, 12.5), st)
+                    c.arc(ui.canvas.Pt.new(4.4, 11.1), 2.0, 0.78, 3.92, st)
+                }
+                v.decorative()
+                v.col("info", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                    v.text("name", truncate_line(att.filename, name_budget), name_st)
+                    v.text("meta", meta, meta_st)
+                }
+                draw_button(mut v, "open", open_lbl, .Plain, .Hug, true, p, .OpenAttachment {
+                    message_id: doc.message_id.clone()
+                    index: att.index
+                    filename: att.filename.clone()
+                })
+            }
+        }
+    }
+}
+
+priv fn draw_plain_body(mut v: ui.View<Msg>, text: str, width: f32, size: f32, p: Palette) {
+    let mono_size = std.num.max<f32>(11.5, size - 1.0)
+    let font = ui.Font.sized(mono_size, ui.FACE_TABULAR_MONO)
+    let body_st = text_style(mut v, p.text, mono_size, ui.FACE_TABULAR_MONO)
+    let quiet_st = text_style(mut v, p.secondary, size, ui.FACE_REGULAR)
+    if text.trim().is_empty() {
+        draw_paragraph(mut v, "empty_plain", "This email has no plain-text part. Press F to switch view.", quiet_st)
+        return
+    }
+    let lines = text.split("\n")
+    v.col("plain_body", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+        let count: u64 = 0
+        for raw in lines {
+            if count >= 240 { break }
+            let line = raw.trim_end()
+            if line.is_empty() {
+                v.rect("sp_${count}", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 6.0 } })
+            } else {
+                draw_measured(mut v, "pl_${count}", line, body_st, width, font)
+            }
+            count += 1
+        }
+    }
+}
+
+priv fn draw_html_text_body(mut v: ui.View<Msg>, doc: EmailDocument, width: f32, size: f32, p: Palette) {
+    let quiet_st = text_style(mut v, p.secondary, size, ui.FACE_REGULAR)
+    if doc.html_body.is_empty() {
+        draw_paragraph(mut v, "empty_html", "This email has no HTML version. Press F to switch to Clean or Plain.", quiet_st)
+        return
+    }
+    let font = ui.Font.sized(size, ui.FACE_REGULAR)
+    let body_st = text_style(mut v, p.text, size, ui.FACE_REGULAR)
+    let paras = email_paragraphs(doc.html_text)
+    if paras.is_empty() {
+        draw_paragraph(mut v, "empty_html_text", "HTML email contains no readable text. Use Open HTML to view it in a sandboxed browser frame.", quiet_st)
+        return
+    }
+    v.col("html_body", ui.Box { w: .Fill, gap: 11.0 }) { mut v =>
+        for i in 0..paras.len() {
+            draw_measured(mut v, "hp_${i}", paras[i], body_st, width, font)
+        }
+    }
+}
+
 fn draw_email_by_key(mut v: ui.View<Msg>, s: AppState, cache_key: str, fallback_title: str, width: f32, large: bool, p: Palette) {
     let subject_st = text_style(mut v, p.text, if large { 20.0 } else { 16.0 }, ui.FACE_SEMIBOLD)
     let quiet_st = text_style(mut v, p.secondary, 13.0, ui.FACE_REGULAR)
@@ -93,11 +241,19 @@ fn draw_email_by_key(mut v: ui.View<Msg>, s: AppState, cache_key: str, fallback_
         return
     }
     if s.email_cache.get_view(cache_key) is .Some(doc) {
+        let narrow = width < 380.0
         v.col("email", ui.Box { w: .Fill, gap: if large { 14.0 } else { 11.0 } }) { mut v =>
             draw_measured(mut v, "subject", if doc.subject.is_empty() { fallback_title } else { doc.subject }, subject_st, width, ui.Font.sized(if large { 20.0 } else { 16.0 }, ui.FACE_SEMIBOLD))
             draw_sender(mut v, doc, width, p)
+            draw_render_mode_bar(mut v, s, doc, narrow, p)
+            draw_attachments_section(mut v, doc, width, p)
             draw_divider(mut v, "rule", p)
-            draw_body(mut v, doc, width, if large { 14.0 } else { 13.0 }, p)
+            let body_size: f32 = if large { 14.0 } else { 13.0 }
+            match s.email_render_mode {
+                .Clean => draw_body(mut v, doc, width, body_size, p)
+                .Plain => draw_plain_body(mut v, if doc.plain_body.is_empty() { doc.body } else { doc.plain_body }, width, body_size, p)
+                .Html => draw_html_text_body(mut v, doc, width, body_size, p)
+            }
         }
         return
     }
@@ -109,9 +265,16 @@ fn draw_email_by_key(mut v: ui.View<Msg>, s: AppState, cache_key: str, fallback_
         }
         return
     }
-    v.col("email_loading", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
-        draw_heading(mut v, "title", "Opening the email", p)
-        draw_skeleton_lines(mut v, "lines", width, [0.72, 0.38, 0.96, 0.90, 0.94, 0.55], p)
+    if s.email_loading_id == cache_key {
+        v.col("email_loading", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+            draw_heading(mut v, "title", "Opening the email", p)
+            draw_skeleton_lines(mut v, "lines", width, [0.72, 0.38, 0.96, 0.90, 0.94, 0.55], p)
+        }
+        return
+    }
+    v.col("email_idle", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+        draw_paragraph(mut v, "idle_msg", "The email body is not loaded yet.", quiet_st)
+        draw_button(mut v, "load_btn", "Load email", .Plain, .Hug, true, p, .RetryEmail)
     }
 }
 
@@ -165,10 +328,31 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
                 v.describe_dialog()
                 v.key(.Escape, ui.Mods {}, .CloseEmailSheet)
                 v.key(.Char { ch: 111u32 }, ui.Mods {}, .CloseEmailSheet)
-                v.key(.Char { ch: 106u32 }, ui.Mods {}, .SelectNext)
-                v.key(.Char { ch: 107u32 }, ui.Mods {}, .SelectPrev)
-                v.key(.Down, ui.Mods {}, .SelectNext)
-                v.key(.Up, ui.Mods {}, .SelectPrev)
+                v.key(.Char { ch: 111u32 }, ui.Mods { cmd: true }, .CloseEmailSheet)
+                v.key(.Char { ch: 107u32 }, ui.Mods { cmd: true }, .OpenCommandPalette)
+                v.key(.Char { ch: 107u32 }, ui.Mods { ctrl: true }, .OpenCommandPalette)
+                v.key(.Char { ch: 122u32 }, ui.Mods {}, .UndoLast)
+                v.key(.Char { ch: 108u32 }, ui.Mods { cmd: true, shift: true }, .ToggleTheme)
+                v.key(.Char { ch: 76u32 }, ui.Mods { cmd: true, shift: true }, .ToggleTheme)
+                v.key(.Char { ch: 109u32 }, ui.Mods { cmd: true, shift: true }, .ToggleSound)
+                v.key(.Char { ch: 77u32 }, ui.Mods { cmd: true, shift: true }, .ToggleSound)
+                v.key(.Char { ch: 106u32 }, ui.Mods {}, .ScrollDetail { delta: 96.0 })
+                v.key(.Char { ch: 107u32 }, ui.Mods {}, .ScrollDetail { delta: -96.0 })
+                v.key(.Down, ui.Mods {}, .ScrollDetail { delta: 96.0 })
+                v.key(.Up, ui.Mods {}, .ScrollDetail { delta: -96.0 })
+                v.key(.Char { ch: 74u32 }, ui.Mods { shift: true }, .ScrollDetail { delta: 96.0 })
+                v.key(.Char { ch: 75u32 }, ui.Mods { shift: true }, .ScrollDetail { delta: -96.0 })
+                v.key(.PageDown, ui.Mods {}, .ScrollDetailPage { down: true })
+                v.key(.PageUp, ui.Mods {}, .ScrollDetailPage { down: false })
+                v.key(.Char { ch: 100u32 }, ui.Mods { ctrl: true }, .ScrollDetailPage { down: true })
+                v.key(.Char { ch: 117u32 }, ui.Mods { ctrl: true }, .ScrollDetailPage { down: false })
+                v.key(.Char { ch: 103u32 }, ui.Mods {}, .ScrollDetailEdge { to_bottom: false })
+                v.key(.Char { ch: 71u32 }, ui.Mods { shift: true }, .ScrollDetailEdge { to_bottom: true })
+                v.key(.Char { ch: 93u32 }, ui.Mods {}, .SelectNext)
+                v.key(.Char { ch: 91u32 }, ui.Mods {}, .SelectPrev)
+                v.key(.Char { ch: 102u32 }, ui.Mods {}, .CycleEmailRenderMode)
+                v.key(.Char { ch: 70u32 }, ui.Mods { shift: true }, .OpenEmailHtmlBrowser)
+                v.key(.Char { ch: 79u32 }, ui.Mods { shift: true }, .OpenFirstAttachment)
                 v.key(.Char { ch: 101u32 }, ui.Mods {}, .ToggleSelectedDone)
                 v.key(.Char { ch: 100u32 }, ui.Mods { cmd: true }, .ToggleSelectedDone)
                 v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(20.0, 14.0) }) { mut v =>
@@ -188,7 +372,12 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
                 if vp.w > 760.0 {
                     draw_divider(mut v, "foot_rule", p)
                     v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
-                        draw_key_hint(mut v, "J K", "Next, previous", p)
+                        draw_key_hint(mut v, "J / K", "Scroll", p)
+                        draw_key_hint(mut v, "⌃D / ⌃U", "Half page", p)
+                        draw_key_hint(mut v, "F", "Format", p)
+                        draw_key_hint(mut v, "⇧F", "HTML", p)
+                        draw_key_hint(mut v, "⇧O", "Attachment", p)
+                        draw_key_hint(mut v, "[ / ]", "Prev, next", p)
                         draw_key_hint(mut v, "E", if done { "Reopen" } else { "Done" }, p)
                         draw_key_hint(mut v, "Esc", "Close", p)
                     }
@@ -239,10 +428,31 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
                 v.describe_dialog()
                 v.key(.Escape, ui.Mods {}, .CloseEmailSheet)
                 v.key(.Char { ch: 111u32 }, ui.Mods {}, .CloseEmailSheet)
-                v.key(.Char { ch: 106u32 }, ui.Mods {}, .SelectNext)
-                v.key(.Char { ch: 107u32 }, ui.Mods {}, .SelectPrev)
-                v.key(.Down, ui.Mods {}, .SelectNext)
-                v.key(.Up, ui.Mods {}, .SelectPrev)
+                v.key(.Char { ch: 111u32 }, ui.Mods { cmd: true }, .CloseEmailSheet)
+                v.key(.Char { ch: 107u32 }, ui.Mods { cmd: true }, .OpenCommandPalette)
+                v.key(.Char { ch: 107u32 }, ui.Mods { ctrl: true }, .OpenCommandPalette)
+                v.key(.Char { ch: 122u32 }, ui.Mods {}, .UndoLast)
+                v.key(.Char { ch: 108u32 }, ui.Mods { cmd: true, shift: true }, .ToggleTheme)
+                v.key(.Char { ch: 76u32 }, ui.Mods { cmd: true, shift: true }, .ToggleTheme)
+                v.key(.Char { ch: 109u32 }, ui.Mods { cmd: true, shift: true }, .ToggleSound)
+                v.key(.Char { ch: 77u32 }, ui.Mods { cmd: true, shift: true }, .ToggleSound)
+                v.key(.Char { ch: 106u32 }, ui.Mods {}, .ScrollDetail { delta: 96.0 })
+                v.key(.Char { ch: 107u32 }, ui.Mods {}, .ScrollDetail { delta: -96.0 })
+                v.key(.Down, ui.Mods {}, .ScrollDetail { delta: 96.0 })
+                v.key(.Up, ui.Mods {}, .ScrollDetail { delta: -96.0 })
+                v.key(.Char { ch: 74u32 }, ui.Mods { shift: true }, .ScrollDetail { delta: 96.0 })
+                v.key(.Char { ch: 75u32 }, ui.Mods { shift: true }, .ScrollDetail { delta: -96.0 })
+                v.key(.PageDown, ui.Mods {}, .ScrollDetailPage { down: true })
+                v.key(.PageUp, ui.Mods {}, .ScrollDetailPage { down: false })
+                v.key(.Char { ch: 100u32 }, ui.Mods { ctrl: true }, .ScrollDetailPage { down: true })
+                v.key(.Char { ch: 117u32 }, ui.Mods { ctrl: true }, .ScrollDetailPage { down: false })
+                v.key(.Char { ch: 103u32 }, ui.Mods {}, .ScrollDetailEdge { to_bottom: false })
+                v.key(.Char { ch: 71u32 }, ui.Mods { shift: true }, .ScrollDetailEdge { to_bottom: true })
+                v.key(.Char { ch: 93u32 }, ui.Mods {}, .SelectNext)
+                v.key(.Char { ch: 91u32 }, ui.Mods {}, .SelectPrev)
+                v.key(.Char { ch: 102u32 }, ui.Mods {}, .CycleEmailRenderMode)
+                v.key(.Char { ch: 70u32 }, ui.Mods { shift: true }, .OpenEmailHtmlBrowser)
+                v.key(.Char { ch: 79u32 }, ui.Mods { shift: true }, .OpenFirstAttachment)
                 v.key(.Char { ch: 101u32 }, ui.Mods {}, .ArchiveSelectedEmail)
                 v.key(.Char { ch: 97u32 }, ui.Mods {}, .OpenAddTodoSheet)
                 v.key(.Char { ch: 117u32 }, ui.Mods {}, .ToggleSelectedEmailRead)
@@ -266,7 +476,12 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
                 if vp.w > 760.0 {
                     draw_divider(mut v, "foot_rule", p)
                     v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
-                        draw_key_hint(mut v, "J/K", "Next, previous", p)
+                        draw_key_hint(mut v, "J / K", "Scroll", p)
+                        draw_key_hint(mut v, "⌃D / ⌃U", "Half page", p)
+                        draw_key_hint(mut v, "F", "Format", p)
+                        draw_key_hint(mut v, "⇧F", "HTML", p)
+                        draw_key_hint(mut v, "⇧O", "Attachment", p)
+                        draw_key_hint(mut v, "[ / ]", "Prev, next", p)
                         draw_key_hint(mut v, "Esc", "Close", p)
                     }
                 }

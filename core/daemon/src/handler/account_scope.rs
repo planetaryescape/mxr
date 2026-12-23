@@ -452,6 +452,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
             Targets(targets)
         },
         Request::GetTodo { todo_id }
+        | Request::GetTodoPaymentDetails { todo_id }
         | Request::ScheduleTodo { todo_id, .. }
         | Request::UpdateTodo { todo_id, .. }
         | Request::CorrectTodo { todo_id, .. }

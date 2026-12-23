@@ -1389,3 +1389,26 @@ test "cancels stalled Count call promptly and rejects selection_changed after co
         }
     }
 }
+
+test "codec_todo_payment_details_roundtrip" {
+    let encoded = encode_get_todo_payment_details_fields("todo-pay-1")
+    assert encoded == "\"cmd\":\"GetTodoPaymentDetails\",\"todo_id\":\"todo-pay-1\""
+    let raw = make_ok_frame(
+        7u64,
+        "{\"kind\":\"TodoPaymentDetails\",\"details\":{\"todo_id\":\"todo-pay-1\",\"message_id\":\"m-1\",\"sender\":\"Billing <pay@example.com>\",\"received_at\":\"2026-12-22T10:00:00Z\",\"confirmation_notice\":\"Check before paying.\",\"fields\":[{\"kind\":\"amount\",\"label\":\"Amount\",\"value\":\"ZAR 1,201.61\",\"source_kind\":\"attachment_pdf\",\"source_label\":\"Invoice.pdf · page 1\",\"attachment_index\":1,\"page\":1,\"quote\":\"Total Due: ZAR 1,201.61\",\"verified\":true}],\"warnings\":[\"Verify payee.\"],\"sources_checked\":[{\"source_kind\":\"attachment_pdf\",\"label\":\"Invoice.pdf\",\"attachment_index\":1,\"pages_checked\":1,\"status\":\"checked\"}],\"has_conflicts\":false,\"auto_collected_notice\":false}}",
+    )
+    let res = decode_todo_payment_details_frame(raw.view_of())
+    assert res is .Ok(_)
+    if move res is .Ok(d) {
+        assert d.todo_id == "todo-pay-1"
+        assert d.message_id == "m-1"
+        assert d.sender == "Billing <pay@example.com>"
+        assert d.fields.len() == 1
+        assert d.fields[0].kind == "amount"
+        assert d.fields[0].value == "ZAR 1,201.61"
+        assert d.fields[0].page == 1
+        assert d.warnings.len() == 1
+        assert d.sources_checked.len() == 1
+        assert !d.has_conflicts
+    }
+}

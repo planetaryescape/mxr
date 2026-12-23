@@ -4075,6 +4075,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/todos/{todo_id}/payment-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Extract payment details and references from a to-do's email and attachments with provenance */
+        get: operations["mail_todo_payment_details"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/todos/{todo_id}/resolution": {
         parameters: {
             query?: never;
@@ -7297,6 +7314,11 @@ export interface components {
             change: components["schemas"]["TodoChangeData"];
             /** @enum {string} */
             kind: "TodoChange";
+        };
+        BridgeReplyTodoPaymentDetails: {
+            details: components["schemas"]["TodoPaymentDetailsData"];
+            /** @enum {string} */
+            kind: "TodoPaymentDetails";
         };
         BridgeReplyTodoRunway: {
             /** @enum {string} */
@@ -12061,6 +12083,7 @@ export interface components {
             | components["schemas"]["BridgeReplyTodoRunway"]
             | components["schemas"]["BridgeReplyTodos"]
             | components["schemas"]["BridgeReplyTodo"]
+            | components["schemas"]["BridgeReplyTodoPaymentDetails"]
             | components["schemas"]["BridgeReplyTodoChange"]
             | components["schemas"]["BridgeReplyTodoCatchup"]
             | components["schemas"]["BridgeReplyKeymap"]
@@ -13475,6 +13498,41 @@ export interface components {
             label: string;
             title: string;
             todo_id: string;
+        };
+        TodoPaymentDetailsData: {
+            auto_collected_notice: boolean;
+            confirmation_notice: string;
+            fields: components["schemas"]["TodoPaymentFieldData"][];
+            has_conflicts: boolean;
+            message_id?: components["schemas"]["MessageId"] | null;
+            /** Format: date-time */
+            received_at?: string | null;
+            sender?: string | null;
+            sources_checked?: components["schemas"]["TodoPaymentSourceData"][];
+            todo_id: string;
+            warnings?: string[];
+        };
+        TodoPaymentFieldData: {
+            /** Format: int32 */
+            attachment_index?: number | null;
+            kind: string;
+            label: string;
+            /** Format: int32 */
+            page?: number | null;
+            quote: string;
+            source_kind: string;
+            source_label: string;
+            value: string;
+            verified: boolean;
+        };
+        TodoPaymentSourceData: {
+            /** Format: int32 */
+            attachment_index?: number | null;
+            label: string;
+            /** Format: int32 */
+            pages_checked: number;
+            source_kind: string;
+            status: string;
         };
         /** @enum {string} */
         TodoResolutionActionData: "preview" | "accept" | "dismiss" | "undo";
@@ -22286,6 +22344,33 @@ export interface operations {
                 };
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_todo_payment_details: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                todo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BridgeReplyTodoPaymentDetails"];
+                };
+            };
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

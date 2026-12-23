@@ -114,6 +114,13 @@ pub fn encode_get_todo_runway_fields(account_id: Option<str>, mark_seen: bool) -
     out.to_str() ?? ""
 }
 
+pub fn encode_get_todo_payment_details_fields(todo_id: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"GetTodoPaymentDetails\",\"todo_id\":")
+    push_json_str(mut out, todo_id)
+    out.to_str() ?? ""
+}
+
 pub fn encode_set_todo_state_fields(todo_ids: Vec<str>, action: TodoStateAction, dry_run: bool) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("\"cmd\":\"SetTodoState\",\"todo_ids\":")
@@ -1017,6 +1024,7 @@ pub fn decode_body_frame(raw: [u8]) -> Result<MessageBody, MxrError> {
                     filename: el.str_or("filename", "")?
                     mime_type: el.str_or("mime_type", "")?
                     size_bytes: el.u64_or("size_bytes", 0)?
+                    inline: el.str_or("disposition", "")? == "inline"
                 })
             }
         }
@@ -1223,6 +1231,68 @@ pub fn decode_todo_change_frame(raw: [u8]) -> Result<TodoChange, MxrError> {
         })
     } catch {
         std.json.Bad { .. } => .Err(.Decode { message: "Could not decode TodoChange JSON." })
+    }
+}
+
+pub fn decode_todo_payment_details_frame(raw: [u8]) -> Result<TodoPaymentDetails, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "TodoPaymentDetails" {
+            return .Err(.Decode { message: "Expected TodoPaymentDetails response, got '${kind}'." })
+        }
+        let d = data.field("details")?
+        let fields: Vec<TodoPaymentField> = []
+        if d.opt_field("fields")? is .Some(arr) {
+            let mut_f = arr
+            while mut_f.next_elem()? is .Some(el) {
+                fields.push(TodoPaymentField {
+                    kind: el.str_or("kind", "")?
+                    label: el.str_or("label", "")?
+                    value: el.str_or("value", "")?
+                    source_kind: el.str_or("source_kind", "")?
+                    source_label: el.str_or("source_label", "")?
+                    attachment_index: el.u64_or("attachment_index", 0)?
+                    page: el.u64_or("page", 0)?
+                    quote: el.str_or("quote", "")?
+                    verified: el.bool_or("verified", true)?
+                })
+            }
+        }
+        let warnings: Vec<str> = []
+        if d.opt_field("warnings")? is .Some(arr) {
+            let mut_w = arr
+            while mut_w.next_elem()? is .Some(el) {
+                warnings.push(el.as_str()?)
+            }
+        }
+        let sources_checked: Vec<TodoPaymentSource> = []
+        if d.opt_field("sources_checked")? is .Some(arr) {
+            let mut_s = arr
+            while mut_s.next_elem()? is .Some(el) {
+                sources_checked.push(TodoPaymentSource {
+                    source_kind: el.str_or("source_kind", "")?
+                    label: el.str_or("label", "")?
+                    attachment_index: el.u64_or("attachment_index", 0)?
+                    pages_checked: el.u64_or("pages_checked", 0)?
+                    status: el.str_or("status", "")?
+                })
+            }
+        }
+        .Ok(TodoPaymentDetails {
+            todo_id: d.str_or("todo_id", "")?
+            message_id: d.str_or("message_id", "")?
+            sender: d.str_or("sender", "")?
+            received_at: d.str_or("received_at", "")?
+            confirmation_notice: d.str_or("confirmation_notice", "")?
+            fields: move fields
+            warnings: move warnings
+            sources_checked: move sources_checked
+            has_conflicts: d.bool_or("has_conflicts", false)?
+            auto_collected_notice: d.bool_or("auto_collected_notice", false)?
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode TodoPaymentDetails JSON." })
     }
 }
 

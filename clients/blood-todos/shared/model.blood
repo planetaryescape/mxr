@@ -25,12 +25,118 @@ pub enum OverlayMode {
     None
     CommandPalette
     Shortcuts
+    Settings
     SnoozePicker
     DeadlinePicker
     EditTodo
     CorrectTodo
     AddTodoSheet
     TrashConfirm
+}
+
+@derive(Copy, Eq)
+pub struct HotkeySpec {
+    pub ch: u32 = 116u32
+    pub cmd: bool = true
+    pub shift: bool = true
+    pub opt: bool = true
+    pub ctrl: bool = true
+}
+
+pub fn HotkeySpec.default_for_os(is_mac: bool) -> HotkeySpec {
+    if is_mac {
+        HotkeySpec { ch: 116u32, cmd: true, shift: true, opt: true, ctrl: true }
+    } else {
+        HotkeySpec { ch: 116u32, cmd: true, shift: true, opt: true, ctrl: false }
+    }
+}
+
+pub fn HotkeySpec.has_modifier(hk: HotkeySpec) -> bool {
+    hk.cmd || hk.shift || hk.opt || hk.ctrl
+}
+
+pub fn HotkeySpec.to_mods(hk: HotkeySpec) -> ui.Mods {
+    ui.Mods { cmd: hk.cmd, shift: hk.shift, opt: hk.opt, ctrl: hk.ctrl }
+}
+
+pub fn HotkeySpec.key_label(hk: HotkeySpec) -> str {
+    if hk.ch == 32u32 { return "Space" }
+    let c = if hk.ch >= 97u32 && hk.ch <= 122u32 { hk.ch - 32u32 } else { hk.ch }
+    let b = std.bytes.Bytes.new()
+    if (c >= 65u32 && c <= 90u32) || (c >= 48u32 && c <= 57u32) {
+        b.push_byte(c.to_u8())
+        return b.to_str() ?? "T"
+    }
+    "T"
+}
+
+pub fn HotkeySpec.format_display(hk: HotkeySpec, is_mac: bool) -> str {
+    let key = hk.key_label()
+    let b = std.bytes.Bytes.new()
+    if is_mac {
+        if hk.ctrl { b.push_str("⌃ ") }
+        if hk.opt { b.push_str("⌥ ") }
+        if hk.shift { b.push_str("⇧ ") }
+        if hk.cmd { b.push_str("⌘ ") }
+        b.push_str(key)
+        return b.to_str() ?? "⌃ ⌥ ⇧ ⌘ T"
+    }
+    if hk.cmd || hk.ctrl { b.push_str("Ctrl+") }
+    if hk.opt { b.push_str("Alt+") }
+    if hk.shift { b.push_str("Shift+") }
+    b.push_str(key)
+    b.to_str() ?? "Ctrl+Alt+Shift+T"
+}
+
+pub fn HotkeySpec.mac_vk(hk: HotkeySpec) -> u32 {
+    let c = if hk.ch >= 65u32 && hk.ch <= 90u32 { hk.ch + 32u32 } else { hk.ch }
+    match c {
+        97u32 => 0u32
+        115u32 => 1u32
+        100u32 => 2u32
+        102u32 => 3u32
+        104u32 => 4u32
+        103u32 => 5u32
+        122u32 => 6u32
+        120u32 => 7u32
+        99u32 => 8u32
+        118u32 => 9u32
+        98u32 => 11u32
+        113u32 => 12u32
+        119u32 => 13u32
+        101u32 => 14u32
+        114u32 => 15u32
+        121u32 => 16u32
+        116u32 => 17u32
+        49u32 => 18u32
+        50u32 => 19u32
+        51u32 => 20u32
+        52u32 => 21u32
+        54u32 => 22u32
+        53u32 => 23u32
+        57u32 => 25u32
+        55u32 => 26u32
+        56u32 => 28u32
+        48u32 => 29u32
+        111u32 => 31u32
+        117u32 => 32u32
+        105u32 => 34u32
+        112u32 => 35u32
+        108u32 => 37u32
+        106u32 => 38u32
+        107u32 => 40u32
+        110u32 => 45u32
+        109u32 => 46u32
+        32u32 => 49u32
+        _ => 17u32
+    }
+}
+
+pub fn HotkeySpec.win_vk(hk: HotkeySpec) -> u32 {
+    if hk.ch == 32u32 { return 32u32 }
+    if hk.ch >= 97u32 && hk.ch <= 122u32 { return hk.ch - 32u32 }
+    if (hk.ch >= 65u32 && hk.ch <= 90u32) || (hk.ch >= 48u32 && hk.ch <= 57u32) { return hk.ch }
+    84u32
 }
 
 @derive(Copy, Eq)
@@ -107,6 +213,29 @@ pub fn FilterTab.label(tab: FilterTab) -> str {
 }
 
 @derive(Copy, Eq)
+pub enum EmailRenderMode {
+    Clean
+    Plain
+    Html
+}
+
+pub fn EmailRenderMode.label(m: EmailRenderMode) -> str {
+    match m {
+        .Clean => "Clean"
+        .Plain => "Plain"
+        .Html => "HTML"
+    }
+}
+
+pub fn EmailRenderMode.next(m: EmailRenderMode) -> EmailRenderMode {
+    match m {
+        .Clean => .Plain
+        .Plain => .Html
+        .Html => .Clean
+    }
+}
+
+@derive(Copy, Eq)
 pub enum StatusTone {
     Info
     Ok
@@ -123,6 +252,52 @@ pub struct FieldProvenance {
 }
 
 @derive(Eq)
+pub struct EmailAttachment {
+    pub id: str = ""
+    pub index: u64 = 1
+    pub filename: str = ""
+    pub mime_type: str = ""
+    pub size_bytes: u64 = 0
+    pub inline: bool = false
+}
+
+@derive(Eq)
+pub struct PaymentField {
+    pub kind: str = ""
+    pub label: str = ""
+    pub value: str = ""
+    pub source_kind: str = ""
+    pub source_label: str = ""
+    pub attachment_index: u64 = 0
+    pub page: u64 = 0
+    pub quote: str = ""
+    pub verified: bool = true
+}
+
+@derive(Eq)
+pub struct PaymentSourceInfo {
+    pub source_kind: str = ""
+    pub label: str = ""
+    pub attachment_index: u64 = 0
+    pub pages_checked: u64 = 0
+    pub status: str = ""
+}
+
+@derive(Eq)
+pub struct PaymentDetails {
+    pub todo_id: str = ""
+    pub message_id: str = ""
+    pub sender: str = ""
+    pub received_at: str = ""
+    pub confirmation_notice: str = ""
+    pub fields: Vec<PaymentField> = []
+    pub warnings: Vec<str> = []
+    pub sources_checked: Vec<PaymentSourceInfo> = []
+    pub has_conflicts: bool = false
+    pub auto_collected_notice: bool = false
+}
+
+@derive(Eq)
 pub struct EmailDocument {
     pub todo_id: str = ""
     pub message_id: str = ""
@@ -132,6 +307,10 @@ pub struct EmailDocument {
     pub cc: str = ""
     pub date: str = ""
     pub body: str = ""
+    pub plain_body: str = ""
+    pub html_body: str = ""
+    pub html_text: str = ""
+    pub attachments: Vec<EmailAttachment> = []
     pub paragraphs: Vec<str> = []
     pub highlights: Vec<bool> = []
 }
@@ -255,7 +434,35 @@ pub enum HostAction {
     UnsnoozeEmail { message_id: str }
     ReclassifyEmail { message_id: str, mode: str }
     UndoMailMutation { mutation_id: str }
-    SavePrefs { dark: bool, sound: bool }
+    OpenEmailHtml { subject: str, html: str }
+    OpenAttachment { message_id: str, index: u64, filename: str }
+    ExtractPaymentDetails { todo_id: str }
+    CopyText { label: str, text: str }
+    SavePrefs { dark: bool, sound: bool, haptics: bool, frosted: bool, hotkey: HotkeySpec }
+    RunFixCommand { command: str }
+}
+
+pub struct ErrorDetail {
+    pub eyebrow: str = ""
+    pub cause: str = ""
+    pub next_step: str = ""
+    pub fix_command: str = ""
+    pub technical: str = ""
+}
+
+pub struct MxrStatusProbe {
+    pub ok: bool = false
+    pub timed_out: bool = false
+    pub target_display: str = ""
+    pub target_kind: str = ""
+    pub version: str = ""
+    pub health_class: str = ""
+    pub degraded: bool = false
+    pub repair_required: bool = false
+    pub restart_required: bool = false
+    pub runtime_instance: str = ""
+    pub error_kind: str = ""
+    pub error_message: str = ""
 }
 
 pub enum HostEvent {
@@ -266,8 +473,13 @@ pub enum HostEvent {
     DismissPreviewReady { todo_id: str, summary: str }
     EmailLoaded { doc: EmailDocument }
     EmailFailed { todo_id: str, message: str }
-    PrefsLoaded { dark: bool, sound: bool }
+    PaymentDetailsLoaded { details: PaymentDetails }
+    PaymentDetailsFailed { todo_id: str, message: str }
+    PrefsLoaded { dark: bool, sound: bool, haptics: bool, frosted: bool, hotkey: HotkeySpec, is_macos: bool, platform_name: str }
+    NoticeError { message: str }
     HostError { message: str }
+    DiagnosedError { message: str, detail: ErrorDetail, important: bool }
+    FixCommandDone { command: str, ok: bool, exit_code: i64, output: str }
 }
 
 @derive(Eq)
@@ -277,12 +489,16 @@ pub enum Msg {
     SelectTab { index: u64 }
     SelectItem { index: u64 }
     SelectImportant { index: u64 }
+    PhoneBackToList
     SelectNext
     SelectPrev
     SelectFirst
     SelectLast
     PageDown
     PageUp
+    ScrollDetail { delta: f32 }
+    ScrollDetailPage { down: bool }
+    ScrollDetailEdge { to_bottom: bool }
     InspectorLeft
     InspectorRight
     SidebarPrev
@@ -298,6 +514,7 @@ pub enum Msg {
     ClearSearch
     ToggleDone { index: u64 }
     ToggleSelectedDone
+    FinishCompleteAnimation { todo_id: str, generation: u64 }
     PrimaryAction
     SnoozeSelected { when: str }
     QuickSnooze { when: str }
@@ -324,6 +541,14 @@ pub enum Msg {
     ToggleInspectorTab
     OpenEmailSheet
     CloseEmailSheet
+    CycleEmailRenderMode
+    SetEmailRenderMode { mode: EmailRenderMode }
+    OpenEmailHtmlBrowser
+    OpenAttachment { message_id: str, index: u64, filename: str }
+    OpenFirstAttachment
+    ExtractSelectedPaymentDetails
+    CopyPaymentValue { label: str, value: str }
+    CopyAllPaymentDetails
     RetryEmail
     CreateTodoFromSelectedImportant
     OpenAddTodoSheet
@@ -345,11 +570,20 @@ pub enum Msg {
     CommandRunSelected
     CommandRunIndex { index: u64 }
     ToggleShortcuts
+    OpenSettings
+    ToggleHaptics
+    ToggleFrostedSidebar
+    StartRecordHotkey
+    CancelRecordHotkey
+    SetLauncherHotkey { spec: HotkeySpec }
+    ToggleHotkeyMod { which: u64 }
+    ResetLauncherHotkey
     FocusSearch
     ToggleTheme
     ToggleSound
     UndoLast
     DismissStatus
+    RunFixCommand { command: str }
     ArmStatusExpiry
     TickStatus { generation: u64 }
     ExpireStatus { generation: u64 }
@@ -362,22 +596,32 @@ pub struct AppState {
     pub titlebar_inset: f32 = 0.0
     pub main_open: bool = true
     pub launcher_open: bool = false
+    pub phone_detail_open: bool = false
     pub launcher_focus_pending: bool = false
     pub runway: TodoRunway = TodoRunway {}
     pub important: ImportantFeed = ImportantFeed {}
     pub important_loaded: bool = false
     pub important_loading: bool = false
     pub important_error: str = ""
+    pub important_diagnosis: ErrorDetail = ErrorDetail {}
     pub selected_important_id: str = ""
     pub tab: FilterTab = .AllOpen
     pub search: str = ""
     pub selected_id: str = ""
     pub inspector_tab: u64 = 0
+    pub email_render_mode: EmailRenderMode = .Clean
     pub email_modal_open: bool = false
     pub email_loading_id: str = ""
     pub email_cache: Map<str, EmailDocument> = Map.new()
     pub email_errors: Map<str, str> = Map.new()
+    pub payment_loading_id: str = ""
+    pub payment_manual_request: bool = false
+    pub payment_cache: Map<str, PaymentDetails> = Map.new()
+    pub payment_errors: Map<str, str> = Map.new()
     pub optimistic_done: Map<str, bool> = Map.new()
+    pub completing_todo_id: str = ""
+    pub completing_gen: u64 = 0
+    pub completing_pos: u64 = 0
     pub optimistic_hidden_todos: Set<str> = Set.new()
     pub optimistic_todo_edits: Map<str, TodoPatch> = Map.new()
     pub optimistic_hidden_emails: Set<str> = Set.new()
@@ -405,6 +649,14 @@ pub struct AppState {
     pub dark_mode: bool = true
     pub sound_enabled: bool = true
     pub haptics_enabled: bool = true
+    pub frosted_sidebar: bool = true
+    pub is_macos: bool = true
+    pub platform_name: str = "macOS"
+    pub mxr_info: str = ""
+    pub launcher_hotkey: HotkeySpec = HotkeySpec {}
+    pub hotkey_dirty: bool = true
+    pub hotkey_status: str = ""
+    pub recording_hotkey: bool = false
     pub loading: bool = true
     pub in_flight: u64 = 0
     pub busy: bool = false
@@ -415,8 +667,17 @@ pub struct AppState {
     pub status_armed: u64 = 0
     pub status_remaining_secs: u64 = 0
     pub load_error: str = ""
+    pub load_diagnosis: ErrorDetail = ErrorDetail {}
+    pub fix_running: bool = false
+    pub fix_command_ran: str = ""
+    pub fix_output: str = ""
+    pub fix_ok: bool = false
+    pub fix_exit_code: i64 = 0
     pub refresh_requested: bool = false
     pub reveal_selection: bool = false
+    pub detail_scroll_delta: f32 = 0.0
+    pub detail_scroll_page: i8 = 0i8
+    pub detail_scroll_edge: i8 = 0i8
     pub dismiss_preview: Option<DismissPreview> = .None
     pub outbox: Vec<HostAction> = []
     pub feedback_outbox: Vec<FeedbackCue> = []
@@ -545,6 +806,15 @@ pub fn AppState.effective_open_count(s: AppState) -> u64 {
     s.open_in_band(.Now) + s.open_in_band(.ComingUp) + s.open_in_band(.Later) + s.open_in_band(.Whenever)
 }
 
+pub fn is_runnable_fix_command(cmd: str) -> bool {
+    cmd == "mxr status"
+        || cmd == "mxr daemon start"
+        || cmd == "mxr daemon restart"
+        || cmd == "mxr doctor"
+        || cmd == "mxr todos --format json"
+        || cmd == "mxr now --format json"
+}
+
 pub fn ascii_lower(input: str) -> str {
     let out = std.bytes.Bytes.with_capacity(input.len())
     let i: u64 = 0
@@ -560,15 +830,19 @@ pub fn ascii_lower(input: str) -> str {
     out.to_str() ?? input.clone()
 }
 
-pub fn item_matches_tab(item: TodoItem, tab: FilterTab) -> bool {
+priv fn item_matches_tab_effective(item: TodoItem, done: bool, animating: bool, tab: FilterTab) -> bool {
     match tab {
-        .AllOpen => !(item.band is .Done)
-        .Now => item.band is .Now
-        .ComingUp => item.band is .ComingUp
-        .Later => item.band is .Later
-        .Whenever => item.band is .Whenever
-        .Done => item.band is .Done
+        .AllOpen => !done || animating
+        .Now => (item.band is .Now) && (!done || animating)
+        .ComingUp => (item.band is .ComingUp) && (!done || animating)
+        .Later => (item.band is .Later) && (!done || animating)
+        .Whenever => (item.band is .Whenever) && (!done || animating)
+        .Done => done
     }
+}
+
+pub fn item_matches_tab(item: TodoItem, tab: FilterTab) -> bool {
+    item_matches_tab_effective(item, item.band is .Done, false, tab)
 }
 
 pub fn item_matches_query(item: TodoItem, needle: str) -> bool {
@@ -591,8 +865,11 @@ pub fn AppState.visible_indices(s: AppState) -> Vec<u64> {
     let out: Vec<u64> = []
     let i: u64 = 0
     while i < s.runway.items.len() {
-        let item = s.effective_todo(s.runway.items[i])
-        if !s.is_todo_hidden(item.id) && item_matches_tab(item, s.tab) && item_matches_query(item, needle) {
+        let raw = s.runway.items[i]
+        let item = s.effective_todo(raw)
+        let done = s.is_item_done(raw)
+        let animating = item.id == s.completing_todo_id
+        if !s.is_todo_hidden(item.id) && item_matches_tab_effective(item, done, animating, s.tab) && item_matches_query(item, needle) {
             out.push(i)
         }
         i += 1
@@ -630,6 +907,17 @@ pub fn AppState.ensure_selected_email_loaded(mut s: AppState) {
     })
 }
 
+pub fn AppState.ensure_selected_payment_loaded(mut s: AppState) {
+    if !(s.view is .Todos) { return }
+    let .Some(idx) = s.selected_item_index() else { return }
+    let item = s.runway.items[idx]
+    if item.source_message_id.is_empty() || !is_payment_todo(item) { return }
+    if s.payment_cache.contains(item.id) || s.payment_errors.contains(item.id) { return }
+    if s.payment_loading_id == item.id { return }
+    s.payment_loading_id = item.id.clone()
+    s.outbox.push(.ExtractPaymentDetails { todo_id: item.id.clone() })
+}
+
 pub fn AppState.selected_position(s: AppState) -> u64 {
     let visible = s.visible_indices()
     for i in 0..visible.len() {
@@ -647,7 +935,11 @@ pub fn AppState.settle_selection(mut s: AppState, position: u64) {
         return
     }
     for i in 0..visible.len() {
-        if s.runway.items[visible[i]].id == s.selected_id { return }
+        if s.runway.items[visible[i]].id == s.selected_id {
+            s.ensure_selected_email_loaded()
+            s.ensure_selected_payment_loaded()
+            return
+        }
     }
     let last = visible.len() - 1
     let at = if position < last { position } else { last }
@@ -655,6 +947,7 @@ pub fn AppState.settle_selection(mut s: AppState, position: u64) {
     s.dismiss_preview = .None
     s.email_modal_open = false
     s.ensure_selected_email_loaded()
+    s.ensure_selected_payment_loaded()
 }
 
 pub fn important_matches_query(item: ImportantEmail, home: str, needle: str) -> bool {
@@ -767,6 +1060,7 @@ pub fn AppState.drop_first_action(mut s: AppState) {
 
 priv fn clear_todo_optimistics(mut s: AppState) {
     s.optimistic_done = Map.new()
+    s.completing_todo_id = ""
     s.optimistic_hidden_todos = Set.new()
     s.optimistic_todo_edits = Map.new()
     s.hidden_id = ""
@@ -792,6 +1086,15 @@ pub fn AppState.apply_host_event(mut s: AppState, move ev: HostEvent) {
             s.loading = false
             s.has_loaded = true
             s.load_error = ""
+            s.load_diagnosis = ErrorDetail {}
+            s.fix_running = false
+            s.fix_command_ran = ""
+            s.fix_output = ""
+            s.fix_ok = false
+            s.fix_exit_code = 0
+            if s.status_tone is .Danger {
+                s.clear_status()
+            }
             if s.in_flight == 0 {
                 clear_todo_optimistics(mut s)
                 if !s.restore_id.is_empty() {
@@ -815,6 +1118,14 @@ pub fn AppState.apply_host_event(mut s: AppState, move ev: HostEvent) {
             s.important_loaded = true
             s.important_loading = false
             s.important_error = ""
+            s.important_diagnosis = ErrorDetail {}
+            if s.has_loaded {
+                s.fix_running = false
+                s.fix_command_ran = ""
+                s.fix_output = ""
+                s.fix_ok = false
+                s.fix_exit_code = 0
+            }
             if s.in_flight == 0 {
                 clear_email_optimistics(mut s)
                 if !s.restore_id.is_empty() && s.view is .Important {
@@ -830,8 +1141,12 @@ pub fn AppState.apply_host_event(mut s: AppState, move ev: HostEvent) {
         }
         .ImportantFailed { message } => {
             s.important_loading = false
-            s.important_error = sentence_case(message)
+            let shown = sentence_case(message)
+            s.important_error = shown.clone()
             s.refresh_requested = false
+            if s.important_loaded {
+                s.set_status("Could not refresh important emails: ${shown}", .Danger)
+            }
             s.emit_feedback(.Error)
         }
         .MutationDone { summary, mutation_id, scope } => {
@@ -866,7 +1181,8 @@ pub fn AppState.apply_host_event(mut s: AppState, move ev: HostEvent) {
                 }
             }
             if s.in_flight == 0 {
-                if scope == "important" {
+                if scope == "none" {
+                } else if scope == "important" {
                     s.important_loading = true
                     s.outbox.push(.FetchImportant)
                 } else if scope == "both" {
@@ -895,6 +1211,12 @@ pub fn AppState.apply_host_event(mut s: AppState, move ev: HostEvent) {
                 s.email_loading_id = ""
             }
             let _ = s.email_errors.remove(tid)
+            if !doc.html_body.is_empty() && doc.html_text.is_empty() {
+                doc.html_text = html_to_plain_text(doc.html_body)
+            }
+            if doc.body.is_empty() {
+                doc.body = if !doc.plain_body.is_empty() { doc.plain_body.clone() } else { doc.html_text.clone() }
+            }
             doc.paragraphs = email_paragraphs(doc.body)
             for item in s.runway.items {
                 if item.id == tid { doc.highlights = evidence_matches(doc.paragraphs, item.fields) }
@@ -909,34 +1231,133 @@ pub fn AppState.apply_host_event(mut s: AppState, move ev: HostEvent) {
             s.email_errors.insert(move todo_id, move shown)
             s.emit_feedback(.Error)
         }
-        .PrefsLoaded { dark, sound } => {
+        .PaymentDetailsLoaded { details } => {
+            let tid = details.todo_id.clone()
+            let was_manual = s.payment_manual_request
+            s.payment_manual_request = false
+            if s.payment_loading_id == tid {
+                s.payment_loading_id = ""
+            }
+            let _ = s.payment_errors.remove(tid)
+            let count = details.fields.len()
+            let has_warn = details.has_conflicts || details.auto_collected_notice
+            s.payment_cache.insert(move tid, move details)
+            if was_manual {
+                if count == 0 {
+                    s.set_status("No payment details found in email or attachments.", .Warn)
+                } else if has_warn {
+                    s.set_status("Extracted ${count} payment details. Check warnings before paying.", .Warn)
+                } else {
+                    s.set_status("Extracted ${count} payment details. Confirm against source before paying.", .Ok)
+                }
+            }
+        }
+        .PaymentDetailsFailed { todo_id, message } => {
+            let was_manual = s.payment_manual_request
+            s.payment_manual_request = false
+            if s.payment_loading_id == todo_id {
+                s.payment_loading_id = ""
+            }
+            let shown = sentence_case(message)
+            s.payment_errors.insert(move todo_id, shown.clone())
+            if was_manual {
+                s.set_status(move shown, .Danger)
+                s.emit_feedback(.Error)
+            }
+        }
+        .PrefsLoaded { dark, sound, haptics, frosted, hotkey, is_macos, platform_name } => {
             s.dark_mode = dark
             s.sound_enabled = sound
-        }
-        .HostError { message } => {
-            s.loading = false
-            s.important_loading = false
-            s.in_flight = 0
-            s.busy = false
-            s.refresh_requested = false
-            clear_todo_optimistics(mut s)
-            clear_email_optimistics(mut s)
-            s.pending_undo_id = ""
-            s.pending_mail_undo_msg = ""
-            s.pending_undo_requested = false
-            s.undo_id = ""
-            s.last_undo = .None
-            s.restore_id = ""
-            if s.has_loaded {
-                s.set_status(move message, .Danger)
-            } else {
-                s.load_error = move message
+            s.haptics_enabled = haptics
+            s.frosted_sidebar = frosted
+            s.is_macos = is_macos
+            if !platform_name.is_empty() { s.platform_name = move platform_name }
+            if hotkey.has_modifier() {
+                s.launcher_hotkey = hotkey
+                s.hotkey_dirty = true
             }
-            s.settle_selection(0)
-            s.settle_important_selection(0)
+        }
+        .NoticeError { message } => {
+            s.set_status(sentence_case(message), .Danger)
             s.emit_feedback(.Error)
         }
+        .HostError { message } => {
+            s.apply_host_error(move message, ErrorDetail {})
+        }
+        .DiagnosedError { message, detail, important } => {
+            if important {
+                s.important_loading = false
+                let shown = sentence_case(message)
+                s.important_error = shown.clone()
+                s.important_diagnosis = move detail
+                s.refresh_requested = false
+                if s.important_loaded {
+                    s.set_status("Could not refresh important emails: ${shown}", .Danger)
+                }
+                s.emit_feedback(.Error)
+            } else {
+                s.apply_host_error(move message, move detail)
+            }
+        }
+        .FixCommandDone { command, ok, exit_code, output } => {
+            s.fix_running = false
+            s.fix_command_ran = move command
+            s.fix_ok = ok
+            s.fix_exit_code = exit_code
+            s.fix_output = move output
+            if ok {
+                s.emit_feedback(.Synced)
+                if !s.has_loaded || !s.important_error.is_empty() {
+                    s.loading = true
+                    s.important_loading = true
+                    s.refresh_requested = true
+                    s.outbox.push(.FetchRunway)
+                    s.outbox.push(.FetchImportant)
+                }
+            } else {
+                s.emit_feedback(.Error)
+            }
+        }
     }
+}
+
+priv fn AppState.apply_host_error(mut s: AppState, move message: str, move detail: ErrorDetail) {
+    s.loading = false
+    s.important_loading = false
+    s.in_flight = 0
+    s.busy = false
+    s.refresh_requested = false
+    s.email_loading_id = ""
+    s.payment_loading_id = ""
+    s.payment_manual_request = false
+    let kept: Vec<TodoItem> = []
+    for item in s.runway.items {
+        if !item.id.starts_with("pending-") {
+            kept.push(item.clone())
+        }
+    }
+    s.runway.items = move kept
+    clear_todo_optimistics(mut s)
+    clear_email_optimistics(mut s)
+    s.pending_undo_id = ""
+    s.pending_mail_undo_msg = ""
+    s.pending_undo_requested = false
+    s.undo_id = ""
+    s.last_undo = .None
+    s.restore_id = ""
+    if s.has_loaded {
+        s.set_status(move message, .Danger)
+    } else {
+        s.load_error = move message
+        s.load_diagnosis = move detail
+    }
+    if s.selected_item_index() is .None {
+        s.selected_id = ""
+    }
+    if s.selected_important_index() is .None {
+        s.selected_important_id = ""
+    }
+    s.emit_feedback(.Error)
 }
 
 pub fn AppState.apply_host_event_json(mut s: AppState, data: [u8]) -> bool {

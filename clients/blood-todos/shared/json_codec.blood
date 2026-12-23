@@ -139,8 +139,39 @@ pub fn encode_host_action_json(a: HostAction) -> str {
             push_json_str(mut out, mutation_id)
             out.push_byte(125u8)
         }
-        .SavePrefs { dark, sound } => {
-            out.push_str("{\"action\":\"save_prefs\",\"dark\":${dark},\"sound\":${sound}}")
+        .OpenEmailHtml { subject, html } => {
+            out.push_str("{\"action\":\"open_email_html\",\"subject\":")
+            push_json_str(mut out, subject)
+            out.push_str(",\"html\":")
+            push_json_str(mut out, html)
+            out.push_byte(125u8)
+        }
+        .OpenAttachment { message_id, index, filename } => {
+            out.push_str("{\"action\":\"open_attachment\",\"message_id\":")
+            push_json_str(mut out, message_id)
+            out.push_str(",\"index\":${index},\"filename\":")
+            push_json_str(mut out, filename)
+            out.push_byte(125u8)
+        }
+        .ExtractPaymentDetails { todo_id } => {
+            out.push_str("{\"action\":\"extract_payment_details\",\"todo_id\":")
+            push_json_str(mut out, todo_id)
+            out.push_byte(125u8)
+        }
+        .CopyText { label, text } => {
+            out.push_str("{\"action\":\"copy_text\",\"label\":")
+            push_json_str(mut out, label)
+            out.push_str(",\"text\":")
+            push_json_str(mut out, text)
+            out.push_byte(125u8)
+        }
+        .SavePrefs { dark, sound, haptics, frosted, hotkey } => {
+            out.push_str("{\"action\":\"save_prefs\",\"dark\":${dark},\"sound\":${sound},\"haptics\":${haptics},\"frosted\":${frosted},\"hotkey\":{\"ch\":${hotkey.ch},\"cmd\":${hotkey.cmd},\"shift\":${hotkey.shift},\"opt\":${hotkey.opt},\"ctrl\":${hotkey.ctrl}}}")
+        }
+        .RunFixCommand { command } => {
+            out.push_str("{\"action\":\"run_fix_command\",\"command\":")
+            push_json_str(mut out, command)
+            out.push_byte(125u8)
         }
     }
     out.to_str() ?? "{}"
@@ -467,19 +498,35 @@ pub fn html_to_plain_text(html: str) -> str {
                 i = skip_until_tag_end(html, i + 5, "</head")
                 continue
             }
-            let is_break = starts_tag_ci(html, i, "<br")
-                || starts_tag_ci(html, i, "</p")
-                || starts_tag_ci(html, i, "</div")
-                || starts_tag_ci(html, i, "</tr")
+            let is_para_break = starts_tag_ci(html, i, "</p")
                 || starts_tag_ci(html, i, "</h1")
                 || starts_tag_ci(html, i, "</h2")
                 || starts_tag_ci(html, i, "</h3")
+                || starts_tag_ci(html, i, "</h4")
+                || starts_tag_ci(html, i, "</h5")
+                || starts_tag_ci(html, i, "</h6")
+                || starts_tag_ci(html, i, "<table")
+                || starts_tag_ci(html, i, "</table")
+                || starts_tag_ci(html, i, "</tr")
                 || starts_tag_ci(html, i, "</li")
+            let is_line_break = starts_tag_ci(html, i, "<br")
+                || starts_tag_ci(html, i, "</div")
+            let is_cell_start = starts_tag_ci(html, i, "<td")
+                || starts_tag_ci(html, i, "<th")
             while i < html.len() && html.byte(i) != 62u8 {
                 i += 1
             }
             if i < html.len() { i += 1 }
-            if is_break && newlines < 2 && !out.is_empty() {
+            if is_cell_start && newlines == 0 && !out.is_empty() {
+                out.push_str(" · ")
+                last_space = true
+            } else if is_para_break && !out.is_empty() {
+                while newlines < 2 {
+                    out.push_byte(10u8)
+                    newlines += 1
+                }
+                last_space = true
+            } else if is_line_break && newlines < 2 && !out.is_empty() {
                 out.push_byte(10u8)
                 newlines += 1
                 last_space = true
@@ -523,13 +570,62 @@ priv fn cat_body(root: std.json.Cursor) -> str fails { std.json.Bad } {
     html_to_plain_text(root.str_or("text_html", "")?)
 }
 
-pub fn parse_cat_body_text(bytes: [u8], fallback: str) -> str {
-    let body = try {
-        cat_body(std.json.Cursor.new(bytes))?
-    } catch {
-        std.json.Bad { .. } => (std.text.from_utf8_slice(bytes) ?? "").trim()
+priv fn parse_attachments_cursor(arr: std.json.Cursor) -> Vec<EmailAttachment> fails { std.json.Bad } {
+    let out: Vec<EmailAttachment> = []
+    let mut_arr = arr
+    let pos: u64 = 1
+    while mut_arr.next_elem()? is .Some(el) {
+        let explicit_idx = el.u64_or("index", 0)?
+        let disp = ascii_lower(el.str_or("disposition", "attachment")?)
+        let fname = el.str_or("filename", "")?.trim()
+        out.push(EmailAttachment {
+            id: el.str_or("id", "")?
+            index: if explicit_idx > 0 { explicit_idx } else { pos }
+            filename: if fname.is_empty() { "Attachment ${pos}" } else { move fname }
+            mime_type: el.str_or("mime_type", "")?
+            size_bytes: el.u64_or("size_bytes", 0)?
+            inline: disp == "inline"
+        })
+        pos += 1
     }
-    if body.is_empty() { fallback.clone() } else { move body }
+    move out
+}
+
+pub struct CatParts {
+    pub plain: str = ""
+    pub html: str = ""
+    pub body: str = ""
+    pub attachments: Vec<EmailAttachment> = []
+}
+
+pub fn parse_cat_parts(bytes: [u8], fallback: str) -> CatParts {
+    try {
+        let root = std.json.Cursor.new(bytes)
+        let plain = root.str_or("text_plain", "")?.trim()
+        let html = root.str_or("text_html", "")?.trim()
+        let attachments = match root.opt_field("attachments")? {
+            .Some(arr) => parse_attachments_cursor(arr)?
+            .None => []
+        }
+        let body = if !plain.is_empty() {
+            plain.clone()
+        } else if !html.is_empty() {
+            html_to_plain_text(html)
+        } else {
+            fallback.clone()
+        }
+        CatParts { plain: move plain, html: move html, body: move body, attachments: move attachments }
+    } catch {
+        std.json.Bad { .. } => {
+            let raw = (std.text.from_utf8_slice(bytes) ?? "").trim()
+            let body = if raw.is_empty() { fallback.clone() } else { move raw }
+            CatParts { plain: body.clone(), html: "", body: move body, attachments: [] }
+        }
+    }
+}
+
+pub fn parse_cat_body_text(bytes: [u8], fallback: str) -> str {
+    parse_cat_parts(bytes, fallback).body
 }
 
 pub fn parse_important_cursor(root: std.json.Cursor) -> ImportantFeed fails { std.json.Bad } {
@@ -565,6 +661,110 @@ pub fn parse_important_json(bytes: [u8]) -> ImportantFeed fails { std.json.Bad }
     parse_important_cursor(std.json.Cursor.new(bytes))?
 }
 
+pub fn parse_payment_details_cursor(root: std.json.Cursor) -> PaymentDetails fails { std.json.Bad } {
+    let fields: Vec<PaymentField> = []
+    if root.opt_field("fields")? is .Some(arr) {
+        let mut_arr = arr
+        while mut_arr.next_elem()? is .Some(el) {
+            fields.push(PaymentField {
+                kind: el.str_or("kind", "")?
+                label: el.str_or("label", "")?
+                value: el.str_or("value", "")?
+                source_kind: el.str_or("source_kind", "")?
+                source_label: el.str_or("source_label", "")?
+                attachment_index: el.u64_or("attachment_index", 0)?
+                page: el.u64_or("page", 0)?
+                quote: el.str_or("quote", "")?
+                verified: el.bool_or("verified", true)?
+            })
+        }
+    }
+    let warnings: Vec<str> = []
+    if root.opt_field("warnings")? is .Some(warr) {
+        let mut_w = warr
+        while mut_w.next_elem()? is .Some(w) {
+            let txt = w.as_str()?
+            if !txt.is_empty() { warnings.push(move txt) }
+        }
+    }
+    let sources_checked: Vec<PaymentSourceInfo> = []
+    if root.opt_field("sources_checked")? is .Some(sarr) {
+        let mut_s = sarr
+        while mut_s.next_elem()? is .Some(el) {
+            sources_checked.push(PaymentSourceInfo {
+                source_kind: el.str_or("source_kind", "")?
+                label: el.str_or("label", "")?
+                attachment_index: el.u64_or("attachment_index", 0)?
+                pages_checked: el.u64_or("pages_checked", 0)?
+                status: el.str_or("status", "")?
+            })
+        }
+    }
+    PaymentDetails {
+        todo_id: root.str_or("todo_id", "")?
+        message_id: root.str_or("message_id", "")?
+        sender: root.str_or("sender", "")?
+        received_at: root.str_or("received_at", "")?
+        confirmation_notice: root.str_or("confirmation_notice", "Check every detail against the original email or attachment before you pay.")?
+        fields: move fields
+        warnings: move warnings
+        sources_checked: move sources_checked
+        has_conflicts: root.bool_or("has_conflicts", false)?
+        auto_collected_notice: root.bool_or("auto_collected_notice", false)?
+    }
+}
+
+pub fn parse_error_detail_cursor(c: std.json.Cursor) -> ErrorDetail fails { std.json.Bad } {
+    ErrorDetail {
+        eyebrow: c.str_or("eyebrow", "")?
+        cause: c.str_or("cause", "")?
+        next_step: c.str_or("next_step", "")?
+        fix_command: c.str_or("fix_command", "")?
+        technical: c.str_or("technical", "")?
+    }
+}
+
+pub fn parse_mxr_status_probe(bytes: [u8]) -> MxrStatusProbe {
+    let parsed = try {
+        let root = std.json.Cursor.new(bytes)
+        if root.opt_field("error")? is .Some(err) {
+            return MxrStatusProbe {
+                ok: false
+                error_kind: err.str_or("kind", "")?
+                error_message: err.str_or("message", "")?
+            }
+        }
+        let target_display = ""
+        let target_kind = ""
+        if root.opt_field("daemon_target")? is .Some(dt) {
+            target_display = dt.str_or("display", "")?
+            target_kind = dt.str_or("kind", "")?
+        }
+        let runtime_instance = ""
+        if root.opt_field("client_local")? is .Some(cl) {
+            runtime_instance = cl.str_or("runtime_instance", "")?
+        }
+        MxrStatusProbe {
+            ok: true
+            target_display: move target_display
+            target_kind: move target_kind
+            version: root.str_or("daemon_version", "")?
+            health_class: root.str_or("health_class", "")?
+            degraded: root.bool_or("degraded", false)?
+            repair_required: root.bool_or("repair_required", false)?
+            restart_required: root.bool_or("restart_required", false)?
+            runtime_instance: move runtime_instance
+        }
+    } catch {
+        std.json.Bad { .. } => MxrStatusProbe {}
+    }
+    move parsed
+}
+
+pub fn parse_payment_details_json(bytes: [u8]) -> PaymentDetails fails { std.json.Bad } {
+    parse_payment_details_cursor(std.json.Cursor.new(bytes))?
+}
+
 pub fn parse_host_event_json(bytes: [u8]) -> HostEvent fails { std.json.Bad } {
     let root = std.json.Cursor.new(bytes)
     let kind = root.str_or("kind", "")?
@@ -595,19 +795,89 @@ pub fn parse_host_event_json(bytes: [u8]) -> HostEvent fails { std.json.Bad } {
             message: root.str_or("message", "The email could not be read.")?
         }
     }
-    if kind == "important_error" {
-        return .ImportantFailed {
-            message: root.str_or("message", "Could not load important emails.")?
+    if kind == "payment_details" {
+        let payload = root.field("details")?
+        return .PaymentDetailsLoaded { details: parse_payment_details_cursor(payload)? }
+    }
+    if kind == "payment_details_error" {
+        return .PaymentDetailsFailed {
+            todo_id: root.str_or("todo_id", "")?
+            message: root.str_or("message", "Could not extract payment details.")?
         }
+    }
+    if kind == "important_error" {
+        let msg = root.str_or("message", "Could not load important emails.")?
+        if root.opt_field("diagnosis")? is .Some(diag) {
+            return .DiagnosedError {
+                message: move msg
+                detail: parse_error_detail_cursor(diag)?
+                important: true
+            }
+        }
+        return .ImportantFailed { message: move msg }
     }
     if kind == "prefs" {
-        return .PrefsLoaded { dark: root.bool_or("dark", true)?, sound: root.bool_or("sound", true)? }
+        let is_macos = root.bool_or("is_macos", true)?
+        let platform_name = root.str_or("platform", "Web")?
+        let hk = HotkeySpec.default_for_os(is_macos)
+        if root.opt_field("hotkey")? is .Some(hc) {
+            hk = HotkeySpec {
+                ch: hc.u64_or("ch", 116)?.to_u32()
+                cmd: hc.bool_or("cmd", hk.cmd)?
+                shift: hc.bool_or("shift", hk.shift)?
+                opt: hc.bool_or("opt", hk.opt)?
+                ctrl: hc.bool_or("ctrl", hk.ctrl)?
+            }
+        }
+        return .PrefsLoaded {
+            dark: root.bool_or("dark", true)?
+            sound: root.bool_or("sound", true)?
+            haptics: root.bool_or("haptics", true)?
+            frosted: root.bool_or("frosted", true)?
+            hotkey: hk
+            is_macos
+            platform_name: move platform_name
+        }
+    }
+    if kind == "notice_error" {
+        return .NoticeError { message: root.str_or("message", "That action could not be completed.")? }
+    }
+    if kind == "fix_command_result" {
+        return .FixCommandDone {
+            command: root.str_or("command", "")?
+            ok: root.bool_or("ok", false)?
+            exit_code: root.i64_or("exit_code", -1)?
+            output: root.str_or("output", "")?
+        }
     }
     if kind == "email" {
-        let cat = match root.opt_field("cat")? {
-            .Some(c) => cat_body(c)?
-            .None => ""
+        let plain_body = ""
+        let html_body = ""
+        let cat = ""
+        let attachments: Vec<EmailAttachment> = []
+        if root.opt_field("cat")? is .Some(c) {
+            plain_body = c.str_or("text_plain", "")?.trim()
+            html_body = c.str_or("text_html", "")?.trim()
+            if c.opt_field("attachments")? is .Some(arr) {
+                attachments = parse_attachments_cursor(arr)?
+            }
+            cat = if !plain_body.is_empty() {
+                plain_body.clone()
+            } else if !html_body.is_empty() {
+                html_to_plain_text(html_body)
+            } else {
+                ""
+            }
+        } else {
+            plain_body = root.str_or("plain_body", "")?.trim()
+            html_body = root.str_or("html_body", "")?.trim()
         }
+        if attachments.is_empty() {
+            if root.opt_field("attachments")? is .Some(arr) {
+                attachments = parse_attachments_cursor(arr)?
+            }
+        }
+        let html_text = if html_body.is_empty() { "" } else { html_to_plain_text(html_body) }
         let doc = EmailDocument {
             todo_id: root.str_or("todo_id", "")?
             message_id: root.str_or("message_id", "")?
@@ -617,11 +887,23 @@ pub fn parse_host_event_json(bytes: [u8]) -> HostEvent fails { std.json.Bad } {
             cc: root.str_or("cc", "")?
             date: root.str_or("date", "")?
             body: if cat.is_empty() { root.str_or("body", "")? } else { move cat }
+            plain_body: move plain_body
+            html_body: move html_body
+            html_text: move html_text
+            attachments: move attachments
         }
         return .EmailLoaded { doc: move doc }
     }
     if kind == "error" {
-        return .HostError { message: root.str_or("message", "Request failed.")? }
+        let msg = root.str_or("message", "Request failed.")?
+        if root.opt_field("diagnosis")? is .Some(diag) {
+            return .DiagnosedError {
+                message: move msg
+                detail: parse_error_detail_cursor(diag)?
+                important: false
+            }
+        }
+        return .HostError { message: move msg }
     }
     let _ = root.field("now")?
     .RunwayLoaded { runway: parse_runway_cursor(root)? }

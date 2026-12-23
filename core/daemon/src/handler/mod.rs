@@ -150,6 +150,7 @@ mod thread_gist;
 pub(crate) mod thread_gists;
 mod thread_previews;
 mod time;
+mod todo_payment;
 mod todo_resolution;
 mod todo_timing;
 mod todo_view;
@@ -1612,6 +1613,9 @@ async fn dispatch(
             limit,
         } => todos::list_todos(state, account_id.as_ref(), *todo_state, *limit).await,
         Request::GetTodo { todo_id } => todos::get_todo(state, todo_id).await,
+        Request::GetTodoPaymentDetails { todo_id } => {
+            todo_payment::get_payment_details(state, todo_id).await
+        }
         Request::SetTodoState {
             todo_ids,
             action,

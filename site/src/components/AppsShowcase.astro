@@ -12,14 +12,27 @@ interface AppAction {
   external?: boolean;
 }
 
+interface AppVisual {
+  kind: 'window' | 'bleed' | 'phones' | 'browser';
+  src: string;
+  srcSecondary?: string;
+  alt: string;
+  altSecondary?: string;
+  chromeLabel?: string;
+  width: number;
+  height: number;
+}
+
 interface AppEntry {
   id: string;
   name: string;
   platforms: string;
   stack: string;
   summary: string;
+  highlights: string[];
   installCmd?: string;
   note?: string;
+  visual: AppVisual;
   actions: AppAction[];
 }
 
@@ -31,7 +44,20 @@ const apps: AppEntry[] = [
     stack: 'Bundled runtime · Signed & notarised',
     summary:
       'Dedicated macOS window for your local or paired mailbox with a global new-message shortcut and automatic updates.',
+    highlights: [
+      'Includes the local mail engine and sound player',
+      'Global Control+Option+Command+M compose shortcut',
+      'Native menus synced to the same keymap as web and TUI',
+    ],
     installCmd: 'brew install --cask planetaryescape/mxr/mxr-desktop',
+    visual: {
+      kind: 'window',
+      src: '/apps/mxr-desktop.webp',
+      alt: 'mxr Desktop for Mac showing the Now view with messages, notices and keyboard hints',
+      chromeLabel: 'mxr · Now',
+      width: 1280,
+      height: 800,
+    },
     actions: [
       {
         label: 'Apple Silicon (.dmg)',
@@ -51,12 +77,58 @@ const apps: AppEntry[] = [
     ],
   },
   {
+    id: 'blood-todos',
+    name: 'Email To-Dos',
+    platforms: 'macOS · Linux · Windows · Web',
+    stack: 'Built with Blood · ~2.1 MB native / ~485 KB gzip Wasm',
+    summary:
+      'Focused to-do and important-mail client with a customisable floating mini launcher, payment detail provenance and Neovim navigation.',
+    highlights: [
+      'One Blood codebase compiling to native GPU and zero-import WebAssembly',
+      'Auto-extracted bill payment details with source quotes and PDF links',
+      'Record your own global mini launcher shortcut in Settings',
+    ],
+    installCmd: 'cd apps/blood-todos && ./build.sh --release',
+    note: 'Builds from source with Blood 0.0.19.',
+    visual: {
+      kind: 'window',
+      src: '/apps/email-todos-blood.webp',
+      alt: 'Email To-Dos built with Blood showing an overdue energy bill with extracted payment details and PDF provenance',
+      chromeLabel: 'Email To-Dos',
+      width: 1200,
+      height: 750,
+    },
+    actions: [
+      {
+        label: 'Install & shortcuts guide',
+        href: '/guides/email-todos-app/',
+      },
+      {
+        label: 'Source on GitHub',
+        href: 'https://github.com/planetaryescape/mxr/tree/main/apps/blood-todos',
+        external: true,
+      },
+    ],
+  },
+  {
     id: 'raycast',
     name: 'mxr for Raycast',
     platforms: 'macOS · Raycast Store',
     stack: '3 widgets · 9 commands',
     summary:
       'Check who is waiting on you, tick off due tasks, copy one-time codes and search your mailbox from Root Search.',
+    highlights: [
+      'Root Search widgets for Mail Overview, Your Turn and Due Soon',
+      'Copy Latest Code and Sync Now without opening a window',
+      'Works with both a local daemon and a paired remote host',
+    ],
+    visual: {
+      kind: 'bleed',
+      src: '/apps/mxr-raycast.webp',
+      alt: 'mxr for Raycast showing the Now view with people waiting on you, due tasks and notices',
+      width: 1400,
+      height: 875,
+    },
     actions: [
       {
         label: 'Install from Raycast Store',
@@ -71,41 +143,40 @@ const apps: AppEntry[] = [
     ],
   },
   {
-    id: 'blood-todos',
-    name: 'Email To-Dos',
-    platforms: 'macOS · Linux · Windows · Web',
-    stack: 'Built with Blood · ~2.1 MB native / ~485 KB gzip Wasm',
-    summary:
-      'Focused to-do and important-mail client with a customisable floating mini launcher, payment detail provenance and Neovim navigation.',
-    installCmd: 'cd apps/blood-todos && ./build.sh --release',
-    note: 'Builds from source with Blood 0.0.19.',
-    actions: [
-      {
-        label: 'Install & shortcuts guide',
-        href: '/guides/email-todos-app/',
-      },
-      {
-        label: 'Source on GitHub',
-        href: 'https://github.com/planetaryescape/mxr/tree/main/apps/blood-todos',
-        external: true,
-      },
-    ],
-  },
-  {
     id: 'ios',
     name: 'mxr for iPhone',
     platforms: 'iOS · Native SwiftUI',
     stack: 'Offline SQLite + FTS5 · APNs alerts',
     summary:
       'Read and search synced mail offline, share files into Compose from other apps and get push alerts from mxr serve.',
-    note: 'Private TestFlight beta and Xcode builds from source. App Store release pending.',
+    highlights: [
+      'Try with sample mail offline before connecting a server',
+      'One-tap sign-in code copy, sender screening and mail modes',
+      'Share Extension hands text, photos and PDFs into Compose',
+    ],
+    note: 'Public TestFlight beta. Open on iPhone with the TestFlight app.',
+    visual: {
+      kind: 'phones',
+      src: '/apps/mxr-ios-inbox.webp',
+      srcSecondary: '/apps/mxr-ios-thread.webp',
+      alt: 'mxr for iPhone Inbox showing a GitHub sign-in code card, new sender screener, Your turn and bundles',
+      altSecondary: 'mxr for iPhone conversation view showing a thread with PDF attachment and quick reply',
+      width: 640,
+      height: 1391,
+    },
     actions: [
+      {
+        label: 'Join TestFlight Beta',
+        href: 'https://testflight.apple.com/join/XtaDT3a1',
+        primary: true,
+        external: true,
+      },
       {
         label: 'iPhone setup guide',
         href: '/guides/ios-app/',
       },
       {
-        label: 'Source on GitHub',
+        label: 'Source',
         href: 'https://github.com/planetaryescape/mxr/tree/main/apps/ios',
         external: true,
       },
@@ -117,8 +188,21 @@ const apps: AppEntry[] = [
     platforms: 'Browser · Installable PWA',
     stack: 'Included with mxr CLI',
     summary:
-      'Full multi-account mail client in any browser with vim-compatible compose, offline cached reads and live sync.',
+      'Full multi-account mail client in any browser with vim-compatible compose, Records lookup, offline cached reads and live sync.',
+    highlights: [
+      'One command opens your mailbox at http://mxr.localhost:42829',
+      'Installable as a standalone desktop or mobile PWA',
+      'Command palette, assistant proofs and full keyboard triage',
+    ],
     installCmd: 'mxr web',
+    visual: {
+      kind: 'browser',
+      src: '/apps/mxr-web.webp',
+      alt: 'mxr Web App showing the Records ledger with invoices, amounts and provenance details',
+      chromeLabel: 'mxr.localhost:42829/records',
+      width: 1280,
+      height: 800,
+    },
     actions: [
       {
         label: 'Web app guide',
@@ -135,34 +219,101 @@ const apps: AppEntry[] = [
 
 <div class:list={['apps-showcase', 'not-content', { 'apps-showcase-compact': compact }]}>
   {apps.map((app) => (
-    <article class="app-card" id={`app-${app.id}`}>
-      <div class="app-card-head">
-        <div class="app-card-meta">
-          <span class="app-card-platforms">{app.platforms}</span>
-          <span class="app-card-stack">{app.stack}</span>
-        </div>
-        <h3>{app.name}</h3>
+    <article class:list={['app-card', `app-card-${app.id}`]} id={`app-${app.id}`}>
+      <div class:list={['app-stage', `app-stage-${app.visual.kind}`]}>
+        {app.visual.kind === 'phones' ? (
+          <div class="app-phones">
+            <figure class="app-phone app-phone-primary">
+              <img
+                src={app.visual.src}
+                alt={app.visual.alt}
+                width={app.visual.width}
+                height={app.visual.height}
+                loading={compact ? 'lazy' : 'eager'}
+                decoding="async"
+              />
+            </figure>
+            {app.visual.srcSecondary && (
+              <figure class="app-phone app-phone-secondary">
+                <img
+                  src={app.visual.srcSecondary}
+                  alt={app.visual.altSecondary ?? ''}
+                  width={app.visual.width}
+                  height={app.visual.height}
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+            )}
+          </div>
+        ) : app.visual.kind === 'bleed' ? (
+          <div class="app-bleed-frame">
+            <img
+              src={app.visual.src}
+              alt={app.visual.alt}
+              width={app.visual.width}
+              height={app.visual.height}
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+        ) : (
+          <div class:list={['app-window-frame', { 'app-browser-frame': app.visual.kind === 'browser' }]}>
+            <div class="app-window-bar" aria-hidden="true">
+              <span class="app-window-dots"><i></i><i></i><i></i></span>
+              {app.visual.chromeLabel && <span class="app-window-title">{app.visual.chromeLabel}</span>}
+            </div>
+            <img
+              src={app.visual.src}
+              alt={app.visual.alt}
+              width={app.visual.width}
+              height={app.visual.height}
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+        )}
       </div>
-      <p class="app-card-summary">{app.summary}</p>
-      {!compact && app.installCmd && (
-        <div class="app-card-cmd">
-          <code>{app.installCmd}</code>
+
+      <div class="app-card-body">
+        <div class="app-card-head">
+          <div class="app-card-meta">
+            <span class="app-card-platforms">{app.platforms}</span>
+            <span class="app-card-stack">{app.stack}</span>
+          </div>
+          <h3>{app.name}</h3>
         </div>
-      )}
-      {!compact && app.note && (
-        <p class="app-card-note">{app.note}</p>
-      )}
-      <div class="app-card-actions">
-        {app.actions.map((action) => (
-          <a
-            href={action.href}
-            class={action.primary ? 'mxr-download-btn-primary app-card-btn' : 'mxr-download-btn-secondary app-card-btn'}
-            target={action.external ? '_blank' : undefined}
-            rel={action.external ? 'noopener noreferrer' : undefined}
-          >
-            {action.label}
-          </a>
-        ))}
+
+        <p class="app-card-summary">{app.summary}</p>
+
+        {!compact && app.highlights.length > 0 && (
+          <ul class="app-card-highlights">
+            {app.highlights.map((item) => <li>{item}</li>)}
+          </ul>
+        )}
+
+        {!compact && app.installCmd && (
+          <div class="app-card-cmd">
+            <code>{app.installCmd}</code>
+          </div>
+        )}
+
+        {!compact && app.note && (
+          <p class="app-card-note">{app.note}</p>
+        )}
+
+        <div class="app-card-actions">
+          {app.actions.map((action) => (
+            <a
+              href={action.href}
+              class={action.primary ? 'mxr-download-btn-primary app-card-btn' : 'mxr-download-btn-secondary app-card-btn'}
+              target={action.external ? '_blank' : undefined}
+              rel={action.external ? 'noopener noreferrer' : undefined}
+            >
+              {action.label}
+            </a>
+          ))}
+        </div>
       </div>
     </article>
   ))}

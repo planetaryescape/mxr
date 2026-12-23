@@ -7,6 +7,8 @@ Email To-Dos is a focused client built with [Blood](https://blood-lang.org/) on 
 
 It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail, and triaging important emails without opening a full inbox.
 
+![Email To-Dos built with Blood showing an energy bill with auto-extracted payment details and PDF provenance](/apps/email-todos-blood.webp)
+
 ## What it includes
 
 - **One codebase for native and web.** Shared UI and state live under `apps/blood-todos/shared/` with thin native and browser hosts.

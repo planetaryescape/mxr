@@ -1370,51 +1370,201 @@ main:has(.video-gallery) .content-panel > .sl-container {
 }
 
 main:has(.apps-showcase) .content-panel > .sl-container {
-  max-width: 78rem;
+  max-width: 82rem;
 }
 
+/* ---- Full-page editorial showcase (/apps/) ---- */
 .apps-showcase {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.5rem;
-  margin-top: 1.5rem;
-}
-
-.apps-showcase-compact {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  margin-top: 0;
-}
-
-.apps-showcase-compact .app-card {
-  grid-column: span 2;
-}
-
-.apps-showcase-compact .app-card:nth-child(4),
-.apps-showcase-compact .app-card:nth-child(5) {
-  grid-column: span 3;
-}
-
-@media (min-width: 721px) {
-  .apps-showcase:not(.apps-showcase-compact) .app-card:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
+  gap: 1.75rem;
+  margin-top: 1.75rem;
 }
 
 .app-card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--ink-elev);
+  overflow: hidden;
+  transition: border-color 0.2s ease;
+}
+
+.app-card:hover {
+  border-color: var(--signal);
+}
+
+.apps-showcase:not(.apps-showcase-compact) .app-card:first-child {
+  grid-column: 1 / -1;
+}
+
+.app-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(0.95rem, 1.8vw, 1.4rem);
+  aspect-ratio: 16 / 10;
+  background:
+    radial-gradient(110% 90% at 50% 0%, color-mix(in srgb, var(--signal) 13%, transparent), transparent 72%),
+    var(--ink-soft);
+  border-bottom: 1px solid var(--rule-soft);
+  overflow: hidden;
+}
+
+.apps-showcase:not(.apps-showcase-compact) .app-card:first-child .app-stage {
+  aspect-ratio: 16 / 9.2;
+  padding: clamp(1.1rem, 2.2vw, 1.75rem) clamp(1.25rem, 3vw, 2.5rem);
+}
+
+.app-stage-bleed {
+  padding: 0;
+  background: #071522;
+}
+
+.app-bleed-frame {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.app-bleed-frame img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transition: transform 0.35s ease;
+}
+
+.app-window-frame {
+  width: 100%;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--paper) 16%, transparent);
+  background: #0b1119;
+  overflow: hidden;
+  box-shadow: 0 18px 42px rgba(3, 10, 18, 0.42);
+  transition: transform 0.35s ease;
+}
+
+.app-window-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.46rem 0.7rem;
+  background: #101924;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.app-window-dots {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.app-window-dots i {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.app-window-title {
+  font-family: var(--font-mono);
+  font-variation-settings: var(--rec-meta);
+  font-size: 0.68rem;
+  color: rgba(226, 237, 245, 0.7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-browser-frame .app-window-title {
+  padding: 0.08rem 0.55rem;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.app-window-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.app-stage-phones {
+  padding: 1.05rem 1.25rem 0;
+  align-items: flex-end;
+  background:
+    radial-gradient(90% 80% at 50% 10%, color-mix(in srgb, var(--signal) 18%, transparent), transparent 72%),
+    #07121e;
+}
+
+.app-phones {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.9rem;
+  width: 100%;
+  max-width: 24rem;
+}
+
+.app-phone {
+  margin: 0 !important;
+  flex: 1 1 0;
+  max-width: 10.2rem;
+  border-radius: 20px 20px 0 0;
+  border: 2px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 0;
+  background: #000000;
+  overflow: hidden;
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.55);
+  transition: transform 0.35s ease;
+}
+
+.app-phone-secondary {
+  transform: translateY(1.1rem);
+  opacity: 0.94;
+}
+
+.app-phone img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 9 / 14.8;
+  object-fit: cover;
+  object-position: top center;
+}
+
+.app-card:hover .app-window-frame,
+.app-card:hover .app-bleed-frame img {
+  transform: scale(1.012);
+}
+
+.app-card:hover .app-phone-primary {
+  transform: translateY(-4px);
+}
+
+.app-card:hover .app-phone-secondary {
+  transform: translateY(0.65rem);
+}
+
+.app-card-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
   gap: 0.85rem;
   min-width: 0;
-  padding: 1.35rem 1.45rem;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  background: var(--ink-elev);
+  padding: clamp(1.25rem, 2vw, 1.65rem);
 }
 
 .app-card-head {
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
+  gap: 0.35rem;
 }
 
 .app-card-meta {
@@ -1422,7 +1572,7 @@ main:has(.apps-showcase) .content-panel > .sl-container {
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: 0.35rem 0.75rem;
+  gap: 0.25rem 0.75rem;
   font-family: var(--font-mono);
   font-variation-settings: var(--rec-meta);
   font-size: 0.74rem;
@@ -1440,8 +1590,8 @@ main:has(.apps-showcase) .content-panel > .sl-container {
   margin: 0 !important;
   font-family: var(--font-display);
   font-variation-settings: var(--rec-headline);
-  font-size: 1.2rem;
-  line-height: 1.25;
+  font-size: 1.3rem;
+  line-height: 1.2;
   color: var(--paper);
 }
 
@@ -1452,12 +1602,26 @@ main:has(.apps-showcase) .content-panel > .sl-container {
   color: var(--paper-soft);
 }
 
+.app-card-highlights {
+  margin: 0 !important;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  font-size: 0.86rem;
+  line-height: 1.48;
+  color: var(--paper-soft);
+}
+
+.app-card-highlights li::marker {
+  color: var(--signal);
+}
+
 .app-card-cmd {
   padding: 0.55rem 0.75rem;
   border-radius: 7px;
   border: 1px solid var(--rule-soft);
   background: var(--ink-soft);
-  overflow-x: auto;
 }
 
 .app-card-cmd code {
@@ -1494,13 +1658,67 @@ main:has(.apps-showcase) .content-panel > .sl-container {
   font-size: 0.86rem;
 }
 
+/* ---- Compact visual bento gallery on homepage (#apps) ---- */
+.apps-showcase-compact {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 0;
+}
+
+.apps-showcase-compact .app-card {
+  grid-column: span 2;
+}
+
+.apps-showcase-compact .app-card:nth-child(1),
+.apps-showcase-compact .app-card:nth-child(2) {
+  grid-column: span 3;
+}
+
+.apps-showcase-compact .app-stage {
+  padding: 1rem 1rem 0.9rem;
+}
+
+.apps-showcase-compact .app-stage-bleed {
+  padding: 0;
+}
+
+.apps-showcase-compact .app-stage-phones {
+  padding: 0.95rem 1rem 0;
+}
+
+.apps-showcase-compact .app-phone {
+  max-width: 8.6rem;
+  border-radius: 18px 18px 0 0;
+}
+
+.apps-showcase-compact .app-phone-secondary {
+  transform: translateY(0.95rem);
+}
+
+.apps-showcase-compact .app-card:hover .app-phone-secondary {
+  transform: translateY(0.55rem);
+}
+
+.apps-showcase-compact .app-card-body {
+  padding: 1.25rem 1.35rem 1.35rem;
+  gap: 0.72rem;
+}
+
+.apps-showcase-compact .app-card h3 {
+  font-size: 1.18rem;
+}
+
+.apps-showcase-compact .app-card-summary {
+  font-size: 0.9rem;
+}
+
 @media (max-width: 1080px) {
   .apps-showcase-compact {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .apps-showcase-compact .app-card,
-  .apps-showcase-compact .app-card:nth-child(4),
-  .apps-showcase-compact .app-card:nth-child(5) {
+  .apps-showcase-compact .app-card:nth-child(1),
+  .apps-showcase-compact .app-card:nth-child(2) {
     grid-column: auto;
   }
   .apps-showcase-compact .app-card:last-child:nth-child(odd) {
@@ -1508,12 +1726,27 @@ main:has(.apps-showcase) .content-panel > .sl-container {
   }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 780px) {
   .apps-showcase,
   .apps-showcase-compact {
     grid-template-columns: 1fr;
   }
+  .apps-showcase:not(.apps-showcase-compact) .app-card:first-child,
   .apps-showcase-compact .app-card:last-child:nth-child(odd) {
     grid-column: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-card,
+  .app-window-frame,
+  .app-bleed-frame img,
+  .app-phone {
+    transition: none;
+  }
+  .app-card:hover .app-window-frame,
+  .app-card:hover .app-bleed-frame img,
+  .app-card:hover .app-phone-primary {
+    transform: none;
   }
 }

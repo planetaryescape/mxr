@@ -24,6 +24,9 @@ const TICK_ATTACHMENT_PREFETCH_LIMIT: u32 = 6;
 const ATTACHMENT_PREFETCH_WINDOW_DAYS: i64 = 90;
 const MAX_ATTACHMENT_FILES: usize = 4;
 const MAX_ATTACHMENT_TEXT_BYTES: usize = 32 * 1024;
+const DELIVERY_PREFETCH_BACKOFF_MINUTES: i64 = 30;
+const DELIVERY_PREFETCH_BACKOFF_MAX_ENTRIES: usize = 256;
+const DELIVERY_PREFETCH_EXTRA_FETCH_CAP: u32 = 32;
 
 pub(crate) async fn prefetch_delivery_attachments(
     state: &AppState,
@@ -52,6 +55,7 @@ pub(crate) async fn prefetch_delivery_attachments_within(
     max_file: u64,
     limit: u32,
 ) -> Vec<MessageId> {
+    let _prefetch_guard = state.attachment_prefetch.lock().await;
     let used = match state.store.cached_attachments_bytes().await {
         Ok(bytes) => u64::try_from(bytes).unwrap_or(0),
         Err(error) => {
@@ -63,6 +67,12 @@ pub(crate) async fn prefetch_delivery_attachments_within(
     if remaining == 0 {
         return Vec::new();
     }
+    let active_backoff = {
+        let mut map = state.delivery_prefetch_backoff.lock();
+        map.retain(|_, until| *until > now);
+        u32::try_from(map.len()).unwrap_or(u32::MAX)
+    };
+    let query_limit = limit.saturating_add(active_backoff.min(DELIVERY_PREFETCH_EXTRA_FETCH_CAP));
     let since = now - Duration::days(ATTACHMENT_PREFETCH_WINDOW_DAYS);
     let wanted = match state
         .store
@@ -70,7 +80,7 @@ pub(crate) async fn prefetch_delivery_attachments_within(
             message_ids,
             since,
             i64::try_from(max_file).unwrap_or(i64::MAX),
-            limit,
+            query_limit,
         )
         .await
     {
@@ -81,14 +91,27 @@ pub(crate) async fn prefetch_delivery_attachments_within(
         }
     };
     let mut fetched = Vec::new();
+    let mut attempted = 0u32;
     for item in wanted {
-        let declared = u64::try_from(item.size_bytes).unwrap_or(0);
-        if remaining == 0 || declared > remaining {
+        if attempted >= limit || remaining == 0 {
             break;
+        }
+        let in_backoff = state
+            .delivery_prefetch_backoff
+            .lock()
+            .get(&item.attachment_id)
+            .is_some_and(|until| *until > now);
+        if in_backoff {
+            continue;
+        }
+        let declared = u64::try_from(item.size_bytes).unwrap_or(0);
+        if declared > remaining {
+            continue;
         }
         let Ok(attachment_id) = item.attachment_id.parse::<AttachmentId>() else {
             continue;
         };
+        attempted = attempted.saturating_add(1);
         let cap = remaining.min(max_file);
         match super::materialize_attachment_capped(
             state,
@@ -99,12 +122,20 @@ pub(crate) async fn prefetch_delivery_attachments_within(
         .await
         {
             Ok(super::Materialized::Written { bytes, .. }) => {
+                state
+                    .delivery_prefetch_backoff
+                    .lock()
+                    .remove(&item.attachment_id);
                 remaining = remaining.saturating_sub(bytes);
                 if !fetched.contains(&item.message_id) {
                     fetched.push(item.message_id);
                 }
             }
             Ok(super::Materialized::TooLarge { bytes }) => {
+                state
+                    .delivery_prefetch_backoff
+                    .lock()
+                    .remove(&item.attachment_id);
                 if let Err(error) = state
                     .store
                     .set_attachment_size(
@@ -117,6 +148,23 @@ pub(crate) async fn prefetch_delivery_attachments_within(
                 }
             }
             Err(error) => {
+                let mut map = state.delivery_prefetch_backoff.lock();
+                if map.len() >= DELIVERY_PREFETCH_BACKOFF_MAX_ENTRIES {
+                    map.retain(|_, until| *until > now);
+                    if map.len() >= DELIVERY_PREFETCH_BACKOFF_MAX_ENTRIES {
+                        if let Some(oldest) = map
+                            .iter()
+                            .min_by_key(|(_, until)| **until)
+                            .map(|(k, _)| k.clone())
+                        {
+                            map.remove(&oldest);
+                        }
+                    }
+                }
+                map.insert(
+                    item.attachment_id.clone(),
+                    now + Duration::minutes(DELIVERY_PREFETCH_BACKOFF_MINUTES),
+                );
                 tracing::debug!(message = %item.message_id, %error, "delivery attachment prefetch skipped");
             }
         }
@@ -136,7 +184,10 @@ pub(crate) async fn prefetch_delivery_attachments_within(
 pub(crate) async fn prefetch_and_rescan_attachments(state: &AppState, now: DateTime<Utc>) {
     let fetched = prefetch_delivery_attachments(state, None, now).await;
     if !fetched.is_empty() {
-        let _ = scan_messages(state, &fetched).await;
+        let (_, changed) = scan_synced(state, &fetched, LlmScope::LiveOnly).await;
+        for account_id in &changed {
+            modes_changed(state, account_id);
+        }
     }
 }
 
@@ -147,7 +198,11 @@ async fn extract_delivery_attachments_async(body: Option<&MessageBody>) -> Vec<(
     let candidates: Vec<AttachmentMeta> = body
         .attachments
         .iter()
-        .filter(|att| att.local_path.is_some() && att.disposition != AttachmentDisposition::Inline)
+        .filter(|att| {
+            att.local_path.is_some()
+                && att.disposition != AttachmentDisposition::Inline
+                && mxr_semantic::is_extractable_attachment(&att.filename, &att.mime_type)
+        })
         .take(MAX_ATTACHMENT_FILES)
         .cloned()
         .collect();
@@ -163,6 +218,10 @@ fn extract_delivery_attachments(candidates: &[AttachmentMeta]) -> Vec<(String, S
     let mut out = Vec::new();
     let mut total_bytes = 0usize;
     for attachment in candidates {
+        let remaining = MAX_ATTACHMENT_TEXT_BYTES.saturating_sub(total_bytes);
+        if remaining == 0 {
+            break;
+        }
         let Some(raw) = mxr_semantic::extract_attachment_text(attachment) else {
             continue;
         };
@@ -170,7 +229,14 @@ fn extract_delivery_attachments(candidates: &[AttachmentMeta]) -> Vec<(String, S
         if normalized.is_empty() {
             continue;
         }
-        if total_bytes + normalized.len() > MAX_ATTACHMENT_TEXT_BYTES {
+        if normalized.len() > remaining {
+            let mut cut = remaining.min(normalized.len());
+            while cut > 0 && !normalized.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            if cut > 0 {
+                out.push((attachment.filename.clone(), normalized[..cut].to_string()));
+            }
             break;
         }
         total_bytes += normalized.len();

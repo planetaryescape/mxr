@@ -407,3 +407,64 @@ async fn delivery_attachments_to_fetch_selects_dispatch_pdfs_and_skips_unrelated
     assert_eq!(wanted[0].message_id, dispatch_msg);
     assert_eq!(wanted[0].attachment_id, dispatch_att.as_str());
 }
+
+#[tokio::test]
+async fn extraction_filters_non_extractable_files_first_and_retains_large_text_prefix() {
+    let fx = Fixture::new().await;
+    let thread = ThreadId::new();
+    let msg_id = mail(
+        &fx,
+        &thread,
+        SHOP,
+        "Dispatch documents attached",
+        "Please find your dispatch documents attached.",
+        3,
+    )
+    .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut body = fx.state.store.get_body(&msg_id).await.unwrap().unwrap();
+    for idx in 0..5 {
+        let img_path = dir.path().join(format!("photo-{idx}.png"));
+        std::fs::write(&img_path, b"not-a-text-doc").unwrap();
+        body.attachments.push(AttachmentMeta {
+            id: AttachmentId::new(),
+            message_id: msg_id.clone(),
+            filename: format!("photo-{idx}.png"),
+            mime_type: "image/png".into(),
+            disposition: AttachmentDisposition::Attachment,
+            content_id: None,
+            content_location: None,
+            size_bytes: 14,
+            local_path: Some(img_path),
+            provider_id: format!("att-img-{idx}"),
+        });
+    }
+
+    let big_note_path = dir.path().join("dispatch-large.txt");
+    let mut big_note = String::from(
+        "Your parcel has shipped via UPS.\nOrder number: 77421\nTracking number: 1Z5R89390357567127\n",
+    );
+    while big_note.len() < 40 * 1024 {
+        big_note.push_str("Item line detail with UTF-8 café notes.\n");
+    }
+    std::fs::write(&big_note_path, &big_note).unwrap();
+    body.attachments.push(AttachmentMeta {
+        id: AttachmentId::new(),
+        message_id: msg_id.clone(),
+        filename: "dispatch-large.txt".into(),
+        mime_type: "text/plain".into(),
+        disposition: AttachmentDisposition::Attachment,
+        content_id: None,
+        content_location: None,
+        size_bytes: big_note.len() as u64,
+        local_path: Some(big_note_path),
+        provider_id: "att-big-note".into(),
+    });
+    fx.state.store.insert_body(&body).await.unwrap();
+
+    assert_eq!(scan(&fx).await.created, 1);
+    let [found] = deliveries(&fx).await.try_into().expect("one delivery");
+    assert_eq!(found.tracking_number.as_deref(), Some("1Z5R89390357567127"));
+    assert_eq!(found.order_number.as_deref(), Some("77421"));
+}

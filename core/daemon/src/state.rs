@@ -908,6 +908,9 @@ pub struct AppState {
     /// in-memory config, so one writer's stale snapshot can never replace
     /// another's change (a revoked cloud-data setting above all).
     pub(crate) config_write: tokio::sync::Mutex<()>,
+    pub(crate) attachment_prefetch: tokio::sync::Mutex<()>,
+    pub(crate) delivery_prefetch_backoff:
+        ParkingMutex<HashMap<String, chrono::DateTime<chrono::Utc>>>,
     pub(crate) auth_sessions: ParkingMutex<HashMap<AuthSessionId, AuthSessionRuntime>>,
     /// Live progress of the sync pass running for each account, plus the
     /// contacts a mid-backfill account still owes the relationship worker.
@@ -1281,6 +1284,8 @@ impl AppState {
             draft_sync_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
+            attachment_prefetch: Default::default(),
+            delivery_prefetch_backoff: ParkingMutex::new(HashMap::new()),
             auth_sessions: ParkingMutex::new(HashMap::new()),
             sync_runs: ParkingMutex::new(HashMap::new()),
             direction_repair_owed: ParkingMutex::new(direction_repair_owed),
@@ -3064,6 +3069,8 @@ impl AppState {
             draft_sync_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
+            attachment_prefetch: Default::default(),
+            delivery_prefetch_backoff: ParkingMutex::new(HashMap::new()),
             auth_sessions: ParkingMutex::new(HashMap::new()),
             sync_runs: ParkingMutex::new(HashMap::new()),
             direction_repair_owed: ParkingMutex::new(HashSet::new()),
@@ -3178,6 +3185,8 @@ impl AppState {
             draft_sync_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
+            attachment_prefetch: Default::default(),
+            delivery_prefetch_backoff: ParkingMutex::new(HashMap::new()),
             auth_sessions: ParkingMutex::new(HashMap::new()),
             sync_runs: ParkingMutex::new(HashMap::new()),
             direction_repair_owed: ParkingMutex::new(HashSet::new()),
@@ -3340,6 +3349,8 @@ impl AppState {
                 draft_sync_notify: Arc::new(Notify::new()),
                 admin_blocking,
                 config_write: Default::default(),
+                attachment_prefetch: Default::default(),
+                delivery_prefetch_backoff: ParkingMutex::new(HashMap::new()),
                 auth_sessions: ParkingMutex::new(HashMap::new()),
                 sync_runs: ParkingMutex::new(HashMap::new()),
                 direction_repair_owed: ParkingMutex::new(HashSet::new()),

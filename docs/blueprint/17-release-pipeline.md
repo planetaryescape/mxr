@@ -371,7 +371,7 @@ Each archive contains:
 
 The build and signed desktop jobs have no Rust cache or `cache: npm` step: each release runs on a new tag, so a tag cannot restore another tag's cache, and on the self-hosted Mac runner `~/.npm` is already warm on disk (enforced by `scripts/release_workflow_test.sh`).
 
-Independent packages under `packages/` (nine Rust crates plus `packages/mxr-client`) are versioned in `release-please-config.json` and published via `.github/workflows/publish-packages.yml`: Rust `<crate>-v*` tags publish to crates.io, and `mxr-client-v*` tags publish `mxr-client` to npm with `id-token: write` OIDC provenance. The npm job fails until a trusted publisher is set up ([issue](../issues/mxr-client-npm-publish-fails.md)).
+Independent packages under `packages/` (nine Rust crates plus `packages/mxr-client`) are versioned in `release-please-config.json` and published via `.github/workflows/publish-packages.yml`: Rust `<crate>-v*` tags publish to crates.io, and `mxr-client-v*` tags publish `mxr-client` to npm with `id-token: write` OIDC provenance.
 
 ---
 

@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.368"
+    "version": "0.6.369"
   },
   "paths": {
     "/api/v1/admin/activity": {

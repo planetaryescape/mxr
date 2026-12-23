@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.369](https://github.com/planetaryescape/mxr/compare/v0.6.368...v0.6.369) (2026-12-23)
+
+
+### Features
+
+* move Rust and TypeScript SDKs under sdks/ as mxr-sdk ([#1389](https://github.com/planetaryescape/mxr/issues/1389)) ([a9d9039](https://github.com/planetaryescape/mxr/commit/a9d903927e3361512cada41e4eea4abeaf4494a2))
+
+
+### Bug Fixes
+
+* **tests:** keep unit tests off the local semantic model ([#1392](https://github.com/planetaryescape/mxr/issues/1392)) ([d91b53d](https://github.com/planetaryescape/mxr/commit/d91b53dce97cb91c41a385e1b95e5c0d602a2c23))
+
 ## [0.6.368](https://github.com/planetaryescape/mxr/compare/v0.6.367...v0.6.368) (2026-12-23)
 
 

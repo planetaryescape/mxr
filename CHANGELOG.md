@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.372](https://github.com/planetaryescape/mxr/compare/v0.6.371...v0.6.372) (2026-12-23)
+
+
+### Features
+
+* add an option to download all attachments in the background ([#1371](https://github.com/planetaryescape/mxr/issues/1371)) ([5b16e07](https://github.com/planetaryescape/mxr/commit/5b16e07fc6656c02cbce46d7025f19af90db3ce8))
+* **blood-sdk:** add paired remote wss transport and wire Linux CI ([#1399](https://github.com/planetaryescape/mxr/issues/1399)) ([ad1c34d](https://github.com/planetaryescape/mxr/commit/ad1c34daf0c8def0288aa3280bbf48951938d60b))
+
+
+### Bug Fixes
+
+* show mxr-sdk in the homepage launch video ([#1407](https://github.com/planetaryescape/mxr/issues/1407)) ([ae4a372](https://github.com/planetaryescape/mxr/commit/ae4a372d5748517ce7053651feb1672ccd93362c))
+
+
+### Documentation
+
+* lead homepage and README with building software on your email ([#1404](https://github.com/planetaryescape/mxr/issues/1404)) ([f490056](https://github.com/planetaryescape/mxr/commit/f490056a32d79c1ae520109338eb362c307f2af3))
+
 ## [0.6.371](https://github.com/planetaryescape/mxr/compare/v0.6.370...v0.6.371) (2026-12-23)
 
 

@@ -237,10 +237,12 @@ turns single-character shortcuts off
 
 ## Now and the rail
 
-The web app opens on [Now](/guides/now/): the few things that need you now,
-from every mode, at most ten in four sections. Acting on a row does it in
-that row's own mode, and `e` is done here: other modes keep the
-conversation, and the toast says whether the email was archived. To answer
+The web app opens on [Now](/guides/now/): high-stakes **Needs attention**
+alerts from any mode, the few things that need you from each mode, and an
+**Everything else in Inbox** count when unread inbox mail sits outside those
+views. Acting on a row does it in that row's own mode, and `e` is done here:
+other modes keep the conversation, and the toast says whether the email was
+archived. Dismissing an alert clears it without archiving the email. To answer
 everyone you owe in one sitting, use [Focus & reply](/guides/focus-and-reply/).
 [Work through your day](/guides/your-day/) puts them in order.
 
@@ -282,7 +284,8 @@ shows as bold rows, but no list carries an unread badge.
 
 Notices (`g u`) is the briefing: the latest digest in Needs a look,
 Changed and Routine, one line per source, with what arrived since the cut
-below it. `E` lets go of the digest after a preview, `e` lets go of one
+available to expand below it. Active importance breakthroughs bypass the cut
+straight into Needs a look. `E` lets go of the digest after a preview, `e` lets go of one
 source, `t` makes a to-do from a line, `P` tunes the source, `L` opens the
 line's link and `o` the email. **Let go of all** sits in the page header at
 every width; on a phone the sections stack under it. See

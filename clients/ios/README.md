@@ -68,7 +68,7 @@ To enable instant APNs delivery from `mxr serve`, set these environment variable
 - `MXR_APNS_TOPIC`: Optional bundle identifier override. Defaults to the bundle ID registered by each phone.
 - `MXR_APNS_DEVICES_PATH`: Optional path for the persisted device-token JSON file (`0600`). Defaults to `remote-push-devices.json` beside the daemon socket.
 
-The remote gateway exposes `POST /api/v1/remote/push/register`, `DELETE /api/v1/remote/push/register`, and `GET`/`POST /api/v1/remote/push/preferences` (authenticated with the client's native bearer token) and dispatches APNs notifications per device preference (`core/web/src/remote_push.rs`). New and legacy devices default to people and to-dos only, keeping sign-in codes, updates, reading, and other mail off until enabled in Settings.
+The remote gateway exposes `POST /api/v1/remote/push/register`, `DELETE /api/v1/remote/push/register`, and `GET`/`POST /api/v1/remote/push/preferences` (authenticated with the client's native bearer token) and dispatches APNs notifications per device preference (`core/web/src/remote_push.rs`). New and legacy devices default to people, to-dos, and important mail, keeping sign-in codes, updates, reading, and other mail off until enabled in Settings.
 
 ## Ship to TestFlight
 
@@ -104,7 +104,7 @@ When `agent-work` is on `PATH`, the archive and export run through its build que
 | `MXR_BUILD_WRAPPER` | `agent-work run --` when found | Command that runs `xcodebuild`. Set `none` to run it directly |
 | `MXR_DEVELOPMENT_TEAM` | `ASC_TEAM_ID`, else `WAVMJLFY95` | Signing team |
 
-release-please does not version or upload the iPhone app. A merge to `main` and a tagged mxr release leave TestFlight unchanged until someone runs this script.
+release-please updates `MARKETING_VERSION` in `project.yml`, but it does not build or upload the iPhone app. A merge to `main` and a tagged mxr release leave TestFlight unchanged until someone runs this script.
 
 If you already built a signed archive and only want to upload it, set `RELEASE_STAMP=<timestamp>` and still pass the required tester notes argument. The script reads the commit it saved next to that archive (`.build/release/Mxr-ios-<timestamp>.commit`). It stops if the file is missing.
 

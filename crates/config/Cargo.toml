@@ -8,9 +8,11 @@ homepage.workspace = true
 description = "Configuration and paths for mxr. No stable API: depend on mxr-client instead."
 publish = ["crates-io"]
 
-
 [lints]
 workspace = true
+
+[features]
+dev-instance = []
 
 [dependencies]
 mxr-core = { workspace = true }

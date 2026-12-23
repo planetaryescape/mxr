@@ -1,6 +1,6 @@
 # mxr SDKs
 
-This directory holds the client SDKs for [mxr](../README.md). Every SDK talks to the same local or paired daemon. Your app can read, search, organise and send mail without writing a sync engine or a search index.
+This directory holds the client SDKs and shared conformance suite for [mxr](../README.md). Every SDK talks to the same local or paired daemon. Your app can read, search, organise and send mail without writing a sync engine or a search index.
 
 Standalone email libraries (`mail-query`, `mail-threading`, `mail-conformance` and the other crates under `packages/`) stay in `packages/`. They have no dependency on the mxr daemon.
 
@@ -11,42 +11,59 @@ Every SDK uses the same package name in the convention of its language.
 | Directory | Package name | Status | Transport | Registry |
 | --- | --- | --- | --- | --- |
 | [rust/](rust/README.md) | `mxr-sdk` | Active | IPC (UDS, TCP, stdio, paired WSS) | crates.io |
-| [typescript/](typescript/README.md) | `mxr-sdk` | Active | HTTP + SSE (WebSocket fallback) | npm |
+| [typescript/](typescript/README.md) | `mxr-sdk` | Active | HTTP + SSE (`mxr-sdk`), direct IPC (`mxr-sdk/node`) | npm |
 | `swift/` | `MxrSDK` | Planned | HTTP + SSE, paired remote gateway | SwiftPM |
 | [blood/](blood/README.md) | `mxr_sdk` | Active | IPC (UDS, loopback TCP) | Blood |
-| `conformance/` | Shared fixtures | Planned | Cross-SDK verification | In-repo |
+| [conformance/](conformance/README.md) | Shared suite | Active | Cross-SDK verification (IPC and HTTP) | In-repo |
 
 ## Wire transport architecture
 
 Two wire surfaces reach the mxr daemon:
 
-1. Direct daemon IPC carries 4-byte length-prefixed JSON frames (up to 16 MiB) defined in [mxr-protocol](../crates/protocol/src/lib.rs). The [transport layer](../crates/transport/src/lib.rs) runs those frames over Unix domain sockets (`unix://`), loopback TCP with a token (`tcp://`), child stdio (`cmd://`) and paired remote WebSockets over TLS (WSS).
+1. Direct daemon IPC carries 4-byte length-prefixed JSON frames (up to 16 MiB) defined in [mxr-protocol](../crates/protocol/src/lib.rs) and exported in [ipc-schema.json](ipc-schema.json). The [transport layer](../crates/transport/src/lib.rs) runs those frames over Unix domain sockets (`unix://`), loopback TCP with a token (`tcp://`), child stdio (`cmd://`) and paired remote WebSockets over TLS (`wss://`).
 2. The [HTTP bridge](../crates/web/src/lib.rs) serves `/api/v1/*` JSON endpoints, an OpenAPI 3.1 document at `/api/v1/openapi.json` and live daemon updates over Server-Sent Events (`/api/v1/events/stream`) with a WebSocket fallback (`/api/v1/events`). Browsers, Raycast and HTTPS-only runtimes use this surface.
 
-Each SDK selects its transport at compile time or entrypoint time, so callers carry zero dead transport code. In TypeScript, importing `mxr-sdk` loads only runtime-agnostic Fetch and SSE code with zero `node:*` imports, and `mxr-sdk/node` adds Node disk discovery and paired host selection. In Rust, `mxr-sdk` compiles directly against the IPC transport layer and keeps test harnesses behind the `test-util` feature.
+Each SDK selects its transport at compile time or entrypoint time, so callers carry zero dead transport code. In TypeScript, importing `mxr-sdk` or `mxr-sdk/testing` loads only runtime-agnostic Fetch and SSE code with zero `node:*` imports. Importing `mxr-sdk/node` adds Node disk discovery, paired host selection (`connectMxr`), and optional direct framed IPC (`connectMxrIpc` over UDS, loopback TCP, and paired WSS). In Rust, `mxr-sdk` compiles directly against the IPC transport layer and keeps test harnesses behind the `test-util` feature.
 
 ## Capability matrix
 
-| Capability | Rust (`sdks/rust`) | TypeScript (`sdks/typescript`) | Blood (`sdks/blood`) |
-| --- | --- | --- | --- |
-| Typed request and reply API | Yes (`ops` + `Mxr::call`) | Yes (OpenAPI-generated routes) | Yes (`mxr_sdk.Client`) |
-| Live event stream | Yes (`Mxr::events`) | Yes (`events`, `subscribeEvents`) | Yes (`poll_event`, `next_event`, `open_event_stream`) |
-| Reconnect and read retry | Yes (mutations never retry) | Yes (read methods only by default) | Yes (safe reads retry once; mutations never retry) |
-| Workspace pinning | Yes | Yes (`workspace`, `createWorkspaceTracker`) | Yes (`pin_workspace`, `expected_workspace`) |
-| Local profile and paired host selection | Yes (`Mxr::connect`) | Yes (`connectMxr` in `mxr-sdk/node`) | Local UDS and TCP discovery (paired remote rejected until audited TLS) |
-| In-process test double | Yes (`test-util` feature) | Yes (custom `fetch` or loopback server) | Mock UDS and loopback TCP servers in `sdk_tests.blood` |
-| First-party proof apps | TUI, CLI, MCP, web bridge | Web app, desktop app, Raycast extension | Native macOS `apps/blood-todos` |
+| Capability | Rust (`sdks/rust`) | TypeScript HTTP (`mxr-sdk`) | TypeScript Node IPC (`mxr-sdk/node`) | Blood (`sdks/blood`) |
+| --- | --- | --- | --- | --- |
+| Typed request and reply API | Yes (`ops` + `Mxr::call`) | Yes (OpenAPI-generated routes) | Yes (`IpcRequest` + `ResponseData`) | Yes (`mxr_sdk.Client`) |
+| Protocol compatibility check | Yes (handshake check) | Yes (`checkProtocol`, `isProtocolCompatible`) | Yes (handshake check) | Yes (handshake check) |
+| Live event stream and reconnect | Yes (`Mxr::events`) | Yes (`events`, `subscribeEvents`) | Yes (`events`, `subscribeEvents`) | Yes (`poll_event`, `next_event`, `open_event_stream`) |
+| Safe-read retry (mutations never retry) | Yes | Yes (`GET` and `HEAD` only) | Yes | Yes (safe reads retry once, mutations never retry) |
+| Workspace pinning and conflict check | Yes (`for_workspace`) | Yes (`workspace`, `createWorkspaceTracker`) | Yes (`forWorkspace`) | Yes (`pin_workspace`, `expected_workspace`) |
+| Local profile and own-host selection | Yes (`Mxr::connect`) | Yes (`connectMxr` in `mxr-sdk/node`) | Yes (`connectMxrIpc`) | Local UDS and TCP discovery (paired remote rejected until audited TLS) |
+| High-level attachment transfer | Yes (`download_attachment`, `upload_attachment`) | Yes (`downloadAttachment`, `uploadAttachment`) | Yes (`downloadAttachment`, `uploadAttachment`) | Planned |
+| Recoverable archive workflow | Yes (`preview_archive`, `submit_archive`, `wait_for_archive`) | Yes (`previewArchive`, `submitArchive`, `waitForArchive`) | Yes (`previewArchive`, `submitArchive`, `waitForArchive`) | Direct `archive_messages` and `undo_mutation` |
+| Background job waiting | Yes (`wait_for_job`) | Yes (`waitForJob`) | Yes (`waitForJob`) | Planned |
+| In-process test double | Yes (`mxr_sdk::testing::daemon`) | Yes (`mxr-sdk/testing` `createFakeMxrBridge`) | Uses loopback socket or `mxr-sdk/testing` | Mock UDS and loopback TCP servers in `sdk_tests.blood` |
+| Strict local-reads-only mode | Yes (`Builder::local_reads_only`) | No (IPC-only wire command) | Yes (`localReadsOnly: true`) | Planned |
+| Child stdio transport (`cmd://`) | Yes | No | No | No |
+| HTTP 401 bearer token refresh dedup | No (IPC uses socket/token auth) | Yes (single-flight refresh) | No (IPC uses socket/token auth) | No (IPC uses socket/token auth) |
+| Cross-SDK conformance driver | Yes (`drivers/rust`) | Yes (`drivers/ts-http.mjs`) | Yes (`drivers/ts-ipc.mjs`) | Planned |
+| First-party proof apps | TUI, CLI, MCP, web bridge | Web app, desktop app, Raycast extension | Node CLI and backend tools | Native macOS `apps/blood-todos` |
+
+## Intentional wire-surface differences
+
+Some features belong to one wire surface by design:
+
+- `local_reads_only` (`RestrictToLocalReads`) is an IPC connection flag. It is available in Rust `mxr-sdk` and TypeScript `connectMxrIpc`, but not on the stateless HTTP bridge.
+- Bearer token rotation and single-flight HTTP 401 refresh apply only to the HTTP bridge (`mxr-sdk`). Local Unix sockets rely on OS file permissions, and loopback TCP authenticates once per connection.
+- `uploadAttachment` over HTTP writes through a compose session (`/api/v1/mail/compose/session/attachment`). Over IPC (Rust and TypeScript `connectMxrIpc`), `uploadAttachment` speaks the raw `BeginDraftAttachment`, `WriteDraftAttachmentChunk`, and `FinalizeDraftAttachment` frames directly against a saved `Draft`.
+- Child process transport (`cmd://`) is available in Rust `mxr-sdk`. TypeScript `mxr-sdk/node` covers Unix domain sockets, loopback TCP, and paired remote WSS.
 
 ## Prove a new SDK
 
-Before shipping a new SDK or adding a major capability, verify it against the real daemon and an app that uses only the public API:
+Before shipping a new SDK or adding a major capability, check it against the real daemon and an app that uses only the public API:
 
-1. Generate or bind types from the canonical daemon contract in [mxr-protocol](../crates/protocol/src/lib.rs) or [openapi.json](../site/public/openapi.json).
-2. Cover connection selection, protocol version negotiation, workspace conflicts, live event reconnects and non-retrying mutations in automated tests.
+1. Generate or bind types from the canonical daemon contract in [mxr-protocol](../crates/protocol/src/lib.rs), [ipc-schema.json](ipc-schema.json), or [openapi.json](../site/public/openapi.json).
+2. Add a driver under [conformance/](conformance/README.md) and pass all applicable cases for its transport.
 3. Build a real client or example using only the public entrypoints (as `crates/tui` and [the inbox example](rust/examples/inbox.rs) do for Rust, and `apps/web` and `apps/raycast` do for TypeScript).
 4. Add a repository verification script (such as [`scripts/check-mxr-sdk.sh`](../scripts/check-mxr-sdk.sh) for TypeScript) and wire it into CI.
 
-## Verify the current SDKs
+## Check the current SDKs
 
 Run these commands from the repository root:
 
@@ -56,4 +73,5 @@ cargo test -p mxr-sdk --locked --doc --features test-util
 npm --prefix apps/web ci --ignore-scripts
 bash scripts/check-mxr-sdk.sh
 bash scripts/check-blood-sdk.sh
+bash scripts/check-sdk-conformance.sh
 ```

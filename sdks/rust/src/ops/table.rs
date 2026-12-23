@@ -2006,6 +2006,12 @@ operations! {
         types::Reply::Todo { todo } => todo,
     }
 
+    GetTodoPaymentDetails {
+        required { todo_id: String [into] }
+    } -> types::TodoPaymentDetailsData {
+        types::Reply::TodoPaymentDetails { details } => details,
+    }
+
     /// Tick off, reopen or mark "not a to-do". Returns
     /// `Reply::TodoChange`.
     SetTodoState {

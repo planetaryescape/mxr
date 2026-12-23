@@ -451,6 +451,7 @@ toml = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 unicode-normalization = "0.1"
+unpdf = "0.7"
 url = { workspace = true }
 percent-encoding = { workspace = true }
 open = { workspace = true }

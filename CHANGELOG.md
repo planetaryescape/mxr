@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.378](https://github.com/planetaryescape/mxr/compare/v0.6.377...v0.6.378) (2026-12-23)
+
+
+### Performance
+
+* add SDK read pooling, TUI 3-lane concurrency, Not sure open UX, and doc sync ([#1420](https://github.com/planetaryescape/mxr/issues/1420)) ([8544ad6](https://github.com/planetaryescape/mxr/commit/8544ad6add27a6ce03da7458780e4a804845b35c))
+
+
+### Documentation
+
+* reconcile to-do resolution guides, code decisions, and D180 with v0.6.377 ([#1423](https://github.com/planetaryescape/mxr/issues/1423)) ([ad6e5dc](https://github.com/planetaryescape/mxr/commit/ad6e5dcaefd5f38113ca7567c4e7fed47c219d43))
+
 ## [0.6.377](https://github.com/planetaryescape/mxr/compare/v0.6.376...v0.6.377) (2026-12-23)
 
 

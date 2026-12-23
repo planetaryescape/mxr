@@ -501,6 +501,32 @@ Keep the README focused on getting started. Update the affected site guides,
 sidebar links and [architecture notes](ARCHITECTURE.md) when behaviour changes.
 Run `node scripts/check-readmes.mjs` from the repository root.
 
+### Regenerate brand icons and social images
+
+All platform icons share one Terminal Mail Primitive geometry in
+[scripts/generate-brand-icons.mjs](scripts/generate-brand-icons.mjs). Install
+`rsvg-convert`, edit that generator instead of individual PNGs, and regenerate
+every target together:
+
+```bash
+node scripts/generate-brand-icons.mjs
+npm --prefix site run generate:social
+```
+
+`generate-brand-icons.mjs` writes the iOS asset catalogs (`AppIcon-Any.png`,
+`AppIcon-Dark.png`, `AppIcon-Tinted.png`, `AppIconEclipse.png`, and
+`AppIconPaper.png`), the macOS desktop PNGs and `icon.icns`, the Raycast
+`extension-icon.png`, the web `favicon.svg` and PWA icons, and the site
+`favicon.svg` and `apple-touch-icon.png`. `npm --prefix site run generate:social`
+rebuilds `site/public/og.png` and `site/public/apple-touch-icon.png`. When
+`og.png` changes, bump the `?v=` query parameter in `site/astro.config.mjs`.
+
+Keep the inline vector geometry aligned in
+`apps/ios/Sources/MXDesign/MXMailMark.swift`,
+`site/src/components/Header.astro`, and `site/src/layouts/legal.astro`.
+Verify the regenerated `.icns` on macOS with `iconutil -c iconset`, then run
+`npm --prefix site run validate` and `npm --prefix site run build`.
+
 ### Regenerate and verify the docs site
 
 Use Node 24 from the repository root. If you changed command help, review

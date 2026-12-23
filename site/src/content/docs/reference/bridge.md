@@ -263,7 +263,8 @@ draws them. Done here previews with `dry_run: true` and returns one
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| `GET` | `/mail/now` | Now: People, Due soon, the Notices card and the evening Newsletters pick (`?account=`) |
+| `GET` | `/mail/now` | Now: `breakthroughs`, `breakthrough_total`, `unaccounted`, People, Due soon, the Notices card and the evening Newsletters pick (`?account=`) |
+| `POST` | `/mail/now/breakthroughs/dismiss` | Dismiss active importance alerts without archiving (`{message_ids?, thread_ids?}` -> `{"kind":"Ack"}`) |
 | `GET` | `/mail/arrivals` | Now's arrivals line: every email first seen since Now was last opened, counted once by where it went, with Not-sure questions and the track record (`?account=&mark_seen=`; `mark_seen=true` when Now opens starts a visit) |
 | `GET` | `/mail/arrivals/list` | The emails behind one count, newest first (`?bucket=reading&since=&until=&limit=100&account=`); `since` and `until` default to the line's window |
 | `POST` | `/mail/arrivals/modes` | Where each of up to 200 emails went and where it is now, for Inbox's chips (`{message_ids}`) |
@@ -798,11 +799,14 @@ Connect a WebSocket to `/api/v1/events` or an SSE stream to `/api/v1/events/stre
 and you'll receive a JSON event per daemon update. The TypeScript shapes are in
 `sdks/typescript/src/events.ts` (`DaemonEvent`) and `sdks/typescript/src/generated.ts`. Common ones:
 
-- `MutationCompleted` — your last mutation landed (or rolled back)
-- `SyncStarted` / `SyncFinished`
+- `ImportantBreakthrough` — a recent unread email broke through the cross-mode importance watch (`account_id`, `message_id`, `thread_id`, `sender_name`, `sender_email`, `subject`, `level`, `reason`)
+- `NewMessages` — new mail synced into an account
+- `SyncCompleted` / `SyncError` — an account sync finished or failed
+- `ModesChanged` — mode views or breakthroughs changed and should refresh
+- `OperationStarted` / `OperationProgress` / `OperationCompleted` / `OperationFailed` / `OperationCancelled` — background operation lifecycle updates
+- `DraftSyncUpdated` — a local draft's provider sync state changed
 - `ReminderTriggered` — auto-reminder fired
-- `ScheduledSendFlushed` — a `Send Later` draft just went out
-- `IndexBootstrapped` — Tantivy completed a startup repair
+- `MessageUnsnoozed` — a snoozed message returned to the inbox
 - `AccountAddressesChanged` — an account's owned addresses changed (an alias was added or removed, or the primary moved); drop anything cached from the old set
 - `ContactsRefreshed` — the contacts table was rebuilt after a debounce; analytics and contacts views refetch
 - `MailChanged` — messages or their labels changed, by any client or a sync; one event covers a burst, and clients read lists and counts again
@@ -839,13 +843,17 @@ const results = await mxr.get("/api/v1/mail/search", {
 });
 ```
 
+`mxr-sdk/node` also exports `connectMxrIpc()` for direct daemon IPC without HTTP, and `mxr-sdk/testing` exports `createFakeMxrBridge()` for in-memory unit tests. See the [SDKs guide](/guides/sdks/) for TypeScript, Rust, Swift, and Blood examples.
+
 ## Generating a typed client
 
-For TypeScript or Rust, start with the first-party SDKs before generating code
-from OpenAPI: `mxr-sdk` on npm (`sdks/typescript`) speaks this HTTP bridge, and
+For TypeScript, Rust, Swift, or Blood, start with the first-party [SDKs](/guides/sdks/)
+before generating code from OpenAPI: `mxr-sdk` on npm (`sdks/typescript`) speaks
+this HTTP bridge and direct IPC via `mxr-sdk/node`,
 [`mxr-sdk` on crates.io](/guides/public-rust-crates/#build-an-app-on-mxr-with-the-rust-sdk)
-(`sdks/rust`) speaks the daemon IPC protocol directly. For Python or other
-languages, generate a client from `/api/v1/openapi.json`:
+(`sdks/rust`) and `mxr_sdk` (`sdks/blood`) speak daemon IPC directly, and
+`MxrSDK` (`sdks/swift`) exports separate `MxrHTTP` and `MxrIPC` products. For
+Python or other languages, generate a client from `/api/v1/openapi.json`:
 
 ```bash
 curl -H "Authorization: Bearer $MXR_TOKEN" \

@@ -100,13 +100,13 @@ permission for this, and the daemon cannot see window titles or your keys.
 
 | Command | Sections | Actions |
 |---|---|---|
-| Now | People, Due Soon, Notices, Newsletters, Coming Up | Read, Reply, Done Here, Tick Off, Open in mxr, Sync Now |
+| Now | Needs Attention, People, Due Soon, Notices, Newsletters, Coming Up, Everything Else in Inbox | Read, Reply, Dismiss Alert, Done Here, Tick Off, Open in mxr, Sync Now |
 | Inbox | Every inbox conversation, newest first | Read, Reply, Open in mxr, Sync Now |
 | Copy Latest Code | No window | Copies the newest current one-time code |
 | Sync Now | No window | Syncs every enabled mail account and reports the result in the HUD |
 | Messages | Your Turn, Pinned, Recent, Quiet | Read, Reply, Reply All (groups), Done Here, Filter (⌘F), Open in mxr, Sync Now |
 | Todos | Now, each coming week, Whenever, Later | Tick Off, Read Source Email, Open in mxr, Open Source Email in mxr, Review Completion and Read Evidence Email when evidence appears, Sync Now |
-| Notices | Needs a Look, Changed, Routine | Copy Code, Read, Done Here, Let Go of This Digest, Open Link, Open in mxr, Sync Now |
+| Notices | Needs a Look, Changed, Routine, Arriving for Next Cut | Copy Code, Read, Done Here, Let Go of This Digest, Open Link, Open in mxr, Sync Now |
 | Newsletters | The edition's bands, then Later | Read, Read in mxr, Open Original, Save for Later, Let Go, Sync Now |
 | Records | Records | Read Source Email, Open in mxr, Copy Reference, Sync Now |
 

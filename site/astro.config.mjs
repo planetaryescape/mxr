@@ -160,6 +160,7 @@ export default defineConfig({
           collapsed: true,
           items: [
             { label: 'Architecture', slug: 'guides/architecture' },
+            { label: 'SDKs', slug: 'guides/sdks' },
             { label: 'Adapter development', slug: 'guides/adapter-development' },
             { label: 'Public Rust crates', slug: 'guides/public-rust-crates' },
             { label: 'Trace model calls', slug: 'guides/trace-model-calls' },

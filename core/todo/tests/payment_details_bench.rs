@@ -1477,10 +1477,7 @@ fn payment_details_extraction_benchmark() {
         } else {
             *tp as f64 / *exp as f64 * 100.0
         };
-        println!(
-            "{:<18} {:>6} {:>6} {:>6} {:>9.1}% {:>9.1}%",
-            k, tp, exp, ext, p, r
-        );
+        println!("{k:<18} {tp:>6} {exp:>6} {ext:>6} {p:>9.1}% {r:>9.1}%");
     }
     println!("{}", "-".repeat(96));
     println!(

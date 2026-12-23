@@ -1306,14 +1306,10 @@ fn looks_like_date_or_phone(raw_val: &str, line: &str) -> bool {
         return true;
     }
     let low = line.to_ascii_lowercase();
-    if (low.contains("tel") || low.contains("phone") || low.contains("call "))
+    (low.contains("tel") || low.contains("phone") || low.contains("call "))
         && !low.contains("account")
         && !low.contains("acc")
         && !low.contains("a/c")
-    {
-        return true;
-    }
-    false
 }
 
 fn clean_text_value(raw: &str, max_len: usize) -> Option<String> {

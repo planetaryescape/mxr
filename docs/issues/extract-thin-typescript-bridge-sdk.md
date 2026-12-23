@@ -1,6 +1,6 @@
 # Switch Raycast Store export onto the published `mxr-client` npm package
 
-**Status:** open · **Severity:** low · **Found:** 2026-12-17 · **Updated:** 2026-12-20
+**Status:** open · **Severity:** low · **Found:** 2026-12-17 · **Updated:** 2026-12-23
 
 `packages/mxr-client` (`mxr-client`) holds the canonical OpenAPI-generated
 bridge types (`src/generated.ts`), the runtime-agnostic typed client
@@ -13,11 +13,11 @@ and the Node disk-discovery entrypoint (`mxr-client/node`).
 - Settled and verified the public `createMxrClient` API through `apps/web`,
   `apps/raycast`, and `scripts/check-mxr-client.sh` (`publint --strict` and
   `attw --profile esm-only`).
-- Published `mxr-client@0.1.2` publicly on npm by hand and wired
-  `packages/mxr-client` into `release-please-config.json` (`mxr-client-v*`) and
-  `.github/workflows/publish-packages.yml` (`publish-npm` with OIDC provenance).
-  The workflow cannot publish yet. See
-  [mxr-client-npm-publish-fails.md](mxr-client-npm-publish-fails.md).
+- Published `mxr-client` publicly on npm, wired `packages/mxr-client` into
+  `release-please-config.json` (`mxr-client-v*`) and
+  `.github/workflows/publish-packages.yml` (`publish-npm` with OIDC provenance),
+  and verified automated OIDC publishing with `mxr-client@0.1.6` (run
+  `51107571467`).
 
 ## Remaining follow-up
 

@@ -18,10 +18,11 @@ docs=false
 expensive=false
 classifier=false
 swift=false
+blood=false
 
 print_scope() {
-  printf 'rust=%s\nweb=%s\napps_web=%s\ndocs=%s\nexpensive=%s\nclassifier=%s\nswift=%s\n' \
-    "$rust" "$web" "$apps_web" "$docs" "$expensive" "$classifier" "$swift"
+  printf 'rust=%s\nweb=%s\napps_web=%s\ndocs=%s\nexpensive=%s\nclassifier=%s\nswift=%s\nblood=%s\n' \
+    "$rust" "$web" "$apps_web" "$docs" "$expensive" "$classifier" "$swift" "$blood"
 }
 
 classify_path() {
@@ -114,12 +115,19 @@ classify_path() {
   esac
 
   case "$path" in
+    sdks/blood/*|apps/blood-todos/*|workspace.blood|package.lock|scripts/check-blood-sdk.sh|sdks/ipc-schema.json|crates/protocol/*|crates/transport/*)
+      blood=true
+      ;;
+  esac
+
+  case "$path" in
     .github/workflows/*|scripts/ci_change_scope.sh|scripts/ci_change_scope_test.sh|scripts/ci_workflow_test.sh)
       rust=true
       web=true
       docs=true
       classifier=true
       swift=true
+      blood=true
       ;;
   esac
 }
@@ -167,6 +175,7 @@ if [[ "$event_name" == "workflow_dispatch" ]]; then
   expensive=true
   classifier=true
   swift=true
+  blood=true
   print_scope
   exit 0
 fi
@@ -184,6 +193,7 @@ if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
   docs=true
   classifier=true
   swift=true
+  blood=true
   print_scope
   exit 0
 fi

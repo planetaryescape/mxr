@@ -569,6 +569,35 @@ pub fn decode_daemon_identity_frame(raw: [u8]) -> Result<DaemonIdentity, MxrErro
     }
 }
 
+pub fn decode_remote_ready_frame(raw: [u8]) -> Result<RemoteReadyInfo, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "RemoteReady" {
+            return .Err(.Decode { message: "Expected RemoteReady response, got '${kind}'." })
+        }
+        let ws = data.field("workspace")?
+        let min_proto: Option<u32> = match data.opt_u64("min_protocol_version")? {
+            .Some(v) => .Some(v.to_u32())
+            .None => .None
+        }
+        .Ok(RemoteReadyInfo {
+            accepting_mail: data.bool_or("accepting_mail", true)?
+            boot_id: data.str_or("boot_id", "")?
+            protocol_version: data.u64_or("protocol_version", 0)?.to_u32()
+            min_protocol_version: min_proto
+            host_id: data.str_or("host_id", "")?
+            workspace: WorkspacePin {
+                workspace_id: ws.str_or("workspace_id", "")?
+                recovery_generation: ws.str_or("recovery_generation", "")?
+            }
+            client_id: data.str_or("client_id", "")?
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode RemoteReady JSON." })
+    }
+}
+
 pub fn decode_status_frame(raw: [u8]) -> Result<DaemonStatus, MxrError> {
     try {
         let data = response_data_cursor(raw)?

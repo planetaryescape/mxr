@@ -4,10 +4,21 @@ priv const MAX_CONTROL_FILE_BYTES: u64 = 4096u64
 priv const MAX_CONNECTION_STATE_BYTES: u64 = 262_144u64
 
 @derive(Eq)
+pub struct PairedRemoteRegistration {
+    pub origin: str
+    pub client_id: str
+    pub host_id: str = ""
+    pub workspace_id: str = ""
+    pub recovery_generation: str = ""
+    pub mail_secret: str
+}
+
+@derive(Eq)
 pub enum TransportAddr {
     Unix { path: str }
     Tcp { addr: std.sys.SocketAddr }
-    PairedRemote { origin: str }
+    PairedRemote { registration: PairedRemoteRegistration, local_unix_fallback: Option<str> = .None }
+    WsLoopback { addr: std.sys.SocketAddr, registration: PairedRemoteRegistration }
     Cmd { command: str }
 }
 
@@ -46,7 +57,8 @@ pub fn TransportAddr.describe(addr: TransportAddr) -> str {
     match addr {
         .Unix { path } => "unix://${path}"
         .Tcp { addr: sock } => "tcp://${sock.text()}"
-        .PairedRemote { origin } => origin.clone()
+        .PairedRemote { registration, .. } => registration.origin.clone()
+        .WsLoopback { addr: sock, .. } => "ws://${sock.text()}/api/v1/remote/ipc"
         .Cmd { .. } => "cmd://<command hidden>"
     }
 }
@@ -69,6 +81,48 @@ pub fn DaemonTarget.tcp(addr: std.sys.SocketAddr, move token: Option<str>) -> Da
     DaemonTarget {
         addr: .Tcp { addr }
         token: move token
+    }
+}
+
+pub fn DaemonTarget.paired_remote(
+    move registration: PairedRemoteRegistration,
+    move local_unix_fallback: Option<str>,
+) -> DaemonTarget {
+    let ws: Option<WorkspacePin> = if registration.workspace_id.is_empty() {
+        .None
+    } else {
+        .Some(WorkspacePin {
+            workspace_id: registration.workspace_id.clone()
+            recovery_generation: registration.recovery_generation.clone()
+        })
+    }
+    DaemonTarget {
+        addr: .PairedRemote {
+            registration: move registration
+            local_unix_fallback: move local_unix_fallback
+        }
+        workspace: move ws
+    }
+}
+
+pub fn DaemonTarget.ws_loopback(
+    addr: std.sys.SocketAddr,
+    move registration: PairedRemoteRegistration,
+) -> DaemonTarget {
+    let ws: Option<WorkspacePin> = if registration.workspace_id.is_empty() {
+        .None
+    } else {
+        .Some(WorkspacePin {
+            workspace_id: registration.workspace_id.clone()
+            recovery_generation: registration.recovery_generation.clone()
+        })
+    }
+    DaemonTarget {
+        addr: .WsLoopback {
+            addr: addr
+            registration: move registration
+        }
+        workspace: move ws
     }
 }
 
@@ -149,7 +203,7 @@ pub fn resolve_daemon_token(config_dir: str) -> Option<str> needs { std.sys.Env,
     read_small_secret_file(path, MAX_CONTROL_FILE_BYTES)
 }
 
-pub fn read_saved_remote_origin(config_dir: str) -> Option<str> needs { std.sys.Fs } {
+pub fn read_saved_remote_registration(config_dir: str) -> Option<PairedRemoteRegistration> needs { std.sys.Fs } {
     if config_dir.is_empty() { return .None }
     let path = std.path.join(config_dir, "client-connection.json")
     let raw = read_small_secret_file(path, MAX_CONNECTION_STATE_BYTES)?
@@ -157,9 +211,24 @@ pub fn read_saved_remote_origin(config_dir: str) -> Option<str> needs { std.sys.
         let root = std.json.Cursor.new(std.bytes.of_str(raw))
         let .Some(sel) = root.opt_field("selected")? else { return .None }
         let origin = sel.str_or("origin", "")?.trim()
-        if origin.is_empty() { .None } else { .Some(move origin) }
+        if origin.is_empty() { return .None }
+        .Some(PairedRemoteRegistration {
+            origin: move origin
+            client_id: sel.str_or("client_id", "")?.trim()
+            host_id: sel.str_or("host_id", "")?.trim()
+            workspace_id: sel.str_or("workspace_id", "")?.trim()
+            recovery_generation: sel.str_or("recovery_generation", "")?.trim()
+            mail_secret: sel.str_or("mail_secret", "")?.trim()
+        })
     } catch {
         std.json.Bad { .. } => .None
+    }
+}
+
+pub fn read_saved_remote_origin(config_dir: str) -> Option<str> needs { std.sys.Fs } {
+    match read_saved_remote_registration(config_dir) {
+        .Some(reg) => .Some(move reg.origin)
+        .None => .None
     }
 }
 
@@ -174,13 +243,25 @@ pub fn discover_target(instance_override: Option<str>) -> Result<DaemonTarget, M
             config_dir: move cfg_dir
         })
     }
-    if read_saved_remote_origin(cfg_dir) is .Some(origin) {
+    let sock = default_socket_path(instance_override)
+    if read_saved_remote_registration(cfg_dir) is .Some(reg) {
+        let ws: Option<WorkspacePin> = if reg.workspace_id.is_empty() {
+            .None
+        } else {
+            .Some(WorkspacePin {
+                workspace_id: reg.workspace_id.clone()
+                recovery_generation: reg.recovery_generation.clone()
+            })
+        }
         return .Ok(DaemonTarget {
-            addr: .PairedRemote { origin: move origin }
+            addr: .PairedRemote {
+                registration: move reg
+                local_unix_fallback: .Some(move sock)
+            }
             config_dir: move cfg_dir
+            workspace: move ws
         })
     }
-    let sock = default_socket_path(instance_override)
     .Ok(DaemonTarget {
         addr: .Unix { path: move sock }
         config_dir: move cfg_dir

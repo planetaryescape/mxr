@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 
 type Schemas = components["schemas"];
@@ -7,33 +7,11 @@ export type AnalyticsRange = "7d" | "30d" | "90d" | "1y";
 export type StorageGroupBy = "sender" | "mimetype" | "label";
 export type ResponseDirection = "they_replied" | "i_replied";
 
-export interface StorageBucket {
-  key: string;
-  bytes: number;
-  count: number;
-}
-export type LargestMessage = Schemas["LargestMessageRow"];
-export type StaleThread = Schemas["StaleThreadRow"];
-export type ContactAsymmetry = Schemas["ContactAsymmetryRow"];
-export type ContactDecay = Schemas["ContactDecayRow"];
+export type StorageBucket = Schemas["StorageBucket"];
 export type ResponseTimeSummary = Schemas["ResponseTimeSummary"];
 export type WrappedSummary = Schemas["WrappedSummary"];
-export type CadenceDriftRow = Schemas["CadenceDriftRowData"];
-export type CadenceWatchEntry = Schemas["RelationshipWatchEntryData"];
 
-export interface SubscriptionSummary {
-  account_id?: string;
-  sender_email: string;
-  sender_name?: string | null;
-  message_count: number;
-  opened_count: number;
-  archived_unread_count: number;
-  latest_subject?: string;
-  latest_snippet?: string;
-  latest_message_id?: string;
-  latest_thread_id?: string;
-  latest_date?: string;
-}
+export type SubscriptionSummary = Schemas["SubscriptionSummaryView"];
 
 export function rangeDays(range: AnalyticsRange): number {
   switch (range) {
@@ -54,15 +32,15 @@ export function analyticsWindow(range: AnalyticsRange) {
 }
 
 export function fetchStorageBreakdown(groupBy: StorageGroupBy = "sender", limit = 20) {
-  return apiFetch<{ rows: StorageBucket[] }>(
-    `/api/v1/platform/analytics/storage-breakdown?group_by=${groupBy}&limit=${limit}`,
-  );
+  return mxr().get("/api/v1/platform/analytics/storage-breakdown", {
+    params: { query: { group_by: groupBy, limit } },
+  });
 }
 
 export function fetchLargestMessages(limit = 25, sinceDays = 90) {
-  return apiFetch<{ rows: LargestMessage[] }>(
-    `/api/v1/platform/analytics/largest-messages?limit=${limit}&since_days=${sinceDays}`,
-  );
+  return mxr().get("/api/v1/platform/analytics/largest-messages", {
+    params: { query: { limit, since_days: sinceDays } },
+  });
 }
 
 export function fetchStaleThreads(
@@ -70,65 +48,74 @@ export function fetchStaleThreads(
   olderThanDays = 14,
   withinDays = 180,
 ) {
-  return apiFetch<{ rows: StaleThread[] }>(
-    `/api/v1/platform/analytics/stale-threads?perspective=${perspective}&older_than_days=${olderThanDays}&within_days=${withinDays}&limit=50`,
-  );
+  return mxr().get("/api/v1/platform/analytics/stale-threads", {
+    params: {
+      query: {
+        perspective,
+        older_than_days: olderThanDays,
+        within_days: withinDays,
+        limit: 50,
+      },
+    },
+  });
 }
 
 export function fetchContactAsymmetry(limit = 40) {
-  return apiFetch<{ rows: ContactAsymmetry[] }>(
-    `/api/v1/platform/analytics/contact-asymmetry?limit=${limit}`,
-  );
+  return mxr().get("/api/v1/platform/analytics/contact-asymmetry", {
+    params: { query: { limit } },
+  });
 }
 
 export function fetchContactDecay(limit = 40, thresholdDays = 30, maxLookbackDays = 365) {
-  return apiFetch<{ rows: ContactDecay[] }>(
-    `/api/v1/platform/analytics/contact-decay?threshold_days=${thresholdDays}&max_lookback_days=${maxLookbackDays}&limit=${limit}`,
-  );
+  return mxr().get("/api/v1/platform/analytics/contact-decay", {
+    params: {
+      query: {
+        threshold_days: thresholdDays,
+        max_lookback_days: maxLookbackDays,
+        limit,
+      },
+    },
+  });
 }
 
 export function fetchResponseTime(sinceDays = 90, direction: ResponseDirection = "they_replied") {
-  return apiFetch<{ summary: ResponseTimeSummary }>(
-    `/api/v1/platform/analytics/response-time?since_days=${sinceDays}&direction=${direction}`,
-  );
+  return mxr().get("/api/v1/platform/analytics/response-time", {
+    params: { query: { since_days: sinceDays, direction } },
+  });
 }
 
-export function fetchSubscriptions(limit = 100, account?: string) {
-  const query = new URLSearchParams({ limit: String(limit) });
-  if (account) query.set("account", account);
-  return apiFetch<{ subscriptions: SubscriptionSummary[] }>(
-    `/api/v1/platform/subscriptions?${query.toString()}`,
-  );
+export function fetchSubscriptions(account?: string) {
+  return mxr().get("/api/v1/platform/subscriptions", {
+    params: { query: { account: account || undefined } },
+  });
 }
 
 export function unsubscribeSubscription(messageId: string) {
-  return apiFetch<unknown>("/api/v1/mail/actions/unsubscribe", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/actions/unsubscribe", {
     body: { message_id: messageId },
   });
 }
 
 export function fetchWrapped(range: AnalyticsRange) {
-  const window = analyticsWindow(range);
-  return apiFetch<{ summary: WrappedSummary }>(
-    `/api/v1/platform/analytics/wrapped?since_unix=${window.since_unix}&until_unix=${window.until_unix}&label=wrapped`,
-  );
+  return mxr().get("/api/v1/platform/analytics/wrapped", {
+    params: { query: { ...analyticsWindow(range), label: "wrapped" } },
+  });
 }
 
-function accountQuery(accountId: string | null): string {
-  return accountId ? `?account=${encodeURIComponent(accountId)}` : "";
+function accountQuery(accountId: string | null) {
+  return { account: accountId || undefined };
 }
 
 export function fetchCadenceDrift(accountId: string | null) {
-  return apiFetch<{ rows: CadenceDriftRow[] }>(
-    `/api/v1/platform/analytics/cadence-drift${accountQuery(accountId)}`,
-  );
+  return mxr().get("/api/v1/platform/analytics/cadence-drift", {
+    params: { query: accountQuery(accountId) },
+  });
 }
 
 export function fetchCadenceWatchlist(accountId: string | null) {
-  return apiFetch<{ entries: CadenceWatchEntry[] }>(
-    `/api/v1/platform/cadence/watch${accountQuery(accountId)}`,
-  );
+  return mxr().get("/api/v1/platform/cadence/watch", {
+    params: { query: accountQuery(accountId) },
+  });
 }
 
 export function watchCadence(input: {
@@ -137,8 +124,7 @@ export function watchCadence(input: {
   expectedDays?: number | null;
   note?: string | null;
 }) {
-  return apiFetch<unknown>("/api/v1/platform/cadence/watch", {
-    method: "POST",
+  return mxr().post("/api/v1/platform/cadence/watch", {
     body: {
       account_id: input.accountId ?? undefined,
       email: input.email,
@@ -149,18 +135,15 @@ export function watchCadence(input: {
 }
 
 export function unwatchCadence(input: { accountId: string | null; email: string }) {
-  return apiFetch<unknown>("/api/v1/platform/cadence/unwatch", {
-    method: "POST",
+  return mxr().post("/api/v1/platform/cadence/unwatch", {
     body: { account_id: input.accountId ?? undefined, email: input.email },
   });
 }
 
-export function refreshAnalyticsContacts(): Promise<{ ok: boolean }> {
-  return apiFetch<{ ok: boolean }>("/api/v1/platform/analytics/refresh-contacts", {
-    method: "POST",
-  });
+export function refreshAnalyticsContacts() {
+  return mxr().post("/api/v1/platform/analytics/refresh-contacts");
 }
 
 export function rebuildAnalytics() {
-  return apiFetch<unknown>("/api/v1/platform/analytics/rebuild", { method: "POST" });
+  return mxr().post("/api/v1/platform/analytics/rebuild");
 }

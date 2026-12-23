@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 
 type Schemas = components["schemas"];
@@ -22,8 +22,6 @@ export type AssistantStepRows = {
   total?: number | null;
 };
 
-const BASE = "/api/v1/mail/assistant";
-
 export const assistantKeys = {
   all: ["assistant"] as const,
   availability: ["assistant", "availability"] as const,
@@ -33,34 +31,28 @@ export const assistantKeys = {
 };
 
 export async function fetchAvailability(): Promise<AssistantAvailability> {
-  const response = await apiFetch<{ availability: AssistantAvailability }>(`${BASE}/availability`);
-  return response.availability;
+  return (await mxr().get("/api/v1/mail/assistant/availability")).availability;
 }
 
 export async function fetchModels(): Promise<AssistantModels> {
-  const response = await apiFetch<{ models: AssistantModels }>(`${BASE}/models`);
-  return response.models;
+  return (await mxr().get("/api/v1/mail/assistant/models")).models;
 }
 
 export async function setModel(model: string): Promise<AssistantModels> {
-  const response = await apiFetch<{ change: { models: AssistantModels } }>(`${BASE}/model`, {
-    method: "POST",
-    body: { model },
-  });
-  return response.change.models;
+  return (await mxr().post("/api/v1/mail/assistant/model", { body: { model } })).change.models;
 }
 
 export async function fetchConversations(): Promise<AssistantSummary[]> {
-  const response = await apiFetch<{ conversations: AssistantSummary[] }>(
-    `${BASE}/conversations?limit=50`,
-  );
+  const response = await mxr().get("/api/v1/mail/assistant/conversations", {
+    params: { query: { limit: 50 } },
+  });
   return response.conversations;
 }
 
 export async function fetchConversation(id: string): Promise<AssistantConversation> {
-  const response = await apiFetch<{ conversation: AssistantConversation }>(
-    `${BASE}/conversations/${encodeURIComponent(id)}`,
-  );
+  const response = await mxr().get("/api/v1/mail/assistant/conversations/{id}", {
+    params: { path: { id } },
+  });
   return response.conversation;
 }
 
@@ -69,9 +61,9 @@ export async function fetchStepRows(
   callId: string,
   seq: number,
 ): Promise<AssistantStepRows> {
-  return apiFetch<AssistantStepRows>(
-    `${BASE}/conversations/${encodeURIComponent(conversationId)}/steps/${encodeURIComponent(callId)}/rows?seq=${seq}`,
-  );
+  return mxr().get("/api/v1/mail/assistant/conversations/{id}/steps/{call_id}/rows", {
+    params: { path: { id: conversationId, call_id: callId }, query: { seq } },
+  });
 }
 
 export async function sendMessage(input: {
@@ -79,17 +71,13 @@ export async function sendMessage(input: {
   message: string;
   context: AssistantViewContext;
 }): Promise<AssistantConversation> {
-  const response = await apiFetch<{ conversation: AssistantConversation }>(
-    `${BASE}/conversations`,
-    {
-      method: "POST",
-      body: {
-        conversation_id: input.conversationId ?? undefined,
-        message: input.message,
-        context: input.context,
-      },
+  const response = await mxr().post("/api/v1/mail/assistant/conversations", {
+    body: {
+      conversation_id: input.conversationId ?? undefined,
+      message: input.message,
+      context: input.context,
     },
-  );
+  });
   return response.conversation;
 }
 
@@ -97,18 +85,17 @@ export async function decide(
   conversationId: string,
   decisions: AssistantDecision[],
 ): Promise<AssistantConversation> {
-  const response = await apiFetch<{ conversation: AssistantConversation }>(
-    `${BASE}/conversations/${encodeURIComponent(conversationId)}/decide`,
-    { method: "POST", body: { decisions } },
-  );
+  const response = await mxr().post("/api/v1/mail/assistant/conversations/{id}/decide", {
+    params: { path: { id: conversationId } },
+    body: { decisions },
+  });
   return response.conversation;
 }
 
 export async function cancelTurn(conversationId: string): Promise<AssistantConversation> {
-  const response = await apiFetch<{ conversation: AssistantConversation }>(
-    `${BASE}/conversations/${encodeURIComponent(conversationId)}/cancel`,
-    { method: "POST" },
-  );
+  const response = await mxr().post("/api/v1/mail/assistant/conversations/{id}/cancel", {
+    params: { path: { id: conversationId } },
+  });
   return response.conversation;
 }
 
@@ -116,10 +103,10 @@ export async function setAutoApprove(
   conversationId: string,
   enabled: boolean,
 ): Promise<AssistantConversation> {
-  const response = await apiFetch<{ conversation: AssistantConversation }>(
-    `${BASE}/conversations/${encodeURIComponent(conversationId)}/auto-approve`,
-    { method: "POST", body: { enabled } },
-  );
+  const response = await mxr().post("/api/v1/mail/assistant/conversations/{id}/auto-approve", {
+    params: { path: { id: conversationId } },
+    body: { enabled },
+  });
   return response.conversation;
 }
 
@@ -127,9 +114,9 @@ export async function deleteConversation(
   conversationId: string,
   { dryRun = false }: { dryRun?: boolean } = {},
 ): Promise<AssistantDelete> {
-  const response = await apiFetch<{ delete: AssistantDelete }>(
-    `${BASE}/conversations/${encodeURIComponent(conversationId)}/delete`,
-    { method: "POST", body: { dry_run: dryRun } },
-  );
+  const response = await mxr().post("/api/v1/mail/assistant/conversations/{id}/delete", {
+    params: { path: { id: conversationId } },
+    body: { dry_run: dryRun },
+  });
   return response.delete;
 }

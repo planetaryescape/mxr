@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn close_transient_modals(&mut self) {
@@ -148,7 +148,7 @@ impl App {
             }
             Action::CheckArchiveOperation(ref id) | Action::SubmitArchiveOperation(ref id) => {
                 let retained =
-                    mxr_client::ArchiveJournal::new(&mxr_config::data_dir()).and_then(|journal| {
+                    mxr_sdk::ArchiveJournal::new(&mxr_config::data_dir()).and_then(|journal| {
                         let operation = journal.load(id)?;
                         if matches!(action, Action::SubmitArchiveOperation(_)) {
                             journal.retain(&operation)?;
@@ -161,7 +161,7 @@ impl App {
                             Command::SubmitArchive(ops::SubmitArchive {
                                 identity: operation.identity,
                                 review_id: operation.review_id,
-                                mutation: mxr_client::types::MutationCommand::Archive {
+                                mutation: mxr_sdk::types::MutationCommand::Archive {
                                     message_ids: operation
                                         .items
                                         .into_iter()

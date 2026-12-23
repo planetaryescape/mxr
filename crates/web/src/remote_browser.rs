@@ -1,6 +1,6 @@
 use crate::{
-    auth::BridgeError, remote_authority::RemoteAuthority, remote_passkey::PasskeyService, AppState,
-    WebServerConfig,
+    auth::BridgeError, openapi_schemas::RemoteReadyResponse, remote_authority::RemoteAuthority,
+    remote_passkey::PasskeyService, AppState, WebServerConfig,
 };
 use axum::{
     extract::{Form, Request, State},
@@ -10,11 +10,11 @@ use axum::{
     routing::{get, post, put},
     Json, Router,
 };
-use mxr_client::{ClientError, IpcConnection};
 use mxr_core::RemoteSecret;
 use mxr_protocol::{
     ClientKind, RemoteRequest, RemoteResponse, Request as IpcRequest, ResponseData,
 };
+use mxr_sdk::{ClientError, IpcConnection};
 use serde::Deserialize;
 use std::{
     collections::VecDeque,
@@ -643,7 +643,7 @@ async fn run_authorized(
 
 async fn ready(
     State(state): State<Arc<BrowserState>>,
-) -> Result<Json<serde_json::Value>, BridgeError> {
+) -> Result<Json<RemoteReadyResponse>, BridgeError> {
     let mut connection = connect(&state.app.config.socket_path, ClientKind::Web)
         .await
         .map_err(crate::map_bridge_error)?;
@@ -670,18 +670,18 @@ async fn ready(
                     proof.peer_protocol
                 }),
             );
-            Ok(Json(serde_json::json!({
-            "protocol_version": protocol_version,
-            "min_protocol_version": min_protocol_version,
-            "host_id": host_id,
-            "workspace": workspace,
-            "client_id": client_id,
-            "capabilities": capabilities,
-            "accepting_mail": accepting_mail,
-            "shutdown_deadline_at": shutdown_deadline_at,
-            "boot_id": boot_id,
-            "web_enabled": !state.origin.is_empty(),
-            })))
+            Ok(Json(RemoteReadyResponse {
+                protocol_version,
+                min_protocol_version,
+                host_id,
+                workspace,
+                client_id,
+                capabilities,
+                accepting_mail,
+                shutdown_deadline_at,
+                boot_id,
+                web_enabled: !state.origin.is_empty(),
+            }))
         }
         _ => Err(BridgeError::UnexpectedResponse),
     }

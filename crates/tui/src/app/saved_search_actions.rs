@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn apply_saved_search_action(&mut self, action: Action) {
@@ -40,13 +40,13 @@ impl App {
         }
     }
 
-    pub(crate) fn queue_saved_search_dispatch(&mut self, mut requests: Vec<mxr_client::Command>) {
+    pub(crate) fn queue_saved_search_dispatch(&mut self, mut requests: Vec<mxr_sdk::Command>) {
         self.modals
             .pending_saved_search_dispatch
             .append(&mut requests);
     }
 
-    pub(crate) fn take_pending_saved_search_dispatch(&mut self) -> Vec<mxr_client::Command> {
+    pub(crate) fn take_pending_saved_search_dispatch(&mut self) -> Vec<mxr_sdk::Command> {
         std::mem::take(&mut self.modals.pending_saved_search_dispatch)
     }
 

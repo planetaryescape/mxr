@@ -1,9 +1,9 @@
 use super::*;
 use crate::app::state::{PassMenu, RecordFixPrompt, RECORD_KIND_CHIPS};
-use mxr_client::types::{RecordData, RecordEditData, RecordUndoData};
-use mxr_client::{ops, Command};
+use mxr_sdk::types::{RecordData, RecordEditData, RecordUndoData};
+use mxr_sdk::{ops, Command};
 
-pub(crate) const ARCHIVE_MODE: &str = mxr_client::types::ARCHIVE_GUIDE.mode;
+pub(crate) const ARCHIVE_MODE: &str = mxr_sdk::types::ARCHIVE_GUIDE.mode;
 
 fn copy_to_clipboard(text: &str) {
     #[cfg(all(not(test), target_os = "macos"))]
@@ -116,8 +116,8 @@ impl App {
 
     pub(crate) fn set_records_ledger(
         &mut self,
-        ledger: mxr_client::types::RecordLedgerData,
-        guide: Option<mxr_client::types::ModeGuideData>,
+        ledger: mxr_sdk::types::RecordLedgerData,
+        guide: Option<mxr_sdk::types::ModeGuideData>,
     ) {
         let page = &mut self.mailbox.records_page;
         page.ledger = Some(ledger);
@@ -132,7 +132,7 @@ impl App {
         }
     }
 
-    pub(crate) fn set_records_answer(&mut self, answer: mxr_client::types::RecordAnswerData) {
+    pub(crate) fn set_records_answer(&mut self, answer: mxr_sdk::types::RecordAnswerData) {
         let asked = self.mailbox.records_page.query.trim();
         if !asked.is_empty() && answer.query != asked {
             return;
@@ -171,7 +171,7 @@ impl App {
 
     pub(crate) fn set_record_subscriptions(
         &mut self,
-        data: mxr_client::types::RecordSubscriptionsData,
+        data: mxr_sdk::types::RecordSubscriptionsData,
     ) {
         self.mailbox.records_page.subscriptions = Some(data);
         if self.mailbox.records_page.showing_subscriptions() {
@@ -182,9 +182,7 @@ impl App {
         }
     }
 
-    pub(crate) fn selected_subscription(
-        &self,
-    ) -> Option<&mxr_client::types::RecordSubscriptionData> {
+    pub(crate) fn selected_subscription(&self) -> Option<&mxr_sdk::types::RecordSubscriptionData> {
         let page = &self.mailbox.records_page;
         if !page.showing_subscriptions() {
             return None;
@@ -513,8 +511,9 @@ impl App {
             .or_else(|| record.issuer.clone())
             .unwrap_or_default();
         let lead = match record.kind {
-            mxr_client::types::RecordKindData::Warranty
-            | mxr_client::types::RecordKindData::Order => "Claim warranty for",
+            mxr_sdk::types::RecordKindData::Warranty | mxr_sdk::types::RecordKindData::Order => {
+                "Claim warranty for"
+            }
             _ => "Follow up on",
         };
         self.mailbox.todo_page.prompt = Some(crate::app::TodoPromptState::new(
@@ -596,7 +595,7 @@ impl App {
         }
     }
 
-    pub(crate) fn show_file_preview(&mut self, preview: mxr_client::types::RecordChangeData) {
+    pub(crate) fn show_file_preview(&mut self, preview: mxr_sdk::types::RecordChangeData) {
         self.status_message = None;
         if let Some(menu) = self.mailbox.records_page.pass_menu.as_mut() {
             menu.preview = Some(preview);
@@ -667,7 +666,7 @@ impl App {
         }
     }
 
-    pub(crate) fn show_fix_preview(&mut self, preview: mxr_client::types::RecordChangeData) {
+    pub(crate) fn show_fix_preview(&mut self, preview: mxr_sdk::types::RecordChangeData) {
         if let Some(prompt) = self.mailbox.records_page.prompt.as_mut() {
             prompt.preview = Some(preview);
         }
@@ -680,7 +679,7 @@ impl App {
         }
     }
 
-    pub(crate) fn show_export(&mut self, export: mxr_client::types::RecordExportData) {
+    pub(crate) fn show_export(&mut self, export: mxr_sdk::types::RecordExportData) {
         self.status_message = None;
         if export.dry_run {
             self.mailbox.records_page.export_preview = Some(export);

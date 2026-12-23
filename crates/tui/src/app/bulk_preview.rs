@@ -1,7 +1,7 @@
 use super::*;
 use crate::ui::sanitize::one_line;
-use mxr_client::types::MutationCommand;
-use mxr_client::{ops, Command};
+use mxr_sdk::types::MutationCommand;
+use mxr_sdk::{ops, Command};
 use std::collections::HashSet;
 
 pub(crate) fn request_message_ids(request: &Command) -> Vec<MessageId> {

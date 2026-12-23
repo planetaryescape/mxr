@@ -247,11 +247,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
     showHighlights();
   }, [at, setAt, showHighlights]);
 
-  useLitReason(
-    item.source ? `${item.source} · Newsletters` : null,
-    null,
-    item.account_id,
-  );
+  useLitReason(item.source ? `${item.source} · Newsletters` : null, null, item.account_id);
   useShortcutScope("reading-reader");
   useScopeController("reading-reader", {
     ...moveCommands(() => ({

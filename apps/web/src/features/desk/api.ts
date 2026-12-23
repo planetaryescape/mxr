@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -28,9 +28,9 @@ export function deskKey(account: string | null, laneLimit = DESK_LANE_LIMIT) {
 }
 
 export function fetchDesk(account: string | null, laneLimit = DESK_LANE_LIMIT): Promise<Desk> {
-  const query = new URLSearchParams({ lane_limit: String(laneLimit) });
-  if (account) query.set("account", account);
-  return apiFetch<Desk>(`/api/v1/mail/desk?${query.toString()}`);
+  return mxr().get("/api/v1/mail/desk", {
+    params: { query: { lane_limit: laneLimit, account: account || undefined } },
+  });
 }
 
 export function useDeskQuery(laneLimit = DESK_LANE_LIMIT) {

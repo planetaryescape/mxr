@@ -200,6 +200,11 @@ Small sets and relevance scoring use Tantivy’s `TermSetQuery`. The [comparison
 **Rejected**: publishing each crate with its own semver contract. Loose version requirements between the five, which would let Cargo pair an SDK with a newer protocol crate that it does not compile against. Exact pins in the workspace manifest, which release-please would have to rewrite.
 **Where**: scripts/publish_crates.sh; `.github/workflows/release.yml` job `crates-io`; tests/workspace_boundaries.rs (the publish checks).
 
+### An app built on the SDK talks to the installed mxr
+**Chosen**: `mxr-config` picks the `mxr-dev` instance only in debug builds that enable its `dev-instance` feature. Every mxr crate that depends on `mxr-config` enables it, and `mxr-client` enables it for its own tests and examples only. A debug build of someone else's app therefore finds the installed mxr, and a debug build of mxr still stays away from real mail.
+**Rejected**: `cfg!(debug_assertions)` alone, which sent every `cargo run` of an SDK app to a `mxr-dev` daemon that does not exist (0.6.366). Asking SDK users to set `MXR_INSTANCE=mxr`.
+**Where**: crates/config/src/resolve.rs, `app_instance_name`; tests/workspace_boundaries.rs; scripts/sdk_consumer_test.sh.
+
 ### Subscription amounts within a small fraction are the same price
 **Chosen**: charges whose amounts are within a fixed fraction count as one price (card FX and rounding), and a price rise or cut counts as plausible within 60%.
 **Rejected**: exact amount equality, which splits one subscription into many on FX drift.

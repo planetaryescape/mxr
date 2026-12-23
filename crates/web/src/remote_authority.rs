@@ -1,9 +1,9 @@
 use axum::http::StatusCode;
-use mxr_client::{ClientError, IpcConnection};
 use mxr_core::RemoteSecret;
 use mxr_protocol::{
     ClientKind, IpcErrorKind, RemoteRequest, RemoteResponse, Request, Response, ResponseData,
 };
+use mxr_sdk::{ClientError, IpcConnection};
 use sha2::Digest;
 use std::{
     collections::HashMap,
@@ -454,7 +454,7 @@ mod tests {
                                 data: ResponseData::DaemonIdentity {
                                     protocol_version: IPC_PROTOCOL_VERSION,
                                     daemon_version: env!("CARGO_PKG_VERSION").into(),
-                                    daemon_build_id: mxr_client::current_daemon_build_id(),
+                                    daemon_build_id: mxr_sdk::current_daemon_build_id(),
                                     daemon_pid: 1,
                                 },
                             },

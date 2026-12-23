@@ -1,0 +1,405 @@
+namespace todos_native
+
+priv fn map_band(band: mxr_sdk.TodoBand) -> todos_shared.Band {
+    match band {
+        .Now => .Now
+        .ComingUp => .ComingUp
+        .Later => .Later
+        .Whenever => .Whenever
+        .Done => .Done
+    }
+}
+
+priv fn map_fields(move fields: Vec<mxr_sdk.TodoField>) -> Vec<todos_shared.FieldProvenance> {
+    let out: Vec<todos_shared.FieldProvenance> = []
+    for f in move fields {
+        out.push(todos_shared.FieldProvenance {
+            field: move f.field
+            source_label: move f.source_label
+            evidence: move f.evidence
+            checked: f.checked
+        })
+    }
+    move out
+}
+
+priv fn map_runway(move src: mxr_sdk.TodoRunway) -> todos_shared.TodoRunway {
+    let items: Vec<todos_shared.TodoItem> = []
+    for item in move src.items {
+        items.push(todos_shared.TodoItem {
+            id: move item.id
+            kind: move item.kind
+            title: move item.title
+            counterparty: move item.counterparty
+            person_label: move item.person_label
+            amount_display: move item.amount_display
+            when_label: move item.when_label
+            overdue: item.overdue
+            state: move item.state
+            origin: move item.origin
+            why: move item.why
+            next: move item.next
+            looks_done_reason: move item.looks_done_reason
+            action_label: move item.action_label
+            action_domain: move item.action_domain
+            source_message_id: move item.source_message_id
+            thread_id: move item.thread_id
+            source_date: move item.source_date
+            due_at: move item.due_at
+            runway_pct: item.runway_pct
+            user_touched: item.user_touched
+            band: map_band(item.band)
+            week_label: move item.week_label
+            fields: map_fields(move item.fields)
+        })
+    }
+    let header = if src.header.is_empty() {
+        "Things email asked you to do, ordered by when to act."
+    } else {
+        move src.header
+    }
+    todos_shared.TodoRunway {
+        header: move header
+        headline: move src.headline
+        empty_state: move src.empty_state
+        items: move items
+        now_count: src.now_count
+        coming_up_count: src.coming_up_count
+        later_count: src.later_count
+        whenever_count: src.whenever_count
+        done_count: src.done_count
+        catchup_count: src.catchup_count
+        expired_since_last_looked: src.expired_since_last_looked
+        next_surface_title: move src.next_surface_title
+        next_surface_label: move src.next_surface_label
+        scanned_messages: src.scanned_messages
+    }
+}
+
+priv fn map_important(move src: mxr_sdk.NowSummary) -> todos_shared.ImportantFeed {
+    let items: Vec<todos_shared.ImportantEmail> = []
+    for item in move src.breakthroughs {
+        items.push(todos_shared.ImportantEmail {
+            message_id: move item.message_id
+            thread_id: move item.thread_id
+            account_id: move item.account_id
+            sender_name: move item.sender_name
+            sender_email: move item.sender_email
+            subject: move item.subject
+            date: move item.date
+            home: move item.home
+            level: move item.level
+            why: move item.why
+            unread: item.unread
+            starred: item.starred
+        })
+    }
+    todos_shared.ImportantFeed {
+        headline: move src.headline
+        total: src.breakthrough_total
+        items: move items
+    }
+}
+
+priv fn join_addresses(addrs: Vec<mxr_sdk.EmailAddress>) -> str {
+    let parts: Vec<str> = []
+    let i: u64 = 0
+    while i < addrs.len() {
+        let formatted = addrs[i].display()
+        if !formatted.is_empty() {
+            parts.push(move formatted)
+        }
+        i += 1
+    }
+    std.text.join(parts, ", ")
+}
+
+priv fn todo_change_event(res: Result<mxr_sdk.TodoChange, mxr_sdk.MxrError>, fallback: str, scope: str) -> todos_shared.HostEvent {
+    match res {
+        .Ok(change) => {
+            let summary = if change.summary.is_empty() { fallback.clone() } else { change.summary.clone() }
+            .MutationDone {
+                summary: move summary
+                mutation_id: ""
+                scope: scope.clone()
+            }
+        }
+        .Err(err) => .HostError { message: err.message() }
+    }
+}
+
+priv fn mail_mutation_event(res: Result<mxr_sdk.MutationResult, mxr_sdk.MxrError>, fallback: str) -> todos_shared.HostEvent {
+    match res {
+        .Ok(mr) => {
+            let mid = match mr.mutation_id {
+                .Some(id) => id.clone()
+                .None => ""
+            }
+            .MutationDone {
+                summary: fallback.clone()
+                mutation_id: move mid
+                scope: "important"
+            }
+        }
+        .Err(err) => .HostError { message: err.message() }
+    }
+}
+
+priv fn ack_event(res: Result<(), mxr_sdk.MxrError>, summary: str, scope: str) -> todos_shared.HostEvent {
+    match res {
+        .Ok(_) => .MutationDone {
+            summary: summary.clone()
+            mutation_id: ""
+            scope: scope.clone()
+        }
+        .Err(err) => .HostError { message: err.message() }
+    }
+}
+
+pub fn execute_with_client(
+    mut client: mxr_sdk.Client,
+    move action: todos_shared.HostAction,
+) -> todos_shared.HostEvent needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+    match move action {
+        .FetchRunway => match client.get_todo_runway(.None, false) {
+            .Ok(runway) => .RunwayLoaded { runway: map_runway(move runway) }
+            .Err(err) => .HostError { message: err.message() }
+        }
+        .FetchImportant => match client.get_now(.None) {
+            .Ok(now) => .ImportantLoaded { feed: map_important(move now) }
+            .Err(err) => .ImportantFailed { message: err.message() }
+        }
+        .MarkDone { todo_id } => todo_change_event(
+            client.set_todo_state([move todo_id], .Done, false),
+            "Ticked off.",
+            "todos",
+        )
+        .MarkUndo { todo_id } => todo_change_event(
+            client.set_todo_state([move todo_id], .Undo, false),
+            "Reopened.",
+            "todos",
+        )
+        .Snooze { todo_id, when } => todo_change_event(
+            client.schedule_todo(todo_id, .Some(move when), false),
+            "Snoozed.",
+            "todos",
+        )
+        .ClearSnooze { todo_id } => todo_change_event(
+            client.schedule_todo(todo_id, .None, false),
+            "Cleared snooze.",
+            "todos",
+        )
+        .SetTodoDue { todo_id, due } => {
+            let trimmed = due.trim()
+            let fallback = if trimmed.is_empty() { "Deadline cleared." } else { "Deadline updated." }
+            let edits: Vec<mxr_sdk.TodoEdit> = [mxr_sdk.TodoEdit { field: "due", value: move trimmed }]
+            todo_change_event(client.update_todo(todo_id, edits, false), fallback, "todos")
+        }
+        .EditTodo { todo_id, title, due, amount, counterparty } => {
+            let edits: Vec<mxr_sdk.TodoEdit> = []
+            if !title.trim().is_empty() {
+                edits.push(mxr_sdk.TodoEdit { field: "title", value: title.trim() })
+            }
+            if !due.trim().is_empty() {
+                edits.push(mxr_sdk.TodoEdit { field: "due", value: due.trim() })
+            }
+            if !amount.trim().is_empty() {
+                edits.push(mxr_sdk.TodoEdit { field: "amount", value: amount.trim() })
+            }
+            if !counterparty.trim().is_empty() {
+                edits.push(mxr_sdk.TodoEdit { field: "counterparty", value: counterparty.trim() })
+            }
+            todo_change_event(client.update_todo(todo_id, edits, false), "Saved changes.", "todos")
+        }
+        .DismissPreview { todo_id } => {
+            match client.set_todo_state([todo_id.clone()], .Dismiss, true) {
+                .Ok(change) => {
+                    let summary = if change.summary.is_empty() {
+                        "Would mark this item as not a to-do."
+                    } else {
+                        move change.summary
+                    }
+                    .DismissPreviewReady {
+                        todo_id: move todo_id
+                        summary: move summary
+                    }
+                }
+                .Err(err) => .HostError { message: err.message() }
+            }
+        }
+        .DismissCommit { todo_id } => todo_change_event(
+            client.set_todo_state([move todo_id], .Dismiss, false),
+            "Dismissed.",
+            "todos",
+        )
+        .CorrectTodo { todo_id, reason } => {
+            let .Some(parsed) = mxr_sdk.TodoCorrectionReason.parse(reason) else {
+                return .HostError { message: "Unsupported correction reason '${reason}'." }
+            }
+            todo_change_event(client.correct_todo(todo_id, parsed, [], false), "Updated.", "todos")
+        }
+        .CreateTodoFromEmail { message_id, title, due } => {
+            let trimmed_due = due.trim()
+            let opt_due: Option<str> = if trimmed_due.is_empty() { .None } else { .Some(move trimmed_due) }
+            todo_change_event(
+                client.create_todo(message_id, title, .None, opt_due, false),
+                "Added to to-dos.",
+                "both",
+            )
+        }
+        .ArchiveEmail { message_id } => mail_mutation_event(
+            client.archive_messages([move message_id]),
+            "Archived.",
+        )
+        .ReadArchiveEmail { message_id } => mail_mutation_event(
+            client.read_and_archive_messages([move message_id]),
+            "Marked read and archived.",
+        )
+        .TrashEmail { message_id } => mail_mutation_event(
+            client.trash_messages([move message_id]),
+            "Moved to Trash.",
+        )
+        .MarkEmailRead { message_id, read } => mail_mutation_event(
+            client.set_messages_read([move message_id], read),
+            if read { "Marked read." } else { "Marked unread." },
+        )
+        .StarEmail { message_id, starred } => mail_mutation_event(
+            client.set_messages_starred([move message_id], starred),
+            if starred { "Starred." } else { "Removed star." },
+        )
+        .SnoozeEmail { message_id, until } => match client.snooze_message_phrase(message_id, until) {
+            .Ok(_) => .MutationDone {
+                summary: "Snoozed email."
+                mutation_id: ""
+                scope: "important"
+            }
+            .Err(err) => .HostError { message: err.message() }
+        }
+        .UnsnoozeEmail { message_id } => ack_event(
+            client.unsnooze_message(message_id),
+            "Unsnoozed email.",
+            "important",
+        )
+        .ReclassifyEmail { message_id, mode } => {
+            let .Some(parsed) = mxr_sdk.MailMode.parse(mode) else {
+                return .HostError { message: "Unsupported mail mode '${mode}'." }
+            }
+            match client.move_message(message_id, parsed, mxr_sdk.MoveMessageOptions {}) {
+                .Ok(outcome) => {
+                    let summary = if outcome.copy.is_empty() { "Reclassified email." } else { move outcome.copy }
+                    .MutationDone {
+                        summary: move summary
+                        mutation_id: ""
+                        scope: "both"
+                    }
+                }
+                .Err(err) => .HostError { message: err.message() }
+            }
+        }
+        .UndoMailMutation { mutation_id } => ack_event(
+            client.undo_mutation(mutation_id),
+            "Undid email action.",
+            "important",
+        )
+        .SavePrefs { dark, sound } => .PrefsLoaded { dark, sound }
+        .LoadEmail { todo_id, message_id, thread_id } => {
+            let subject = ""
+            let from = ""
+            let to = ""
+            let cc = ""
+            let date = ""
+            let snippet = ""
+            if !thread_id.is_empty() {
+                if client.get_thread(thread_id) is .Ok(detail) {
+                    let chosen: Option<u64> = .None
+                    let i: u64 = 0
+                    while i < detail.messages.len() {
+                        if detail.messages[i].id == message_id {
+                            chosen = .Some(i)
+                            break
+                        }
+                        if chosen is .None {
+                            chosen = .Some(i)
+                        }
+                        i += 1
+                    }
+                    if chosen is .Some(idx) {
+                        let m = detail.messages[idx]
+                        subject = m.subject.clone()
+                        from = m.from.display()
+                        to = join_addresses(m.to)
+                        cc = join_addresses(m.cc)
+                        date = m.date.clone()
+                        snippet = m.snippet.clone()
+                    }
+                }
+            }
+            let body = match client.get_message_body(message_id) {
+                .Ok(b) => {
+                    let readable = b.readable_text()
+                    if readable.is_empty() { snippet.clone() } else { move readable }
+                }
+                .Err(err) => {
+                    if snippet.is_empty() {
+                        return .EmailFailed { todo_id: move todo_id, message: err.message() }
+                    }
+                    snippet.clone()
+                }
+            }
+            .EmailLoaded {
+                doc: todos_shared.EmailDocument {
+                    todo_id: move todo_id
+                    message_id: move message_id
+                    subject: move subject
+                    from: move from
+                    to: move to
+                    cc: move cc
+                    date: move date
+                    body: move body
+                }
+            }
+        }
+    }
+}
+
+pub fn execute_action(
+    target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>,
+    mut client_slot: Option<mxr_sdk.Client>,
+    move action: todos_shared.HostAction,
+) -> todos_shared.HostEvent needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+    if client_slot is .None {
+        let target = match target_res {
+            .Ok(t) => t.clone()
+            .Err(err) => {
+                let msg = err.message()
+                return match action {
+                    .FetchImportant => .ImportantFailed { message: move msg }
+                    .LoadEmail { todo_id, .. } => .EmailFailed { todo_id: move todo_id, message: move msg }
+                    _ => .HostError { message: move msg }
+                }
+            }
+        }
+        match mxr_sdk.connect_with(mxr_sdk.ConnectOptions.for_target(move target)) {
+            .Ok(fresh) => {
+                let prev = std.mem.replace(mut client_slot, .Some(move fresh))
+                if move prev is .Some(old) { old.close() }
+            }
+            .Err(err) => {
+                let msg = err.message()
+                return match action {
+                    .FetchImportant => .ImportantFailed { message: move msg }
+                    .LoadEmail { todo_id, .. } => .EmailFailed { todo_id: move todo_id, message: move msg }
+                    _ => .HostError { message: move msg }
+                }
+            }
+        }
+    }
+    let taken = std.mem.replace(mut client_slot, .None)
+    let .Some(client) = move taken else {
+        return .HostError { message: "Could not connect to the mxr daemon." }
+    }
+    let ev = execute_with_client(mut client, move action)
+    let prev = std.mem.replace(mut client_slot, .Some(move client))
+    if move prev is .Some(old) { old.close() }
+    move ev
+}

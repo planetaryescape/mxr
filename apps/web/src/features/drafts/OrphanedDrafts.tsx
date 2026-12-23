@@ -34,10 +34,14 @@ function OutcomeRow({ reference }: { reference: SendReference }) {
         setPreview(null);
         await outcome.refetch();
       } else
-        setPreview({
-          evidence: result.recoverable ? (result.evidence_sha256 ?? undefined) : undefined,
-          reason: result.reason ?? "No definite non-submission evidence",
-        });
+        setPreview(
+          result.kind === "SendRecoveryPreview"
+            ? {
+                evidence: result.recoverable ? (result.evidence_sha256 ?? undefined) : undefined,
+                reason: result.reason,
+              }
+            : { reason: "No definite non-submission evidence" },
+        );
     } catch (error) {
       setRecoveryError(
         error instanceof Error

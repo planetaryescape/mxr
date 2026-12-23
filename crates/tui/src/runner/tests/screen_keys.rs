@@ -1,7 +1,7 @@
 use super::*;
 use crate::action::{action_allowed_in_context, UiContext};
 use crate::app::{AccountFormMode, AnalyticsView, AssistantFocus, RulesPanel, StorageMode};
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
@@ -282,7 +282,7 @@ fn every_screen_with_keys_is_probed() {
 
 #[test]
 fn u_on_deliveries_puts_back_the_parcel_just_closed_and_a_failure_is_said() {
-    use mxr_client::types::DeliveryData;
+    use mxr_sdk::types::DeliveryData;
     let mut app = App::new();
     let parcel = |name: &str| DeliveryData {
         id: mxr_core::DeliveryId::new(),

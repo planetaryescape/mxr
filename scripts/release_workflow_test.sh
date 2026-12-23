@@ -128,10 +128,10 @@ if grep -Fq 'cache: npm' "$desktop_workflow"; then
 fi
 
 publish_packages_workflow=".github/workflows/publish-packages.yml"
-if ! grep -Fq '"mxr-client-v*"' "$publish_packages_workflow" \
+if ! grep -Fq '"mxr-sdk-v*"' "$publish_packages_workflow" \
     || ! grep -Fq 'publish-npm:' "$publish_packages_workflow" \
     || ! grep -Fq 'id-token: write' "$publish_packages_workflow"; then
-    echo "Publish Packages workflow must publish mxr-client-v* tags with OIDC provenance." >&2
+    echo "Publish Packages workflow must publish mxr-sdk-v* tags with OIDC provenance." >&2
     exit 1
 fi
 
@@ -224,6 +224,16 @@ if ! jq -e '
 ' "$manifest_dir/latest.json" >/dev/null; then
     echo "generate_updater_manifest.sh produced an invalid per-platform latest.json mapping." >&2
     cat "$manifest_dir/latest.json" >&2
+    exit 1
+fi
+
+crates_io_job="$(sed -n '/^  crates-io:/,/^  homebrew:/p' "$workflow")"
+if [[ -z "$crates_io_job" ]]; then
+    echo "Release workflow must define the crates-io publish job." >&2
+    exit 1
+fi
+if ! grep -Fq 'RUSTC_WRAPPER: ""' <<<"$crates_io_job" && ! grep -Fq 'mozilla-actions/sccache-action' <<<"$crates_io_job"; then
+    echo "The crates-io job inherits RUSTC_WRAPPER=sccache from the workflow and must either clear RUSTC_WRAPPER or install sccache." >&2
     exit 1
 fi
 

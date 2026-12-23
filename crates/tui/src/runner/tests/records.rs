@@ -1,7 +1,7 @@
 use super::*;
 use crate::ui::records_lens::tests::{apple, dell, lisbon_answer, page};
-use mxr_client::types::{RecordChangeData, RecordEditData, RecordUndoData};
-use mxr_client::{ops, Command};
+use mxr_sdk::types::{RecordChangeData, RecordEditData, RecordUndoData};
+use mxr_sdk::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {
@@ -85,7 +85,7 @@ fn x_takes_a_record_out_at_once_and_u_brings_it_back() {
         dry_run: false,
         action: "dismiss".into(),
         records: Vec::new(),
-        message: mxr_client::types::archive_copy::NOT_A_RECORD.into(),
+        message: mxr_sdk::types::archive_copy::NOT_A_RECORD.into(),
         undo: Some(RecordUndoData {
             kind: "restore".into(),
             record_ids: vec!["rec_dell".into()],
@@ -109,7 +109,7 @@ fn the_export_previews_and_enter_writes_it() {
     app.apply(Action::RecordsExport);
     assert_eq!(app.mailbox.records_page.pending_export, Some(false));
     app.mailbox.records_page.pending_export = None;
-    app.show_export(mxr_client::types::RecordExportData {
+    app.show_export(mxr_sdk::types::RecordExportData {
         dry_run: true,
         rows: 2,
         totals: Vec::new(),

@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
@@ -15,7 +15,6 @@ import type { DeskRow } from "./api";
 
 type Schemas = components["schemas"];
 export type DeskDoneItem = Schemas["DeskDoneItemData"];
-type DeskDoneResponse = Extract<Schemas["ResponseData"], { kind: "DeskItemsResolved" }>;
 
 interface DeskDoneState {
   hidden: ReadonlySet<string>;
@@ -57,8 +56,7 @@ export async function markDeskDone(
   if (useSelection.getState().ids.size > 0) useSelection.getState().clear();
   const claim = claimUndo();
   try {
-    const result = await apiFetch<DeskDoneResponse>("/api/v1/mail/desk/done", {
-      method: "POST",
+    const result = await mxr().post("/api/v1/mail/desk/done", {
       body: { items: unique },
     });
     const failed = result.items.filter((item) => item.error);

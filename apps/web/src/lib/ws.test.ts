@@ -2,11 +2,10 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { DaemonEvent } from "@/api/events";
 import { resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
-import { DaemonEventClient, parseFrame, SseParser } from "./ws";
+import { DaemonEventClient } from "./ws";
 
 vi.mock("@/lib/tokenStorage", () => ({
   getBridgeBaseUrl: () => "http://127.0.0.1:7777",
-  getBridgeWsUrl: () => "ws://127.0.0.1:7777",
   getToken: () => "test-token",
   onTokenChange: () => () => {},
 }));
@@ -37,53 +36,6 @@ function sseResponse(
   });
 }
 
-describe("parseFrame", () => {
-  test("a SyncError frame reaches the handlers as a sync failure, not a lost bridge", () => {
-    const frame = parseFrame(
-      JSON.stringify({
-        event: "SyncError",
-        account_id: "a-1",
-        error: "Provider error: rate limited",
-      }),
-    );
-    expect(frame).toEqual({
-      kind: "event",
-      event: {
-        event: "SyncError",
-        type: "SyncError",
-        account_id: "a-1",
-        error: "Provider error: rate limited",
-      },
-    });
-  });
-});
-
-describe("SseParser", () => {
-  test("parses multi-chunk events, comments, ids, and reset notices", () => {
-    const parser = new SseParser();
-    const first = parser.feed(": ping\n\nid: boot-1:1\nevent: dae");
-    expect(first).toEqual([{ event: "comment", data: "ping", isComment: true }]);
-
-    const second = parser.feed(
-      'mon\ndata: {"event":"ContactsRefreshed"}\n\nevent: reset\nid: boot-2:0\ndata: {"cursor":"boot-2:0","reason":"cannot_calculate_changes"}\n\n',
-    );
-    expect(second).toEqual([
-      {
-        id: "boot-1:1",
-        event: "daemon",
-        data: '{"event":"ContactsRefreshed"}',
-        isComment: false,
-      },
-      {
-        id: "boot-2:0",
-        event: "reset",
-        data: '{"cursor":"boot-2:0","reason":"cannot_calculate_changes"}',
-        isComment: false,
-      },
-    ]);
-  });
-});
-
 describe("DaemonEventClient SSE transport", () => {
   const originalFetch = globalThis.fetch;
   const originalWebSocket = globalThis.WebSocket;
@@ -100,11 +52,10 @@ describe("DaemonEventClient SSE transport", () => {
   });
 
   test("streams SSE events, persists Last-Event-ID, and replays it on reconnect", async () => {
-    const seenHeaders: Array<Record<string, string>> = [];
+    const seenHeaders: Headers[] = [];
     const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
       async (_url, init) => {
-        const headers = (init?.headers ?? {}) as Record<string, string>;
-        seenHeaders.push({ ...headers });
+        seenHeaders.push(new Headers(init?.headers));
         if (seenHeaders.length === 1) {
           return sseResponse([
             'id: boot-1:7\nevent: daemon\ndata: {"event":"ContactsRefreshed"}\n\n',
@@ -126,7 +77,6 @@ describe("DaemonEventClient SSE transport", () => {
       expect(received).toHaveLength(1);
     });
     expect(received[0]?.type).toBe("ContactsRefreshed");
-    expect(client.getLastEventId()).toBe("boot-1:7");
     expect(window.sessionStorage.getItem("mxr.events.lastEventId:http://127.0.0.1:7777")).toBe(
       "boot-1:7",
     );
@@ -135,9 +85,11 @@ describe("DaemonEventClient SSE transport", () => {
     await vi.waitFor(() => {
       expect(received).toHaveLength(2);
     });
-    expect(seenHeaders[0]?.["Last-Event-ID"]).toBeUndefined();
-    expect(seenHeaders[1]?.["Last-Event-ID"]).toBe("boot-1:7");
-    expect(client.getLastEventId()).toBe("boot-1:8");
+    expect(seenHeaders[0]?.get("Last-Event-ID")).toBeNull();
+    expect(seenHeaders[1]?.get("Last-Event-ID")).toBe("boot-1:7");
+    expect(window.sessionStorage.getItem("mxr.events.lastEventId:http://127.0.0.1:7777")).toBe(
+      "boot-1:8",
+    );
     client.stop();
   });
 
@@ -158,10 +110,11 @@ describe("DaemonEventClient SSE transport", () => {
     });
     expect(received[0]).toEqual({
       type: "EventsLagged",
-      event: "EventsLagged",
       skipped: 0,
     });
-    expect(client.getLastEventId()).toBe("boot-2:12");
+    expect(window.sessionStorage.getItem("mxr.events.lastEventId:http://127.0.0.1:7777")).toBe(
+      "boot-2:12",
+    );
     client.stop();
   });
 

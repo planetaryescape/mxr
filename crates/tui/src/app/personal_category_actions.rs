@@ -1,6 +1,6 @@
 use super::*;
 use crate::ui::personal_category_picker::{CategoryNameAction, CategorySurface};
-use mxr_client::{ops, Command, Reply};
+use mxr_sdk::{ops, Command, Reply};
 
 const CATEGORY_MEMBERSHIP_CHUNK: usize = 40;
 
@@ -728,7 +728,7 @@ mod tests {
             false,
             None,
             Ok(Box::new(Reply::CategoryMembershipPreview {
-                preview: mxr_client::types::CategoryMembershipPreview {
+                preview: mxr_sdk::types::CategoryMembershipPreview {
                     effects: vec![],
                     category_ids: add_category_ids,
                     message_count: 2,

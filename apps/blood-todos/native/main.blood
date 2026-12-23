@@ -1,0 +1,219 @@
+namespace todos_native
+
+@derive(Copy, Eq)
+priv enum WinId {
+    Main
+    Launcher
+}
+
+priv const HOTKEY_LAUNCHER_ID: u32 = 1u32
+priv const MAC_VK_ANSI_T: u32 = 17u32
+
+priv fn app_shell(s: todos_shared.AppState, mut sh: ui.app.Shell<WinId, todos_shared.Msg>) {
+    let theme = if s.dark_mode { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    let base = ui.app.WindowSpec.standard(1160.0, 780.0)
+    let main_spec = ui.app.WindowSpec {
+        kind: .Standard {
+            initial_size: ui.app.Size { w: 1160.0, h: 780.0 }
+            min: .Some(ui.app.Size { w: 680.0, h: 560.0 })
+            close: .Hide
+            visible: s.main_open
+        }
+        theme: theme
+        capacity: 1280u64
+        ..base
+    }
+    let launcher_spec = ui.app.WindowSpec {
+        kind: .FloatingPanel {
+            size: ui.app.Size { w: 800.0, h: 540.0 }
+            min: .Some(ui.app.Size { w: 680.0, h: 420.0 })
+            focus: ui.PanelFocus.NonActivating
+            close: .Hide
+            visible: s.launcher_open
+        }
+        theme: theme
+        capacity: 1280u64
+        ..base
+    }
+    sh.window_with(.Main, "Email To-Dos", main_spec)
+    sh.window_with(.Launcher, "Email To-Dos Quick Launcher", launcher_spec)
+}
+
+priv fn app_draw(w: WinId, s: todos_shared.AppState, mut v: ui.View<todos_shared.Msg>) {
+    match w {
+        .Main => todos_shared.draw(s, mut v)
+        .Launcher => todos_shared.draw_launcher(s, mut v)
+    }
+}
+
+priv fn app_on(mut s: todos_shared.AppState, move msg: todos_shared.Msg, mut cmds: ui.Cmds<todos_shared.Msg>) {
+    todos_shared.on_mut(mut s, move msg, mut cmds)
+}
+
+priv fn fire_native_haptic(mut r: ui.app.Runner<WinId, todos_shared.Msg>, target: WinId, kind: todos_shared.HapticKind) needs { ui.WindowHost } {
+    let raw = match kind {
+        .None => return
+        .Alignment => ui.HAPTIC_ALIGNMENT
+        .LevelChange => ui.HAPTIC_LEVEL_CHANGE
+        .Generic => ui.HAPTIC_GENERIC
+    }
+    let _ = r.with_window(target) { mut sh =>
+        let _ = sh.haptic(raw)
+    }
+}
+
+priv fn reveal_keyboard_selection(mut r: ui.app.Runner<WinId, todos_shared.Msg>, mut state: todos_shared.AppState) {
+    if !state.reveal_selection && !state.cmd_reveal { return }
+    let target = if state.launcher_open { WinId.Launcher } else { WinId.Main }
+    let .Some(ix) = r.find_slot(target) else { return }
+    let leased = r.take_slot(ix)
+    if move leased is .Some(slot) {
+        defer r.restore_slot(ix, move slot)
+        todos_shared.reveal_selected_row(mut slot.session.scene, mut state)
+    }
+}
+
+priv fn latest_cue(first: todos_shared.FeedbackCue, ch: std.sync.Channel<todos_shared.FeedbackCue>) -> todos_shared.FeedbackCue {
+    let chosen = first
+    loop {
+        match ch.try_recv() {
+            .Ok(next) => {
+                if !(next is .Select) || chosen is .Select { chosen = next }
+            }
+            .Err(_) => break
+        }
+    }
+    chosen
+}
+
+priv fn send_actions(
+    move actions: Vec<todos_shared.HostAction>,
+    ch: std.sync.Channel<todos_shared.HostAction>,
+) needs { std.sys.Env, std.sys.Fs } {
+    for action in move actions {
+        if action is .SavePrefs { dark, sound } {
+            let _ = save_prefs(Prefs { dark, sound })
+        } else {
+            let _ = ch.try_send(move action)
+        }
+    }
+}
+
+priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks, ui.WindowHost } {
+    let daemon_target = mxr_sdk.discover_target(.None)
+    let sound_dir = prepare_sound_bank()
+    let req_ch = std.sync.Channel.new<todos_shared.HostAction>(64u64)
+    let resp_ch = std.sync.Channel.new<todos_shared.HostEvent>(64u64)
+    let sfx_ch = std.sync.Channel.new<todos_shared.FeedbackCue>(32u64)
+
+    let exit_code: u8 = 0u8
+    scope {
+        let worker = fork {
+            let worker_target = daemon_target.clone()
+            let client_slot: Option<mxr_sdk.Client> = .None
+            loop {
+                let act = try { req_ch.recv()? } catch {
+                    std.sync.ChannelClosed { .. } => break
+                }
+                let ev = execute_action(worker_target, mut client_slot, move act)
+                let _ = resp_ch.try_send(move ev)
+            }
+            if move client_slot is .Some(c) {
+                c.close()
+            }
+        }
+
+        let audio_worker = fork {
+            let opt_dir = sound_dir.clone()
+            loop {
+                let cue = try { sfx_ch.recv()? } catch {
+                    std.sync.ChannelClosed { .. } => break
+                }
+                if opt_dir is .Some(dir) {
+                    let _ = play_sound_cue(dir, latest_cue(cue, sfx_ch))
+                }
+            }
+        }
+
+        let state = todos_shared.AppState.new()
+        state.titlebar_inset = 36.0
+        if load_prefs() is .Some(saved) { state.apply_host_event(move saved) }
+        send_actions(state.take_actions(), req_ch)
+
+        let r = ui.app.Runner.open<WinId, todos_shared.Msg>()
+        defer r.close()
+        r.set_idle_wait_ms(40u64)
+        let hotkey_registered = false
+        let prev_launcher_open = state.launcher_open
+
+        while r.next(mut state, app_shell, app_draw, app_on) {
+            if !hotkey_registered {
+                let hyper = ui.Mods { cmd: true, shift: true, opt: true, ctrl: true }
+                let _ = r.with_window(.Main) { mut sh =>
+                    if sh.register_hotkey(HOTKEY_LAUNCHER_ID, MAC_VK_ANSI_T, hyper) {
+                        hotkey_registered = true
+                    }
+                }
+            }
+            let changed = state.launcher_open != prev_launcher_open
+            prev_launcher_open = state.launcher_open
+            loop {
+                match resp_ch.try_recv() {
+                    .Ok(ev) => {
+                        state.apply_host_event(move ev)
+                        changed = true
+                    }
+                    .Err(_) => break
+                }
+            }
+            let active_win = if state.launcher_open { WinId.Launcher } else { WinId.Main }
+            if state.launcher_open && state.launcher_focus_pending {
+                let _ = r.send(mut state, .Launcher, .BlurFocus, app_on)
+            }
+            if state.take_status_arm() {
+                let _ = r.send(mut state, active_win, .ArmStatusExpiry, app_on)
+            }
+            reveal_keyboard_selection(mut r, mut state)
+            send_actions(state.take_actions(), req_ch)
+            let cues = state.take_feedback()
+            let fi: u64 = 0
+            while fi < cues.len() {
+                let cue = cues[fi]
+                if state.haptics_enabled {
+                    fire_native_haptic(mut r, active_win, cue.haptic())
+                }
+                if state.sound_enabled {
+                    let _ = sfx_ch.try_send(cue)
+                }
+                fi += 1
+            }
+            if state.loading || state.important_loading || state.busy || !state.email_loading_id.is_empty() {
+                r.set_idle_wait_ms(40u64)
+            } else {
+                r.set_idle_wait_ms(300u64)
+            }
+            if changed {
+                r.invalidate_all()
+            }
+        }
+
+        if r.open_error_count() > 0u64 {
+            exit_code = 2u8
+        }
+        std.sync.Channel.close(req_ch)
+        std.sync.Channel.close(sfx_ch)
+        std.tasks.Task.join_ok(move worker)
+        std.tasks.Task.join_ok(move audio_worker)
+    }
+
+    std.sync.Channel.release(move req_ch)
+    std.sync.Channel.release(move resp_ch)
+    std.sync.Channel.release(move sfx_ch)
+    exit_code
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost } {
+        run_native_app()
+    }
+}

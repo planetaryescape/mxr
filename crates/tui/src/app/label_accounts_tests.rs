@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_fixtures::TestEnvelopeBuilder;
-use mxr_client::{ops, Command};
 use mxr_core::id::{AccountId, LabelId};
+use mxr_sdk::{ops, Command};
 
 fn label(account_id: &AccountId, name: &str, provider_id: &str) -> Label {
     Label {

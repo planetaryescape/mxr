@@ -1,0 +1,810 @@
+namespace todos_shared
+
+const SAMPLE_RUNWAY_JSON: str = """
+{
+  "header": "Things email asked you to do, ordered by when to act.",
+  "headline": "2 things need you. Pay council tax first.",
+  "empty_state": null,
+  "now": [
+    {
+      "id": "todo-bill-1",
+      "kind": "bill",
+      "title": "Pay council tax",
+      "counterparty": "Camden Council",
+      "amount": { "minor": 14200, "currency": "GBP", "display": "£142.00" },
+      "when_label": "act by Wed 7 Oct · due Fri 9 Oct",
+      "overdue": true,
+      "state": "open",
+      "origin": "rule",
+      "why": "Here because: payment due 9 October (rule).",
+      "next": "When the receipt arrives, the row says it looks done.",
+      "runway": 0.75,
+      "user_touched": false,
+      "source_message_id": "msg-101",
+      "thread_id": "thr-101",
+      "action": { "label": "Open email to pay", "domain": "camden.gov.uk" },
+      "fields": [
+        { "field": "due_at", "source_label": "a pattern in the email", "evidence": "payment due 9 October", "checked": true }
+      ]
+    }
+  ],
+  "coming_up": [
+    {
+      "week_start": "2026-10-12",
+      "label": "wk of 12 Oct",
+      "todos": [
+        {
+          "id": "todo-renew-2",
+          "kind": "renewal",
+          "title": "Renew car insurance",
+          "counterparty": "Admiral",
+          "when_label": "shows up Mon 12 Oct",
+          "overdue": false,
+          "state": "open",
+          "origin": "rule",
+          "why": "Renewal notice received.",
+          "user_touched": false,
+          "source_message_id": "msg-102",
+          "thread_id": "thr-102",
+          "fields": []
+        }
+      ]
+    }
+  ],
+  "later": [],
+  "whenever": [
+    {
+      "id": "todo-prom-3",
+      "kind": "promise",
+      "title": "Send slides to Priya",
+      "person_label": "you promised Priya",
+      "when_label": "no date",
+      "overdue": false,
+      "state": "open",
+      "origin": "model",
+      "why": "You wrote I will send the slides.",
+      "user_touched": true,
+      "fields": []
+    }
+  ],
+  "done_this_week": [
+    {
+      "id": "todo-done-4",
+      "kind": "verify",
+      "title": "Verify email address",
+      "when_label": "done",
+      "overdue": false,
+      "state": "done",
+      "origin": "rule",
+      "why": "Verification requested.",
+      "user_touched": false,
+      "fields": []
+    }
+  ],
+  "catchup_count": 3,
+  "expired_since_last_looked": 1,
+  "first_run": { "complete": true, "scanned": 420 }
+}
+"""
+
+test "parses mxr runway JSON across bands and filters by tab and search" {
+    let s = AppState.new()
+    assert s.take_actions().len() == 1
+    assert s.apply_host_event_json(std.bytes.of_str(SAMPLE_RUNWAY_JSON))
+    assert s.has_loaded
+    assert !s.loading
+    assert s.runway.now_count == 1
+    assert s.runway.coming_up_count == 1
+    assert s.runway.whenever_count == 1
+    assert s.runway.done_count == 1
+    assert s.runway.catchup_count == 3
+    assert s.open_count() == 3
+    assert s.selected_id == "todo-bill-1"
+    assert s.runway.items[0].thread_id == "thr-101"
+    assert s.runway.items[0].amount_display == "£142.00"
+    assert s.runway.items[0].fields.len() == 1
+
+    let _ = on(mut s, .SearchChanged { query: "priya" }, ui.Cmds.new<Msg>())
+    assert s.visible_indices().len() == 1
+    assert s.selected_id == "todo-prom-3"
+
+    let _ = on(mut s, .ClearSearch, ui.Cmds.new<Msg>())
+    let _ = on(mut s, .SelectTab { index: 5 }, ui.Cmds.new<Msg>())
+    assert s.visible_indices().len() == 1
+    assert s.selected_id == "todo-done-4"
+}
+
+test "two-step dismiss previews before committing exact todo id" {
+    let s = AppState.new()
+    let _ = s.take_actions()
+    assert s.apply_host_event_json(std.bytes.of_str(SAMPLE_RUNWAY_JSON))
+    let _ = s.take_actions()
+
+    let _ = on(mut s, .RequestDismissSelected, ui.Cmds.new<Msg>())
+    let first = s.take_actions()
+    assert first.len() == 1
+    assert encode_host_action_json(first[0]) == "{\"action\":\"dismiss_preview\",\"todo_id\":\"todo-bill-1\"}"
+
+    let prev_json = "{\"kind\":\"dismiss_preview\",\"todo_id\":\"todo-bill-1\",\"summary\":\"Would mark 1 as not a to-do.\"}"
+    assert s.apply_host_event_json(std.bytes.of_str(prev_json))
+    assert s.dismiss_preview is .Some(_)
+
+    let _ = on(mut s, .ConfirmDismiss, ui.Cmds.new<Msg>())
+    let second = s.take_actions()
+    assert second.len() == 2
+    assert encode_host_action_json(second[0]) == "{\"action\":\"dismiss_commit\",\"todo_id\":\"todo-bill-1\"}"
+    assert encode_host_action_json(second[1]) == "{\"action\":\"load_email\",\"todo_id\":\"todo-renew-2\",\"message_id\":\"msg-102\",\"thread_id\":\"thr-102\"}"
+}
+
+test "opening original email queues LoadEmail, caches document, and emits feedback" {
+    let s = AppState.new()
+    let _ = s.take_actions()
+    assert s.apply_host_event_json(std.bytes.of_str(SAMPLE_RUNWAY_JSON))
+    let init_actions = s.take_actions()
+    assert init_actions.len() == 2
+    assert encode_host_action_json(init_actions[0]) == "{\"action\":\"load_email\",\"todo_id\":\"todo-bill-1\",\"message_id\":\"msg-101\",\"thread_id\":\"thr-101\"}"
+    let _ = s.take_feedback()
+
+    let _ = on(mut s, .OpenEmailSheet, ui.Cmds.new<Msg>())
+    assert s.email_modal_open
+    let cues = s.take_feedback()
+    assert cues.len() == 1
+    assert cues[0] is .OpenEmail
+
+    let email_json = "{\"kind\":\"email\",\"todo_id\":\"todo-bill-1\",\"message_id\":\"msg-101\",\"subject\":\"Council Tax Bill\",\"from\":\"Camden <billing@camden.gov.uk>\",\"to\":\"BK <bk@example.com>\",\"cc\":\"Finance <fin@example.com>\",\"date\":\"2026-10-01\",\"body\":\"Please pay £142.00 by 9 October.\"}"
+    assert s.apply_host_event_json(std.bytes.of_str(email_json))
+    assert s.email_cache.contains("todo-bill-1")
+
+    let _ = on(mut s, .CancelDismiss, ui.Cmds.new<Msg>())
+    assert !s.email_modal_open
+}
+
+test "optimistic completion updates counters and emits Complete feedback" {
+    let s = AppState.new()
+    let _ = s.take_actions()
+    assert s.apply_host_event_json(std.bytes.of_str(SAMPLE_RUNWAY_JSON))
+    let _ = s.take_feedback()
+
+    assert s.effective_done_count() == 1
+    assert s.effective_open_count() == 3
+    let _ = on(mut s, .ToggleSelectedDone, ui.Cmds.new<Msg>())
+    assert s.effective_done_count() == 2
+    assert s.effective_open_count() == 2
+    let cues = s.take_feedback()
+    assert cues.len() == 1
+    assert cues[0] is .Complete
+}
+
+test "headless scene renders runway and modal and handles clicks" {
+    let s = AppState.new()
+    let _ = s.take_actions()
+    assert s.apply_host_event_json(std.bytes.of_str(SAMPLE_RUNWAY_JSON))
+    let _ = s.take_actions()
+
+    let w = ui.Scene.open<Msg>(512, 1120.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+    let refresh_id = ui.key("window_root").child("root").child("sidebar").child("rail_utils").child("u1").child("refresh")
+    w.input_with(mut s, .Activate { id: refresh_id }, draw, on)
+    assert s.loading
+    let actions = s.take_actions()
+    assert actions.len() == 2
+    assert actions[0] is .FetchRunway
+    assert actions[1] is .FetchImportant
+
+    let _ = on(mut s, .OpenEmailSheet, ui.Cmds.new<Msg>())
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.email_modal_open
+}
+
+test "parse_cat_body_text strips style blocks and HTML tags into readable prose" {
+    let raw = "{\"text_plain\":null,\"text_html\":\"<html><head><style>body{color:red}</style></head><body><h1>Sign-in alert</h1><p>We noticed a login &amp; sent this notice.</p></body></html>\"}"
+    let body = parse_cat_body_text(std.bytes.of_str(raw), "fallback")
+    assert body.contains("Sign-in alert")
+    assert body.contains("We noticed a login & sent this notice.")
+    assert !body.contains("color:red")
+}
+
+priv fn loaded_state() -> AppState {
+    let s = AppState.new()
+    let _ = s.take_actions()
+    let _ = s.apply_host_event_json(std.bytes.of_str(SAMPLE_RUNWAY_JSON))
+    let _ = s.take_actions()
+    let _ = s.take_feedback()
+    move s
+}
+
+priv fn send(mut s: AppState, move msg: Msg) {
+    let _ = on(mut s, move msg, ui.Cmds.new<Msg>())
+}
+
+priv fn push_json(mut s: AppState, text: str) -> bool {
+    s.apply_host_event_json(std.bytes.of_str(text))
+}
+
+test "dismiss hides the row, moves selection on and can be undone" {
+    let s = loaded_state()
+    send(mut s, .RequestDismissSelected)
+    assert push_json(mut s, "{\"kind\":\"dismiss_preview\",\"todo_id\":\"todo-bill-1\",\"summary\":\"Would mark 1.\"}")
+    send(mut s, .ConfirmDismiss)
+    assert s.visible_indices().len() == 2
+    assert s.selected_id == "todo-renew-2"
+    let _ = s.take_actions()
+
+    s.apply_host_event(.MutationDone { summary: "Dismissed.", mutation_id: "", scope: "todos" })
+    assert s.undo_id == "todo-bill-1"
+    send(mut s, .UndoLast)
+    let actions = s.take_actions()
+    assert encode_host_action_json(actions[actions.len() - 1]) == "{\"action\":\"undo\",\"todo_id\":\"todo-bill-1\"}"
+    s.apply_host_event(.MutationDone { summary: "Reopened.", mutation_id: "", scope: "todos" })
+    assert push_json(mut s, SAMPLE_RUNWAY_JSON)
+    assert s.selected_id == "todo-bill-1"
+    assert s.undo_id.is_empty()
+}
+
+test "a list that arrives while a change is saving keeps the tick" {
+    let s = loaded_state()
+    send(mut s, .ToggleSelectedDone)
+    assert s.busy
+    assert push_json(mut s, SAMPLE_RUNWAY_JSON)
+    assert s.is_item_done(s.runway.items[0])
+    assert s.effective_open_count() == 2
+}
+
+test "a failed change puts the to-do back and says so" {
+    let s = loaded_state()
+    send(mut s, .ToggleSelectedDone)
+    s.apply_host_event(.HostError { message: "Could not save that." })
+    assert !s.busy
+    assert !s.is_item_done(s.runway.items[0])
+    assert s.status_message == "Could not save that."
+    assert s.undo_id.is_empty()
+}
+
+test "a first load that fails shows the reason instead of an empty list" {
+    let s = AppState.new()
+    s.apply_host_event(.HostError { message: "mxr is not running." })
+    assert !s.has_loaded
+    assert !s.loading
+    assert s.load_error == "mxr is not running."
+}
+
+test "an email that fails to open can be tried again" {
+    let s = loaded_state()
+    send(mut s, .OpenEmailSheet)
+    let _ = s.take_actions()
+    assert push_json(mut s, "{\"kind\":\"email_error\",\"todo_id\":\"todo-bill-1\",\"message\":\"message not found\"}")
+    assert s.email_errors.contains("todo-bill-1")
+    assert s.email_loading_id.is_empty()
+    send(mut s, .RetryEmail)
+    let actions = s.take_actions()
+    assert actions.len() == 1
+    assert actions[0] is .LoadEmail { todo_id: _, message_id: _, thread_id: _ }
+}
+
+test "unknown host events are refused and leave the list alone" {
+    let s = loaded_state()
+    assert !push_json(mut s, "{\"kind\":\"something_new\"}")
+    assert !push_json(mut s, "{}")
+    assert s.runway.items.len() == 4
+}
+
+test "a status message expires only for the message that armed it" {
+    let s = loaded_state()
+    s.set_status("First.", .Ok)
+    let first = s.status_generation
+    s.set_status("Second.", .Ok)
+    send(mut s, .ExpireStatus { generation: first })
+    assert s.status_message == "Second."
+    send(mut s, .ExpireStatus { generation: s.status_generation })
+    assert s.status_message.is_empty()
+}
+
+test "clearing the last open to-do plays the all clear cue once" {
+    let s = loaded_state()
+    for id in ["todo-bill-1", "todo-renew-2"] {
+        s.optimistic_done.insert(id.clone(), true)
+    }
+    s.selected_id = "todo-prom-3"
+    send(mut s, .ToggleSelectedDone)
+    let cues = s.take_feedback()
+    assert cues.len() == 1
+    assert cues[0] is .AllClear
+}
+
+test "saved theme and sound settings are restored and saved" {
+    let s = loaded_state()
+    assert push_json(mut s, "{\"kind\":\"prefs\",\"dark\":false,\"sound\":false}")
+    assert !s.dark_mode
+    assert !s.sound_enabled
+    send(mut s, .ToggleTheme)
+    let actions = s.take_actions()
+    assert actions.len() == 1
+    assert encode_host_action_json(actions[0]) == "{\"action\":\"save_prefs\",\"dark\":true,\"sound\":false}"
+}
+
+test "email text joins wrapped lines, keeps lists and shortens links" {
+    let parts = email_paragraphs("Hello,\n\nThis is a longer sentence that the sending mail program wrapped at\na fixed width.\n\n1 High Street\nLondon\n\n- One\n- Two\n\nhttps://example.com/a/very/long/path/that/keeps/going/on/and/on?utm_source=email&id=1234567890")
+    assert parts[0] == "Hello,"
+    assert parts[1] == "This is a longer sentence that the sending mail program wrapped at a fixed width."
+    assert parts[2] == "1 High Street"
+    assert parts[3] == "London"
+    assert parts[4] == "- One"
+    assert parts[5] == "- Two"
+    assert parts[6].starts_with("https://example.com/")
+    assert parts[6].len() < 48
+}
+
+test "evidence marks the paragraph it came from and ignores the sender name" {
+    let parts = email_paragraphs("Dear resident,\n\nPayment due 9 October.\n\nCamden Council")
+    let marks = evidence_matches(parts, [
+        FieldProvenance { field: "due_at", evidence: "payment due 9 October" }
+        FieldProvenance { field: "counterparty", evidence: "Camden Council" }
+    ])
+    assert !marks[0]
+    assert marks[1]
+    assert !marks[2]
+}
+
+test "email header helpers read dates and addresses" {
+    assert format_email_date("2026-10-01T09:14:00Z") == "Thu 1 Oct 2026, 09:14 UTC"
+    assert format_short_email_date("2026-10-01T09:14:00Z") == "1 Oct · 09:14"
+    assert format_email_date("yesterday") == "yesterday"
+    let (name, address) = split_address("Camden Council <billing@camden.gov.uk>")
+    assert name == "Camden Council"
+    assert address == "billing@camden.gov.uk"
+    assert reason_text("Here because: payment due 9 October (rule).") == "Payment due 9 October."
+}
+
+test "HTML entities are decoded in email text" {
+    let raw = "{\"text_plain\":null,\"text_html\":\"<p>Caf&eacute; &#8217;til &#x32;am &lt;b&gt;</p>\"}"
+    let body = parse_cat_body_text(std.bytes.of_str(raw), "")
+    assert body.contains("’til 2am <b>")
+}
+
+test "line estimate grows as the column narrows" {
+    let text = "If you have already paid, please ignore this message."
+    assert estimate_lines(text, 2000.0, 13.0) == 1
+    assert estimate_lines(text, 160.0, 13.0) > estimate_lines(text, 300.0, 13.0)
+    assert estimate_lines("", 100.0, 13.0) == 1
+}
+
+test "letters are shortcuts only when no field has focus" {
+    let s = loaded_state()
+    let w = ui.Scene.open<Msg>(768, 1120.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Key { key: .Char { ch: 106u32 }, mods: ui.Mods {} }, draw, on)
+    assert s.selected_id == "todo-renew-2"
+
+    w.input_with(mut s, .Key { key: .Char { ch: 47u32 }, mods: ui.Mods {} }, draw, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert w.eph.focus == search_id()
+    w.input_with(mut s, .Commit { text: "e" }, draw, on)
+    assert s.search == "e"
+    assert !s.busy
+
+    w.input_with(mut s, .Key { key: .Escape, mods: ui.Mods {} }, draw, on)
+    assert s.search.is_empty()
+    assert w.eph.focus.is_none()
+}
+
+test "every state draws at wide and narrow sizes in both themes" {
+    for dark in [true, false] {
+        for size in [ui.Size { w: 1160.0, h: 780.0 }, ui.Size { w: 700.0, h: 640.0 }, ui.Size { w: 390.0, h: 700.0 }] {
+            let s = AppState.new()
+            s.dark_mode = dark
+            let w = ui.Scene.open<Msg>(768, size.w, size.h)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            s = loaded_state()
+            s.dark_mode = dark
+            send(mut s, .OpenEmailSheet)
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert w.rect_of(reader_close_id()) is .Some(_)
+            send(mut s, .CloseEmailSheet)
+            send(mut s, .SearchChanged { query: "zzz" })
+            s.set_status("Updated.", .Ok)
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert s.visible_indices().is_empty()
+        }
+    }
+}
+
+test "resizing the window lays the page out again" {
+    let s = loaded_state()
+    let w = ui.Scene.open<Msg>(768, 1160.0, 780.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Resize { width: 560.0, height: 780.0 }, draw, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let .Some(field) = w.rect_of(search_id()) else { assert false; return }
+    assert field.x < 100.0
+}
+
+const SAMPLE_IMPORTANT_EVENT_JSON: str = """
+{
+  "kind": "important",
+  "important": {
+    "headline": "2 important emails need a look.",
+    "breakthrough_total": 14,
+    "breakthroughs": [
+      {
+        "account_id": "acc-1",
+        "message_id": "imp-msg-1",
+        "thread_id": "imp-thr-1",
+        "sender_email": "security@bank.example",
+        "sender_name": "First Bank",
+        "subject": "Unusual card payment",
+        "date": "2026-10-08T10:15:00Z",
+        "home": "updates",
+        "level": "urgent",
+        "why": "Security alert requesting immediate confirmation.",
+        "unread": true
+      },
+      {
+        "account_id": "acc-1",
+        "message_id": "imp-msg-2",
+        "thread_id": "imp-thr-2",
+        "sender_email": "priya@studio.example",
+        "sender_name": null,
+        "subject": "Contract draft for review",
+        "date": "2026-10-07T16:40:00Z",
+        "home": "messages",
+        "level": "important",
+        "why": "Direct email from Priya waiting for a reply.",
+        "unread": false
+      }
+    ]
+  }
+}
+"""
+
+test "important emails view parses feed, switches views, searches and guards todo actions" {
+    let s = loaded_state()
+    assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+    assert s.important_loaded
+    assert !s.important_loading
+    assert s.important.total == 14
+    assert s.important.items.len() == 2
+    assert s.important.items[0].level == "urgent"
+    assert s.important.items[1].sender_name == ""
+
+    send(mut s, .SelectView { index: 1 })
+    assert s.view is .Important
+    assert s.selected_important_id == "imp-msg-1"
+    let load_acts = s.take_actions()
+    assert load_acts.len() == 1
+    assert encode_host_action_json(load_acts[0]) == "{\"action\":\"load_email\",\"todo_id\":\"imp-msg-1\",\"message_id\":\"imp-msg-1\",\"thread_id\":\"imp-thr-1\"}"
+    assert push_json(mut s, "{\"kind\":\"email\",\"todo_id\":\"imp-msg-1\",\"message_id\":\"imp-msg-1\",\"subject\":\"Unusual card payment\",\"from\":\"First Bank <security@bank.example>\",\"to\":\"BK <bk@example.com>\",\"date\":\"2026-10-08T10:15:00Z\",\"body\":\"Did you approve a £420 payment?\"}")
+
+    send(mut s, .ToggleSelectedDone)
+    assert !s.busy
+    assert s.take_actions().is_empty()
+
+    send(mut s, .SelectNext)
+    assert s.selected_important_id == "imp-msg-2"
+    let next_acts = s.take_actions()
+    assert next_acts.len() == 1
+    assert encode_host_action_json(next_acts[0]) == "{\"action\":\"load_email\",\"todo_id\":\"imp-msg-2\",\"message_id\":\"imp-msg-2\",\"thread_id\":\"imp-thr-2\"}"
+
+    send(mut s, .SearchChanged { query: "bank" })
+    assert s.visible_important_indices().len() == 1
+    assert s.selected_important_id == "imp-msg-1"
+    assert s.take_actions().is_empty()
+
+    send(mut s, .CreateTodoFromSelectedImportant)
+    assert s.busy
+    let add_acts = s.take_actions()
+    assert add_acts.len() == 1
+    assert encode_host_action_json(add_acts[0]) == "{\"action\":\"add_todo\",\"message_id\":\"imp-msg-1\",\"title\":\"Unusual card payment\",\"due\":\"\"}"
+}
+
+test "optimistic mutations never block chained actions and roll back on error" {
+    let s = loaded_state()
+    send(mut s, .ToggleDone { index: 0 })
+    send(mut s, .ToggleDone { index: 1 })
+    assert s.in_flight == 2
+    assert s.effective_open_count() == 1
+    assert s.take_actions().len() == 2
+
+    s.apply_host_event(.MutationDone { summary: "Ticked off.", mutation_id: "", scope: "todos" })
+    assert s.in_flight == 1
+    assert s.take_actions().is_empty()
+
+    s.apply_host_event(.HostError { message: "Network failed." })
+    assert s.in_flight == 0
+    assert !s.busy
+    assert s.effective_open_count() == 3
+}
+
+test "optimistic todo edit, snooze with undo, and correction work via keyboard" {
+    let s = loaded_state()
+    send(mut s, .OpenEditTodo)
+    assert s.overlay is .EditTodo
+    send(mut s, .EditTitleChanged { text: "Pay Camden council tax" })
+    send(mut s, .EditDueChanged { text: "fri" })
+    send(mut s, .SubmitEditTodo)
+    assert s.overlay is .None
+    assert s.effective_todo(s.runway.items[0]).title == "Pay Camden council tax"
+    let edit_acts = s.take_actions()
+    assert edit_acts.len() == 1
+    assert encode_host_action_json(edit_acts[0]).contains("\"action\":\"edit_todo\"")
+
+    send(mut s, .OpenSnoozePicker)
+    assert s.overlay is .SnoozePicker
+    send(mut s, .SnoozeCustomChanged { text: "next mon" })
+    send(mut s, .SubmitCustomSnooze)
+    assert s.is_todo_hidden("todo-bill-1")
+    assert s.selected_id == "todo-renew-2"
+    let snooze_acts = s.take_actions()
+    assert encode_host_action_json(snooze_acts[0]) == "{\"action\":\"snooze\",\"todo_id\":\"todo-bill-1\",\"when\":\"next mon\"}"
+
+    send(mut s, .UndoLast)
+    assert !s.is_todo_hidden("todo-bill-1")
+    let undo_acts = s.take_actions()
+    assert encode_host_action_json(undo_acts[0]) == "{\"action\":\"clear_snooze\",\"todo_id\":\"todo-bill-1\"}"
+
+    send(mut s, .OpenCorrectTodo)
+    assert s.overlay is .CorrectTodo
+    send(mut s, .CommitCorrectTodo { reason: "not-mine" })
+    let corr_acts = s.take_actions()
+    assert encode_host_action_json(corr_acts[0]) == "{\"action\":\"correct_todo\",\"todo_id\":\"todo-renew-2\",\"reason\":\"not-mine\"}"
+}
+
+test "optimistic important email archive, star, read, snooze, trash and undo" {
+    let s = loaded_state()
+    assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+    send(mut s, .SelectView { index: 1 })
+    let _ = s.take_actions()
+
+    send(mut s, .ToggleSelectedEmailStar)
+    assert s.is_email_starred(s.important.items[0])
+    send(mut s, .ToggleSelectedEmailRead)
+    assert !s.is_email_unread(s.important.items[0])
+    let _ = s.take_actions()
+
+    send(mut s, .ArchiveSelectedEmail)
+    assert s.is_email_hidden("imp-msg-1")
+    assert s.selected_important_id == "imp-msg-2"
+    assert s.effective_important_total() == 13
+    let arch_acts = s.take_actions()
+    assert encode_host_action_json(arch_acts[0]) == "{\"action\":\"archive_email\",\"message_id\":\"imp-msg-1\"}"
+
+    assert push_json(mut s, "{\"kind\":\"mutation\",\"summary\":\"Archived.\",\"mutation_id\":\"mut-42\",\"scope\":\"important\"}")
+    let _ = s.take_actions()
+    send(mut s, .UndoLast)
+    assert !s.is_email_hidden("imp-msg-1")
+    let undo_acts = s.take_actions()
+    assert encode_host_action_json(undo_acts[0]) == "{\"action\":\"undo_mail\",\"mutation_id\":\"mut-42\"}"
+
+    send(mut s, .RequestTrashSelectedEmail)
+    assert s.overlay is .TrashConfirm
+    send(mut s, .ConfirmTrashSelectedEmail)
+    assert s.overlay is .None
+    assert s.is_email_hidden("imp-msg-1")
+    let trash_acts = s.take_actions()
+    assert encode_host_action_json(trash_acts[0]) == "{\"action\":\"trash_email\",\"message_id\":\"imp-msg-1\"}"
+}
+
+test "command palette filters commands, runs selected action and overlays render cleanly" {
+    let s = loaded_state()
+    assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+    let w = ui.Scene.open<Msg>(1024, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+
+    send(mut s, .OpenCommandPalette)
+    assert s.overlay is .CommandPalette
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    send(mut s, .CommandQueryChanged { query: "important" })
+    send(mut s, .CommandRunSelected)
+    assert s.overlay is .None
+    assert s.view is .Important
+
+    for ov in [OverlayMode.Shortcuts, OverlayMode.SnoozePicker, OverlayMode.AddTodoSheet, OverlayMode.TrashConfirm] {
+        s.overlay = ov
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+    send(mut s, .SelectView { index: 0 })
+    for ov in [OverlayMode.EditTodo, OverlayMode.CorrectTodo] {
+        s.overlay = ov
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+}
+
+test "sidebar shortcuts cycle through all views and thread meta parses cc" {
+    let s = loaded_state()
+    assert s.view is .Todos
+    assert s.tab is .AllOpen
+    send(mut s, .SidebarNext)
+    assert s.tab is .Now
+    send(mut s, .SidebarPrev)
+    assert s.tab is .AllOpen
+    send(mut s, .SidebarPrev)
+    assert s.view is .Important
+    send(mut s, .SidebarNext)
+    assert s.view is .Todos
+    assert s.tab is .AllOpen
+
+    let thread_json = """
+{"messages":[{"id":"m1","subject":"Check meter","from":{"name":"Octopus","email":"hello@octopus.energy"},"to":[{"name":"BK","email":"bk@example.com"},{"name":"Partner","email":"p@example.com"}],"cc":[{"name":"Support","email":"sup@example.com"}],"date":"2026-12-17T14:22:00Z","snippet":"Please confirm"}]}
+"""
+    let meta = try { parse_thread_message_meta(std.bytes.of_str(thread_json), "m1")? } catch { std.json.Bad { .. } => ThreadMessageMeta {} }
+    assert meta.from == "Octopus <hello@octopus.energy>"
+    assert meta.to == "BK <bk@example.com>, Partner <p@example.com>"
+    assert meta.cc == "Support <sup@example.com>"
+    assert meta.date == "2026-12-17T14:22:00Z"
+
+    send(mut s, .QuickSnooze { when: "tonight" })
+    let q_acts = s.take_actions()
+    assert encode_host_action_json(q_acts[0]) == "{\"action\":\"snooze\",\"todo_id\":\"todo-bill-1\",\"when\":\"tonight\"}"
+    assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+    send(mut s, .SelectView { index: 1 })
+    let _ = s.take_actions()
+    send(mut s, .QuickSnooze { when: "next week" })
+    let m_acts = s.take_actions()
+    assert encode_host_action_json(m_acts[0]) == "{\"action\":\"snooze_email\",\"message_id\":\"imp-msg-1\",\"until\":\"next week\"}"
+}
+
+test "deadline picker updates deadline optimistically, undoes and toast counts down" {
+    let s = loaded_state()
+    send(mut s, .OpenDeadlinePicker)
+    assert s.overlay is .DeadlinePicker
+    send(mut s, .SetSelectedDeadline { due: "fri" })
+    assert s.overlay is .None
+    assert s.effective_todo(s.runway.items[0]).when_label == "due fri"
+    assert s.status_remaining_secs == 6
+    assert s.status_message.contains("Deadline set to fri")
+    let acts = s.take_actions()
+    assert encode_host_action_json(acts[0]) == "{\"action\":\"set_todo_due\",\"todo_id\":\"todo-bill-1\",\"due\":\"fri\"}"
+
+    let gen = s.status_generation
+    send(mut s, .TickStatus { generation: gen })
+    assert s.status_remaining_secs == 5
+    for _ in 0..5u64 {
+        send(mut s, .TickStatus { generation: gen })
+    }
+    assert s.status_message.is_empty()
+    assert s.status_remaining_secs == 0
+
+    send(mut s, .SetSelectedDeadline { due: "tomorrow" })
+    let _ = s.take_actions()
+    send(mut s, .UndoLast)
+    let undo_acts = s.take_actions()
+    assert encode_host_action_json(undo_acts[0]) == "{\"action\":\"set_todo_due\",\"todo_id\":\"todo-bill-1\",\"due\":\"\"}"
+
+    let w = ui.Scene.open<Msg>(1024, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    s.overlay = .DeadlinePicker
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+test "mini launcher toggles, switches views, renders and closes on escape" {
+    let s = loaded_state()
+    s.titlebar_inset = 36.0
+    assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+    assert !s.launcher_open
+    send(mut s, .ToggleLauncher)
+    assert s.launcher_open
+    assert s.launcher_focus_pending
+
+    let w = ui.Scene.open<Msg>(1280, 800.0, 540.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_launcher)
+    assert w.eph.focus.is_none()
+
+    w.input_with(mut s, .Key { key: .Char { ch: 106u32 }, mods: ui.Mods {} }, draw_launcher, on)
+    assert s.selected_id == "todo-renew-2"
+    w.input_with(mut s, .Key { key: .Char { ch: 108u32 }, mods: ui.Mods {} }, draw_launcher, on)
+    assert s.inspector_tab == 1
+    w.input_with(mut s, .Key { key: .Char { ch: 104u32 }, mods: ui.Mods {} }, draw_launcher, on)
+    assert s.inspector_tab == 0
+
+    w.input_with(mut s, .Key { key: .Char { ch: 47u32 }, mods: ui.Mods {} }, draw_launcher, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_launcher)
+    assert w.eph.focus == launcher_search_id(false)
+    w.input_with(mut s, .Key { key: .Enter, mods: ui.Mods {} }, draw_launcher, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_launcher)
+    assert w.eph.focus.is_none()
+
+    let ws = loaded_state()
+    ws.titlebar_inset = 0.0
+    send(mut ws, .ToggleLauncher)
+    let ww = ui.Scene.open<Msg>(1280, 1160.0, 780.0)
+    let _ = ww.step_with(ws, mut sh, ui.OutlineText {}, draw)
+    assert ww.eph.focus.is_none()
+    ww.input_with(mut ws, .Key { key: .Char { ch: 47u32 }, mods: ui.Mods {} }, draw, on)
+    let _ = ww.step_with(ws, mut sh, ui.OutlineText {}, draw)
+    assert ww.eph.focus == launcher_search_id(true)
+
+    send(mut s, .SwitchLauncherView)
+    assert s.view is .Important
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_launcher)
+
+    send(mut s, .SearchChanged { query: "bank" })
+    send(mut s, .CloseLauncher)
+    assert s.launcher_open
+    assert s.search.is_empty()
+
+    send(mut s, .CloseLauncher)
+    assert !s.launcher_open
+}
+
+test "important emails view renders at wide and narrow sizes in both themes" {
+    for dark in [true, false] {
+        for size in [ui.Size { w: 1160.0, h: 780.0 }, ui.Size { w: 390.0, h: 700.0 }] {
+            let s = loaded_state()
+            s.dark_mode = dark
+            assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+            send(mut s, .SelectView { index: 1 })
+            let _ = push_json(mut s, "{\"kind\":\"email\",\"todo_id\":\"imp-msg-1\",\"message_id\":\"imp-msg-1\",\"subject\":\"Unusual card payment\",\"from\":\"First Bank <security@bank.example>\",\"to\":\"BK <bk@example.com>\",\"date\":\"2026-10-08T10:15:00Z\",\"body\":\"Did you approve a £420 payment?\"}")
+            let w = ui.Scene.open<Msg>(768, size.w, size.h)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            send(mut s, .OpenEmailSheet)
+            w.invalidate()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+            assert w.rect_of(reader_close_id()) is .Some(_)
+        }
+    }
+}
+
+test "important load failure shows error state and clears on recovery" {
+    let s = loaded_state()
+    send(mut s, .SelectView { index: 1 })
+    let _ = s.take_actions()
+    assert push_json(mut s, "{\"kind\":\"important_error\",\"message\":\"gateway offline\"}")
+    assert s.important_error == "Gateway offline"
+    assert !s.important_loading
+    let w = ui.Scene.open<Msg>(768, 1080.0, 720.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+    assert s.important_error.is_empty()
+}
+
+test "fast undo works before host returns mail mutation id" {
+    let s = loaded_state()
+    assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+    send(mut s, .SelectView { index: 1 })
+    let _ = s.take_actions()
+
+    send(mut s, .ArchiveSelectedEmail)
+    assert s.is_email_hidden("imp-msg-1")
+    assert s.can_undo()
+    let _ = s.take_actions()
+
+    send(mut s, .UndoLast)
+    assert !s.is_email_hidden("imp-msg-1")
+    assert s.selected_important_id == "imp-msg-1"
+    assert s.pending_undo_requested
+
+    assert push_json(mut s, "{\"kind\":\"mutation\",\"summary\":\"Archived.\",\"mutation_id\":\"mut-99\",\"scope\":\"important\"}")
+    assert !s.pending_undo_requested
+    let acts = s.take_actions()
+    assert acts.len() >= 1
+    assert encode_host_action_json(acts[0]) == "{\"action\":\"undo_mail\",\"mutation_id\":\"mut-99\"}"
+}
+
+test "optimistic added todo appears in both counts and visible list and cleans classifier copy" {
+    let s = loaded_state()
+    assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+    let before_open = s.effective_open_count()
+    let before_vis = s.visible_indices().len()
+    send(mut s, .SelectView { index: 1 })
+    let _ = s.take_actions()
+    send(mut s, .OpenAddTodoSheet)
+    send(mut s, .AddTitleChanged { text: "Verify card payment" })
+    send(mut s, .AddDueChanged { text: "today" })
+    send(mut s, .SubmitAddTodo)
+    assert s.effective_open_count() == before_open + 1
+    assert s.visible_indices().len() == before_vis + 1
+    let cleaned = reason_text("Created automatically: verified origin tm.openai.com and receiver handling age")
+    assert cleaned == "Detected from a trusted sender you regularly receive mail from."
+}

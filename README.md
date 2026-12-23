@@ -133,7 +133,7 @@ Use Todos for deadlines, Newsletters for reading and Records for receipts.
 | --- | --- |
 | See who needs a reply and which tasks are due | [Now](https://mxr.sh/guides/your-day/) and [Raycast widgets](https://mxr.sh/guides/raycast/#add-widgets-to-root-search) |
 | Find receipts or group alerts by sender | [Search syntax](https://mxr.sh/guides/search/) and [CLI options](https://mxr.sh/reference/cli/search/) |
-| Build a client for all your accounts | [HTTP bridge](https://mxr.sh/reference/bridge/) and [API explorer](https://mxr.sh/reference/api-explorer/) |
+| Build a client for all your accounts | [SDKs](sdks/README.md), [HTTP bridge](https://mxr.sh/reference/bridge/) and [API explorer](https://mxr.sh/reference/api-explorer/) |
 | Let an agent draft a reply for review | [Agent setup](https://mxr.sh/getting-started/agent-quick-start/), [MCP tools](https://mxr.sh/reference/mcp/) and [CLI skill](packaging/agent-skill/mxr/SKILL.md) |
 
 You can search synced mail offline. Sending mail, syncing changes
@@ -160,6 +160,7 @@ or run tests, follow the [contributor guide](CONTRIBUTING.md).
 <summary>Find your way around the source</summary>
 
 [Architecture](ARCHITECTURE.md) traces a request from client to provider.
+[SDKs](sdks/README.md) cover the Rust and TypeScript client packages.
 [Project docs](docs/README.md) separate current guides from design history.
 [Agent instructions](AGENTS.md) list development constraints.
 

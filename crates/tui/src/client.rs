@@ -1,7 +1,7 @@
-use mxr_client::types::SystemMailboxCount;
-use mxr_client::{ops, Error, Mxr};
 use mxr_core::id::*;
 use mxr_core::types::*;
+use mxr_sdk::types::SystemMailboxCount;
+use mxr_sdk::{ops, Error, Mxr};
 
 pub(crate) fn all_mail_role() -> Option<String> {
     Role::AllMail.system_mailbox_wire_name().map(str::to_string)

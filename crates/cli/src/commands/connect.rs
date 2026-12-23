@@ -1,11 +1,11 @@
 //! Explicit client selection commits; network responses never overwrite a newer generation.
 use crate::cli::OutputFormat;
-use mxr_client::remote_connection::{authority, retry_cleanup};
 use mxr_config::connection_state::{
     self as persistence, ConnectionRegistration, ConnectionState, PendingConnection,
 };
 use mxr_core::{RemoteCapability, RemoteSecret};
 use mxr_protocol::{ClientKind, RemoteRequest, RemoteResponse, Request, ResponseData};
+use mxr_sdk::remote_connection::{authority, retry_cleanup};
 use sha2::{Digest, Sha256};
 
 async fn update<T: Send + 'static>(
@@ -98,7 +98,7 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
             .as_deref()
             .map(mxr_transport::TransportAddr::parse)
             .transpose()?
-            .map(|address| mxr_client::SelectedDaemonTarget::new(address, None).description());
+            .map(|address| mxr_sdk::SelectedDaemonTarget::new(address, None).description());
         return crate::output::print_json(
             &serde_json::json!({"effective_target":override_target.as_deref().or_else(|| snapshot.selected.as_ref().map(|entry| entry.origin.as_str())).unwrap_or("local"),"selection_source":if override_address.is_some(){"environment"}else if snapshot.selected.is_some(){"saved"}else{"local"},"selection_generation":snapshot.generation,"registration_state":if snapshot.selected.is_some(){"paired"}else{"local"},"session_state":"not_inspected","capabilities":snapshot.selected.as_ref().map(|entry| &entry.capabilities),"pending_deregistration_count":snapshot.cleanup.len()+snapshot.retired_pairings.len(),"cleanup_retry_at":snapshot.cleanup_retry_at,"pending_pairing":pending_view(&snapshot)}),
             format,
@@ -158,7 +158,7 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
                 .iter()
                 .all(|grant| saved.capabilities.contains(grant))
         {
-            mxr_client::selected_daemon::connect_registration(saved, ClientKind::Cli).await?;
+            mxr_sdk::selected_daemon::connect_registration(saved, ClientKind::Cli).await?;
             return crate::output::print_json(
                 &serde_json::json!({"selection_applied":true,"effective_target":origin,"client_id":saved.client_id,"reused":true,"capabilities":saved.capabilities}),
                 format,
@@ -262,7 +262,7 @@ pub async fn run(command: ConnectCommand) -> anyhow::Result<()> {
         cleanup_secret: pending.cleanup_secret,
     };
     let mut connection =
-        mxr_client::selected_daemon::connect_registration(&registration, ClientKind::Cli).await?;
+        mxr_sdk::selected_daemon::connect_registration(&registration, ClientKind::Cli).await?;
     let ResponseData::RemoteReady {
         host_id,
         workspace,

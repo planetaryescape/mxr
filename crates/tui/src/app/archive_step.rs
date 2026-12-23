@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 pub(super) fn archive_request_ids(request: &Command) -> Option<&[MessageId]> {
     match request {

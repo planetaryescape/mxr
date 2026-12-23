@@ -18,51 +18,45 @@ function mount(categoryError = false, multipleCategories = false) {
       const url = String(input);
       if (url.includes("categories") && url.includes("rules")) {
         return categoryError
-          ? new Response(JSON.stringify({ error: "Category preview failed" }), { status: 400 })
-          : new Response(
-              JSON.stringify({
-                applied: false,
-                rule_id: "rule",
-                token: "token",
-                complete: true,
-                delete: false,
-                unavailable: 0,
-                notice: "complete",
-                matches: multipleCategories
-                  ? ["Travel", "Home"].map((category_name) => ({
-                      message_id: "message",
-                      account_id: "account",
-                      category_id: category_name.toLowerCase(),
-                      category_name,
-                      from: "airline@example.com",
-                      subject: "Flight ticket",
-                      before: false,
-                      after: true,
-                      reason: "Added by Flights",
-                      manual_decision: null,
-                      winner: "rule",
-                    }))
-                  : [],
-              }),
-            );
+          ? Response.json({ error: "Category preview failed" }, { status: 400 })
+          : Response.json({
+              applied: false,
+              rule_id: "rule",
+              token: "token",
+              complete: true,
+              delete: false,
+              unavailable: 0,
+              notice: "complete",
+              matches: multipleCategories
+                ? ["Travel", "Home"].map((category_name) => ({
+                    message_id: "message",
+                    account_id: "account",
+                    category_id: category_name.toLowerCase(),
+                    category_name,
+                    from: "airline@example.com",
+                    subject: "Flight ticket",
+                    before: false,
+                    after: true,
+                    reason: "Added by Flights",
+                    manual_decision: null,
+                    winner: "rule",
+                  }))
+                : [],
+            });
       }
       if (url.includes("/categories"))
-        return new Response(
-          JSON.stringify({
-            categories: [{ id: "travel", name: "Travel", unread_count: 0, total_count: 0 }],
-          }),
-        );
+        return Response.json({
+          categories: [{ id: "travel", name: "Travel", unread_count: 0, total_count: 0 }],
+        });
       if (url.includes("/search"))
-        return new Response(
-          JSON.stringify({
-            groups: [{ rows: [{ id: "message", sender: "Airline", subject: "Flight ticket" }] }],
-          }),
-        );
+        return Response.json({
+          groups: [{ rows: [{ id: "message", sender: "Airline", subject: "Flight ticket" }] }],
+        });
       if (url.includes("/mutations/archive")) {
         return Response.json({ ok: true, result: { succeeded: 1, mutation_id: "rule-mutation" } });
       }
-      if (url.includes("accounts")) return new Response(JSON.stringify({ accounts: [] }));
-      return new Response(JSON.stringify({}));
+      if (url.includes("accounts")) return Response.json({ accounts: [] });
+      return Response.json({});
     }),
   );
   const client = new QueryClient({

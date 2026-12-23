@@ -120,10 +120,14 @@ fn only_the_rust_sdk_and_the_crates_it_needs_are_publishable() {
     let mut listed: Vec<_> = listed.split(' ').map(str::to_owned).collect();
     listed.sort();
 
+    let root = read_manifest("Cargo.toml");
+    let members = root["workspace"]["members"].as_array().unwrap();
     let mut publishable = Vec::new();
-    for entry in fs::read_dir(repo_root().join("crates")).unwrap() {
-        let directory = entry.unwrap().file_name().into_string().unwrap();
-        let path = format!("crates/{directory}/Cargo.toml");
+    for member in members.iter().filter_map(toml::Value::as_str) {
+        if member == "." {
+            continue;
+        }
+        let path = format!("{member}/Cargo.toml");
         if !repo_root().join(&path).exists() {
             continue;
         }
@@ -136,7 +140,7 @@ fn only_the_rust_sdk_and_the_crates_it_needs_are_publishable() {
     publishable.sort();
     assert_eq!(publishable, listed);
 
-    let internal: Vec<_> = read_manifest("crates/client/Cargo.toml")["dependencies"]
+    let internal: Vec<_> = read_manifest("sdks/rust/Cargo.toml")["dependencies"]
         .as_table()
         .unwrap()
         .keys()
@@ -188,4 +192,47 @@ fn rodio_belongs_to_chime_player_crate_not_root_mxr() {
         chime_deps.contains_key("rodio"),
         "mxr-chime-player should own the rodio audio dependency"
     );
+}
+
+#[test]
+fn only_mxr_binaries_default_to_the_dev_instance() {
+    let root = read_manifest("Cargo.toml");
+    let mut manifests = vec!["Cargo.toml".to_string()];
+    for member in root["workspace"]["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(toml::Value::as_str)
+    {
+        if member != "." {
+            manifests.push(format!("{member}/Cargo.toml"));
+        }
+    }
+    let enables = |manifest: &toml::Value, table: &str| {
+        manifest
+            .get(table)
+            .and_then(|table| table.get("mxr-config"))
+            .map(|dependency| {
+                dependency
+                    .get("features")
+                    .and_then(toml::Value::as_array)
+                    .is_some_and(|features| {
+                        features
+                            .iter()
+                            .any(|feature| feature.as_str() == Some("dev-instance"))
+                    })
+            })
+    };
+    for path in manifests {
+        if !repo_root().join(&path).exists() {
+            continue;
+        }
+        let manifest = read_manifest(&path);
+        if path == "sdks/rust/Cargo.toml" {
+            assert_eq!(enables(&manifest, "dependencies"), Some(false), "{path}");
+            assert_eq!(enables(&manifest, "dev-dependencies"), Some(true), "{path}");
+        } else if let Some(enabled) = enables(&manifest, "dependencies") {
+            assert!(enabled, "{path} must enable mxr-config/dev-instance");
+        }
+    }
 }

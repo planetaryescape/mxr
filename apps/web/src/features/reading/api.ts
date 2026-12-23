@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -10,7 +10,6 @@ export type ReadingItem = Schemas["ReadingItemData"];
 export type ReadingLink = Schemas["ReadingLinkData"];
 export type ReadingBand = Schemas["ReadingBandGroupData"];
 export type ReadingDetail = Schemas["ReadingItemDetailData"];
-export type ReadingArticle = Schemas["ReadingArticleData"];
 export type ReadingFetch = Schemas["ReadingFetchData"];
 export type ReadingHighlight = Schemas["ReadingHighlightData"];
 export type ReadingSource = Schemas["ReadingSourceData"];
@@ -20,41 +19,33 @@ export type MarginaliaStatus = Schemas["MarginaliaStatusData"];
 export type MarginaliaSend = Schemas["MarginaliaSendData"];
 export type MarginaliaSync = Schemas["MarginaliaSyncData"];
 
-type Edition = Extract<Schemas["ResponseData"], { kind: "ReadingEdition" }>;
-type Item = Extract<Schemas["ResponseData"], { kind: "ReadingItem" }>;
-type Later = Extract<Schemas["ResponseData"], { kind: "ReadingLater" }>;
-type Engagement = Extract<Schemas["ResponseData"], { kind: "ReadingEngagement" }>;
-type ArticleResponse = Extract<Schemas["ResponseData"], { kind: "ReadingArticle" }>;
-type HighlightResponse = Extract<Schemas["ResponseData"], { kind: "ReadingHighlight" }>;
-type Highlights = Extract<Schemas["ResponseData"], { kind: "ReadingHighlights" }>;
 type ChangedResponse = Extract<Schemas["ResponseData"], { kind: "ReadingHighlightChanged" }>;
 export type ReadingHighlightChange = ChangedResponse["change"];
-type SourceResponse = Extract<Schemas["ResponseData"], { kind: "ReadingSource" }>;
-type StatusResponse = Extract<Schemas["ResponseData"], { kind: "MarginaliaStatus" }>;
-type SendResponse = Extract<Schemas["ResponseData"], { kind: "MarginaliaSend" }>;
-type SyncResponse = Extract<Schemas["ResponseData"], { kind: "MarginaliaSync" }>;
 
 export const READING_KEY = ["reading"] as const;
 
-const itemPath = (key: string) => `/api/v1/mail/reading/items/${encodeURIComponent(key)}`;
-
 export async function fetchEdition(account: string | null, markVisit: boolean) {
-  const query = new URLSearchParams();
-  if (account) query.set("account", account);
-  if (markVisit) query.set("mark_visit", "true");
-  const text = query.toString();
-  const answer = await apiFetch<Edition>(`/api/v1/mail/reading${text ? `?${text}` : ""}`);
+  const answer = await mxr().get("/api/v1/mail/reading", {
+    params: {
+      query: {
+        account: account || undefined,
+        mark_visit: markVisit || undefined,
+      },
+    },
+  });
   return answer.edition;
 }
 
 export async function fetchItem(key: string): Promise<ReadingDetail> {
-  return (await apiFetch<Item>(itemPath(key))).item;
+  const answer = await mxr().get("/api/v1/mail/reading/items/{item_key}", {
+    params: { path: { item_key: key } },
+  });
+  return answer.item;
 }
 
 export function setLater(keys: string[], later: boolean, dryRun = false, expiresAt?: number) {
-  return apiFetch<Later>("/api/v1/mail/reading/later", {
-    method: "POST",
-    expiresAt,
+  return mxr().post("/api/v1/mail/reading/later", {
+    sendBefore: expiresAt,
     body: { item_keys: keys, later, dry_run: dryRun },
   });
 }
@@ -65,8 +56,7 @@ export function recordEngagement(input: {
   dwellMs?: number;
   progress?: number;
 }) {
-  return apiFetch<Engagement>("/api/v1/mail/reading/engagement", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/reading/engagement", {
     body: {
       item_key: input.itemKey,
       opened: input.opened ?? false,
@@ -77,8 +67,8 @@ export function recordEngagement(input: {
 }
 
 export async function fetchArticle(key: string, refresh = false): Promise<ReadingFetch> {
-  const answer = await apiFetch<ArticleResponse>(`${itemPath(key)}/article`, {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/reading/items/{item_key}/article", {
+    params: { path: { item_key: key } },
     body: { refresh },
   });
   return answer.fetch;
@@ -91,8 +81,7 @@ export async function saveHighlight(input: {
   note?: string;
   paragraph?: number | null;
 }): Promise<ReadingHighlight> {
-  const answer = await apiFetch<HighlightResponse>("/api/v1/mail/reading/highlights", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/reading/highlights", {
     body: {
       item_key: input.itemKey,
       quote: input.quote,
@@ -104,15 +93,13 @@ export async function saveHighlight(input: {
   return answer.highlight;
 }
 
-const highlightPath = (id: string) => `/api/v1/mail/reading/highlights/${encodeURIComponent(id)}`;
-
 export async function updateHighlightNote(
   id: string,
   note: string,
   dryRun = false,
 ): Promise<ReadingHighlightChange> {
-  const answer = await apiFetch<ChangedResponse>(`${highlightPath(id)}/note`, {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/reading/highlights/{id}/note", {
+    params: { path: { id } },
     body: { note, dry_run: dryRun },
   });
   return answer.change;
@@ -122,16 +109,17 @@ export async function removeHighlightRequest(
   id: string,
   dryRun = false,
 ): Promise<ReadingHighlightChange> {
-  const answer = await apiFetch<ChangedResponse>(`${highlightPath(id)}/remove`, {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/reading/highlights/{id}/remove", {
+    params: { path: { id } },
     body: { dry_run: dryRun },
   });
   return answer.change;
 }
 
 export function fetchHighlights(account: string | null) {
-  const query = account ? `?account=${encodeURIComponent(account)}` : "";
-  return apiFetch<Highlights>(`/api/v1/mail/reading/highlights${query}`);
+  return mxr().get("/api/v1/mail/reading/highlights", {
+    params: { query: { account: account || undefined } },
+  });
 }
 
 export async function setSource(input: {
@@ -140,8 +128,7 @@ export async function setSource(input: {
   originalLayout?: boolean;
   dismissUnsubscribeOffer?: boolean;
 }): Promise<ReadingSource> {
-  const answer = await apiFetch<SourceResponse>("/api/v1/mail/reading/sources", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/reading/sources", {
     body: {
       account_id: input.accountId,
       sender_email: input.senderEmail,
@@ -155,30 +142,28 @@ export async function setSource(input: {
 export const MARGINALIA_KEY = [...READING_KEY, "marginalia"] as const;
 
 export async function fetchMarginaliaStatus(): Promise<MarginaliaStatus> {
-  return (await apiFetch<StatusResponse>("/api/v1/mail/reading/marginalia")).status;
+  return (await mxr().get("/api/v1/mail/reading/marginalia")).status;
 }
 
 export async function setMarginaliaConnection(
   connection: { url: string; token: string } | null,
 ): Promise<MarginaliaStatus> {
-  const answer = await apiFetch<StatusResponse>("/api/v1/mail/reading/marginalia", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/reading/marginalia", {
     body: { connection },
   });
   return answer.status;
 }
 
 export async function sendToMarginalia(key: string, dryRun = false): Promise<MarginaliaSend> {
-  const answer = await apiFetch<SendResponse>(`${itemPath(key)}/marginalia`, {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/reading/items/{item_key}/marginalia", {
+    params: { path: { item_key: key } },
     body: { dry_run: dryRun },
   });
   return answer.send;
 }
 
 export async function syncMarginaliaHighlights(key?: string): Promise<MarginaliaSync> {
-  const answer = await apiFetch<SyncResponse>("/api/v1/mail/reading/marginalia/highlights", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/reading/marginalia/highlights", {
     body: key ? { item_key: key } : {},
   });
   return answer.sync;

@@ -4,12 +4,12 @@
 //! conversation's text says.
 
 use super::*;
-use mxr_client::types::{
+use mxr_sdk::types::{
     AssistantAnswerData, AssistantConversationData, AssistantDecisionData,
     AssistantDecisionKindData, AssistantLinkData, AssistantPendingData, AssistantProgressData,
     AssistantStatusData, AssistantViewContextData,
 };
-use mxr_client::{ops, Command, Reply};
+use mxr_sdk::{ops, Command, Reply};
 use ratatui::crossterm::event::KeyEvent;
 
 const HISTORY_LIMIT: u32 = 30;

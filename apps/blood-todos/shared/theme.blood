@@ -1,0 +1,131 @@
+namespace todos_shared
+
+pub struct Palette {
+    pub bg: ui.Color
+    pub rail: ui.Color
+    pub panel: ui.Color
+    pub card: ui.Color
+    pub card_hover: ui.Color
+    pub card_selected: ui.Color
+    pub well: ui.Color
+    pub plate: ui.Color
+    pub border: ui.Color
+    pub border_strong: ui.Color
+    pub text: ui.Color
+    pub secondary: ui.Color
+    pub muted: ui.Color
+    pub accent: ui.Color
+    pub accent_fill: ui.Color
+    pub accent_fill_hover: ui.Color
+    pub accent_fill_pressed: ui.Color
+    pub on_accent: ui.Color
+    pub danger: ui.Color
+    pub warn: ui.Color
+    pub ok: ui.Color
+    pub on_ok: ui.Color
+    pub later: ui.Color
+    pub calm: ui.Color
+    pub track: ui.Color
+    pub scrim: ui.Color
+    pub toast_bg: ui.Color
+    pub toast_text: ui.Color
+    pub toast_muted: ui.Color
+    pub toast_accent: ui.Color
+    pub shadow_alpha: f32
+    pub soft_alpha: f32
+    pub is_dark: bool
+}
+
+pub fn Palette.soft(p: Palette, ink: ui.Color) -> ui.Color {
+    ui.Color.over_srgb(p.card, ink, p.soft_alpha)
+}
+
+pub fn Palette.band_ink(p: Palette, band: Band) -> ui.Color {
+    match band {
+        .Now => p.warn
+        .ComingUp => p.accent
+        .Later => p.later
+        .Whenever => p.calm
+        .Done => p.ok
+    }
+}
+
+pub fn palette(dark: bool) -> Palette {
+    let white = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+    if dark {
+        let card = ui.Color.from_rgb(0x161920u32, 1.0)
+        let accent = ui.Color.from_rgb(0x6FA8FFu32, 1.0)
+        Palette {
+            bg: ui.Color.from_rgb(0x0E1015u32, 1.0)
+            rail: ui.Color.from_rgb(0x0A0C10u32, 1.0)
+            panel: ui.Color.from_rgb(0x12151Cu32, 1.0)
+            card: card
+            card_hover: ui.Color.from_rgb(0x1C2029u32, 1.0)
+            card_selected: ui.Color.over_srgb(card, accent, 0.13)
+            well: ui.Color.from_rgb(0x191D25u32, 1.0)
+            plate: ui.Color.from_rgb(0x282E3Au32, 1.0)
+            border: ui.Color.from_rgb(0x222731u32, 1.0)
+            border_strong: ui.Color.from_rgb(0x39404Fu32, 1.0)
+            text: ui.Color.from_rgb(0xF3F5F8u32, 1.0)
+            secondary: ui.Color.from_rgb(0xB6BDC9u32, 1.0)
+            muted: ui.Color.from_rgb(0x969FB2u32, 1.0)
+            accent: accent
+            accent_fill: ui.Color.from_rgb(0x232934u32, 1.0)
+            accent_fill_hover: ui.Color.from_rgb(0x2D3443u32, 1.0)
+            accent_fill_pressed: ui.Color.from_rgb(0x1C212Bu32, 1.0)
+            on_accent: ui.Color.from_rgb(0xF3F5F8u32, 1.0)
+            danger: ui.Color.from_rgb(0xFF7B7Bu32, 1.0)
+            warn: ui.Color.from_rgb(0xF5B041u32, 1.0)
+            ok: ui.Color.from_rgb(0x3DD19Au32, 1.0)
+            on_ok: ui.Color.from_rgb(0x06231Au32, 1.0)
+            later: ui.Color.from_rgb(0xA79BF5u32, 1.0)
+            calm: ui.Color.from_rgb(0x969FB2u32, 1.0)
+            track: ui.Color.from_rgb(0x222731u32, 1.0)
+            scrim: ui.Color.from_rgb(0x05070Au32, 0.76)
+            toast_bg: ui.Color.from_rgb(0x252B36u32, 1.0)
+            toast_text: ui.Color.from_rgb(0xF3F5F8u32, 1.0)
+            toast_muted: ui.Color.from_rgb(0xB8C0CEu32, 1.0)
+            toast_accent: accent
+            shadow_alpha: 0.36
+            soft_alpha: 0.15
+            is_dark: true
+        }
+    } else {
+        let accent = ui.Color.from_rgb(0x1F5BD8u32, 1.0)
+        Palette {
+            bg: white
+            rail: ui.Color.from_rgb(0xF5F6F9u32, 1.0)
+            panel: ui.Color.from_rgb(0xFAFBFDu32, 1.0)
+            card: white
+            card_hover: ui.Color.from_rgb(0xF5F7FBu32, 1.0)
+            card_selected: ui.Color.over_srgb(white, accent, 0.08)
+            well: ui.Color.from_rgb(0xECEDF2u32, 1.0)
+            plate: white
+            border: ui.Color.from_rgb(0xE4E7EEu32, 1.0)
+            border_strong: ui.Color.from_rgb(0xBCC3D0u32, 1.0)
+            text: ui.Color.from_rgb(0x111318u32, 1.0)
+            secondary: ui.Color.from_rgb(0x414958u32, 1.0)
+            muted: ui.Color.from_rgb(0x525B6Cu32, 1.0)
+            accent: accent
+            accent_fill: ui.Color.from_rgb(0x222631u32, 1.0)
+            accent_fill_hover: ui.Color.from_rgb(0x303645u32, 1.0)
+            accent_fill_pressed: ui.Color.from_rgb(0x161922u32, 1.0)
+            on_accent: white
+            danger: ui.Color.from_rgb(0xC42B2Bu32, 1.0)
+            warn: ui.Color.from_rgb(0xB45309u32, 1.0)
+            ok: ui.Color.from_rgb(0x047857u32, 1.0)
+            on_ok: white
+            later: ui.Color.from_rgb(0x6050C8u32, 1.0)
+            calm: ui.Color.from_rgb(0x586274u32, 1.0)
+            track: ui.Color.from_rgb(0xE3E6ECu32, 1.0)
+            scrim: ui.Color.from_rgb(0x0F172Au32, 0.50)
+            toast_bg: ui.Color.from_rgb(0x1A1F28u32, 1.0)
+            toast_text: ui.Color.from_rgb(0xF3F5F8u32, 1.0)
+            toast_muted: ui.Color.from_rgb(0xB8C0CEu32, 1.0)
+            toast_accent: ui.Color.from_rgb(0x8AB8FFu32, 1.0)
+            shadow_alpha: 0.12
+            soft_alpha: 0.10
+            is_dark: false
+        }
+    }
+}

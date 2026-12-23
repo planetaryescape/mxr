@@ -2,14 +2,14 @@ use super::input::plain_or_shift;
 use super::key_dispatch::DefinedKey;
 use super::*;
 use crate::app::state::{TodoListFetch, TodoPanel, TodoPromptKind, TodoPromptState};
-use mxr_client::types::{
+use mxr_sdk::types::{
     TodoCatchupDecisionData, TodoChangeData, TodoData, TodoEditData, TodoStateActionData,
 };
-use mxr_client::{ops, Command, Reply};
+use mxr_sdk::{ops, Command, Reply};
 
 const CORRECT_REASONS: usize = 4;
 
-pub(crate) const TODO_MODE: &str = mxr_client::types::TODO_GUIDE.mode;
+pub(crate) const TODO_MODE: &str = mxr_sdk::types::TODO_GUIDE.mode;
 
 impl App {
     pub(super) fn apply_todo_action(&mut self, action: Action) {
@@ -40,17 +40,13 @@ impl App {
             Action::TodoSendToMicrosoft => self.microsoft_todo_request(false),
             Action::TodoSyncMicrosoft => self.microsoft_todo_request(true),
             Action::TodoConfirmResolution => {
-                self.resolve_selected_suggestion(
-                    mxr_client::types::TodoResolutionActionData::Accept,
-                );
+                self.resolve_selected_suggestion(mxr_sdk::types::TodoResolutionActionData::Accept);
             }
             Action::TodoDismissResolution => {
-                self.resolve_selected_suggestion(
-                    mxr_client::types::TodoResolutionActionData::Dismiss,
-                );
+                self.resolve_selected_suggestion(mxr_sdk::types::TodoResolutionActionData::Dismiss);
             }
             Action::TodoUndoResolution => {
-                self.resolve_selected_suggestion(mxr_client::types::TodoResolutionActionData::Undo);
+                self.resolve_selected_suggestion(mxr_sdk::types::TodoResolutionActionData::Undo);
             }
             Action::TodoOpenExpired => self.show_todo_panel(TodoPanel::Expired),
             Action::TodoOpenCatchup => self.show_todo_panel(TodoPanel::Catchup),
@@ -97,7 +93,7 @@ impl App {
             && self.mailbox.active_pane == ActivePane::MailList
     }
 
-    pub(crate) fn help_mode_guide(&self) -> Option<&mxr_client::types::ModeGuideData> {
+    pub(crate) fn help_mode_guide(&self) -> Option<&mxr_sdk::types::ModeGuideData> {
         if self.screen != Screen::Mailbox {
             return None;
         }
@@ -122,8 +118,8 @@ impl App {
 
     pub(crate) fn set_todo_runway(
         &mut self,
-        runway: mxr_client::types::TodoRunwayData,
-        guide: Option<mxr_client::types::ModeGuideData>,
+        runway: mxr_sdk::types::TodoRunwayData,
+        guide: Option<mxr_sdk::types::ModeGuideData>,
     ) {
         let page = &mut self.mailbox.todo_page;
         page.expired_on_open = page.expired_on_open.max(runway.expired_since_last_looked);
@@ -139,7 +135,7 @@ impl App {
         self.clamp_todo_cursor();
     }
 
-    pub(crate) fn set_todo_catchup(&mut self, catchup: mxr_client::types::TodoCatchupData) {
+    pub(crate) fn set_todo_catchup(&mut self, catchup: mxr_sdk::types::TodoCatchupData) {
         self.mailbox.todo_page.catchup = Some(catchup);
         self.clamp_todo_cursor();
     }
@@ -209,12 +205,12 @@ impl App {
         self.mailbox.todo_page.pending_resolution = Some((
             todo.id.clone(),
             resolution.id.clone(),
-            mxr_client::types::TodoResolutionActionData::Preview,
+            mxr_sdk::types::TodoResolutionActionData::Preview,
         ));
         self.status_message = Some("Checking this exact email and to-do…".into());
     }
 
-    fn resolve_selected_suggestion(&mut self, action: mxr_client::types::TodoResolutionActionData) {
+    fn resolve_selected_suggestion(&mut self, action: mxr_sdk::types::TodoResolutionActionData) {
         let selected = self
             .mailbox
             .todo_page
@@ -226,10 +222,10 @@ impl App {
                     todo.resolution
                         .as_ref()
                         .filter(|resolution| match action {
-                            mxr_client::types::TodoResolutionActionData::Undo => {
+                            mxr_sdk::types::TodoResolutionActionData::Undo => {
                                 resolution.status == "accepted"
                             }
-                            mxr_client::types::TodoResolutionActionData::Dismiss => {
+                            mxr_sdk::types::TodoResolutionActionData::Dismiss => {
                                 resolution.status == "pending"
                             }
                             _ => false,
@@ -330,7 +326,7 @@ impl App {
             self.queue_mutation(
                 Command::SetModeRowSeen(ops::SetModeRowSeen {
                     account_id: todo.account_id.clone(),
-                    mode: mxr_client::types::ModeKindData::Todo,
+                    mode: mxr_sdk::types::ModeKindData::Todo,
                     row_id: todo.id.clone(),
                     revision: revision.clone(),
                     dry_run: false,
@@ -522,9 +518,9 @@ impl App {
         let request = match &prompt.kind {
             TodoPromptKind::Correct { todo_id } => {
                 let reason = match input.as_str() {
-                    "1" => mxr_client::types::TodoCorrectionData::NotATodo,
-                    "2" => mxr_client::types::TodoCorrectionData::NotMine,
-                    "3" => mxr_client::types::TodoCorrectionData::AlreadyDone,
+                    "1" => mxr_sdk::types::TodoCorrectionData::NotATodo,
+                    "2" => mxr_sdk::types::TodoCorrectionData::NotMine,
+                    "3" => mxr_sdk::types::TodoCorrectionData::AlreadyDone,
                     "4" => {
                         let todo_id = todo_id.clone();
                         prompt.kind = TodoPromptKind::Edit { todo_id };
@@ -554,7 +550,7 @@ impl App {
                 Some((field, value)) if !field.trim().is_empty() => (
                     Command::CorrectTodo(ops::CorrectTodo {
                         time_zone: None,
-                        reason: mxr_client::types::TodoCorrectionData::WrongDetails,
+                        reason: mxr_sdk::types::TodoCorrectionData::WrongDetails,
                         todo_id: todo_id.clone(),
                         edits: vec![TodoEditData {
                             field: field.trim().to_string(),
@@ -862,7 +858,7 @@ impl App {
         page.microsoft_busy = true;
     }
 
-    pub(crate) fn microsoft_todo_answer(&mut self, answer: mxr_client::Reply) {
+    pub(crate) fn microsoft_todo_answer(&mut self, answer: mxr_sdk::Reply) {
         self.mailbox.todo_page.microsoft_busy = false;
         match answer {
             Reply::MicrosoftTodoStatus { status } => {

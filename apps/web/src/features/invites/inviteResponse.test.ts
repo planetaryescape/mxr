@@ -7,7 +7,7 @@ const client = vi.hoisted(() => ({
 }));
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch: client.apiFetch,
+  ...(await import("@/test/bridge")).mockBridge(client.apiFetch),
 }));
 
 interface ToastOptions {

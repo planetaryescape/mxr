@@ -43,8 +43,8 @@ pub const DEMO_INSTANCE_NAME: &str = "mxr-demo";
 /// Returns the runtime instance name used for data/socket namespacing.
 ///
 /// Defaults:
-/// - release builds: `mxr`
-/// - debug builds: `mxr-dev`
+/// - `mxr`, the installed app
+/// - `mxr-dev` in debug builds with the `dev-instance` feature, which every mxr binary enables
 /// - override with `MXR_INSTANCE`
 pub fn app_instance_name() -> String {
     if let Ok(value) = std::env::var("MXR_INSTANCE") {
@@ -54,7 +54,7 @@ pub fn app_instance_name() -> String {
         }
     }
 
-    if cfg!(debug_assertions) {
+    if cfg!(all(debug_assertions, any(test, feature = "dev-instance"))) {
         DEV_INSTANCE_NAME.to_string()
     } else {
         PROD_INSTANCE_NAME.to_string()

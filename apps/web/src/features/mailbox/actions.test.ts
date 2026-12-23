@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { syncNow } from "./actions";
 import { useConnectionStore } from "@/state/connectionStore";
 import { useModals } from "@/state/modalStore";
-import { EXPECTED_IPC_PROTOCOL_VERSION } from "@/lib/protocolCompatibility";
+import { PROTOCOL_VERSION } from "mxr-sdk";
 
 const client = vi.hoisted(() => ({
   apiFetch: vi.fn<(path: string, init?: unknown) => Promise<unknown>>(),
@@ -13,7 +13,7 @@ const bridgeHealth = vi.hoisted(() => ({
 }));
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch: client.apiFetch,
+  ...(await import("@/test/bridge")).mockBridge(client.apiFetch),
 }));
 vi.mock("@/lib/bridgeHealth", () => ({ fetchBridgeHealth: bridgeHealth.fetch }));
 
@@ -27,7 +27,7 @@ vi.mock("sonner", () => ({ toast }));
 beforeEach(() => {
   useConnectionStore.setState({ syncProgress: undefined });
   useModals.setState({ commandPaletteOpen: false, rightRail: null });
-  bridgeHealth.fetch.mockResolvedValue({ protocol_version: EXPECTED_IPC_PROTOCOL_VERSION });
+  bridgeHealth.fetch.mockResolvedValue({ protocol_version: PROTOCOL_VERSION });
 });
 
 afterEach(() => {
@@ -45,10 +45,7 @@ describe("syncNow", () => {
 
     await syncNow();
 
-    expect(client.apiFetch).toHaveBeenCalledWith("/api/v1/mail/sync/all", {
-      method: "POST",
-      body: {},
-    });
+    expect(client.apiFetch).toHaveBeenCalledWith("/api/v1/mail/sync/all", { method: "POST" });
     expect(bridgeHealth.fetch).toHaveBeenCalledOnce();
     expect(toast.success).not.toHaveBeenCalled();
   });

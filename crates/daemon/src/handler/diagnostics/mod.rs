@@ -2002,6 +2002,49 @@ mod sync_all_tests {
         assert!(!outcomes.contains_key(&disabled_id));
         assert!(!outcomes.contains_key(&send_only_id));
     }
+
+    #[tokio::test]
+    async fn joined_sync_reports_in_progress_before_the_first_one_writes_its_status() {
+        let state = Arc::new(AppState::in_memory().await.unwrap());
+        let account_id = state.default_account_id();
+        let claim =
+            AppState::claim_background_sync(&state, &account_id).expect("first sync claims");
+
+        let ResponseData::SyncBatch { results } =
+            sync_all(&state, Some(std::slice::from_ref(&account_id)))
+                .await
+                .unwrap()
+        else {
+            panic!("sync must return per-account outcomes");
+        };
+        assert_eq!(
+            results[0].result,
+            mxr_protocol::SyncAccountResultKind::Joined
+        );
+        let stored = state
+            .store
+            .get_sync_runtime_status(&account_id)
+            .await
+            .unwrap();
+        assert!(!stored.is_some_and(|row| row.sync_in_progress));
+
+        let single = build_account_sync_status(&state, &account_id)
+            .await
+            .unwrap();
+        let (_, _, all) = collect_status_snapshot(&state).await.unwrap();
+        let listed = all
+            .iter()
+            .find(|status| status.account_id == account_id)
+            .unwrap();
+        assert!(single.sync_in_progress);
+        assert!(listed.sync_in_progress);
+
+        drop(claim);
+        let done = build_account_sync_status(&state, &account_id)
+            .await
+            .unwrap();
+        assert!(!done.sync_in_progress);
+    }
 }
 
 fn parse_message_id(value: &str) -> Option<MessageId> {

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,14 +12,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-interface HeadersResponse {
-  headers: [string, string][];
-}
-
 function fetchHeaders(messageId: string) {
-  return apiFetch<HeadersResponse>(
-    `/api/v1/mail/messages/${encodeURIComponent(messageId)}/headers`,
-  );
+  return mxr().get("/api/v1/mail/messages/{message_id}/headers", {
+    params: { path: { message_id: messageId } },
+  });
 }
 
 function numbered(headers: [string, string][]) {

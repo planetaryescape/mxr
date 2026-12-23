@@ -77,7 +77,6 @@
   "crates/assistant/src/turn.rs": 3,
   "crates/cli/src/commands/serve/runner.rs": 2,
   "crates/cli/src/server.rs": 4,
-  "crates/client/src/process_probe.rs": 3,
   "crates/compose/src/lib.rs": 1,
   "crates/compose/src/private_tmp.rs": 5,
   "crates/config/src/logging.rs": 1,
@@ -174,5 +173,6 @@
   "packages/mailbox-formats/src/mbox/writer.rs": 15,
   "packages/mailbox-formats/tests/roundtrip.rs": 9,
   "scripts/check-npm-audit.mjs": 1,
+  "sdks/rust/src/process_probe.rs": 3,
   "site/astro.config.mjs": 1
 }

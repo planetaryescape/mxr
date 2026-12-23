@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { browserTimeZone } from "@/features/time/api";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -15,11 +15,6 @@ type TodoStateAction = Schemas["TodoStateActionData"];
 type TodoResolutionAction = Schemas["TodoResolutionActionData"];
 type TodoCatchupDecision = Schemas["TodoCatchupDecisionData"];
 
-type Runway = Extract<Schemas["ResponseData"], { kind: "TodoRunway" }>;
-type Catchup = Extract<Schemas["ResponseData"], { kind: "TodoCatchup" }>;
-type Todos = Extract<Schemas["ResponseData"], { kind: "Todos" }>;
-type Change = Extract<Schemas["ResponseData"], { kind: "TodoChange" }>;
-
 export const TODO_KEY = ["todos"] as const;
 
 export type MicrosoftTodoLink = Schemas["MicrosoftTodoSendData"];
@@ -28,9 +23,7 @@ export function useMicrosoftTodoStatus() {
   return useQuery({
     queryKey: ["microsoft-todo", "status"],
     queryFn: async () => {
-      const answer = await apiFetch<
-        Extract<Schemas["ResponseData"], { kind: "MicrosoftTodoStatus" }>
-      >("/api/v1/mail/todos/microsoft");
+      const answer = await mxr().get("/api/v1/mail/todos/microsoft");
       return answer.status;
     },
     staleTime: 60_000,
@@ -43,45 +36,51 @@ export async function linkMicrosoftTodo(
   fingerprint: string | undefined,
   accountId: string,
 ): Promise<MicrosoftTodoLink> {
-  const answer = await apiFetch<Extract<Schemas["ResponseData"], { kind: "MicrosoftTodoSend" }>>(
-    `/api/v1/mail/todos/${encodeURIComponent(id)}/microsoft`,
-    {
-      method: "POST",
-      body: { account_id: accountId, dry_run: fingerprint === undefined, fingerprint },
+  const answer = await mxr().post("/api/v1/mail/todos/{todo_id}/microsoft", {
+    params: { path: { todo_id: id } },
+    body: {
+      account_id: accountId,
+      dry_run: fingerprint === undefined,
+      fingerprint,
     },
-  );
+  });
   return answer.result;
 }
 
 export async function syncMicrosoftTodo(id: string, dryRun: boolean, accountId: string) {
-  const answer = await apiFetch<Extract<Schemas["ResponseData"], { kind: "MicrosoftTodoSync" }>>(
-    "/api/v1/mail/todos/microsoft/sync",
-    { method: "POST", body: { todo_id: id, account_id: accountId, dry_run: dryRun } },
-  );
+  const answer = await mxr().post("/api/v1/mail/todos/microsoft/sync", {
+    body: { todo_id: id, account_id: accountId, dry_run: dryRun },
+  });
   return answer.sync;
 }
 
-function accountQuery(account: string | null, extra: Record<string, string> = {}): string {
-  const query = new URLSearchParams(extra);
-  if (account) query.set("account", account);
-  const text = query.toString();
-  return text ? `?${text}` : "";
-}
-
 export async function fetchRunway(account: string | null, markSeen: boolean): Promise<TodoRunway> {
-  const answer = await apiFetch<Runway>(
-    `/api/v1/mail/todos${accountQuery(account, markSeen ? { mark_seen: "true" } : {})}`,
-  );
+  const answer = await mxr().get("/api/v1/mail/todos", {
+    params: {
+      query: {
+        account: account || undefined,
+        mark_seen: markSeen || undefined,
+      },
+    },
+  });
   return answer.runway;
 }
 
 async function fetchCatchup(account: string | null): Promise<TodoCatchup> {
-  const answer = await apiFetch<Catchup>(`/api/v1/mail/todos/catchup${accountQuery(account)}`);
-  return answer.catchup;
+  return (
+    await mxr().get("/api/v1/mail/todos/catchup", {
+      params: { query: { account: account || undefined } },
+    })
+  ).catchup;
 }
 
 async function fetchExpired(account: string | null): Promise<Todo[]> {
-  const answer = await apiFetch<Todos>(`/api/v1/mail/todos/in/expired${accountQuery(account)}`);
+  const answer = await mxr().get("/api/v1/mail/todos/in/{state}", {
+    params: {
+      path: { state: "expired" },
+      query: { account: account || undefined },
+    },
+  });
   return answer.todos;
 }
 
@@ -103,89 +102,108 @@ export function useExpiredQuery(enabled = true) {
   });
 }
 
-async function change(path: string, body: unknown, expiresAt?: number): Promise<TodoChange> {
-  const answer = await apiFetch<Change>(path, { method: "POST", body, expiresAt });
-  return answer.change;
-}
-
-export function setTodoState(
+export async function setTodoState(
   ids: string[],
   action: TodoStateAction,
   dryRun = false,
   expiresAt?: number,
-) {
-  return change("/api/v1/mail/todos/state", { todo_ids: ids, action, dry_run: dryRun }, expiresAt);
+): Promise<TodoChange> {
+  const answer = await mxr().post("/api/v1/mail/todos/state", {
+    sendBefore: expiresAt,
+    body: { todo_ids: ids, action, dry_run: dryRun },
+  });
+  return answer.change;
 }
 
-export function resolveTodoSuggestion(
+export async function resolveTodoSuggestion(
   todoId: string,
   suggestionId: string,
   action: TodoResolutionAction,
   dryRun = false,
   expiresAt?: number,
-) {
-  return change(
-    `/api/v1/mail/todos/${encodeURIComponent(todoId)}/resolution`,
-    {
-      suggestion_id: suggestionId,
-      action,
-      dry_run: dryRun,
-    },
-    expiresAt,
-  );
+): Promise<TodoChange> {
+  const answer = await mxr().post("/api/v1/mail/todos/{todo_id}/resolution", {
+    params: { path: { todo_id: todoId } },
+    sendBefore: expiresAt,
+    body: { suggestion_id: suggestionId, action, dry_run: dryRun },
+  });
+  return answer.change;
 }
 
-export function scheduleTodo(id: string, when: string | null, expiresAt?: number) {
-  return change(
-    `/api/v1/mail/todos/${encodeURIComponent(id)}/schedule`,
-    {
-      when,
+export async function scheduleTodo(
+  id: string,
+  when: string | null,
+  expiresAt?: number,
+): Promise<TodoChange> {
+  const answer = await mxr().post("/api/v1/mail/todos/{todo_id}/schedule", {
+    params: { path: { todo_id: id } },
+    sendBefore: expiresAt,
+    body: { when, time_zone: browserTimeZone() },
+  });
+  return answer.change;
+}
+
+export async function editTodo(
+  id: string,
+  edits: { field: string; value: string }[],
+): Promise<TodoChange> {
+  const answer = await mxr().post("/api/v1/mail/todos/{todo_id}/edit", {
+    params: { path: { todo_id: id } },
+    body: { edits, time_zone: browserTimeZone() },
+  });
+  return answer.change;
+}
+
+export async function createTodo(input: {
+  messageId: string;
+  title: string;
+  due?: string;
+}): Promise<TodoChange> {
+  const answer = await mxr().post("/api/v1/mail/todos", {
+    body: {
+      message_id: input.messageId,
+      title: input.title,
+      due: input.due || undefined,
       time_zone: browserTimeZone(),
     },
-    expiresAt,
-  );
-}
-
-export function editTodo(id: string, edits: { field: string; value: string }[]) {
-  return change(`/api/v1/mail/todos/${encodeURIComponent(id)}/edit`, {
-    edits,
-    time_zone: browserTimeZone(),
   });
+  return answer.change;
 }
 
-export function createTodo(input: { messageId: string; title: string; due?: string }) {
-  return change("/api/v1/mail/todos", {
-    message_id: input.messageId,
-    title: input.title,
-    due: input.due || undefined,
-    time_zone: browserTimeZone(),
-  });
-}
-
-export function setCatchup(
+export async function setCatchup(
   account: string | null,
   decision: TodoCatchupDecision,
   dryRun = false,
   expiresAt?: number,
-) {
-  return change(
-    "/api/v1/mail/todos/catchup",
-    {
-      account_id: account ?? undefined,
-      decision,
-      dry_run: dryRun,
-    },
-    expiresAt,
-  );
+): Promise<TodoChange> {
+  const answer = await mxr().post("/api/v1/mail/todos/catchup", {
+    sendBefore: expiresAt,
+    body: { account_id: account ?? undefined, decision, dry_run: dryRun },
+  });
+  return answer.change;
 }
 
-export function correctTodo(todoId: string, reason: "not_a_todo" | "not_mine" | "already_done" | "wrong_details", edits: { field: string; value: string }[] = [], dryRun = false) {
-  return change(`/api/v1/mail/todos/${encodeURIComponent(todoId)}/correct`, { reason, edits, time_zone: browserTimeZone(), dry_run: dryRun });
+export async function correctTodo(
+  todoId: string,
+  reason: "not_a_todo" | "not_mine" | "already_done" | "wrong_details",
+  edits: { field: string; value: string }[] = [],
+  dryRun = false,
+): Promise<TodoChange> {
+  const answer = await mxr().post("/api/v1/mail/todos/{todo_id}/correct", {
+    params: { path: { todo_id: todoId } },
+    body: { reason, edits, time_zone: browserTimeZone(), dry_run: dryRun },
+  });
+  return answer.change;
 }
-export function undoTodoCorrection(todoId: string, correctionId: string, expiresAt?: number) {
-  return change(
-    `/api/v1/mail/todos/${encodeURIComponent(todoId)}/correction/undo`,
-    { correction_id: correctionId, dry_run: false },
-    expiresAt,
-  );
+export async function undoTodoCorrection(
+  todoId: string,
+  correctionId: string,
+  expiresAt?: number,
+): Promise<TodoChange> {
+  const answer = await mxr().post("/api/v1/mail/todos/{todo_id}/correction/undo", {
+    params: { path: { todo_id: todoId } },
+    sendBefore: expiresAt,
+    body: { correction_id: correctionId, dry_run: false },
+  });
+  return answer.change;
 }

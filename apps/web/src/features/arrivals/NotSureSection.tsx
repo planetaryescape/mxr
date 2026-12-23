@@ -198,7 +198,9 @@ function NotSureRow({
             >
               <Glyph aria-hidden className="size-3.5 shrink-0" strokeWidth={1.75} />
               {choice.label}
-              {choice.key ? <KeyChip className="hidden sm:inline-flex">{choice.key}</KeyChip> : null}
+              {choice.key ? (
+                <KeyChip className="hidden sm:inline-flex">{choice.key}</KeyChip>
+              ) : null}
             </Button>
           );
         })}

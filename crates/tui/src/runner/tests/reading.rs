@@ -1,8 +1,8 @@
 use super::*;
 use crate::app::ReadingConfirm;
 use crate::ui::reading_lens::tests::edition;
-use mxr_client::types::{ModeDoneOutcomeData, ModeKindData, ReadingUnsubscribeData};
-use mxr_client::{ops, Command};
+use mxr_sdk::types::{ModeDoneOutcomeData, ModeKindData, ReadingUnsubscribeData};
+use mxr_sdk::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode, modifiers: KeyModifiers) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, modifiers)) {
@@ -39,7 +39,7 @@ fn reading_app() -> App {
     app.set_reading_edition(
         edition(),
         Some(
-            mxr_client::types::READING_GUIDE
+            mxr_sdk::types::READING_GUIDE
                 .to_data(|_| Some(chrono::Utc::now()), &mxr_keymap::guide_key),
         ),
     );
@@ -171,14 +171,14 @@ fn purge_preview(
     address: &str,
     method: mxr_core::types::UnsubscribeMethod,
     token: Option<&str>,
-) -> mxr_client::types::UnsubscribePurgeResultData {
-    mxr_client::types::UnsubscribePurgeResultData {
+) -> mxr_sdk::types::UnsubscribePurgeResultData {
+    mxr_sdk::types::UnsubscribePurgeResultData {
         address: address.to_string(),
         query: format!("from:{address}"),
         account_id: None,
         dry_run: true,
         method,
-        status: mxr_client::types::UnsubscribePurgeStatusData::Preview,
+        status: mxr_sdk::types::UnsubscribePurgeStatusData::Preview,
         message_count: 11,
         archived_count: 0,
         message_ids: Vec::new(),
@@ -206,13 +206,9 @@ fn e_lets_go_of_the_issue_at_once() {
     assert!(!app.mailbox.reading_page.thread_ids().contains(&thread));
 }
 
-fn highlight(
-    id: &str,
-    origin: &str,
-    note: Option<&str>,
-) -> mxr_client::types::ReadingHighlightData {
+fn highlight(id: &str, origin: &str, note: Option<&str>) -> mxr_sdk::types::ReadingHighlightData {
     let item = edition().bands[0].items[0].clone();
-    mxr_client::types::ReadingHighlightData {
+    mxr_sdk::types::ReadingHighlightData {
         id: id.into(),
         item_key: item.item_key,
         account_id: item.account_id,
@@ -235,9 +231,9 @@ fn highlights_app() -> App {
     detail_item.words = 50;
     app.set_reading_item(
         &detail_item.item_key.clone(),
-        mxr_client::types::ReadingItemDetailData {
+        mxr_sdk::types::ReadingItemDetailData {
             source_data: edition().sources[0].clone(),
-            paragraphs: vec![mxr_client::types::ReadingParagraphData {
+            paragraphs: vec![mxr_sdk::types::ReadingParagraphData {
                 kind: "text".into(),
                 text: "Every reader since 2002 shipped the same window.".into(),
             }],

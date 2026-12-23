@@ -6,6 +6,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const assert = require("node:assert/strict");
 const Module = require("node:module");
 const ts = require("typescript");
+const { WORKSPACE_PATH, workspaceReply } = require("./workspace-stub.cjs");
 const dataDirectory = mkdtempSync(join(tmpdir(), "mxr-copy-code-tests-"));
 writeFileSync(join(dataDirectory, "bridge-port"), "42772");
 const originalFetch = global.fetch;
@@ -48,6 +49,7 @@ function bridge(handler) {
   global.fetch = async (input, init = {}) => {
     const url = new URL(input);
     if (url.pathname === "/api/v1/auth/local-token") return Response.json({ token: "test-token" });
+    if (url.pathname === WORKSPACE_PATH) return workspaceReply();
     return handler(url, init);
   };
 }

@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.6.369](https://github.com/planetaryescape/mxr/compare/v0.6.368...v0.6.369) (2026-12-23)
+
+
+### Features
+
+* move Rust and TypeScript SDKs under sdks/ as mxr-sdk ([#1389](https://github.com/planetaryescape/mxr/issues/1389)) ([a9d9039](https://github.com/planetaryescape/mxr/commit/a9d903927e3361512cada41e4eea4abeaf4494a2))
+
+
+### Bug Fixes
+
+* **tests:** keep unit tests off the local semantic model ([#1392](https://github.com/planetaryescape/mxr/issues/1392)) ([d91b53d](https://github.com/planetaryescape/mxr/commit/d91b53dce97cb91c41a385e1b95e5c0d602a2c23))
+
+## [0.6.368](https://github.com/planetaryescape/mxr/compare/v0.6.367...v0.6.368) (2026-12-23)
+
+
+### Features
+
+* **protocol:** export daemon IPC JSON schema to sdks/ipc-schema.json ([#1387](https://github.com/planetaryescape/mxr/issues/1387)) ([42bb000](https://github.com/planetaryescape/mxr/commit/42bb000f3a2d7a324f021b3020db2309ef66bd6f))
+
+
+### Bug Fixes
+
+* connect SDK apps to the installed mxr and close open gaps ([#1388](https://github.com/planetaryescape/mxr/issues/1388)) ([76fbd88](https://github.com/planetaryescape/mxr/commit/76fbd883cd8ac0ba69b74d36cad1778b46e6aae5))
+
+## [0.6.367](https://github.com/planetaryescape/mxr/compare/v0.6.366...v0.6.367) (2026-12-23)
+
+
+### Features
+
+* add Blood email to-do app for macOS and web ([#1385](https://github.com/planetaryescape/mxr/issues/1385)) ([298c5f9](https://github.com/planetaryescape/mxr/commit/298c5f9ef435f9124cdacc5e779fa2f7572b0fd6))
+* build the Raycast extension and web app on mxr-client ([#1372](https://github.com/planetaryescape/mxr/issues/1372)) ([862a292](https://github.com/planetaryescape/mxr/commit/862a292e045f897250c439b2df1c43014f9c6f72))
+
+
+### Bug Fixes
+
+* **deps:** resolve site npm audit advisories in domutils and postcss-selector-parser ([#1383](https://github.com/planetaryescape/mxr/issues/1383)) ([5617cde](https://github.com/planetaryescape/mxr/commit/5617cde1ac4b6c7260d80f6e31f85b1fc2188bbd))
+
+## [0.6.366](https://github.com/planetaryescape/mxr/compare/v0.6.365...v0.6.366) (2026-12-23)
+
+
+### Bug Fixes
+
+* clear RUSTC_WRAPPER in the crates.io publish job ([#1379](https://github.com/planetaryescape/mxr/issues/1379)) ([af7741a](https://github.com/planetaryescape/mxr/commit/af7741ad3911a367c121038086ab7b44e3b0e1a3))
+
+
+### Documentation
+
+* close mxr-client npm publish issue after 0.1.6 OIDC publish ([#1381](https://github.com/planetaryescape/mxr/issues/1381)) ([35511dc](https://github.com/planetaryescape/mxr/commit/35511dc6ff45e265a9df385fa98d7175f12267dd))
+
 ## [0.6.365](https://github.com/planetaryescape/mxr/compare/v0.6.364...v0.6.365) (2026-12-22)
 
 

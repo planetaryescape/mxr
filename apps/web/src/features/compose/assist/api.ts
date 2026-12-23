@@ -1,16 +1,13 @@
-import { apiFetch } from "@/api/client";
+import { mxr, ownerOf } from "@/api/client";
 import type { WorkspaceBinding } from "@/lib/workspaceOwner";
 import type { ComposeAssistRequest, ComposeAssistResponse } from "./types";
-
-export const COMPOSE_ASSIST_PATH = "/api/v1/mail/compose/assist";
 
 export function requestComposeAssist(
   request: ComposeAssistRequest,
   binding: WorkspaceBinding,
 ): Promise<ComposeAssistResponse> {
-  return apiFetch<ComposeAssistResponse>(COMPOSE_ASSIST_PATH, {
-    method: "POST",
+  return mxr().post("/api/v1/mail/compose/assist", {
     body: request,
-    binding,
+    workspace: ownerOf(binding),
   });
 }

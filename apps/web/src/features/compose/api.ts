@@ -4,7 +4,7 @@ import {
   WorkspaceConflictError,
   type WorkspaceBinding,
 } from "@/lib/workspaceOwner";
-import { captureWorkspaceBinding, apiFetch } from "@/api/client";
+import { captureWorkspaceBinding, mxr, ownerOf } from "@/api/client";
 import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 import type { components } from "@/api/generated";
 
@@ -31,29 +31,9 @@ export type ComposeSessionResponse = Omit<
   "session"
 > & { session: ComposeSession; retainedSnapshot?: boolean };
 
-export interface RuntimeAccount {
-  account_id: string;
-  key?: string | null;
-  name: string;
-  email: string;
-  provider_kind: string;
-  sync_kind?: string | null;
-  send_kind?: string | null;
-  sync?: unknown;
-  send?: unknown;
-  enabled: boolean;
-  is_default: boolean;
-  identity?: components["schemas"]["AccountIdentityData"] | null;
-  capabilities?: {
-    supports_send?: boolean;
-    supports_local_drafts?: boolean;
-    supports_server_drafts?: boolean;
-  };
-}
+export type RuntimeAccount = components["schemas"]["AccountSummaryData"];
 
-export interface AccountsResponse {
-  accounts: RuntimeAccount[];
-}
+export type AccountsResponse = { accounts: RuntimeAccount[] };
 
 export type ComposeAttachmentUploadResponse =
   components["schemas"]["ComposeAttachmentUploadResponse"];
@@ -72,14 +52,15 @@ export async function startComposeSession(
   inviteAction?: InviteReplyAction,
 ): Promise<ComposeSessionResponse> {
   return withCurrentOwner((binding) =>
-    ownedSession(
-      "/api/v1/mail/compose/session",
-      {
-        kind,
-        message_id: messageId,
-        ...(kind === "invite_reply" && inviteAction ? { action: inviteAction } : {}),
-      },
-      binding,
+    ownedSession(binding, (workspace) =>
+      mxr().post("/api/v1/mail/compose/session", {
+        workspace,
+        body: {
+          kind,
+          message_id: messageId,
+          ...(kind === "invite_reply" && inviteAction ? { action: inviteAction } : {}),
+        },
+      }),
     ),
   );
 }
@@ -89,7 +70,12 @@ export async function restoreComposeSession(
   original?: WorkspaceBinding,
 ): Promise<ComposeSessionResponse> {
   const restore = (binding: WorkspaceBinding) =>
-    ownedSession("/api/v1/mail/compose/session/restore", { draft_id: draftId }, binding);
+    ownedSession(binding, (workspace) =>
+      mxr().post("/api/v1/mail/compose/session/restore", {
+        workspace,
+        body: { draft_id: draftId },
+      }),
+    );
   return original ? restore(original) : withCurrentOwner(restore);
 }
 
@@ -100,16 +86,17 @@ export function setComposeAudience(input: {
   expectedRevision: number;
   dryRun: boolean;
 }): Promise<ComposeSessionResponse> {
-  return ownedSession(
-    "/api/v1/mail/compose/session/audience",
-    {
-      draft_path: input.draftPath,
-      draft_id: input.draftId,
-      reply_all: input.replyAll,
-      expected_revision: input.expectedRevision,
-      dry_run: input.dryRun,
-    },
-    requireComposeBinding(input.draftPath),
+  return ownedSession(requireComposeBinding(input.draftPath), (workspace) =>
+    mxr().post("/api/v1/mail/compose/session/audience", {
+      workspace,
+      body: {
+        draft_path: input.draftPath,
+        draft_id: input.draftId,
+        reply_all: input.replyAll,
+        expected_revision: input.expectedRevision,
+        dry_run: input.dryRun,
+      },
+    }),
   );
 }
 
@@ -117,10 +104,14 @@ export function refreshComposeSession(
   draftPath: string,
   expectedAttachments?: string[],
 ): Promise<ComposeSessionResponse> {
-  return ownedSession(
-    "/api/v1/mail/compose/session/refresh",
-    { draft_path: draftPath, expected_attachments: expectedAttachments },
-    requireComposeBinding(draftPath),
+  return ownedSession(requireComposeBinding(draftPath), (workspace) =>
+    mxr().post("/api/v1/mail/compose/session/refresh", {
+      workspace,
+      body: {
+        draft_path: draftPath,
+        expected_attachments: expectedAttachments,
+      },
+    }),
   );
 }
 
@@ -132,8 +123,8 @@ export function updateComposeSession(input: {
   body: string;
   expectedRevision?: number | null;
 }): Promise<ComposeSessionResponse> {
-  return composeFetch<ComposeSessionResponse>("/api/v1/mail/compose/session/update", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/compose/session/update", {
+    workspace: composeOwner(input.draftPath),
     body: {
       retry_recovery: input.retryRecovery ?? false,
       draft_path: input.draftPath,
@@ -156,21 +147,13 @@ export async function fetchContactsAutocomplete(
   q: string,
   limit = 8,
 ): Promise<ContactSuggestion[]> {
-  const params = new URLSearchParams({ q, limit: String(limit) });
-  const data = await composeFetch<components["schemas"]["ContactsAutocompleteResponse"]>(
-    `/api/v1/mail/contacts/autocomplete?${params.toString()}`,
-  );
+  const data = await mxr().get("/api/v1/mail/contacts/autocomplete", {
+    params: { query: { q, limit } },
+  });
   return (data.contacts ?? []).filter((contact) => typeof contact.email === "string");
 }
 
-export interface ComposeSendResponse {
-  operation_id?: string;
-  state?: "accepted" | "waiting";
-  retry_at?: string | null;
-  ok: boolean;
-  draft_id?: string;
-  message_id?: string | null;
-}
+export type ComposeSendResponse = components["schemas"]["ComposeSessionSendResponse"];
 
 export function sendComposeSession(
   draftPath: string,
@@ -179,8 +162,8 @@ export function sendComposeSession(
   expectedRevision?: number | null,
   operationId?: string,
 ): Promise<ComposeSendResponse> {
-  return composeFetch<ComposeSendResponse>("/api/v1/mail/compose/session/send", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/compose/session/send", {
+    workspace: composeOwner(draftPath),
     body: {
       operation_id: operationId,
       draft_path: draftPath,
@@ -191,29 +174,22 @@ export function sendComposeSession(
   });
 }
 
-export interface DraftSafetyIssue {
-  code: string;
-  severity: string;
-  message: string;
-  detail?: string | null;
-  override_token?: string | null;
-}
+export type DraftSafetyIssue = components["schemas"]["DraftSafetyIssue"];
 
-export interface DraftSafetyReport {
-  allowed: boolean;
-  verdict: string;
-  issues: DraftSafetyIssue[];
-  checked_at?: string | null;
-}
+export type DraftSafetyReport = components["schemas"]["DraftSafetyReport"];
 
 export function checkComposeSafety(
   draftPath: string,
   accountId: string,
   expectedRevision?: number | null,
 ): Promise<{ report: DraftSafetyReport }> {
-  return composeFetch<{ report: DraftSafetyReport }>("/api/v1/mail/compose/session/safety-check", {
-    method: "POST",
-    body: { draft_path: draftPath, account_id: accountId, expected_revision: expectedRevision },
+  return mxr().post("/api/v1/mail/compose/session/safety-check", {
+    workspace: composeOwner(draftPath),
+    body: {
+      draft_path: draftPath,
+      account_id: accountId,
+      expected_revision: expectedRevision,
+    },
   });
 }
 
@@ -228,13 +204,10 @@ export function suggestComposeCollaborators(
   draftPath: string,
   accountId: string,
 ): Promise<{ suggestions: SuggestedCollaborator[] }> {
-  return composeFetch<{ suggestions: SuggestedCollaborator[] }>(
-    "/api/v1/mail/compose/session/collaborators",
-    {
-      method: "POST",
-      body: { draft_path: draftPath, account_id: accountId },
-    },
-  );
+  return mxr().post("/api/v1/mail/compose/session/collaborators", {
+    workspace: composeOwner(draftPath),
+    body: { draft_path: draftPath, account_id: accountId },
+  });
 }
 
 export function scheduleComposeSession(input: {
@@ -244,8 +217,8 @@ export function scheduleComposeSession(input: {
   expectedRevision?: number | null;
   sendAt: Date;
 }): Promise<components["schemas"]["ScheduledComposeResponse"]> {
-  return composeFetch("/api/v1/mail/compose/session/schedule", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/compose/session/schedule", {
+    workspace: composeOwner(input.draftPath),
     body: {
       draft_path: input.draftPath,
       account_id: input.accountId,
@@ -261,9 +234,8 @@ export function setAutoReminder(
   remindAt: Date,
   binding?: WorkspaceBinding,
 ): Promise<unknown> {
-  return composeFetch<unknown>("/api/v1/mail/reminders", {
-    method: "POST",
-    binding,
+  return mxr().post("/api/v1/mail/reminders", {
+    workspace: binding && ownerOf(binding),
     body: { sent_message_id: sentMessageId, remind_at: remindAt.toISOString() },
   });
 }
@@ -272,15 +244,15 @@ export function cancelAutoReminder(
   sentMessageId: string,
   binding?: WorkspaceBinding,
 ): Promise<unknown> {
-  return composeFetch<unknown>(`/api/v1/mail/reminders/${encodeURIComponent(sentMessageId)}`, {
-    binding,
-    method: "DELETE",
+  return mxr().del("/api/v1/mail/reminders/{message_id}", {
+    params: { path: { message_id: sentMessageId } },
+    workspace: binding && ownerOf(binding),
   });
 }
 
 export function cancelScheduledSend(draftId: string): Promise<unknown> {
-  return composeFetch<unknown>(`/api/v1/mail/scheduled-sends/${encodeURIComponent(draftId)}`, {
-    method: "DELETE",
+  return mxr().del("/api/v1/mail/scheduled-sends/{draft_id}", {
+    params: { path: { draft_id: draftId } },
   });
 }
 
@@ -290,9 +262,8 @@ export function holdSend(input: {
   sendAt: Date;
   binding?: WorkspaceBinding;
 }): Promise<unknown> {
-  return composeFetch<unknown>("/api/v1/mail/scheduled-sends", {
-    method: "POST",
-    binding: input.binding,
+  return mxr().post("/api/v1/mail/scheduled-sends", {
+    workspace: input.binding && ownerOf(input.binding),
     body: {
       draft_id: input.draftId,
       expected_revision: input.expectedRevision,
@@ -304,10 +275,10 @@ export function holdSend(input: {
 }
 
 export function releaseHeldSend(draftId: string, binding?: WorkspaceBinding): Promise<unknown> {
-  return composeFetch<unknown>(
-    `/api/v1/mail/scheduled-sends/${encodeURIComponent(draftId)}?undo_window=true`,
-    { method: "DELETE", binding },
-  );
+  return mxr().del("/api/v1/mail/scheduled-sends/{draft_id}", {
+    params: { path: { draft_id: draftId }, query: { undo_window: true } },
+    workspace: binding && ownerOf(binding),
+  });
 }
 
 export function saveComposeSession(
@@ -316,35 +287,30 @@ export function saveComposeSession(
   draftId?: string,
   expectedRevision?: number | null,
 ): Promise<components["schemas"]["SavedDraftResponse"]> {
-  return composeFetch<components["schemas"]["SavedDraftResponse"]>(
-    "/api/v1/mail/compose/session/save",
-    {
-      method: "POST",
-      body: {
-        draft_path: draftPath,
-        account_id: accountId,
-        save_to_server: true,
-        expected_revision: expectedRevision,
-        draft_id: draftId,
-      },
+  return mxr().post("/api/v1/mail/compose/session/save", {
+    workspace: composeOwner(draftPath),
+    body: {
+      draft_path: draftPath,
+      account_id: accountId,
+      save_to_server: true,
+      expected_revision: expectedRevision,
+      draft_id: draftId,
     },
-  );
+  });
 }
 
 export function discardComposeSession(
   draftPath: string,
   expectedRevision?: number | null,
 ): Promise<{ ok: boolean }> {
-  return composeFetch<{ ok: boolean }>("/api/v1/mail/compose/session/discard", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/compose/session/discard", {
+    workspace: composeOwner(draftPath),
     body: { draft_path: draftPath, expected_revision: expectedRevision },
   });
 }
 
 export async function supportsDraftAttachmentUpload(): Promise<boolean> {
-  const status = await composeFetch<{ draft_attachment_upload_supported?: boolean }>(
-    "/api/v1/admin/status",
-  );
+  const status = await mxr().get("/api/v1/admin/status");
   return status.draft_attachment_upload_supported === true;
 }
 
@@ -409,15 +375,18 @@ export function uploadComposeAttachment(
             offset: input.offset,
             content_base64: input.contentBase64,
           }
-        : { resource_id: input.resourceId, expected_revision: input.expectedRevision };
-  return composeFetch("/api/v1/mail/compose/session/attachment", {
-    method: "POST",
+        : {
+            resource_id: input.resourceId,
+            expected_revision: input.expectedRevision,
+          };
+  return mxr().post("/api/v1/mail/compose/session/attachment", {
+    workspace: composeOwner(input.draftPath),
     body: { ...body, ...declaration },
   });
 }
 
 export function fetchAccounts(): Promise<AccountsResponse> {
-  return composeFetch<AccountsResponse>("/api/v1/platform/accounts");
+  return mxr().get("/api/v1/platform/accounts");
 }
 
 const composeBindings = new Map<string, WorkspaceBinding>();
@@ -433,16 +402,8 @@ export function requireComposeBinding(path: string): WorkspaceBinding {
   assertWorkspaceBinding(binding);
   return binding;
 }
-function composeFetch<T>(path: string, opts: Parameters<typeof apiFetch>[1] = {}): Promise<T> {
-  const body = opts.body;
-  const draftPath =
-    body && typeof body === "object" && "draft_path" in body && typeof body.draft_path === "string"
-      ? body.draft_path
-      : undefined;
-  return apiFetch<T>(path, {
-    ...opts,
-    binding: draftPath ? requireComposeBinding(draftPath) : opts.binding,
-  });
+function composeOwner(draftPath: string) {
+  return ownerOf(requireComposeBinding(draftPath));
 }
 async function withCurrentOwner<T>(run: (binding: WorkspaceBinding) => Promise<T>): Promise<T> {
   const known = selectedWorkspace();
@@ -455,11 +416,10 @@ async function withCurrentOwner<T>(run: (binding: WorkspaceBinding) => Promise<T
   }
 }
 async function ownedSession(
-  path: string,
-  body: unknown,
   binding: WorkspaceBinding,
+  request: (workspace: WorkspaceBinding["workspace"]) => Promise<ComposeSessionResponse>,
 ): Promise<ComposeSessionResponse> {
-  const response = await apiFetch<ComposeSessionResponse>(path, { method: "POST", body, binding });
+  const response = await request(ownerOf(binding));
   const next = { ...response, session: { ...response.session, binding } };
   rememberComposeBinding(next.session.draftPath, binding);
   return next;

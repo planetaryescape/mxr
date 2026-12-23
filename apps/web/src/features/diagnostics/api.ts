@@ -1,15 +1,15 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 
 export function fetchAdminStatus() {
-  return apiFetch<Record<string, unknown>>("/api/v1/admin/status");
+  return mxr().get("/api/v1/admin/status");
 }
 
 export function fetchDiagnostics() {
-  return apiFetch<{ report: Record<string, unknown> }>("/api/v1/admin/diagnostics");
+  return mxr().get("/api/v1/admin/diagnostics");
 }
 
 export function fetchBugReport() {
-  return apiFetch<{ content: string }>("/api/v1/admin/diagnostics/bug-report");
+  return mxr().get("/api/v1/admin/diagnostics/bug-report");
 }
 
 export interface LogsParams {
@@ -20,14 +20,15 @@ export interface LogsParams {
 
 export function fetchLogs(arg: number | LogsParams = 100) {
   const params: LogsParams = typeof arg === "number" ? { limit: arg } : arg;
-  const search = new URLSearchParams();
-  if (params.limit !== undefined) search.set("limit", String(params.limit));
-  if (params.level) search.set("level", params.level);
-  if (params.search) search.set("search", params.search);
-  const qs = search.toString();
-  return apiFetch<{ lines?: string[]; entries?: unknown[] }>(
-    `/api/v1/admin/logs${qs ? `?${qs}` : ""}`,
-  );
+  return mxr().get("/api/v1/admin/logs", {
+    params: {
+      query: {
+        limit: params.limit,
+        level: params.level || undefined,
+        search: params.search || undefined,
+      },
+    },
+  });
 }
 
 export interface EventLogEntry {
@@ -52,35 +53,38 @@ export interface EventsParams {
   search?: string;
 }
 
+function eventFilter(params: EventsParams) {
+  return {
+    level: params.level || undefined,
+    category: params.category || undefined,
+    category_prefix: params.category_prefix || undefined,
+    since: params.since,
+    until: params.until,
+    search: params.search || undefined,
+  };
+}
+
 export function fetchEvents(arg: number | EventsParams = 50) {
   const params: EventsParams = typeof arg === "number" ? { limit: arg } : arg;
-  const search = new URLSearchParams();
-  if (params.limit !== undefined) search.set("limit", String(params.limit));
-  if (params.offset !== undefined) search.set("offset", String(params.offset));
-  if (params.level) search.set("level", params.level);
-  if (params.category) search.set("category", params.category);
-  if (params.category_prefix) search.set("category_prefix", params.category_prefix);
-  if (params.since !== undefined) search.set("since", String(params.since));
-  if (params.until !== undefined) search.set("until", String(params.until));
-  if (params.search) search.set("search", params.search);
-  const qs = search.toString();
-  return apiFetch<{ entries: EventLogEntry[] }>(`/api/v1/admin/events${qs ? `?${qs}` : ""}`);
+  return mxr().get("/api/v1/admin/events", {
+    params: {
+      query: {
+        ...eventFilter(params),
+        limit: params.limit,
+        offset: params.offset,
+      },
+    },
+  });
 }
 
 export function fetchEventCount(params: EventsParams = {}) {
-  const search = new URLSearchParams();
-  if (params.level) search.set("level", params.level);
-  if (params.category) search.set("category", params.category);
-  if (params.category_prefix) search.set("category_prefix", params.category_prefix);
-  if (params.since !== undefined) search.set("since", String(params.since));
-  if (params.until !== undefined) search.set("until", String(params.until));
-  if (params.search) search.set("search", params.search);
-  const qs = search.toString();
-  return apiFetch<{ count: number }>(`/api/v1/admin/events/count${qs ? `?${qs}` : ""}`);
+  return mxr().get("/api/v1/admin/events/count", {
+    params: { query: eventFilter(params) },
+  });
 }
 
 export function fetchEventCategories() {
-  return apiFetch<{ categories: string[] }>(`/api/v1/admin/events/categories`);
+  return mxr().get("/api/v1/admin/events/categories");
 }
 
 export const semanticProfiles = ["bge-small-en-v1.5", "multilingual-e5-small", "bge-m3"] as const;
@@ -121,7 +125,7 @@ type SemanticStatusResponse =
   | SemanticStatusSnapshot;
 
 export function fetchSemanticStatus() {
-  return apiFetch<SemanticStatusResponse>("/api/v1/platform/semantic/status");
+  return mxr().get("/api/v1/platform/semantic/status");
 }
 
 export function semanticSnapshot(response: SemanticStatusResponse | undefined) {
@@ -132,34 +136,25 @@ export function semanticSnapshot(response: SemanticStatusResponse | undefined) {
 }
 
 export function setSemanticEnabled(enabled: boolean) {
-  return apiFetch<SemanticStatusResponse>("/api/v1/platform/semantic/enable", {
-    method: "POST",
-    body: { enabled },
-  });
+  return mxr().post("/api/v1/platform/semantic/enable", { body: { enabled } });
 }
 
 export function reindexSemantic() {
-  return apiFetch<Record<string, unknown>>("/api/v1/platform/semantic/reindex", {
-    method: "POST",
-  });
+  return mxr().post("/api/v1/platform/semantic/reindex");
 }
 
 export function installSemanticProfile(profile: SemanticProfile) {
-  return apiFetch<SemanticStatusResponse>("/api/v1/platform/semantic/profiles/install", {
-    method: "POST",
+  return mxr().post("/api/v1/platform/semantic/profiles/install", {
     body: { profile },
   });
 }
 
 export function useSemanticProfile(profile: SemanticProfile) {
-  return apiFetch<SemanticStatusResponse>("/api/v1/platform/semantic/profiles/use", {
-    method: "POST",
+  return mxr().post("/api/v1/platform/semantic/profiles/use", {
     body: { profile },
   });
 }
 
 export function backfillSemantic() {
-  return apiFetch<SemanticStatusResponse>("/api/v1/platform/semantic/backfill", {
-    method: "POST",
-  });
+  return mxr().post("/api/v1/platform/semantic/backfill");
 }

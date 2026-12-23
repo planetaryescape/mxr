@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
-const target = resolve(repoRoot, "packages/mxr-client/src/generated.ts");
+const target = resolve(repoRoot, "sdks/typescript/src/generated.ts");
 
 console.info("[gen:types] building OpenAPI spec exporter…");
 const build = spawnSync(
@@ -60,19 +60,27 @@ if (prep.status !== 0) {
 }
 
 console.info("[gen:types] running openapi-typescript…");
-const gen = spawnSync("npx", ["--yes", "openapi-typescript", tmpSpec, "--output", target], {
-  cwd: resolve(here, ".."),
-  stdio: "inherit",
-});
+const gen = spawnSync(
+  "npx",
+  ["--yes", "openapi-typescript", tmpSpec, "--output", target, "--default-non-nullable", "false"],
+  {
+    cwd: resolve(here, ".."),
+    stdio: "inherit",
+  },
+);
 if (gen.status !== 0) {
   console.error("[gen:types] openapi-typescript failed");
   process.exit(gen.status ?? 1);
 }
 
-const format = spawnSync("npx", ["--no-install", "prettier", "--tab-width", "4", "--write", target], {
-  cwd: resolve(here, ".."),
-  stdio: "inherit",
-});
+const format = spawnSync(
+  "npx",
+  ["--no-install", "prettier", "--tab-width", "4", "--write", target],
+  {
+    cwd: resolve(here, ".."),
+    stdio: "inherit",
+  },
+);
 rmSync(tmpRawSpec, { force: true });
 rmSync(tmpSpec, { force: true });
 if (format.status !== 0) process.exit(format.status ?? 1);

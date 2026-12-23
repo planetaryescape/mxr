@@ -243,7 +243,7 @@ export function RemoteAccessSection() {
                     )}
                     <p className="text-xs text-muted-foreground">
                       Added {formatEpoch(passkey.created_at)} · Last used{" "}
-                      {formatEpoch(passkey.last_used_at)}
+                      {formatEpoch(passkey.last_used_at ?? null)}
                     </p>
                   </div>
                   {!isEditing ? (

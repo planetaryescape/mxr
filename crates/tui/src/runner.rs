@@ -2,10 +2,10 @@ use crate::app::{self, App, AttachmentOperation};
 use crate::local_state;
 use crossterm::event::EventStream;
 use futures::StreamExt;
-use mxr_client::types::UnsubscribePurgeStatusData;
-use mxr_client::{ops, replies, Command, Error, Mxr, Operation, Reply};
 use mxr_config::load_config;
 use mxr_core::MxrError;
+use mxr_sdk::types::UnsubscribePurgeStatusData;
+use mxr_sdk::{ops, replies, Command, Error, Mxr, Operation, Reply};
 use ratatui::crossterm::event::Event;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -37,10 +37,10 @@ use crate::runtime::{
 const SUMMARY_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(150);
 
 fn require_sync_all_protocol(protocol_version: u32) -> Result<(), MxrError> {
-    if protocol_version < mxr_client::types::IPC_PROTOCOL_VERSION {
+    if protocol_version < mxr_sdk::types::IPC_PROTOCOL_VERSION {
         return Err(MxrError::Ipc(format!(
             "Global sync requires daemon IPC protocol {}; running daemon uses {protocol_version}. Update or restart the daemon before retrying.",
-            mxr_client::types::IPC_PROTOCOL_VERSION
+            mxr_sdk::types::IPC_PROTOCOL_VERSION
         )));
     }
     Ok(())
@@ -50,12 +50,11 @@ fn archive_partial_undo(
     details: Option<serde_json::Value>,
     verb: &str,
 ) -> Option<app::PendingUndo> {
-    let operation: mxr_client::types::ArchiveOperationData =
-        serde_json::from_value(details?).ok()?;
+    let operation: mxr_sdk::types::ArchiveOperationData = serde_json::from_value(details?).ok()?;
     let count = operation
         .items
         .iter()
-        .filter(|item| item.state == mxr_client::types::ArchiveItemStateData::Completed)
+        .filter(|item| item.state == mxr_sdk::types::ArchiveItemStateData::Completed)
         .count() as u32;
     (operation.undo_available && count > 0).then(|| app::PendingUndo {
         action: app::UndoAction::Mutations(vec![operation.mutation_id]),
@@ -73,7 +72,7 @@ fn mutation_can_auto_retry(request: &Command) -> bool {
             | Command::SubmitArchive(ops::SubmitArchive { .. })
             | Command::RemoveHighlight(ops::RemoveHighlight { .. })
             | Command::Mutation(ops::Mutation {
-                mutation: mxr_client::types::MutationCommand::Archive { .. },
+                mutation: mxr_sdk::types::MutationCommand::Archive { .. },
                 ..
             })
     )
@@ -127,10 +126,10 @@ fn run_with_terminal_suspended<R>(
 async fn spawn_outlook_auth_session(
     bg: &Mxr,
     result_tx: mpsc::UnboundedSender<AsyncResult>,
-    account: mxr_client::types::AccountConfigData,
+    account: mxr_sdk::types::AccountConfigData,
     reauthorize: bool,
 ) {
-    use mxr_client::types::AuthSessionStateData;
+    use mxr_sdk::types::AuthSessionStateData;
 
     let session = match ipc_start_auth_session(bg, account, reauthorize).await {
         Ok(s) => s,
@@ -200,7 +199,7 @@ async fn load_open_commitment_counts(
             ops::ListCommitments {
                 account_id,
                 email: None,
-                status: Some(mxr_client::types::CommitmentStatusData::Open),
+                status: Some(mxr_sdk::types::CommitmentStatusData::Open),
             },
         )
         .await;
@@ -859,7 +858,7 @@ pub async fn run() -> anyhow::Result<()> {
                 let result = ipc_call(
                     &bg,
                     ops::ListActivity {
-                        filter: mxr_client::types::ActivityFilter {
+                        filter: mxr_sdk::types::ActivityFilter {
                             since: Some(chrono::Utc::now().timestamp_millis() - 86_400_000),
                             ..Default::default()
                         },
@@ -1010,7 +1009,7 @@ pub async fn run() -> anyhow::Result<()> {
                 tokio::spawn(async move {
                     let resp = bg
                         .call_dedicated(ops::DetectPromises {
-                            source: mxr_client::types::PromiseSourceData::SentMessage {
+                            source: mxr_sdk::types::PromiseSourceData::SentMessage {
                                 message_id: message_id.clone(),
                             },
                             now: None,
@@ -1377,7 +1376,7 @@ pub async fn run() -> anyhow::Result<()> {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
                 let result = async {
-                    let journal = mxr_client::ArchiveJournal::new(&mxr_config::data_dir())
+                    let journal = mxr_sdk::ArchiveJournal::new(&mxr_config::data_dir())
                         .map_err(|error| MxrError::Ipc(error.to_string()))?;
                     let operation = bg.preview_archive(&journal, message_ids).await?;
                     Ok(format_platform_response(&Reply::ArchiveOperation {
@@ -1451,8 +1450,8 @@ pub async fn run() -> anyhow::Result<()> {
                 if let Some(compose) = compose_assist_accept {
                     let accepted = match result.and_then(answer_to::<ops::GetDraft>) {
                         Ok(draft) => {
-                            let context = mxr_client::types::DraftSafetyContextData {
-                                mode: mxr_client::types::DraftSafetyModeData::Check,
+                            let context = mxr_sdk::types::DraftSafetyContextData {
+                                mode: mxr_sdk::types::DraftSafetyModeData::Check,
                                 reply_all: matches!(
                                     compose.intent,
                                     mxr_core::DraftIntent::ReplyAll
@@ -1551,7 +1550,7 @@ pub async fn run() -> anyhow::Result<()> {
                 (
                     ReplaceableRequestKey::DiagnosticsActivity,
                     Command::ListActivity(ops::ListActivity {
-                        filter: mxr_client::types::ActivityFilter {
+                        filter: mxr_sdk::types::ActivityFilter {
                             since: Some(chrono::Utc::now().timestamp_millis() - 86_400_000),
                             ..Default::default()
                         },
@@ -1988,7 +1987,7 @@ pub async fn run() -> anyhow::Result<()> {
                             &bg,
                             ops::ListTodos {
                                 account_id: None,
-                                state: mxr_client::types::TodoStateData::Expired,
+                                state: mxr_sdk::types::TodoStateData::Expired,
                                 limit: 200,
                             },
                         )
@@ -2010,7 +2009,7 @@ pub async fn run() -> anyhow::Result<()> {
                     &bg,
                     ops::SetTodoCatchup {
                         account_id: None,
-                        decision: mxr_client::types::TodoCatchupDecisionData::LetGoAll,
+                        decision: mxr_sdk::types::TodoCatchupDecisionData::LetGoAll,
                         dry_run: true,
                     },
                 )
@@ -2029,7 +2028,7 @@ pub async fn run() -> anyhow::Result<()> {
                     ops::ResolveTodoSuggestion {
                         todo_id,
                         suggestion_id,
-                        action: mxr_client::types::TodoResolutionActionData::Preview,
+                        action: mxr_sdk::types::TodoResolutionActionData::Preview,
                         dry_run: true,
                     },
                 )
@@ -2128,8 +2127,8 @@ pub async fn run() -> anyhow::Result<()> {
             let is_outlook = matches!(
                 account.sync,
                 Some(
-                    mxr_client::types::AccountSyncConfigData::OutlookPersonal { .. }
-                        | mxr_client::types::AccountSyncConfigData::OutlookWork { .. }
+                    mxr_sdk::types::AccountSyncConfigData::OutlookPersonal { .. }
+                        | mxr_sdk::types::AccountSyncConfigData::OutlookWork { .. }
                 )
             );
             if is_outlook {
@@ -2162,8 +2161,8 @@ pub async fn run() -> anyhow::Result<()> {
             let is_outlook = matches!(
                 account.sync,
                 Some(
-                    mxr_client::types::AccountSyncConfigData::OutlookPersonal { .. }
-                        | mxr_client::types::AccountSyncConfigData::OutlookWork { .. }
+                    mxr_sdk::types::AccountSyncConfigData::OutlookPersonal { .. }
+                        | mxr_sdk::types::AccountSyncConfigData::OutlookWork { .. }
                 )
             );
             if is_outlook {
@@ -2356,7 +2355,7 @@ pub async fn run() -> anyhow::Result<()> {
                         pending.operation == AttachmentOperation::Open || pending.replace_existing,
                     )
                     .await
-                    .map(|file| mxr_client::types::AttachmentFile {
+                    .map(|file| mxr_sdk::types::AttachmentFile {
                         attachment_id: pending.attachment_id,
                         filename: file.filename,
                         path: file.path.display().to_string(),
@@ -2601,7 +2600,7 @@ pub async fn run() -> anyhow::Result<()> {
                             let failures = results
                                 .iter()
                                 .filter(|result| {
-                                    result.result == mxr_client::types::SyncAccountResultKind::Failed
+                                    result.result == mxr_sdk::types::SyncAccountResultKind::Failed
                                 })
                                 .map(|result| {
                                     format!(
@@ -2825,7 +2824,7 @@ pub async fn run() -> anyhow::Result<()> {
                             .filter_map(|item| item.kind)
                             .collect::<Vec<_>>();
                         let status = match set.first() {
-                            Some(mxr_client::types::DeferKindData::Waiting) => {
+                            Some(mxr_sdk::types::DeferKindData::Waiting) => {
                                 format!("Back {when} if nobody replies")
                             }
                             _ => format!("Reply later: back {when}"),
@@ -3590,7 +3589,7 @@ pub async fn run() -> anyhow::Result<()> {
                             ));
                         }
                         AsyncResult::AuthSession(session) => {
-                            use mxr_client::types::AuthSessionStateData;
+                            use mxr_sdk::types::AuthSessionStateData;
                             match session.state {
                                 AuthSessionStateData::WaitingForUser => {
                                     app.accounts.page.active_auth_session = Some(session);
@@ -4528,7 +4527,7 @@ pub(crate) fn sweep_request(
     preview_token: Option<String>,
 ) -> ops::SweepPlace {
     ops::SweepPlace {
-        place: mxr_client::types::MailPlaceData::PaperTrail,
+        place: mxr_sdk::types::MailPlaceData::PaperTrail,
         account_id: Some(target.account_id.clone()),
         sender_email: Some(target.sender_email.clone()),
         dry_run,
@@ -4567,7 +4566,7 @@ pub(crate) fn desk_request() -> ops::GetDesk {
 mod tests;
 
 pub(crate) fn mode_done_outcome(
-    items: &[mxr_client::types::ModeDoneOutcomeData],
+    items: &[mxr_sdk::types::ModeDoneOutcomeData],
     mutation_id: Option<String>,
     undo_unavailable: bool,
 ) -> (
@@ -4577,7 +4576,7 @@ pub(crate) fn mode_done_outcome(
     let done = items.iter().filter(|item| item.error.is_none()).count();
     let mode = items
         .first()
-        .map_or(mxr_client::types::ModeKindData::Messages, |item| item.mode);
+        .map_or(mxr_sdk::types::ModeKindData::Messages, |item| item.mode);
     let mut copy = app::mode_done_copy(items, mode);
     let undo = mutation_id.map(|daemon_mutation_id| app::PendingUndo {
         action: app::UndoAction::Mutations(vec![daemon_mutation_id]),
@@ -4600,7 +4599,7 @@ pub(crate) fn mode_done_outcome(
 }
 
 pub(crate) fn list_messages_request(
-    filter: mxr_client::types::MessagesFilterData,
+    filter: mxr_sdk::types::MessagesFilterData,
 ) -> ops::ListMessages {
     ops::ListMessages {
         account_id: None,
@@ -4612,11 +4611,11 @@ pub(crate) fn list_messages_request(
 
 async fn fetch_messages(
     bg: &Mxr,
-    filter: mxr_client::types::MessagesFilterData,
+    filter: mxr_sdk::types::MessagesFilterData,
 ) -> Result<
     (
-        mxr_client::types::MessagesData,
-        Option<mxr_client::types::ModeGuideData>,
+        mxr_sdk::types::MessagesData,
+        Option<mxr_sdk::types::ModeGuideData>,
     ),
     MxrError,
 > {
@@ -4641,7 +4640,7 @@ async fn fetch_messages(
 }
 
 pub(crate) fn updates_let_go_outcome(
-    result: &mxr_client::types::UpdatesLetGoData,
+    result: &mxr_sdk::types::UpdatesLetGoData,
 ) -> (
     Result<app::MutationEffect, MxrError>,
     Option<app::PendingUndo>,
@@ -4699,7 +4698,7 @@ async fn preview_let_go(
     bg: &Mxr,
     cut: Option<chrono::DateTime<chrono::Utc>>,
     source: Option<(mxr_core::id::AccountId, String)>,
-) -> Result<mxr_client::types::UpdatesLetGoData, MxrError> {
+) -> Result<mxr_sdk::types::UpdatesLetGoData, MxrError> {
     let (account_id, source_key) = source.unzip();
     let resp = ipc_call(
         bg,
@@ -4719,8 +4718,8 @@ async fn fetch_updates(
     bg: &Mxr,
 ) -> Result<
     (
-        mxr_client::types::UpdatesDigestData,
-        Option<mxr_client::types::ModeGuideData>,
+        mxr_sdk::types::UpdatesDigestData,
+        Option<mxr_sdk::types::ModeGuideData>,
     ),
     MxrError,
 > {
@@ -4756,8 +4755,8 @@ async fn fetch_now(
     bg: &Mxr,
 ) -> Result<
     (
-        mxr_client::types::NowData,
-        Option<mxr_client::types::ModeGuideData>,
+        mxr_sdk::types::NowData,
+        Option<mxr_sdk::types::ModeGuideData>,
     ),
     MxrError,
 > {
@@ -4786,8 +4785,8 @@ async fn fetch_todo_runway(
     mark_seen: bool,
 ) -> Result<
     (
-        mxr_client::types::TodoRunwayData,
-        Option<mxr_client::types::ModeGuideData>,
+        mxr_sdk::types::TodoRunwayData,
+        Option<mxr_sdk::types::ModeGuideData>,
     ),
     MxrError,
 > {
@@ -4817,9 +4816,7 @@ async fn fetch_todo_runway(
     Ok((runway, guide))
 }
 
-pub(crate) fn records_undo(
-    change: &mxr_client::types::RecordChangeData,
-) -> Option<app::PendingUndo> {
+pub(crate) fn records_undo(change: &mxr_sdk::types::RecordChangeData) -> Option<app::PendingUndo> {
     if change.dry_run {
         return None;
     }
@@ -5014,7 +5011,7 @@ fn spawn_records_fetches(
     }
 }
 
-pub(crate) fn todo_undo(change: &mxr_client::types::TodoChangeData) -> Option<app::PendingUndo> {
+pub(crate) fn todo_undo(change: &mxr_sdk::types::TodoChangeData) -> Option<app::PendingUndo> {
     if change.dry_run || change.changed.is_empty() {
         return None;
     }
@@ -5105,7 +5102,7 @@ fn spawn_reading_fetches(
                 &bg,
                 ops::SetModeDone {
                     thread_ids: thread_ids.clone(),
-                    mode: mxr_client::types::ModeKindData::Reading,
+                    mode: mxr_sdk::types::ModeKindData::Reading,
                     dry_run: true,
                     todo_ids: Vec::new(),
                     sender: None,
@@ -5157,8 +5154,8 @@ async fn fetch_reading_edition(
     mark_visit: bool,
 ) -> Result<
     (
-        mxr_client::types::ReadingEditionData,
-        Option<mxr_client::types::ModeGuideData>,
+        mxr_sdk::types::ReadingEditionData,
+        Option<mxr_sdk::types::ModeGuideData>,
     ),
     MxrError,
 > {
@@ -5208,24 +5205,24 @@ mod sync_all_protocol_tests {
 
     #[test]
     fn global_sync_requires_current_protocol() {
-        for version in 4..mxr_client::types::IPC_PROTOCOL_VERSION {
+        for version in 4..mxr_sdk::types::IPC_PROTOCOL_VERSION {
             let error =
                 require_sync_all_protocol(version).expect_err("an older daemon cannot sync all");
             assert!(error.to_string().contains(&format!(
                 "requires daemon IPC protocol {}",
-                mxr_client::types::IPC_PROTOCOL_VERSION
+                mxr_sdk::types::IPC_PROTOCOL_VERSION
             )));
             assert!(error
                 .to_string()
                 .contains(&format!("running daemon uses {version}")));
         }
-        assert!(require_sync_all_protocol(mxr_client::types::IPC_PROTOCOL_VERSION).is_ok());
+        assert!(require_sync_all_protocol(mxr_sdk::types::IPC_PROTOCOL_VERSION).is_ok());
     }
 }
 
 fn category_preview_json(
-    preview: mxr_client::types::RuleCategoriesPreviewData,
-    form: mxr_client::types::RuleFormData,
+    preview: mxr_sdk::types::RuleCategoriesPreviewData,
+    form: mxr_sdk::types::RuleFormData,
 ) -> Result<serde_json::Value, MxrError> {
     let mut value = serde_json::to_value(&preview).map_err(|e| MxrError::Ipc(e.to_string()))?;
     value["category"] = serde_json::json!(true);

@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 export { downloadAttachment, openAttachment } from "./attachmentTransfer";
 export type { AttachmentActionResult } from "./attachmentTransfer";
@@ -43,21 +43,25 @@ export function mailboxKey(params: MailboxQueryParams) {
 export const shellKey = ["shell"] as const;
 
 export async function fetchShell(): Promise<ShellResponse> {
-  return apiFetch<ShellResponse>("/api/v1/client/shell");
+  return mxr().get("/api/v1/client/shell");
 }
 
 export async function fetchMailbox(params: MailboxQueryParams): Promise<MailboxResponse> {
-  const query = new URLSearchParams();
-  query.set("lens_kind", params.lens_kind);
-  query.set("view", params.view ?? "threads");
-  query.set("limit", String(params.limit ?? 200));
-  query.set("offset", String(params.offset ?? 0));
-  if (params.label_id) query.set("label_id", params.label_id);
-  if (params.category_id) query.set("category_id", params.category_id);
-  if (params.saved_search) query.set("saved_search", params.saved_search);
-  if (params.sender_email) query.set("sender_email", params.sender_email);
-  if (params.account) query.set("account", params.account);
-  return apiFetch<MailboxResponse>(`/api/v1/mail/mailbox?${query.toString()}`);
+  return mxr().get("/api/v1/mail/mailbox", {
+    params: {
+      query: {
+        lens_kind: params.lens_kind,
+        view: params.view ?? "threads",
+        limit: params.limit ?? 200,
+        offset: params.offset ?? 0,
+        label_id: params.label_id || undefined,
+        category_id: params.category_id || undefined,
+        saved_search: params.saved_search || undefined,
+        sender_email: params.sender_email || undefined,
+        account: params.account || undefined,
+      },
+    },
+  });
 }
 
 export const THREAD_PAGE_SIZE = 50;
@@ -70,15 +74,17 @@ export interface ThreadPageRequest {
 }
 
 export function fetchThread(threadId: string, page?: ThreadPageRequest): Promise<ThreadResponse> {
-  const query = new URLSearchParams();
-  if (page) {
-    query.set("limit", String(page.limit ?? THREAD_PAGE_SIZE));
-    if (page.before) query.set("before", page.before);
-    if (page.after) query.set("after", page.after);
-    if (page.focus) query.set("focus", page.focus);
-  }
-  const suffix = page ? `?${query.toString()}` : "";
-  return apiFetch<ThreadResponse>(`/api/v1/mail/threads/${encodeURIComponent(threadId)}${suffix}`);
+  return mxr().get("/api/v1/mail/threads/{thread_id}", {
+    params: {
+      path: { thread_id: threadId },
+      query: page && {
+        limit: page.limit ?? THREAD_PAGE_SIZE,
+        before: page.before || undefined,
+        after: page.after || undefined,
+        focus: page.focus || undefined,
+      },
+    },
+  });
 }
 
 const SUMMARY_TIMEOUT_MS = 125_000;
@@ -87,13 +93,10 @@ export async function summarizeThread(threadId: string): Promise<unknown> {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), SUMMARY_TIMEOUT_MS);
   try {
-    return await apiFetch<unknown>(
-      `/api/v1/mail/threads/${encodeURIComponent(threadId)}/summarize`,
-      {
-        method: "POST",
-        signal: controller.signal,
-      },
-    );
+    return await mxr().post("/api/v1/mail/threads/{thread_id}/summarize", {
+      params: { path: { thread_id: threadId } },
+      signal: controller.signal,
+    });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
       throw new Error(
@@ -110,8 +113,9 @@ export async function summarizeThread(threadId: string): Promise<unknown> {
 }
 
 export function fetchSenderProfile(input: { accountId: string; email: string }): Promise<unknown> {
-  const query = new URLSearchParams({ account_id: input.accountId, email: input.email });
-  return apiFetch<unknown>(`/api/v1/mail/sender?${query.toString()}`);
+  return mxr().get("/api/v1/mail/sender", {
+    params: { query: { account_id: input.accountId, email: input.email } },
+  });
 }
 
 export type CommitmentList = Extract<
@@ -124,40 +128,41 @@ export function listCommitments(input: {
   email?: string;
   status?: "open" | "resolved" | "expired";
 }): Promise<CommitmentList> {
-  const query = new URLSearchParams({ account_id: input.accountId });
-  if (input.email) query.set("email", input.email);
-  if (input.status) query.set("status", input.status);
-  return apiFetch<CommitmentList>(`/api/v1/mail/commitments?${query.toString()}`);
+  return mxr().get("/api/v1/mail/commitments", {
+    params: {
+      query: {
+        account_id: input.accountId,
+        email: input.email || undefined,
+        status: input.status,
+      },
+    },
+  });
 }
 
 export function resolveCommitment(commitmentId: string): Promise<unknown> {
-  return apiFetch<unknown>(`/api/v1/mail/commitments/${encodeURIComponent(commitmentId)}/resolve`, {
-    method: "POST",
+  return mxr().post("/api/v1/mail/commitments/{commitment_id}/resolve", {
+    params: { path: { commitment_id: commitmentId } },
   });
 }
 
 export async function reopenCommitment(commitmentId: string): Promise<void> {
-  await apiFetch<unknown>(`/api/v1/mail/commitments/${encodeURIComponent(commitmentId)}/reopen`, {
-    method: "POST",
+  await mxr().post("/api/v1/mail/commitments/{commitment_id}/reopen", {
+    params: { path: { commitment_id: commitmentId } },
   });
 }
 
-export interface ThreadBriefing {
-  thread_id: string;
-  body_markdown: string;
-  citations: { message_id?: string; subject?: string; date?: string }[];
-  generated_at: string;
-  from_cache: boolean;
-}
+export type ThreadBriefing = components["schemas"]["ThreadBriefingData"];
 
 export function getThreadBriefing(input: {
   threadId: string;
   refresh?: boolean;
 }): Promise<{ briefing: ThreadBriefing }> {
-  const query = input.refresh ? "?refresh=true" : "";
-  return apiFetch<{ briefing: ThreadBriefing }>(
-    `/api/v1/mail/threads/${encodeURIComponent(input.threadId)}/briefing${query}`,
-  );
+  return mxr().get("/api/v1/mail/threads/{thread_id}/briefing", {
+    params: {
+      path: { thread_id: input.threadId },
+      query: { refresh: input.refresh || undefined },
+    },
+  });
 }
 
 export function getRecipientBriefing(input: {
@@ -165,64 +170,57 @@ export function getRecipientBriefing(input: {
   email: string;
   refresh?: boolean;
 }): Promise<{ briefing: ThreadBriefing }> {
-  const query = new URLSearchParams({ account_id: input.accountId, email: input.email });
-  if (input.refresh) query.set("refresh", "true");
-  return apiFetch<{ briefing: ThreadBriefing }>(
-    `/api/v1/mail/contacts/briefing?${query.toString()}`,
-  );
+  return mxr().get("/api/v1/mail/contacts/briefing", {
+    params: {
+      query: {
+        account_id: input.accountId,
+        email: input.email,
+        refresh: input.refresh || undefined,
+      },
+    },
+  });
 }
 
-export interface ExpertSuggestion {
-  email: string;
-  display_name?: string | null;
-  reason: string;
-  answered_thread_count: number;
-  evidence_msg_ids: string[];
-}
+export type ExpertSuggestion = components["schemas"]["ExpertSuggestionData"];
 
-export function findExpert(input: {
-  accountId: string;
-  query: string;
-  limit?: number;
-}): Promise<{ experts: ExpertSuggestion[] }> {
-  const query = new URLSearchParams({ account_id: input.accountId, query: input.query });
-  if (input.limit) query.set("limit", String(input.limit));
-  return apiFetch<{ experts: ExpertSuggestion[] }>(
-    `/api/v1/mail/contacts/expert?${query.toString()}`,
-  );
+export function findExpert(input: { accountId: string; query: string; limit?: number }) {
+  return mxr().get("/api/v1/mail/contacts/expert", {
+    params: {
+      query: {
+        account_id: input.accountId,
+        query: input.query,
+        limit: input.limit || undefined,
+      },
+    },
+  });
 }
 
 export function archiveMessages(messageIds: string[]): Promise<MutationResponse> {
-  return apiFetch<MutationResponse>("/api/v1/mail/mutations/archive", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/mutations/archive", {
     body: { message_ids: messageIds },
   });
 }
 
 export function trashMessages(messageIds: string[]): Promise<MutationResponse> {
-  return apiFetch<MutationResponse>("/api/v1/mail/mutations/trash", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/mutations/trash", {
     body: { message_ids: messageIds },
   });
 }
 
 export function spamMessages(messageIds: string[]): Promise<MutationResponse> {
-  return apiFetch<MutationResponse>("/api/v1/mail/mutations/spam", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/mutations/spam", {
     body: { message_ids: messageIds },
   });
 }
 
 export function starMessages(messageIds: string[], starred: boolean): Promise<MutationResponse> {
-  return apiFetch<MutationResponse>("/api/v1/mail/mutations/star", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/mutations/star", {
     body: { message_ids: messageIds, starred },
   });
 }
 
 export function markReadMessages(messageIds: string[], read: boolean): Promise<MutationResponse> {
-  return apiFetch<MutationResponse>("/api/v1/mail/mutations/read", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/mutations/read", {
     body: { message_ids: messageIds, read },
   });
 }
@@ -232,16 +230,17 @@ export function modifyLabels(
   add: string[],
   remove: string[],
 ): Promise<MutationResponse> {
-  return apiFetch<MutationResponse>("/api/v1/mail/mutations/labels", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/mutations/labels", {
     body: { message_ids: messageIds, add, remove },
   });
 }
 
 export function createLabel(input: { name: string; accountId?: string }): Promise<unknown> {
-  return apiFetch<unknown>("/api/v1/mail/labels/create", {
-    method: "POST",
-    body: { name: input.name, ...(input.accountId ? { account_id: input.accountId } : {}) },
+  return mxr().post("/api/v1/mail/labels/create", {
+    body: {
+      name: input.name,
+      ...(input.accountId ? { account_id: input.accountId } : {}),
+    },
   });
 }
 
@@ -250,8 +249,7 @@ export function renameLabel(input: {
   newName: string;
   accountId?: string;
 }): Promise<unknown> {
-  return apiFetch<unknown>("/api/v1/mail/labels/rename", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/labels/rename", {
     body: {
       old: input.oldName,
       new: input.newName,
@@ -261,8 +259,7 @@ export function renameLabel(input: {
 }
 
 export function deleteLabel(input: { name: string; accountId?: string }): Promise<unknown> {
-  return apiFetch<unknown>("/api/v1/mail/labels/delete", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/labels/delete", {
     body: {
       name: input.name,
       ...(input.accountId ? { account_id: input.accountId } : {}),
@@ -290,23 +287,16 @@ export interface CategoryMembershipPreview {
   removed: number;
   preview_token: string;
 }
-export interface CategoryDeletePreview {
-  category_id: string;
-  name: string;
-  affected_messages: number;
-  preview_token: string;
-}
+export type CategoryDeletePreview = components["schemas"]["CategoryDeletePreview"];
 export interface CategoryNamePreview {
   normalized_name: string;
   available: boolean;
 }
 
 export async function fetchCategories(accountId?: string): Promise<PersonalCategoryView[]> {
-  const query = new URLSearchParams();
-  if (accountId) query.set("account_id", accountId);
-  const result = await apiFetch<{ categories: PersonalCategoryView[] }>(
-    `/api/v1/mail/categories?${query}`,
-  );
+  const result = await mxr().get("/api/v1/mail/categories", {
+    params: { query: { account_id: accountId || undefined } },
+  });
   return result.categories;
 }
 
@@ -320,10 +310,7 @@ export async function fetchCategoryMemberships(input: {
     category_ids: input.categoryIds,
     ...(input.accountId ? { account_id: input.accountId } : {}),
   };
-  const result = await apiFetch<{
-    states: { category_id: string; selected_messages: number; assigned_messages: number }[];
-  }>("/api/v1/mail/categories/memberships", {
-    method: "POST",
+  const result = await mxr().post("/api/v1/mail/categories/memberships", {
     body,
   });
   return result.states;
@@ -334,10 +321,7 @@ export async function previewCategoryName(
   categoryId?: string,
 ): Promise<CategoryNamePreview> {
   const body = { name, ...(categoryId ? { category_id: categoryId } : {}) };
-  return apiFetch<CategoryNamePreview>("/api/v1/mail/categories/name/preview", {
-    method: "POST",
-    body,
-  });
+  return mxr().post("/api/v1/mail/categories/name/preview", { body });
 }
 
 export async function createCategory(
@@ -345,7 +329,7 @@ export async function createCategory(
 ): Promise<{ categories: PersonalCategoryView[] }> {
   const preview = await previewCategoryName(name);
   if (!preview.available) throw new Error("A category with that name already exists");
-  return apiFetch("/api/v1/mail/categories", { method: "POST", body: { name } });
+  return mxr().post("/api/v1/mail/categories", { body: { name } });
 }
 
 export async function renameCategory(
@@ -354,8 +338,7 @@ export async function renameCategory(
 ): Promise<{ categories: PersonalCategoryView[] }> {
   const preview = await previewCategoryName(name, categoryId);
   if (!preview.available) throw new Error("A category with that name already exists");
-  return apiFetch("/api/v1/mail/categories/rename", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/categories/rename", {
     body: { category_id: categoryId, name },
   });
 }
@@ -372,33 +355,29 @@ export function previewCategoryMembership(input: {
     remove_category_ids: input.removeCategoryIds,
     ...(input.accountId ? { account_id: input.accountId } : {}),
   };
-  return apiFetch("/api/v1/mail/categories/assignment/preview", {
-    method: "POST",
-    body,
-  });
+  return mxr().post("/api/v1/mail/categories/assignment/preview", { body });
 }
 
 export function applyCategoryMembership(
   previewToken: string,
 ): Promise<{ mutation_id: string; added: number; removed: number }> {
-  return apiFetch("/api/v1/mail/categories/assignment/apply", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/categories/assignment/apply", {
     body: { preview_token: previewToken },
   });
 }
 
-export function previewDeleteCategory(categoryId: string): Promise<CategoryDeletePreview> {
-  return apiFetch("/api/v1/mail/categories/delete", {
-    method: "POST",
+export async function previewDeleteCategory(categoryId: string): Promise<CategoryDeletePreview> {
+  const preview = await mxr().post("/api/v1/mail/categories/delete", {
     body: { category_id: categoryId },
   });
+  if (!("preview_token" in preview)) throw new Error("mxr did not return a deletion preview");
+  return preview;
 }
 
 export function deleteCategory(
   previewToken: string,
 ): Promise<{ category_id: string; name: string }> {
-  return apiFetch("/api/v1/mail/categories/delete", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/categories/delete", {
     body: { preview_token: previewToken },
   });
 }
@@ -407,9 +386,8 @@ export function undoCategoryMembership(
   mutationId: string,
   expiresAt?: number,
 ): Promise<{ restored: number; skipped: number }> {
-  return apiFetch("/api/v1/mail/categories/undo", {
-    method: "POST",
-    expiresAt,
+  return mxr().post("/api/v1/mail/categories/undo", {
+    sendBefore: expiresAt,
     body: { mutation_id: mutationId },
   });
 }
@@ -418,8 +396,7 @@ export function moveMessagesToLabel(
   messageIds: string[],
   targetLabel: string,
 ): Promise<MutationResponse> {
-  return apiFetch<MutationResponse>("/api/v1/mail/mutations/move", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/mutations/move", {
     body: { message_ids: messageIds, target_label: targetLabel },
   });
 }
@@ -431,8 +408,7 @@ export function routeMessages(input: {
   archive?: boolean;
   dryRun?: boolean;
 }): Promise<MutationResponse> {
-  return apiFetch<MutationResponse>("/api/v1/mail/mutations/route", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/mutations/route", {
     body: {
       message_ids: input.messageIds,
       to_label: input.toLabel,
@@ -444,8 +420,7 @@ export function routeMessages(input: {
 }
 
 export function readAndArchiveMessages(messageIds: string[]): Promise<MutationResponse> {
-  return apiFetch<MutationResponse>("/api/v1/mail/mutations/read-and-archive", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/mutations/read-and-archive", {
     body: { message_ids: messageIds },
   });
 }
@@ -455,32 +430,13 @@ export interface UnsubscribeResponse {
   open_url?: string | null;
 }
 
-export function unsubscribeFromSender(input: {
-  messageId: string;
-  archive: boolean;
-}): Promise<UnsubscribeResponse> {
-  return apiFetch<UnsubscribeResponse>("/api/v1/mail/actions/unsubscribe", {
-    method: "POST",
-    body: { message_id: input.messageId, archive: input.archive },
+export function unsubscribeFromSender(input: { messageId: string }): Promise<UnsubscribeResponse> {
+  return mxr().post("/api/v1/mail/actions/unsubscribe", {
+    body: { message_id: input.messageId },
   });
 }
 
-export interface UnsubscribePurgeResponse {
-  ok: boolean;
-  result?: {
-    address: string;
-    status: string;
-    method?: components["schemas"]["UnsubscribeMethod"];
-    query?: string;
-    message_ids?: string[];
-    message_count: number;
-    archived_count: number;
-    mutation_id?: string | null;
-    error?: string | null;
-    preview_token?: string | null;
-    open_url?: string | null;
-  };
-}
+export type UnsubscribePurgeResponse = components["schemas"]["UnsubscribePurgeResponse"];
 
 export function unsubscribeAndClearSender(input: {
   address: string;
@@ -489,8 +445,7 @@ export function unsubscribeAndClearSender(input: {
   archiveOnNoMethod?: boolean;
   previewToken?: string;
 }): Promise<UnsubscribePurgeResponse> {
-  return apiFetch<UnsubscribePurgeResponse>("/api/v1/mail/actions/unsubscribe-purge", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/actions/unsubscribe-purge", {
     body: {
       address: input.address,
       account_id: input.accountId,
@@ -507,8 +462,7 @@ export function commitUnsubscribePreview(input: {
   previewToken: string;
   archive: boolean;
 }): Promise<UnsubscribePurgeResponse> {
-  return apiFetch<UnsubscribePurgeResponse>("/api/v1/mail/actions/unsubscribe-preview/commit", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/actions/unsubscribe-preview/commit", {
     body: {
       address: input.address,
       account_id: input.accountId,
@@ -527,34 +481,28 @@ export function undoHistoryMutation(mutationId: string) {
 }
 
 function requestUndoMutation(mutationId: string, expiresAt?: number) {
-  return apiFetch<Extract<components["schemas"]["ResponseData"], { kind: "Ack" }>>(
-    "/api/v1/mail/mutations/undo",
-    {
-      method: "POST",
-      expiresAt,
-      body: { mutation_id: mutationId },
-    },
-  );
+  return mxr().post("/api/v1/mail/mutations/undo", {
+    sendBefore: expiresAt,
+    body: { mutation_id: mutationId },
+  });
 }
 
 export function fetchSnoozePresets(timeZone: string): Promise<{ presets: SnoozePreset[] }> {
-  const query = new URLSearchParams({ time_zone: timeZone });
-  return apiFetch<{ presets: SnoozePreset[] }>(
-    `/api/v1/mail/actions/snooze/presets?${query.toString()}`,
-  );
+  return mxr().get("/api/v1/mail/actions/snooze/presets", {
+    params: { query: { time_zone: timeZone } },
+  });
 }
 
 export function snoozeMessage(input: { messageId: string; until: string }): Promise<unknown> {
-  return apiFetch<unknown>("/api/v1/mail/actions/snooze", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/actions/snooze", {
     body: { message_id: input.messageId, until: input.until },
   });
 }
 
 export function unsnoozeMessage(messageId: string, expiresAt?: number): Promise<unknown> {
-  return apiFetch<unknown>(`/api/v1/mail/snoozed/${encodeURIComponent(messageId)}/wake`, {
-    method: "POST",
-    expiresAt,
+  return mxr().post("/api/v1/mail/snoozed/{message_id}/wake", {
+    params: { path: { message_id: messageId } },
+    sendBefore: expiresAt,
   });
 }
 
@@ -570,17 +518,11 @@ export interface SnoozedEntry {
 }
 
 export function fetchSnoozed(): Promise<{ snoozed: SnoozedEntry[] }> {
-  return apiFetch<{ snoozed: SnoozedEntry[] }>("/api/v1/mail/snoozed");
+  return mxr().get("/api/v1/mail/snoozed");
 }
 
-export interface CategoryExplanation {
-  assigned: boolean;
-  manual_decision?: boolean | null;
-  winner?: { rule_name: string; assigned: boolean; priority: number } | null;
-  sources: { rule_name: string; assigned: boolean; priority: number }[];
-}
 export function explainCategory(messageId: string, categoryId: string) {
-  return apiFetch<CategoryExplanation>(
-    `/api/v1/mail/categories/why?${new URLSearchParams({ message_id: messageId, category_id: categoryId })}`,
-  );
+  return mxr().get("/api/v1/mail/categories/why", {
+    params: { query: { message_id: messageId, category_id: categoryId } },
+  });
 }

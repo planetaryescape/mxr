@@ -84,7 +84,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch: rawApi.fetch,
+  ...(await import("@/test/bridge")).mockBridge(rawApi.fetch),
 }));
 vi.mock("@/features/accounts/api", () => ({
   fetchAccountAddresses: () => Promise.resolve({ addresses: accountAddresses.addresses }),
@@ -130,7 +130,7 @@ function savedSubjects(): string[] {
   );
 }
 
-const cleanReport: DraftSafetyReport = { allowed: true, verdict: "SAFE", issues: [] };
+const cleanReport: DraftSafetyReport = { allowed: true, verdict: "safe", issues: [] };
 
 function originalBinding() {
   return {
@@ -217,7 +217,12 @@ beforeEach(() => {
   });
   api.startComposeSession.mockResolvedValue(session());
   api.checkComposeSafety.mockResolvedValue({ report: cleanReport });
-  api.sendComposeSession.mockResolvedValue({ ok: true, draft_id: "draft-1" });
+  api.sendComposeSession.mockResolvedValue({
+    ok: true,
+    draft_id: "draft-1",
+    operation_id: "draft-1:1",
+    state: "accepted",
+  });
   useUiPrefs.setState({ undoSendSeconds: 5 });
 });
 

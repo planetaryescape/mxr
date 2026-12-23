@@ -9,10 +9,12 @@ import type { UpdateLine } from "./api";
 import { lineFixture } from "./testing";
 import { UpdateLineRow } from "./UpdateLineRow";
 
-const apiFetch = vi.fn<typeof import("@/api/client").apiFetch>();
-vi.mock("@/api/client", () => ({
-  apiFetch: (...args: Parameters<typeof apiFetch>) => apiFetch(...args),
-}));
+const apiFetch = vi.fn<(path: string, opts?: unknown) => Promise<unknown>>();
+vi.mock("@/api/client", async () =>
+  (await import("@/test/bridge")).mockBridge((...args: Parameters<typeof apiFetch>) =>
+    apiFetch(...args),
+  ),
+);
 
 beforeEach(() => {
   apiFetch.mockReset();

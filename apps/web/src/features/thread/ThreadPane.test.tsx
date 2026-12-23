@@ -28,12 +28,17 @@ vi.mock("@/features/llm/useLlmStatus", () => ({
 const bridge = vi.hoisted(() => ({ apiFetch: vi.fn<(path: string) => Promise<unknown>>() }));
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch: bridge.apiFetch,
+  ...(await import("@/test/bridge")).mockBridge(bridge.apiFetch),
 }));
 
 const BODY = "/api/v1/mail/threads/thread-1?limit=50";
 const CONTEXT = "/api/v1/mail/threads/thread-1/context";
 const MEMBERSHIP = "/api/v1/mail/modes/membership?thread_id=thread-1&limit=0";
+
+async function settle(turns = 5): Promise<void> {
+  await act(() => vi.advanceTimersByTimeAsync(0));
+  if (turns > 1) await settle(turns - 1);
+}
 
 function holdReplies() {
   const held = new Map<string, (reply: unknown) => void>();
@@ -41,10 +46,8 @@ function holdReplies() {
   return {
     requested: () => [...held.keys()],
     release: async (path: string, reply: unknown) => {
-      await act(async () => {
-        held.get(path)?.(reply);
-        await vi.advanceTimersByTimeAsync(0);
-      });
+      held.get(path)?.(reply);
+      await settle();
     },
   };
 }
@@ -119,6 +122,7 @@ describe("ThreadPane", () => {
   test("renders context inline on first paint when it arrives within the grace window", async () => {
     const replies = holdReplies();
     renderPane();
+    await settle();
 
     expect(replies.requested()).toEqual(expect.arrayContaining([BODY, CONTEXT, MEMBERSHIP]));
     expect(screen.getByLabelText("Loading conversation")).toBeInTheDocument();
@@ -145,6 +149,7 @@ describe("ThreadPane", () => {
   test("paints after the grace window and puts late context in a header chip without shifting messages", async () => {
     const replies = holdReplies();
     renderPane();
+    await settle();
 
     await replies.release(BODY, conversation);
     await act(async () => {
@@ -221,6 +226,7 @@ describe("ThreadPane", () => {
   test("labels a late context chip by open promises when no reply is owed", async () => {
     const replies = holdReplies();
     renderPane();
+    await settle();
 
     await replies.release(BODY, conversation);
     await act(async () => {

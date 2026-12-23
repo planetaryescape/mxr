@@ -20,8 +20,8 @@ anyhow = { workspace = true }
 base64 = { workspace = true }
 async-trait = { workspace = true }
 chrono = { workspace = true }
-mxr-client = { workspace = true, features = ["internal"] }
-mxr-config = { workspace = true }
+mxr-sdk = { workspace = true, features = ["internal"] }
+mxr-config = { workspace = true, features = ["dev-instance"] }
 mxr-core = { workspace = true }
 mxr-mail-parse = { workspace = true }
 mxr-protocol = { workspace = true }

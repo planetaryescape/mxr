@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 
 export interface ScreenerEntry {
   sender_email: string;
@@ -11,10 +11,15 @@ export interface ScreenerEntry {
 export type ScreenerDisposition = "allow" | "deny" | "feed" | "paper_trail" | "unknown";
 
 export function fetchScreenerQueue(accountId: string, allSenders = false) {
-  const all = allSenders ? "&all_senders=true" : "";
-  return apiFetch<{ entries: ScreenerEntry[] }>(
-    `/api/v1/mail/screener/queue?account_id=${accountId}&limit=500${all}`,
-  );
+  return mxr().get("/api/v1/mail/screener/queue", {
+    params: {
+      query: {
+        account_id: accountId,
+        limit: 500,
+        all_senders: allSenders || undefined,
+      },
+    },
+  });
 }
 
 export function setScreenerDecision(input: {
@@ -22,8 +27,7 @@ export function setScreenerDecision(input: {
   senderEmail: string;
   disposition: ScreenerDisposition;
 }) {
-  return apiFetch<unknown>("/api/v1/mail/screener/decisions", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/screener/decisions", {
     body: {
       account_id: input.accountId,
       sender_email: input.senderEmail,
@@ -32,18 +36,10 @@ export function setScreenerDecision(input: {
   });
 }
 
-export interface ScreenerDecision {
-  account_id: string;
-  sender_email: string;
-  disposition: ScreenerDisposition;
-  route_label?: string | null;
-  decided_at: string;
-}
-
 export function fetchScreenerDecisions(accountId: string) {
-  return apiFetch<{ decisions: ScreenerDecision[] }>(
-    `/api/v1/mail/screener/decisions?account_id=${encodeURIComponent(accountId)}`,
-  );
+  return mxr().get("/api/v1/mail/screener/decisions", {
+    params: { query: { account_id: accountId } },
+  });
 }
 
 export function clearScreenerDecision(input: {
@@ -51,9 +47,8 @@ export function clearScreenerDecision(input: {
   senderEmail: string;
   expiresAt?: number;
 }) {
-  return apiFetch<unknown>("/api/v1/mail/screener/decisions", {
-    method: "DELETE",
-    expiresAt: input.expiresAt,
+  return mxr().del("/api/v1/mail/screener/decisions", {
+    sendBefore: input.expiresAt,
     body: {
       account_id: input.accountId,
       sender_email: input.senderEmail,

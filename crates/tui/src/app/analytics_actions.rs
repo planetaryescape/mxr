@@ -3,7 +3,7 @@ use crate::app::state::{
     AnalyticsFilterField, AnalyticsFilterModalState, ContactsMode, StorageMode, WrappedWindow,
 };
 use chrono::{Datelike, TimeZone, Utc};
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn apply_analytics_action(&mut self, action: Action) {
@@ -235,13 +235,13 @@ impl App {
                     return;
                 };
                 let query = match self.analytics.search_aggregation_group_by {
-                    mxr_client::types::SearchAggregationGroupBy::From => {
+                    mxr_sdk::types::SearchAggregationGroupBy::From => {
                         format!("from:{}", row.key)
                     }
-                    mxr_client::types::SearchAggregationGroupBy::List => {
+                    mxr_sdk::types::SearchAggregationGroupBy::List => {
                         format!("list:{}", row.key)
                     }
-                    mxr_client::types::SearchAggregationGroupBy::Category => {
+                    mxr_sdk::types::SearchAggregationGroupBy::Category => {
                         format!("category:{}", row.key)
                     }
                 };
@@ -339,7 +339,7 @@ impl App {
         self.apply(Action::SubmitSearch);
     }
 
-    pub(crate) fn analytics_request_for_active_view(&self) -> Option<mxr_client::Command> {
+    pub(crate) fn analytics_request_for_active_view(&self) -> Option<mxr_sdk::Command> {
         match self.analytics.view {
             AnalyticsView::Storage => match self.analytics.storage_mode {
                 StorageMode::Breakdown => {
@@ -626,9 +626,9 @@ fn apply_filter_modal_fields(
             }
             state.search_aggregation_query = query.into();
             state.search_aggregation_group_by = match get(1).trim().to_ascii_lowercase().as_str() {
-                "from" => mxr_client::types::SearchAggregationGroupBy::From,
-                "list" => mxr_client::types::SearchAggregationGroupBy::List,
-                "category" => mxr_client::types::SearchAggregationGroupBy::Category,
+                "from" => mxr_sdk::types::SearchAggregationGroupBy::From,
+                "list" => mxr_sdk::types::SearchAggregationGroupBy::List,
+                "category" => mxr_sdk::types::SearchAggregationGroupBy::Category,
                 other => return Err(format!("invalid group_by: {other}")),
             };
             state.search_aggregation_limit = parse_u32(get(2), "limit")?;

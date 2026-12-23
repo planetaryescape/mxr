@@ -2,7 +2,7 @@
 
 For the current client contract, see [Transports](../blueprint/20-transports.md)
 and [Pair a remote mailbox](../../site/src/content/docs/guides/remote-mailbox.md).
-The [client](../../crates/client/src/selected_daemon.rs) checks the host's
+The [client](../../sdks/rust/src/selected_daemon.rs) checks the host's
 [IPC protocol version](../../crates/protocol/src/lib.rs) when it connects.
 Version numbers below describe the original rollout.
 

@@ -10,7 +10,7 @@ import { History } from "./History";
 const apiFetch = vi.hoisted(() => vi.fn<(path: string, init?: unknown) => Promise<unknown>>());
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch,
+  ...(await import("@/test/bridge")).mockBridge(apiFetch),
 }));
 
 function summary(id: string, title: string): AssistantSummary {

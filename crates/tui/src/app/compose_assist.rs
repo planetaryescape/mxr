@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn handle_compose_assist_key(
@@ -24,14 +24,14 @@ impl App {
                             .text
                             .to_string();
                         let request = Command::ComposeAssist(ops::ComposeAssist {
-                            draft: mxr_client::types::DraftTargetData::Stored {
+                            draft: mxr_sdk::types::DraftTargetData::Stored {
                                 draft_id: review.pending.draft_id(),
                             },
                             text,
                             selection: None,
                             action: Some(proposal_action),
                             instruction: Some(instruction),
-                            adjust: mxr_client::types::AssistAdjustData::default(),
+                            adjust: mxr_sdk::types::AssistAdjustData::default(),
                             model: review
                                 .proposal_models
                                 .get(review.current_index)
@@ -289,14 +289,14 @@ impl App {
                             .text
                             .to_string();
                         let request = Command::ComposeAssist(ops::ComposeAssist {
-                            draft: mxr_client::types::DraftTargetData::Stored {
+                            draft: mxr_sdk::types::DraftTargetData::Stored {
                                 draft_id: review.pending.draft_id(),
                             },
                             text,
                             selection: None,
                             action: Some(proposal.action),
                             instruction: None,
-                            adjust: mxr_client::types::AssistAdjustData::default(),
+                            adjust: mxr_sdk::types::AssistAdjustData::default(),
                             model: model.clone(),
                             revise: None,
                         });

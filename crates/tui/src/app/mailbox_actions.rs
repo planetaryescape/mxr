@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn apply_mailbox_action(&mut self, action: Action) {
@@ -532,23 +532,17 @@ impl App {
                 self.modals.screener.select_prev();
             }
             Action::ScreenerDisposeAllow => {
-                self.dispatch_screener_disposition(
-                    mxr_client::types::ScreenerDispositionData::Allow,
-                );
+                self.dispatch_screener_disposition(mxr_sdk::types::ScreenerDispositionData::Allow);
             }
             Action::ScreenerDisposeDeny => {
-                self.dispatch_screener_disposition(
-                    mxr_client::types::ScreenerDispositionData::Deny,
-                );
+                self.dispatch_screener_disposition(mxr_sdk::types::ScreenerDispositionData::Deny);
             }
             Action::ScreenerDisposeFeed => {
-                self.dispatch_screener_disposition(
-                    mxr_client::types::ScreenerDispositionData::Feed,
-                );
+                self.dispatch_screener_disposition(mxr_sdk::types::ScreenerDispositionData::Feed);
             }
             Action::ScreenerDisposePaperTrail => {
                 self.dispatch_screener_disposition(
-                    mxr_client::types::ScreenerDispositionData::PaperTrail,
+                    mxr_sdk::types::ScreenerDispositionData::PaperTrail,
                 );
             }
             Action::OpenSenderView => {

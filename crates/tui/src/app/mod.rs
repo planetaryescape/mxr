@@ -76,12 +76,12 @@ use crate::input::InputHandler;
 use crate::terminal_images::{HtmlImageEntry, HtmlImageKey, TerminalImageSupport};
 use crate::theme::Theme;
 use crate::ui;
-use mxr_client::types::MutationCommand;
-use mxr_client::{ops, Command};
 use mxr_config::RenderConfig;
 use mxr_core::id::MessageId;
 use mxr_core::types::*;
 use mxr_core::MxrError;
+use mxr_sdk::types::MutationCommand;
+use mxr_sdk::{ops, Command};
 use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 use ratatui::prelude::*;
 use recorder::ActionRecorder;
@@ -185,7 +185,7 @@ pub enum Screen {
     Deliveries,
 }
 
-pub use mxr_client::ConnectionState;
+pub use mxr_sdk::ConnectionState;
 
 const CONNECTION_STALE_THRESHOLD: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -199,7 +199,7 @@ pub enum UndoAction {
     SenderKind {
         account_id: mxr_core::AccountId,
         sender_email: String,
-        previous: Option<mxr_client::types::SenderKindData>,
+        previous: Option<mxr_sdk::types::SenderKindData>,
     },
     /// To-dos ticked off or dismissed: put them back on the runway
     /// (`SetTodoState` undo).
@@ -216,11 +216,11 @@ pub enum UndoAction {
     Catchup(Vec<String>),
     /// An Records change, reversed as the daemon's `RecordUndoData` says:
     /// restore or dismiss records, or drop the fields you set.
-    Records(mxr_client::types::RecordUndoData),
+    Records(mxr_sdk::types::RecordUndoData),
     UpdateSource {
         account_id: mxr_core::AccountId,
         source_key: String,
-        prior: mxr_client::types::UpdateSourceSettingData,
+        prior: mxr_sdk::types::UpdateSourceSettingData,
     },
     /// A pin on a Notices line: restore exactly the previous value.
     UpdatesPin { message_id: MessageId, pinned: bool },
@@ -278,7 +278,7 @@ impl PendingUndo {
 #[derive(Debug, Clone)]
 pub struct PendingInviteSend {
     pub message_id: mxr_core::MessageId,
-    pub action: mxr_client::types::CalendarInviteActionData,
+    pub action: mxr_sdk::types::CalendarInviteActionData,
     pub dispatch_at: std::time::Instant,
     pub status_label: String,
 }
@@ -287,7 +287,7 @@ pub struct PendingInviteSend {
 pub struct PendingScreenerDecision {
     pub account_id: mxr_core::AccountId,
     pub sender_email: String,
-    pub disposition: mxr_client::types::ScreenerDispositionData,
+    pub disposition: mxr_sdk::types::ScreenerDispositionData,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,13 +316,13 @@ pub struct App {
     pub pending_suspend: bool,
     pub command_palette: CommandPaletteState,
     pub last_sync_status: Option<String>,
-    pub freshness: Option<mxr_client::types::FreshnessData>,
+    pub freshness: Option<mxr_sdk::types::FreshnessData>,
     pub user_sync_pending: bool,
     pub user_sync_acknowledgements_pending: usize,
     pub user_sync_targets: HashSet<mxr_core::AccountId>,
     pub user_sync_batch_accounts: HashSet<mxr_core::AccountId>,
     pub user_sync_batch_failures: HashMap<mxr_core::AccountId, String>,
-    pub user_sync_events_before_ack: Vec<mxr_client::types::DaemonEvent>,
+    pub user_sync_events_before_ack: Vec<mxr_sdk::types::DaemonEvent>,
     pub visible_height: usize,
     pub html_image_support: Option<TerminalImageSupport>,
     pub html_image_assets: HashMap<MessageId, HashMap<String, HtmlImageEntry>>,
@@ -603,7 +603,7 @@ impl App {
             self.pending_connection_retry = false;
             self.modals.error = Some(crate::app::ErrorModalState::new(
                 "Connection changed",
-                mxr_client::Error::SelectionChanged.to_string(),
+                mxr_sdk::Error::SelectionChanged.to_string(),
             ));
         }
         if matches!(state, ConnectionState::Connected) {
@@ -852,7 +852,7 @@ impl App {
         self.modals.saved_search_form = None;
     }
 
-    pub fn take_saved_search_form_request(&mut self) -> Option<mxr_client::Command> {
+    pub fn take_saved_search_form_request(&mut self) -> Option<mxr_sdk::Command> {
         let form = self.modals.saved_search_form.as_mut()?;
         if form.existing_name.is_some() {
             form.validation_error =
@@ -873,7 +873,7 @@ impl App {
         Some(request)
     }
 
-    pub fn take_saved_search_form_requests(&mut self) -> Option<Vec<mxr_client::Command>> {
+    pub fn take_saved_search_form_requests(&mut self) -> Option<Vec<mxr_sdk::Command>> {
         let form = self.modals.saved_search_form.as_mut()?;
         if let Some(error) = saved_search_form_validation_error(form) {
             form.validation_error = Some(error);
@@ -1086,7 +1086,7 @@ fn subscription_summary_to_envelope(summary: &SubscriptionSummary) -> Envelope {
     }
 }
 
-fn account_result_has_details(result: Option<&mxr_client::types::AccountOperationResult>) -> bool {
+fn account_result_has_details(result: Option<&mxr_sdk::types::AccountOperationResult>) -> bool {
     let Some(result) = result else {
         return false;
     };
@@ -1094,7 +1094,7 @@ fn account_result_has_details(result: Option<&mxr_client::types::AccountOperatio
     result.save.is_some() || result.auth.is_some() || result.sync.is_some() || result.send.is_some()
 }
 
-fn account_result_modal_title(result: &mxr_client::types::AccountOperationResult) -> String {
+fn account_result_modal_title(result: &mxr_sdk::types::AccountOperationResult) -> String {
     if result.summary.contains("test failed") {
         "Account Test Failed".into()
     } else if result.summary.contains("test passed") {
@@ -1106,7 +1106,7 @@ fn account_result_modal_title(result: &mxr_client::types::AccountOperationResult
     }
 }
 
-fn account_result_modal_detail(result: &mxr_client::types::AccountOperationResult) -> String {
+fn account_result_modal_detail(result: &mxr_sdk::types::AccountOperationResult) -> String {
     let mut lines = vec![result.summary.clone()];
     for (label, step) in [
         ("Save", result.save.as_ref()),
@@ -1131,9 +1131,9 @@ fn account_result_modal_detail(result: &mxr_client::types::AccountOperationResul
 }
 
 fn account_summary_to_config(
-    account: &mxr_client::types::AccountSummaryData,
-) -> Option<mxr_client::types::AccountConfigData> {
-    Some(mxr_client::types::AccountConfigData {
+    account: &mxr_sdk::types::AccountSummaryData,
+) -> Option<mxr_sdk::types::AccountConfigData> {
+    Some(mxr_sdk::types::AccountConfigData {
         color: None,
         tag: None,
         key: account.key.clone()?,
@@ -1146,7 +1146,7 @@ fn account_summary_to_config(
     })
 }
 
-fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> AccountFormState {
+fn account_form_from_config(account: mxr_sdk::types::AccountConfigData) -> AccountFormState {
     let mut form = AccountFormState {
         visible: true,
         is_new_account: false,
@@ -1158,7 +1158,7 @@ fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> Ac
 
     if let Some(sync) = account.sync {
         match sync {
-            mxr_client::types::AccountSyncConfigData::Gmail {
+            mxr_sdk::types::AccountSyncConfigData::Gmail {
                 credential_source,
                 client_id,
                 client_secret,
@@ -1170,7 +1170,7 @@ fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> Ac
                 form.gmail_client_secret = client_secret.unwrap_or_default();
                 form.gmail_token_ref = token_ref;
             }
-            mxr_client::types::AccountSyncConfigData::Imap {
+            mxr_sdk::types::AccountSyncConfigData::Imap {
                 host,
                 port,
                 username,
@@ -1193,7 +1193,7 @@ fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> Ac
                 form.imap_password_ref = password_ref;
                 form.imap_auth_required = auth_required;
             }
-            mxr_client::types::AccountSyncConfigData::OutlookPersonal {
+            mxr_sdk::types::AccountSyncConfigData::OutlookPersonal {
                 client_id,
                 token_ref,
             } => {
@@ -1201,7 +1201,7 @@ fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> Ac
                 form.outlook_client_id = client_id.unwrap_or_default();
                 form.outlook_token_ref = token_ref;
             }
-            mxr_client::types::AccountSyncConfigData::OutlookWork {
+            mxr_sdk::types::AccountSyncConfigData::OutlookWork {
                 client_id,
                 token_ref,
             } => {
@@ -1209,9 +1209,9 @@ fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> Ac
                 form.outlook_client_id = client_id.unwrap_or_default();
                 form.outlook_token_ref = token_ref;
             }
-            mxr_client::types::AccountSyncConfigData::Jmap { .. }
-            | mxr_client::types::AccountSyncConfigData::Pop3 { .. }
-            | mxr_client::types::AccountSyncConfigData::Fake => {}
+            mxr_sdk::types::AccountSyncConfigData::Jmap { .. }
+            | mxr_sdk::types::AccountSyncConfigData::Pop3 { .. }
+            | mxr_sdk::types::AccountSyncConfigData::Fake => {}
         }
     } else {
         form.mode = AccountFormMode::SmtpOnly;
@@ -1219,11 +1219,11 @@ fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> Ac
 
     match account.send {
         Some(
-            mxr_client::types::AccountSendConfigData::OutlookPersonal {
+            mxr_sdk::types::AccountSendConfigData::OutlookPersonal {
                 token_ref,
                 client_id,
             }
-            | mxr_client::types::AccountSendConfigData::OutlookWork {
+            | mxr_sdk::types::AccountSendConfigData::OutlookWork {
                 token_ref,
                 client_id,
             },
@@ -1237,7 +1237,7 @@ fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> Ac
                 }
             }
         }
-        Some(mxr_client::types::AccountSendConfigData::Smtp {
+        Some(mxr_sdk::types::AccountSendConfigData::Smtp {
             host,
             port,
             username,
@@ -1257,14 +1257,14 @@ fn account_form_from_config(account: mxr_client::types::AccountConfigData) -> Ac
             form.smtp_tls_mode = tls_mode;
             form.smtp_tls_cert_sha256 = tls_cert_sha256;
         }
-        Some(mxr_client::types::AccountSendConfigData::Gmail) => {
+        Some(mxr_sdk::types::AccountSendConfigData::Gmail) => {
             if form.gmail_token_ref.is_empty() {
                 form.gmail_token_ref = format!("mxr/{}-gmail", form.key);
             }
         }
         Some(
-            mxr_client::types::AccountSendConfigData::Jmap
-            | mxr_client::types::AccountSendConfigData::Fake,
+            mxr_sdk::types::AccountSendConfigData::Jmap
+            | mxr_sdk::types::AccountSendConfigData::Fake,
         )
         | None => {}
     }
@@ -1281,13 +1281,13 @@ fn account_form_field_value(form: &AccountFormState) -> Option<&str> {
         (AccountFormMode::Gmail, 4) => None,
         (AccountFormMode::Gmail, 5)
             if form.gmail_credential_source
-                == mxr_client::types::GmailCredentialSourceData::Custom =>
+                == mxr_sdk::types::GmailCredentialSourceData::Custom =>
         {
             Some(form.gmail_client_id.as_str())
         }
         (AccountFormMode::Gmail, 6)
             if form.gmail_credential_source
-                == mxr_client::types::GmailCredentialSourceData::Custom =>
+                == mxr_sdk::types::GmailCredentialSourceData::Custom =>
         {
             Some(form.gmail_client_secret.as_str())
         }
@@ -1334,13 +1334,13 @@ where
         (_, 3) => &mut form.email,
         (AccountFormMode::Gmail, 5)
             if form.gmail_credential_source
-                == mxr_client::types::GmailCredentialSourceData::Custom =>
+                == mxr_sdk::types::GmailCredentialSourceData::Custom =>
         {
             &mut form.gmail_client_id
         }
         (AccountFormMode::Gmail, 6)
             if form.gmail_credential_source
-                == mxr_client::types::GmailCredentialSourceData::Custom =>
+                == mxr_sdk::types::GmailCredentialSourceData::Custom =>
         {
             &mut form.gmail_client_secret
         }
@@ -1410,21 +1410,21 @@ fn char_to_byte_index(value: &str, char_index: usize) -> usize {
 }
 
 fn next_gmail_credential_source(
-    current: mxr_client::types::GmailCredentialSourceData,
+    current: mxr_sdk::types::GmailCredentialSourceData,
     forward: bool,
-) -> mxr_client::types::GmailCredentialSourceData {
+) -> mxr_sdk::types::GmailCredentialSourceData {
     match (current, forward) {
-        (mxr_client::types::GmailCredentialSourceData::Bundled, true) => {
-            mxr_client::types::GmailCredentialSourceData::Custom
+        (mxr_sdk::types::GmailCredentialSourceData::Bundled, true) => {
+            mxr_sdk::types::GmailCredentialSourceData::Custom
         }
-        (mxr_client::types::GmailCredentialSourceData::Custom, true) => {
-            mxr_client::types::GmailCredentialSourceData::Bundled
+        (mxr_sdk::types::GmailCredentialSourceData::Custom, true) => {
+            mxr_sdk::types::GmailCredentialSourceData::Bundled
         }
-        (mxr_client::types::GmailCredentialSourceData::Bundled, false) => {
-            mxr_client::types::GmailCredentialSourceData::Custom
+        (mxr_sdk::types::GmailCredentialSourceData::Bundled, false) => {
+            mxr_sdk::types::GmailCredentialSourceData::Custom
         }
-        (mxr_client::types::GmailCredentialSourceData::Custom, false) => {
-            mxr_client::types::GmailCredentialSourceData::Bundled
+        (mxr_sdk::types::GmailCredentialSourceData::Custom, false) => {
+            mxr_sdk::types::GmailCredentialSourceData::Bundled
         }
     }
 }
@@ -1545,8 +1545,8 @@ mod tests {
         email: &str,
         enabled: bool,
         is_default: bool,
-    ) -> mxr_client::types::AccountSummaryData {
-        mxr_client::types::AccountSummaryData {
+    ) -> mxr_sdk::types::AccountSummaryData {
+        mxr_sdk::types::AccountSummaryData {
             identity: None,
             account_id: mxr_core::AccountId::new(),
             key: Some(email.to_string()),
@@ -1557,8 +1557,8 @@ mod tests {
             send_kind: Some("smtp".into()),
             enabled,
             is_default,
-            source: mxr_client::types::AccountSourceData::Config,
-            editable: mxr_client::types::AccountEditModeData::Full,
+            source: mxr_sdk::types::AccountSourceData::Config,
+            editable: mxr_sdk::types::AccountEditModeData::Full,
             sync: None,
             send: None,
             capabilities: Default::default(),

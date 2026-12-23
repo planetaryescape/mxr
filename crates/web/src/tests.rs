@@ -3300,7 +3300,7 @@ async fn health_nonce_returns_verified_hmac_proof_and_build_id() {
     );
     assert_eq!(
         body["build_id"].as_str(),
-        Some(mxr_client::current_daemon_build_id().as_str())
+        Some(mxr_sdk::current_daemon_build_id().as_str())
     );
 }
 

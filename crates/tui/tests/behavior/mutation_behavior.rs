@@ -4,10 +4,10 @@
 )]
 
 use chrono::{TimeZone, Utc};
-use mxr_client::types::MutationCommand;
-use mxr_client::{ops, Command};
 use mxr_core::id::{AccountId, LabelId, MessageId, ThreadId};
 use mxr_core::types::{Address, Envelope, Label, LabelKind, MessageFlags, UnsubscribeMethod};
+use mxr_sdk::types::MutationCommand;
+use mxr_sdk::{ops, Command};
 use mxr_tui::action::Action;
 use mxr_tui::app::{App, MutationId};
 use mxr_tui::ui::label_picker::LabelPickerMode;

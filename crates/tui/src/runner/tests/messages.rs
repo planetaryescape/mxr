@@ -2,8 +2,8 @@ use super::*;
 use crate::app::ComposeAction;
 use crate::runner::list_messages_request;
 use crate::ui::messages_lens::tests::{page, populated, samir_page};
-use mxr_client::types::{AckPlanData, ModeKindData};
-use mxr_client::{ops, Command};
+use mxr_sdk::types::{AckPlanData, ModeKindData};
+use mxr_sdk::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {
@@ -178,7 +178,7 @@ fn r_on_a_conversation_with_an_unsent_reply_continues_that_draft() {
         .and_then(|page| page.conversation.clone())
         .unwrap();
     let mut data = populated();
-    data.your_turn[0].draft = Some(mxr_client::types::MessagesRowDraftData {
+    data.your_turn[0].draft = Some(mxr_sdk::types::MessagesRowDraftData {
         draft_id: mxr_core::id::DraftId::new(),
         thread_id: conversation.thread_id.clone(),
         text: "Thursday at ten works".into(),
@@ -204,7 +204,7 @@ fn r_on_a_conversation_with_an_unsent_reply_continues_that_draft() {
     let mut data = populated();
     let other = data.your_turn[0].topics[1].thread_id.clone();
     assert_ne!(other, conversation.thread_id);
-    data.your_turn[0].draft = Some(mxr_client::types::MessagesRowDraftData {
+    data.your_turn[0].draft = Some(mxr_sdk::types::MessagesRowDraftData {
         draft_id: mxr_core::id::DraftId::new(),
         thread_id: other,
         text: "For the launch checklist".into(),
@@ -333,7 +333,7 @@ fn a_preview_nobody_asked_for_registers_nothing() {
     assert!(app.mailbox.messages_page.ack.is_none());
 }
 
-fn page_of(row: &mxr_client::types::MessagesRowData) -> mxr_client::types::PersonPageData {
+fn page_of(row: &mxr_sdk::types::MessagesRowData) -> mxr_sdk::types::PersonPageData {
     let mut page = samir_page();
     let topic = row.topics[0].clone();
     let conversation = page.conversation.as_mut().unwrap();
@@ -344,7 +344,7 @@ fn page_of(row: &mxr_client::types::MessagesRowData) -> mxr_client::types::Perso
     page
 }
 
-fn answer(app: &mut App, page: mxr_client::types::PersonPageData) {
+fn answer(app: &mut App, page: mxr_sdk::types::PersonPageData) {
     let (row_id, topic) = app.mailbox.messages_page.pending_person.take().unwrap();
     app.set_person_page(row_id, topic, page);
 }

@@ -1,4 +1,5 @@
 import { Eye, EyeOff } from "lucide-react";
+import { createMxrClient, isBridgeRequestError, isBridgeUnauthorizedError } from "mxr-sdk";
 import { useState } from "react";
 
 import { RemoteAccessSection } from "./RemoteAccessSection";
@@ -49,22 +50,27 @@ export function TokenSection() {
         setError(null);
         let saving = false;
         try {
-          const response = await fetch(`${target}/api/v1/admin/status`, {
-            headers: { Authorization: `Bearer ${candidate}` },
-            signal: AbortSignal.timeout(30_000),
+          const bridge = createMxrClient({
+            baseUrl: target,
+            token: candidate,
+            autoLocalToken: false,
+            retry: { maxRetries: 0 },
           });
+          await bridge.get("/api/v1/admin/status");
           assertTarget(target);
-          if (response.status === 401) {
+          saving = true;
+          setToken(candidate);
+          if (getToken() !== candidate) throw new Error("Browser storage unavailable");
+          form.submit();
+        } catch (failure) {
+          if (isBridgeUnauthorizedError(failure)) {
             setError("The bridge token was rejected. Paste a valid token to reconnect.");
-          } else if (!response.ok) {
-            setError(`The mail bridge returned ${response.status}. Try connecting again.`);
-          } else {
-            saving = true;
-            setToken(candidate);
-            if (getToken() !== candidate) throw new Error("Browser storage unavailable");
-            form.submit();
+            return;
           }
-        } catch {
+          if (isBridgeRequestError(failure)) {
+            setError(`The mail bridge returned ${failure.status}. Try connecting again.`);
+            return;
+          }
           setError(
             saving
               ? "Couldn't save the token in this browser. Allow site data for mxr and try again."

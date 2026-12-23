@@ -13,7 +13,11 @@ import { Sidebar } from "@/components/Sidebar";
 import { StatusBar } from "@/components/StatusBar";
 import { ShortcutGuide } from "@/components/ShortcutGuide";
 import { Topbar } from "@/components/Topbar";
-import { ResizablePanel, ResizablePanelGroup, SidebarResizeHandle } from "@/components/ui/resizable";
+import {
+  ResizablePanel,
+  ResizablePanelGroup,
+  SidebarResizeHandle,
+} from "@/components/ui/resizable";
 import { fetchAccounts } from "@/features/accounts/api";
 import { llmStatusQuery } from "@/features/llm/useLlmStatus";
 import { useNewMessageNotifier } from "@/features/notifications/useNewMessageNotifier";

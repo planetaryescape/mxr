@@ -1,6 +1,6 @@
-use mxr_client::types::ArchiveWorkspaceData;
-use mxr_client::{Command, Error, Event, Launch, Mxr, Operation, SelectedDaemonTarget};
 use mxr_core::MxrError;
+use mxr_sdk::types::ArchiveWorkspaceData;
+use mxr_sdk::{Command, Error, Event, Launch, Mxr, Operation, SelectedDaemonTarget};
 use tokio::sync::mpsc;
 
 use crate::async_result::AsyncResult;
@@ -13,7 +13,7 @@ pub(crate) async fn connect(
 ) -> Result<Mxr, Error> {
     Mxr::builder()
         .daemon(target)
-        .client(mxr_client::types::ClientKind::Tui)
+        .client(mxr_sdk::types::ClientKind::Tui)
         .launch(Launch::ThisProgram)
         .on_event(move |event| {
             let _ = result_tx.send(match event {

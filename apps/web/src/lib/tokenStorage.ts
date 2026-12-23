@@ -93,8 +93,3 @@ export function getBridgeBaseUrl(): string {
   const remote = storage?.getItem(REMOTE_URL_KEY) ?? null;
   return remote ?? window.location.origin;
 }
-
-export function getBridgeWsUrl(): string {
-  const base = getBridgeBaseUrl();
-  return base.replace(/^http/, "ws");
-}

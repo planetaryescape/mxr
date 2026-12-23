@@ -1,4 +1,5 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
+import type { components } from "@/api/generated";
 import type { MailboxResponse, SearchDegraded } from "@/features/mailbox/types";
 
 export type SearchMode = "lexical" | "semantic" | "hybrid";
@@ -26,9 +27,9 @@ export interface SearchResponse {
   next_offset?: number | null;
   groups: MailboxResponse["mailbox"]["groups"];
   explain?: unknown;
-  degraded?: SearchDegraded;
-  llm_calls?: number;
-  prompt_version?: string;
+  degraded?: SearchDegraded | null;
+  llm_calls?: number | null;
+  prompt_version?: string | null;
 }
 
 export interface SearchAggregationRow {
@@ -47,16 +48,7 @@ export interface SearchAggregationResponse {
   groups: SearchAggregationRow[];
 }
 
-export interface SavedSearch {
-  id: string;
-  name: string;
-  query: string;
-  search_mode?: SearchMode | string;
-  sort?: string;
-  icon?: string | null;
-  position?: number;
-  created_at?: string;
-}
+export type SavedSearch = components["schemas"]["SavedSearch"];
 
 export function searchKey(params: SearchParams) {
   return ["search", params] as const;
@@ -70,17 +62,22 @@ export function fetchSearch(
   params: SearchParams,
   opts: { signal?: AbortSignal } = {},
 ): Promise<SearchResponse> {
-  const query = new URLSearchParams();
-  query.set("q", params.q);
-  query.set("mode", params.mode ?? "lexical");
-  if (params.sort) query.set("sort", params.sort === "relevance" ? "relevant" : params.sort);
-  if (params.limit !== undefined) query.set("limit", String(params.limit));
-  query.set("offset", String(params.offset ?? 0));
-  query.set("scope", params.scope ?? "threads");
-  if (params.verdict) query.set("verdict", params.verdict);
-  if (params.account) query.set("account", params.account);
-  const path = params.scope === "triage" ? "/api/v1/mail/triage" : "/api/v1/mail/search";
-  return apiFetch<SearchResponse>(`${path}?${query.toString()}`, {
+  const query = {
+    q: params.q,
+    mode: params.mode ?? "lexical",
+    sort: params.sort === "relevance" ? "relevant" : params.sort,
+    limit: params.limit,
+    offset: params.offset ?? 0,
+    verdict: params.verdict,
+    account: params.account || undefined,
+  };
+  if (params.scope === "triage")
+    return mxr().get("/api/v1/mail/triage", {
+      params: { query },
+      signal: opts.signal,
+    });
+  return mxr().get("/api/v1/mail/search", {
+    params: { query: { ...query, scope: params.scope ?? "threads" } },
     signal: opts.signal,
   });
 }
@@ -89,37 +86,38 @@ export function fetchSearchGroups(
   params: SearchParams & { groupBy: SearchGroupBy },
   opts: { signal?: AbortSignal } = {},
 ): Promise<SearchAggregationResponse> {
-  const query = new URLSearchParams();
-  query.set("q", params.q);
-  query.set("mode", params.mode ?? "lexical");
-  query.set("group_by", params.groupBy);
-  query.set("limit", String(params.limit ?? 50));
-  if (params.account) query.set("account", params.account);
-  return apiFetch<SearchAggregationResponse>(`/api/v1/mail/search/groups?${query.toString()}`, {
+  return mxr().get("/api/v1/mail/search/groups", {
+    params: {
+      query: {
+        q: params.q,
+        mode: params.mode ?? "lexical",
+        group_by: params.groupBy,
+        limit: params.limit ?? 50,
+        account: params.account || undefined,
+      },
+    },
     signal: opts.signal,
   });
 }
 
-export function fetchSavedSearchUnreadCounts(): Promise<{ counts: Record<string, number> }> {
-  return apiFetch<{ counts: Record<string, number> }>(
-    "/api/v1/platform/saved-searches/unread-counts",
-  );
+export function fetchSavedSearchUnreadCounts(): Promise<{
+  counts: Record<string, number>;
+}> {
+  return mxr().get("/api/v1/platform/saved-searches/unread-counts");
 }
 
 export function fetchSavedSearches(): Promise<{ searches: SavedSearch[] }> {
-  return apiFetch<{ searches: SavedSearch[] }>("/api/v1/platform/saved-searches");
+  return mxr().get("/api/v1/platform/saved-searches");
 }
 
 export function createSavedSearch(input: { name: string; query: string; mode: SearchMode }) {
-  return apiFetch<unknown>("/api/v1/platform/saved-searches/create", {
-    method: "POST",
+  return mxr().post("/api/v1/platform/saved-searches/create", {
     body: { name: input.name, query: input.query, search_mode: input.mode },
   });
 }
 
 export function deleteSavedSearch(name: string) {
-  return apiFetch<unknown>("/api/v1/platform/saved-searches/delete", {
-    method: "POST",
+  return mxr().post("/api/v1/platform/saved-searches/delete", {
     body: { name },
   });
 }
@@ -128,14 +126,13 @@ export interface SavedSearchPatch {
   new_name?: string;
   query?: string;
   search_mode?: SearchMode;
-  sort?: string;
+  sort?: SavedSearch["sort"];
   icon?: string;
   position?: number;
 }
 
 export function updateSavedSearch(name: string, patch: SavedSearchPatch) {
-  return apiFetch<SavedSearch>("/api/v1/platform/saved-searches/update", {
-    method: "POST",
+  return mxr().post("/api/v1/platform/saved-searches/update", {
     body: { name, ...patch },
   });
 }

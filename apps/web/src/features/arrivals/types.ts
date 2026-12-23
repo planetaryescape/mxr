@@ -107,13 +107,6 @@ export interface MoveOutcome {
 
 export type CorrectionData = components["schemas"]["CorrectionData"];
 
-export type ArrivalsResponse = { kind: "Arrivals"; arrivals: Arrivals };
-export type ArrivalListResponse = { kind: "ArrivalList"; list: ArrivalList };
-export type ArrivalModesResponse = { kind: "ArrivalModes"; items: ArrivalItem[] };
-export type MessageMovedResponse = { kind: "MessageMoved"; outcome: MoveOutcome };
-export type MoveUndoneResponse = { kind: "MoveUndone"; correction_id: number; copy: string };
-export type CorrectionsResponse = { kind: "Corrections"; corrections: CorrectionData[] };
-
 export function modeThreadPath(bucket: ArrivalBucket, threadId: string): string {
   const id = encodeURIComponent(threadId);
   switch (bucket) {

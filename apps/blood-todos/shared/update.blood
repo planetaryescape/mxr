@@ -1,0 +1,987 @@
+namespace todos_shared
+
+priv fn select_id(mut s: AppState, move id: str) {
+    if s.selected_id == id { return }
+    s.selected_id = move id
+    s.dismiss_preview = .None
+    s.emit_feedback(.Select)
+    s.ensure_selected_email_loaded()
+}
+
+priv fn select_important_id(mut s: AppState, move id: str) {
+    if s.selected_important_id == id { return }
+    s.selected_important_id = move id
+    s.emit_feedback(.Select)
+    s.ensure_selected_important_email_loaded()
+}
+
+priv fn move_selection(mut s: AppState, delta: i64) {
+    if s.view is .Important {
+        let visible = s.visible_important_indices()
+        if visible.is_empty() { return }
+        let last = visible.len().to_i64() - 1
+        let next = std.num.clamp<i64>(s.selected_important_position().to_i64() + delta, 0, last)
+        s.reveal_selection = true
+        select_important_id(mut s, s.important.items[visible[next.to_u64()]].message_id.clone())
+        return
+    }
+    let visible = s.visible_indices()
+    if visible.is_empty() { return }
+    let last = visible.len().to_i64() - 1
+    let next = std.num.clamp<i64>(s.selected_position().to_i64() + delta, 0, last)
+    s.reveal_selection = true
+    select_id(mut s, s.runway.items[visible[next.to_u64()]].id.clone())
+}
+
+priv fn jump_selection(mut s: AppState, to_end: bool) {
+    if s.view is .Important {
+        let visible = s.visible_important_indices()
+        if visible.is_empty() { return }
+        let idx = if to_end { visible[visible.len() - 1] } else { visible[0] }
+        s.reveal_selection = true
+        select_important_id(mut s, s.important.items[idx].message_id.clone())
+        return
+    }
+    let visible = s.visible_indices()
+    if visible.is_empty() { return }
+    let idx = if to_end { visible[visible.len() - 1] } else { visible[0] }
+    s.reveal_selection = true
+    select_id(mut s, s.runway.items[idx].id.clone())
+}
+
+priv fn snooze_label(raw: str) -> str {
+    if raw == "tonight" { return "this evening" }
+    if raw == "in 3d" { return "in 3 days" }
+    if raw == "in 7d" { return "in 7 days" }
+    if raw == "mon 9am" { return "Monday 9am" }
+    raw.clone()
+}
+
+priv fn short_name(text: str) -> str {
+    truncate_line(text.trim(), 28)
+}
+
+priv fn toggle_item_done(mut s: AppState, index: u64) {
+    if index >= s.runway.items.len() { return }
+    let item = s.effective_todo(s.runway.items[index])
+    let id = item.id.clone()
+    let was_done = s.is_item_done(s.runway.items[index])
+    s.selected_id = id.clone()
+    s.dismiss_preview = .None
+    s.begin_mutation()
+    s.clear_status()
+    s.optimistic_done.insert(id.clone(), !was_done)
+    if was_done {
+        s.emit_feedback(.Reopen)
+        s.set_status("Reopened “${short_name(item.title)}”", .Ok)
+        s.outbox.push(.MarkUndo { todo_id: move id })
+        return
+    }
+    s.email_modal_open = false
+    s.pending_undo_id = id.clone()
+    s.undo_id = id.clone()
+    s.last_undo = .TodoReopen { todo_id: id.clone() }
+    s.set_status("Done · “${short_name(item.title)}”", .Ok)
+    s.emit_feedback(if s.effective_open_count() == 0 { .AllClear } else { .Complete })
+    s.outbox.push(.MarkDone { todo_id: move id })
+}
+
+priv fn snooze_selected_todo(mut s: AppState, move when: str) {
+    let .Some(index) = s.selected_item_index() else { return }
+    let item = s.effective_todo(s.runway.items[index])
+    let id = item.id.clone()
+    let position = s.selected_position()
+    let label = snooze_label(when)
+    s.overlay = .None
+    s.dismiss_preview = .None
+    s.begin_mutation()
+    s.clear_status()
+    let _ = s.optimistic_hidden_todos.insert(id.clone())
+    s.undo_id = id.clone()
+    s.last_undo = .TodoUnsnooze { todo_id: id.clone() }
+    s.set_status("Snoozed “${short_name(item.title)}” until ${label}", .Warn)
+    s.outbox.push(.Snooze { todo_id: move id, when: move when })
+    s.settle_selection(position)
+    s.emit_feedback(.Snooze)
+}
+
+priv fn set_selected_deadline(mut s: AppState, move due: str) {
+    let .Some(index) = s.selected_item_index() else { return }
+    let raw = s.runway.items[index]
+    let item = s.effective_todo(raw)
+    let id = item.id.clone()
+    let clean = due.trim()
+    let prev_due = raw.due_at.clone()
+    s.overlay = .None
+    s.begin_mutation()
+    s.clear_status()
+    let existing = s.optimistic_todo_edits.lookup(id) ?? TodoPatch {}
+    let next_patch = TodoPatch {
+        title: existing.title
+        when_label: if clean.is_empty() { "no date" } else { "due ${clean}" }
+        amount_display: existing.amount_display
+        counterparty: existing.counterparty
+        has_title: existing.has_title
+        has_when: true
+        has_amount: existing.has_amount
+        has_counterparty: existing.has_counterparty
+    }
+    s.optimistic_todo_edits.insert(id.clone(), move next_patch)
+    s.undo_id = id.clone()
+    s.last_undo = .TodoRestoreDue { todo_id: id.clone(), previous_due: move prev_due }
+    if clean.is_empty() {
+        s.set_status("Cleared deadline for “${short_name(item.title)}”", .Warn)
+    } else {
+        s.set_status("Deadline set to ${clean} · “${short_name(item.title)}”", .Ok)
+    }
+    s.emit_feedback(.Synced)
+    s.outbox.push(.SetTodoDue { todo_id: move id, due: move clean })
+}
+
+priv fn clear_selected_snooze(mut s: AppState) {
+    let .Some(index) = s.selected_item_index() else { return }
+    let id = s.runway.items[index].id.clone()
+    s.overlay = .None
+    s.begin_mutation()
+    s.clear_status()
+    s.set_status("Cleared custom snooze.", .Ok)
+    s.emit_feedback(.Reopen)
+    s.outbox.push(.ClearSnooze { todo_id: move id })
+}
+
+priv fn submit_edit_todo(mut s: AppState) {
+    let .Some(index) = s.selected_item_index() else { return }
+    let title = s.edit_title.trim()
+    if title.is_empty() { return }
+    let due = s.edit_due.trim()
+    let amount = s.edit_amount.trim()
+    let counterparty = s.edit_counterparty.trim()
+    let id = s.runway.items[index].id.clone()
+    s.overlay = .None
+    s.begin_mutation()
+    s.clear_status()
+    s.optimistic_todo_edits.insert(id.clone(), TodoPatch {
+        title: title.clone()
+        when_label: if due.is_empty() { "" } else { "due ${due}" }
+        amount_display: amount.clone()
+        counterparty: counterparty.clone()
+        has_title: true
+        has_when: !due.is_empty()
+        has_amount: !amount.is_empty()
+        has_counterparty: !counterparty.is_empty()
+    })
+    s.set_status("Saved edits.", .Ok)
+    s.emit_feedback(.Synced)
+    s.outbox.push(.EditTodo {
+        todo_id: move id
+        title: move title
+        due: move due
+        amount: move amount
+        counterparty: move counterparty
+    })
+}
+
+priv fn commit_correct_todo(mut s: AppState, move reason: str) {
+    let .Some(index) = s.selected_item_index() else { return }
+    let id = s.runway.items[index].id.clone()
+    let position = s.selected_position()
+    s.overlay = .None
+    s.dismiss_preview = .None
+    s.begin_mutation()
+    s.clear_status()
+    let _ = s.optimistic_hidden_todos.insert(id.clone())
+    s.hidden_id = id.clone()
+    s.pending_undo_id = id.clone()
+    s.undo_id = id.clone()
+    s.last_undo = .TodoReopen { todo_id: id.clone() }
+    s.set_status("Removed (${reason}).", .Ok)
+    s.outbox.push(.CorrectTodo { todo_id: move id, reason: move reason })
+    s.settle_selection(position)
+    s.emit_feedback(.DismissCommit)
+}
+
+priv fn undo_last(mut s: AppState) {
+    if !s.can_undo() { return }
+    let target = s.last_undo.clone()
+    s.last_undo = .None
+    let fallback_id = std.mem.take(mut s.undo_id)
+    s.clear_status()
+    match move target {
+        .TodoReopen { todo_id } => {
+            s.begin_mutation()
+            let _ = s.optimistic_hidden_todos.remove(todo_id)
+            s.hidden_id = ""
+            s.optimistic_done.insert(todo_id.clone(), false)
+            s.restore_id = todo_id.clone()
+            s.set_status("Reopened.", .Ok)
+            s.emit_feedback(.Reopen)
+            s.outbox.push(.MarkUndo { todo_id: move todo_id })
+        }
+        .TodoUnsnooze { todo_id } => {
+            s.begin_mutation()
+            let _ = s.optimistic_hidden_todos.remove(todo_id)
+            s.restore_id = todo_id.clone()
+            s.set_status("Snooze undone.", .Ok)
+            s.emit_feedback(.Reopen)
+            s.outbox.push(.ClearSnooze { todo_id: move todo_id })
+        }
+        .TodoRestoreDue { todo_id, previous_due } => {
+            s.begin_mutation()
+            let _ = s.optimistic_todo_edits.remove(todo_id)
+            s.restore_id = todo_id.clone()
+            s.set_status("Restored previous deadline.", .Ok)
+            s.emit_feedback(.Reopen)
+            s.outbox.push(.SetTodoDue { todo_id: move todo_id, due: move previous_due })
+        }
+        .MailMutation { mutation_id, message_id } => {
+            s.begin_mutation()
+            if !message_id.is_empty() {
+                let _ = s.optimistic_hidden_emails.remove(message_id)
+                s.restore_id = message_id.clone()
+                s.selected_important_id = move message_id
+            }
+            s.set_status("Undid email action.", .Ok)
+            s.emit_feedback(.Reopen)
+            s.outbox.push(.UndoMailMutation { mutation_id: move mutation_id })
+        }
+        .PendingMailMutation { message_id } => {
+            if !message_id.is_empty() {
+                let _ = s.optimistic_hidden_emails.remove(message_id)
+                s.restore_id = message_id.clone()
+                s.selected_important_id = move message_id
+            }
+            s.pending_undo_requested = true
+            s.set_status("Undid email action.", .Ok)
+            s.emit_feedback(.Reopen)
+        }
+        .MailUnsnooze { message_id } => {
+            s.begin_mutation()
+            let _ = s.optimistic_hidden_emails.remove(message_id)
+            s.restore_id = message_id.clone()
+            s.selected_important_id = message_id.clone()
+            s.set_status("Email unsnoozed.", .Ok)
+            s.emit_feedback(.Reopen)
+            s.outbox.push(.UnsnoozeEmail { message_id: move message_id })
+        }
+        .None => {
+            if fallback_id.is_empty() { return }
+            s.begin_mutation()
+            let _ = s.optimistic_hidden_todos.remove(fallback_id)
+            s.hidden_id = ""
+            s.optimistic_done.insert(fallback_id.clone(), false)
+            s.restore_id = fallback_id.clone()
+            s.set_status("Reopened.", .Ok)
+            s.emit_feedback(.Reopen)
+            s.outbox.push(.MarkUndo { todo_id: move fallback_id })
+        }
+    }
+}
+
+priv fn confirm_dismiss(mut s: AppState) {
+    let .Some(preview) = s.dismiss_preview else { return }
+    let id = preview.todo_id.clone()
+    let position = s.selected_position()
+    s.begin_mutation()
+    s.dismiss_preview = .None
+    s.clear_status()
+    s.pending_undo_id = id.clone()
+    s.undo_id = id.clone()
+    s.last_undo = .TodoReopen { todo_id: id.clone() }
+    s.hidden_id = id.clone()
+    let _ = s.optimistic_hidden_todos.insert(id.clone())
+    s.set_status("Dismissed.", .Ok)
+    s.outbox.push(.DismissCommit { todo_id: move id })
+    s.settle_selection(position)
+    s.emit_feedback(.DismissCommit)
+}
+
+priv fn archive_selected_email(mut s: AppState, mark_read: bool) {
+    let .Some(index) = s.selected_important_index() else { return }
+    let item = s.important.items[index]
+    let id = item.message_id.clone()
+    if id.is_empty() { return }
+    let position = s.selected_important_position()
+    s.overlay = .None
+    s.email_modal_open = false
+    s.begin_mutation()
+    s.clear_status()
+    let _ = s.optimistic_hidden_emails.insert(id.clone())
+    s.pending_mail_undo_msg = id.clone()
+    s.pending_undo_requested = false
+    s.last_undo = .PendingMailMutation { message_id: id.clone() }
+    s.set_status(if mark_read { "Read & archived “${short_name(item.subject)}”" } else { "Archived “${short_name(item.subject)}”" }, .Ok)
+    if mark_read {
+        s.outbox.push(.ReadArchiveEmail { message_id: move id })
+    } else {
+        s.outbox.push(.ArchiveEmail { message_id: move id })
+    }
+    s.settle_important_selection(position)
+    s.emit_feedback(.Complete)
+}
+
+priv fn toggle_selected_email_read(mut s: AppState) {
+    let .Some(index) = s.selected_important_index() else { return }
+    let item = s.important.items[index]
+    if item.message_id.is_empty() { return }
+    let now_unread = !s.is_email_unread(item)
+    s.begin_mutation()
+    s.optimistic_email_unread.insert(item.message_id.clone(), now_unread)
+    s.set_status(if now_unread { "Marked unread." } else { "Marked read." }, .Ok)
+    s.emit_feedback(.Tab)
+    s.outbox.push(.MarkEmailRead { message_id: item.message_id.clone(), read: !now_unread })
+}
+
+priv fn toggle_selected_email_star(mut s: AppState) {
+    let .Some(index) = s.selected_important_index() else { return }
+    let item = s.important.items[index]
+    if item.message_id.is_empty() { return }
+    let now_starred = !s.is_email_starred(item)
+    s.begin_mutation()
+    s.optimistic_email_starred.insert(item.message_id.clone(), now_starred)
+    s.set_status(if now_starred { "Starred." } else { "Removed star." }, .Ok)
+    s.emit_feedback(.Tab)
+    s.outbox.push(.StarEmail { message_id: item.message_id.clone(), starred: now_starred })
+}
+
+priv fn snooze_selected_email(mut s: AppState, move until: str) {
+    let .Some(index) = s.selected_important_index() else { return }
+    let item = s.important.items[index]
+    let id = item.message_id.clone()
+    if id.is_empty() { return }
+    let position = s.selected_important_position()
+    let label = snooze_label(until)
+    s.overlay = .None
+    s.email_modal_open = false
+    s.begin_mutation()
+    s.clear_status()
+    let _ = s.optimistic_hidden_emails.insert(id.clone())
+    s.last_undo = .MailUnsnooze { message_id: id.clone() }
+    s.set_status("Snoozed “${short_name(item.subject)}” until ${label}", .Warn)
+    s.outbox.push(.SnoozeEmail { message_id: move id, until: move until })
+    s.settle_important_selection(position)
+    s.emit_feedback(.Snooze)
+}
+
+priv fn confirm_trash_selected_email(mut s: AppState) {
+    let .Some(index) = s.selected_important_index() else { return }
+    let item = s.important.items[index]
+    let id = item.message_id.clone()
+    if id.is_empty() { return }
+    let position = s.selected_important_position()
+    s.overlay = .None
+    s.email_modal_open = false
+    s.begin_mutation()
+    s.clear_status()
+    let _ = s.optimistic_hidden_emails.insert(id.clone())
+    s.pending_mail_undo_msg = id.clone()
+    s.pending_undo_requested = false
+    s.last_undo = .PendingMailMutation { message_id: id.clone() }
+    s.set_status("Moved “${short_name(item.subject)}” to Trash", .Warn)
+    s.outbox.push(.TrashEmail { message_id: move id })
+    s.settle_important_selection(position)
+    s.emit_feedback(.DismissCommit)
+}
+
+priv fn reclassify_selected_email(mut s: AppState, move mode: str) {
+    let .Some(index) = s.selected_important_index() else { return }
+    let id = s.important.items[index].message_id.clone()
+    if id.is_empty() { return }
+    s.overlay = .None
+    s.begin_mutation()
+    s.optimistic_email_home.insert(id.clone(), mode.clone())
+    s.set_status("Moved to ${sentence_case(mode)}.", .Ok)
+    s.emit_feedback(.Tab)
+    s.outbox.push(.ReclassifyEmail { message_id: move id, mode: move mode })
+}
+
+priv fn create_todo_from_email(mut s: AppState, move title: str, move due: str) {
+    let .Some(index) = s.selected_important_index() else { return }
+    let item = s.important.items[index]
+    if item.message_id.is_empty() { return }
+    let clean_title = title.trim()
+    if clean_title.is_empty() { return }
+    let clean_due = due.trim()
+    s.overlay = .None
+    s.begin_mutation()
+    s.clear_status()
+    s.runway.items.push(TodoItem {
+        id: "pending-${item.message_id}"
+        title: clean_title.clone()
+        counterparty: if item.sender_name.is_empty() { item.sender_email.clone() } else { item.sender_name.clone() }
+        person_label: if item.sender_name.is_empty() { "" } else { "${item.sender_name} asked" }
+        when_label: if clean_due.is_empty() { "no date" } else { "due ${clean_due}" }
+        source_message_id: item.message_id.clone()
+        thread_id: item.thread_id.clone()
+        source_date: item.date.clone()
+        why: "Added by you from an important email."
+        user_touched: true
+        band: if clean_due.is_empty() { .Whenever } else { .Now }
+    })
+    s.set_status("Added “${short_name(clean_title)}” to to-dos", .Ok)
+    s.emit_feedback(.Complete)
+    s.outbox.push(.CreateTodoFromEmail {
+        message_id: item.message_id.clone()
+        title: move clean_title
+        due: move clean_due
+    })
+}
+
+priv fn save_prefs(mut s: AppState) {
+    s.outbox.push(.SavePrefs { dark: s.dark_mode, sound: s.sound_enabled })
+}
+
+pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Refresh => {
+            if s.loading { return }
+            s.loading = true
+            s.important_loading = true
+            s.refresh_requested = true
+            s.load_error = ""
+            s.important_error = ""
+            s.dismiss_preview = .None
+            s.emit_feedback(.Tab)
+            s.outbox.push(.FetchRunway)
+            s.outbox.push(.FetchImportant)
+        }
+        .SelectView { index } => {
+            let next = AppView.from_index(index)
+            s.overlay = .None
+            if next == s.view { return }
+            s.view = next
+            s.email_modal_open = false
+            s.dismiss_preview = .None
+            s.emit_feedback(.Tab)
+            if next is .Important {
+                if !s.important_loaded && !s.important_loading {
+                    s.important_loading = true
+                    s.outbox.push(.FetchImportant)
+                }
+                s.sync_important_selection()
+            } else {
+                s.sync_selection()
+            }
+        }
+        .SelectTab { index } => {
+            let next = FilterTab.from_index(index)
+            s.overlay = .None
+            if s.view is .Important {
+                s.view = .Todos
+                s.tab = next
+                s.emit_feedback(.Tab)
+                s.sync_selection()
+                return
+            }
+            if next == s.tab { return }
+            s.tab = next
+            s.emit_feedback(.Tab)
+            s.sync_selection()
+        }
+        .SelectItem { index } => {
+            if index < s.runway.items.len() {
+                select_id(mut s, s.runway.items[index].id.clone())
+            }
+        }
+        .SelectImportant { index } => {
+            if index < s.important.items.len() {
+                select_important_id(mut s, s.important.items[index].message_id.clone())
+            }
+        }
+        .SelectNext => move_selection(mut s, 1)
+        .SelectPrev => move_selection(mut s, -1)
+        .SelectFirst => jump_selection(mut s, false)
+        .SelectLast => jump_selection(mut s, true)
+        .PageDown => move_selection(mut s, 6)
+        .PageUp => move_selection(mut s, -6)
+        .InspectorLeft => {
+            if s.view is .Todos && s.inspector_tab != 0 {
+                s.inspector_tab = 0
+                s.emit_feedback(.Tab)
+            }
+        }
+        .InspectorRight => {
+            if s.view is .Todos && s.inspector_tab != 1 {
+                s.inspector_tab = 1
+                s.emit_feedback(.Tab)
+                s.ensure_selected_email_loaded()
+            }
+        }
+        .SidebarPrev => {
+            let slot: u64 = if s.view is .Important { 6 } else { s.tab.to_index() }
+            let next: u64 = if slot == 0 { 6 } else { slot - 1 }
+            s.overlay = .None
+            s.email_modal_open = false
+            s.dismiss_preview = .None
+            s.emit_feedback(.Tab)
+            if next == 6 {
+                s.view = .Important
+                if !s.important_loaded && !s.important_loading {
+                    s.important_loading = true
+                    s.outbox.push(.FetchImportant)
+                }
+                s.sync_important_selection()
+            } else {
+                s.view = .Todos
+                s.tab = FilterTab.from_index(next)
+                s.sync_selection()
+            }
+        }
+        .SidebarNext => {
+            let slot: u64 = if s.view is .Important { 6 } else { s.tab.to_index() }
+            let next: u64 = if slot >= 6 { 0 } else { slot + 1 }
+            s.overlay = .None
+            s.email_modal_open = false
+            s.dismiss_preview = .None
+            s.emit_feedback(.Tab)
+            if next == 6 {
+                s.view = .Important
+                if !s.important_loaded && !s.important_loading {
+                    s.important_loading = true
+                    s.outbox.push(.FetchImportant)
+                }
+                s.sync_important_selection()
+            } else {
+                s.view = .Todos
+                s.tab = FilterTab.from_index(next)
+                s.sync_selection()
+            }
+        }
+        .ToggleSidebar => {
+            s.sidebar_open = !s.sidebar_open
+            s.emit_feedback(.Tab)
+        }
+        .ToggleLauncher => {
+            if s.launcher_open {
+                s.launcher_open = false
+                s.overlay = .None
+                s.email_modal_open = false
+                s.emit_feedback(.CloseEmail)
+            } else {
+                s.launcher_open = true
+                s.launcher_focus_pending = true
+                s.overlay = .None
+                s.email_modal_open = false
+                cmds.focus(ui.Id.none())
+                s.emit_feedback(.Tab)
+                if !s.loading {
+                    s.loading = true
+                    s.important_loading = true
+                    s.outbox.push(.FetchRunway)
+                    s.outbox.push(.FetchImportant)
+                }
+            }
+        }
+        .CloseLauncher => {
+            if !(s.overlay is .None) {
+                s.overlay = .None
+                s.emit_feedback(.Tab)
+                cmds.focus(ui.Id.none())
+            } else if s.email_modal_open {
+                s.email_modal_open = false
+                s.emit_feedback(.CloseEmail)
+                cmds.focus(ui.Id.none())
+            } else if !s.search.is_empty() {
+                s.search = ""
+                s.sync_selection()
+                cmds.focus(ui.Id.none())
+            } else {
+                s.launcher_open = false
+                s.emit_feedback(.CloseEmail)
+                cmds.focus(ui.Id.none())
+            }
+        }
+        .OpenMainWindow => {
+            s.main_open = true
+            s.launcher_open = false
+            s.overlay = .None
+            s.emit_feedback(.Tab)
+        }
+        .FocusLauncherSearch => {
+            s.launcher_focus_pending = false
+            s.overlay = .None
+            cmds.focus(launcher_search_id(s.titlebar_inset == 0.0))
+        }
+        .BlurFocus => {
+            s.launcher_focus_pending = false
+            cmds.focus(ui.Id.none())
+        }
+        .SwitchLauncherView => {
+            let next_idx: u64 = if s.view is .Important { 0 } else { 1 }
+            on_mut(mut s, .SelectView { index: next_idx }, mut cmds)
+        }
+        .SearchChanged { query } => {
+            s.search = move query
+            s.sync_selection()
+        }
+        .ClearSearch => {
+            s.search = ""
+            s.emit_feedback(.Tab)
+            s.sync_selection()
+            cmds.focus(search_id())
+        }
+        .FocusSearch => {
+            s.overlay = .None
+            cmds.focus(search_id())
+        }
+        .ToggleDone { index } => toggle_item_done(mut s, index)
+        .ToggleSelectedDone => {
+            if s.view is .Important { return }
+            if s.selected_item_index() is .Some(index) { toggle_item_done(mut s, index) }
+        }
+        .PrimaryAction => {
+            if s.view is .Important {
+                let .Some(index) = s.selected_important_index() else { return }
+                if !s.important.items[index].message_id.is_empty() {
+                    s.email_modal_open = true
+                    cmds.focus(reader_close_id())
+                    s.emit_feedback(.OpenEmail)
+                    s.ensure_selected_important_email_loaded()
+                }
+                return
+            }
+            if s.dismiss_preview is .Some(_) {
+                confirm_dismiss(mut s)
+                return
+            }
+            if s.selected_item_index() is .Some(index) {
+                if !s.runway.items[index].source_message_id.is_empty() {
+                    s.email_modal_open = true
+                    cmds.focus(reader_close_id())
+                    s.emit_feedback(.OpenEmail)
+                    s.ensure_selected_email_loaded()
+                } else {
+                    s.set_status("This to-do has no linked email.", .Info)
+                }
+            }
+        }
+        .SnoozeSelected { when } => {
+            if s.view is .Important { return }
+            snooze_selected_todo(mut s, move when)
+        }
+        .QuickSnooze { when } => {
+            if s.view is .Important {
+                snooze_selected_email(mut s, move when)
+            } else {
+                snooze_selected_todo(mut s, move when)
+            }
+        }
+        .ClearSelectedSnooze => {
+            if s.view is .Important { return }
+            clear_selected_snooze(mut s)
+        }
+        .OpenSnoozePicker => {
+            if s.view is .Important {
+                if s.selected_important_index() is .None { return }
+            } else if s.selected_item_index() is .None {
+                return
+            }
+            s.snooze_custom = ""
+            s.overlay = .SnoozePicker
+            s.emit_feedback(.Tab)
+            cmds.focus(snooze_field_id())
+        }
+        .SnoozeCustomChanged { text } => {
+            s.snooze_custom = move text
+        }
+        .SubmitCustomSnooze => {
+            let phrase = s.snooze_custom.trim()
+            if phrase.is_empty() { return }
+            if s.view is .Important {
+                snooze_selected_email(mut s, move phrase)
+            } else {
+                snooze_selected_todo(mut s, move phrase)
+            }
+            cmds.focus(ui.Id.none())
+        }
+        .OpenDeadlinePicker => {
+            if s.view is .Important { return }
+            if s.selected_item_index() is .None { return }
+            s.deadline_custom = ""
+            s.overlay = .DeadlinePicker
+            s.emit_feedback(.Tab)
+            cmds.focus(deadline_field_id())
+        }
+        .DeadlineCustomChanged { text } => {
+            s.deadline_custom = move text
+        }
+        .SetSelectedDeadline { due } => {
+            if s.view is .Important { return }
+            set_selected_deadline(mut s, move due)
+            cmds.focus(ui.Id.none())
+        }
+        .SubmitCustomDeadline => {
+            if s.view is .Important { return }
+            let phrase = s.deadline_custom.trim()
+            if phrase.is_empty() { return }
+            set_selected_deadline(mut s, move phrase)
+            cmds.focus(ui.Id.none())
+        }
+        .OpenEditTodo => {
+            if s.view is .Important { return }
+            let .Some(idx) = s.selected_item_index() else { return }
+            let item = s.effective_todo(s.runway.items[idx])
+            s.edit_title = item.title.clone()
+            s.edit_due = ""
+            s.edit_amount = item.amount_display.clone()
+            s.edit_counterparty = item.counterparty.clone()
+            s.overlay = .EditTodo
+            s.emit_feedback(.Tab)
+            cmds.focus(edit_title_field_id())
+        }
+        .EditTitleChanged { text } => s.edit_title = move text
+        .EditDueChanged { text } => s.edit_due = move text
+        .EditAmountChanged { text } => s.edit_amount = move text
+        .EditCounterpartyChanged { text } => s.edit_counterparty = move text
+        .SubmitEditTodo => {
+            submit_edit_todo(mut s)
+            cmds.focus(ui.Id.none())
+        }
+        .OpenCorrectTodo => {
+            if s.view is .Important { return }
+            if s.selected_item_index() is .None { return }
+            s.overlay = .CorrectTodo
+            s.emit_feedback(.DismissWarn)
+            cmds.focus(overlay_close_id())
+        }
+        .CommitCorrectTodo { reason } => {
+            commit_correct_todo(mut s, move reason)
+            cmds.focus(ui.Id.none())
+        }
+        .RequestDismissSelected => {
+            if s.view is .Important { return }
+            let .Some(index) = s.selected_item_index() else { return }
+            s.begin_mutation()
+            s.outbox.push(.DismissPreview { todo_id: s.runway.items[index].id.clone() })
+        }
+        .ConfirmDismiss => confirm_dismiss(mut s)
+        .CancelDismiss => {
+            if !(s.overlay is .None) {
+                s.overlay = .None
+                s.emit_feedback(.Tab)
+                cmds.focus(ui.Id.none())
+            } else if s.email_modal_open {
+                s.email_modal_open = false
+                s.emit_feedback(.CloseEmail)
+                cmds.focus(ui.Id.none())
+            } else if s.dismiss_preview is .Some(_) {
+                s.dismiss_preview = .None
+                s.emit_feedback(.Tab)
+            } else if !s.search.is_empty() {
+                s.search = ""
+                s.sync_selection()
+                cmds.focus(ui.Id.none())
+            } else {
+                s.clear_status()
+                cmds.focus(ui.Id.none())
+            }
+        }
+        .SelectInspectorTab { index } => {
+            if s.inspector_tab == index { return }
+            s.inspector_tab = index
+            s.emit_feedback(.Tab)
+            if index == 1 { s.ensure_selected_email_loaded() }
+        }
+        .ToggleInspectorTab => {
+            if s.view is .Important {
+                let .Some(index) = s.selected_important_index() else { return }
+                if s.important.items[index].message_id.is_empty() { return }
+                s.email_modal_open = !s.email_modal_open
+                if s.email_modal_open {
+                    cmds.focus(reader_close_id())
+                    s.emit_feedback(.OpenEmail)
+                    s.ensure_selected_important_email_loaded()
+                } else {
+                    s.emit_feedback(.CloseEmail)
+                }
+                return
+            }
+            s.inspector_tab = if s.inspector_tab == 0 { 1 } else { 0 }
+            s.emit_feedback(.Tab)
+            if s.inspector_tab == 1 { s.ensure_selected_email_loaded() }
+        }
+        .OpenEmailSheet => {
+            if s.view is .Important {
+                let .Some(index) = s.selected_important_index() else { return }
+                if s.email_modal_open || s.important.items[index].message_id.is_empty() { return }
+                s.email_modal_open = true
+                cmds.focus(reader_close_id())
+                s.emit_feedback(.OpenEmail)
+                s.ensure_selected_important_email_loaded()
+                return
+            }
+            let .Some(index) = s.selected_item_index() else { return }
+            if s.email_modal_open { return }
+            if s.runway.items[index].source_message_id.is_empty() {
+                s.set_status("This to-do has no linked email.", .Info)
+                return
+            }
+            s.email_modal_open = true
+            cmds.focus(reader_close_id())
+            s.emit_feedback(.OpenEmail)
+            s.ensure_selected_email_loaded()
+        }
+        .CloseEmailSheet => {
+            if !s.email_modal_open { return }
+            s.email_modal_open = false
+            s.emit_feedback(.CloseEmail)
+            cmds.focus(ui.Id.none())
+        }
+        .RetryEmail => {
+            if s.view is .Important {
+                let _ = s.email_errors.remove(s.selected_important_id)
+                s.emit_feedback(.Tab)
+                s.ensure_selected_important_email_loaded()
+                return
+            }
+            let _ = s.email_errors.remove(s.selected_id)
+            s.emit_feedback(.Tab)
+            s.ensure_selected_email_loaded()
+        }
+        .CreateTodoFromSelectedImportant => {
+            let .Some(index) = s.selected_important_index() else { return }
+            let item = s.important.items[index]
+            let title = if item.subject.trim().is_empty() {
+                "Follow up with ${item.sender_email}"
+            } else {
+                item.subject.trim()
+            }
+            create_todo_from_email(mut s, move title, "")
+        }
+        .OpenAddTodoSheet => {
+            if !(s.view is .Important) { return }
+            let .Some(index) = s.selected_important_index() else { return }
+            let item = s.important.items[index]
+            s.add_title = if item.subject.trim().is_empty() {
+                "Follow up with ${item.sender_email}"
+            } else {
+                item.subject.trim()
+            }
+            s.add_due = ""
+            s.overlay = .AddTodoSheet
+            s.emit_feedback(.Tab)
+            cmds.focus(add_title_field_id())
+        }
+        .AddTitleChanged { text } => s.add_title = move text
+        .AddDueChanged { text } => s.add_due = move text
+        .SubmitAddTodo => {
+            let t = s.add_title.clone()
+            let d = s.add_due.clone()
+            create_todo_from_email(mut s, move t, move d)
+            cmds.focus(ui.Id.none())
+        }
+        .ArchiveSelectedEmail => {
+            if s.view is .Important { archive_selected_email(mut s, false) }
+        }
+        .ReadArchiveSelectedEmail => {
+            if s.view is .Important { archive_selected_email(mut s, true) }
+        }
+        .ToggleSelectedEmailRead => {
+            if s.view is .Important { toggle_selected_email_read(mut s) }
+        }
+        .ToggleSelectedEmailStar => {
+            if s.view is .Important { toggle_selected_email_star(mut s) }
+        }
+        .SnoozeSelectedEmail { until } => {
+            if s.view is .Important { snooze_selected_email(mut s, move until) }
+        }
+        .RequestTrashSelectedEmail => {
+            if !(s.view is .Important) { return }
+            if s.selected_important_index() is .None { return }
+            s.overlay = .TrashConfirm
+            s.emit_feedback(.DismissWarn)
+            cmds.focus(trash_confirm_btn_id())
+        }
+        .ConfirmTrashSelectedEmail => {
+            confirm_trash_selected_email(mut s)
+            cmds.focus(ui.Id.none())
+        }
+        .ReclassifySelectedEmail { mode } => {
+            if s.view is .Important { reclassify_selected_email(mut s, move mode) }
+        }
+        .OpenCommandPalette => {
+            if s.overlay is .CommandPalette {
+                s.overlay = .None
+                cmds.focus(ui.Id.none())
+                return
+            }
+            s.cmd_query = ""
+            s.cmd_index = 0
+            s.overlay = .CommandPalette
+            s.emit_feedback(.Tab)
+            cmds.focus(cmd_field_id())
+        }
+        .CommandQueryChanged { query } => {
+            s.cmd_query = move query
+            s.cmd_index = 0
+        }
+        .CommandNext => {
+            let entries = build_commands(s)
+            if entries.is_empty() { return }
+            s.cmd_index = if s.cmd_index + 1 < entries.len() { s.cmd_index + 1 } else { 0 }
+            s.cmd_reveal = true
+        }
+        .CommandPrev => {
+            let entries = build_commands(s)
+            if entries.is_empty() { return }
+            s.cmd_index = if s.cmd_index > 0 { s.cmd_index - 1 } else { entries.len() - 1 }
+            s.cmd_reveal = true
+        }
+        .CommandRunSelected => {
+            let entries = build_commands(s)
+            if entries.is_empty() { return }
+            let ix = if s.cmd_index < entries.len() { s.cmd_index } else { 0 }
+            let chosen = entries[ix].msg.clone()
+            s.overlay = .None
+            cmds.focus(ui.Id.none())
+            on_mut(mut s, move chosen, mut cmds)
+        }
+        .CommandRunIndex { index } => {
+            let entries = build_commands(s)
+            if index >= entries.len() { return }
+            let chosen = entries[index].msg.clone()
+            s.overlay = .None
+            cmds.focus(ui.Id.none())
+            on_mut(mut s, move chosen, mut cmds)
+        }
+        .ToggleShortcuts => {
+            if s.overlay is .Shortcuts {
+                s.overlay = .None
+                cmds.focus(ui.Id.none())
+            } else {
+                s.overlay = .Shortcuts
+                s.emit_feedback(.Tab)
+                cmds.focus(overlay_close_id())
+            }
+        }
+        .ToggleTheme => {
+            s.dark_mode = !s.dark_mode
+            s.emit_feedback(.Tab)
+            save_prefs(mut s)
+        }
+        .ToggleSound => {
+            s.sound_enabled = !s.sound_enabled
+            if s.sound_enabled { s.emit_feedback(.Tab) }
+            save_prefs(mut s)
+        }
+        .UndoLast => undo_last(mut s)
+        .DismissStatus => s.clear_status()
+        .ArmStatusExpiry => cmds.after(std.time.millis(1000), .TickStatus { generation: s.status_generation })
+        .TickStatus { generation } => {
+            if generation != s.status_generation || s.status_message.is_empty() || s.status_tone is .Danger { return }
+            if s.status_remaining_secs <= 1 {
+                s.clear_status()
+            } else {
+                s.status_remaining_secs -= 1
+                cmds.after(std.time.millis(1000), .TickStatus { generation })
+            }
+        }
+        .ExpireStatus { generation } => {
+            if generation == s.status_generation { s.clear_status() }
+        }
+    }
+}
+
+pub fn on(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    on_mut(mut s, move msg, mut cmds)
+    move cmds
+}

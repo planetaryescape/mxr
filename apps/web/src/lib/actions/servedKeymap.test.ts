@@ -15,7 +15,7 @@ import {
 const apiFetch = vi.hoisted(() => vi.fn<(path: string) => Promise<unknown>>());
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/client")>();
-  return { ...actual, apiFetch };
+  return { ...actual, ...(await import("@/test/bridge")).mockBridge(apiFetch) };
 });
 
 const CACHE_KEY = `mxr.servedKeymap.v1:${window.location.origin}`;

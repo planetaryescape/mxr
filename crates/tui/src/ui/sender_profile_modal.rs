@@ -64,7 +64,7 @@ pub fn draw(frame: &mut Frame, area: Rect, state: &SenderProfileModalState, them
 
 fn profile_lines<'a>(
     state: &'a SenderProfileModalState,
-    profile: &'a mxr_client::types::SenderProfileData,
+    profile: &'a mxr_sdk::types::SenderProfileData,
     theme: &Theme,
 ) -> Vec<Line<'a>> {
     let label_style = Style::default().fg(theme.text_muted);
@@ -106,7 +106,7 @@ fn tab_line<'a>(active: SenderProfileTab, theme: &Theme) -> Line<'a> {
 
 fn push_overview_lines<'a>(
     lines: &mut Vec<Line<'a>>,
-    profile: &'a mxr_client::types::SenderProfileData,
+    profile: &'a mxr_sdk::types::SenderProfileData,
     theme: &Theme,
     label_style: Style,
 ) {
@@ -212,7 +212,7 @@ fn push_overview_lines<'a>(
     )));
 }
 
-fn activity_sparkline(weeks: &[mxr_client::types::SenderWeeklyActivityData]) -> String {
+fn activity_sparkline(weeks: &[mxr_sdk::types::SenderWeeklyActivityData]) -> String {
     const STEPS: &[u8] = b" .:-=+*#";
     let totals: Vec<u32> = weeks
         .iter()
@@ -262,7 +262,7 @@ fn reply_histogram_label(upper_bound_seconds: u32) -> &'static str {
 
 fn push_relationship_lines<'a>(
     lines: &mut Vec<Line<'a>>,
-    profile: &'a mxr_client::types::SenderProfileData,
+    profile: &'a mxr_sdk::types::SenderProfileData,
     theme: &Theme,
     label_style: Style,
 ) {
@@ -444,13 +444,13 @@ fn formality_label(score: f64) -> &'static str {
 mod tests {
     use super::*;
     use chrono::{TimeZone, Utc};
-    use mxr_client::types::{
+    use mxr_core::{types::ResponseTimeBucket, AccountId, MessageId, ThreadId};
+    use mxr_sdk::types::{
         CommitmentData, CommitmentDirectionData, CommitmentStatusData,
         ContactRelationshipSummaryData, ContactStyleData, RelationshipDriftData,
         RelationshipProfileData, SenderEmailReferenceData, SenderProfileData,
         SenderUnansweredQuestionData, SenderWeeklyActivityData,
     };
-    use mxr_core::{types::ResponseTimeBucket, AccountId, MessageId, ThreadId};
     use mxr_test_support::render_to_string;
 
     fn sample_profile() -> SenderProfileData {

@@ -30,8 +30,8 @@ async fn legacy_tcp_keeps_real_daemon_save_send_archive_download_and_safety_cont
     });
     state.store.insert_body(&body).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let target = mxr_client::SelectedDaemonTarget::new(
-        mxr_client::TransportAddr::Tcp(listener.local_addr().unwrap()),
+    let target = mxr_sdk::SelectedDaemonTarget::new(
+        mxr_sdk::TransportAddr::Tcp(listener.local_addr().unwrap()),
         None,
     );
     let server_state = state.clone();
@@ -152,7 +152,7 @@ async fn legacy_tcp_keeps_real_daemon_save_send_archive_download_and_safety_cont
         .unwrap();
     assert!(matches!(preview, ResponseData::ArchiveOperation { .. }));
     let download = directory.path().join("download");
-    let downloaded = mxr_client::download_attachment_to(
+    let downloaded = mxr_sdk::download_attachment_to(
         &mut connection,
         &envelope.id,
         &attachment_id,

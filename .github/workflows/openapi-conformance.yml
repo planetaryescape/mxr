@@ -12,7 +12,9 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "site/public/openapi.json"
-      - "packages/mxr-client/src/generated.ts"
+      - "sdks/ipc-schema.json"
+      - "scripts/dump-ipc-schema.sh"
+      - "sdks/typescript/src/generated.ts"
       - "apps/web/scripts/gen-bridge-types.mjs"
       - "apps/web/scripts/prepare-openapi-for-ts.mjs"
       - "site/scripts/dump-openapi-spec.sh"
@@ -31,7 +33,9 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "site/public/openapi.json"
-      - "packages/mxr-client/src/generated.ts"
+      - "sdks/ipc-schema.json"
+      - "scripts/dump-ipc-schema.sh"
+      - "sdks/typescript/src/generated.ts"
       - "apps/web/scripts/gen-bridge-types.mjs"
       - "apps/web/scripts/prepare-openapi-for-ts.mjs"
       - "site/scripts/dump-openapi-spec.sh"
@@ -103,9 +107,9 @@ jobs:
           tmp_spec="${RUNNER_TEMP}/openapi-ts.json"
           tmp_gen="${RUNNER_TEMP}/generated.ts"
           node apps/web/scripts/prepare-openapi-for-ts.mjs site/public/openapi.json "${tmp_spec}"
-          npx --prefix apps/web openapi-typescript "${tmp_spec}" --output "${tmp_gen}"
+          npx --prefix apps/web openapi-typescript "${tmp_spec}" --output "${tmp_gen}" --default-non-nullable false
           npx --prefix apps/web prettier --tab-width 4 --write "${tmp_gen}"
-          diff -u packages/mxr-client/src/generated.ts "${tmp_gen}"
+          diff -u sdks/typescript/src/generated.ts "${tmp_gen}"
 
       - name: Test artifact freshness and atomic generation
         run: node --test scripts/openapi-freshness.test.mjs
@@ -150,3 +154,24 @@ jobs:
         with:
           name: openapi-spec
           path: .openapi/spec.json
+
+  ipc-schema:
+    name: IPC wire schema freshness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Verify committed IPC wire schema freshness
+        run: bash scripts/dump-ipc-schema.sh --check
+
+      - name: Run protocol IPC schema conformance tests
+        run: cargo test --locked -p mxr-protocol --features openapi --test ipc_schema
+
+      - name: Verify mxr-protocol builds and passes without openapi feature
+        run: cargo test --locked -p mxr-protocol --lib

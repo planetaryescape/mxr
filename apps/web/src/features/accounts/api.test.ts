@@ -12,9 +12,7 @@ const api = vi.hoisted(() => ({
   fetch: vi.fn<(path: string, opts?: unknown) => Promise<unknown>>(),
 }));
 
-vi.mock("@/api/client", () => ({
-  apiFetch: api.fetch,
-}));
+vi.mock("@/api/client", async () => (await import("@/test/bridge")).mockBridge(api.fetch));
 
 function startBody(): Record<string, unknown> {
   const call = api.fetch.mock.calls.at(-1);

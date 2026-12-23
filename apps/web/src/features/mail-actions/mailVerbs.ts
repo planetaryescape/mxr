@@ -11,7 +11,7 @@ import { openInviteComment } from "@/features/invites/useInviteResponse";
 import { answerPendingSenderAsk, openMovePicker } from "@/features/arrivals/moves";
 import { fetchSenderProfile, getThreadBriefing } from "@/features/mailbox/api";
 import { deskLaneOf } from "@/features/desk/deskLater";
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import type { ScopeController } from "@/lib/keys/controllers";
 import { parseAddress, plural } from "@/lib/format";
@@ -220,9 +220,10 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
     exportThread: () => {
       const target = single(hooks.getTarget(), "Export");
       if (!target?.threadId) return;
-      apiFetch<{ content: string }>(
-        `/api/v1/mail/threads/${encodeURIComponent(target.threadId)}/export`,
-      )
+      mxr()
+        .get("/api/v1/mail/threads/{thread_id}/export", {
+          params: { path: { thread_id: target.threadId } },
+        })
         .then(({ content }) => {
           downloadText(`${slug(target.primary?.subject ?? "thread")}.md`, content, "text/markdown");
           toast.success("Exported thread as Markdown");

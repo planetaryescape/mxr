@@ -1,0 +1,590 @@
+namespace mxr_sdk
+
+priv fn make_ok_frame(id: u64, data_json: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"id\":")
+    out.push_u64(id)
+    out.push_str(",\"source\":\"daemon\",\"payload\":{\"type\":\"Response\",\"status\":\"Ok\",\"data\":")
+    out.push_str(data_json)
+    out.push_str("}}")
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn make_err_frame(id: u64, kind: str, code: str, message: str, retryable: bool) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"id\":")
+    out.push_u64(id)
+    out.push_str(",\"source\":\"daemon\",\"payload\":{\"type\":\"Response\",\"status\":\"Error\",\"kind\":\"")
+    out.push_str(kind)
+    out.push_str("\",\"code\":\"")
+    out.push_str(code)
+    out.push_str("\",\"message\":\"")
+    out.push_str(message)
+    out.push_str("\",\"retryable\":")
+    out.push_str(if retryable { "true" } else { "false" })
+    out.push_str("}}")
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn make_event_frame(event_fields: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"id\":0,\"source\":\"daemon\",\"payload\":{\"type\":\"Event\",")
+    out.push_str(event_fields)
+    out.push_str("}}")
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn extract_req_id_and_cmd(raw: [u8]) -> (u64, str) {
+    try {
+        let root = std.json.Cursor.new(raw)
+        let id = root.u64_or("id", 0)?
+        let payload = root.field("payload")?
+        let cmd = payload.str_or("cmd", "")?
+        (id, move cmd)
+    } catch {
+        std.json.Bad { .. } => (0u64, "")
+    }
+}
+
+priv fn extract_expected_workspace_id(raw: [u8]) -> Option<str> {
+    try {
+        let root = std.json.Cursor.new(raw)
+        let .Some(ws) = root.opt_field("expected_workspace")? else { return .None }
+        let id = ws.str_or("workspace_id", "")?
+        if id.is_empty() { .None } else { .Some(move id) }
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+priv fn make_temp_sock_path(label: str) -> str needs { std.sys.Fs } {
+    let base = "/tmp/mxr-blood-sdk-${label}.sock"
+    let _ = try {
+        std.sys.Fs.remove(base)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    move base
+}
+
+priv fn cleanup_sock(path: str) needs { std.sys.Fs } {
+    let _ = try {
+        std.sys.Fs.remove(path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+test "encodes and decodes 4-byte big-endian IPC frames and enforces 16 MiB cap" {
+    let payload = std.bytes.of_str("{\"id\":1}")
+    let framed = encode_frame(payload.view_of())
+    assert framed.is_ok()
+    if framed is .Ok(bytes) {
+        assert bytes.len() == 12u64
+        assert bytes[0] == 0u8
+        assert bytes[1] == 0u8
+        assert bytes[2] == 0u8
+        assert bytes[3] == 8u8
+        let decoded = decode_frame_from_bytes(bytes.view_of())
+        assert decoded.is_ok()
+        if decoded is .Ok(pair) {
+            assert pair.1 == 12u64
+            assert (std.text.from_utf8(pair.0) ?? "") == "{\"id\":1}"
+        }
+    }
+
+    let oversized_hdr: [u8; 4] = [0x01u8, 0x00u8, 0x00u8, 0x01u8]
+    assert decode_frame_length(oversized_hdr) is .Err(.FrameTooLarge { .. })
+
+    let short_hdr: [u8; 2] = [0u8, 1u8]
+    assert decode_frame_length(short_hdr) is .Err(.Decode { .. })
+}
+
+test "parses unix, tcp, and cmd transport addresses and rejects invalid ones" {
+    let u = TransportAddr.parse("unix:///tmp/mxr.sock")
+    assert u == .Ok(.Unix { path: "/tmp/mxr.sock" })
+
+    let t = TransportAddr.parse("tcp://127.0.0.1:42830")
+    assert t.is_ok()
+    if t is .Ok(addr) {
+        assert addr.describe() == "tcp://127.0.0.1:42830"
+    }
+
+    let c = TransportAddr.parse("cmd://ssh -T host mxr daemon dial-stdio")
+    assert c.is_ok()
+    if c is .Ok(addr) {
+        assert addr.describe() == "cmd://<command hidden>"
+    }
+
+    assert TransportAddr.parse("unix://") is .Err(.InvalidInput { .. })
+    assert TransportAddr.parse("tcp://127.0.0.1") is .Err(.InvalidInput { .. })
+    assert TransportAddr.parse("http://127.0.0.1:42829") is .Err(.InvalidInput { .. })
+}
+
+test "discovers saved paired remote host and daemon token from filesystem" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/cfg/mxr")?
+        std.sys.write_text("/cfg/mxr/daemon-token", "tok-abc-123\n")?
+        std.sys.write_text(
+            "/cfg/mxr/client-connection.json",
+            "{\"generation\":2,\"selected\":{\"origin\":\"https://mail.example.com\"}}",
+        )?
+        assert read_saved_remote_origin("/cfg/mxr") == .Some("https://mail.example.com")
+    }
+}
+
+test "checks IPC protocol compatibility boundaries" {
+    assert is_protocol_compatible(39u32, 36u32, 39u32, 39u32)
+    assert is_protocol_compatible(39u32, 36u32, 36u32, 36u32)
+    assert !is_protocol_compatible(39u32, 36u32, 35u32, 35u32)
+    assert !is_protocol_compatible(39u32, 36u32, 40u32, 40u32)
+}
+
+test "decodes HTML-only message bodies into readable plain text" {
+    let raw = make_ok_frame(
+        1u64,
+        "{\"kind\":\"Body\",\"body\":{\"message_id\":\"m1\",\"text_plain\":null,\"text_html\":\"<html><head><style>.x{color:red}</style></head><body><p>Hello &amp; welcome.</p><p>Pay &pound;42 by Friday.</p></body></html>\"}}",
+    )
+    let res = decode_body_frame(raw.view_of())
+    assert res.is_ok()
+    if res is .Ok(body) {
+        let text = body.readable_text()
+        assert text.contains("Hello & welcome.")
+        assert text.contains("Pay £42 by Friday.")
+        assert !text.contains("color:red")
+    }
+}
+
+test "completes UDS DeclareClient handshake and typed RPCs over Unix domain socket" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let sock = make_temp_sock_path("uds-rpc")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 8i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Unix.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    if move accepted is .Some(conn) {
+                        defer std.sys.Net.close_quiet(move conn)
+                        let declared = false
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            let reply = if cmd == "DeclareClient" {
+                                declared = true
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else if !declared {
+                                make_err_frame(id, "unsupported", "unsupported", "declare first", false)
+                            } else if cmd == "GetDaemonIdentity" {
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6.368\",\"daemon_build_id\":\"test-build\",\"daemon_pid\":4242}")
+                            } else if cmd == "GetStatus" {
+                                make_ok_frame(id, "{\"kind\":\"Status\",\"uptime_secs\":120,\"total_messages\":55,\"protocol_version\":39,\"daemon_version\":\"0.6.368\",\"daemon_build_id\":\"test-build\",\"daemon_pid\":4242,\"workspace_owner_supported\":true,\"degraded\":false,\"accounts\":[\"work\"],\"sync_statuses\":[{\"account_id\":\"work\",\"account_name\":\"Work\",\"healthy\":true,\"sync_in_progress\":false,\"last_synced_count\":12}]}")
+                            } else if cmd == "GetArchiveWorkspace" {
+                                make_ok_frame(id, "{\"kind\":\"ArchiveWorkspace\",\"workspace\":{\"workspace_id\":\"ws-1\",\"recovery_generation\":\"gen-1\"}}")
+                            } else if cmd == "GetTodoRunway" {
+                                make_ok_frame(id, "{\"kind\":\"TodoRunway\",\"runway\":{\"header\":\"Runway\",\"headline\":\"1 thing\",\"now\":[{\"id\":\"t1\",\"kind\":\"bill\",\"title\":\"Pay tax\",\"counterparty\":\"HMRC\",\"when_label\":\"due Fri\",\"overdue\":false,\"state\":\"open\",\"origin\":\"rule\",\"why\":\"due\",\"fields\":[],\"user_touched\":false}],\"coming_up\":[],\"later\":[],\"whenever\":[],\"done_this_week\":[],\"catchup_count\":0,\"expired_since_last_looked\":0,\"first_run\":{\"complete\":true,\"scanned\":10}}}")
+                            } else if cmd == "GetNow" {
+                                make_ok_frame(id, "{\"kind\":\"Now\",\"now\":{\"header\":\"Now\",\"headline\":\"1 important\",\"item_count\":1,\"breakthrough_total\":1,\"breakthroughs\":[{\"message_id\":\"m1\",\"thread_id\":\"th1\",\"account_id\":\"work\",\"sender_name\":\"Ada\",\"sender_email\":\"ada@example.com\",\"subject\":\"Contract\",\"date\":\"2026-12-23T10:00:00Z\",\"home\":\"messages\",\"level\":\"important\",\"why\":\"direct\",\"unread\":true}]}}")
+                            } else if cmd == "SetTodoState" {
+                                make_ok_frame(id, "{\"kind\":\"TodoChange\",\"change\":{\"dry_run\":false,\"action\":\"done\",\"summary\":\"Ticked off 1.\",\"changed\":[{\"id\":\"t1\"}]}}")
+                            } else if cmd == "Mutation" {
+                                make_ok_frame(id, "{\"kind\":\"MutationResult\",\"result\":{\"requested\":1,\"succeeded\":1,\"skipped\":0,\"failed\":0,\"mutation_id\":\"mut-7\"}}")
+                            } else if cmd == "MoveMessage" {
+                                make_ok_frame(id, "{\"kind\":\"MessageMoved\",\"outcome\":{\"account_id\":\"work\",\"message_id\":\"m1\",\"thread_id\":\"th1\",\"from\":\"messages\",\"to\":\"reading\",\"sender\":false,\"dry_run\":false,\"copy\":\"Moved to Newsletters.\",\"correction_id\":9}}")
+                            } else if cmd == "ResolveTime" {
+                                make_ok_frame(id, "{\"kind\":\"ResolvedTime\",\"input\":\"tomorrow 9am\",\"resolution\":{\"input\":\"tomorrow 9am\",\"at\":\"2026-12-24T09:00:00Z\",\"description\":\"Tomorrow 09:00\"},\"error\":null}")
+                            } else if cmd == "Snooze" || cmd == "Unsnooze" || cmd == "UndoMutation" || cmd == "Ping" {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else {
+                                make_err_frame(id, "invalid_request", "invalid_request", "unexpected cmd", false)
+                            }
+                            let _ = write_frame_fd(conn, reply.view_of(), 5000u64)
+                        }
+                    }
+                }
+            }
+
+            let conn_res = connect_unix(sock.clone())
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+
+                assert client.identity.protocol_version == 39u32
+                assert client.identity.daemon_pid == 4242u32
+
+                let st = client.status()
+                assert st.is_ok()
+                if st is .Ok(s) {
+                    assert s.healthy
+                    assert s.total_messages == 55u64
+                    assert s.workspace_owner_supported
+                }
+
+                let ws = client.pin_workspace()
+                assert ws.is_ok()
+                if ws is .Ok(w) {
+                    assert w.workspace_id == "ws-1"
+                    assert w.recovery_generation == "gen-1"
+                }
+
+                let runway = client.get_todo_runway(.None, false)
+                assert runway.is_ok()
+                if runway is .Ok(r) {
+                    assert r.now_count == 1u64
+                    assert r.items.len() == 1u64
+                    assert r.items[0].title == "Pay tax"
+                }
+
+                let now = client.get_now(.None)
+                assert now.is_ok()
+                if now is .Ok(n) {
+                    assert n.breakthrough_total == 1u64
+                    assert n.breakthroughs[0].subject == "Contract"
+                }
+
+                let ch = client.set_todo_state(["t1"], .Done, false)
+                assert ch.is_ok()
+                if ch is .Ok(c) {
+                    assert c.changed_count == 1u64
+                    assert c.summary == "Ticked off 1."
+                }
+
+                let mr = client.archive_messages(["m1"])
+                assert mr.is_ok()
+                if mr is .Ok(m) {
+                    assert m.succeeded == 1u64
+                    assert m.mutation_id == .Some("mut-7")
+                }
+
+                let mv = client.move_message("m1", .Reading, MoveMessageOptions {})
+                assert mv.is_ok()
+                if mv is .Ok(o) {
+                    assert o.copy == "Moved to Newsletters."
+                    assert o.correction_id == .Some(9i64)
+                }
+
+                let resolved = client.snooze_message_phrase("m1", "tomorrow 9am")
+                assert resolved.is_ok()
+                if resolved is .Ok(rt) {
+                    assert rt.at == "2026-12-24T09:00:00Z"
+                }
+                assert client.unsnooze_message("m1").is_ok()
+                assert client.undo_mutation("mut-7").is_ok()
+
+                client.disconnect()
+            }
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+test "authenticates over loopback TCP and rejects bad tokens as Unauthorized" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let handled: u64 = 0
+                    while handled < 2 {
+                        let conn = try { std.sys.Net.accept(listener)? } catch {
+                            std.sys.IoError { .. } => break
+                        }
+                        let authed = false
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let text = std.text.from_utf8_slice(frame.view_of()) ?? ""
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            let reply = if cmd == "Authenticate" {
+                                if text.contains("\"good-secret\"") {
+                                    authed = true
+                                    make_ok_frame(id, "{\"kind\":\"Authenticated\"}")
+                                } else {
+                                    make_err_frame(id, "auth", "auth", "invalid daemon token", false)
+                                }
+                            } else if !authed {
+                                make_err_frame(id, "auth", "auth", "authentication required", false)
+                            } else if cmd == "DeclareClient" {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else if cmd == "GetDaemonIdentity" {
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6.368\",\"daemon_build_id\":\"tcp\",\"daemon_pid\":9}")
+                            } else {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            }
+                            let _ = write_frame_fd(conn, reply.view_of(), 5000u64)
+                        }
+                        std.sys.Net.close_quiet(move conn)
+                        handled += 1
+                    }
+                }
+            }
+
+            let bad_target = DaemonTarget.tcp(std.sys.SocketAddr.localhost(port), .Some("wrong-secret"))
+            let bad = connect_with(ConnectOptions.for_target(move bad_target))
+            assert bad is .Err(.Unauthorized { .. })
+            if move bad is .Ok(c) { c.close() }
+
+            let good_target = DaemonTarget.tcp(std.sys.SocketAddr.localhost(port), .Some("good-secret"))
+            let good_res = connect_with(ConnectOptions.for_target(move good_target))
+            assert good_res.is_ok()
+            if move good_res is .Ok(good) {
+                defer good.close()
+                assert good.identity.protocol_version == 39u32
+                assert good.ping().is_ok()
+                good.disconnect()
+            }
+
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+test "rejects incompatible protocol version during handshake" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let sock = make_temp_sock_path("bad-proto")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 4i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Unix.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    if move accepted is .Some(conn) {
+                        defer std.sys.Net.close_quiet(move conn)
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            let reply = if cmd == "DeclareClient" {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else {
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":20,\"daemon_version\":\"0.5.0\",\"daemon_build_id\":\"old\",\"daemon_pid\":1}")
+                            }
+                            let _ = write_frame_fd(conn, reply.view_of(), 5000u64)
+                        }
+                    }
+                }
+            }
+
+            let res = connect_unix(sock.clone())
+            assert res is .Err(.IncompatibleProtocol { remote: 20u32, .. })
+            if move res is .Ok(c) { c.close() }
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+test "detects workspace mismatch on connect and on pinned requests" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let sock = make_temp_sock_path("ws-conflict")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 4i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let handled: u64 = 0
+                    while handled < 2 {
+                        let conn = try { std.sys.Unix.accept(listener)? } catch {
+                            std.sys.IoError { .. } => break
+                        }
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            let exp_ws = extract_expected_workspace_id(frame.view_of())
+                            let reply = if cmd == "DeclareClient" {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else if cmd == "GetDaemonIdentity" {
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6\",\"daemon_build_id\":\"b\",\"daemon_pid\":1}")
+                            } else if cmd == "GetArchiveWorkspace" {
+                                make_ok_frame(id, "{\"kind\":\"ArchiveWorkspace\",\"workspace\":{\"workspace_id\":\"ws-actual\",\"recovery_generation\":\"g1\"}}")
+                            } else if exp_ws is .Some(ws_id) && ws_id != "ws-actual" {
+                                make_err_frame(id, "policy", "workspace_conflict", "workspace changed", false)
+                            } else {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            }
+                            let _ = write_frame_fd(conn, reply.view_of(), 5000u64)
+                        }
+                        std.sys.Net.close_quiet(move conn)
+                        handled += 1
+                    }
+                }
+            }
+
+            let opts = ConnectOptions {
+                target: DaemonTarget.unix(sock.clone())
+                expected_workspace: .Some(WorkspacePin { workspace_id: "ws-wrong", recovery_generation: "g0" })
+                verify_workspace_on_connect: true
+            }
+            let first = connect_with(move opts)
+            assert first is .Err(.WorkspaceConflict { .. })
+            if move first is .Ok(c) { c.close() }
+
+            let conn_res = connect_unix(sock.clone())
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+                client.set_expected_workspace(.Some(WorkspacePin { workspace_id: "ws-stale", recovery_generation: "g0" }))
+                let ping_res = client.ping()
+                assert ping_res is .Err(.WorkspaceConflict { .. })
+                client.disconnect()
+            }
+
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+test "retries safe reads after disconnect but never retries mutations" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let sock = make_temp_sock_path("retry-policy")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 8i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        let counts = std.sync.Channel.new<u64>(8u64)
+        defer std.sync.Channel.release(move counts)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let read_attempts: u64 = 0
+                    let mut_attempts: u64 = 0
+                    let conns: u64 = 0
+                    while conns < 2 {
+                        let conn = try { std.sys.Unix.accept(listener)? } catch {
+                            std.sys.IoError { .. } => break
+                        }
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            if cmd == "DeclareClient" {
+                                let _ = write_frame_fd(conn, make_ok_frame(id, "{\"kind\":\"Ack\"}").view_of(), 5000u64)
+                            } else if cmd == "GetDaemonIdentity" {
+                                let _ = write_frame_fd(conn, make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6\",\"daemon_build_id\":\"b\",\"daemon_pid\":1}").view_of(), 5000u64)
+                            } else if cmd == "Ping" {
+                                read_attempts += 1
+                                if read_attempts == 1 {
+                                    break
+                                }
+                                let _ = write_frame_fd(conn, make_ok_frame(id, "{\"kind\":\"Ack\"}").view_of(), 5000u64)
+                            } else if cmd == "Mutation" {
+                                mut_attempts += 1
+                                break
+                            }
+                        }
+                        std.sys.Net.close_quiet(move conn)
+                        conns += 1
+                    }
+                    let _ = counts.try_send(read_attempts)
+                    let _ = counts.try_send(mut_attempts)
+                }
+            }
+
+            let conn_res = connect_unix(sock.clone())
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+
+                assert client.ping().is_ok()
+                let mres = client.archive_messages(["m1"])
+                assert mres.is_err()
+                client.disconnect()
+            }
+
+            std.tasks.Task.join_ok(move server)
+        }
+
+        let got_reads = counts.try_recv()
+        let got_muts = counts.try_recv()
+        assert got_reads == .Ok(2u64)
+        assert got_muts == .Ok(1u64)
+    }
+}
+
+test "buffers unsolicited daemon events during RPCs and streams live events via poll_event" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let sock = make_temp_sock_path("events")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 4i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Unix.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    if move accepted is .Some(conn) {
+                        defer std.sys.Net.close_quiet(move conn)
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            if cmd == "DeclareClient" {
+                                let _ = write_frame_fd(conn, make_ok_frame(id, "{\"kind\":\"Ack\"}").view_of(), 5000u64)
+                            } else if cmd == "GetDaemonIdentity" {
+                                let _ = write_frame_fd(conn, make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6\",\"daemon_build_id\":\"b\",\"daemon_pid\":1}").view_of(), 5000u64)
+                            } else if cmd == "Ping" {
+                                let _ = write_frame_fd(conn, make_event_frame("\"event\":\"MailChanged\"").view_of(), 5000u64)
+                                let _ = write_frame_fd(conn, make_ok_frame(id, "{\"kind\":\"Ack\"}").view_of(), 5000u64)
+                                let _ = write_frame_fd(conn, make_event_frame("\"event\":\"SyncCompleted\",\"account_id\":\"work\",\"messages_synced\":7").view_of(), 5000u64)
+                                let _ = write_frame_fd(conn, make_event_frame("\"event\":\"FutureCustomEvent\"").view_of(), 5000u64)
+                            }
+                        }
+                    }
+                }
+            }
+
+            let conn_res = connect_unix(sock.clone())
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+
+                assert client.ping().is_ok()
+                let first = client.poll_event(1000u64)
+                assert first == .Ok(.Some(.MailChanged))
+
+                let second = client.poll_event(1000u64)
+                assert second == .Ok(.Some(.SyncCompleted { account_id: "work", messages_synced: 7u64 }))
+
+                let third = client.poll_event(1000u64)
+                assert third == .Ok(.Some(.Unknown { event: "FutureCustomEvent" }))
+
+                let idle = client.poll_event(40u64)
+                assert idle == .Ok(.None)
+
+                client.disconnect()
+            }
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}

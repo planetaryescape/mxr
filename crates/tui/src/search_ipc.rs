@@ -1,10 +1,10 @@
 use crate::async_result::SearchResultData;
 use crate::ipc::ipc_call;
-use mxr_client::{ops, replies, Mxr};
 use mxr_core::{
     types::{SearchMode, SortOrder},
     MessageId, MxrError,
 };
+use mxr_sdk::{ops, replies, Mxr};
 
 use std::collections::HashMap;
 

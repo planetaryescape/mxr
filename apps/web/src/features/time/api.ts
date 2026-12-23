@@ -1,8 +1,7 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components, operations } from "@/api/generated";
 
 type ResolveOperation = operations["mail_time_resolve"];
-type ResolveQuery = ResolveOperation["parameters"]["query"];
 
 export type TimeResolution = components["schemas"]["TimeResolution"];
 export type TimeChoice = components["schemas"]["TimeChoice"];
@@ -15,9 +14,10 @@ export type ResolvedTime = Extract<
 >;
 
 export function resolveTime(input: string, signal?: AbortSignal): Promise<ResolvedTime> {
-  const params: ResolveQuery = { input, time_zone: browserTimeZone() };
-  const query = new URLSearchParams(params);
-  return apiFetch<ResolvedTime>(`/api/v1/mail/time/resolve?${query.toString()}`, { signal });
+  return mxr().get("/api/v1/mail/time/resolve", {
+    params: { query: { input, time_zone: browserTimeZone() } },
+    signal,
+  });
 }
 
 export function browserTimeZone(): string {

@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 #[test]
 fn stale_body_response_does_not_clobber_current_view() {
@@ -245,17 +245,17 @@ fn proof_accept_calls_apply_then_reloads_the_draft_for_safety_review() {
     assert_eq!(queued[0].title, "Accepting writing proof");
 }
 
-fn test_compose_proposal() -> mxr_client::types::ComposeProposalData {
-    mxr_client::types::ComposeProposalData {
+fn test_compose_proposal() -> mxr_sdk::types::ComposeProposalData {
+    mxr_sdk::types::ComposeProposalData {
         proposal_id: "proposal-1".into(),
-        action: mxr_client::types::AssistActionData::Polish,
+        action: mxr_sdk::types::AssistActionData::Polish,
         base: "base".into(),
         text: "Original text, made clearer.".into(),
         changes: vec![],
         gaps: vec![],
-        provenance: mxr_client::types::DraftProvenanceData {
+        provenance: mxr_sdk::types::DraftProvenanceData {
             model: "test".into(),
-            locality: mxr_client::types::AiLocalityData::Local,
+            locality: mxr_sdk::types::AiLocalityData::Local,
             history_used: false,
             voice_examples: vec![],
             conversation: vec![],

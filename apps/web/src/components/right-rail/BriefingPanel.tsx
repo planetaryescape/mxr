@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { extractBriefing } from "./railPayloads";
-import { formatDate, formatShortDate } from "./railFormat";
+import { formatDate } from "./railFormat";
 
 export function BriefingPanel({ payload }: { payload: unknown }) {
   const briefing = extractBriefing(payload);
@@ -32,10 +32,9 @@ export function BriefingPanel({ payload }: { payload: unknown }) {
               <li
                 key={citation.message_id ?? index}
                 className="truncate text-2xs text-muted-foreground"
-                title={citation.subject ?? citation.message_id}
+                title={citation.quote}
               >
-                {citation.subject?.trim() || citation.message_id || "(source)"}
-                {citation.date ? ` · ${formatShortDate(citation.date)}` : ""}
+                {citation.quote.trim() || "(source)"}
               </li>
             ))}
           </ul>

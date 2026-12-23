@@ -110,4 +110,22 @@ assert_output "${output}" "cli_changed=false"
 assert_output "${output}" "has_artifacts=false"
 assert_output "${output}" "packages_changed=true"
 
+reset_fixture
+mkdir -p sdks/typescript/src
+echo "export const ok = true;" > sdks/typescript/src/index.ts
+commit_all "fix(mxr-sdk): touch TypeScript SDK"
+output="$(bash scripts/release_change_scope.sh "${baseline}" HEAD)"
+assert_output "${output}" "cli_changed=false"
+assert_output "${output}" "has_artifacts=false"
+assert_output "${output}" "packages_changed=true"
+
+reset_fixture
+mkdir -p sdks/rust/src
+echo "pub fn ok() {}" > sdks/rust/src/lib.rs
+commit_all "fix(mxr-sdk): touch Rust SDK"
+output="$(bash scripts/release_change_scope.sh "${baseline}" HEAD)"
+assert_output "${output}" "cli_changed=true"
+assert_output "${output}" "has_artifacts=true"
+assert_output "${output}" "packages_changed=false"
+
 echo "release_change_scope_test: ok"

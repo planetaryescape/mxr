@@ -8,15 +8,16 @@ import { setActiveQueryClient } from "@/lib/queryClient";
 
 import type { Hint } from "./api";
 
-type FetchOpts = Parameters<typeof import("@/api/client").apiFetch>[1];
 interface ModeGuidesAnswer {
   kind: "ModeGuides";
   guides: ModeGuide[];
 }
-const apiFetch = vi.fn<(path: string, opts?: FetchOpts) => Promise<ModeGuidesAnswer>>();
+const apiFetch = vi.fn<(path: string, opts?: unknown) => Promise<ModeGuidesAnswer>>();
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch: (path: string, opts?: FetchOpts) => apiFetch(path, opts),
+  ...(await import("@/test/bridge")).mockBridge((path: string, opts?: unknown) =>
+    apiFetch(path, opts),
+  ),
 }));
 let pathname = "/todos";
 vi.mock("@tanstack/react-router", () => ({

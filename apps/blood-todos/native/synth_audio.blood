@@ -1,0 +1,148 @@
+namespace todos_native
+
+priv const SAMPLE_RATE: u32 = 44100u32
+priv const ATTACK_S: f64 = 0.004
+priv const RELEASE_S: f64 = 0.014
+priv const DECAYS_PER_NOTE: f64 = 5.0
+priv const BANK_NAME: str = "blood-todos-sfx-v3"
+
+@derive(Copy)
+priv struct Note {
+    at: f64 = 0.0
+    from: f64
+    to: f64
+    decay: f64
+    gain: f64
+    overtone: f64 = 0.0
+}
+
+priv fn cue_notes(cue: todos_shared.FeedbackCue) -> Vec<Note> {
+    match cue {
+        .Select => [Note { from: 740.0, to: 640.0, decay: 0.010, gain: 0.16 }]
+        .Tab => [Note { from: 587.33, to: 587.33, decay: 0.014, gain: 0.18, overtone: 0.2 }]
+        .Complete => [
+            Note { from: 523.25, to: 523.25, decay: 0.09, gain: 0.22, overtone: 0.20 }
+            Note { at: 0.034, from: 659.25, to: 659.25, decay: 0.11, gain: 0.21, overtone: 0.22 }
+            Note { at: 0.076, from: 783.99, to: 783.99, decay: 0.18, gain: 0.24, overtone: 0.24 }
+        ]
+        .AllClear => [
+            Note { from: 523.25, to: 523.25, decay: 0.12, gain: 0.19, overtone: 0.18 }
+            Note { at: 0.068, from: 783.99, to: 783.99, decay: 0.14, gain: 0.19, overtone: 0.18 }
+            Note { at: 0.142, from: 987.77, to: 987.77, decay: 0.16, gain: 0.18, overtone: 0.16 }
+            Note { at: 0.220, from: 1174.66, to: 1174.66, decay: 0.20, gain: 0.18, overtone: 0.14 }
+            Note { at: 0.305, from: 1318.51, to: 1318.51, decay: 0.28, gain: 0.20, overtone: 0.12 }
+        ]
+        .Reopen => [
+            Note { from: 783.99, to: 783.99, decay: 0.06, gain: 0.2, overtone: 0.1 }
+            Note { at: 0.062, from: 587.33, to: 587.33, decay: 0.10, gain: 0.2, overtone: 0.1 }
+        ]
+        .Snooze => [
+            Note { from: 659.25, to: 659.25, decay: 0.09, gain: 0.18 }
+            Note { at: 0.085, from: 493.88, to: 493.88, decay: 0.16, gain: 0.19 }
+        ]
+        .DismissWarn => [Note { from: 294.0, to: 247.0, decay: 0.040, gain: 0.26, overtone: 0.25 }]
+        .DismissCommit => [
+            Note { from: 261.63, to: 261.63, decay: 0.045, gain: 0.25, overtone: 0.18 }
+            Note { at: 0.055, from: 196.0, to: 185.0, decay: 0.075, gain: 0.27, overtone: 0.18 }
+        ]
+        .OpenEmail => [Note { from: 440.0, to: 587.33, decay: 0.050, gain: 0.17 }]
+        .CloseEmail => [Note { from: 587.33, to: 440.0, decay: 0.040, gain: 0.15 }]
+        .Synced => [
+            Note { from: 880.0, to: 880.0, decay: 0.045, gain: 0.12 }
+            Note { at: 0.045, from: 1318.51, to: 1318.51, decay: 0.07, gain: 0.10 }
+        ]
+        .Error => [
+            Note { from: 220.0, to: 220.0, decay: 0.060, gain: 0.24, overtone: 0.3 }
+            Note { at: 0.095, from: 207.65, to: 196.0, decay: 0.085, gain: 0.24, overtone: 0.3 }
+        ]
+    }
+}
+
+priv fn note_length(note: Note) -> f64 {
+    note.decay * DECAYS_PER_NOTE + RELEASE_S
+}
+
+priv fn note_sample(note: Note, time: f64) -> f64 {
+    let t = time - note.at
+    let length = note_length(note)
+    if t < 0.0 || t >= length { return 0.0 }
+    let rise = if t < ATTACK_S { 0.5 - 0.5 * std.f64.cos(std.f64.TAU * 0.5 * t / ATTACK_S) } else { 1.0 }
+    let left = length - t
+    let fall = if left < RELEASE_S { left / RELEASE_S } else { 1.0 }
+    let turns = note.from * t + 0.5 * (note.to - note.from) * t * t / length
+    let body = std.f64.sin(std.f64.TAU * turns) + note.overtone * std.f64.sin(2.0 * std.f64.TAU * turns)
+    note.gain * rise * fall * std.f64.exp(-t / note.decay) * body
+}
+
+priv fn push_wav_header(mut b: std.bytes.Bytes, num_samples: u32) {
+    let data_bytes: u32 = num_samples * 2u32
+    b.push_str("RIFF")
+    b.push_u32_le(36u32 + data_bytes)
+    b.push_str("WAVE")
+    b.push_str("fmt ")
+    b.push_u32_le(16u32)
+    b.push_u16_le(1u16)
+    b.push_u16_le(1u16)
+    b.push_u32_le(SAMPLE_RATE)
+    b.push_u32_le(SAMPLE_RATE * 2u32)
+    b.push_u16_le(2u16)
+    b.push_u16_le(16u16)
+    b.push_str("data")
+    b.push_u32_le(data_bytes)
+}
+
+priv fn sample_to_i16(v: f64) -> u16 {
+    let scaled = (std.f64.clamp(v, -0.98, 0.98) * 32767.0).to_i64()
+    (scaled & 65535).to_u16()
+}
+
+fn build_wav_bytes(cue: todos_shared.FeedbackCue) -> Vec<u8> {
+    let notes = cue_notes(cue)
+    let length: f64 = 0.0
+    for note in notes {
+        length = std.f64.max(length, note.at + note_length(note))
+    }
+    let samples = (length * SAMPLE_RATE.to_f64()).to_u64()
+    let b = std.bytes.Bytes.with_capacity(44u64 + samples * 2u64)
+    push_wav_header(mut b, samples.to_u32())
+    for i in 0..samples {
+        let t = i.to_f64() / SAMPLE_RATE.to_f64()
+        let mix: f64 = 0.0
+        for note in notes { mix += note_sample(note, t) }
+        b.push_u16_le(sample_to_i16(mix))
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+pub fn prepare_sound_bank() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let base = (std.sys.Env.var("TMPDIR") ?? "").trim()
+    let dir = std.path.join(if base.is_empty() { "/tmp" } else { base }, BANK_NAME)
+    let cues: [todos_shared.FeedbackCue; 12] = [
+        .Select, .Tab, .Complete, .AllClear, .Reopen, .Snooze,
+        .DismissWarn, .DismissCommit, .OpenEmail, .CloseEmail, .Synced, .Error,
+    ]
+    let ready = try {
+        std.sys.Fs.make_dir_all(dir)?
+        for cue in cues {
+            let path = std.path.join(dir, "${cue.name()}.wav")
+            if !(std.sys.Fs.exists(path)?) { std.sys.Fs.write(path, build_wav_bytes(cue))? }
+        }
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if ready { .Some(move dir) } else { .None }
+}
+
+pub fn play_sound_cue(dir: str, cue: todos_shared.FeedbackCue) -> bool needs { std.sys.Process } {
+    let path = std.path.join(dir, "${cue.name()}.wav")
+    let cmd = std.sys.command("/usr/bin/afplay")
+    cmd.args = ["-v", "0.4", move path]
+    cmd.timeout_ns = 3_000_000_000u64
+    try {
+        let out = std.sys.run_bytes(cmd, 4096u64)?
+        out.status == .Code { code: 0u8 }
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}

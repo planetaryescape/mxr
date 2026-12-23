@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 use ratatui::crossterm;
 
 pub(super) fn plain_or_shift(modifiers: KeyModifiers) -> bool {

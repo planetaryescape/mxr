@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": [],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": [
+    "src/index.ts",
+    "src/client.ts",
+    "src/errors.ts",
+    "src/events.ts",
+    "src/generated.ts",
+    "src/localToken.ts",
+    "src/protocol.ts",
+    "src/sse.ts",
+    "src/testing.ts",
+    "src/workflows.ts",
+    "src/workspace.ts"
+  ]
+}

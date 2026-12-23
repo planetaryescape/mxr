@@ -1,0 +1,265 @@
+namespace todos_shared
+
+priv fn draw_confirm(mut v: ui.View<Msg>, summary: str, enabled: bool, p: Palette) {
+    let edge_st = v.style(ui.Style { bg: .Some(p.danger), corners: .Capsule })
+    let wrap_st = v.style(ui.Style {
+        fade_enter: true
+        fade_exit: true
+        enter_dy: 6.0
+        transition: .Curve(ui.motion.MORPH.enter)
+    })
+    let title_st = text_style(mut v, p.danger, 13.0, ui.FACE_SEMIBOLD)
+    let body_st = text_style(mut v, p.secondary, 12.5, ui.FACE_REGULAR)
+    v.row("confirm", ui.Box { w: .Fill, gap: 12.0, style: wrap_st }) { mut v =>
+        v.rect("edge", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fill, style: edge_st })
+        v.decorative()
+        v.col("body", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            v.text("title", "Remove this from your to-dos?", title_st)
+            draw_paragraph(mut v, "summary", summary, body_st)
+            v.row("choices", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                draw_button(mut v, "yes", "Remove it", .Danger, .Hug, enabled, p, .ConfirmDismiss)
+                draw_button(mut v, "no", "Keep it", .Quiet, .Hug, true, p, .CancelDismiss)
+            }
+        }
+    }
+}
+
+priv fn is_internal_provenance(field: str) -> bool {
+    field == "asks_fingerprint"
+        || field == "asks_provenance"
+        || field.ends_with("_fingerprint")
+        || field.ends_with("_provenance")
+        || field.ends_with("_id")
+}
+
+priv fn draw_evidence(mut v: ui.View<Msg>, item: TodoItem, p: Palette) {
+    let label_st = text_style(mut v, p.muted, 11.5, ui.FACE_MEDIUM)
+    let quote_st = text_style(mut v, p.text, 13.0, ui.FACE_REGULAR)
+    let seen: Set<str> = Set.new()
+    let shown: Vec<u64> = []
+    for i in 0..item.fields.len() {
+        if is_internal_provenance(item.fields[i].field) { continue }
+        let ev = item.fields[i].evidence.trim()
+        if ev.is_empty() { continue }
+        let key = ascii_lower(ev)
+        if !seen.contains(key) {
+            let _ = seen.insert(move key)
+            shown.push(i)
+        }
+    }
+    if shown.is_empty() { return }
+    v.col("evidence", ui.Box { w: .Fill, gap: 11.0 }) { mut v =>
+        draw_heading(mut v, "title", "EVIDENCE FROM THE EMAIL", p)
+        for s_ix in 0..shown.len() {
+            let field = item.fields[shown[s_ix]]
+            let edge_st = v.style(ui.Style { bg: .Some(if field.checked { p.ok } else { p.warn }), corners: .Capsule })
+            v.row_at("field", s_ix, ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+                v.rect("edge", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fill, style: edge_st })
+                v.decorative()
+                v.col("words", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    v.text("label", if field.checked { field_label(field.field) } else { "${field_label(field.field)} · check date" }, label_st)
+                    draw_paragraph(mut v, "quote", "“${field.evidence.trim()}”", quote_st)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_actions(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, done: bool, narrow: bool, p: Palette) {
+    let lbl_st = text_style(mut v, p.muted, 11.5, ui.FACE_MEDIUM)
+    v.col("actions", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+        v.row("primary", ui.Box { w: .Fill, gap: 6.0, align: .Center }) { mut v =>
+            let done_lbl = if narrow {
+                if done { "Reopen" } else { "Mark done" }
+            } else if done {
+                "Reopen  E"
+            } else {
+                "Mark done  E"
+            }
+            let done_w: f32 = if narrow { 98.0 } else { 118.0 }
+            draw_button(mut v, "toggle_done", done_lbl, .Primary, .Fixed { pt: done_w }, true, p, .ToggleDone { index })
+            if !done {
+                let has_due = !item.when_label.is_empty() && item.when_label != "no date"
+                let due_lbl = if narrow {
+                    if has_due { "Deadline" } else { "+ Deadline" }
+                } else if has_due {
+                    "Deadline  ⇧D"
+                } else {
+                    "+ Deadline  ⇧D"
+                }
+                draw_button(mut v, "deadline", due_lbl, .Plain, .Hug, true, p, .OpenDeadlinePicker)
+            }
+            if !item.source_message_id.is_empty() {
+                draw_button(mut v, "read_email", if narrow { "Email" } else { "Email  O" }, .Quiet, .Hug, true, p, .OpenEmailSheet)
+            }
+            draw_button(mut v, "edit", if narrow { "Edit" } else { "Edit  ," }, .Quiet, .Hug, true, p, .OpenEditTodo)
+        }
+        if s.dismiss_preview is .Some(preview) && preview.todo_id == item.id {
+            draw_confirm(mut v, preview.summary, true, p)
+        } else if !done {
+            v.row("snooze", ui.Box { w: .Fill, align: .Center, gap: 2.0 }) { mut v =>
+                v.text("title", "Later:", lbl_st)
+                draw_button(mut v, "tonight", if narrow { "Eve" } else { "Eve V" }, .Quiet, .Hug, true, p, .QuickSnooze { when: "tonight" })
+                draw_button(mut v, "tomorrow", if narrow { "Tmrw" } else { "Tmrw M" }, .Quiet, .Hug, true, p, .QuickSnooze { when: "tomorrow 9am" })
+                draw_button(mut v, "three_days", if narrow { "+3d" } else { "+3d D" }, .Quiet, .Hug, true, p, .QuickSnooze { when: "in 3d" })
+                draw_button(mut v, "next_week", if narrow { "Next wk" } else { "Next wk W" }, .Quiet, .Hug, true, p, .QuickSnooze { when: "next week" })
+                draw_button(mut v, "pick_snooze", if narrow { "More" } else { "B" }, .Quiet, .Hug, true, p, .OpenSnoozePicker)
+            }
+        }
+    }
+}
+
+priv fn draw_facts(mut v: ui.View<Msg>, item: TodoItem, done: bool, p: Palette) {
+    let accent = if done { p.ok } else if item.overdue { p.danger } else { kind_ink(item.kind, p) }
+    let title_st = text_style(mut v, p.text, 19.0, ui.FACE_SEMIBOLD)
+    let kind_st = text_style(mut v, accent, 12.0, ui.FACE_SEMIBOLD)
+    let fact_st = text_style(mut v, p.secondary, 13.0, ui.FACE_REGULAR)
+    let amount_st = text_style(mut v, if done { p.muted } else { p.warn }, 24.0, ui.FACE_TABULAR_MONO)
+    v.col("facts", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+        v.row("eyebrow", ui.Box { w: .Fill, gap: 7.0, align: .Center }) { mut v =>
+            draw_kind_glyph(mut v, item.kind, accent)
+            v.text("kind", kind_label(item.kind), kind_st)
+            if done {
+                v.text("sep_d", "·", fact_st)
+                draw_pill(mut v, "done", "Done", p.ok, p)
+            }
+            if item.overdue && !done {
+                v.text("sep_o", "·", fact_st)
+                draw_pill(mut v, "overdue", "Overdue", p.danger, p)
+            }
+            if item.user_touched {
+                v.text("sep_y", "·", fact_st)
+                v.text("yours", "Edited by you", fact_st)
+            }
+        }
+        draw_paragraph(mut v, "title", item.title, title_st)
+        if !item.amount_display.is_empty() { v.text("amount", item.amount_display, amount_st) }
+        draw_paragraph(mut v, "meta", row_meta(item), fact_st)
+        let dup_cp = !item.person_label.is_empty() && !item.counterparty.is_empty()
+            && ascii_lower(item.person_label).contains(ascii_lower(item.counterparty))
+        if !item.person_label.is_empty() && !item.counterparty.is_empty() && !dup_cp {
+            draw_paragraph(mut v, "counterparty", item.counterparty, fact_st)
+        }
+    }
+    if !item.looks_done_reason.is_empty() && !done {
+        let edge_st = v.style(ui.Style { bg: .Some(p.ok), corners: .Capsule })
+        let ok_title_st = text_style(mut v, p.ok, 12.0, ui.FACE_SEMIBOLD)
+        v.row("looks_done", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            v.rect("edge", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fill, style: edge_st })
+            v.decorative()
+            v.col("copy", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                v.text("title", "Looks done", ok_title_st)
+                draw_paragraph(mut v, "reason", sentence_case(item.looks_done_reason), fact_st)
+            }
+        }
+    }
+}
+
+priv fn draw_meta_row(mut v: ui.View<Msg>, key: str, label: str, value: str, p: Palette) {
+    if value.trim().is_empty() { return }
+    let lbl_st = text_style(mut v, p.muted, 11.5, ui.FACE_SEMIBOLD)
+    let val_st = text_style(mut v, p.secondary, 12.5, ui.FACE_REGULAR)
+    v.row(key, ui.Box { w: .Fill, align: .Start, gap: 10.0 }) { mut v =>
+        v.text_box("lbl", label, .Fixed { pt: 60.0 }, .Hug, lbl_st)
+        v.text_box("val", value.trim(), .Fill, .Hug, val_st)
+    }
+}
+
+priv fn draw_source_email_meta(mut v: ui.View<Msg>, s: AppState, item: TodoItem, p: Palette) {
+    if item.source_message_id.is_empty() && item.source_date.is_empty() { return }
+    if s.email_cache.get_view(item.id) is .Some(doc) {
+        let raw_date = if doc.date.is_empty() { item.source_date.clone() } else { doc.date.clone() }
+        let when = format_email_date(raw_date)
+        if doc.from.is_empty() && doc.to.is_empty() && doc.cc.is_empty() && when.is_empty() { return }
+        v.col("source_meta", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+            draw_heading(mut v, "title", "FROM EMAIL", p)
+            draw_meta_row(mut v, "from", "From", doc.from, p)
+            draw_meta_row(mut v, "to", "To", doc.to, p)
+            draw_meta_row(mut v, "cc", "Cc", doc.cc, p)
+            draw_meta_row(mut v, "date", "Received", when, p)
+        }
+        draw_divider(mut v, "rule_source", p)
+        return
+    }
+    let fallback_when = format_email_date(item.source_date)
+    if !fallback_when.is_empty() || s.email_loading_id == item.id {
+        let quiet_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+        v.col("source_meta", ui.Box { w: .Fill, gap: 5.0 }) { mut v =>
+            draw_heading(mut v, "title", "FROM EMAIL", p)
+            draw_meta_row(mut v, "date", "Received", fallback_when, p)
+            if s.email_loading_id == item.id {
+                v.text("meta_loading", "Loading sender and recipients…", quiet_st)
+            }
+        }
+        draw_divider(mut v, "rule_source", p)
+    }
+}
+
+priv fn draw_details_page(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, narrow: bool, p: Palette) {
+    let done = s.is_item_done(item)
+    let body_st = text_style(mut v, p.text, 13.0, ui.FACE_REGULAR)
+    let quiet_st = text_style(mut v, p.secondary, 12.5, ui.FACE_REGULAR)
+    draw_facts(mut v, item, done, p)
+    draw_actions(mut v, s, item, index, done, narrow, p)
+    draw_divider(mut v, "rule_why", p)
+    draw_source_email_meta(mut v, s, item, p)
+    v.col("why", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
+        draw_heading(mut v, "title", "WHY IT IS HERE", p)
+        draw_paragraph(mut v, "reason", reason_text(item.why), body_st)
+        if !item.next.is_empty() { draw_paragraph(mut v, "next", item.next, quiet_st) }
+    }
+    if !item.fields.is_empty() {
+        draw_divider(mut v, "rule_evidence", p)
+        draw_evidence(mut v, item, p)
+    }
+    if !done && s.dismiss_preview is .None {
+        draw_divider(mut v, "rule_dismiss", p)
+        v.row("dismiss", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+            draw_button(mut v, "request", if narrow { "Not a to-do" } else { "Not a to-do  X" }, .Danger, .Hug, true, p, .OpenCorrectTodo)
+        }
+    }
+}
+
+fn draw_detail(mut v: ui.View<Msg>, s: AppState, raw_item: TodoItem, index: u64, width: f32, p: Palette) {
+    let item = s.effective_todo(raw_item)
+    let has_email = !item.source_message_id.is_empty()
+    let narrow = width < 405.0
+    let active_tab: u64 = if has_email { s.inspector_tab } else { 0 }
+    let panel_st = v.style(ui.Style { bg: .Some(p.panel) })
+    let single_tab_st = text_style(mut v, p.text, 12.5, ui.FACE_SEMIBOLD)
+    v.col("detail", ui.Box { w: .Fill, h: .Fill, style: panel_st }) { mut v =>
+        v.row("pages", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 }, align: .Center, gap: 8.0, pad: ui.Insets { left: 20.0, top: 6.0, right: 16.0, bottom: 0.0, specified: true } }) { mut v =>
+            if has_email {
+                let pages: [SwitchItem; 2] = [
+                    SwitchItem { label: "Details", count: if narrow { "" } else { "H" }, width: if narrow { 72.0 } else { 88.0 } }
+                    SwitchItem { label: "Email", count: if narrow { "" } else { "L" }, width: if narrow { 64.0 } else { 78.0 } }
+                ]
+                draw_switcher(mut v, "page_switch", pages, active_tab, 36.0, p) { index =>
+                    .SelectInspectorTab { index }
+                }
+            } else {
+                v.text("only_details", "Details", single_tab_st)
+            }
+            v.space()
+            if has_email && active_tab == 1 {
+                draw_button(mut v, "expand", if narrow { "Full screen" } else { "Full screen  O" }, .Quiet, .Hug, true, p, .OpenEmailSheet)
+            }
+        }
+        draw_divider(mut v, "rule", p)
+        v.scroll("page_${active_tab}_${item.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let page_st = v.style(ui.Style {
+                fade_enter: true
+                enter_dy: 4.0
+                transition: .Curve(ui.motion.GLIDE.enter)
+            })
+            let h_pad: f32 = if narrow { 16.0 } else { 24.0 }
+            v.col("page", ui.Box { w: .Fill, gap: 16.0, pad: ui.Insets.xy(h_pad, 18.0), style: page_st }) { mut v =>
+                if active_tab == 1 {
+                    draw_email(mut v, s, item, width - h_pad * 2.0, false, p)
+                } else {
+                    draw_details_page(mut v, s, item, index, narrow, p)
+                }
+            }
+        }
+    }
+}

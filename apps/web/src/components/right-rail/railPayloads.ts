@@ -1,3 +1,4 @@
+import type { components } from "@/api/generated";
 import type { AttachmentView } from "@/features/mailbox/types";
 
 export function isThreadContext(value: unknown): value is { title?: string; items?: string[] } {
@@ -81,7 +82,7 @@ interface SenderEmailReference {
 interface Briefing {
   thread_id: string;
   body_markdown: string;
-  citations?: { message_id?: string; subject?: string; date?: string }[];
+  citations?: components["schemas"]["CitationRefData"][];
   generated_at: string;
   from_cache: boolean;
 }

@@ -165,7 +165,11 @@ export function MoveToModeDialog({
                     onClick={() => choose(mode, sender)}
                     className={optionClass}
                   >
-                    <Glyph aria-hidden className="size-3.5 shrink-0 text-text-3" strokeWidth={1.75} />
+                    <Glyph
+                      aria-hidden
+                      className="size-3.5 shrink-0 text-text-3"
+                      strokeWidth={1.75}
+                    />
                     <span className="flex-1 font-medium">
                       {MODE_NAMES[mode]}
                       {mode === here ? (

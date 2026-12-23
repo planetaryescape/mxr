@@ -1,5 +1,4 @@
 use async_trait::async_trait;
-use mxr_client::{ClientError, IpcConnection};
 use mxr_core::{
     id::{CategoryId, MessageId},
     AccountId, Draft, DraftId, ThreadId,
@@ -8,6 +7,7 @@ use mxr_protocol::{
     ArrivalBucketData, ClientKind, ModeKindData, MutationCommand, RecordFilterData, RecordKindData,
     Request, Response, ResponseData, TodoResolutionActionData, IPC_PROTOCOL_VERSION,
 };
+use mxr_sdk::{ClientError, IpcConnection};
 use rmcp::{
     handler::server::{
         router::tool::ToolRouter,
@@ -68,10 +68,10 @@ impl DaemonRequester for UnixDaemonRequester {
 /// One selected target shared by every MCP call and ownership query.
 #[derive(Debug, Clone)]
 pub struct SelectedDaemonRequester {
-    target: mxr_client::SelectedDaemonTarget,
+    target: mxr_sdk::SelectedDaemonTarget,
 }
 impl SelectedDaemonRequester {
-    pub fn new(target: mxr_client::SelectedDaemonTarget) -> Self {
+    pub fn new(target: mxr_sdk::SelectedDaemonTarget) -> Self {
         Self { target }
     }
 }
@@ -584,8 +584,7 @@ impl MxrMcpServer {
         &self,
         Parameters(p): Parameters<ArchivePreviewParams>,
     ) -> Result<McpJson<Value>, ErrorData> {
-        let journal =
-            mxr_client::ArchiveJournal::new(&mxr_config::data_dir()).map_err(mcp_error)?;
+        let journal = mxr_sdk::ArchiveJournal::new(&mxr_config::data_dir()).map_err(mcp_error)?;
         let response = self
             .requester
             .request(Request::GetArchiveWorkspace)
@@ -632,8 +631,7 @@ impl MxrMcpServer {
                 "User confirmation is required; preview the operation first",
             ));
         }
-        let journal =
-            mxr_client::ArchiveJournal::new(&mxr_config::data_dir()).map_err(mcp_error)?;
+        let journal = mxr_sdk::ArchiveJournal::new(&mxr_config::data_dir()).map_err(mcp_error)?;
         let operation = journal.load(&p.operation_id).map_err(mcp_error)?;
         journal.retain(&operation).map_err(mcp_error)?;
         self.daemon_json(Request::SubmitArchive {
@@ -656,7 +654,7 @@ impl MxrMcpServer {
         &self,
         Parameters(p): Parameters<ArchiveOutcomeParams>,
     ) -> Result<McpJson<Value>, ErrorData> {
-        let operation = mxr_client::ArchiveJournal::new(&mxr_config::data_dir())
+        let operation = mxr_sdk::ArchiveJournal::new(&mxr_config::data_dir())
             .and_then(|journal| journal.load(&p.operation_id))
             .map_err(mcp_error)?;
         self.daemon_json(Request::GetArchiveOperation {
@@ -2444,7 +2442,7 @@ impl MxrMcpServer {
 }
 
 pub async fn serve_stdio() -> anyhow::Result<()> {
-    let target = mxr_client::SelectedDaemonTarget::resolve(mxr_config::socket_path(), || {
+    let target = mxr_sdk::SelectedDaemonTarget::resolve(mxr_config::socket_path(), || {
         mxr_config::resolve_daemon_token(false).map_err(std::io::Error::other)
     })?;
     let server = MxrMcpServer::new(SelectedDaemonRequester::new(target));

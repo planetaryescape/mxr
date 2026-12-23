@@ -29,7 +29,7 @@ ALLOW = {
     "mxr": {
         "mxr-assistant",
         "mxr-cli",
-        "mxr-client",
+        "mxr-sdk",
         "mxr-compose",
         "mxr-composer",
         "mxr-config",
@@ -73,13 +73,13 @@ ALLOW = {
     # protocol or provider crate.
     "mxr-assistant": {"mxr-llm"},
     "mxr-chime-player": {"mxr-config"},
-    "mxr-client": {"mxr-config", "mxr-core", "mxr-protocol", "mxr-transport"},
+    "mxr-sdk": {"mxr-config", "mxr-core", "mxr-protocol", "mxr-transport"},
     "mxr-core": set(),
     # The command line. It reaches the daemon over IPC, and its in-process
     # needs through the DaemonHost trait the `mxr` binary implements, so it
     # never names the `mxr` package: a daemon edit must not rebuild it.
     "mxr-cli": {
-        "mxr-client",
+        "mxr-sdk",
         "mxr-compose",
         "mxr-composer",
         "mxr-config",
@@ -123,7 +123,7 @@ ALLOW = {
     # never reach the store, credentials, or a provider. Adding any internal
     # dependency here fails CI, which is the point.
     "mxr-mailmerge": set(),
-    "mxr-mcp": {"mxr-client", "mxr-config", "mxr-core", "mxr-mail-parse", "mxr-protocol"},
+    "mxr-mcp": {"mxr-sdk", "mxr-config", "mxr-core", "mxr-mail-parse", "mxr-protocol"},
     "mxr-outbound": {"mxr-core", "mxr-html-worker"},
     "mxr-protocol": {"mxr-core"},
     "mxr-reader": {"mxr-html-worker"},
@@ -156,7 +156,7 @@ ALLOW = {
     "mxr-transport": set(),
     "mxr-updates": set(),
     "mxr-tui": {
-        "mxr-client",
+        "mxr-sdk",
         "mxr-compose",
         "mxr-config",
         "mxr-core",
@@ -167,7 +167,7 @@ ALLOW = {
         "mxr-reader",
     },
     "mxr-web": {
-        "mxr-client",
+        "mxr-sdk",
         "mxr-compose",
         "mxr-config",
         "mxr-core",

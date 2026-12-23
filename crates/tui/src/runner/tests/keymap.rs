@@ -190,7 +190,7 @@ fn app_in(context: &str) -> App {
             app.set_reading_edition(edition, None);
             app.set_reading_item(
                 &item.item_key.clone(),
-                mxr_client::types::ReadingItemDetailData {
+                mxr_sdk::types::ReadingItemDetailData {
                     source_data: source,
                     paragraphs: Vec::new(),
                     html: None,
@@ -329,9 +329,9 @@ async fn configured_retired_prefixes_are_bounded() {
         "retired i must not revive invite_accept on the next key"
     );
     for (key, rsvp) in [
-        (';', mxr_client::types::CalendarInviteActionData::Accept),
-        (',', mxr_client::types::CalendarInviteActionData::Tentative),
-        ('.', mxr_client::types::CalendarInviteActionData::Decline),
+        (';', mxr_sdk::types::CalendarInviteActionData::Accept),
+        (',', mxr_sdk::types::CalendarInviteActionData::Tentative),
+        ('.', mxr_sdk::types::CalendarInviteActionData::Decline),
     ] {
         assert_eq!(press_char(&mut app, key), Some(Action::RespondInvite(rsvp)));
     }
@@ -344,7 +344,7 @@ async fn configured_retired_prefixes_are_bounded() {
     assert_eq!(
         press_char(&mut partial, 'm'),
         Some(Action::RespondInvite(
-            mxr_client::types::CalendarInviteActionData::Tentative
+            mxr_sdk::types::CalendarInviteActionData::Tentative
         ))
     );
     let mut defaults = app_in("list");

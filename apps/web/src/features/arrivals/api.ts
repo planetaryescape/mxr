@@ -1,23 +1,17 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
 import type {
   ArrivalBucket,
   ArrivalItem,
   ArrivalList,
-  ArrivalListResponse,
-  ArrivalModesResponse,
   Arrivals,
-  ArrivalsResponse,
   CorrectionData,
-  CorrectionsResponse,
-  MessageMovedResponse,
   ModeId,
   MoveOutcome,
-  MoveUndoneResponse,
 } from "./types";
 
 export const ARRIVALS_KEY = ["arrivals"] as const;
@@ -31,12 +25,15 @@ export async function fetchArrivals(
   markSeen: boolean,
   since?: string,
 ): Promise<Arrivals> {
-  const params = new URLSearchParams();
-  if (account) params.set("account", account);
-  if (markSeen) params.set("mark_seen", "true");
-  else if (since) params.set("since", since);
-  const query = params.size > 0 ? `?${params}` : "";
-  const answer = await apiFetch<ArrivalsResponse>(`/api/v1/mail/arrivals${query}`);
+  const answer = await mxr().get("/api/v1/mail/arrivals", {
+    params: {
+      query: {
+        account: account || undefined,
+        mark_seen: markSeen || undefined,
+        since: markSeen ? undefined : since || undefined,
+      },
+    },
+  });
   return answer.arrivals;
 }
 
@@ -70,13 +67,17 @@ export async function fetchArrivalList(
   account: string | null,
   params: ArrivalListParams,
 ): Promise<ArrivalList> {
-  const search = new URLSearchParams();
-  if (account) search.set("account", account);
-  if (params.bucket) search.set("bucket", params.bucket);
-  if (params.since) search.set("since", params.since);
-  if (params.until) search.set("until", params.until);
-  search.set("limit", "500");
-  const answer = await apiFetch<ArrivalListResponse>(`/api/v1/mail/arrivals/list?${search}`);
+  const answer = await mxr().get("/api/v1/mail/arrivals/list", {
+    params: {
+      query: {
+        account: account || undefined,
+        bucket: params.bucket,
+        since: params.since || undefined,
+        until: params.until || undefined,
+        limit: 500,
+      },
+    },
+  });
   return answer.list;
 }
 
@@ -98,8 +99,7 @@ export async function fetchArrivalModes(messageIds: readonly string[]): Promise<
   }
   const answers = await Promise.all(
     chunks.map((chunk) =>
-      apiFetch<ArrivalModesResponse>("/api/v1/mail/arrivals/modes", {
-        method: "POST",
+      mxr().post("/api/v1/mail/arrivals/modes", {
         body: { message_ids: chunk },
       }),
     ),
@@ -136,18 +136,17 @@ export async function moveMessage(request: MoveRequest): Promise<MoveOutcome> {
     dry_run: request.dryRun ?? false,
   };
   if (request.source) body.source = request.source;
-  const answer = await apiFetch<MessageMovedResponse>(
-    `/api/v1/mail/messages/${encodeURIComponent(request.messageId)}/move`,
-    { method: "POST", body },
-  );
+  const answer = await mxr().post("/api/v1/mail/messages/{message_id}/move", {
+    params: { path: { message_id: request.messageId } },
+    body,
+  });
   return answer.outcome;
 }
 
 export async function undoMove(correctionId: number): Promise<string> {
-  const answer = await apiFetch<MoveUndoneResponse>(
-    `/api/v1/mail/moves/${encodeURIComponent(String(correctionId))}/undo`,
-    { method: "POST" },
-  );
+  const answer = await mxr().post("/api/v1/mail/moves/{correction_id}/undo", {
+    params: { path: { correction_id: correctionId } },
+  });
   return answer.copy;
 }
 
@@ -155,10 +154,9 @@ export async function fetchCorrections(
   account: string | null,
   limit = 100,
 ): Promise<CorrectionData[]> {
-  const params = new URLSearchParams();
-  if (account) params.set("account", account);
-  params.set("limit", String(limit));
-  const answer = await apiFetch<CorrectionsResponse>(`/api/v1/mail/corrections?${params}`);
+  const answer = await mxr().get("/api/v1/mail/corrections", {
+    params: { query: { account: account || undefined, limit } },
+  });
   return answer.corrections;
 }
 

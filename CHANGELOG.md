@@ -5,6 +5,7 @@
 
 ### Features
 
+* add MxrSDK Swift package and migrate apps/ios ([#1394](https://github.com/planetaryescape/mxr/issues/1394)) ([dea333a](https://github.com/planetaryescape/mxr/commit/dea333af28b03649d4621358a6e9fe3deae6964c))
 * **sdk:** add native IPC Blood SDK (mxr_sdk) and migrate blood-todos ([#1395](https://github.com/planetaryescape/mxr/issues/1395)) ([b035345](https://github.com/planetaryescape/mxr/commit/b03534585d3d64b704bb757a9df5cddc8d4c4b77))
 * **sdk:** close TypeScript SDK parity gaps and add cross-SDK conformance suite ([#1396](https://github.com/planetaryescape/mxr/issues/1396)) ([10daff5](https://github.com/planetaryescape/mxr/commit/10daff50905ceaf5b01b74486d38e08476448f98))
 

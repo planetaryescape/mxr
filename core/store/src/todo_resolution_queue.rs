@@ -23,6 +23,7 @@ pub struct TodoResolutionInput {
     pub task: TodoRecord,
     pub message_id: MessageId,
     pub thread_id: ThreadId,
+    pub outbound: bool,
     pub date: DateTime<Utc>,
     pub subject: String,
     pub text_plain: Option<String>,
@@ -48,9 +49,12 @@ const INPUT_SQL: &str = "SELECT t.*, later.id AS later_id,
     JOIN messages later ON later.id = ?2 AND later.account_id = t.account_id
     JOIN bodies lb ON lb.message_id = later.id
     WHERE t.id = ?1 AND t.state = 'open'
-    AND later.direction = 'inbound'
     AND (later.date > source.date OR (later.date = source.date AND later.id > source.id))
-    AND (LOWER(later.from_email) = LOWER(source.from_email) OR later.thread_id = source.thread_id)";
+    AND (
+        (later.direction = 'inbound'
+         AND (LOWER(later.from_email) = LOWER(source.from_email) OR later.thread_id = source.thread_id))
+        OR (later.direction = 'outbound' AND later.thread_id = source.thread_id)
+    )";
 
 async fn read_input(
     connection: &mut SqliteConnection,
@@ -101,10 +105,12 @@ async fn read_input(
         digest.update((flags & (MessageFlags::SPAM | MessageFlags::TRASH).bits()).to_be_bytes());
     }
     digest.update(todo_resolution_fingerprint(&task).as_bytes());
+    let later_direction: String = row.try_get("later_direction")?;
     Ok(Some(TodoResolutionInput {
         task,
         message_id: decode_id(&row.try_get::<String, _>("later_id")?)?,
         thread_id: decode_id(&row.try_get::<String, _>("later_thread")?)?,
+        outbound: later_direction == "outbound",
         date: decode_timestamp(row.try_get("later_date")?)?,
         subject: row.try_get("later_subject")?,
         text_plain: row.try_get("later_plain")?,

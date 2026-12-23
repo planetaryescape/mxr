@@ -67,21 +67,12 @@ pub(in crate::handler) async fn drain(
             state.store.finish_todo_resolution_work(&work).await?;
             continue;
         };
-        if input.task.has_stored_asks() {
-            state.store.finish_todo_resolution_work(&work).await?;
-            continue;
-        }
         if input.fingerprint != work.input_fingerprint {
             state.store.enqueue_todo_resolution(&input, now).await?;
             continue;
         }
-        let text = clean(
-            input.text_plain.as_deref(),
-            input.text_html.as_deref(),
-            &ReaderConfig::default(),
-        )
-        .content;
-        if super::rule_contradiction(&input.task, &input.subject, &text) {
+        let text = super::resolution_body(input.text_plain.as_deref(), input.text_html.as_deref());
+        if super::rule_contradiction(&input.task, &input.subject, &text, input.outbound) {
             state
                 .store
                 .record_todo_resolution_contradiction(
@@ -95,7 +86,13 @@ pub(in crate::handler) async fn drain(
             state.store.finish_todo_resolution_work(&work).await?;
             continue;
         }
-        if let Some(rule) = super::rule_resolution(&input.task, &input.subject, &text, input.date) {
+        if let Some(rule) = super::rule_resolution(
+            &input.task,
+            &input.subject,
+            &text,
+            input.date,
+            input.outbound,
+        ) {
             offer_resolution(
                 state,
                 &input.task,
@@ -231,12 +228,17 @@ async fn model_resolution(
     let mut later_body = body.to_string();
     mxr_core::text::truncate_to_char_boundary(&mut original_text, MAX_MAIL_CHARS);
     mxr_core::text::truncate_to_char_boundary(&mut later_body, MAX_MAIL_CHARS);
+    let direction = if input.outbound {
+        "outbound (sent by the account owner)"
+    } else {
+        "inbound"
+    };
     let user = format!(
-        "TASK: {}\nKIND: {}\nCOUNTERPARTY: {}\nAMOUNT_MINOR: {}\nCURRENT_DUE: {}\nTASK_SOURCE_SUBJECT: {}\nTASK_SOURCE_BODY:\n{}\nLATER_MESSAGE_SUBJECT: {}\nLATER_MESSAGE_DATE: {}\nLATER_MESSAGE_BODY:\n{}",
+        "TASK: {}\nKIND: {}\nCOUNTERPARTY: {}\nAMOUNT_MINOR: {}\nCURRENT_DUE: {}\nTASK_SOURCE_SUBJECT: {}\nTASK_SOURCE_BODY:\n{}\nLATER_MESSAGE_DIRECTION: {}\nLATER_MESSAGE_SUBJECT: {}\nLATER_MESSAGE_DATE: {}\nLATER_MESSAGE_BODY:\n{}",
         task.title, task.kind, task.counterparty.as_deref().unwrap_or("unknown"),
         task.amount_minor.map_or_else(|| "unknown".into(), |amount| amount.to_string()),
         task.due_at.map_or_else(|| "unknown".into(), |due| due.with_timezone(&Local).format("%Y-%m-%d").to_string()),
-        input.original_subject, original_text, input.subject, input.date.to_rfc3339(), later_body,
+        input.original_subject, original_text, direction, input.subject, input.date.to_rfc3339(), later_body,
     );
     let request = CompletionRequest {
         messages: vec![
@@ -269,7 +271,7 @@ async fn model_resolution(
     if quote.chars().count() > MAX_QUOTE_CHARS || quote.is_empty() {
         return ModelOutcome::Failed;
     }
-    let location = if input.subject.contains(quote) {
+    let location = if !input.outbound && input.subject.contains(quote) {
         "subject"
     } else if body.contains(quote) {
         "body"

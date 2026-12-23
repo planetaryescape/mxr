@@ -168,14 +168,13 @@ pub(crate) async fn scan_messages_at(
     match pass::scan_messages(&state.store, &cfg, message_ids).await {
         Ok(summary) => {
             super::todo_resolution::scan_messages(state, message_ids).await;
-            if summary.created + summary.updated + summary.looks_done == 0 {
+            if summary.created + summary.updated == 0 {
                 return;
             }
             tracing::info!(
                 created = summary.created,
                 updated = summary.updated,
                 catchup = summary.catchup,
-                looks_done = summary.looks_done,
                 "post-sync to-do scan"
             );
         }

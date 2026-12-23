@@ -1057,80 +1057,44 @@ impl super::Store {
         Ok(result.rows_affected() > 0)
     }
 
-    /// Records that a later message looks like the confirmation, without
-    /// closing the row. The first match stands.
-    pub async fn set_todo_looks_done(
-        &self,
-        id: &str,
-        message_id: &MessageId,
-        reason: &str,
-        now: DateTime<Utc>,
-    ) -> Result<bool, sqlx::Error> {
-        let result = sqlx::query(
-            "UPDATE todos SET looks_done_message_id = ?2, looks_done_reason = ?3, updated_at = ?4
-             WHERE id = ?1 AND state = 'open' AND looks_done_message_id IS NULL",
-        )
-        .bind(id)
-        .bind(message_id.as_str())
-        .bind(reason)
-        .bind(now.timestamp())
-        .execute(self.writer())
-        .await?;
-        Ok(result.rows_affected() > 0)
-    }
-
-    /// Open rows from one sender domain, for confirmation matching.
-    pub async fn list_open_todos_for_domain(
-        &self,
-        account_id: &AccountId,
-        sender_domain: &str,
-    ) -> Result<Vec<TodoRecord>, sqlx::Error> {
-        let sql = format!(
-            "SELECT {SELECT_COLUMNS} FROM todos
-             WHERE account_id = ? AND sender_domain = ? AND state = 'open'"
-        );
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(account_id.as_str())
-            .bind(sender_domain)
-            .fetch_all(self.reader())
-            .await?
-            .iter()
-            .map(row_to_todo)
-            .collect()
-    }
-
-    /// Open rows linked to the exact sender or thread of one later message.
-    /// A shared sender domain alone is too broad for resolution evidence.
     pub async fn list_open_todos_for_resolution_context(
         &self,
         account_id: &AccountId,
         sender_email: &str,
         thread_id: &ThreadId,
+        outbound: bool,
     ) -> Result<Vec<TodoRecord>, sqlx::Error> {
-        let sql = format!(
-            "SELECT {SELECT_COLUMNS} FROM todos
-             WHERE account_id = ?1 AND state = 'open'
-               AND (thread_id = ?2 OR EXISTS (
-                 SELECT 1 FROM messages source
-                 WHERE source.id = todos.source_message_id
-                   AND source.account_id = todos.account_id
-                   AND LOWER(source.from_email) = LOWER(?3)
-               ))"
-        );
-        sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(account_id.as_str())
-            .bind(thread_id.as_str())
-            .bind(sender_email.trim())
-            .fetch_all(self.reader())
-            .await?
-            .iter()
-            .map(row_to_todo)
-            .collect()
+        let rows = if outbound {
+            let sql = format!(
+                "SELECT {SELECT_COLUMNS} FROM todos
+                 WHERE account_id = ?1 AND state = 'open' AND thread_id = ?2"
+            );
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .bind(account_id.as_str())
+                .bind(thread_id.as_str())
+                .fetch_all(self.reader())
+                .await?
+        } else {
+            let sql = format!(
+                "SELECT {SELECT_COLUMNS} FROM todos
+                 WHERE account_id = ?1 AND state = 'open'
+                   AND (thread_id = ?2 OR EXISTS (
+                     SELECT 1 FROM messages source
+                     WHERE source.id = todos.source_message_id
+                       AND source.account_id = todos.account_id
+                       AND LOWER(source.from_email) = LOWER(?3)
+                   ))"
+            );
+            sqlx::query(sqlx::AssertSqlSafe(sql))
+                .bind(account_id.as_str())
+                .bind(thread_id.as_str())
+                .bind(sender_email.trim())
+                .fetch_all(self.reader())
+                .await?
+        };
+        rows.iter().map(row_to_todo).collect()
     }
 
-    /// Bounded cached later mail for a newly discovered task. This is what
-    /// lets newest-first first-run scans reconcile messages seen before the
-    /// task existed without reading every account body on every tick.
     pub async fn list_todo_resolution_candidate_messages(
         &self,
         todo_id: &str,
@@ -1143,9 +1107,13 @@ impl super::Store {
                    AND source.account_id = t.account_id
                  JOIN messages later ON later.account_id = t.account_id
                    AND (later.date > source.date OR (later.date = source.date AND later.id > source.id))
-                   AND later.direction = 'inbound'
-                   AND (LOWER(later.from_email) = LOWER(source.from_email)
-                        OR later.thread_id = source.thread_id)
+                   AND (
+                       (later.direction = 'inbound'
+                        AND (LOWER(later.from_email) = LOWER(source.from_email)
+                             OR later.thread_id = source.thread_id))
+                       OR (later.direction = 'outbound'
+                           AND later.thread_id = source.thread_id)
+                   )
                  WHERE t.id = ?1 AND t.state = 'open'
              ), newest AS (
                  SELECT id, date FROM candidates

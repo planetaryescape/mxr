@@ -763,7 +763,7 @@ fn draft_body(raw_base64url: &str, thread_id: Option<&str>) -> serde_json::Value
     serde_json::json!({ "message": message_body(raw_base64url, thread_id) })
 }
 
-fn decode_attachment_data(data: &str) -> Result<Vec<u8>, GmailError> {
+pub(crate) fn decode_attachment_data(data: &str) -> Result<Vec<u8>, GmailError> {
     use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
     use base64::Engine;
 

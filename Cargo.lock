@@ -4604,7 +4604,7 @@ dependencies = [
 
 [[package]]
 name = "mail-events"
-version = "0.6.379"
+version = "0.6.380"
 dependencies = [
  "aho-corasick",
  "chrono",

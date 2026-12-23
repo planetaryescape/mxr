@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.7](https://github.com/planetaryescape/mxr/compare/mxr-client-v0.1.6...mxr-client-v0.1.7) (2026-12-23)
+
+
+### Features
+
+* build the Raycast extension and web app on mxr-client ([#1372](https://github.com/planetaryescape/mxr/issues/1372)) ([862a292](https://github.com/planetaryescape/mxr/commit/862a292e045f897250c439b2df1c43014f9c6f72))
+
 ## [0.1.6](https://github.com/planetaryescape/mxr/compare/mxr-client-v0.1.5...mxr-client-v0.1.6) (2026-12-22)
 
 

@@ -126,7 +126,10 @@ pub(crate) async fn prefetch_document_attachments_within(
         if let Err(error) = state.semantic.enqueue_ingest_messages(&fetched).await {
             tracing::warn!(%error, "semantic reindex of prefetched attachments failed to enqueue");
         }
-        tracing::info!(attachments = fetched.len(), "prefetched candidate document attachments");
+        tracing::info!(
+            attachments = fetched.len(),
+            "prefetched candidate document attachments"
+        );
     }
     fetched
 }

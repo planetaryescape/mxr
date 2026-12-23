@@ -177,10 +177,8 @@ fn ocr_pdf_file(path: &Path) -> Option<String> {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let temp_dir = std::env::temp_dir().join(format!(
-        "mxr-pdf-ocr-{}-{seq}-{nanos}",
-        std::process::id()
-    ));
+    let temp_dir =
+        std::env::temp_dir().join(format!("mxr-pdf-ocr-{}-{seq}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&temp_dir).ok()?;
     let _guard = TempDirGuard(temp_dir.clone());
     let prefix = temp_dir.join("page");
@@ -347,7 +345,6 @@ fn sanitize_layout(raw: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use mxr_core::id::{AttachmentId, MessageId};
@@ -371,35 +368,38 @@ mod tests {
 
     #[test]
     fn preserves_line_breaks_and_casing_for_invoice_text() {
-        let dir = tempdir().unwrap();
+        let dir = tempdir().expect("tempdir");
         let path = dir.path().join("invoice.txt");
         std::fs::write(
             &path,
             "Invoice INV-4402\r\nAmount due: R 2,372.15\r\nDue date: 25 December 2026\r\n\r\nBanking details\r\nBank: FNB\r\nAccount number: 6200123456\r\n",
         )
-        .unwrap();
-        let extracted = extract_attachment_text(&meta(&path, "invoice.txt", "text/plain")).unwrap();
+        .expect("write invoice text");
+        let extracted =
+            extract_attachment_text(&meta(&path, "invoice.txt", "text/plain")).expect("extracted");
         assert!(extracted.contains("Amount due: R 2,372.15"));
         assert!(extracted.contains("\nBanking details\nBank: FNB\nAccount number: 6200123456"));
     }
 
     #[test]
     fn extracts_html_and_ignores_images() {
-        let dir = tempdir().unwrap();
+        let dir = tempdir().expect("tempdir");
         let html = dir.path().join("statement.html");
-        std::fs::write(&html, "<p>Amount due: £120.00</p><p>Due by 10 Nov 2026</p>").unwrap();
-        let extracted = extract_attachment_text(&meta(&html, "statement.html", "text/html")).unwrap();
+        std::fs::write(&html, "<p>Amount due: £120.00</p><p>Due by 10 Nov 2026</p>")
+            .expect("write html");
+        let extracted =
+            extract_attachment_text(&meta(&html, "statement.html", "text/html")).expect("html");
         assert!(extracted.contains("£120.00"));
 
         let png = dir.path().join("logo.png");
-        std::fs::write(&png, b"\x89PNG").unwrap();
+        std::fs::write(&png, b"\x89PNG").expect("write png");
         assert!(extract_attachment_text(&meta(&png, "logo.png", "image/png")).is_none());
     }
 
     #[cfg(feature = "local")]
     #[test]
     fn extracts_text_from_real_pdf_invoice_under_local_feature() {
-        let dir = tempdir().unwrap();
+        let dir = tempdir().expect("tempdir");
         let pdf_path = dir.path().join("invoice-7701.pdf");
         write_minimal_text_pdf(
             &pdf_path,
@@ -412,7 +412,7 @@ mod tests {
         );
         let extracted =
             extract_attachment_text(&meta(&pdf_path, "invoice-7701.pdf", "application/pdf"))
-                .unwrap();
+                .expect("extracted pdf");
         assert!(extracted.contains("INV-7701"), "{extracted}");
         assert!(extracted.contains("145.00"), "{extracted}");
         assert!(extracted.contains("20-30-40"), "{extracted}");
@@ -422,7 +422,10 @@ mod tests {
     fn write_minimal_text_pdf(path: &Path, lines: &[&str]) {
         let mut stream = String::from("BT\n/F1 12 Tf\n72 720 Td\n16 TL\n");
         for (idx, line) in lines.iter().enumerate() {
-            let escaped = line.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
+            let escaped = line
+                .replace('\\', "\\\\")
+                .replace('(', "\\(")
+                .replace(')', "\\)");
             if idx == 0 {
                 stream.push_str(&format!("({escaped}) Tj\n"));
             } else {
@@ -448,7 +451,10 @@ mod tests {
             pdf.push_str(obj);
         }
         let xref_offset = pdf.len();
-        pdf.push_str(&format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1));
+        pdf.push_str(&format!(
+            "xref\n0 {}\n0000000000 65535 f \n",
+            objects.len() + 1
+        ));
         for offset in offsets {
             pdf.push_str(&format!("{offset:010} 00000 n \n"));
         }
@@ -456,6 +462,6 @@ mod tests {
             "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n",
             objects.len() + 1
         ));
-        std::fs::write(path, pdf.as_bytes()).unwrap();
+        std::fs::write(path, pdf.as_bytes()).expect("write pdf");
     }
 }

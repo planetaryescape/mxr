@@ -52,13 +52,9 @@ async fn review_is_inspectable_unchecked_and_preview_does_not_write() {
         .expect("fixture")
         .remove(0);
     assert_eq!(
-        pass::file_from_todo(
-            &fx.store,
-            &PassConfig::new(at(2026, 10, 11), Utc),
-            &task
-        )
-        .await
-        .expect("fixture"),
+        pass::file_from_todo(&fx.store, &PassConfig::new(at(2026, 10, 11), Utc), &task)
+            .await
+            .expect("fixture"),
         None
     );
 }

@@ -6,8 +6,11 @@ const MAX_PAYMENT_DETAILS_CHARS: usize = 280;
 static MASKED_VALUE: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(r"(?i)(?:x{4,}|\*{3,}|ending\s+in\s+[0-9]{2,4}|last\s+[0-9]\s+digits)")
 });
-static CODE_CHARS: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"[0-9]{4,}|[A-Z]{2}[0-9]{2}[A-Z0-9]{8,}"));
-static SWIFT_CODE: Lazy<Regex> = Lazy::new(|| crate::bounded_regex(r"(?-u:\b)[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?(?-u:\b)"));
+static CODE_CHARS: Lazy<Regex> =
+    Lazy::new(|| crate::bounded_regex(r"[0-9]{4,}|[A-Z]{2}[0-9]{2}[A-Z0-9]{8,}"));
+static SWIFT_CODE: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(r"(?-u:\b)[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}(?:[A-Z0-9]{3})?(?-u:\b)")
+});
 static BANK_SECTION_HEAD: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
         r"(?i)^(?:(?:banking|bank|payment|eft|wire|bacs|transfer)\s+(?:details|information|info|instructions)(?-u:\b)|how\s+to\s+pay(?-u:\b)|pay(?:ments?)?\s+(?:in)?to(?-u:\b))",
@@ -96,9 +99,7 @@ pub fn extract_payment_details(text: &str) -> Option<String> {
         }
     }
 
-    let has_strong_identifier = fields
-        .iter()
-        .any(|(field, _)| field.is_identifier());
+    let has_strong_identifier = fields.iter().any(|(field, _)| field.is_identifier());
     if !has_strong_identifier {
         return None;
     }
@@ -258,8 +259,14 @@ fn classify_label(label: &str, in_bank_section: bool) -> Option<Field> {
         "bank" | "bank name" | "financial institution" => Some(Field::Bank),
         "account name" | "account holder" | "beneficiary" | "beneficiary name" | "payee"
         | "payee name" => Some(Field::AccountName),
-        "account number" | "account no" | "acc no" | "acc number" | "acct no" | "acct number"
-        | "bank account" | "bank account number" => Some(Field::AccountNumber),
+        "account number"
+        | "account no"
+        | "acc no"
+        | "acc number"
+        | "acct no"
+        | "acct number"
+        | "bank account"
+        | "bank account number" => Some(Field::AccountNumber),
         "account" if in_bank_section => Some(Field::AccountNumber),
         "sort code" | "sort-code" => Some(Field::SortCode),
         "branch code" | "universal branch code" | "branch" => Some(Field::BranchCode),
@@ -333,7 +340,6 @@ fn clean_value(raw: &str, field: Field) -> Option<String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
 
@@ -349,9 +355,12 @@ Due date: 25 December 2026
 | **Account Number** | 6200123456 |
 | **Branch Code** | 250655 |
 | **Payment Reference** | UNIT-14B |";
-        let details = extract_payment_details(invoice).unwrap();
+        let details = extract_payment_details(invoice).expect("extracted ZA EFT details");
         assert!(details.contains("Bank: First National Bank"), "{details}");
-        assert!(details.contains("Account name: Bergsig Body Corporate"), "{details}");
+        assert!(
+            details.contains("Account name: Bergsig Body Corporate"),
+            "{details}"
+        );
         assert!(details.contains("Account: 6200123456"), "{details}");
         assert!(details.contains("Branch code: 250655"), "{details}");
         assert!(details.contains("Ref: UNIT-14B"), "{details}");
@@ -360,16 +369,22 @@ Due date: 25 December 2026
     #[test]
     fn extracts_uk_bacs_and_iban_details() {
         let text = "Payment details:\nSort code: 20-30-40, Account number: 12345678\nIBAN: GB29 NWBK 6016 1331 9268 19\nBIC: NWBKGB2L";
-        let details = extract_payment_details(text).unwrap();
+        let details = extract_payment_details(text).expect("extracted UK BACS and IBAN details");
         assert!(details.contains("Sort code: 20-30-40"), "{details}");
         assert!(details.contains("Account: 12345678"), "{details}");
-        assert!(details.contains("IBAN: GB29 NWBK 6016 1331 9268 19"), "{details}");
+        assert!(
+            details.contains("IBAN: GB29 NWBK 6016 1331 9268 19"),
+            "{details}"
+        );
         assert!(details.contains("SWIFT/BIC: NWBKGB2L"), "{details}");
     }
 
     #[test]
     fn ignores_masked_cards_and_plain_account_numbers_without_bank_context() {
         assert!(extract_payment_details("Card ending in 4242\nAccount number: ****1234").is_none());
-        assert!(extract_payment_details("Account number: 88219402\nThank you for contacting support.").is_none());
+        assert!(extract_payment_details(
+            "Account number: 88219402\nThank you for contacting support."
+        )
+        .is_none());
     }
 }

@@ -41,10 +41,12 @@ pub(super) fn read(input: &AskInput<'_>) -> AskFacts {
         .into_iter()
         .collect();
     let raw_in = input.body.unwrap_or_default();
-    let cleaned_raw: std::borrow::Cow<'_, str> = if raw_in
-        .chars()
-        .any(|c| matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' | '\u{034f}' | '\u{00ad}'))
-    {
+    let cleaned_raw: std::borrow::Cow<'_, str> = if raw_in.chars().any(|c| {
+        matches!(
+            c,
+            '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}' | '\u{034f}' | '\u{00ad}'
+        )
+    }) {
         std::borrow::Cow::Owned(
             raw_in
                 .chars()
@@ -371,8 +373,7 @@ fn wrapped_prose_continuation(text: &str, start: usize, at: usize, end: usize) -
         .next()
         .unwrap_or_default()
         .trim_end_matches('\r');
-    if !next_line.chars().next().is_some_and(char::is_lowercase)
-        || next_line.starts_with("please ")
+    if !next_line.chars().next().is_some_and(char::is_lowercase) || next_line.starts_with("please ")
     {
         return false;
     }

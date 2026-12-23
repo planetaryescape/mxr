@@ -41,10 +41,10 @@ use sha2::{Digest, Sha256};
 #[cfg(feature = "local")]
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-#[cfg(feature = "local")]
-use std::path::PathBuf;
 #[cfg(all(test, feature = "local"))]
 use std::path::Path as StdPath;
+#[cfg(feature = "local")]
+use std::path::PathBuf;
 use std::sync::Arc;
 #[cfg(feature = "local")]
 use std::sync::Mutex;

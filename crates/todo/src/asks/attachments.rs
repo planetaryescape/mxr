@@ -45,11 +45,7 @@ pub fn include_attachments<Tz>(
     Tz: TimeZone,
     Tz::Offset: std::fmt::Display,
 {
-    if attachments.is_empty()
-        || answer.facts.owner_authored
-        || input.list_mail
-        || input.bulk
-    {
+    if attachments.is_empty() || answer.facts.owner_authored || input.list_mail || input.bulk {
         return;
     }
 
@@ -108,7 +104,10 @@ pub fn include_attachments<Tz>(
         .enumerate()
         .filter(|(_, unit)| {
             answer.facts.zones[unit.zone].kind == ZoneKind::Authored
-                && matches!(unit.document.kind, DocumentKind::Bill | DocumentKind::Statement)
+                && matches!(
+                    unit.document.kind,
+                    DocumentKind::Bill | DocumentKind::Statement
+                )
                 && matches!(
                     unit.document.status,
                     PaymentStatus::Due | PaymentStatus::PastDue
@@ -148,7 +147,11 @@ pub fn include_attachments<Tz>(
             if let Some(reading) = pick_single_bill(&readings) {
                 if let Some(reference) = reading.reference {
                     let unit = &mut answer.units[*unit_index];
-                    if unit.tags.as_ref().is_some_and(|tags| tags.reference.is_none()) {
+                    if unit
+                        .tags
+                        .as_ref()
+                        .is_some_and(|tags| tags.reference.is_none())
+                    {
                         for vote in &mut unit.votes {
                             if vote.tags.reference.is_none() {
                                 vote.tags.reference = Some(reference);
@@ -221,11 +224,10 @@ pub fn include_attachments<Tz>(
             answer: resolved,
         });
     }
-    if answer
-        .units
-        .iter()
-        .any(|unit| answer.facts.zones[unit.zone].kind == ZoneKind::Attachment && unit.answer == AskAnswer::AsksYou)
-    {
+    if answer.units.iter().any(|unit| {
+        answer.facts.zones[unit.zone].kind == ZoneKind::Attachment
+            && unit.answer == AskAnswer::AsksYou
+    }) {
         suppress_duplicate_subject_bill(answer);
     }
 }
@@ -328,7 +330,8 @@ fn supplement_authored_bill(
         }
     };
     let due_now = reading.due_now
-        || document::NOW.is_match(&answer.facts.zones[unit.zone].text[unit.span.start..unit.span.end]);
+        || document::NOW
+            .is_match(&answer.facts.zones[unit.zone].text[unit.span.start..unit.span.end]);
     if chosen_due.is_none() && !due_now {
         return false;
     }
@@ -374,7 +377,10 @@ fn supplement_authored_bill(
 fn suppress_duplicate_subject_bill(answer: &mut AskAssessment) {
     for unit in &mut answer.units {
         if answer.facts.zones[unit.zone].kind == ZoneKind::Subject
-            && matches!(unit.document.kind, DocumentKind::Bill | DocumentKind::Statement)
+            && matches!(
+                unit.document.kind,
+                DocumentKind::Bill | DocumentKind::Statement
+            )
             && !answer.facts.references.iter().any(|r| r.zone == unit.zone)
         {
             unit.answer = AskAnswer::Nothing;
@@ -435,11 +441,7 @@ fn read_attachment_bill(
     })
 }
 
-fn pick_attachment_amount(
-    facts: &AskFacts,
-    zone: usize,
-    text: &str,
-) -> Option<(usize, AskSpan)> {
+fn pick_attachment_amount(facts: &AskFacts, zone: usize, text: &str) -> Option<(usize, AskSpan)> {
     let zone_amounts: Vec<(usize, &AskAmount)> = facts
         .amounts
         .iter()
@@ -554,9 +556,7 @@ fn pick_attachment_reference(facts: &AskFacts, zone: usize) -> Option<usize> {
 
 fn line_span_containing(text: &str, pos: usize) -> AskSpan {
     let start = text[..pos].rfind('\n').map_or(0, |idx| idx + 1);
-    let end = text[pos..]
-        .find('\n')
-        .map_or(text.len(), |rel| pos + rel);
+    let end = text[pos..].find('\n').map_or(text.len(), |rel| pos + rel);
     AskSpan { start, end }
 }
 
@@ -612,7 +612,6 @@ fn normalize_attachment_text(raw: &str) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::asks::{assess, items};
@@ -634,7 +633,10 @@ mod tests {
             name: Some("Alex".into()),
             email: "alex@example.com".into(),
         };
-        let sent = Utc.with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap();
+        let sent = Utc
+            .with_ymd_and_hms(2026, 12, 1, 9, 0, 0)
+            .single()
+            .expect("valid timestamp");
         let is_owner = |email: &str| email.eq_ignore_ascii_case("alex@example.com");
         let input = AskInput {
             message_id: &message_id,
@@ -712,22 +714,38 @@ mod tests {
         assert_eq!(detections.len(), 1, "{detections:#?}");
         let (_, bill) = &detections[0];
         assert_eq!(bill.kind, crate::TodoKind::Bill);
-        assert_eq!(bill.amount.as_ref().map(|a| (a.minor, a.currency.as_str())), Some((237_215, "ZAR")));
+        assert_eq!(
+            bill.amount.as_ref().map(|a| (a.minor, a.currency.as_str())),
+            Some((237_215, "ZAR"))
+        );
         assert!(bill.due.is_some());
         assert_eq!(bill.doc_type.as_deref(), Some("bill_bank"));
-        let payment_details = bill.fields.get("payment_details").unwrap();
-        assert_eq!(payment_details.source, crate::provenance::FieldSource::Attachment);
-        let evidence = payment_details.evidence.as_deref().unwrap();
+        let payment_details = bill
+            .fields
+            .get("payment_details")
+            .expect("payment details field");
+        assert_eq!(
+            payment_details.source,
+            crate::provenance::FieldSource::Attachment
+        );
+        let evidence = payment_details
+            .evidence
+            .as_deref()
+            .expect("payment details evidence");
         assert!(evidence.contains("First National Bank"), "{evidence}");
         assert!(evidence.contains("6200123456"), "{evidence}");
         assert!(evidence.contains("250655"), "{evidence}");
         assert!(evidence.contains("40018873"), "{evidence}");
         assert_eq!(
-            bill.fields.get("amount").unwrap().source,
+            bill.fields.get("amount").expect("amount field").source,
             crate::provenance::FieldSource::Attachment
         );
         assert_eq!(
-            bill.fields.get("attachment").unwrap().evidence.as_deref(),
+            bill.fields
+                .get("attachment")
+                .expect("attachment field")
+                .evidence
+                .as_deref(),
             Some("invoice-4402.pdf")
         );
     }

@@ -102,10 +102,7 @@ pub fn detections(answer: &AskAssessment, envelope: &Envelope) -> Vec<(usize, De
                 FieldSource::Rule
             };
             for key in ["kind", "title", "quote"] {
-                fields.set(
-                    key,
-                    FieldProvenance::with_evidence(unit_source, quote),
-                );
+                fields.set(key, FieldProvenance::with_evidence(unit_source, quote));
             }
             fields.set(
                 "requester",
@@ -140,7 +137,12 @@ pub fn detections(answer: &AskAssessment, envelope: &Envelope) -> Vec<(usize, De
                     .map_or(FieldSource::Rule, |a| {
                         if answer.html.as_ref().is_some_and(|html| html.zone == a.zone) {
                             FieldSource::Schema
-                        } else if answer.facts.zones.get(a.zone).is_some_and(|z| z.kind == ZoneKind::Attachment) {
+                        } else if answer
+                            .facts
+                            .zones
+                            .get(a.zone)
+                            .is_some_and(|z| z.kind == ZoneKind::Attachment)
+                        {
                             FieldSource::Attachment
                         } else {
                             FieldSource::Rule
@@ -153,18 +155,23 @@ pub fn detections(answer: &AskAssessment, envelope: &Envelope) -> Vec<(usize, De
             }
             if let Some(d) = &due {
                 let checked = d.checked;
-                let due_source = tags
-                    .due
-                    .and_then(|i| answer.facts.dates.get(i))
-                    .map_or(FieldSource::Rule, |d| {
+                let due_source = tags.due.and_then(|i| answer.facts.dates.get(i)).map_or(
+                    FieldSource::Rule,
+                    |d| {
                         if answer.html.as_ref().is_some_and(|html| html.zone == d.zone) {
                             FieldSource::Schema
-                        } else if answer.facts.zones.get(d.zone).is_some_and(|z| z.kind == ZoneKind::Attachment) {
+                        } else if answer
+                            .facts
+                            .zones
+                            .get(d.zone)
+                            .is_some_and(|z| z.kind == ZoneKind::Attachment)
+                        {
                             FieldSource::Attachment
                         } else {
                             FieldSource::Rule
                         }
-                    });
+                    },
+                );
                 let mut provenance = FieldProvenance::with_evidence(due_source, &d.words);
                 provenance.checked = checked;
                 fields.set("due_at", provenance);
@@ -279,15 +286,13 @@ pub fn detections(answer: &AskAssessment, envelope: &Envelope) -> Vec<(usize, De
                     })
                     .map(|details| (FieldSource::Rule, None, details));
                 authored_details.or_else(|| {
-                    let ordered_zones = attachment_evidence_zone
-                        .into_iter()
-                        .chain(
-                            answer
-                                .attachments
-                                .iter()
-                                .map(|att| att.zone)
-                                .filter(|&z| Some(z) != attachment_evidence_zone),
-                        );
+                    let ordered_zones = attachment_evidence_zone.into_iter().chain(
+                        answer
+                            .attachments
+                            .iter()
+                            .map(|att| att.zone)
+                            .filter(|&z| Some(z) != attachment_evidence_zone),
+                    );
                     ordered_zones.into_iter().find_map(|zone| {
                         if bills > 1 && Some(zone) != attachment_evidence_zone {
                             return None;

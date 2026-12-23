@@ -206,10 +206,7 @@ pub(super) async fn prepare(
             let attachment_digests: Vec<(&str, String)> = extracted_attachments
                 .iter()
                 .map(|(filename, text)| {
-                    (
-                        filename.as_str(),
-                        mxr_store::assessment_fingerprint(text),
-                    )
+                    (filename.as_str(), mxr_store::assessment_fingerprint(text))
                 })
                 .collect();
             let fingerprint = mxr_store::assessment_fingerprint(&serde_json::json!({

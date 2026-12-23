@@ -543,7 +543,12 @@ async fn sparse_invoice_email_files_record_from_downloaded_attachment_text() {
             at(10),
         )
         .await;
-    let mut body = fx.store.get_body(&id).await.expect("body").expect("present");
+    let mut body = fx
+        .store
+        .get_body(&id)
+        .await
+        .expect("body")
+        .expect("present");
     body.attachments.push(mxr_core::types::AttachmentMeta {
         id: mxr_core::id::AttachmentId::new(),
         message_id: id.clone(),

@@ -271,7 +271,9 @@ fn eval_attachment_suite() -> (usize, usize) {
             keywords: BTreeSet::new(),
         };
         let detections = items::detections(&answer, &env);
-        let got_bill = detections.iter().any(|(_, d)| d.kind == mxr_todo::TodoKind::Bill);
+        let got_bill = detections
+            .iter()
+            .any(|(_, d)| d.kind == mxr_todo::TodoKind::Bill);
         let got_minor = detections
             .first()
             .and_then(|(_, d)| d.amount.as_ref().map(|a| a.minor));
@@ -423,10 +425,11 @@ fn main() {
         let pred = predicted_verdict(&answer, &row.direction);
         let truth = row.label.verdict.as_str();
         let is_owner_pos = |v: &str| matches!(v, "asks_you" | "asks_you_to_reply" | "you_promised");
-        let is_dir_class = |v: &str| matches!(v, "you_asked_them" | "you_promised" | "they_promised_you");
+        let is_dir_class =
+            |v: &str| matches!(v, "you_asked_them" | "you_promised" | "they_promised_you");
 
-        let truth_needs_missing_att = row.label.needs_attachment
-            && row.attachments.iter().all(|a| a.text.is_none());
+        let truth_needs_missing_att =
+            row.label.needs_attachment && row.attachments.iter().all(|a| a.text.is_none());
 
         if truth != pred {
             *confusions
@@ -466,7 +469,10 @@ fn main() {
                 dir_fn += 1;
             }
         }
-        if row.direction == "outbound" && row.recipient_role == "alone_to" && pred == "you_asked_them" {
+        if row.direction == "outbound"
+            && row.recipient_role == "alone_to"
+            && pred == "you_asked_them"
+        {
             self_sent_fp += 1;
         }
         if truth == "you_asked_them" && pred == "you_promised" {

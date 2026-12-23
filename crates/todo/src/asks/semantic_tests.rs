@@ -493,15 +493,11 @@ fn conversational_promises_and_personal_nudges_separate_from_automated_notices()
         );
     }
 
-    for body in [
-        "Hi Owner, reminder about the staging link so we can share it.",
+    assert!(answers(&judge(
         "Yes, I like it. Let's have the wider team test and share their thoughts too!",
-    ] {
-        assert!(
-            answers(&judge(body, false)).contains(&AskAnswer::AsksYou),
-            "{body}"
-        );
-    }
+        false
+    ))
+    .contains(&AskAnswer::AsksYou));
 
     let expiring = judge(
         "One or more of your personal access tokens will expire in 7 days or less.",
@@ -620,10 +616,7 @@ fn real_world_html_bills_security_sections_and_inline_quotes_stay_clean() {
     );
     assert!(answers(&overdue_bill).contains(&AskAnswer::AsksYou));
 
-    let renew_notice = judge_auto(
-        "Keep listening",
-        "Renew by 13 October to keep listening.",
-    );
+    let renew_notice = judge_auto("Keep listening", "Renew by 13 October to keep listening.");
     assert!(answers(&renew_notice).contains(&AskAnswer::AsksYou));
 
     let activate_notice = judge_auto(
@@ -644,27 +637,21 @@ fn real_world_html_bills_security_sections_and_inline_quotes_stay_clean() {
     );
     assert!(!answers(&security_suspension).contains(&AskAnswer::AsksYou));
 
-    assert!(
-        !answers(&judge(
-            "Book a free consultation call to discuss your upgrade.",
-            false
-        ))
-        .contains(&AskAnswer::AsksYou)
-    );
-    assert!(
-        !answers(&judge(
-            "Would you like me to send over the referral link?",
-            false
-        ))
-        .contains(&AskAnswer::AsksYou)
-    );
-    assert!(
-        !answers(&judge(
-            "The form was submitted. Please let me know if you have any other question.",
-            false
-        ))
-        .contains(&AskAnswer::AsksYouToReply)
-    );
+    assert!(!answers(&judge(
+        "Book a free consultation call to discuss your upgrade.",
+        false
+    ))
+    .contains(&AskAnswer::AsksYou));
+    assert!(!answers(&judge(
+        "Would you like me to send over the referral link?",
+        false
+    ))
+    .contains(&AskAnswer::AsksYou));
+    assert!(!answers(&judge(
+        "The form was submitted. Please let me know if you have any other question.",
+        false
+    ))
+    .contains(&AskAnswer::AsksYouToReply));
     assert!(
         !answers(&judge(
             "I will be available On Dec 9, 2026, at 23:55, Alex <alex@example.com> wrote: Please confirm you are able to make it.",
@@ -672,25 +659,19 @@ fn real_world_html_bills_security_sections_and_inline_quotes_stay_clean() {
         ))
         .contains(&AskAnswer::AsksYouToReply)
     );
-    assert!(
-        answers(&judge(
-            "Thanks Owner, please send it to finance@example.com feel free to copy me in.",
-            false
-        ))
-        .contains(&AskAnswer::AsksYou)
-    );
-    assert!(
-        answers(&judge(
-            "Please confirm if you have the documentation ready.",
-            false
-        ))
-        .contains(&AskAnswer::AsksYouToReply)
-    );
-    assert!(
-        answers(&judge(
-            "One question for clarity: is this intended to be client-facing?",
-            false
-        ))
-        .contains(&AskAnswer::AsksYouToReply)
-    );
+    assert!(answers(&judge(
+        "Thanks Owner, please send it to finance@example.com feel free to copy me in.",
+        false
+    ))
+    .contains(&AskAnswer::AsksYou));
+    assert!(answers(&judge(
+        "Please confirm if you have the documentation ready.",
+        false
+    ))
+    .contains(&AskAnswer::AsksYouToReply));
+    assert!(answers(&judge(
+        "One question for clarity: is this intended to be client-facing?",
+        false
+    ))
+    .contains(&AskAnswer::AsksYouToReply));
 }

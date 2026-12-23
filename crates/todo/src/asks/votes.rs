@@ -47,7 +47,10 @@ pattern!(
     r"(?i)(?:^if(?-u:\b)|(?-u:\b)(?:might|maybe|perhaps|would have|could have|(?:don't|do not) hesitate to|should you (?:have|need|wish|want|require)|in case (?:of|you|it|they|this|that))(?-u:\b)|(?-u:\b)let (?:me|us) know if you have (?:any )?(?:other |further |additional |more )?(?:questions?|queries|concerns)(?-u:\b))"
 );
 pattern!(FEEL_FREE, r"(?i)(?-u:\b)feel free to(?-u:\b)");
-pattern!(PLEASE_FEEL_FREE, r"(?i)(?-u:\b)(?:please|kindly)\s+feel free to(?-u:\b)");
+pattern!(
+    PLEASE_FEEL_FREE,
+    r"(?i)(?-u:\b)(?:please|kindly)\s+feel free to(?-u:\b)"
+);
 pattern!(
     NONPAYMENT_CONSEQUENCE,
     r"(?i)(?-u:\b)(?:if we (?:don['\u{2019}]t|do not) receive|unless we receive)\s+(?:your )?payment(?-u:\b)"
@@ -185,10 +188,6 @@ pattern!(
 pattern!(
     EXPIRING_CREDENTIAL,
     r"(?i)(?-u:\b)(?:personal access tokens?|access tokens?|api (?:keys?|tokens?)|ssh keys?|deploy keys?|(?:ssl|tls) certificates?|oauth (?:tokens?|apps?)|signing (?:keys?|certificates?)|client secrets?)\s+(?:will expire|is expiring|are expiring|expires?\s+in)(?-u:\b)"
-);
-pattern!(
-    PERSONAL_REMINDER,
-    r"(?i)(?-u:\b)(?:just a (?:quick |gentle |friendly )?)?reminder\s+(?:on|in|about|for|regarding|to|:)\s+\S+"
 );
 pattern!(
     PERSONAL_LETS,
@@ -415,9 +414,8 @@ pub(super) fn label(
         )];
     }
     let wh_question = text.ends_with('?') && WH_CLAUSE_QUESTION.is_match(text);
-    let let_me_promise = !automated
-        && input.reply_capable
-        && LET_ME_PROMISE.is_match(text.trim_start());
+    let let_me_promise =
+        !automated && input.reply_capable && LET_ME_PROMISE.is_match(text.trim_start());
     let shipping_notice =
         ORDER_SHIPPING_NOTICE.is_match(text) || ORDER_SHIPPING_NOTICE.is_match(input.subject);
     let state = if CANCELLED.is_match(text) {
@@ -597,7 +595,9 @@ pub(super) fn label(
             }
             let verb_promise = !shipping_notice
                 && !REQUEST.is_match(verb_prefix)
-                && (PROMISE.find(action_text).is_some_and(|m| m.start() <= start)
+                && (PROMISE
+                    .find(action_text)
+                    .is_some_and(|m| m.start() <= start)
                     || (!REQUEST.is_match(action_text) && inherited_promise(prefix)));
             let Some((act, action_actor, declined)) = action_speech(
                 verb_prefix,
@@ -655,10 +655,7 @@ pub(super) fn label(
             ));
         }
     }
-    if promise
-        && !REQUEST.is_match(action_text)
-        && PAY_PROMISE.is_match(text)
-    {
+    if promise && !REQUEST.is_match(action_text) && PAY_PROMISE.is_match(text) {
         votes.push(vote(
             "promise_pay",
             Act::Commitment,
@@ -730,7 +727,7 @@ pub(super) fn label(
         && input.reply_capable
         && !facts.owner_authored
         && actor == Actor::Owner
-        && (PERSONAL_REMINDER.is_match(action_text) || PERSONAL_LETS.is_match(action_text))
+        && PERSONAL_LETS.is_match(action_text)
     {
         votes.push(vote(
             "personal_nudge",
@@ -914,15 +911,13 @@ fn actor(text: &str, prefix: &str, facts: &AskFacts, input: &AskInput<'_>) -> Ac
                     .split_whitespace()
                     .next()
                     .is_some_and(|first| first.eq_ignore_ascii_case(part))
-                || part
-                    .split_whitespace()
-                    .any(|token| {
-                        own.eq_ignore_ascii_case(token)
-                            || own
-                                .split_whitespace()
-                                .next()
-                                .is_some_and(|first| first.eq_ignore_ascii_case(token))
-                    })
+                || part.split_whitespace().any(|token| {
+                    own.eq_ignore_ascii_case(token)
+                        || own
+                            .split_whitespace()
+                            .next()
+                            .is_some_and(|first| first.eq_ignore_ascii_case(token))
+                })
         };
         let matches_name = |own: &str| {
             name.split(" and ")
@@ -1142,7 +1137,9 @@ fn mentioned_owner(text: &str, prefix: &str, facts: &AskFacts) -> bool {
 fn conditional_scope(text: &str) -> bool {
     let feel_free_conditional = FEEL_FREE.find(text).is_some_and(|ff| {
         PLEASE_FEEL_FREE.is_match(text)
-            || !REQUEST.find(text).is_some_and(|req| req.end() <= ff.start())
+            || !REQUEST
+                .find(text)
+                .is_some_and(|req| req.end() <= ff.start())
     });
     CONDITIONAL.is_match(text)
         || feel_free_conditional

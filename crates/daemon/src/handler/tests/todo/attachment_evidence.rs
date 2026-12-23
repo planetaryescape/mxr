@@ -48,7 +48,12 @@ async fn downloaded_invoice_attachment_invalidates_asks_and_populates_payment_de
     let candidates = fx
         .state
         .store
-        .todo_attachments_to_fetch(Some(std::slice::from_ref(&id)), now - Duration::days(7), 1024 * 1024, 4)
+        .todo_attachments_to_fetch(
+            Some(std::slice::from_ref(&id)),
+            now - Duration::days(7),
+            1024 * 1024,
+            4,
+        )
         .await
         .unwrap();
     assert_eq!(candidates.len(), 1);
@@ -104,8 +109,14 @@ Payment reference: 40018873
     assert!(row.due_at.is_some());
 
     let fields = FieldSources::from_json(&row.field_sources);
-    assert_eq!(fields.get("amount").unwrap().source, FieldSource::Attachment);
-    assert_eq!(fields.get("due_at").unwrap().source, FieldSource::Attachment);
+    assert_eq!(
+        fields.get("amount").unwrap().source,
+        FieldSource::Attachment
+    );
+    assert_eq!(
+        fields.get("due_at").unwrap().source,
+        FieldSource::Attachment
+    );
     assert_eq!(
         fields.get("attachment").unwrap().evidence.as_deref(),
         Some("invoice-4402.txt")

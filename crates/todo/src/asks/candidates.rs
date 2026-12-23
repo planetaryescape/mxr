@@ -315,9 +315,11 @@ where
         else {
             continue;
         };
-        if !facts.dates.iter().any(|date| {
-            inside(zone, unit, date.zone, &date.span) && date.span.end <= matched.start
-        }) {
+        if !facts
+            .dates
+            .iter()
+            .any(|date| inside(zone, unit, date.zone, &date.span) && date.span.end <= matched.start)
+        {
             continue;
         }
         if let Some(date) = resolve_due_match(
@@ -349,7 +351,9 @@ where
         let Some(whole) = captures.get(0) else {
             continue;
         };
-        let phrase = captures.name("in_rel").map_or(whole.as_str(), |m| m.as_str());
+        let phrase = captures
+            .name("in_rel")
+            .map_or(whole.as_str(), |m| m.as_str());
         if let Some(at) = mxr_core::natural_time::due_words(
             &text,
             phrase,

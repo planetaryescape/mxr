@@ -33,14 +33,14 @@ git init -q
 git config user.email "ci@example.test"
 git config user.name "CI"
 
-mkdir -p scripts src crates/web/src docs .github/workflows
+mkdir -p scripts src core/web/src docs .github/workflows
 cp "${root}/scripts/release_change_scope.sh" scripts/release_change_scope.sh
 cp "${root}/release-please-config.json" release-please-config.json
 touch .github/workflows/release-please.yml
 touch scripts/v1_launch_proof.sh scripts/v1_launch_proof_cleanup.sh scripts/verify-mailmerge-outcomes.py scripts/s08c_headless_smoke.py scripts/verify-archive-recovery.py
 cat > Cargo.toml <<'EOF'
 [workspace]
-members = ["crates/web"]
+members = ["core/web"]
 
 [workspace.package]
 version = "0.1.0"
@@ -55,7 +55,7 @@ EOF
 cat > src/main.rs <<'EOF'
 fn main() {}
 EOF
-cat > crates/web/src/lib.rs <<'EOF'
+cat > core/web/src/lib.rs <<'EOF'
 pub fn web() {}
 EOF
 cat > docs/notes.md <<'EOF'
@@ -64,7 +64,7 @@ EOF
 commit_all "baseline"
 baseline="$(git rev-parse HEAD)"
 
-echo "pub fn web_changed() {}" >> crates/web/src/lib.rs
+echo "pub fn web_changed() {}" >> core/web/src/lib.rs
 commit_all "rust: touch web"
 output="$(bash scripts/release_change_scope.sh "${baseline}" HEAD)"
 assert_output "${output}" "cli_changed=true"

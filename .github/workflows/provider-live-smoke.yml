@@ -29,7 +29,7 @@ jobs:
   # so it does not run on schedule by default — credentials are supplied
   # explicitly when the maintainer wants to gate a release on a real-API run.
   # The 0.4.52 label-id regression would have been caught here. See
-  # crates/daemon/tests/integration/live_gmail_e2e.rs for what is covered.
+  # core/daemon/tests/integration/live_gmail_e2e.rs for what is covered.
   live-gmail-e2e:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04

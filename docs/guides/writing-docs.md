@@ -69,12 +69,12 @@ Keep generated CLI pages ignored; edit their inputs, not the generated pages.
 
 | Surface | Source of truth | Doc page |
 |---|---|---|
-| CLI commands & flags | `crates/cli/src/cli/` | Auto-generated `site/src/content/docs/reference/cli/<cmd>.md` |
+| CLI commands & flags | `core/cli/src/cli/` | Auto-generated `site/src/content/docs/reference/cli/<cmd>.md` |
 | CLI examples | `site/scripts/generate-cli-reference.mjs` `COMMAND_EXAMPLES` map and `site/scripts/cli-reference-examples.json` | Same |
-| Config keys | `crates/config/src/types.rs` | Hand-written `site/src/content/docs/reference/config.md` |
-| IPC | `crates/protocol/src/types.rs` | Hand-written `site/src/content/docs/reference/json-output.md` + OpenAPI dump |
-| Search operators | `mail-query` crate + mxr custom filters in `crates/search/src/lib.rs` | Hand-written `site/src/content/docs/guides/search.md` + `reference/cli/concepts.md` |
-| Keybindings | `crates/tui/src/keys.rs` + `keys.toml` | Hand-written `site/src/content/docs/reference/keybindings.md` |
+| Config keys | `core/config/src/types.rs` | Hand-written `site/src/content/docs/reference/config.md` |
+| IPC | `core/protocol/src/types.rs` | Hand-written `site/src/content/docs/reference/json-output.md` + OpenAPI dump |
+| Search operators | `mail-query` crate + mxr custom filters in `core/search/src/lib.rs` | Hand-written `site/src/content/docs/guides/search.md` + `reference/cli/concepts.md` |
+| Keybindings | `core/tui/src/keys.rs` + `keys.toml` | Hand-written `site/src/content/docs/reference/keybindings.md` |
 
 The JSON examples are shared by the generator and a clap-only test in
 `cli_help`. That test parses the commands without executing them. To check
@@ -324,9 +324,9 @@ generated from `--help` snapshots. **Never hand-edit pages there.**
 
 To change a CLI page:
 
-1. Add or change the flag in `crates/cli/src/cli/`.
+1. Add or change the flag in `core/cli/src/cli/`.
 2. Run the daemon test suite (`scripts/cargo-test -p mxr --test integration cli_help::`).
-3. Accept the new snapshot (`crates/daemon/tests/integration/snapshots/integration__cli_help__*.snap`).
+3. Accept the new snapshot (`core/daemon/tests/integration/snapshots/integration__cli_help__*.snap`).
 4. Edit `site/scripts/generate-cli-reference.mjs` if the
    `COMMAND_EXAMPLES` map needs new examples.
 5. `cd site && npm run generate`.
@@ -463,7 +463,7 @@ it with a "we'll fix it later."
 | Doc-site framework config | `site/astro.config.mjs` | Anyone adding a new section to the sidebar |
 | CLI-reference generator | `site/scripts/generate-cli-reference.mjs` | Anyone adding a new CLI command |
 | Doc validator | `site/scripts/validate-docs.mjs` | Run by CI; do not bypass |
-| CLI help snapshots | `crates/daemon/tests/integration/snapshots/integration__cli_help__*.snap` | Regenerate with `cargo test cli_help` and accept |
+| CLI help snapshots | `core/daemon/tests/integration/snapshots/integration__cli_help__*.snap` | Regenerate with `cargo test cli_help` and accept |
 
 The site builds with `cd site && npm run build`. The build itself runs
 `npm run generate` (CLI reference), `npm run validate` (content and schema

@@ -55,7 +55,7 @@ for _ in $(seq 120); do
 done
 ```
 
-Match the time of each burst to the sync entries in the daemon log, or to the loop offsets in [`loops.rs`](../../crates/daemon/src/loops.rs). Then count the reads of the suspected query on a private copy of the database. Put the query in `query.sql`. The cache size matches a daemon reader, and the filter keeps mail out of the output.
+Match the time of each burst to the sync entries in the daemon log, or to the loop offsets in [`loops.rs`](../../core/daemon/src/loops.rs). Then count the reads of the suspected query on a private copy of the database. Put the query in `query.sql`. The cache size matches a daemon reader, and the filter keeps mail out of the output.
 
 ```sh
 sqlite3 copy.db <<'SQL' | grep 'Page cache misses'

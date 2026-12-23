@@ -3,7 +3,7 @@
     "target": "ES2022",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"],
-    "typeRoots": ["./node_modules/@types", "../../apps/web/node_modules/@types"],
+    "typeRoots": ["./node_modules/@types", "../../clients/web/node_modules/@types"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,

@@ -213,7 +213,7 @@ if members:
     }
     manifests.extend(sorted(member_manifests))
 else:
-    manifests.extend(sorted((ROOT / "crates").glob("*/Cargo.toml")))
+    manifests.extend(sorted((ROOT / "core").glob("*/Cargo.toml")))
 
 loaded = [
     (path, root_data if path == root_manifest else tomllib.loads(path.read_text()))

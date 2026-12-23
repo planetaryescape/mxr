@@ -1,0 +1,18 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Ensure one canonical local reply draft exists for the message's conversation
+
+Usage: mxr drafts reply [OPTIONS] <MESSAGE_ID>
+
+Arguments:
+  <MESSAGE_ID>
+
+Options:
+      --all
+      --single
+      --dry-run            Preview the selected or newly prepared draft without saving it
+      --account <ACCOUNT>
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

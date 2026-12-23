@@ -191,7 +191,7 @@ with your `keys.toml` remaps.
 - On any conversation, `X` then `e` files it in Records. **Pass to a mode** in
   the palette shows the card it would file first, and `Enter` files it.
 
-<!-- tui-keys:start (generated from crates/keymap/keymap.toml; run UPDATE_KEYMAP=1 cargo test -p mxr-keymap) -->
+<!-- tui-keys:start (generated from core/keymap/keymap.toml; run UPDATE_KEYMAP=1 cargo test -p mxr-keymap) -->
 
 ### Everywhere in mail
 
@@ -1619,7 +1619,7 @@ Any other key works as usual and leaves the question for later.
 ## Web app
 
 The web app shares the TUI's default mail shortcuts. One dispatcher reads every key
-from the shared action registry (`apps/web/src/lib/actions/`), so these
+from the shared action registry (`clients/web/src/lib/actions/`), so these
 tables, the in-app help (`?`), the command palette and **Settings →
 Keybindings** always agree. Where the web deliberately differs from the TUI,
 the note says why, and the key definition's check fails if the two clients

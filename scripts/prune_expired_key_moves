@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deletes the moved-key notices this version ignores (blueprint 35, D171):
-# every [[action.moved]] entry in crates/keymap/keymap.toml whose `until`
+# every [[action.moved]] entry in core/keymap/keymap.toml whose `until`
 # the workspace version has reached, and a TUI action left with no binding
 # once they go. Then regenerates the files written from the definition and
 # checks the result.

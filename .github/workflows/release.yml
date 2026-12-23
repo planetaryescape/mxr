@@ -167,7 +167,7 @@ jobs:
           fi
 
       - name: Build web SPA
-        working-directory: apps/web
+        working-directory: clients/web
         run: npm ci && npm run build
 
       - name: Build (cross)

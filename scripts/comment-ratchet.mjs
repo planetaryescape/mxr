@@ -104,11 +104,11 @@ export function rustComments(src, literal = () => {}) {
 let ts;
 function typescript() {
   if (!ts) {
-    const require = createRequire(join(repo, 'apps/web/package.json'));
+    const require = createRequire(join(repo, 'clients/web/package.json'));
     try {
       ts = require('typescript');
     } catch {
-      throw new Error('comment-ratchet needs TypeScript: run `npm ci` in apps/web first.');
+      throw new Error('comment-ratchet needs TypeScript: run `npm ci` in clients/web first.');
     }
   }
   return ts;

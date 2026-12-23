@@ -3,8 +3,8 @@ Workspace {
         "sdks/blood"
         "sdks/blood/live_test"
         "sdks/conformance/drivers/blood"
-        "apps/blood-todos/shared"
-        "apps/blood-todos/native"
-        "apps/blood-todos/web"
+        "clients/blood-todos/shared"
+        "clients/blood-todos/native"
+        "clients/blood-todos/web"
     ]
 }

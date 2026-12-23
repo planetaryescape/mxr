@@ -11,10 +11,10 @@ the [architecture map](../ARCHITECTURE.md) for code ownership.
 | If you need to… | Start here |
 |---|---|
 | Try a workflow with sample mail | [Quick start](../site/src/content/docs/getting-started/quick-start.md) |
-| Add a script or client | [Automation contract](../site/src/content/docs/guides/automation-contract.md), [HTTP bridge](../site/src/content/docs/reference/bridge.md) and [daemon requests](../crates/protocol/src/lib.rs) |
+| Add a script or client | [Automation contract](../site/src/content/docs/guides/automation-contract.md), [HTTP bridge](../site/src/content/docs/reference/bridge.md) and [daemon requests](../core/protocol/src/lib.rs) |
 | Give an agent access | [Agent quick start](../site/src/content/docs/getting-started/agent-quick-start.md), [CLI skill](../packaging/agent-skill/mxr/SKILL.md) and [MCP tools](../site/src/content/docs/reference/mcp.md) |
 | Understand the mail views | [Now and the five modes](../site/src/content/docs/guides/your-day.md) |
-| Add a provider or transport | [Provider traits](../crates/core/src/provider.rs) and [transport adapters](./transport-adapters/README.md) |
+| Add a provider or transport | [Provider traits](../core/core/src/provider.rs) and [transport adapters](./transport-adapters/README.md) |
 | Change a public guide | [Writing docs](./guides/writing-docs.md) and [contributor checks](../CONTRIBUTING.md) |
 
 Public guides live in [the site source](../site/src/content/docs/) and appear
@@ -36,7 +36,7 @@ For the reasons behind a design, read the [decision log](./blueprint/15-decision
 | Local view performance | [mail-view-performance-2026-10-26.md](./research/mail-view-performance-2026-10-26.md) | Real-mailbox latency findings and a read-only benchmark. |
 | Calendar email | [calendar-email/README.md](./calendar-email/README.md) | Meeting invitations, design notes and implementation history. |
 | Implementation journey | [implementation-journey.md](./implementation-journey.md) | Historical phased delivery, superseded plans, bridge/semantic context, future reauth + distro packaging. |
-| Web app | [web-app.md](./web-app.md) | Maintainer notes and implemented behavior for `apps/web/`. |
+| Web app | [web-app.md](./web-app.md) | Maintainer notes and implemented behavior for `clients/web/`. |
 | Vision | [vision.md](./vision.md) | Where the product thesis now lives, plus maintainer notes for the completed delight-plan work. |
 | Reference | [reference/](./reference/) | Rust, email standards, tokio, and provider filing references. |
 | Articles | [articles/](./articles/) | Essays. |

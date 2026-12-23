@@ -3,7 +3,7 @@
 For the current client contract, see [Transports](../blueprint/20-transports.md)
 and [Pair a remote mailbox](../../site/src/content/docs/guides/remote-mailbox.md).
 The [client](../../sdks/rust/src/selected_daemon.rs) checks the host's
-[IPC protocol version](../../crates/protocol/src/lib.rs) when it connects.
+[IPC protocol version](../../core/protocol/src/lib.rs) when it connects.
 Version numbers below describe the original rollout.
 
 Goal: make the daemon's client transport pluggable — Unix socket today, TCP/stdio/community transports tomorrow — without destabilizing the protocol, the daemon, or the clients.

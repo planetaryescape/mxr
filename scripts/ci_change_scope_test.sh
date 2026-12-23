@@ -41,15 +41,15 @@ cd "$tmp/repo"
 git init -q
 git config user.email ci@example.test
 git config user.name 'CI test'
-mkdir -p scripts src apps/web/src crates/web/src crates/protocol/src crates/provider-fake/src \
-  crates/daemon/src crates/tui/src crates/config/src crates/llm/src site .github/workflows
+mkdir -p scripts src clients/web/src core/web/src core/protocol/src core/provider-fake/src \
+  core/daemon/src core/tui/src core/config/src core/llm/src site .github/workflows
 cp "$root/scripts/ci_change_scope.sh" scripts/ci_change_scope.sh
 cp "$root/scripts/ci_change_scope_test.sh" scripts/ci_change_scope_test.sh
 cp "$root/scripts/ci_workflow_test.sh" scripts/ci_workflow_test.sh
 touch .github/workflows/ci.yml .github/workflows/openapi-conformance.yml \
-  .github/workflows/release.yml src/main.rs apps/web/src/app.ts crates/web/src/lib.rs \
-  crates/protocol/src/lib.rs crates/provider-fake/src/lib.rs crates/daemon/src/lib.rs \
-  crates/tui/src/lib.rs crates/config/src/lib.rs crates/llm/src/lib.rs Cargo.toml site/index.md
+  .github/workflows/release.yml src/main.rs clients/web/src/app.ts core/web/src/lib.rs \
+  core/protocol/src/lib.rs core/provider-fake/src/lib.rs core/daemon/src/lib.rs \
+  core/tui/src/lib.rs core/config/src/lib.rs core/llm/src/lib.rs Cargo.toml site/index.md
 commit_all baseline
 baseline="$(git rev-parse HEAD)"
 
@@ -58,25 +58,25 @@ commit_all 'Rust-only change'
 assert_scope push "$baseline" HEAD true false false false false
 
 reset_fixture
-echo web >apps/web/src/app.ts
+echo web >clients/web/src/app.ts
 commit_all 'web-only change'
 assert_scope push "$baseline" HEAD false true true false false
 
 reset_fixture
-echo protocol >crates/protocol/src/lib.rs
+echo protocol >core/protocol/src/lib.rs
 commit_all 'protocol change'
 assert_scope pull_request "$baseline" HEAD true true false false false false true true
 
 # The full-set classifier eval runs for the code that decides a graded
 # answer: the demo generator, the detectors, the daemon's post-sync
 # classification and the eval itself.
-for classifier_path in crates/provider-fake/src/lib.rs crates/provider-fake/src/fixtures/scenarios/bulk.rs \
-  crates/todo/src/detect.rs crates/reader/src/lib.rs crates/daemon/src/loops.rs \
-  crates/daemon/src/handler/todos.rs crates/daemon/src/handler/reading/mod.rs \
-  crates/daemon/src/handler/arrival_placement.rs crates/daemon/src/handler/arrival_rules.rs \
-  crates/daemon/src/handler/sender_context.rs crates/daemon/src/handler/todo_timing.rs \
-  crates/daemon/src/handler/mode_marks.rs crates/daemon/src/handler/update_schedule.rs \
-  crates/daemon/src/handler/arrivals.rs crates/daemon/src/handler/tests/classify_eval_full.rs; do
+for classifier_path in core/provider-fake/src/lib.rs core/provider-fake/src/fixtures/scenarios/bulk.rs \
+  core/todo/src/detect.rs core/reader/src/lib.rs core/daemon/src/loops.rs \
+  core/daemon/src/handler/todos.rs core/daemon/src/handler/reading/mod.rs \
+  core/daemon/src/handler/arrival_placement.rs core/daemon/src/handler/arrival_rules.rs \
+  core/daemon/src/handler/sender_context.rs core/daemon/src/handler/todo_timing.rs \
+  core/daemon/src/handler/mode_marks.rs core/daemon/src/handler/update_schedule.rs \
+  core/daemon/src/handler/arrivals.rs core/daemon/src/handler/tests/classify_eval_full.rs; do
   reset_fixture
   mkdir -p "$(dirname "$classifier_path")"
   echo change >"$classifier_path"
@@ -86,11 +86,11 @@ done
 
 # Not for the rest of the daemon, its plumbing crates, or the fake
 # provider's spool and conformance helpers.
-for other_path in crates/daemon/src/lib.rs crates/daemon/src/handler/draft_compose.rs \
-  crates/daemon/src/handler/tests/classify_eval.rs crates/store/src/lib.rs \
-  crates/config/src/lib.rs crates/llm/src/lib.rs crates/provider-fake/src/spool.rs \
-  crates/daemon/src/handler/reading_item_key.rs crates/daemon/src/handler/record_amount.rs \
-  crates/todo/Cargo.toml; do
+for other_path in core/daemon/src/lib.rs core/daemon/src/handler/draft_compose.rs \
+  core/daemon/src/handler/tests/classify_eval.rs core/store/src/lib.rs \
+  core/config/src/lib.rs core/llm/src/lib.rs core/provider-fake/src/spool.rs \
+  core/daemon/src/handler/reading_item_key.rs core/daemon/src/handler/record_amount.rs \
+  core/todo/Cargo.toml; do
   reset_fixture
   mkdir -p "$(dirname "$other_path")"
   echo change >"$other_path"
@@ -117,12 +117,12 @@ commit_all 'lock file change'
 assert_scope pull_request "$baseline" HEAD true false false false false false
 
 reset_fixture
-echo tui >crates/tui/src/lib.rs
+echo tui >core/tui/src/lib.rs
 commit_all 'tui change'
 assert_scope pull_request "$baseline" HEAD true false false false false false
 
 reset_fixture
-echo web >crates/web/src/lib.rs
+echo web >core/web/src/lib.rs
 commit_all 'web crate change'
 assert_scope push "$baseline" HEAD true true false false false false true
 
@@ -143,8 +143,8 @@ commit_all 'keybindings reference change'
 assert_scope pull_request "$baseline" HEAD false true false true false
 
 reset_fixture
-mkdir -p apps/raycast/src
-echo raycast >apps/raycast/src/now.tsx
+mkdir -p clients/raycast/src
+echo raycast >clients/raycast/src/now.tsx
 commit_all 'Raycast extension change'
 assert_scope pull_request "$baseline" HEAD false true false false false
 
@@ -173,8 +173,8 @@ commit_all 'Swift SDK change'
 assert_scope pull_request "$baseline" HEAD false false false false false false true false
 
 reset_fixture
-mkdir -p apps/ios
-cat <<'EOF' >apps/ios/project.yml
+mkdir -p clients/ios
+cat <<'EOF' >clients/ios/project.yml
 name: Mxr
 settings:
   base:
@@ -184,7 +184,7 @@ commit_all 'iOS app change'
 assert_scope pull_request "$baseline" HEAD false false false false false false true false
 
 ios_base="$(git rev-parse HEAD)"
-sed -i.bak 's/"0.6.373"/"0.6.374"/' apps/ios/project.yml && rm -f apps/ios/project.yml.bak
+sed -i.bak 's/"0.6.373"/"0.6.374"/' clients/ios/project.yml && rm -f clients/ios/project.yml.bak
 commit_all 'iOS marketing version bump only'
 assert_scope pull_request "$ios_base" HEAD false false false false false false false false
 
@@ -195,14 +195,14 @@ commit_all 'Blood SDK change'
 assert_scope pull_request "$baseline" HEAD false false false false false false false true
 
 reset_fixture
-mkdir -p apps/blood-todos/native
-echo blood >apps/blood-todos/native/main.blood
+mkdir -p clients/blood-todos/native
+echo blood >clients/blood-todos/native/main.blood
 commit_all 'Blood Todos app change'
 assert_scope pull_request "$baseline" HEAD false false false false false false false true
 
 reset_fixture
-mkdir -p crates/transport/src
-echo wss >crates/transport/src/wss.rs
+mkdir -p core/transport/src
+echo wss >core/transport/src/wss.rs
 commit_all 'Transport crate change'
 assert_scope pull_request "$baseline" HEAD true false false false false false false true
 
@@ -240,27 +240,27 @@ assert_scope push "$baseline" HEAD true true false true false true true true
 
 reset_fixture
 echo rust >src/main.rs
-echo web >apps/web/src/app.ts
+echo web >clients/web/src/app.ts
 echo docs >site/index.md
 commit_all 'mixed change'
 assert_scope push "$baseline" HEAD true true true true false
 
 reset_fixture
-git rm -q apps/web/src/app.ts
+git rm -q clients/web/src/app.ts
 commit_all 'delete web path'
 assert_scope push "$baseline" HEAD false true true false false
 
 reset_fixture
-git mv site/index.md apps/web/src/renamed.md
+git mv site/index.md clients/web/src/renamed.md
 commit_all 'rename between scopes'
-if ! git diff --name-status --find-renames "$baseline" HEAD | grep -Eq '^R[0-9]+[[:space:]]+site/index\.md[[:space:]]+apps/web/src/renamed\.md$'; then
+if ! git diff --name-status --find-renames "$baseline" HEAD | grep -Eq '^R[0-9]+[[:space:]]+site/index\.md[[:space:]]+clients/web/src/renamed\.md$'; then
   echo 'rename fixture must be recognized as a rename' >&2
   exit 1
 fi
 assert_scope push "$baseline" HEAD false true true true false
 
 reset_fixture
-echo spaced >'apps/web/src/file with spaces.ts'
+echo spaced >'clients/web/src/file with spaces.ts'
 commit_all 'path with spaces'
 assert_scope push "$baseline" HEAD false true true false false
 

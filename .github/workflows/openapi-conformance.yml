@@ -5,18 +5,18 @@ on:
     branches:
       - main
     paths:
-      - "crates/web/**"
-      - "crates/compose/**"
-      - "crates/protocol/**"
-      - "crates/core/**"
+      - "core/web/**"
+      - "core/compose/**"
+      - "core/protocol/**"
+      - "core/core/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "site/public/openapi.json"
       - "sdks/ipc-schema.json"
       - "scripts/dump-ipc-schema.sh"
       - "sdks/typescript/src/generated.ts"
-      - "apps/web/scripts/gen-bridge-types.mjs"
-      - "apps/web/scripts/prepare-openapi-for-ts.mjs"
+      - "clients/web/scripts/gen-bridge-types.mjs"
+      - "clients/web/scripts/prepare-openapi-for-ts.mjs"
       - "site/scripts/dump-openapi-spec.sh"
       - "site/scripts/openapi-artifact.mjs"
       - "scripts/openapi-*.test.mjs"
@@ -26,18 +26,18 @@ on:
       - ".github/workflows/openapi-conformance.yml"
   pull_request:
     paths:
-      - "crates/web/**"
-      - "crates/compose/**"
-      - "crates/protocol/**"
-      - "crates/core/**"
+      - "core/web/**"
+      - "core/compose/**"
+      - "core/protocol/**"
+      - "core/core/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "site/public/openapi.json"
       - "sdks/ipc-schema.json"
       - "scripts/dump-ipc-schema.sh"
       - "sdks/typescript/src/generated.ts"
-      - "apps/web/scripts/gen-bridge-types.mjs"
-      - "apps/web/scripts/prepare-openapi-for-ts.mjs"
+      - "clients/web/scripts/gen-bridge-types.mjs"
+      - "clients/web/scripts/prepare-openapi-for-ts.mjs"
       - "site/scripts/dump-openapi-spec.sh"
       - "site/scripts/openapi-artifact.mjs"
       - "scripts/openapi-*.test.mjs"
@@ -77,7 +77,7 @@ jobs:
 
       - name: Verify openapi.json snapshot
         # Insta snapshot of /api/v1/openapi.json metadata + schema names is
-        # committed at crates/web/src/snapshots/. Drift fails this step.
+        # committed at core/web/src/snapshots/. Drift fails this step.
         run: cargo test -p mxr-web --lib openapi_spec_snapshot
 
   spec-lint:
@@ -103,12 +103,12 @@ jobs:
       - name: Verify generated TypeScript SDK types freshness
         run: |
           set -euo pipefail
-          npm --prefix apps/web ci --ignore-scripts
+          npm --prefix clients/web ci --ignore-scripts
           tmp_spec="${RUNNER_TEMP}/openapi-ts.json"
           tmp_gen="${RUNNER_TEMP}/generated.ts"
-          node apps/web/scripts/prepare-openapi-for-ts.mjs site/public/openapi.json "${tmp_spec}"
-          npx --prefix apps/web openapi-typescript "${tmp_spec}" --output "${tmp_gen}" --default-non-nullable false
-          npx --prefix apps/web prettier --tab-width 4 --write "${tmp_gen}"
+          node clients/web/scripts/prepare-openapi-for-ts.mjs site/public/openapi.json "${tmp_spec}"
+          npx --prefix clients/web openapi-typescript "${tmp_spec}" --output "${tmp_gen}" --default-non-nullable false
+          npx --prefix clients/web prettier --tab-width 4 --write "${tmp_gen}"
           diff -u sdks/typescript/src/generated.ts "${tmp_gen}"
 
       - name: Test artifact freshness and atomic generation

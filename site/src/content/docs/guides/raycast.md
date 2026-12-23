@@ -80,7 +80,7 @@ is unavailable, start mxr, check the data folder and choose **Retry**.
 By default, the cards hide names, subjects and task titles. To show names
 in **Your Turn** or task titles in **Due Soon**, press **⌘K**, choose
 **Configure Widget** and turn on the detail you want. Raycast saves any
-details you show. [See all three widgets with sample mail](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/media/widgets.jpg).
+details you show. [See all three widgets with sample mail](https://github.com/planetaryescape/mxr/blob/main/clients/raycast/media/widgets.jpg).
 
 ## Opening Raycast syncs your mail
 
@@ -302,8 +302,8 @@ If a saved remote connection is invalid, revoked, expired, unreachable or points
 ## Install from source
 
 To work on the extension, use Node.js 24 and follow the
-[development guide](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/DEVELOPMENT.md)
-to install the dependencies. Run `npm run dev` in `apps/raycast` to import
+[development guide](https://github.com/planetaryescape/mxr/blob/main/clients/raycast/DEVELOPMENT.md)
+to install the dependencies. Run `npm run dev` in `clients/raycast` to import
 the commands and widgets into Raycast. They stay in Raycast after you stop
 the development server.
 

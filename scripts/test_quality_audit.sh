@@ -36,7 +36,7 @@ trap 'rm -f "$tmp_files"' EXIT
 
 if [[ "$CHANGED_ONLY" -eq 1 ]]; then
   git diff --name-only "$BASE_REF"...HEAD \
-    | { rg '^(crates|tests)/.*\.rs$|^apps/web/src/.*\.test\.(ts|tsx)$|^apps/web/e2e/.*\.spec\.ts$' || true; } \
+    | { rg '^(core|tests)/.*\.rs$|^clients/web/src/.*\.test\.(ts|tsx)$|^clients/web/e2e/.*\.spec\.ts$' || true; } \
     | while read -r f; do
         if [[ -f "$f" ]] && rg -q '#\[(tokio::test|test)\]|\b(test|it)\(' "$f"; then
           echo "$f"
@@ -45,17 +45,17 @@ if [[ "$CHANGED_ONLY" -eq 1 ]]; then
     | sort -u > "$tmp_files"
 else
   search_roots=()
-  [[ -d "crates" ]] && search_roots+=("crates")
+  [[ -d "core" ]] && search_roots+=("core")
   [[ -d "tests" ]] && search_roots+=("tests")
-  [[ -d "apps/web/src" ]] && search_roots+=("apps/web/src")
-  [[ -d "apps/web/e2e" ]] && search_roots+=("apps/web/e2e")
+  [[ -d "clients/web/src" ]] && search_roots+=("clients/web/src")
+  [[ -d "clients/web/e2e" ]] && search_roots+=("clients/web/e2e")
   if [[ "${#search_roots[@]}" -eq 0 ]]; then
     echo "no Rust or web test roots found" >&2
     exit 1
   fi
   { rg -l '#\[(tokio::test|test)\]|\b(test|it)\(' "${search_roots[@]}" || true; } \
     | rg '\.(rs|ts|tsx)$' \
-    | rg '^crates/|^tests/|^apps/web/src/.*\.test\.(ts|tsx)$|^apps/web/e2e/.*\.spec\.ts$' \
+    | rg '^core/|^tests/|^clients/web/src/.*\.test\.(ts|tsx)$|^clients/web/e2e/.*\.spec\.ts$' \
     | rg -v '/node_modules/' \
     | sort -u > "$tmp_files"
 fi
@@ -107,9 +107,9 @@ score_action() {
 test_area() {
   local file="$1"
   case "$file" in
-    crates/*) cut -d/ -f2 <<< "$file" ;;
-    apps/web/src/*) echo "web-src" ;;
-    apps/web/e2e/*) echo "web-e2e" ;;
+    core/*) cut -d/ -f2 <<< "$file" ;;
+    clients/web/src/*) echo "web-src" ;;
+    clients/web/e2e/*) echo "web-e2e" ;;
     tests/*) echo "workspace-tests" ;;
     *) echo "other" ;;
   esac

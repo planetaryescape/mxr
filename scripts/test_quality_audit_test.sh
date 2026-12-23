@@ -24,17 +24,17 @@ git init -q
 git config user.email "ci@example.test"
 git config user.name "CI"
 
-mkdir -p scripts crates/demo/src apps/web/src
+mkdir -p scripts core/demo/src clients/web/src
 cp "${root}/scripts/test_quality_audit.sh" scripts/test_quality_audit.sh
 
-cat > crates/demo/src/lib.rs <<'EOF'
+cat > core/demo/src/lib.rs <<'EOF'
 #[test]
 fn accepts_anything() {
     assert!(true);
 }
 EOF
 
-cat > apps/web/src/Widget.test.tsx <<'EOF'
+cat > clients/web/src/Widget.test.tsx <<'EOF'
 import { expect, test, vi } from "vitest";
 
 vi.mock("./api", () => ({ load: vi.fn() }));
@@ -55,7 +55,7 @@ if bash scripts/test_quality_audit.sh --strict >"${strict_fail_out}" 2>&1; then
 fi
 assert_contains "$(cat "${strict_fail_out}")" "strict mode failed"
 
-cat > crates/demo/src/lib.rs <<'EOF'
+cat > core/demo/src/lib.rs <<'EOF'
 pub fn classify_count(count: usize) -> &'static str {
     if count == 0 {
         "empty"
@@ -74,7 +74,7 @@ fn classify_count_distinguishes_empty_normal_and_overflow_cases() {
 }
 EOF
 
-rm -f apps/web/src/Widget.test.tsx
+rm -f clients/web/src/Widget.test.tsx
 bash scripts/test_quality_audit.sh --strict >"${strict_pass_out}"
 assert_contains "$(cat "${strict_pass_out}")" "Wrote target/test-quality/audit.md"
 

@@ -144,9 +144,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: clients/web/package-lock.json
       - name: Install TypeScript and esbuild tooling
-        working-directory: apps/web
+        working-directory: clients/web
         run: npm ci --ignore-scripts
       - name: Build, typecheck, test, bundle, and lint package
         run: bash scripts/check-mxr-sdk.sh

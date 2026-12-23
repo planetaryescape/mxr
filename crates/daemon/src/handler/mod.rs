@@ -3136,12 +3136,15 @@ pub(crate) async fn materialize_attachment_capped(
     let file = tokio::spawn(async move {
         let _materialization = materialization;
         let file = save_attachment(&store, &message_id, attachment, &target_dir, &bytes).await?;
-        if let Err(error) = semantic
-            .enqueue_ingest_messages(std::slice::from_ref(&message_id))
-            .await
-        {
-            tracing::warn!(%error, "semantic reindex of downloaded attachment failed to enqueue");
-        }
+        drop(_materialization);
+        tokio::spawn(async move {
+            if let Err(error) = semantic
+                .enqueue_ingest_messages(std::slice::from_ref(&message_id))
+                .await
+            {
+                tracing::warn!(%error, "semantic reindex of downloaded attachment failed to enqueue");
+            }
+        });
         Ok::<_, mxr_core::MxrError>(file)
     })
     .await
@@ -3269,7 +3272,6 @@ async fn save_attachment(
         .map_err(|error| mxr_core::MxrError::Store(error.to_string()))?;
     if !recorded {
         drop(unrecorded);
-        let _ = tokio::fs::remove_dir(target_dir).await;
         return Err(mxr_core::MxrError::NotFound(format!(
             "attachment {}",
             attachment.id

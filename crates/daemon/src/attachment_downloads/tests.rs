@@ -153,14 +153,14 @@ async fn one_failing_attachment_does_not_stop_the_others_and_waits_before_a_retr
 #[tokio::test]
 async fn a_rate_limit_pauses_the_account() {
     let mut fx = Fixture::synced(true).await;
-    fx.fake.rate_limit_next_attachment_fetches(1, 120);
+    fx.fake.rate_limit_next_attachment_fetches(1, 7200);
 
     fx.finish().await;
     fx.finish().await;
     assert_eq!(fx.fake.attachment_fetch_count(), 1);
     assert!(fx.downloader.retries.is_empty());
     let wait = fx.downloader.paused[&fx.account_id] - Instant::now();
-    assert!(wait > Duration::from_secs(120));
+    assert!(wait >= Duration::from_secs(7195));
 
     fx.downloader
         .paused

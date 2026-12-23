@@ -292,7 +292,10 @@ it opens without a connection.
   deletes it there. mxr cannot download attachments of mail that it deleted from
   the server before you turned this on.
 - When a message is deleted, mxr removes its files. If you delete files from the
-  cache yourself, mxr downloads them again after the next restart.
+  cache yourself, mxr downloads them again after the next restart, except for a
+  POP3 account with `leave_on_server = false`. After those attachments are
+  cached, the next sync deletes the server copy, so restarting cannot recover
+  files you delete from the cache. Keep a backup if you use that setting.
 - When [semantic search](/guides/semantic-search/) is on, the text of
   attachments downloaded by mxr is indexed. Run `mxr semantic reindex` to index
   attachments that you cached before turning this on.

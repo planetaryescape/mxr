@@ -198,8 +198,14 @@ impl Downloader {
                         .await
                         .map_err(store_error)?;
                 }
-                Err(error @ MxrError::RateLimited { .. }) => {
-                    let wait = Duration::from_secs(crate::loops::next_backoff_secs(0, &error));
+                Err(
+                    error @ MxrError::RateLimited {
+                        retry_after_secs, ..
+                    },
+                ) => {
+                    let wait = Duration::from_secs(
+                        crate::loops::next_backoff_secs(0, &error).max(retry_after_secs),
+                    );
                     self.pause(account_id, wait, &error);
                     next = Next::Idle;
                     break;

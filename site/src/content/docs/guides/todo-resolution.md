@@ -13,7 +13,9 @@ decide when to show the task again and whether to put it in catch-up.
 If the calendar app keeps the answer outside your synced mail, tick off the
 RSVP yourself.
 
-Local rules catch clear completion confirmations. A later email that proposes a new date needs the optional Commitments model, which runs only when an LLM is enabled and configured. Commitments carries your mail history, so on a model off this machine it also needs `llm.allow_cloud_relationship_data = true`. Neither path completes or retimes a task automatically; each match remains an offer for you to review. Model checks run in small background batches, so offers may appear after sync finishes. Pending checks survive a daemon restart; turning the model off pauses them until it is enabled again.
+Local rules catch clear completion confirmations on both incoming mail and your own sent replies in the same thread. Outbound checks read only your authored body text, ignore quoted history and inherited subjects, and strip a task's due phrase before matching the task object. Progress updates or future promises ("still working on it", "will send tomorrow") do not produce an offer, and a newer email stating the work has not been done supersedes an earlier pending offer.
+
+Semantic matches and proposed replacement dates need the optional Commitments model on live-arrived mail (covering both automatic stored-asks tasks and manual tasks). Backfilled mail uses local rules only. Commitments carries your mail history, so on a model off this machine it also needs `llm.allow_cloud_relationship_data = true`. Neither path completes or retimes a task automatically. Each match remains an offer for you to review. Model checks run in small background batches, so offers can appear after sync finishes. Pending checks survive a daemon restart, and turning the model off pauses them until you enable it again.
 
 ## Review a quoted message
 
@@ -71,16 +73,18 @@ mxr todos why TODO_ID --format json
 ```
 
 Check that the task is still open and that the later email concerns the same
-task. A quote must support the proposed completion or replacement date;
-receiving another email is not enough.
+task. A verbatim quote from authored text must support the proposed completion
+or replacement date. Receiving another email or sending a reply in the same
+thread is not enough on its own. Outbound replies match only open tasks on the
+same thread and ignore inherited thread subjects.
 
-Clear completion rules can work without a model. Semantic matches and new
-dates need an enabled, configured Commitments model, plus
+Clear completion rules work without a model. Semantic matches and new
+dates need an enabled, configured Commitments model on live-arrived mail, plus
 `llm.allow_cloud_relationship_data = true` when that model is off this
-machine. Model checks share a
+machine. Backfilled mail uses local rules only. Model checks share a
 background batch limit of four checks and an eight-second deadline, so a
-finished sync does not mean every candidate has been checked. A provider's
-empty-response fallback may retry within a check; the limit is not four HTTP
+finished sync does not mean every candidate was checked. A provider's
+empty-response fallback can retry within a check; the limit is not four HTTP
 requests across all model features.
 
 Failed checks retry with increasing delays, up to five attempts for unchanged

@@ -71,7 +71,13 @@ async fn main() -> Result<(), mxr_sdk::Error> {
 
 What you get: up to ten unread inbox subjects printed from the local index, with automatic reconnect and single retry on safe reads while mutations never retry.
 
-Enable the `test-util` feature for `mxr_sdk::testing::daemon()` when testing without a running daemon.
+For interactive apps that run user reads alongside background refreshes, opt into pooled read concurrency:
+
+```rust
+let mxr = Mxr::builder().read_concurrency(4).connect().await?;
+```
+
+Safe reads run across a bounded pool of lazy connections (default `1`), while mutations stay strictly ordered on the primary connection and `mxr.events()` emits each daemon event once. Enable the `test-util` feature for `mxr_sdk::testing::daemon()` when testing without a running daemon.
 
 ## Connect from Swift with separate HTTP and IPC targets
 

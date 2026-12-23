@@ -164,7 +164,7 @@ reset_fixture
 mkdir -p sdks/conformance/src
 echo suite >sdks/conformance/src/cases.mjs
 commit_all 'SDK conformance suite change'
-assert_scope pull_request "$baseline" HEAD true true false false false
+assert_scope pull_request "$baseline" HEAD true true false false false false false true
 
 reset_fixture
 mkdir -p sdks/swift/Sources/MxrCore

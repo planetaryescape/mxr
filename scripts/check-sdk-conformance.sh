@@ -40,3 +40,15 @@ node sdks/conformance/runner.mjs run --driver "node sdks/conformance/drivers/ts-
 
 echo "Running SDK conformance suite against TypeScript Node IPC driver..."
 node sdks/conformance/runner.mjs run --driver "node sdks/conformance/drivers/ts-ipc.mjs"
+
+export PATH="$HOME/.blood/bin:$PATH"
+if command -v blood >/dev/null 2>&1; then
+  echo "Building Blood SDK conformance driver..." >&2
+  blood_driver_bin="${driver_target_dir}/debug/mxr-blood-conformance-driver"
+  blood pkg fetch >/dev/null
+  blood build mxr_sdk_conformance_driver.main -o "$blood_driver_bin"
+  echo "Running SDK conformance suite against Blood IPC driver..."
+  node sdks/conformance/runner.mjs run --driver "$blood_driver_bin"
+else
+  echo "Skipping Blood IPC conformance driver (blood compiler not installed on this runner)." >&2
+fi

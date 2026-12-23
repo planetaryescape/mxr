@@ -35,14 +35,14 @@ Each SDK selects its transport at compile time or entrypoint time, so callers ca
 | Safe-read retry (mutations never retry) | Yes | Yes (`GET` and `HEAD` only) | Yes | Yes (`GET` and `HEAD` only) | Yes (safe reads retry once, mutations never retry) |
 | Workspace pinning and conflict check | Yes (`for_workspace`) | Yes (`workspace`, `createWorkspaceTracker`) | Yes (`forWorkspace`) | Yes (`MxrWorkspaceTracker`, `X-Mxr-Workspace`) | Yes (`pin_workspace`, `expected_workspace`) |
 | Local profile and own-host selection | Yes (`Mxr::connect`) | Yes (`connectMxr` in `mxr-sdk/node`) | Yes (`connectMxrIpc`) | Yes (`MxrDaemonDiscovery.resolve`) | Yes (`discover_target`, own-host UDS fast path, paired `wss://`) |
-| High-level attachment transfer | Yes (`download_attachment`, `upload_attachment`) | Yes (`downloadAttachment`, `uploadAttachment`) | Yes (`downloadAttachment`, `uploadAttachment`) | Yes (`downloadAttachment`, `uploadComposeAttachment`) | Planned |
-| Recoverable archive workflow | Yes (`preview_archive`, `submit_archive`, `wait_for_archive`) | Yes (`previewArchive`, `submitArchive`, `waitForArchive`) | Yes (`previewArchive`, `submitArchive`, `waitForArchive`) | Planned | Direct `archive_messages` and `undo_mutation` |
-| Background job waiting | Yes (`wait_for_job`) | Yes (`waitForJob`) | Yes (`waitForJob`) | Planned | Planned |
+| High-level attachment transfer | Yes (`download_attachment`, `upload_attachment`) | Yes (`downloadAttachment`, `uploadAttachment`) | Yes (`downloadAttachment`, `uploadAttachment`) | Yes (`downloadAttachment`, `uploadComposeAttachment`) | Yes (`download_attachment`, `upload_attachment`) |
+| Recoverable archive workflow | Yes (`preview_archive`, `submit_archive`, `wait_for_archive`) | Yes (`previewArchive`, `submitArchive`, `waitForArchive`) | Yes (`previewArchive`, `submitArchive`, `waitForArchive`) | Planned | Yes (`preview_archive`, `submit_archive`, `wait_for_archive`) |
+| Background job waiting | Yes (`wait_for_job`) | Yes (`waitForJob`) | Yes (`waitForJob`) | Planned | Yes (`get_job`, `wait_for_job`) |
 | In-process test double | Yes (`mxr_sdk::testing::daemon`) | Yes (`mxr-sdk/testing` `createFakeMxrBridge`) | Uses loopback socket or `mxr-sdk/testing` | Yes (`MxrHTTPTransport`, `MxrIPCFrameTransport`) | Mock UDS, TCP, and WebSocket servers in `sdk_tests.blood` |
 | Strict local-reads-only mode | Yes (`Builder::local_reads_only`) | No (IPC-only wire command) | Yes (`localReadsOnly: true`) | Yes (`localReadsOnly: true` on `MxrIPC`) | Yes (`ConnectOptions.local_reads_only`) |
 | Child stdio transport (`cmd://`) | Yes | No | No | No | No |
 | HTTP 401 bearer token refresh dedup | No (IPC uses socket/token auth) | Yes (single-flight refresh) | No (IPC uses socket/token auth) | No (client updates credentials explicitly) | No (IPC uses socket/token auth) |
-| Cross-SDK conformance driver | Yes (`drivers/rust`) | Yes (`drivers/ts-http.mjs`) | Yes (`drivers/ts-ipc.mjs`) | Planned | Planned |
+| Cross-SDK conformance driver | Yes (`drivers/rust`) | Yes (`drivers/ts-http.mjs`) | Yes (`drivers/ts-ipc.mjs`) | Planned | Yes (`drivers/blood`) |
 | First-party proof apps | TUI, CLI, MCP, web bridge | Web app, desktop app, Raycast extension | Node CLI and backend tools | iOS app (`apps/ios`), `MxrIPCExample` | Native macOS `apps/blood-todos` |
 
 ## Intentional wire-surface differences
@@ -51,7 +51,7 @@ Some features belong to one wire surface by design:
 
 - `local_reads_only` (`RestrictToLocalReads`) is an IPC connection flag. It is available in Rust `mxr-sdk`, TypeScript `connectMxrIpc`, Swift `MxrIPC`, and Blood `mxr_sdk`, but not on the stateless HTTP bridge.
 - Bearer token rotation and single-flight HTTP 401 refresh apply only to the HTTP bridge (`mxr-sdk`). Local Unix sockets rely on OS file permissions, and loopback TCP authenticates once per connection.
-- `uploadAttachment` over HTTP writes through a compose session (`/api/v1/mail/compose/session/attachment`). Over IPC (Rust and TypeScript `connectMxrIpc`), `uploadAttachment` speaks the raw `BeginDraftAttachment`, `WriteDraftAttachmentChunk`, and `FinalizeDraftAttachment` frames directly against a saved `Draft`.
+- `uploadAttachment` over HTTP writes through a compose session (`/api/v1/mail/compose/session/attachment`). Over IPC (Rust, TypeScript `connectMxrIpc`, and Blood `mxr_sdk`), `uploadAttachment` speaks the raw `BeginDraftAttachment`, `WriteDraftAttachmentChunk`, and `FinalizeDraftAttachment` frames directly against a saved `Draft`.
 - Child process transport (`cmd://`) is available in Rust `mxr-sdk`. TypeScript `mxr-sdk/node` and Blood `mxr_sdk` cover Unix domain sockets, loopback TCP, and paired remote WSS. Swift `MxrIPC` covers Unix domain sockets and paired remote WSS.
 
 ## Prove a new SDK

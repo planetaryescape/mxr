@@ -264,6 +264,213 @@ pub fn encode_move_message_fields(
     out.to_str() ?? ""
 }
 
+pub fn encode_count_fields(query: str, account_id: Option<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"Count\",\"query\":")
+    push_json_str(mut out, query)
+    push_opt_str_field(mut out, "account_id", account_id)
+    out.push_str(",\"mode\":null")
+    out.to_str() ?? ""
+}
+
+pub fn encode_list_threads_fields(
+    account_id: Option<str>,
+    label_id: Option<str>,
+    limit: u32,
+    offset: u32,
+) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"ListThreads\",\"limit\":")
+    out.push_u64(limit.to_u64())
+    out.push_str(",\"offset\":")
+    out.push_u64(offset.to_u64())
+    push_opt_str_field(mut out, "account_id", account_id)
+    push_opt_str_field(mut out, "label_id", label_id)
+    out.to_str() ?? ""
+}
+
+pub fn encode_create_label_fields(name: str, color: Option<str>, account_id: Option<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"CreateLabel\",\"name\":")
+    push_json_str(mut out, name)
+    push_opt_str_field(mut out, "color", color)
+    push_opt_str_field(mut out, "account_id", account_id)
+    out.to_str() ?? ""
+}
+
+pub fn encode_get_attachment_metadata_fields(message_id: str, attachment_id: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"GetAttachmentTransferMetadata\",\"message_id\":")
+    push_json_str(mut out, message_id)
+    out.push_str(",\"attachment_id\":")
+    push_json_str(mut out, attachment_id)
+    out.to_str() ?? ""
+}
+
+pub fn encode_read_attachment_chunk_fields(
+    message_id: str,
+    attachment_id: str,
+    offset: u64,
+    length: u32,
+) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"ReadAttachmentChunk\",\"message_id\":")
+    push_json_str(mut out, message_id)
+    out.push_str(",\"attachment_id\":")
+    push_json_str(mut out, attachment_id)
+    out.push_str(",\"offset\":")
+    out.push_u64(offset)
+    out.push_str(",\"length\":")
+    out.push_u64(length.to_u64())
+    out.to_str() ?? ""
+}
+
+pub fn encode_begin_draft_attachment_fields(metadata: DraftAttachmentInfo) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"BeginDraftAttachment\",\"metadata\":{\"id\":")
+    push_json_str(mut out, metadata.id)
+    out.push_str(",\"draft_id\":")
+    push_json_str(mut out, metadata.draft_id)
+    out.push_str(",\"account_id\":")
+    push_json_str(mut out, metadata.account_id)
+    out.push_str(",\"filename\":")
+    push_json_str(mut out, metadata.filename)
+    out.push_str(",\"mime_type\":")
+    push_json_str(mut out, metadata.mime_type)
+    if metadata.content_id is .Some(cid) && !cid.is_empty() {
+        out.push_str(",\"content_id\":")
+        push_json_str(mut out, cid)
+    } else {
+        out.push_str(",\"content_id\":null")
+    }
+    if metadata.content_location is .Some(cloc) && !cloc.is_empty() {
+        out.push_str(",\"content_location\":")
+        push_json_str(mut out, cloc)
+    } else {
+        out.push_str(",\"content_location\":null")
+    }
+    out.push_str(",\"length_bytes\":")
+    out.push_u64(metadata.length_bytes)
+    out.push_str(",\"sha256\":")
+    push_json_str(mut out, metadata.sha256)
+    out.push_byte(125u8)
+    out.to_str() ?? ""
+}
+
+pub struct DraftAttachmentChunkArgs {
+    pub draft_id: str
+    pub account_id: str
+    pub resource_id: str
+    pub offset: u64
+    pub data_base64: str
+}
+
+pub fn encode_write_draft_attachment_chunk_fields(args: DraftAttachmentChunkArgs) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"WriteDraftAttachmentChunk\",\"draft_id\":")
+    push_json_str(mut out, args.draft_id)
+    out.push_str(",\"account_id\":")
+    push_json_str(mut out, args.account_id)
+    out.push_str(",\"resource_id\":")
+    push_json_str(mut out, args.resource_id)
+    out.push_str(",\"offset\":")
+    out.push_u64(args.offset)
+    out.push_str(",\"data_base64\":")
+    push_json_str(mut out, args.data_base64)
+    out.to_str() ?? ""
+}
+
+pub struct DraftAttachmentFinalizeArgs {
+    pub draft_id: str
+    pub account_id: str
+    pub resource_id: str
+}
+
+pub fn encode_finalize_draft_attachment_fields(args: DraftAttachmentFinalizeArgs) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"FinalizeDraftAttachment\",\"draft_id\":")
+    push_json_str(mut out, args.draft_id)
+    out.push_str(",\"account_id\":")
+    push_json_str(mut out, args.account_id)
+    out.push_str(",\"resource_id\":")
+    push_json_str(mut out, args.resource_id)
+    out.to_str() ?? ""
+}
+
+priv fn push_archive_identity(mut out: std.bytes.Bytes, identity: ArchiveIdentity) {
+    out.push_str("{\"workspace\":{\"workspace_id\":")
+    push_json_str(mut out, identity.workspace.workspace_id)
+    out.push_str(",\"recovery_generation\":")
+    push_json_str(mut out, identity.workspace.recovery_generation)
+    out.push_str("},\"caller_id\":")
+    push_json_str(mut out, identity.caller_id)
+    out.push_str(",\"operation_id\":")
+    push_json_str(mut out, identity.operation_id)
+    out.push_byte(125u8)
+}
+
+pub fn encode_preview_archive_fields(identity: ArchiveIdentity, message_ids: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"PreviewArchive\",\"identity\":")
+    push_archive_identity(mut out, identity)
+    out.push_str(",\"mutation\":{\"mutation\":\"Archive\",\"message_ids\":")
+    push_json_str_array(mut out, message_ids)
+    out.push_byte(125u8)
+    out.to_str() ?? ""
+}
+
+pub fn encode_submit_archive_fields(
+    identity: ArchiveIdentity,
+    review_id: str,
+    message_ids: Vec<str>,
+) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"SubmitArchive\",\"identity\":")
+    push_archive_identity(mut out, identity)
+    out.push_str(",\"review_id\":")
+    push_json_str(mut out, review_id)
+    out.push_str(",\"mutation\":{\"mutation\":\"Archive\",\"message_ids\":")
+    push_json_str_array(mut out, message_ids)
+    out.push_byte(125u8)
+    out.to_str() ?? ""
+}
+
+pub fn encode_get_archive_operation_fields(identity: ArchiveIdentity) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"GetArchiveOperation\",\"identity\":")
+    push_archive_identity(mut out, identity)
+    out.to_str() ?? ""
+}
+
+pub fn encode_get_job_fields(job_id: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\"cmd\":\"GetJob\",\"job_id\":")
+    push_json_str(mut out, job_id)
+    out.to_str() ?? ""
+}
+
+pub fn generate_uuid_v4() -> Result<str, MxrError> needs { Tls } {
+    let raw: [u8; 16] = [0u8; 16]
+    let rc = Tls.random(mut raw)
+    if rc != 0i32 {
+        return .Err(.Transport { message: "Could not generate random UUID bytes." })
+    }
+    raw[6] = (raw[6] & 0x0Fu8) | 0x40u8
+    raw[8] = (raw[8] & 0x3Fu8) | 0x80u8
+    let hex = std.enc.hex_str(raw)
+    let out = std.bytes.Bytes.with_capacity(36u64)
+    out.push_str(hex[0u64..8u64])
+    out.push_byte(45u8)
+    out.push_str(hex[8u64..12u64])
+    out.push_byte(45u8)
+    out.push_str(hex[12u64..16u64])
+    out.push_byte(45u8)
+    out.push_str(hex[16u64..20u64])
+    out.push_byte(45u8)
+    out.push_str(hex[20u64..32u64])
+    .Ok(out.to_str() ?? "")
+}
+
 pub enum DecodedFrame {
     ResponseOk { id: u64, kind: str, raw: Vec<u8> }
     ResponseError { id: u64, kind: IpcErrorKind, code: str, message: str, retryable: bool }
@@ -331,6 +538,9 @@ pub fn decode_daemon_event_cursor(c: std.json.Cursor) -> DaemonEvent fails { std
             boot_id: c.str_or("boot_id", "")?
             deadline_at: c.i64_or("deadline_at", 0)?
         }
+    }
+    if ev == "ContactsRefreshed" {
+        return .ContactsRefreshed
     }
     .Unknown { event: move ev }
 }
@@ -796,10 +1006,25 @@ pub fn decode_body_frame(raw: [u8]) -> Result<MessageBody, MxrError> {
             return .Err(.Decode { message: "Expected Body response, got '${kind}'." })
         }
         let body = data.field("body")?
+        let msg_id = body.str_or("message_id", "")?
+        let attachments: Vec<AttachmentMeta> = []
+        if body.opt_field("attachments")? is .Some(arr) {
+            let mut_a = arr
+            while mut_a.next_elem()? is .Some(el) {
+                attachments.push(AttachmentMeta {
+                    id: el.str_or("id", "")?
+                    message_id: el.str_or("message_id", msg_id)?
+                    filename: el.str_or("filename", "")?
+                    mime_type: el.str_or("mime_type", "")?
+                    size_bytes: el.u64_or("size_bytes", 0)?
+                })
+            }
+        }
         .Ok(MessageBody {
-            message_id: body.str_or("message_id", "")?
+            message_id: move msg_id
             text_plain: body.str_or("text_plain", "")?
             text_html: body.str_or("text_html", "")?
+            attachments: move attachments
         })
     } catch {
         std.json.Bad { .. } => .Err(.Decode { message: "Could not decode Body JSON." })
@@ -1113,5 +1338,222 @@ pub fn decode_resolved_time_frame(raw: [u8]) -> Result<ResolvedTime, MxrError> {
         .Err(.InvalidInput { message: move err_msg })
     } catch {
         std.json.Bad { .. } => .Err(.Decode { message: "Could not decode ResolvedTime JSON." })
+    }
+}
+
+pub fn decode_count_frame(raw: [u8]) -> Result<u64, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Count" {
+            return .Err(.Decode { message: "Expected Count response, got '${kind}'." })
+        }
+        .Ok(data.u64_or("count", 0)?)
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode Count JSON." })
+    }
+}
+
+pub fn decode_threads_frame(raw: [u8]) -> Result<Vec<ThreadSummary>, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Threads" {
+            return .Err(.Decode { message: "Expected Threads response, got '${kind}'." })
+        }
+        let out: Vec<ThreadSummary> = []
+        if data.opt_field("threads")? is .Some(arr) {
+            let mut_t = arr
+            while mut_t.next_elem()? is .Some(t) {
+                out.push(ThreadSummary {
+                    id: t.str_or("id", "")?
+                    account_id: t.str_or("account_id", "")?
+                    subject: t.str_or("subject", "")?
+                    message_count: t.u64_or("message_count", 0)?.to_u32()
+                    unread_count: t.u64_or("unread_count", 0)?.to_u32()
+                    latest_date: t.str_or("latest_date", "")?
+                    snippet: t.str_or("snippet", "")?
+                })
+            }
+        }
+        .Ok(move out)
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode Threads JSON." })
+    }
+}
+
+pub fn decode_label_frame(raw: [u8]) -> Result<LabelInfo, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Label" {
+            return .Err(.Decode { message: "Expected Label response, got '${kind}'." })
+        }
+        let lb = data.field("label")?
+        let col = lb.str_or("color", "")?
+        .Ok(LabelInfo {
+            id: lb.str_or("id", "")?
+            account_id: lb.str_or("account_id", "")?
+            name: lb.str_or("name", "")?
+            kind: lb.str_or("kind", "")?
+            color: if col.is_empty() { .None } else { .Some(move col) }
+            unread_count: lb.u64_or("unread_count", 0)?.to_u32()
+            total_count: lb.u64_or("total_count", 0)?.to_u32()
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode Label JSON." })
+    }
+}
+
+pub fn decode_attachment_transfer_metadata_frame(raw: [u8]) -> Result<AttachmentTransferMeta, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "AttachmentTransferMetadata" {
+            return .Err(.Decode { message: "Expected AttachmentTransferMetadata response, got '${kind}'." })
+        }
+        let m = data.field("metadata")?
+        .Ok(AttachmentTransferMeta {
+            message_id: m.str_or("message_id", "")?
+            attachment_id: m.str_or("attachment_id", "")?
+            filename: m.str_or("filename", "")?
+            mime_type: m.str_or("mime_type", "")?
+            length_bytes: m.u64_or("length_bytes", 0)?
+            sha256: m.str_or("sha256", "")?
+            max_chunk_bytes: m.u64_or("max_chunk_bytes", 0)?.to_u32()
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode AttachmentTransferMetadata JSON." })
+    }
+}
+
+pub fn decode_attachment_chunk_frame(raw: [u8]) -> Result<AttachmentChunkData, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "AttachmentChunk" {
+            return .Err(.Decode { message: "Expected AttachmentChunk response, got '${kind}'." })
+        }
+        let ch = data.field("chunk")?
+        .Ok(AttachmentChunkData {
+            message_id: ch.str_or("message_id", "")?
+            attachment_id: ch.str_or("attachment_id", "")?
+            offset: ch.u64_or("offset", 0)?
+            data_base64: ch.str_or("data_base64", "")?
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode AttachmentChunk JSON." })
+    }
+}
+
+pub fn decode_draft_attachment_frame(raw: [u8]) -> Result<DraftAttachmentInfo, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "DraftAttachment" {
+            return .Err(.Decode { message: "Expected DraftAttachment response, got '${kind}'." })
+        }
+        let m = data.field("metadata")?
+        let cid = m.str_or("content_id", "")?
+        let cloc = m.str_or("content_location", "")?
+        .Ok(DraftAttachmentInfo {
+            id: m.str_or("id", "")?
+            draft_id: m.str_or("draft_id", "")?
+            account_id: m.str_or("account_id", "")?
+            filename: m.str_or("filename", "")?
+            mime_type: m.str_or("mime_type", "")?
+            content_id: if cid.is_empty() { .None } else { .Some(move cid) }
+            content_location: if cloc.is_empty() { .None } else { .Some(move cloc) }
+            length_bytes: m.u64_or("length_bytes", 0)?
+            sha256: m.str_or("sha256", "")?
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode DraftAttachment JSON." })
+    }
+}
+
+pub fn decode_archive_operation_frame(raw: [u8]) -> Result<ArchiveOperation, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "ArchiveOperation" {
+            return .Err(.Decode { message: "Expected ArchiveOperation response, got '${kind}'." })
+        }
+        let op = data.field("operation")?
+        let ident = op.field("identity")?
+        let ws = ident.field("workspace")?
+        let items: Vec<ArchiveItem> = []
+        if op.opt_field("items")? is .Some(arr) {
+            let mut_i = arr
+            while mut_i.next_elem()? is .Some(el) {
+                let reason = el.str_or("reason", "")?
+                items.push(ArchiveItem {
+                    message_id: el.str_or("message_id", "")?
+                    account_id: el.str_or("account_id", "")?
+                    state: el.str_or("state", "")?
+                    reason: if reason.is_empty() { .None } else { .Some(move reason) }
+                })
+            }
+        }
+        .Ok(ArchiveOperation {
+            identity: ArchiveIdentity {
+                workspace: WorkspacePin {
+                    workspace_id: ws.str_or("workspace_id", "")?
+                    recovery_generation: ws.str_or("recovery_generation", "")?
+                }
+                caller_id: ident.str_or("caller_id", "")?
+                operation_id: ident.str_or("operation_id", "")?
+            }
+            review_id: op.str_or("review_id", "")?
+            mutation_id: op.str_or("mutation_id", "")?
+            accepted: op.bool_or("accepted", false)?
+            undo_available: op.bool_or("undo_available", false)?
+            running: op.bool_or("running", false)?
+            started_at: op.i64_or("started_at", 0)?
+            items: move items
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode ArchiveOperation JSON." })
+    }
+}
+
+pub fn decode_job_frame(raw: [u8]) -> Result<JobInfo, MxrError> {
+    try {
+        let data = response_data_cursor(raw)?
+        let kind = data.str_or("kind", "")?
+        if kind != "Job" {
+            return .Err(.Decode { message: "Expected Job response, got '${kind}'." })
+        }
+        let job = data.field("job")?
+        let prog = match job.opt_field("progress")? {
+            .Some(p) => JobProgress {
+                total: p.u64_or("total", 0)?.to_u32()
+                completed: p.u64_or("completed", 0)?.to_u32()
+                succeeded: p.u64_or("succeeded", 0)?.to_u32()
+                skipped: p.u64_or("skipped", 0)?.to_u32()
+                failed: p.u64_or("failed", 0)?.to_u32()
+            }
+            .None => JobProgress {}
+        }
+        let undo_ids: Vec<str> = []
+        if job.opt_field("undo_ids")? is .Some(arr) {
+            let mut_u = arr
+            while mut_u.next_elem()? is .Some(el) {
+                undo_ids.push(el.as_str()?)
+            }
+        }
+        let err_str = job.str_or("error", "")?
+        .Ok(JobInfo {
+            job_id: job.str_or("job_id", "")?
+            kind: job.str_or("kind", "")?
+            status: job.str_or("status", "")?
+            progress: prog
+            undo_ids: move undo_ids
+            error: if err_str.is_empty() { .None } else { .Some(move err_str) }
+            started_at: job.i64_or("started_at", 0)?
+            finished_at: job.opt_i64("finished_at")?
+        })
+    } catch {
+        std.json.Bad { .. } => .Err(.Decode { message: "Could not decode Job JSON." })
     }
 }

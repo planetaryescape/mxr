@@ -3,6 +3,8 @@ namespace mxr_sdk
 pub const IPC_PROTOCOL_VERSION: u32 = 39u32
 pub const MIN_COMPATIBLE_IPC_PROTOCOL_VERSION: u32 = 36u32
 pub const IPC_MAX_FRAME_BYTES: u64 = 16_777_216u64
+pub const MAX_ATTACHMENT_CHUNK_BYTES: u32 = 262_144u32
+pub const MAX_DRAFT_ATTACHMENT_BYTES: u64 = 26_214_400u64
 
 pub fn is_protocol_compatible(
     local_current: u32,
@@ -78,6 +80,8 @@ pub enum MxrError {
     Decode { message: str }
     InvalidInput { message: str }
     UnsupportedTransport { message: str }
+    SelectionChanged { message: str }
+    Cancelled { message: str }
 }
 
 pub fn MxrError.message(err: MxrError) -> str {
@@ -99,6 +103,8 @@ pub fn MxrError.message(err: MxrError) -> str {
         .Decode { message } => message.clone()
         .InvalidInput { message } => message.clone()
         .UnsupportedTransport { message } => message.clone()
+        .SelectionChanged { message } => message.clone()
+        .Cancelled { message } => message.clone()
     }
 }
 
@@ -116,6 +122,14 @@ pub fn MxrError.is_incompatible_protocol(err: MxrError) -> bool {
 
 pub fn MxrError.is_closed(err: MxrError) -> bool {
     err is .Closed { .. }
+}
+
+pub fn MxrError.is_selection_changed(err: MxrError) -> bool {
+    err is .SelectionChanged { .. }
+}
+
+pub fn MxrError.is_cancelled(err: MxrError) -> bool {
+    err is .Cancelled { .. }
 }
 
 pub fn MxrError.is_retryable(err: MxrError) -> bool {

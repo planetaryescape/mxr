@@ -193,15 +193,11 @@ fn is_distinct_parcel(existing: &Delivery, signal: &DeliverySignal) -> bool {
             return true;
         }
     }
-    if existing.tracking_number.is_none()
+    existing.tracking_number.is_none()
         && signal.primary_tracking_number().is_none()
         && !existing.items.is_empty()
         && !signal.items.is_empty()
         && !items_overlap(&existing.items, &signal.items)
-    {
-        return true;
-    }
-    false
 }
 
 fn pick_order_candidate(candidates: Vec<Delivery>, signal: &DeliverySignal) -> Option<Delivery> {

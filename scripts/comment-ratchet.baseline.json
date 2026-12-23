@@ -127,7 +127,6 @@
   "crates/search/src/query_builder.rs": 11,
   "crates/semantic/src/lib.rs": 6,
   "crates/store/src/auto_reminders.rs": 5,
-  "crates/store/src/deliveries.rs": 2,
   "crates/store/src/keywords.rs": 2,
   "crates/store/src/message_flags.rs": 3,
   "crates/store/src/message.rs": 9,

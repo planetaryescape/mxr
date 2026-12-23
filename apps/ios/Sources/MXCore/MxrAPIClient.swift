@@ -1,6 +1,6 @@
-import CryptoKit
 import Foundation
-import os
+import MxrCore
+import MxrHTTP
 
 public enum MxrAPIError: Error, LocalizedError, Sendable, Equatable {
     case invalidURL
@@ -14,6 +14,45 @@ public enum MxrAPIError: Error, LocalizedError, Sendable, Equatable {
     case pairingRejected
     case pairingExpired
     case permissionRequired(MxrPermissionRequired)
+
+    public init(sdkError: MxrError) {
+        switch sdkError {
+        case .invalidURL:
+            self = .invalidURL
+        case .unauthorized(let message):
+            self = .unauthorized(message)
+        case .workspaceConflict(let message, _, _):
+            self = .workspaceConflict(message)
+        case .protocolMismatch(let serverVersion, let requiredMin, _):
+            self = .protocolMismatch(serverVersion: serverVersion, requiredMin: requiredMin)
+        case .server(let status, let code, let message, _):
+            self = .serverError(status: status, code: code, message: message)
+        case .unreachable(let host, _):
+            self = .unreachable(host)
+        case .transport(let message):
+            self = .unreachable(message)
+        case .timeout:
+            self = .unreachable("server")
+        case .cancelled:
+            self = .unreachable("cancelled")
+        case .decoding(let message):
+            self = .decodingFailed(message)
+        case .framing(let message):
+            self = .decodingFailed(message)
+        case .selectionChanged(let message):
+            self = .workspaceConflict(message)
+        case .daemon(_, let code, let message, _):
+            self = .serverError(status: 500, code: code, message: message)
+        case .pairingPending:
+            self = .pairingPending
+        case .pairingRejected:
+            self = .pairingRejected
+        case .pairingExpired:
+            self = .pairingExpired
+        case .permissionRequired(let permission):
+            self = .permissionRequired(permission)
+        }
+    }
 
     public var errorDescription: String? {
         switch self {
@@ -43,219 +82,72 @@ public enum MxrAPIError: Error, LocalizedError, Sendable, Equatable {
     }
 }
 
-public struct PairingDraftSecrets: Sendable {
-    public let mailSecret: String
-    public let cleanupSecret: String
-    public let mailVerifier: String
-    public let cleanupVerifier: String
-
-    public static func generate() -> PairingDraftSecrets {
-        let mail = randomHex64()
-        let cleanup = randomHex64()
-        return PairingDraftSecrets(
-            mailSecret: mail,
-            cleanupSecret: cleanup,
-            mailVerifier: sha256Hex(mail),
-            cleanupVerifier: sha256Hex(cleanup)
-        )
-    }
-
-    private static func randomHex64() -> String {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        return bytes.map { String(format: "%02x", $0) }.joined()
-    }
-
-    private static func sha256Hex(_ input: String) -> String {
-        let digest = SHA256.hash(data: Data(input.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
-    }
-}
-
 public actor MxrAPIClient {
-    public static let minSupportedProtocol = 36
-    public static let expectedProtocol = 39
-    public static let protocolHeader = "x-mxr-protocol"
+    public static let minSupportedProtocol = MxrProtocol.minSupportedVersion
+    public static let expectedProtocol = MxrProtocol.currentVersion
+    public static let protocolHeader = MxrProtocol.protocolHeader
 
-    private let credentialStorage: OSAllocatedUnfairLock<MxrCredentials?>
-    private var credentials: MxrCredentials? {
-        get { currentCredentials() }
-        set { credentialStorage.withLock { $0 = newValue } }
-    }
-    private let credentialSource: MxrAPIClient?
-    private let session: URLSession
+    public nonisolated let sdkClient: MxrHTTPClient
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
-    private var inlineETags: [String: String] = [:]
-    private var workspaceObserver: (@Sendable (MxrCredentials) -> Void)?
 
     public init(credentials: MxrCredentials? = nil, protocolClasses: [AnyClass]? = nil) {
-        self.credentialStorage = OSAllocatedUnfairLock(initialState: credentials)
-        self.credentialSource = nil
-        let config = URLSessionConfiguration.default
-        if let protocolClasses { config.protocolClasses = protocolClasses }
-        config.timeoutIntervalForRequest = 20
-        config.timeoutIntervalForResource = 60
-        config.httpCookieAcceptPolicy = .never
-        config.httpShouldSetCookies = false
-        self.session = URLSession(configuration: config)
+        let config = MxrHTTPConfiguration(
+            requestTimeout: 20,
+            resourceTimeout: 60,
+            maxReadRetries: protocolClasses == nil ? 2 : 0,
+            protocolClasses: protocolClasses
+        )
+        self.sdkClient = MxrHTTPClient(credentials: credentials, configuration: config)
         self.decoder = MxrJSON.makeDecoder()
         self.encoder = MxrJSON.makeEncoder()
     }
 
     init(boundTo credentials: MxrCredentials, sharingTransportWith source: MxrAPIClient) {
-        self.credentialStorage = OSAllocatedUnfairLock(initialState: credentials)
-        self.credentialSource = source
-        self.session = source.session
+        self.sdkClient = MxrHTTPClient(boundTo: credentials, sharingTransportWith: source.sdkClient)
         self.decoder = MxrJSON.makeDecoder()
         self.encoder = MxrJSON.makeEncoder()
     }
 
-    private func checkBinding() throws {
-        guard let credentialSource else { return }
-        guard let credentials, let active = credentialSource.currentCredentials(),
-              active.cacheNamespace == credentials.cacheNamespace, active.accessToken == credentials.accessToken else {
-            throw MxrAPIError.unauthorized("The connected mailbox changed.")
-        }
+    public func updateCredentials(_ newCredentials: MxrCredentials?) async {
+        await sdkClient.updateCredentials(newCredentials)
     }
 
-    public func updateCredentials(_ newCredentials: MxrCredentials?) {
-        self.credentials = newCredentials
-    }
-
-    public func observeWorkspaceChanges(_ observer: (@Sendable (MxrCredentials) -> Void)?) {
-        workspaceObserver = observer
+    public func observeWorkspaceChanges(_ observer: (@Sendable (MxrCredentials) -> Void)?) async {
+        await sdkClient.observeWorkspaceChanges(observer)
     }
 
     public nonisolated func currentCredentials() -> MxrCredentials? {
-        credentialStorage.withLock { $0 }
+        sdkClient.currentCredentials()
     }
 
     public static func normalizeBaseURL(_ raw: String) throws -> URL {
-        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        while trimmed.hasSuffix("/") {
-            trimmed.removeLast()
+        do {
+            return try MxrURLBuilder.normalizeBaseURL(raw)
+        } catch let error as MxrError {
+            throw MxrAPIError(sdkError: error)
         }
-        if !trimmed.contains("://") {
-            let isLocal = trimmed.hasPrefix("127.0.0.1") || trimmed.hasPrefix("localhost") || trimmed.hasPrefix("[::1]")
-            trimmed = (isLocal ? "http://" : "https://") + trimmed
-        }
-        guard let url = URL(string: trimmed), let host = url.host, !host.isEmpty else {
-            throw MxrAPIError.invalidURL
-        }
-        return url
     }
 
     public static func validateAccessKeyShape(_ raw: String) -> String? {
-        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if key.isEmpty { return "Paste an access key from your server." }
-        if key.contains(":") {
-            let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { return "Key must look like client-id:64-hex-secret." }
-            let id = parts[0]
-            let secret = parts[1]
-            if id.isEmpty || id.hasPrefix("browser:") {
-                return "The client ID before the colon is not valid."
-            }
-            let hexSet = CharacterSet(charactersIn: "0123456789abcdef")
-            if secret.count != 64 || secret.unicodeScalars.contains(where: { !hexSet.contains($0) }) {
-                return "The secret after the colon must be 64 lowercase hex characters."
-            }
-            return nil
-        }
-        return nil
+        MxrURLBuilder.validateAccessKeyShape(raw)
     }
 
     public func checkHealth(serverURL: String) async throws -> MxrHealthResponse {
-        let base = try Self.normalizeBaseURL(serverURL)
-        var req = URLRequest(url: base.appendingPathComponent("api/v1/health"))
-        req.httpMethod = "GET"
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, _) = try await performRaw(req, baseHost: base.host ?? serverURL, captureWorkspace: false)
-        let health = try decode(MxrHealthResponse.self, from: data)
-        if health.protocol_version < Self.minSupportedProtocol {
-            throw MxrAPIError.protocolMismatch(
-                serverVersion: health.protocol_version,
-                requiredMin: Self.minSupportedProtocol
-            )
+        try await mapSDKError {
+            try await sdkClient.checkHealth(serverURL: serverURL)
         }
-        return health
     }
 
     public func fetchLocalDebugToken(serverURL: String) async throws -> String {
-        let base = try Self.normalizeBaseURL(serverURL)
-        var req = URLRequest(url: base.appendingPathComponent("api/v1/auth/local-token"))
-        req.httpMethod = "GET"
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, _) = try await performRaw(req, baseHost: base.host ?? serverURL, captureWorkspace: false)
-        struct LocalTokenPayload: Decodable { let token: String }
-        return try decode(LocalTokenPayload.self, from: data).token
+        try await mapSDKError {
+            try await sdkClient.fetchLocalDebugToken(serverURL: serverURL)
+        }
     }
 
     public func authenticate(serverURL: String, accessToken: String, deviceName: String) async throws -> MxrCredentials {
-        let base = try Self.normalizeBaseURL(serverURL)
-        let cleanToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidateClientID = cleanToken.contains(":") ? String(cleanToken.split(separator: ":", maxSplits: 1)[0]) : nil
-        let initial = MxrCredentials(
-            serverURL: base.absoluteString,
-            accessToken: cleanToken,
-            deviceName: deviceName,
-            clientID: candidateClientID
-        )
-        self.credentials = initial
-
-        do {
-            let ready: MxrRemoteReadyResponse = try await get("/api/v1/remote/ready")
-            if ready.protocol_version < Self.minSupportedProtocol {
-                throw MxrAPIError.protocolMismatch(
-                    serverVersion: ready.protocol_version,
-                    requiredMin: Self.minSupportedProtocol
-                )
-            }
-            let updated = MxrCredentials(
-                serverURL: base.absoluteString,
-                accessToken: cleanToken,
-                deviceName: deviceName,
-                clientID: ready.client_id.isEmpty ? candidateClientID : ready.client_id,
-                cleanupSecret: nil,
-                workspaceID: ready.workspace.workspace_id,
-                recoveryGeneration: ready.workspace.recovery_generation,
-                capabilities: ready.capabilities.isEmpty
-                    ? ["mail_read", "mail_send", "mail_triage", "mail_ai"]
-                    : ready.capabilities,
-                isSampleMode: false
-            )
-            self.credentials = updated
-            return updated
-        } catch let err as MxrAPIError {
-            if case .serverError(let status, _, _) = err, status == 404 {
-                let statusResp: MxrAdminStatusResponse = try await get("/api/v1/admin/status")
-                if let pv = statusResp.protocol_version, pv < Self.minSupportedProtocol {
-                    throw MxrAPIError.protocolMismatch(serverVersion: pv, requiredMin: Self.minSupportedProtocol)
-                }
-                var wid = self.credentials?.workspaceID
-                var gen = self.credentials?.recoveryGeneration
-                if wid == nil {
-                    struct WsEnv: Decodable { let workspace: MxrWorkspaceIdentity }
-                    if let ws: WsEnv = try? await get("/api/v1/mail/archive-operations/workspace") {
-                        wid = ws.workspace.workspace_id
-                        gen = ws.workspace.recovery_generation
-                    }
-                }
-                let updated = MxrCredentials(
-                    serverURL: base.absoluteString,
-                    accessToken: cleanToken,
-                    deviceName: deviceName,
-                    clientID: candidateClientID,
-                    workspaceID: wid,
-                    recoveryGeneration: gen,
-                    capabilities: ["mail_read", "mail_send", "mail_triage", "mail_ai"],
-                    isSampleMode: false
-                )
-                self.credentials = updated
-                return updated
-            }
-            throw err
+        try await mapSDKError {
+            try await sdkClient.authenticate(serverURL: serverURL, accessToken: accessToken, deviceName: deviceName)
         }
     }
 
@@ -265,30 +157,14 @@ public actor MxrAPIClient {
         capabilities: [String],
         secrets: PairingDraftSecrets
     ) async throws -> MxrPendingPairing {
-        let base = try Self.normalizeBaseURL(serverURL)
-        struct Body: Encodable {
-            let action = "StartPairing"
-            let name: String
-            let capabilities: [String]
-            let mail_verifier: String
-            let cleanup_verifier: String
+        try await mapSDKError {
+            try await sdkClient.startPairing(
+                serverURL: serverURL,
+                deviceName: deviceName,
+                capabilities: capabilities,
+                secrets: secrets
+            )
         }
-        var req = URLRequest(url: base.appendingPathComponent("api/v1/remote/pairings"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.httpBody = try encoder.encode(Body(
-            name: deviceName,
-            capabilities: capabilities,
-            mail_verifier: secrets.mailVerifier,
-            cleanup_verifier: secrets.cleanupVerifier
-        ))
-        let (data, _) = try await performRaw(req, baseHost: base.host ?? serverURL, captureWorkspace: false)
-        let env = try decode(MxrPairingOuterEnvelope.self, from: data)
-        if let pairing = env.response?.pairing {
-            return pairing
-        }
-        throw MxrAPIError.decodingFailed("Missing pairing payload.")
     }
 
     public func claimPairing(
@@ -296,84 +172,23 @@ public actor MxrAPIClient {
         requestID: String,
         secrets: PairingDraftSecrets
     ) async throws -> MxrRegisteredClient {
-        let base = try Self.normalizeBaseURL(serverURL)
-        struct Body: Encodable {
-            let action = "ClaimPairing"
-            let request_id: String
-            let mail_secret: String
-            let cleanup_secret: String
-        }
-        var req = URLRequest(url: base.appendingPathComponent("api/v1/remote/pairings"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.httpBody = try encoder.encode(Body(
-            request_id: requestID,
-            mail_secret: secrets.mailSecret,
-            cleanup_secret: secrets.cleanupSecret
-        ))
-        do {
-            let (data, _) = try await performRaw(req, baseHost: base.host ?? serverURL, captureWorkspace: false)
-            let env = try decode(MxrPairingOuterEnvelope.self, from: data)
-            if let client = env.response?.client {
-                return client
-            }
-            if let status = env.response?.status?.lowercased() {
-                if status.contains("reject") || status.contains("denied") { throw MxrAPIError.pairingRejected }
-                if status.contains("expir") { throw MxrAPIError.pairingExpired }
-            }
-            throw MxrAPIError.pairingPending
-        } catch let err as MxrAPIError {
-            if case .serverError(_, let code, let message) = err {
-                let lower = ((code ?? "") + " " + message).lowercased()
-                if lower.contains("pending") || lower.contains("not approved") || lower.contains("awaiting") {
-                    throw MxrAPIError.pairingPending
-                }
-                if lower.contains("reject") || lower.contains("denied") {
-                    throw MxrAPIError.pairingRejected
-                }
-                if lower.contains("expir") {
-                    throw MxrAPIError.pairingExpired
-                }
-            }
-            throw err
+        try await mapSDKError {
+            try await sdkClient.claimPairing(serverURL: serverURL, requestID: requestID, secrets: secrets)
         }
     }
 
     public func abandonPairing(serverURL: String, requestID: String, cleanupSecret: String) async {
-        guard let base = try? Self.normalizeBaseURL(serverURL) else { return }
-        struct Body: Encodable {
-            let action = "AbandonPairing"
-            let request_id: String
-            let cleanup_secret: String
-        }
-        var req = URLRequest(url: base.appendingPathComponent("api/v1/remote/self/deregister"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? encoder.encode(Body(request_id: requestID, cleanup_secret: cleanupSecret))
-        _ = try? await session.data(for: req)
+        await sdkClient.abandonPairing(serverURL: serverURL, requestID: requestID, cleanupSecret: cleanupSecret)
     }
 
     public func deregisterSelf() async {
-        guard let creds = credentials,
-              let clientID = creds.clientID,
-              let cleanupSecret = creds.cleanupSecret,
-              let base = try? Self.normalizeBaseURL(creds.serverURL) else { return }
-        struct Body: Encodable {
-            let action = "Cleanup"
-            let client_id: String
-            let cleanup_secret: String
-        }
-        var req = URLRequest(url: base.appendingPathComponent("api/v1/remote/self/deregister"))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? encoder.encode(Body(client_id: clientID, cleanup_secret: cleanupSecret))
-        _ = try? await session.data(for: req)
+        await sdkClient.deregisterSelf()
     }
 
     public func fetchAccounts() async throws -> [MxrAccountSummary] {
-        let env: MxrAccountsEnvelope = try await get("/api/v1/platform/accounts")
-        return env.accounts
+        try await mapSDKError {
+            try await sdkClient.fetchAccounts()
+        }
     }
 
     public func fetchFreshness(accountID: String? = nil) async throws -> MxrFreshnessData {
@@ -826,72 +641,15 @@ public actor MxrAPIClient {
     }
 
     public func fetchInlineImage(messageID: String, source: String) async throws -> (Data, String)? {
-        guard let creds = credentials else { return nil }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        let url = try Self.buildURL(
-            base: base,
-            pathSegments: ["api", "v1", "mail", "messages", messageID, "inline-image"],
-            query: [URLQueryItem(name: "source", value: source)]
-        )
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
-        let cacheKey = "\(messageID)::\(source)"
-        if let etag = inlineETags[cacheKey] {
-            req.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        try await mapSDKError {
+            try await sdkClient.fetchInlineImage(messageID: messageID, source: source)
         }
-        let (data, response) = try await session.data(for: req)
-        guard let http = response as? HTTPURLResponse else { return nil }
-        if http.statusCode == 304 { return nil }
-        guard (200...299).contains(http.statusCode) else { return nil }
-        if let etag = http.value(forHTTPHeaderField: "ETag") {
-            if inlineETags.count >= 200, inlineETags[cacheKey] == nil {
-                inlineETags.removeAll(keepingCapacity: true)
-            }
-            inlineETags[cacheKey] = etag
-        }
-        let mime = http.value(forHTTPHeaderField: "Content-Type") ?? "image/png"
-        return (data, mime)
     }
 
     public func downloadAttachment(messageID: String, attachmentID: String) async throws -> (Data, String, String) {
-        struct MetaBody: Encodable {
-            let message_id: String
-            let attachment_id: String
+        try await mapSDKError {
+            try await sdkClient.downloadAttachment(messageID: messageID, attachmentID: attachmentID)
         }
-        let meta: MxrAttachmentTransferMeta = try await post(
-            "/api/v1/mail/attachments/transfer/metadata",
-            body: MetaBody(message_id: messageID, attachment_id: attachmentID)
-        )
-        guard meta.message_id == messageID, meta.attachment_id == attachmentID, meta.max_chunk_bytes > 0 else {
-            throw MxrAPIError.decodingFailed("Invalid attachment details.")
-        }
-        var assembled = Data()
-        var offset: UInt64 = 0
-        while offset < meta.length_bytes {
-            try Task.checkCancellation()
-            let chunkLen = min(meta.max_chunk_bytes, meta.length_bytes - offset)
-            let chunk: MxrAttachmentChunk = try await get(
-                "/api/v1/mail/attachments/transfer/chunk",
-                query: [
-                    URLQueryItem(name: "message_id", value: messageID),
-                    URLQueryItem(name: "attachment_id", value: attachmentID),
-                    URLQueryItem(name: "offset", value: String(offset)),
-                    URLQueryItem(name: "length", value: String(chunkLen))
-                ]
-            )
-            guard chunk.message_id == messageID, chunk.attachment_id == attachmentID, chunk.offset == offset,
-                  let bytes = Data(base64Encoded: chunk.data_base64), UInt64(bytes.count) == chunkLen else {
-                throw MxrAPIError.decodingFailed("Incomplete attachment. Try the download again.")
-            }
-            assembled.append(bytes)
-            offset += chunkLen
-        }
-        let digest = SHA256.hash(data: assembled).map { String(format: "%02x", $0) }.joined()
-        guard digest == meta.sha256 else {
-            throw MxrAPIError.decodingFailed("The downloaded file differs from the original. Try again.")
-        }
-        return (assembled, meta.filename, meta.mime_type)
     }
 
     public func mutateRead(messageIDs: [String], read: Bool) async throws -> MxrMutationEnvelope {
@@ -1033,62 +791,18 @@ public actor MxrAPIClient {
         return env.session
     }
 
-    public struct MxrUploadedAttachment: Decodable, Sendable, Equatable {
-        public let draft_id: String
-        public let revision: Int64
-        public let path: String
-        public let filename: String
-        public let size_bytes: UInt64
+    public typealias MxrUploadedAttachment = MxrCore.MxrUploadedAttachment
+    public typealias MxrDraftAttachmentChunkPlan = MxrCore.MxrDraftAttachmentChunkPlan
 
-        public init(draft_id: String, revision: Int64, path: String, filename: String, size_bytes: UInt64) {
-            self.draft_id = draft_id
-            self.revision = revision
-            self.path = path
-            self.filename = filename
-            self.size_bytes = size_bytes
-        }
-    }
-
-    public struct MxrDraftAttachmentChunkPlan: Sendable, Equatable {
-        public let resourceID: String
-        public let sha256Hex: String
-        public let totalBytes: UInt64
-        public let chunks: [(offset: UInt64, base64: String)]
-
-        public static func == (lhs: MxrDraftAttachmentChunkPlan, rhs: MxrDraftAttachmentChunkPlan) -> Bool {
-            lhs.resourceID == rhs.resourceID
-                && lhs.sha256Hex == rhs.sha256Hex
-                && lhs.totalBytes == rhs.totalBytes
-                && lhs.chunks.count == rhs.chunks.count
-                && zip(lhs.chunks, rhs.chunks).allSatisfy { $0.offset == $1.offset && $0.base64 == $1.base64 }
-        }
-    }
-
-    public static let maxAttachmentBytes: Int = 25 * 1024 * 1024
-    public static let attachmentChunkBytes: Int = 256 * 1024
+    public static let maxAttachmentBytes: Int = MxrProtocol.maxAttachmentBytes
+    public static let attachmentChunkBytes: Int = MxrProtocol.defaultAttachmentChunkBytes
 
     public static func buildAttachmentChunkPlan(
         data: Data,
         resourceID: String = UUID().uuidString.lowercased(),
         chunkSize: Int = attachmentChunkBytes
     ) -> MxrDraftAttachmentChunkPlan {
-        let digest = SHA256.hash(data: data)
-        let sha256Hex = digest.map { String(format: "%02x", $0) }.joined()
-        var chunks: [(offset: UInt64, base64: String)] = []
-        let step = max(chunkSize, 1)
-        var offset = 0
-        while offset < data.count {
-            let end = min(offset + step, data.count)
-            let slice = data.subdata(in: offset..<end)
-            chunks.append((offset: UInt64(offset), base64: slice.base64EncodedString()))
-            offset = end
-        }
-        return MxrDraftAttachmentChunkPlan(
-            resourceID: resourceID,
-            sha256Hex: sha256Hex,
-            totalBytes: UInt64(data.count),
-            chunks: chunks
-        )
+        MxrAttachmentCodec.buildChunkPlan(data: data, resourceID: resourceID, chunkSize: chunkSize)
     }
 
     public func uploadComposeAttachment(
@@ -1099,94 +813,16 @@ public actor MxrAPIClient {
         mimeType: String,
         data: Data
     ) async throws -> MxrUploadedAttachment {
-        guard data.count <= Self.maxAttachmentBytes else {
-            throw MxrAPIError.serverError(
-                status: 413,
-                code: "attachment_too_large",
-                message: "Attachments must be 25 MB or smaller."
+        try await mapSDKError {
+            try await sdkClient.uploadComposeAttachment(
+                draftPath: draftPath,
+                accountID: accountID,
+                draftID: draftID,
+                filename: filename,
+                mimeType: mimeType,
+                data: data
             )
         }
-        let plan = Self.buildAttachmentChunkPlan(data: data)
-        struct AttachmentMeta: Encodable {
-            let id: String
-            let draft_id: String
-            let account_id: String
-            let filename: String
-            let mime_type: String
-            let length_bytes: UInt64
-            let sha256: String
-        }
-        struct BeginBody: Encodable {
-            let draft_path: String
-            let account_id: String
-            let operation: String
-            let metadata: AttachmentMeta
-        }
-        struct BeginResp: Decodable {
-            let draft_id: String
-            let revision: Int64
-        }
-        let declared: BeginResp = try await post(
-            "/api/v1/mail/compose/session/attachment",
-            body: BeginBody(
-                draft_path: draftPath,
-                account_id: accountID,
-                operation: "begin",
-                metadata: AttachmentMeta(
-                    id: plan.resourceID,
-                    draft_id: draftID,
-                    account_id: accountID,
-                    filename: filename,
-                    mime_type: mimeType.isEmpty ? "application/octet-stream" : mimeType,
-                    length_bytes: plan.totalBytes,
-                    sha256: plan.sha256Hex
-                )
-            ),
-            requireWorkspace: true
-        )
-
-        struct ChunkBody: Encodable {
-            let draft_path: String
-            let account_id: String
-            let operation: String
-            let resource_id: String
-            let offset: UInt64
-            let content_base64: String
-        }
-        struct ChunkResp: Decodable { let ok: Bool }
-        for chunk in plan.chunks {
-            let _: ChunkResp = try await post(
-                "/api/v1/mail/compose/session/attachment",
-                body: ChunkBody(
-                    draft_path: draftPath,
-                    account_id: accountID,
-                    operation: "chunk",
-                    resource_id: plan.resourceID,
-                    offset: chunk.offset,
-                    content_base64: chunk.base64
-                ),
-                requireWorkspace: true
-            )
-        }
-
-        struct FinalizeBody: Encodable {
-            let draft_path: String
-            let account_id: String
-            let operation: String
-            let resource_id: String
-            let expected_revision: Int64
-        }
-        return try await post(
-            "/api/v1/mail/compose/session/attachment",
-            body: FinalizeBody(
-                draft_path: draftPath,
-                account_id: accountID,
-                operation: "finalize",
-                resource_id: plan.resourceID,
-                expected_revision: declared.revision
-            ),
-            requireWorkspace: true
-        )
     }
 
     public func safetyCheckCompose(draftPath: String, accountID: String, expectedRevision: Int64?) async throws -> MxrSafetyReport {
@@ -1436,216 +1072,62 @@ public actor MxrAPIClient {
         return try await get("/api/v1/changes", query: query)
     }
 
-    public func buildSSERequest(since cursor: String?) throws -> URLRequest {
-        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        var components = URLComponents(url: base.appendingPathComponent("api/v1/events/stream"), resolvingAgainstBaseURL: false)
-        if let cursor, !cursor.isEmpty {
-            components?.queryItems = [URLQueryItem(name: "since", value: cursor)]
+    public func buildSSERequest(since cursor: String?) async throws -> URLRequest {
+        try await mapSDKError {
+            try await sdkClient.buildSSERequest(since: cursor)
         }
-        guard let url = components?.url else { throw MxrAPIError.invalidURL }
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        req.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
-        if let cursor, !cursor.isEmpty {
-            req.setValue(cursor, forHTTPHeaderField: "Last-Event-ID")
-        }
-        req.timeoutInterval = 90
-        return req
     }
 
     public static func buildURL(base: URL, pathSegments: [String], query: [URLQueryItem] = []) throws -> URL {
-        guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
-            throw MxrAPIError.invalidURL
+        do {
+            return try MxrURLBuilder.buildURL(base: base, pathSegments: pathSegments, query: query)
+        } catch let error as MxrError {
+            throw MxrAPIError(sdkError: error)
         }
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/:")
-        let encodedSegments = pathSegments.map { segment in
-            segment.addingPercentEncoding(withAllowedCharacters: allowed) ?? segment
-        }
-        var prefix = components.percentEncodedPath
-        while prefix.hasSuffix("/") {
-            prefix.removeLast()
-        }
-        components.percentEncodedPath = prefix + "/" + encodedSegments.joined(separator: "/")
-        if !query.isEmpty {
-            components.queryItems = query
-        }
-        guard let url = components.url else {
-            throw MxrAPIError.invalidURL
-        }
-        return url
     }
 
     func get<T: Decodable>(segments: [String], query: [URLQueryItem] = []) async throws -> T {
-        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        let url = try Self.buildURL(base: base, pathSegments: segments, query: query)
-        return try await performGET(url: url, base: base, creds: creds)
+        let data = try await mapSDKError {
+            try await sdkClient.getRawData(segments: segments, query: query)
+        }
+        return try decode(T.self, from: data)
     }
 
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
-        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        var components = URLComponents(url: base.appendingPathComponent(cleanPath), resolvingAgainstBaseURL: false)
-        if !query.isEmpty { components?.queryItems = query }
-        guard let url = components?.url else { throw MxrAPIError.invalidURL }
-        return try await performGET(url: url, base: base, creds: creds)
-    }
-
-    private func performGET<T: Decodable>(url: URL, base: URL, creds: MxrCredentials) async throws -> T {
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
-        if let wsHeader = creds.workspaceHeaderJSON {
-            req.setValue(wsHeader, forHTTPHeaderField: "x-mxr-workspace")
+        let data = try await mapSDKError {
+            try await sdkClient.getRawData(path, query: query)
         }
-        let (data, _) = try await performRaw(req, baseHost: base.host ?? creds.serverURL, captureWorkspace: true)
         return try decode(T.self, from: data)
     }
 
     func post<B: Encodable, T: Decodable>(_ path: String, body: B, query: [URLQueryItem] = [], requireWorkspace: Bool = false) async throws -> T {
-        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        var components = URLComponents(url: base.appendingPathComponent(cleanPath), resolvingAgainstBaseURL: false)
-        if !query.isEmpty { components?.queryItems = query }
-        guard let url = components?.url else { throw MxrAPIError.invalidURL }
-        return try await performPOST(url: url, base: base, creds: creds, body: body, requireWorkspace: requireWorkspace)
+        let encoded = try encodeBody(body)
+        let data = try await mapSDKError {
+            try await sdkClient.postRawBytes(path, body: encoded, query: query, requireWorkspace: requireWorkspace)
+        }
+        return try decode(T.self, from: data)
     }
 
     func post<B: Encodable, T: Decodable>(segments: [String], body: B, query: [URLQueryItem] = [], requireWorkspace: Bool = false) async throws -> T {
-        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        let url = try Self.buildURL(base: base, pathSegments: segments, query: query)
-        return try await performPOST(url: url, base: base, creds: creds, body: body, requireWorkspace: requireWorkspace)
-    }
-
-    private func performPOST<B: Encodable, T: Decodable>(
-        url: URL,
-        base: URL,
-        creds: MxrCredentials,
-        body: B,
-        requireWorkspace: Bool
-    ) async throws -> T {
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
-        if let wsHeader = creds.workspaceHeaderJSON {
-            req.setValue(wsHeader, forHTTPHeaderField: "x-mxr-workspace")
-        } else if requireWorkspace {
-            throw MxrAPIError.workspaceConflict("Workspace identity is missing. Refresh first.")
+        let encoded = try encodeBody(body)
+        let data = try await mapSDKError {
+            try await sdkClient.postRawBytes(segments: segments, body: encoded, query: query, requireWorkspace: requireWorkspace)
         }
-        req.httpBody = try encoder.encode(body)
-        let (data, _) = try await performRaw(req, baseHost: base.host ?? creds.serverURL, captureWorkspace: false)
         return try decode(T.self, from: data)
     }
 
     func postRawData<B: Encodable>(_ path: String, body: B, requireWorkspace: Bool = false) async throws -> Data {
-        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        var req = URLRequest(url: base.appendingPathComponent(cleanPath))
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
-        if let wsHeader = creds.workspaceHeaderJSON {
-            req.setValue(wsHeader, forHTTPHeaderField: "x-mxr-workspace")
-        } else if requireWorkspace {
-            throw MxrAPIError.workspaceConflict("Workspace identity is missing. Refresh first.")
+        let encoded = try encodeBody(body)
+        return try await mapSDKError {
+            try await sdkClient.postRawBytes(path, body: encoded, requireWorkspace: requireWorkspace)
         }
-        req.httpBody = try encoder.encode(body)
-        let (data, _) = try await performRaw(req, baseHost: base.host ?? creds.serverURL, captureWorkspace: false)
-        return data
     }
 
-    @discardableResult
-    func delete(_ path: String, query: [URLQueryItem] = []) async throws -> Data {
-        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        let cleanPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        var components = URLComponents(url: base.appendingPathComponent(cleanPath), resolvingAgainstBaseURL: false)
-        if !query.isEmpty { components?.queryItems = query }
-        guard let url = components?.url else { throw MxrAPIError.invalidURL }
-        return try await performDELETE(url: url, base: base, creds: creds)
-    }
-
-    @discardableResult
-    func delete(segments: [String], query: [URLQueryItem] = []) async throws -> Data {
-        guard let creds = credentials else { throw MxrAPIError.unauthorized("Not signed in.") }
-        let base = try Self.normalizeBaseURL(creds.serverURL)
-        let url = try Self.buildURL(base: base, pathSegments: segments, query: query)
-        return try await performDELETE(url: url, base: base, creds: creds)
-    }
-
-    private func performDELETE(url: URL, base: URL, creds: MxrCredentials) async throws -> Data {
-        var req = URLRequest(url: url)
-        req.httpMethod = "DELETE"
-        req.setValue("Bearer \(creds.accessToken)", forHTTPHeaderField: "Authorization")
-        if let wsHeader = creds.workspaceHeaderJSON {
-            req.setValue(wsHeader, forHTTPHeaderField: "x-mxr-workspace")
-        }
-        let (data, _) = try await performRaw(req, baseHost: base.host ?? creds.serverURL, captureWorkspace: false)
-        return data
-    }
-
-    private func performRaw(
-        _ req: URLRequest,
-        baseHost: String,
-        captureWorkspace: Bool
-    ) async throws -> (Data, HTTPURLResponse) {
-        try checkBinding()
-        var req = req
-        req.setValue(String(Self.expectedProtocol), forHTTPHeaderField: Self.protocolHeader)
-        let data: Data
-        let response: URLResponse
+    private func encodeBody<B: Encodable>(_ body: B) throws -> Data {
         do {
-            (data, response) = try await session.data(for: req)
+            return try encoder.encode(body)
         } catch {
-            throw MxrAPIError.unreachable(baseHost)
-        }
-        guard let http = response as? HTTPURLResponse else {
-            throw MxrAPIError.unreachable(baseHost)
-        }
-        try checkBinding()
-        if captureWorkspace, credentialSource == nil,
-           let wsHeader = http.value(forHTTPHeaderField: "x-mxr-workspace"),
-           let wsData = wsHeader.data(using: .utf8),
-           let ws = try? decoder.decode(MxrWorkspaceIdentity.self, from: wsData),
-           let current = credentials,
-           current.workspaceID != ws.workspace_id || current.recoveryGeneration != ws.recovery_generation {
-            let updated = current.updatingWorkspace(id: ws.workspace_id, generation: ws.recovery_generation)
-            self.credentials = updated
-            workspaceObserver?(updated)
-        }
-        if (200...299).contains(http.statusCode) {
-            return (data, http)
-        }
-        let parsed = try? decoder.decode(MxrAPIErrorPayload.self, from: data)
-        let message = parsed?.error ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
-        switch http.statusCode {
-        case 401:
-            throw MxrAPIError.unauthorized(message)
-        case 409:
-            if parsed?.code == "workspace_conflict" || parsed?.code == "workspace_owner_required" {
-                throw MxrAPIError.workspaceConflict(message)
-            }
-            throw MxrAPIError.serverError(status: 409, code: parsed?.code, message: message)
-        case 426:
-            throw MxrAPIError.protocolMismatch(serverVersion: 0, requiredMin: Self.minSupportedProtocol)
-        case 403:
-            if let permission = MxrPermissionRequired.parse(status: 403, data: data, decoder: decoder) {
-                throw MxrAPIError.permissionRequired(permission)
-            }
-            throw MxrAPIError.serverError(status: 403, code: parsed?.code, message: message)
-        default:
-            throw MxrAPIError.serverError(status: http.statusCode, code: parsed?.code, message: message)
+            throw MxrAPIError.decodingFailed(error.localizedDescription)
         }
     }
 
@@ -1654,6 +1136,28 @@ public actor MxrAPIClient {
             return try decoder.decode(type, from: data)
         } catch {
             throw MxrAPIError.decodingFailed(error.localizedDescription)
+        }
+    }
+
+    @discardableResult
+    func delete(_ path: String, query: [URLQueryItem] = []) async throws -> Data {
+        try await mapSDKError {
+            try await sdkClient.delete(path, query: query)
+        }
+    }
+
+    @discardableResult
+    func delete(segments: [String], query: [URLQueryItem] = []) async throws -> Data {
+        try await mapSDKError {
+            try await sdkClient.delete(segments: segments, query: query)
+        }
+    }
+
+    private func mapSDKError<T>(_ operation: () async throws -> T) async throws -> T {
+        do {
+            return try await operation()
+        } catch let error as MxrError {
+            throw MxrAPIError(sdkError: error)
         }
     }
 }

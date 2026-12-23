@@ -4,7 +4,7 @@ Status: logged, not fixed. Two items are follow-ups outside this rung's files.
 
 Re-checked 2026-11-05 on `fix/web-small-followups` (base `d574d0e29`). Item 2 is fixed, and item 1 and the Badge/Chip item are still open. None of the three is a label, role or contrast fix on a named element, so this pass changes no code:
 
-- `region` on the resize handle: the handle is already a labelled focusable separator (`apps/web/src/components/ui/resizable.tsx:80`). Axe flags its place outside any landmark, which needs a landmark decision for the sidebar shell.
+- `region` on the resize handle: the handle is already a labelled focusable separator (`clients/web/src/components/ui/resizable.tsx:80`). Axe flags its place outside any landmark, which needs a landmark decision for the sidebar shell.
 - Badge/Chip merge: a refactor that the rung deferred.
 - Paper contrast: the measured ratios above all pass 4.5:1, and the remaining re-measure belongs with `paper-theme-contrast.md`.
 
@@ -22,7 +22,7 @@ Run against `feat/polish-sweep` on top of origin/main db368832b, with the rung 5
 
 The Archive `landmark-complementary-is-top-level` finding was fixed in this rung. Its `aside` elements became `section` elements (features/archive/ArchiveRoute.tsx, Record and Subscription panes).
 
-Paper muted text: `--muted-foreground` (hsl 30 12% 34%) measures 6.53:1 on `--background`, 6.80:1 on `--surface`, and 5.85:1 on `--muted`. These were computed from the tokens in apps/web/src/styles/tokens.css:388-410. The axe `color-contrast` check passed on every Paper page.
+Paper muted text: `--muted-foreground` (hsl 30 12% 34%) measures 6.53:1 on `--background`, 6.80:1 on `--surface`, and 5.85:1 on `--muted`. These were computed from the tokens in clients/web/src/styles/tokens.css:388-410. The axe `color-contrast` check passed on every Paper page.
 
 Incomplete (not violations): axe reported 3 `color-contrast` nodes per page that it could not resolve automatically. It did not record their targets.
 

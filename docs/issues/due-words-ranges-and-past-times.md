@@ -25,7 +25,7 @@ which today can lose its start time when the model copies only "Thursday".
 ## Past times can't be read
 
 The natural-time parser only produces future instants (`ensure_future`,
-`crates/core/src/natural_time/resolve.rs:121-133`; roll-forward in
+`core/core/src/natural_time/resolve.rs:121-133`; roll-forward in
 `calendar()` at `:251-293`). "Delivered today at 10:42" in an email received
 at 15:00 resolves to 22:42. So delivery `delivered_at` no longer comes from
 the model at all and stays the ingest time, and decision `decided_at` can only

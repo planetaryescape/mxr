@@ -108,10 +108,10 @@ blocking navigation.
 
 ## Track 1: Pre-Send Safety
 
-One composable pipeline, seven checks. Lives in `crates/safety/` and is invoked
+One composable pipeline, seven checks. Lives in `core/safety/` and is invoked
 from CLI, TUI compose confirm, `SendDraft`, `SendStoredDraft`, and the
 scheduled-send flusher through `enforce_draft_safety_with_override()` in
-`crates/daemon/src/handler/mutations.rs`. The single shared entry point is
+`core/daemon/src/handler/mutations.rs`. The single shared entry point is
 load-bearing: any code path that hands a draft to a provider must route
 through it.
 
@@ -146,7 +146,7 @@ through it.
   `enforce_draft_safety_with_override()` refuses even with a token, and
   `CheckDraftSafety` mints none for a draft that has one. A scheduled send with
   a gap keeps the draft and clears the schedule like any blocker. Lives in
-  `crates/safety/src/gaps.rs`.
+  `core/safety/src/gaps.rs`.
 
 ### Failure-mode invariants
 
@@ -277,7 +277,7 @@ ranked by drift days then relationship volume. List senders are rejected
 by default and need `--allow-list-sender` — the whole point is that this
 is opt-in for relationships the user cares about, not an automated CRM.
 
-`SendTimeBucketData` in `crates/protocol/src/types.rs` is a leftover from
+`SendTimeBucketData` in `core/protocol/src/types.rs` is a leftover from
 an earlier shape and is no longer referenced by any IPC type. Safe to
 remove in a cleanup pass.
 
@@ -361,7 +361,7 @@ layer reuses. The conventions:
   ordered issues; do not nest by check kind.
 - IPC `*Data` structs are stable contracts. Renames need an OpenAPI snapshot
   refresh (`mxr-web` carries the public schema) and a migration plan for
-  the web client (`apps/web`).
+  the web client (`clients/web`).
 
 ---
 
@@ -371,13 +371,13 @@ layer reuses. The conventions:
 - Each AI CLI surface has an integration test that runs the daemon against
   real SQLite fixtures — not mocks. The integration tests are the spec for
   CLI/JSON output stability.
-- Snapshots under `crates/daemon/tests/integration/snapshots/` lock CLI help and JSON
+- Snapshots under `core/daemon/tests/integration/snapshots/` lock CLI help and JSON
   report shape; update them deliberately when surfaces change.
 - LLM tests use a mock LLM. The mock must emit invalid citations in at
   least one test per LLM-backed feature so the citation validator stays
   honest.
 
-Known flaky-but-out-of-scope: `crates/daemon/tests/integration/reset_cli.rs` has a
+Known flaky-but-out-of-scope: `core/daemon/tests/integration/reset_cli.rs` has a
 `wait_for_process_exit` timeout that flakes under load. Separate ticket,
 not an AI-email regression.
 
@@ -418,17 +418,17 @@ not an AI-email regression.
 
 ## Pointers (current as of 2026-05-28; verify against code)
 
-- Safety crate: `crates/safety/`
-- Safety enforcement: `crates/daemon/src/handler/mutations.rs`
-- LLM answer coverage: `crates/daemon/src/handler/safety_llm.rs`
-- Timing hint: `crates/daemon/src/handler/safety_timing.rs`
-- Commitment extraction: `crates/daemon/src/handler/commitments_extract.rs`
-- Decision extraction: `crates/daemon/src/handler/decisions_extract.rs`
-- Briefings: `crates/daemon/src/handler/briefing.rs`
-- Suggest recipients: `crates/daemon/src/handler/suggest_recipients.rs`
-- Expert: `crates/daemon/src/handler/expert.rs`
-- Whois: `crates/daemon/src/handler/whois.rs`
-- TUI send confirm modal: `crates/tui/src/ui/send_confirm_modal.rs`
-- TUI owed lens: `crates/tui/src/ui/owed_lens.rs`
+- Safety crate: `core/safety/`
+- Safety enforcement: `core/daemon/src/handler/mutations.rs`
+- LLM answer coverage: `core/daemon/src/handler/safety_llm.rs`
+- Timing hint: `core/daemon/src/handler/safety_timing.rs`
+- Commitment extraction: `core/daemon/src/handler/commitments_extract.rs`
+- Decision extraction: `core/daemon/src/handler/decisions_extract.rs`
+- Briefings: `core/daemon/src/handler/briefing.rs`
+- Suggest recipients: `core/daemon/src/handler/suggest_recipients.rs`
+- Expert: `core/daemon/src/handler/expert.rs`
+- Whois: `core/daemon/src/handler/whois.rs`
+- TUI send confirm modal: `core/tui/src/ui/send_confirm_modal.rs`
+- TUI owed lens: `core/tui/src/ui/owed_lens.rs`
 - Web client OpenAPI snapshot:
-  `crates/web/src/snapshots/mxr_web__tests__openapi_spec_summary.snap`
+  `core/web/src/snapshots/mxr_web__tests__openapi_spec_summary.snap`

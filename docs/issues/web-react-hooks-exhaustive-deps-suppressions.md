@@ -6,11 +6,11 @@
 hides a place where an effect or memo may read an old value. The comments that
 explained each one were deleted in the sweep. These are the symbols:
 
-- `apps/web/src/features/mail-actions/pendingMailOps.ts`, `useProjectedGroups` (lens is keyed by `lensKey`)
-- `apps/web/src/features/messages/MessagesList.tsx`, the memo after `listRef`
-- `apps/web/src/features/thread/ThreadReader.tsx`, five `useEffect` calls (focus, scroll and landing effects)
-- `apps/web/src/lib/actions/hints.ts`, `useShortcutSections` and `useVisibleActions` (registry is rebuilt when `version` changes)
-- `apps/web/src/state/landingStore.ts`, `useLanded`
+- `clients/web/src/features/mail-actions/pendingMailOps.ts`, `useProjectedGroups` (lens is keyed by `lensKey`)
+- `clients/web/src/features/messages/MessagesList.tsx`, the memo after `listRef`
+- `clients/web/src/features/thread/ThreadReader.tsx`, five `useEffect` calls (focus, scroll and landing effects)
+- `clients/web/src/lib/actions/hints.ts`, `useShortcutSections` and `useVisibleActions` (registry is rebuilt when `version` changes)
+- `clients/web/src/state/landingStore.ts`, `useLanded`
 
 Smallest fix: for each, move the value the effect reads into a ref or the
 dependency list, or key the memo on the value it really depends on, then

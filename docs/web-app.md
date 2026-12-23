@@ -1,7 +1,7 @@
 # mxr web app
 
-The mxr web app is a Vite + React 19 SPA in `apps/web/` that talks to the mxr
-daemon through the HTTP and WebSocket bridge in `crates/web/`. Release builds
+The mxr web app is a Vite + React 19 SPA in `clients/web/` that talks to the mxr
+daemon through the HTTP and WebSocket bridge in `core/web/`. Release builds
 embed it in the `mxr` binary and `mxr web` opens it. The TUI is the reference
 for behaviour and `DESIGN.md` for look; `docs/web-app-rubric.md` is the bar a
 change is judged against.
@@ -12,7 +12,7 @@ not break. For what the code does, read the code.
 ## Architecture
 
 ```
-Browser (apps/web SPA)  ──HTTP+WS──>  bridge (crates/web)  ──Unix socket──>  daemon
+Browser (clients/web SPA)  ──HTTP+WS──>  bridge (core/web)  ──Unix socket──>  daemon
 ```
 
 - The SPA never calls a mail provider. The bridge is its only server, and the
@@ -35,34 +35,34 @@ Browser (apps/web SPA)  ──HTTP+WS──>  bridge (crates/web)  ──Unix so
 | Compose editor | CodeMirror 6 + vim by default, Tiptap opt-in | Vim-first users; Tiptap lazy |
 | HTML mail | DOMPurify, then a sandboxed `srcdoc` iframe | See "Reading a conversation" |
 | Charts | No chart library; `BarList` in `features/analytics/analyticsParts.tsx` draws CSS bars | Long labels stay readable and every row is a keyboard drill-down |
-| Distribution | `apps/web/dist` embedded with `include_dir!` behind the `web-ui` feature | One artifact |
+| Distribution | `clients/web/dist` embedded with `include_dir!` behind the `web-ui` feature | One artifact |
 | Responsive floor | 900 px for the desktop shell; under 640 px, five tabs (`components/MobileTabs.tsx`) | Blueprint 22 puts Now and the modes on a phone, inside the five-tab limit |
 | UI prefs | One global set in `state/uiPrefsStore.ts` | No per-account prefs |
 
 Rejected, do not propose: provider calls from the SPA, per-account UI prefs,
 redirect-based OAuth in the SPA (device code is canonical). A desktop wrapper
 was rejected on 2026-05-12 and reversed on 2026-10-16 (D142): the only
-wrapper is the thin shell in `apps/desktop/`, below. The phone layout was rejected until blueprint 22 asked for Now and
+wrapper is the thin shell in `clients/desktop/`, below. The phone layout was rejected until blueprint 22 asked for Now and
 the modes on a phone; it is five tabs over the same routes, not a separate
 build.
 
 ## `mxr web` launch model
 
-`crates/cli/src/commands/web.rs`:
+`core/cli/src/commands/web.rs`:
 
 - Local: opens `http://mxr.localhost:42829`, reusing a healthy daemon-hosted
   bridge or spawning a detached one. `mxr web stop` stops a detached bridge;
   `--foreground` keeps it attached.
 - Remote: a saved `mxr connect` selection opens the selected origin's
-  `/api/v1/remote/browser-launch` sign-in page (`crates/web/src/remote_signin.{html,css,js}`).
-  The page supports WebAuthn passkeys (`crates/web/src/remote_passkey.rs`, `webauthn-rs 0.6.3`),
+  `/api/v1/remote/browser-launch` sign-in page (`core/web/src/remote_signin.{html,css,js}`).
+  The page supports WebAuthn passkeys (`core/web/src/remote_passkey.rs`, `webauthn-rs 0.6.3`),
   fragment-based two-minute QR tickets (`#mxr-ticket=<hex>`), five-minute in-browser
   `XXXX-XXXX` device approvals, reusable host access keys (`mxr serve key create`),
   and two-minute 64-character `mxr web` codes (printed in the terminal, never placed
   in the launch URL). `--remote-host` legacy token URLs are rejected with an instruction
   to use `mxr connect`. Nothing binds locally; TLS is the remote operator's job.
 - Hosted management: `Settings` → `Devices & passkeys` (`/settings/devices`,
-  `apps/web/src/features/settings/RemoteAccessSection.tsx`) calls `/api/v1/remote/access/*`
+  `clients/web/src/features/settings/RemoteAccessSection.tsx`) calls `/api/v1/remote/access/*`
   to register, rename, and delete passkeys (with WebAuthn Signal API sync), issue QR
   codes, approve or reject waiting browsers and `mxr connect` pairings, revoke paired
   CLI clients, and sign out with server-side session revocation and `Clear-Site-Data`.
@@ -109,7 +109,7 @@ The socket starts before the handshake finishes on a first visit, so
 
 ## Desktop shell
 
-`apps/desktop/` is a Tauri 2 shell for macOS. It is a window around this app,
+`clients/desktop/` is a Tauri 2 shell for macOS. It is a window around this app,
 not a second app: it bundles no frontend and no daemon, and it has no updater.
 It is outside the root Cargo workspace (own `[workspace]`, `Cargo.lock` and
 target dir) so workspace CI never builds tauri.
@@ -141,25 +141,25 @@ target dir) so workspace CI never builds tauri.
 - Plain http: the bridge is `http://mxr.localhost`, and App Transport Security
   blocks that in a bundled app. `src-tauri/Info.plist` excepts `localhost`
   and its subdomains and `127.0.0.1`, nothing else.
-- Build: `cd apps/desktop && npm ci --ignore-scripts && npx tauri build --bundles app`
+- Build: `cd clients/desktop && npm ci --ignore-scripts && npx tauri build --bundles app`
   (unsigned). CI is `.github/workflows/desktop.yml`.
 
 ## Serving and deep links
 
-With `--features web-ui` the bridge serves `apps/web/dist` at `/` with a strict
+With `--features web-ui` the bridge serves `clients/web/dist` at `/` with a strict
 CSP (`img-src 'self' data: blob: https:`, `connect-src 'self' ws://127.0.0.1:*
 ws://localhost:* ws://[::1]:*`, no inline script), refuses `*.map` source map
 requests with 404, and falls back to `index.html` for client routes. Without a
-built SPA it serves `crates/web/src/spa_placeholder.html` from
-`crates/web/spa-empty-dist/`.
+built SPA it serves `core/web/src/spa_placeholder.html` from
+`core/web/spa-empty-dist/`.
 
-`crates/web/src/legacy.rs` still redirects v0.4 API paths, but only for API
+`core/web/src/legacy.rs` still redirects v0.4 API paths, but only for API
 clients. A browser navigation (`Accept: text/html` or `Sec-Fetch-Mode:
 navigate`) always gets the SPA, so refreshing `/search`, `/rules` or `/drafts`
 works. The redirect is a 308 so a POST keeps its method; browser navigations
 never receive it, so a browser cannot cache it.
 
-Dev: `cd apps/web && npm run dev` (Vite on 5173) proxies `/api` and the event
+Dev: `cd clients/web && npm run dev` (Vite on 5173) proxies `/api` and the event
 socket to the bridge found through `MXR_BRIDGE_URL` or the `bridge-port` file.
 Without either, Vite stops with `bridge_port_not_found`. Start the daemon first.
 
@@ -367,7 +367,7 @@ for motion), implement the command in the view's controller, done.
   label edits restore the prior label set; a star restores each message's
   own prior star, so undoing a conversation star leaves an already-starred
   message starred). See `undoable_kind` in
-  `crates/daemon/src/handler/mutations.rs`.
+  `core/daemon/src/handler/mutations.rs`.
 - Verbs (`mailVerbs.ts`) are written once and used by the list, the reader, the
   bulk bar and the palette. Trash or spam of several conversations, and any
   batch over 20 messages, confirm first with a list of what will change.
@@ -397,7 +397,7 @@ for motion), implement the command in the view's controller, done.
   has something to let go of.
 - Subject-only lines ask for a gist with `requestRowGists(..., { automated:
   true })`. The daemon writes it and drops it unless every number in it is in
-  the mail (`crates/daemon/src/handler/gist_numbers.rs`); a dropped gist leaves
+  the mail (`core/daemon/src/handler/gist_numbers.rs`); a dropped gist leaves
   the rule's fact on the row.
 
 ## Newsletters mode
@@ -646,7 +646,7 @@ documents the request.
 Check this behavior without adding another browser spec:
 
 ```bash
-cd apps/web
+cd clients/web
 npm test -- src/features/todo/TodoRow.test.tsx src/features/updates/UpdateLineRow.test.tsx
 ```
 
@@ -663,7 +663,7 @@ a reload against the real daemon.
   meaning. `prefers-reduced-motion` removes animation.
 - Keep component accessibility assertions in Vitest. The Playwright suite
   covers cross-layer journeys and browser-only security, not axe sweeps;
-  [its inventory](../apps/web/e2e/README.md) names the boundaries.
+  [its inventory](../clients/web/e2e/README.md) names the boundaries.
 
 ## Bundle
 
@@ -763,7 +763,7 @@ composer may import them, directly or through a shared dependency.
   feature spec. Run affected journeys explicitly when changing a UI contract:
 
   ```sh
-  cd apps/web
+  cd clients/web
   npm run e2e -- e2e/draft-provenance.spec.ts e2e/teaching.spec.ts e2e/wide-layout.spec.ts
   ```
 - WebKit: the desktop shell renders with Safari's engine (WKWebView), so the
@@ -786,9 +786,9 @@ composer may import them, directly or through a shared dependency.
 
 ## Maintaining
 
-- New bridge route: handler in `crates/web/src`, OpenAPI entry in
+- New bridge route: handler in `core/web/src`, OpenAPI entry in
   `openapi.rs`, test, then `npm run gen:types` and commit
-  `apps/web/src/api/generated.ts` as the generator writes it (do not format it).
+  `clients/web/src/api/generated.ts` as the generator writes it (do not format it).
 - New mail verb: `mailVerbs.ts` plus an action in `verbActions.ts`. It then
   works in the list, reader, bulk bar and palette.
 - New list page: `ListWithReader` plus a `<route>.$threadId.tsx` child route

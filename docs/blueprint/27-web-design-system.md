@@ -2,7 +2,7 @@
 
 Status: proposal, 2026-10-16. Source baseline: `origin/main` at `f209d84ef`.
 
-The concept is in [26](26-web-design-concept.md). This chapter is what a builder needs to make every screen out of the same parts: the tokens, the shared components and the lints that keep them shared. It is the web app's design source (D137); `apps/web/DESIGN.md` points here. Code paths are relative to `apps/web/src/`.
+The concept is in [26](26-web-design-concept.md). This chapter is what a builder needs to make every screen out of the same parts: the tokens, the shared components and the lints that keep them shared. It is the web app's design source (D137); `clients/web/DESIGN.md` points here. Code paths are relative to `clients/web/src/`.
 
 What exists today, from the 2026-10-16 screen audit:
 
@@ -61,7 +61,7 @@ The generator is `styles/themeGenerator.ts` with each theme's inputs in `styles/
 
 ### The TUI follows the same tiers
 
-`crates/tui/src/theme.rs` maps the three text tiers to its foreground levels, room to the hint bar and overlay to modals, in Midnight. The TUI does not paint a desk, and `--ink-lamp` is too close to a terminal's own black to show a cursor, so the cursor line stays a blue tint and is not the lamp. Painting a desk is open work.
+`core/tui/src/theme.rs` maps the three text tiers to its foreground levels, room to the hint bar and overlay to modals, in Midnight. The TUI does not paint a desk, and `--ink-lamp` is too close to a terminal's own black to show a cursor, so the cursor line stays a blue tint and is not the lamp. Painting a desk is open work.
 
 ## Type
 
@@ -159,7 +159,7 @@ One anatomy, `Row` (D129), used by every list. A mode supplies the content of ea
 
 An open email always shows when it arrived, as an absolute date and time in the viewer's local time zone, without hovering, clicking or unfolding anything (D148). It is set in meta (`--text-2`), not large, and it is never only relative.
 
-- **The shape:** `Tue 21 Oct, 14:02`, the weekday, day, month and 24-hour or 12-hour time as the viewer's locale has it. A year other than the current one is added: `Tue 21 Oct 2025, 14:02`. Today's mail adds how long ago: `Today, 14:02 · 2h ago`. One formatter, `formatReceived` in `apps/web/src/lib/format.ts`, makes it everywhere; the TUI has the same rule in its own helper.
+- **The shape:** `Tue 21 Oct, 14:02`, the weekday, day, month and 24-hour or 12-hour time as the viewer's locale has it. A year other than the current one is added: `Tue 21 Oct 2025, 14:02`. Today's mail adds how long ago: `Today, 14:02 · 2h ago`. One formatter, `formatReceived` in `clients/web/src/lib/format.ts`, makes it everywhere; the TUI has the same rule in its own helper.
 - **Where:** every message header in the reader, folded messages included (the folded line keeps the time on its right); each message in the Messages conversation; the To do details, the Updates peek and its email preview, the Reading reader (issue and article view, where it is the email's arrival, not the fetch), the Archive record's source email, Focus, and the assistant's opened links, which use the reader. The tooltip keeps the long form (`formatLongDate`) with the year and the time zone.
 - **Lists stay short:** rows keep the compact time (`2h`, `Mon`, `Sep 3`) in the trail, and the lit row keeps it. Updates lines, which had none, show the time of their latest email the same way.
 - **The TUI** follows the same rule: the reader's `Date:` line is local time, not UTC; lens readers (Messages, To do, Updates, Reading, Archive, places) show the date and time, never a day alone.

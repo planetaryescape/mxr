@@ -6,13 +6,13 @@ For the full sync -> SQLite -> lexical -> semantic lifecycle story, see [sync-in
 
 Primary code paths audited:
 
-- `crates/semantic/src/lib.rs`
-- `crates/store/src/semantic.rs`
-- `crates/daemon/src/loops.rs`
-- `crates/daemon/src/handler/diagnostics/mod.rs`
-- `crates/daemon/src/handler/diagnostics/search_execute.rs`
-- `crates/daemon/src/handler/diagnostics/search_filter.rs`
-- `crates/search/`
+- `core/semantic/src/lib.rs`
+- `core/store/src/semantic.rs`
+- `core/daemon/src/loops.rs`
+- `core/daemon/src/handler/diagnostics/mod.rs`
+- `core/daemon/src/handler/diagnostics/search_execute.rs`
+- `core/daemon/src/handler/diagnostics/search_filter.rs`
+- `core/search/`
 
 ## What already existed
 

@@ -191,7 +191,7 @@ mxr bug-report --no-sanitize      # Skip sanitization (user's choice, warned abo
 mxr bug-report --since "2h"       # Only include logs from the last 2 hours
 ```
 
-Shipped file and stream guarantees (verified in `crates/cli/src/commands/bug_report.rs`):
+Shipped file and stream guarantees (verified in `core/cli/src/commands/bug_report.rs`):
 
 - Default temp files use the full UUIDv7 (`mxr-bug-report-YYYY-MM-DD-<uuid>.md`) and open with `create_new(true)` so concurrent runs never collide or overwrite an existing file.
 - On Unix, both default temp files and explicit `--output` files are set to mode `0600` (owner read/write only).

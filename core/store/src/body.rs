@@ -13,6 +13,8 @@ pub struct TodoAttachmentToFetch {
     pub size_bytes: i64,
 }
 
+pub type DeliveryAttachmentToFetch = TodoAttachmentToFetch;
+
 const EVIDENCE_TEXT_LIMIT: usize = 8192;
 
 pub(crate) const EVIDENCE_PAGE: &str =
@@ -292,6 +294,120 @@ impl super::Store {
         rows.iter()
             .map(|row| {
                 Ok(TodoAttachmentToFetch {
+                    account_id: decode_id(&row.try_get::<String, _>("account_id")?)?,
+                    message_id: decode_id(&row.try_get::<String, _>("message_id")?)?,
+                    attachment_id: row.try_get("attachment_id")?,
+                    size_bytes: row.try_get("size_bytes")?,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn delivery_attachments_to_fetch(
+        &self,
+        message_ids: Option<&[MessageId]>,
+        since: chrono::DateTime<chrono::Utc>,
+        max_bytes: i64,
+        limit: u32,
+    ) -> Result<Vec<DeliveryAttachmentToFetch>, sqlx::Error> {
+        macro_rules! delivery_doc_and_hint_sql {
+            () => {
+                " AND (LOWER(a.mime_type) IN (
+                     'application/pdf',
+                     'text/plain',
+                     'text/html',
+                     'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                 ) OR LOWER(a.filename) LIKE '%.pdf'
+                   OR LOWER(a.filename) LIKE '%.txt'
+                   OR LOWER(a.filename) LIKE '%.html'
+                   OR LOWER(a.filename) LIKE '%.htm'
+                   OR LOWER(a.filename) LIKE '%.docx')
+                 AND (
+                     LOWER(a.filename) LIKE '%dispatch%'
+                     OR LOWER(a.filename) LIKE '%despatch%'
+                     OR LOWER(a.filename) LIKE '%shipping%'
+                     OR LOWER(a.filename) LIKE '%shipment%'
+                     OR LOWER(a.filename) LIKE '%delivery%'
+                     OR LOWER(a.filename) LIKE '%parcel%'
+                     OR LOWER(a.filename) LIKE '%packing%'
+                     OR LOWER(a.filename) LIKE '%tracking%'
+                     OR LOWER(a.filename) LIKE '%consignment%'
+                     OR LOWER(a.filename) LIKE '%waybill%'
+                     OR LOWER(a.filename) LIKE '%manifest%'
+                     OR LOWER(a.filename) LIKE '%order%'
+                     OR LOWER(a.filename) LIKE '%docket%'
+                     OR LOWER(a.filename) LIKE '%proof%'
+                     OR LOWER(m.subject) LIKE '%dispatch%'
+                     OR LOWER(m.subject) LIKE '%despatch%'
+                     OR LOWER(m.subject) LIKE '%shipped%'
+                     OR LOWER(m.subject) LIKE '%shipping%'
+                     OR LOWER(m.subject) LIKE '%shipment%'
+                     OR LOWER(m.subject) LIKE '%delivery%'
+                     OR LOWER(m.subject) LIKE '%parcel%'
+                     OR LOWER(m.subject) LIKE '%package%'
+                     OR LOWER(m.subject) LIKE '%tracking%'
+                     OR LOWER(m.subject) LIKE '%consignment%'
+                     OR LOWER(m.subject) LIKE '%courier%'
+                     OR LOWER(m.subject) LIKE '%order%'
+                     OR LOWER(m.subject) LIKE '%arriving%'
+                     OR LOWER(m.subject) LIKE '%packing slip%'
+                     OR LOWER(m.snippet) LIKE '%dispatch%'
+                     OR LOWER(m.snippet) LIKE '%despatch%'
+                     OR LOWER(m.snippet) LIKE '%shipped%'
+                     OR LOWER(m.snippet) LIKE '%tracking%'
+                     OR LOWER(m.snippet) LIKE '%parcel%'
+                     OR LOWER(m.snippet) LIKE '%delivery%'
+                     OR LOWER(m.snippet) LIKE '%consignment%'
+                     OR LOWER(m.snippet) LIKE '%packing slip%'
+                 )"
+            };
+        }
+        let rows = if let Some(ids) = message_ids {
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            sqlx::query(concat!(
+                "SELECT m.account_id, a.message_id, a.id AS attachment_id, a.size_bytes
+                 FROM attachments a
+                 JOIN messages m ON m.id = a.message_id
+                 WHERE m.id IN (SELECT value FROM json_each(?1))
+                   AND m.direction = 'inbound'
+                   AND (m.flags & 48) = 0
+                   AND a.local_path IS NULL
+                   AND a.disposition <> 'inline'
+                   AND a.size_bytes <= ?2",
+                delivery_doc_and_hint_sql!(),
+                " ORDER BY m.date DESC, a.id ASC LIMIT ?3"
+            ))
+            .bind(encode_json(&ids)?)
+            .bind(max_bytes)
+            .bind(i64::from(limit))
+            .fetch_all(self.reader())
+            .await?
+        } else {
+            sqlx::query(concat!(
+                "SELECT m.account_id, a.message_id, a.id AS attachment_id, a.size_bytes
+                 FROM attachments a
+                 JOIN messages m ON m.id = a.message_id
+                 JOIN accounts acc ON acc.id = m.account_id AND acc.enabled = 1
+                 WHERE m.direction = 'inbound'
+                   AND (m.flags & 48) = 0
+                   AND m.date >= ?1
+                   AND a.local_path IS NULL
+                   AND a.disposition <> 'inline'
+                   AND a.size_bytes <= ?2",
+                delivery_doc_and_hint_sql!(),
+                " ORDER BY m.date DESC, a.id ASC LIMIT ?3"
+            ))
+            .bind(since.timestamp())
+            .bind(max_bytes)
+            .bind(i64::from(limit))
+            .fetch_all(self.reader())
+            .await?
+        };
+        rows.iter()
+            .map(|row| {
+                Ok(DeliveryAttachmentToFetch {
                     account_id: decode_id(&row.try_get::<String, _>("account_id")?)?,
                     message_id: decode_id(&row.try_get::<String, _>("message_id")?)?,
                     attachment_id: row.try_get("attachment_id")?,

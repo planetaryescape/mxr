@@ -21,13 +21,13 @@ error text or promise provider idempotency.
 
 On candidate `f3986183c92f532e125304cb15c3a70eb9c44c7c`,
 `PreviewArchive` is grouped with read requests in
-`crates/daemon/src/handler/mod.rs#L2064-L2067`, but
-`crates/daemon/src/handler/archive_recovery/mod.rs#L173-L229` stores a retained
+`core/daemon/src/handler/mod.rs#L2064-L2067`, but
+`core/daemon/src/handler/archive_recovery/mod.rs#L173-L229` stores a retained
 review. `GetArchiveWorkspace` also calls `archive_workspace()`, which inserts
 the workspace identity on first use
-(`crates/store/src/mutation_jobs.rs#L46-L60`). The classifier's `Read` contract
+(`core/store/src/mutation_jobs.rs#L46-L60`). The classifier's `Read` contract
 says requests that persist anything should not use that class
-(`crates/daemon/src/handler/mod.rs#L1980-L1991`). Neither operation dispatches
+(`core/daemon/src/handler/mod.rs#L1980-L1991`). Neither operation dispatches
 a provider action or changes mail. Resolve the classification policy and make
 local persistence and retention explicit where Archive is described as a
 preview or read operation; keep the distinction between no mail effect and no
@@ -37,12 +37,12 @@ local write clear. This is a policy mismatch, not evidence of secret exposure.
 
 On the same candidate, `IpcConnection::request_response` asks the daemon for
 `GetStatus` before each Archive workspace, preview, submit and outcome request
-(`crates/client/src/lib.rs#L271-L308`). Status collects a database-backed
+(`sdks/rust/src/lib.rs#L271-L308`). Status collects a database-backed
 snapshot, checks whether search repair is needed, and requests semantic runtime
-status (`crates/daemon/src/handler/diagnostics/mod.rs#L1185-L1225`). The client
+status (`core/daemon/src/handler/diagnostics/mod.rs#L1185-L1225`). The client
 polls a running Archive operation every 50 ms
-(`crates/client/src/archive.rs#L217-L243`); the browser polls every 100 ms
-(`apps/web/src/features/mail-actions/archiveRecovery.ts`, `waitForOutcome`). Measure
+(`sdks/rust/src/archive.rs#L217-L243`); the browser polls every 100 ms
+(`clients/web/src/features/mail-actions/archiveRecovery.ts`, `waitForOutcome`). Measure
 this path before changing it, then evaluate caching capability per connection
 or avoiding the status probe on repeated outcome polls. No latency or load
 estimate is established here.
@@ -58,8 +58,8 @@ unmeasured. Keep this follow-up open for that path.
 The runner records `unknown` for an ambiguous provider result or timeout, then
 continues its item loop. Later `pending` items for that same account can still
 be dispatched; the current path has no same-account fail-fast guarantee
-(`crates/daemon/src/handler/archive_recovery/runner.rs`). The default provider
-classifier maps errors to `Unknown` (`crates/core/src/provider.rs`); the
+(`core/daemon/src/handler/archive_recovery/runner.rs`). The default provider
+classifier maps errors to `Unknown` (`core/core/src/provider.rs`); the
 candidate has no Gmail or IMAP classifier override. Evaluate stopping further
 dispatches for that account after the first unknown result or timeout, leaving
 its remaining items `pending` while allowing other accounts to proceed. Do not
@@ -68,7 +68,7 @@ assume provider idempotence across adapters.
 ## Clear the in-memory running marker after a runner panic
 
 The spawned task removes its operation key after the normal `runner::run`
-result handling (`crates/daemon/src/handler/archive_recovery/mod.rs`). A panic
+result handling (`core/daemon/src/handler/archive_recovery/mod.rs`). A panic
 in the runner would skip that cleanup, leaving the operation marked running in
 memory until daemon restart. No such panic was observed. Evaluate a drop guard
 or task supervision so cleanup also runs when the task unwinds.
@@ -76,10 +76,10 @@ or task supervision so cleanup also runs when the task unwinds.
 ## TUI outer timeouts hide the retained operation ID
 
 The TUI IPC worker's outer request timeout returns a generic message that the
-request may or may not have been applied (`crates/client/src/error.rs`). For mailbox
+request may or may not have been applied (`sdks/rust/src/error.rs`). For mailbox
 Archive, the operation is already retained in the local journal, and the
 command palette can list its query and submit actions
-(`crates/tui/src/client.rs`, `crates/tui/src/ui/command_palette.rs`). Surface
+(`core/tui/src/client.rs`, `core/tui/src/ui/command_palette.rs`). Surface
 that recovery route in the timeout guidance so the user knows to query the
 retained operation instead of starting another Archive action. Keep the
 unknown outcome rule: query it, and do not repeat an unknown provider effect.
@@ -99,7 +99,7 @@ recovery identity still needed by clients.
 ## Evaluate power-loss durability for effect receipts
 
 The store configures WAL with `synchronous=NORMAL` for writer and reader
-connections (`crates/store/src/pool.rs`).
+connections (`core/store/src/pool.rs`).
 [SQLite's synchronous pragma](https://www.sqlite.org/pragma.html#pragma_synchronous)
 says a committed transaction in WAL mode with `synchronous=NORMAL` may roll
 back after an operating-system crash or power loss. Evaluate effect-receipt

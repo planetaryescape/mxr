@@ -603,11 +603,42 @@ The manifest excludes `_headers`. The `--file` flag passes it as a separate part
 Check the project, commit and manifest before removing `--dry-run`. Verify
 the changed pages, links and response headers on [mxr.sh](https://mxr.sh).
 
+Each deployment replaces the whole site. A page that is live but missing from
+your build disappears. Before you remove `--dry-run`, list those pages:
+
+```sh
+comm -23 \
+  <(curl -fsS https://mxr-mail.pages.dev/sitemap-0.xml | grep -o '<loc>[^<]*' | sort) \
+  <(grep -o '<loc>[^<]*' site/dist/sitemap-0.xml | sort)
+```
+
+The command prints nothing when your build has every live page. If it prints a
+page, find the branch that holds it and merge that branch first. Deploy only a
+clean checkout of a commit on `main`: the recorded commit hash is the value you
+pass, so Pages accepts a build that does not match it.
+
+Check for missing pages on `https://mxr-mail.pages.dev`, which serves the current
+deployment. [mxr.sh](https://mxr.sh) can return a cached copy of a removed page,
+with status 200 and an `age` header, for up to seven days.
+
+If a page describes an option that is not in a release yet, publish the release
+before you deploy the page.
+
+Files under `/videos/` are cached for seven days
+([`_headers`](site/public/_headers)). To replace a video, add it under a new
+filename, update the source and the fallback link in the
+[homepage](site/src/content/docs/index.mdx), then remove the old file. Pages
+rejects a file larger than 25 MiB.
+
 ### Release the binary
 
 A site update can ship independently. For a binary release, review and merge
 the release-please PR. Let release-please manage versions, changelogs and
-tags. Check the [release workflow](.github/workflows/release.yml) for the
+tags. A release-please PR changes only versions and changelogs, so
+[the change filter](scripts/ci_change_scope.sh) can skip its Rust checks. A skipped
+check counts as passed. Before you merge it, confirm that the full checks passed on
+the commits it releases. Check the
+[release workflow](.github/workflows/release.yml) for the
 new tag, then verify the published binaries and Homebrew update.
 
 A change that touches only `clients/ios/`, `site/` or `docs/` opens no

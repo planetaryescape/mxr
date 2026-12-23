@@ -8,7 +8,7 @@ mxr is open-source-native. The repo should feel like it was built for contributi
 
 ### 1. Clear crate boundaries
 
-Contributors can reason locally. If you want to fix a search bug, you work in `crates/search/`. The IMAP adapter lives in `crates/provider-imap/`.
+Contributors can reason locally. If you want to fix a search bug, you work in `core/search/`. The IMAP adapter lives in `core/provider-imap/`.
 
 CI checks which workspace crates each crate can depend on. [Dependency check](../../scripts/check_architecture_boundaries.sh)
 

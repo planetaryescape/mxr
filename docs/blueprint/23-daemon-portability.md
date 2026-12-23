@@ -86,7 +86,7 @@ Current benefit: web and CLI edits share draft state, retries can reuse send rec
 
 Completion: edit the same draft in two clients; the stale update returns a conflict and both versions remain recoverable. Drop a successful send response and retry the same reviewed draft: return the existing receipt. Verify that the latest reviewed body, not a stale stored body, is sent.
 
-Implementation entry points: `crates/store/src/draft.rs`, `crates/daemon/src/handler/mutations.rs`, `crates/web/src/lib.rs`, `crates/web/src/request_types.rs`, and `apps/web/src/features/compose/`. Read [compose](06-compose.md) and [data model](02-data-model.md) before changing stored drafts.
+Implementation entry points: `core/store/src/draft.rs`, `core/daemon/src/handler/mutations.rs`, `core/web/src/lib.rs`, `core/web/src/request_types.rs`, and `clients/web/src/features/compose/`. Read [compose](06-compose.md) and [data model](02-data-model.md) before changing stored drafts.
 
 Keep create, read, update, preview and send on one stored resource. Updates check the expected revision atomically with the write. Sending checks the reviewed revision atomically with the send-state transition. Never resolve an edit conflict by overwriting the newer draft or discarding the client's text. A saved draft is authoritative after acknowledgement; any compose file is a client editing artifact. Existing scheduled-send and draft-resumption flows must use the same revision rule.
 
@@ -104,7 +104,7 @@ Sending needs its own failure audit. Today the [stored-send path returns a draft
 
 Current benefit: safer web retries, CLI scripts and scheduled sends. Completion: simulate a lost client response, concurrent retry, daemon crash before/after a provider effect, partial batch success and ambiguous send response. Confirm known completed effects are not repeated and uncertainty remains visible. These are acceptance tests to implement, not tests run during this audit.
 
-Implementation entry points: existing send/mutation handlers, `crates/store/src/mutation_dedup.rs`, `crates/protocol/src/types.rs`, `crates/provider-smtp/src/lib.rs`, and `apps/web/src/api/client.ts`. Keep internal mutation IDs for undo/history and link them to the external operation ID rather than replacing their meaning.
+Implementation entry points: existing send/mutation handlers, `core/store/src/mutation_dedup.rs`, `core/protocol/src/types.rs`, `core/provider-smtp/src/lib.rs`, and `clients/web/src/api/client.ts`. Keep internal mutation IDs for undo/history and link them to the external operation ID rather than replacing their meaning.
 
 Persist acceptance before provider effects and serialize concurrent submissions of the same operation. An accepted command survives the request connection. Distinguish transport failure from a domain rejection, and domain rejection from provider uncertainty. Where cancellation is supported, return its actual result; do not promise cancellation after the provider may have accepted an effect.
 
@@ -127,7 +127,7 @@ Add daemon-managed attachment identities, upload/finalization and byte download 
 
 Current benefit: predictable attachment lifecycle, fewer path-related compose failures, and useful remote CLI workflows. Completion: the client and daemon have disjoint filesystems; upload, restart, preview and send an attachment, then download another file and open it on the client. A request cannot use a supplied path to read arbitrary daemon-host files.
 
-Implementation entry points: draft/attachment boundary types in `crates/core/src/types.rs` and `crates/protocol/src/types.rs`, compose and download handlers in `crates/web/src/lib.rs`, and the daemon's attachment handlers/store. Read [compose](06-compose.md) before changing attachment ownership.
+Implementation entry points: draft/attachment boundary types in `core/core/src/types.rs` and `core/protocol/src/types.rs`, compose and download handlers in `core/web/src/lib.rs`, and the daemon's attachment handlers/store. Read [compose](06-compose.md) before changing attachment ownership.
 
 Use a bounded transfer that stages bytes, verifies size/completeness, then finalizes an immutable attachment resource. A first implementation may require restarting an interrupted upload; resumable chunk protocols are deferred until needed. Reference finalized IDs from drafts, retain referenced bytes across restart, and define garbage collection for abandoned staging files and unreferenced resources. The send preview binds the finalized attachment set.
 
@@ -145,7 +145,7 @@ This builds on an existing protocol version. The current [restart predicate also
 
 Current benefit: less manual web/Rust type drift and more dependable scripting and upgrades. Completion: the existing web client consumes generated types for the selected workflow, real responses conform, and supported older/newer client fixtures behave as specified.
 
-Implementation entry points: `crates/web/src/openapi.rs`, `crates/web/src/request_types.rs`, `crates/protocol/src/types.rs`, `apps/web/scripts/gen-bridge-types.mjs`, `apps/web/src/lib/protocolCompatibility.ts`, and the existing OpenAPI tests. Read [transports](20-transports.md) and [HTTP bridge guide](../guides/http-bridge.md) first.
+Implementation entry points: `core/web/src/openapi.rs`, `core/web/src/request_types.rs`, `core/protocol/src/types.rs`, `clients/web/scripts/gen-bridge-types.mjs`, `clients/web/src/lib/protocolCompatibility.ts`, and the existing OpenAPI tests. Read [transports](20-transports.md) and [HTTP bridge guide](../guides/http-bridge.md) first.
 
 Add identity/capability fields compatibly before clients depend on them. Record the API compatibility policy and fixture versions before claiming cross-version support. Keep exact-build checks only where they govern a local upgrade; incompatible remote clients must fail with an actionable error. Preserve existing local behavior while moving the selected workflow off manually mirrored web types.
 
@@ -159,7 +159,7 @@ Make a recovered event gap trigger bounded authoritative refresh while preservin
 
 Current benefit: correct web state after sleep, network interruption or event loss, without destroying text being edited. Completion: change and delete messages from the CLI during a web event outage, then reconnect and compare the visible results. Include a stale draft and a workspace switch. A durable incremental change journal, tombstone retention and mobile cache policy wait for an actual offline client or measured refresh cost; do not use the local activity log as a synchronization feed.
 
-Implementation entry points: `apps/web/src/lib/daemonAvailability.ts`, `apps/web/src/lib/ws.ts`, `apps/web/src/hooks/useDaemonEventInvalidation.ts`, their existing tests, and the selected daemon list/read operations.
+Implementation entry points: `clients/web/src/lib/daemonAvailability.ts`, `clients/web/src/lib/ws.ts`, `clients/web/src/hooks/useDaemonEventInvalidation.ts`, their existing tests, and the selected daemon list/read operations.
 
 Coalesce gap recovery into a bounded refresh; avoid fetching entire bodies/attachments whenever a socket opens. Preserve edits while refreshing server state, and surface a revision conflict when needed. Pagination must document a stable ordering and tie-breaker; a scan that cannot guarantee a consistent snapshot must advertise refresh/restart behavior instead of implying completeness. Resource-not-found, body-not-cached and page-exhausted are distinct results.
 
@@ -177,7 +177,7 @@ There is a small fix to do before expanding transport coverage: [status appends 
 
 Current benefit: consistent profiles, clearer diagnostics and reliable SSH use. Completion: a CLI and TUI session select the same isolated remote daemon; read, reply, attach, preview and mutate without reading that host's files directly or starting a local daemon. Prove supported version skew and clear errors for unsupported versions.
 
-Implementation entry points: `crates/cli/src/commands/status.rs`, `crates/cli/src/commands/doctor.rs`, the connector resolution in `crates/cli/src/server.rs`, `crates/client/src/lib.rs`, and `crates/tui/src/client.rs`.
+Implementation entry points: `core/cli/src/commands/status.rs`, `core/cli/src/commands/doctor.rs`, the connector resolution in `core/cli/src/server.rs`, `sdks/rust/src/lib.rs`, and `core/tui/src/client.rs`.
 
 P06a is the standalone diagnostics fix: identify client-local checks separately, obtain daemon diagnostics through the configured target, and never open a local store as a substitute for a remote result. P06b connects selected TUI and remaining CLI workflows to the existing connector. Include account setup in the supported-workflow inventory and report unsupported local interaction explicitly rather than silently switching hosts.
 
@@ -193,7 +193,7 @@ One persistence gap is directly visible: the [Gmail token-cache writer truncates
 
 Current benefit: more predictable restarts, background operation and troubleshooting on the Mac, as well as a reproducible Linux deployment path. Completion: start without a graphical session, stop during work, restart, make an optional dependency unavailable, and inspect JSON diagnostics without a client attached. No production account or Hostinger instance is needed for the initial test.
 
-Implementation entry points: `crates/daemon/src/main.rs`, `crates/daemon/src/server.rs`, `crates/provider-gmail/src/auth_storage.rs`, `crates/config/src/secret_store.rs`, `crates/daemon/tests/integration/daemon_lifecycle.rs`, and existing daemon health/doctor handlers. Read [configuration](12-config.md) and [OAuth](18-addendum-oauth.md).
+Implementation entry points: `core/daemon/src/main.rs`, `core/daemon/src/server.rs`, `core/provider-gmail/src/auth_storage.rs`, `core/config/src/secret_store.rs`, `core/daemon/tests/integration/daemon_lifecycle.rs`, and existing daemon health/doctor handlers. Read [configuration](12-config.md) and [OAuth](18-addendum-oauth.md).
 
 P07a routes process signals into existing teardown and tests actual process exit. P07b replaces the token cache atomically with appropriate permissions and durability, testing interruption on either side of replacement. They can land independently before compose work. P07c validates unattended Linux operation and documents the foreground service recipe, restart policy, paths, credential source and optional model dependencies. S08c implements P07c at `b6b88deff57e0ab1b6f523844e1708e63d2121a7`. Published macOS, Linux-container and native TUI acceptance passed. The Linux container did not install systemd, so it does not establish an installed systemd-service run.
 
@@ -207,7 +207,7 @@ Define a versioned backup manifest and an inspection/restore preview. Restore in
 
 Current benefit: recovery from a broken machine or upgrade, and moving mxr to another Mac as well as Linux. Completion: restore an isolated workspace into a different home directory, recover drafts and attachments, rebuild search and verify that queued work is not unexpectedly executed. For a later host migration, stop the source automation owner before enabling the destination. No distributed leader-election system is required.
 
-Implementation entry points: configuration path resolution in `crates/config/src/resolve.rs`, store migrations, managed draft/attachment persistence from P01/P03, and existing export/doctor commands. Read [data model](02-data-model.md), [configuration](12-config.md) and [export](11-export.md).
+Implementation entry points: configuration path resolution in `core/config/src/resolve.rs`, store migrations, managed draft/attachment persistence from P01/P03, and existing export/doctor commands. Read [data model](02-data-model.md), [configuration](12-config.md) and [export](11-export.md).
 
 Start with a controlled stopped-daemon snapshot: verify the writer is stopped, then inventory/copy the authoritative database and managed files as one backup unit. Online backups can follow with explicit coordination. The manifest records format/schema versions, workspace identity, file sizes/checksums and excluded/rebuildable state. Inspect validates completeness before any restore writes. Restore preview and execution share the same inventory and destination checks; reject a nonempty destination.
 
@@ -225,7 +225,7 @@ Before exposing LAN or VPS access, add explicit device/client credentials, revoc
 
 R01 adds the remote boundary without changing the loopback default. Inventory and explicitly allow mail-resource operations; classify admin, credential, arbitrary-file and process-control routes separately. A gateway credential grants a stable caller identity with revocation, rather than access to the local bootstrap token. Keep auth out of URL query strings and logs. A local CLI approval or trusted private network is not a substitute for authenticating the remote HTTP caller.
 
-Implementation entry points are `crates/daemon/src/bridge.rs`, `crates/web/src/router.rs`, HTTP authentication and WebSocket upgrade handling. Update [transports](20-transports.md) and the [bridge guide](../guides/http-bridge.md) with the selected proxy/network policy. Test unauthorized/revoked access, forwarded-header spoofing, bootstrap reachability, forbidden routes and HTTP/WebSocket identity parity through the real gateway path. Do not enable a non-loopback listener or provision Hostinger as part of P01-P08.
+Implementation entry points are `core/daemon/src/bridge.rs`, `core/web/src/router.rs`, HTTP authentication and WebSocket upgrade handling. Update [transports](20-transports.md) and the [bridge guide](../guides/http-bridge.md) with the selected proxy/network policy. Test unauthorized/revoked access, forwarded-header spoofing, bootstrap reachability, forbidden routes and HTTP/WebSocket identity parity through the real gateway path. Do not enable a non-loopback listener or provision Hostinger as part of P01-P08.
 
 ## Deliver current improvements before exposing another host
 

@@ -23,12 +23,12 @@ Measured on BK's store on 2026-10-22, read-only. Counts only; the shapes are des
 
 The 16 wrong rows and 20 misses have six causes:
 
-1. **The promise model doesn't know who the owner is.** The commitments prompt says "the account owner" but never names one, and code keeps the model's `direction` while ignoring its `who_owes` field (`crates/relationship/src/commitments.rs:22, 88-112, 156-163`). So the owner's requests to others ("could you please book an engineer?") become the owner's promises, and forwarded letters become the owner's words. Across the store, 30% of outbound "yours" commitments name someone other than the owner as the one who owes.
-2. **The first regex wins.** `detect()` tries kinds in a fixed order and returns the first hit (`crates/todo/src/detect.rs:226-292`). A perks email listing "Pay Now" rates is a bill, because BILL runs before the promo gate. A booking that asks you to sign a waiver and mentions paying at the car-park meter is a bill, because BILL runs before SIGN.
+1. **The promise model doesn't know who the owner is.** The commitments prompt says "the account owner" but never names one, and code keeps the model's `direction` while ignoring its `who_owes` field (`core/relationship/src/commitments.rs:22, 88-112, 156-163`). So the owner's requests to others ("could you please book an engineer?") become the owner's promises, and forwarded letters become the owner's words. Across the store, 30% of outbound "yours" commitments name someone other than the owner as the one who owes.
+2. **The first regex wins.** `detect()` tries kinds in a fixed order and returns the first hit (`core/todo/src/detect.rs:226-292`). A perks email listing "Pay Now" rates is a bill, because BILL runs before the promo gate. A booking that asks you to sign a waiver and mentions paying at the car-park meter is a bill, because BILL runs before SIGN.
 3. **Negatives veto the whole email.** "Why not set up a Direct Debit?" matches AUTO and suppresses a real minimum payment (`detect.rs:94-97, 261`). A support agent explaining that an old payment "was declined" and nothing is outstanding is an urgent failed payment, because FAILED wins over everything (`detect.rs:245-252`).
 4. **There is no document type or payment state.** A credit note and a service record with "Amount Due £0.00" are bills. "Final reminder" is a payment word even when the deadline is to register apps.
-5. **Requests have no path.** The rule detector knows seven admin kinds. The only model path mirrors promises from sent mail (`crates/store/src/todo_first_run.rs:220-236`). "Please send your meter readings", "upload your CV", "sign the attached consent form" and "enter your availability" make nothing. Messages has a separate `directed_request` for Your turn that excludes action items on purpose (`crates/daemon/src/handler/mail_kind.rs:751-785`).
-6. **Facts are thin.** Rand amounts ("R953.63") aren't amounts (`crates/todo/src/money.rs:66-86`). Two accounts billed by one sender in one month share a dedup key, so one is silently merged (`crates/todo/src/pass.rs:522-548`). Reminders and late-payment notices never escalate the bill they belong to.
+5. **Requests have no path.** The rule detector knows seven admin kinds. The only model path mirrors promises from sent mail (`core/store/src/todo_first_run.rs:220-236`). "Please send your meter readings", "upload your CV", "sign the attached consent form" and "enter your availability" make nothing. Messages has a separate `directed_request` for Your turn that excludes action items on purpose (`core/daemon/src/handler/mail_kind.rs:751-785`).
+6. **Facts are thin.** Rand amounts ("R953.63") aren't amounts (`core/todo/src/money.rs:66-86`). Two accounts billed by one sender in one month share a dedup key, so one is silently merged (`core/todo/src/pass.rs:522-548`). Reminders and late-payment notices never escalate the bill they belong to.
 
 The eval reported 99.8% to-do accuracy over the same period. The causes are in [§ The eval grades what the person relies on](#the-eval-grades-what-the-person-relies-on).
 
@@ -67,7 +67,7 @@ The design replaces "match a phrase anywhere in the email" with four steps. Fact
 
 These extend R2's facts record. They are observations, never verdicts (32).
 
-- **Zones.** Each message body is split into authored text, greeting and sign-off, quoted reply, forwarded block, signature, disclaimer or footer, and advertising. Every zone has an author where one is known: the `From` of this message for authored text, and the quoted or forwarded header's sender otherwise. The reader already separates new text from earlier thread content (`crates/reader/src/new_text.rs`, `new_text`, `authored_text`) and recognises forwarded headers (`:47`). It gains forward-author parsing and zone labels. Lampert found simple quote heuristics miss most reply and forward content in real mail, so zoning is measured (spike S6).
+- **Zones.** Each message body is split into authored text, greeting and sign-off, quoted reply, forwarded block, signature, disclaimer or footer, and advertising. Every zone has an author where one is known: the `From` of this message for authored text, and the quoted or forwarded header's sender otherwise. The reader already separates new text from earlier thread content (`core/reader/src/new_text.rs`, `new_text`, `authored_text`) and recognises forwarded headers (`:47`). It gains forward-author parsing and zone labels. Lampert found simple quote heuristics miss most reply and forward content in real mail, so zoning is measured (spike S6).
 - **Owner identity.** The account's addresses, send-as aliases and display names (ch. 33), plus a household list the person names (Q4). Every unit's speaker is compared with it.
 - **Recipient role.** The owner is alone in To, in To with others, in Cc, in Bcc or undisclosed, or the mail came through a list (`List-Id`).
 - **Sender context.** The person-or-machine evidence `mail_kind` already uses (list headers, Auto-Submitted, no-reply, written-to history), plus a template key: sender plus subject skeleton, as Juicer induces it, counted over this mailbox.
@@ -174,7 +174,7 @@ Every model step is a judge behind the same claim interface, answering only what
 ### The language-model judge can only select, and the daemon checks everything it returns
 
 - The prompt names the owner and their addresses, labels the unit's zone and speaker, and gives the subject, the unit with its neighbours, the recipient role, the sender kind and the candidate list. It never gives the thread, other contacts' mail or attachments.
-- The output schema is `{act, actor, state, action_kind, action_span, due_candidate_id | null, amount_candidate_id | null}`. Free text is allowed only in `action_span`, which the daemon checks verbatim against the zone and drops if absent, as the resolution worker already does (`crates/daemon/src/handler/todo_resolution/worker.rs:262-290`). A judge that can return only enums and ids can't be talked into an action; the worst an injected email can do is mislabel itself.
+- The output schema is `{act, actor, state, action_kind, action_span, due_candidate_id | null, amount_candidate_id | null}`. Free text is allowed only in `action_span`, which the daemon checks verbatim against the zone and drops if absent, as the resolution worker already does (`core/daemon/src/handler/todo_resolution/worker.rs:262-290`). A judge that can return only enums and ids can't be talked into an action; the worst an injected email can do is mislabel itself.
 - Structured output (JSON schema on the provider) comes first, as 32 says. OpenAI honours `response_format` with `json_schema`. Whether Anthropic's and Google's OpenAI-compatible endpoints do is spike S4; if not, those get native clients.
 - The email is spotlighted: delimited and datamarked as untrusted data (Hines et al. 2024 cut attack success from above 50% to below 2%), on top of `wrap_untrusted_mail`.
 - Disagreement between the unit classifier and the language model is uncertainty of the "a model disagrees with a rule" kind (32), not a tie broken silently.
@@ -191,7 +191,7 @@ D119 rejected "a confidence score on every placement with a threshold". That sti
 
 ## The eval grades what the person relies on
 
-The 99.8% was accuracy on a set that is 99.7% "no to-do". R1b's own baseline says recall on the 98 live asks is 7 (`4902f18c2`, blueprint 32's full-set baseline). The eval also grades a single yes or no per email (`crates/daemon/src/handler/classify_eval.rs:40, 49, 128`), runs no model (the default config has the LLM off, `crates/config/src/types.rs:384-387`), and its generated bills use exactly the words the rules match. R1c replaces that with:
+The 99.8% was accuracy on a set that is 99.7% "no to-do". R1b's own baseline says recall on the 98 live asks is 7 (`4902f18c2`, blueprint 32's full-set baseline). The eval also grades a single yes or no per email (`core/daemon/src/handler/classify_eval.rs:40, 49, 128`), runs no model (the default config has the LLM off, `core/config/src/types.rs:384-387`), and its generated bills use exactly the words the rules match. R1c replaces that with:
 
 - **Labels per email** (label schema v2): every expected item with its kind, verb, object, actor, direction, state, counterparty, amount and due words; whether a reply is owed; promises in sent mail.
 - **Metrics:**
@@ -245,16 +245,16 @@ No new visual concept: the judge is seen through To do's runway (22) and the nig
 
 | Today | After |
 |---|---|
-| `crates/todo/src/detect.rs` ordered detection | Rules as voting functions over units; the document reading; item builder |
+| `core/todo/src/detect.rs` ordered detection | Rules as voting functions over units; the document reading; item builder |
 | `mail_kind::directed_request`, `billing_document` | Labelling functions; Your turn reads the asks answer |
 | Relationship worker's commitment extraction (12 messages per contact, no owner identity) | Unit tags on each email's authored text; the relationship profile reads commitments from assessments |
 | `todo::money`, `todo::dates` | The facts record's single amount and date parsers, with sign, currency and reference |
 | Bill dedup key (domain, counterparty, due day) | Item identity with reference (D180) |
 | `todo_resolution` worker | Lifecycle: later units and documents offer looks-done |
 | `classify eval` to-do boolean | Label schema v2, per-kind and per-field metrics, twins, recorded responses |
-| — | Zones with authors, owner identity, recipient role, template key, unit classifier, language-model band, structured output in `crates/llm` |
+| — | Zones with authors, owner identity, recipient role, template key, unit classifier, language-model band, structured output in `core/llm` |
 
-Provider-specific logic stays in provider crates. The judge reads only the facts record and talks to models through `crates/llm`.
+Provider-specific logic stays in provider crates. The judge reads only the facts record and talks to models through `core/llm`.
 
 ## Delivery is five rungs, and the first only measures
 
@@ -262,7 +262,7 @@ They extend 32's ladder with letters (D184). R1c runs before R2, and the rest af
 
 ### R1c: Measure asks by kind and field
 
-**Status:** built. `mxr classify eval --set quick|full` reports precision and recall per kind of ask, exact match for the amount, due and counterparty, duplicates and merges, twin-pair accuracy, reply owed and slices. The per-kind floor (`crates/daemon/src/handler/tests/classify_eval_floor.json`) fails the quick test and the full-set job on a regression. The surface-only leak guard is `scenarios/leak_guard.rs`. The recorded-response harness is `mxr_llm::recorded::RecordedProvider`; no eval question calls a model yet, so R2d is its first user. Zone, thread-position and rules-abstained slices move to R2c. Today's baseline is in [32](32-classifier.md#baseline-the-asks-by-kind).
+**Status:** built. `mxr classify eval --set quick|full` reports precision and recall per kind of ask, exact match for the amount, due and counterparty, duplicates and merges, twin-pair accuracy, reply owed and slices. The per-kind floor (`core/daemon/src/handler/tests/classify_eval_floor.json`) fails the quick test and the full-set job on a regression. The surface-only leak guard is `scenarios/leak_guard.rs`. The recorded-response harness is `mxr_llm::recorded::RecordedProvider`; no eval question calls a model yet, so R2d is its first user. Zone, thread-position and rules-abstained slices move to R2c. Today's baseline is in [32](32-classifier.md#baseline-the-asks-by-kind).
 
 **Previously:** the eval says 99.8%, and to-do recall on live asks is 7%. **Now:** the eval shows recall, precision and field accuracy per kind of ask, on every shape in this chapter.
 
@@ -316,7 +316,7 @@ Retire `detect()`'s cascade, `directed_request` and `billing_document`. No model
 **Promise:** "When a person asks me something in their own words, mxr catches it, and I chose which model reads it."
 
 **Build:**
-- JSON-schema structured output in `crates/llm`, with native clients where S4 requires them;
+- JSON-schema structured output in `core/llm`, with native clients where S4 requires them;
 - the band judge, with its prompt, spotlighting, selection schema and verbatim check;
 - the cloud opt-in screen and the processor check;
 - recorded responses in the eval;
@@ -377,7 +377,7 @@ D174 to D185 are recorded in [15-decision-log.md](15-decision-log.md). In summar
 | S1 | Once rules vote per unit, what share of units do they leave undecided, on the corpus and on BK's mail (counts)? | Sets the model load and cost | R2d sizing |
 | S2 | A SetFit head on BGE-small, a fine-tuned ModernBERT-base or DeBERTa-v3-small, or zero-shot GLiClass/GLiNER2: which wins on held-out templates and twins, and at what latency through `ort` on an M1 and an M-Pro (with and without CoreML)? | Picks the shipped classifier | R2e |
 | S3 | On the band slice: local Gemma 4 E4B or Qwen3-4B, against Claude Haiku 5.5, gpt-6-luna and one mid tier. Per-kind precision and recall, cost and latency | Decides the recommended model honestly | R2d |
-| S4 | Do Anthropic's and Google's OpenAI-compatible endpoints honour strict `json_schema`, or does each need a native client? | Provider work in `crates/llm` | R2d |
+| S4 | Do Anthropic's and Google's OpenAI-compatible endpoints honour strict `json_schema`, or does each need a native client? | Provider work in `core/llm` | R2d |
 | S5 | Which retention applies to Anthropic API calls without a ZDR agreement: 30 days, or not retained? | The opt-in screen's wording | R2d |
 | S6 | How accurate is mxr's zoning (author versus other, and forward author) on the corpus and on a licensed public sample, against Zebra's 93.6% two-zone figure? | Every tag depends on it | R2c |
 

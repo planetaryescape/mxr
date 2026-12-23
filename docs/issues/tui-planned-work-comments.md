@@ -2,10 +2,10 @@
 
 ## Where
 
-- `crates/tui/src/app/message_actions.rs`, the Owed lens arm: "no per-row open affordance for now; a future slice can wire enter to the underlying thread". The `MailboxView::Owed` arm of the open-row handler is empty.
-- `crates/tui/src/action.rs`, `Action::OpenReplyQueue`: opens "once the Tantivy operator `is:reply-later` lands; today opens via CLI".
-- `crates/tui/src/app/state/arrivals.rs`, `not_sure_hint_shown`: "each hint once per session; moves to the daemon's hint-seen state when fix/contextual-hints lands". `SetHintSeen` exists, so check whether this is stale.
-- `crates/tui/src/app/state/mailbox.rs`, the `MailboxView::CalendarInvites` variant, whose doc called it groundwork for future calendar/event features.
+- `core/tui/src/app/message_actions.rs`, the Owed lens arm: "no per-row open affordance for now; a future slice can wire enter to the underlying thread". The `MailboxView::Owed` arm of the open-row handler is empty.
+- `core/tui/src/action.rs`, `Action::OpenReplyQueue`: opens "once the Tantivy operator `is:reply-later` lands; today opens via CLI".
+- `core/tui/src/app/state/arrivals.rs`, `not_sure_hint_shown`: "each hint once per session; moves to the daemon's hint-seen state when fix/contextual-hints lands". `SetHintSeen` exists, so check whether this is stale.
+- `core/tui/src/app/state/mailbox.rs`, the `MailboxView::CalendarInvites` variant, whose doc called it groundwork for future calendar/event features.
 
 ## Problem
 

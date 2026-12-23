@@ -7,6 +7,6 @@ read and unread act on the row's listed messages. A thread with an unread
 message outside the current lens keeps its row unread after `I`.
 
 Star had the same shape and was fixed on 2026-10-01: rows carry
-`starred_message_ids` (`crates/web/src/mailbox_threads.rs`) and the unstar
+`starred_message_ids` (`core/web/src/mailbox_threads.rs`) and the unstar
 names exactly what made the row starred. Unread could follow the same
 pattern with the row's unread message ids.

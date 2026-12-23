@@ -13,13 +13,13 @@ reach.
 
 | Fix | State | Where |
 |---|---|---|
-| 1. Semantic forget | Done. `SemanticServiceHandle::forget_messages` drops the deleted messages' chunk mappings from every loaded index at once, drops queued ingests for them, marks the profile dirty so the rebuild drops the vectors, and strips them from a build that was running when they were forgotten | `crates/semantic/src/lib.rs` (`forget_messages`, `forget_in_index`, `forgotten_during_build`), `service.rs` |
-| 2. Sync reports deletes | Done. `SyncOutcome` carries `deleted_message_ids`, `deleted_counterparties`, and the threads the delete changed (emptied ones as tombstones). The daemon runs a delete fan-out outside `count > 0`: semantic forget, attachment cleanup, contacts refresh, relationship re-enqueue of the counterparties. Account purge forgets its messages too | `crates/sync/src/engine.rs`, `crates/daemon/src/loops.rs` (`post_delete_fanout`), `crates/daemon/src/message_deletion.rs` |
-| 3. Attachment files | Done. `<attachment_dir>/<id>/` and `<attachment_dir>/_html_assets/<id>/` are removed after the delete commits; I/O errors are logged | `crates/daemon/src/message_deletion.rs` |
-| 4. Transactional delete | Done without a migration. `delete_messages_and_derived` replaces `delete_messages_by_provider_ids`; the derived tables are keyed by thread, contact or JSON, which a foreign key cannot follow, so one transaction clears them explicitly. The rule-applied event now carries its `message_id`. Contacts with no mail left are pruned on refresh, with their relationship summary and style | `crates/store/src/message_deletion.rs`, `crates/store/src/contacts.rs` |
-| 5. Trash and Spam out by default | Done. Semantic hits in Trash or Spam are dropped unless the query has a positive `in:trash`, `in:spam`, `in:anywhere` or the label. `mxr ask` never sends them to the model; the decision log rebuild skips threads with only Trash or Spam mail. Thread gist batches and delivery scans already skipped them | `crates/daemon/src/handler/diagnostics/search_execute.rs`, `archive_ask.rs`, `decisions_extract.rs` |
+| 1. Semantic forget | Done. `SemanticServiceHandle::forget_messages` drops the deleted messages' chunk mappings from every loaded index at once, drops queued ingests for them, marks the profile dirty so the rebuild drops the vectors, and strips them from a build that was running when they were forgotten | `core/semantic/src/lib.rs` (`forget_messages`, `forget_in_index`, `forgotten_during_build`), `service.rs` |
+| 2. Sync reports deletes | Done. `SyncOutcome` carries `deleted_message_ids`, `deleted_counterparties`, and the threads the delete changed (emptied ones as tombstones). The daemon runs a delete fan-out outside `count > 0`: semantic forget, attachment cleanup, contacts refresh, relationship re-enqueue of the counterparties. Account purge forgets its messages too | `core/sync/src/engine.rs`, `core/daemon/src/loops.rs` (`post_delete_fanout`), `core/daemon/src/message_deletion.rs` |
+| 3. Attachment files | Done. `<attachment_dir>/<id>/` and `<attachment_dir>/_html_assets/<id>/` are removed after the delete commits; I/O errors are logged | `core/daemon/src/message_deletion.rs` |
+| 4. Transactional delete | Done without a migration. `delete_messages_and_derived` replaces `delete_messages_by_provider_ids`; the derived tables are keyed by thread, contact or JSON, which a foreign key cannot follow, so one transaction clears them explicitly. The rule-applied event now carries its `message_id`. Contacts with no mail left are pruned on refresh, with their relationship summary and style | `core/store/src/message_deletion.rs`, `core/store/src/contacts.rs` |
+| 5. Trash and Spam out by default | Done. Semantic hits in Trash or Spam are dropped unless the query has a positive `in:trash`, `in:spam`, `in:anywhere` or the label. `mxr ask` never sends them to the model; the decision log rebuild skips threads with only Trash or Spam mail. Thread gist batches and delivery scans already skipped them | `core/daemon/src/handler/diagnostics/search_execute.rs`, `archive_ask.rs`, `decisions_extract.rs` |
 | 6. Reconcile after full resync | Not done. IMAP `UIDVALIDITY`: removed from this work, see [imap-uidvalidity-reconciliation.md](imap-uidvalidity-reconciliation.md). Gmail history expiry: designed only, see below | none |
-| Schema test | Done. Fails for any table that refers to messages (a foreign key, a `*message_id*`, `*msg_id*` or `thread_id` column) with neither a cascading foreign key nor an entry in `MESSAGE_DELETION_RULES` | `crates/store/src/message_deletion.rs` |
+| Schema test | Done. Fails for any table that refers to messages (a foreign key, a `*message_id*`, `*msg_id*` or `thread_id` column) with neither a cascading foreign key nor an entry in `MESSAGE_DELETION_RULES` | `core/store/src/message_deletion.rs` |
 
 ### Decisions BK made
 
@@ -55,7 +55,7 @@ A set difference against the server is not safe to automate yet:
   from the listing. Only rows stored before the listing began may be
   candidates.
 - Gmail over IMAP (All Mail) never reports deletions at all
-  (`crates/provider-imap/src/lib.rs`, the Gmail All Mail branch returns
+  (`core/provider-imap/src/lib.rs`, the Gmail All Mail branch returns
   `deleted_provider_ids: vec![]`), a wider gap than expiry.
 
 The next step is a dry-run report: a provider method that lists every
@@ -133,47 +133,47 @@ the code is on the local branch `wip/imap-uidvalidity-reconcile`.
 
 Only two statements remove rows from `messages`:
 
-- `delete_messages_by_provider_ids` (`crates/store/src/message.rs:620-639`),
-  called only from sync (`crates/sync/src/engine.rs:497-502`) with the
+- `delete_messages_by_provider_ids` (`core/store/src/message.rs:620-639`),
+  called only from sync (`core/sync/src/engine.rs:497-502`) with the
   provider's `deleted_provider_ids`.
-- `delete_account` (`crates/store/src/account.rs:273-280`), called only by
-  `mxr accounts remove --purge` (`crates/daemon/src/handler/account_config.rs:321-343`).
+- `delete_account` (`core/store/src/account.rs:273-280`), called only by
+  `mxr accounts remove --purge` (`core/daemon/src/handler/account_config.rs:321-343`).
 
 Every way a message leaves the store goes through one of them, or deletes
 the whole data directory:
 
 | Path | How it reaches the store |
 |---|---|
-| Provider delete or expunge (Gmail) | History `messagesDeleted` (`crates/provider-gmail/src/provider.rs:512-514`) becomes `deleted_provider_ids` (`:563`), then `delete_messages_by_provider_ids` |
-| Provider delete or expunge (IMAP) | QRESYNC `VANISHED` (`crates/provider-imap/src/lib.rs:978-985`) or a UID missing from `UID SEARCH ALL` (`:1100-1112`), then the same call |
-| `mxr trash` on Gmail | Not a delete. Gmail adds `TRASH`; the daemon mirrors it as a label change (`crates/daemon/src/handler/mutations.rs:1746-1765`). The row and all derived data stay until Gmail expunges it (30 days) and history reports `messagesDeleted` |
-| `mxr trash` on IMAP | `apply_trash` MOVEs to the Trash folder (`crates/provider-imap/src/lib.rs:1635-1667`). The source UID vanishes on the next sync, so the original row is deleted; the Trash copy arrives as a new upsert if that folder is synced |
-| `mxr delete` / `mxr expunge` / empty trash | Do not exist. `MutationCommand` has no permanent delete (`crates/protocol/src/types.rs:1948-1987`) |
+| Provider delete or expunge (Gmail) | History `messagesDeleted` (`core/provider-gmail/src/provider.rs:512-514`) becomes `deleted_provider_ids` (`:563`), then `delete_messages_by_provider_ids` |
+| Provider delete or expunge (IMAP) | QRESYNC `VANISHED` (`core/provider-imap/src/lib.rs:978-985`) or a UID missing from `UID SEARCH ALL` (`:1100-1112`), then the same call |
+| `mxr trash` on Gmail | Not a delete. Gmail adds `TRASH`; the daemon mirrors it as a label change (`core/daemon/src/handler/mutations.rs:1746-1765`). The row and all derived data stay until Gmail expunges it (30 days) and history reports `messagesDeleted` |
+| `mxr trash` on IMAP | `apply_trash` MOVEs to the Trash folder (`core/provider-imap/src/lib.rs:1635-1667`). The source UID vanishes on the next sync, so the original row is deleted; the Trash copy arrives as a new upsert if that folder is synced |
+| `mxr delete` / `mxr expunge` / empty trash | Do not exist. `MutationCommand` has no permanent delete (`core/protocol/src/types.rs:1948-1987`) |
 | Account removal with purge | Tantivy docs removed first, then `DELETE FROM accounts` cascades (`account_config.rs:321-343`). Without `--purge` the account is only disabled and everything stays |
-| `mxr reset --hard` / `mxr burn` | Deletes `mxr.db`, `search_index`, `models`, `attachments` (only if inside the data dir), `logs`, and any other file in the data dir (`crates/daemon/src/commands/reset.rs:180-270`). Daemon must be stopped first. Complete, except an attachment dir outside the data dir, which is kept on purpose |
-| Retention or pruning of messages | None. Retention exists only for `user_activity` (30/90/365 days by tier, `crates/daemon/src/loops.rs:2016-2024`), undo and dedup logs, and `event_log` on manual `mxr logs --purge` |
+| `mxr reset --hard` / `mxr burn` | Deletes `mxr.db`, `search_index`, `models`, `attachments` (only if inside the data dir), `logs`, and any other file in the data dir (`core/cli/src/commands/reset.rs:180-270`). Daemon must be stopped first. Complete, except an attachment dir outside the data dir, which is kept on purpose |
+| Retention or pruning of messages | None. Retention exists only for `user_activity` (30/90/365 days by tier, `core/daemon/src/loops.rs:2016-2024`), undo and dedup logs, and `event_log` on manual `mxr logs --purge` |
 
 Two delete events are never seen at all:
 
 - Gmail history expiry. When the cursor is stale, sync resets to an
-  initial sync (`crates/sync/src/engine.rs:341-353`), and initial sync
+  initial sync (`core/sync/src/engine.rs:341-353`), and initial sync
   reports no deletions (`provider.rs:392, 422, 451`). Mail deleted on Gmail
   while mxr was offline longer than the history window (Gmail documents
   "typically at least a week") stays local forever, with all its derived
   data.
 - IMAP `UIDVALIDITY` change. The folder is refetched from `1:*`
-  (`crates/provider-imap/src/lib.rs:1127-1138`, `:887-893` for Gmail All
+  (`core/provider-imap/src/lib.rs:1127-1138`, `:887-893` for Gmail All
   Mail) without deleting rows for the old UIDs, which no longer exist on
   the server.
 
 ## The SQLite cascade clears per-message tables, but not thread, contact or file caches
 
 Cascades fire because `foreign_keys=ON` on every pool
-(`crates/store/src/pool.rs:36, 48, 70`). The sync path removes Tantivy docs
+(`core/store/src/pool.rs:36, 48, 70`). The sync path removes Tantivy docs
 before the SQL delete (`engine.rs:486-495`, applied at `:557-565`).
 
 Neither delete path enqueues anything downstream. `post_sync_fanout`
-(`crates/daemon/src/loops.rs:1102`) runs only when `count > 0` upserts
+(`core/daemon/src/loops.rs:1102`) runs only when `count > 0` upserts
 (`loops.rs:711`) and is passed only upserted ids, so a sync that only
 deletes refreshes no contacts, relationship data or semantic index.
 
@@ -181,10 +181,10 @@ deletes refreshes no contacts, relationship data or semantic index.
 |---|---|---|---|---|
 | `bodies`, `attachments` rows, `message_labels`, `provider_meta`, `message_flags` (reply later), `snoozed`, `message_keywords`, `message_pins`, `message_events`, `reply_pairs`, `calendar_invites` (incl. `raw_ics`), `auto_reminders`, `triage_cache`, `delivery_messages`, `messages_fts` | Cleared (FK cascade / `messages_ad` trigger, `001_initial.sql:205-208`) | Cleared | Cleared | Stays |
 | `semantic_chunks` (normalised text, incl. attachment text) and `semantic_embeddings` | Cleared (`004_semantic_search.sql:21, 35`) | Cleared | Cleared | Stays |
-| HNSW index in daemon memory (vector plus a 240-char snippet per chunk, `crates/semantic/src/lib.rs:77, 149-168`) | Lingers until the next rebuild. Rebuilds happen only when a profile is marked dirty by an ingest that wrote embeddings or a finished pass (`lib.rs:444, 755, 884`) or on daemon restart (index starts empty, `lib.rs:314`). Not persisted to disk: the crate never calls an `hnsw_rs` dump | Lingers, same rule | Cleared (process stopped) | Stays |
-| Tantivy lexical index | Cleared at sync (`engine.rs:486-495`). Body text is indexed, not stored (`crates/search/src/schema.rs:51-62`); deleted terms stay in segment files until a merge | Cleared | Cleared | Stays |
-| Attachment files on disk (`attachment_dir/<message_id>/`, `crates/daemon/src/handler/mod.rs:3418`) | Lingers forever. Nothing in daemon, store or sync removes them | Lingers forever | Cleared if inside the data dir | Stays |
-| Thread gists (`context_briefings` kind `thread`, read by `cached_gist`, `crates/daemon/src/handler/thread_gist.rs:196-222`) | Lingers (account FK only, `032_context_briefings.sql:8`). A partly deleted thread misses on `content_hash` and regenerates when viewed; a wholly deleted thread keeps its gist text forever | Cleared | Cleared | Stays |
+| HNSW index in daemon memory (vector plus a 240-char snippet per chunk, `core/semantic/src/lib.rs:77, 149-168`) | Lingers until the next rebuild. Rebuilds happen only when a profile is marked dirty by an ingest that wrote embeddings or a finished pass (`lib.rs:444, 755, 884`) or on daemon restart (index starts empty, `lib.rs:314`). Not persisted to disk: the crate never calls an `hnsw_rs` dump | Lingers, same rule | Cleared (process stopped) | Stays |
+| Tantivy lexical index | Cleared at sync (`engine.rs:486-495`). Body text is indexed, not stored (`core/search/src/schema.rs:51-62`); deleted terms stay in segment files until a merge | Cleared | Cleared | Stays |
+| Attachment files on disk (`attachment_dir/<message_id>/`, `core/daemon/src/handler/mod.rs:3418`) | Lingers forever. Nothing in daemon, store or sync removes them | Lingers forever | Cleared if inside the data dir | Stays |
+| Thread gists (`context_briefings` kind `thread`, read by `cached_gist`, `core/daemon/src/handler/thread_gist.rs:196-222`) | Lingers (account FK only, `032_context_briefings.sql:8`). A partly deleted thread misses on `content_hash` and regenerates when viewed; a wholly deleted thread keeps its gist text forever | Cleared | Cleared | Stays |
 | Recipient briefings (`context_briefings` kind `recipient`) | Lingers until regenerated | Cleared | Cleared | Stays |
 | `thread_summaries` (`mxr summarize` text, `021_thread_summaries.sql`) | Lingers forever for a deleted thread | Cleared | Cleared | Stays |
 | `decision_log` (decision and rationale text, `evidence_msg_ids` JSON, `034_decision_log_stable_id.sql`) | Lingers and is still listed by `mxr decisions` | Cleared | Cleared | Stays |
@@ -192,13 +192,13 @@ deletes refreshes no contacts, relationship data or semantic index.
 | `deliveries` (merchant, items, tracking, `042_deliveries.sql`) | Provenance rows cascade; the delivery row stays with no source mail | Cleared | Cleared | Stays |
 | `desk_dismissals` (watermark only, no text, `051_desk_dismissals.sql`) | Lingers, harmless | Cleared | Cleared | Stays |
 | Deferrals (`message_flags.reply_later_*`, `auto_reminders`, `snoozed`) | Cleared (cascade) | Cleared | Cleared | Stays |
-| `contacts` (display name, counts, dates) | Lingers. Refresh runs only after upserts, and is `INSERT OR REPLACE` that never deletes a contact whose mail is all gone (`crates/store/src/contacts.rs:46, 193`) | Cleared | Cleared | Stays |
-| `contact_relationship_summary` (model-written text about the person) | Lingers; regenerated only when the contact is re-enqueued by new mail (`crates/relationship/src/summary.rs:44-47`) | Cleared | Cleared | Stays |
-| `contact_style` | Lingers with stale metrics. No free text: openers and sign-offs are whitelisted words only (`crates/relationship/src/stylometry.rs:164-197`) | Cleared | Cleared | Stays |
-| `user_voice_profile` | Lingers until the next upsert-triggered rebuild; holds `exemplar_message_ids` (ids, not text, `crates/relationship/src/user_voice.rs:26`) | Cleared | Cleared | Stays |
+| `contacts` (display name, counts, dates) | Lingers. Refresh runs only after upserts, and is `INSERT OR REPLACE` that never deletes a contact whose mail is all gone (`core/store/src/contacts.rs:46, 193`) | Cleared | Cleared | Stays |
+| `contact_relationship_summary` (model-written text about the person) | Lingers; regenerated only when the contact is re-enqueued by new mail (`core/relationship/src/summary.rs:44-47`) | Cleared | Cleared | Stays |
+| `contact_style` | Lingers with stale metrics. No free text: openers and sign-offs are whitelisted words only (`core/relationship/src/stylometry.rs:164-197`) | Cleared | Cleared | Stays |
+| `user_voice_profile` | Lingers until the next upsert-triggered rebuild; holds `exemplar_message_ids` (ids, not text, `core/relationship/src/user_voice.rs:26`) | Cleared | Cleared | Stays |
 | `history_text_fingerprints` | 64-bit hashes only, pruned after 7 days (`055_history_text_fingerprints.sql`). Acceptable | Cleared | Cleared | Stays |
 | `event_log` | Lingers with subjects in `summary` ("Applied rules to <subject>", `loops.rs:1358-1363`; "Unsnoozed '<subject>'", `mutations.rs:2157`). Pruned only by manual `mxr logs --purge` | Cleared | Cleared | Stays |
-| `user_activity` (`context_json` and FTS mirror) | Lingers until tier retention. Message targets are ids; draft actions carry the draft subject up to 200 chars (`crates/daemon/src/activity/mapper.rs:24, 377`), which for a reply repeats the deleted subject | Rows with `account_id` stay (no FK) | Cleared | Stays |
+| `user_activity` (`context_json` and FTS mirror) | Lingers until tier retention. Message targets are ids; draft actions carry the draft subject up to 200 chars (`core/daemon/src/activity/mapper.rs:24, 377`), which for a reply repeats the deleted subject | Rows with `account_id` stay (no FK) | Cleared | Stays |
 | `rule_execution_log`, `sent_draft_receipts`, `mutation_undo_log`, `mutation_dedup_log` | Ids only, no FK. Linger, no text | Mostly linger | Cleared | Stays |
 | SQLite free pages and WAL | Deleted text stays in free pages until reused or vacuumed; no `secure_delete` or `auto_vacuum` is set | Same | Cleared | Stays |
 
@@ -206,11 +206,11 @@ deletes refreshes no contacts, relationship data or semantic index.
 
 Both semantic consumers hydrate and drop hits whose message is gone:
 `filter_dense_hits` skips a hit with no envelope
-(`crates/daemon/src/handler/diagnostics/search_execute.rs:718`), and `mxr
+(`core/daemon/src/handler/diagnostics/search_execute.rs:718`), and `mxr
 ask` skips candidates where `get_envelope` returns nothing
-(`crates/daemon/src/handler/archive_ask.rs:86-89`). `SemanticHit.snippet`
+(`core/daemon/src/handler/archive_ask.rs:86-89`). `SemanticHit.snippet`
 is never sent to a client; it is built in `best_hits_for_neighbours`
-(`crates/semantic/src/lib.rs:2002`) and dropped by both callers. So a
+(`core/semantic/src/lib.rs:2002`) and dropped by both callers. So a
 deleted message's text does not appear in results or snippets.
 
 What remains:
@@ -240,7 +240,7 @@ finding them (see "Decisions BK made" above).
 
 1. **Forget deleted messages in the semantic engine.** Add
    `SemanticCommand::ForgetMessages { message_ids }`
-   (`crates/semantic/src/service.rs:40-80`). It removes those messages'
+   (`core/semantic/src/service.rs:40-80`). It removes those messages'
    entries from `chunks_by_id` in every loaded `SemanticIndex` at once
    (drops snippet and message mapping; `best_hits_for_neighbours` already
    skips unknown point ids), keeps the ids in a forget set applied to any
@@ -332,17 +332,17 @@ Per table:
   embeddings (exists implicitly; make it explicit), thread gist and
   summary, decision rows citing it, commitments citing it, and a delivery
   left without sources; a sibling message in the same thread keeps its own
-  rows. `crates/store/src/tests.rs`.
+  rows. `core/store/src/tests.rs`.
 - Store: account purge leaves no row in any table with that `account_id`
   or any of its message ids. Generate the table list from
   `sqlite_master` so a new table fails the test until it declares its rule.
 - Semantic: ingest two messages, forget one, search returns only the other
   and `chunks_by_id` has no entry for the forgotten one; a build started
-  before the forget does not reinstate it. `crates/semantic/src/lib.rs`
+  before the forget does not reinstate it. `core/semantic/src/lib.rs`
   tests.
 - Sync: a delete-only batch triggers the delete fan-out (`count == 0`
   path), and the attachment directory for the deleted message is removed.
-  `crates/sync` and `crates/daemon/src/loops.rs` tests with the fake
+  `core/sync` and `core/daemon/src/loops.rs` tests with the fake
   provider.
 - Reconciliation: after `SyncCursorExpired` and a full resync that omits a
   message, the local row and its derived data are gone; a resync that

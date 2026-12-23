@@ -6,12 +6,15 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 pub const MAX_EXTRACTED_ATTACHMENT_BYTES: usize = 64 * 1024;
 const MAX_TEXT_FILE_BYTES: u64 = 16 * 1024 * 1024;
 #[cfg(feature = "local")]
 const MIN_PDF_TEXT_NON_WHITESPACE: usize = 24;
 const OCR_MAX_PAGES: &str = "4";
+const OCR_COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
+const OCR_POLL_INTERVAL: Duration = Duration::from_millis(25);
 static OCR_TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -172,6 +175,58 @@ impl Drop for TempDirGuard {
     }
 }
 
+fn run_command_with_timeout(
+    command: &mut Command,
+    capture_stdout: bool,
+    timeout: Duration,
+) -> Option<Vec<u8>> {
+    command.stdin(Stdio::null()).stderr(Stdio::null());
+    if capture_stdout {
+        command.stdout(Stdio::piped());
+    } else {
+        command.stdout(Stdio::null());
+    }
+    let mut child = command.spawn().ok()?;
+    let reader = if capture_stdout {
+        child.stdout.take().map(|pipe| {
+            std::thread::spawn(move || {
+                let mut buf = Vec::new();
+                let mut limited = pipe.take((MAX_EXTRACTED_ATTACHMENT_BYTES * 2) as u64);
+                let _ = limited.read_to_end(&mut buf);
+                buf
+            })
+        })
+    } else {
+        None
+    };
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+                std::thread::sleep(OCR_POLL_INTERVAL);
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    if !status.success() {
+        return None;
+    }
+    match reader {
+        Some(handle) => handle.join().ok(),
+        None => Some(Vec::new()),
+    }
+}
+
 fn ocr_pdf_file(path: &Path) -> Option<String> {
     let seq = OCR_TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
@@ -182,18 +237,12 @@ fn ocr_pdf_file(path: &Path) -> Option<String> {
     std::fs::create_dir_all(&temp_dir).ok()?;
     let _guard = TempDirGuard(temp_dir.clone());
     let prefix = temp_dir.join("page");
-    let status = Command::new("pdftoppm")
+    let mut pdftoppm = Command::new("pdftoppm");
+    pdftoppm
         .args(["-png", "-r", "150", "-f", "1", "-l", OCR_MAX_PAGES])
         .arg(path)
-        .arg(&prefix)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .ok()?;
-    if !status.success() {
-        return None;
-    }
+        .arg(&prefix);
+    run_command_with_timeout(&mut pdftoppm, false, OCR_COMMAND_TIMEOUT)?;
     let mut pages: Vec<PathBuf> = std::fs::read_dir(&temp_dir)
         .ok()?
         .filter_map(Result::ok)
@@ -208,18 +257,13 @@ fn ocr_pdf_file(path: &Path) -> Option<String> {
     pages.sort();
     let mut sections = Vec::new();
     for page in pages.into_iter().take(4) {
-        let output = Command::new("tesseract")
-            .arg(&page)
-            .arg("stdout")
-            .args(["--psm", "6"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        if !output.status.success() {
+        let mut tesseract = Command::new("tesseract");
+        tesseract.arg(&page).arg("stdout").args(["--psm", "6"]);
+        let Some(stdout) = run_command_with_timeout(&mut tesseract, true, OCR_COMMAND_TIMEOUT)
+        else {
             continue;
-        }
-        let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        };
+        let text = String::from_utf8_lossy(&stdout).trim().to_string();
         if !text.is_empty() {
             sections.push(text);
         }

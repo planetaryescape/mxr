@@ -5,7 +5,7 @@ Do not add a purpose cache, migration or nested rule locks without evidence.
 
 ## Measure repeated purpose evaluation before memoizing
 
-`crates/daemon/src/handler/mail_kind.rs` computes authored/purpose evidence for
+`core/daemon/src/handler/mail_kind.rs` computes authored/purpose evidence for
 classification, reasons, response occurrence and attention. Some callers repeat
 that work for the same message. There is no measured real-scale regression in
 this review. Profile a synthetic mailbox first; if material, consider a bounded

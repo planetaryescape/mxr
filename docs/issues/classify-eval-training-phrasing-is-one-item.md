@@ -2,7 +2,7 @@
 
 Status: deferred from R1c review, a labelling policy call for R2c.
 
-The dated-request family's "training" phrasing (`crates/provider-fake/src/fixtures/scenarios/bulk/people.rs`) says "the security training must be completed by {due}. Please finish it and send me the certificate." It is labelled as one `other` item (`variant_ask` in `bulk/mod.rs`). A judge that splits it into `other` (complete the training) and `send` (the certificate) would be graded with a false positive and a lower precision for the right reading.
+The dated-request family's "training" phrasing (`core/provider-fake/src/fixtures/scenarios/bulk/people.rs`) says "the security training must be completed by {due}. Please finish it and send me the certificate." It is labelled as one `other` item (`variant_ask` in `bulk/mod.rs`). A judge that splits it into `other` (complete the training) and `send` (the certificate) would be graded with a false positive and a lower precision for the right reading.
 
 ## What to decide
 

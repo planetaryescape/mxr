@@ -22,7 +22,7 @@ the same thing.
 | Surfaces | Show the same draft, the same proposal and the same model choice in the web app, the desktop app, the TUI, Raycast and the CLI | build prompts, hardcode instructions, or decide reply versus forward |
 
 The draft format and the `$EDITOR` flow stay as [06](06-compose.md)
-describes them (D009). Pre-send safety stays in `crates/safety` as
+describes them (D009). Pre-send safety stays in `core/safety` as
 [`docs/reference/ai-email.md`](../reference/ai-email.md) describes it, with one check added here.
 This chapter supersedes how drafting is assembled and shown: the
 `DraftCompose` and `DraftRefine` requests, the humanizer rewrite pass,
@@ -35,28 +35,28 @@ tone controls in [28](28-web-screens.md) ("Compose").
 me while I already have something typed in the box, it should take what
 I have already drafted into account and not just give me a draft that
 ignores it entirely." Today the model never sees your text:
-`Request::DraftCompose` has no field for it (`crates/protocol/src/types.rs:1528`).
+`Request::DraftCompose` has no field for it (`core/protocol/src/types.rs:1528`).
 What happens to your text then depends on the client:
 
 | Client | What "Draft for me" does with what you typed |
 |---|---|
-| Web compose | Replaces the whole body with the model's text, signature included (`apps/web/src/features/compose/session/useDraftAssist.ts:96`) |
+| Web compose | Replaces the whole body with the model's text, signature included (`clients/web/src/features/compose/session/useDraftAssist.ts:96`) |
 | Web reader panel | Prefills a new draft above nothing; your reply field is separate (`apps/web/src/features/thread/DraftAssistPanel.tsx`) |
-| Raycast reply | Puts the model's text above yours, so the reply holds both (`apps/raycast/src/components/ReplyForm.tsx:192`) |
-| TUI | Shows the text in a pane; nothing reaches the draft (`crates/tui/src/runner.rs`, the draft-assist result) |
+| Raycast reply | Puts the model's text above yours, so the reply holds both (`clients/raycast/src/components/ReplyForm.tsx:192`) |
+| TUI | Shows the text in a pane; nothing reaches the draft (`core/tui/src/runner.rs`, the draft-assist result) |
 
 **It sounds like you, not like a model.** The prompt is good at this
 already: it leads with your real emails to this person and marks unknowns as
-`[[?: …]]` gaps instead of guessing (`crates/daemon/src/handler/draft_prompt.rs:104-124`).
+`[[?: …]]` gaps instead of guessing (`core/daemon/src/handler/draft_prompt.rs:104-124`).
 The parts around it undo some of that:
 
 - The style rules the prompt carries are one sentence, written from an
-  older humanizer with 24 categories (`crates/humanizer/src/lib.rs:296`).
+  older humanizer with 24 categories (`core/humanizer/src/lib.rs:296`).
   The humanizer skill BK uses is now 3.1.0, with 26 patterns in six groups
   and a rule that the writer's own sample outranks every pattern.
 - A second model pass rewrites the whole draft when the score is low,
   capped at 600 tokens, without checking that it finished
-  (`crates/daemon/src/handler/humanizer.rs:150`).
+  (`core/daemon/src/handler/humanizer.rs:150`).
 - The tone and length the chip says it inferred never reach the prompt
   (`draft_context.rs` infers them, `draft_compose.rs:269-283` builds the
   prompt without them). Rebuilding your voice profile changes the chip,
@@ -70,7 +70,7 @@ different one." Today the draft model comes from three config keys
 (`draft_assist`, `draft_new`, `draft_refine`) plus `humanize_rewrite`, none
 of them in the apps, and no request can name a model. The assistant has a
 picker (D145) that drafting doesn't use, even though the assistant can draft
-through the same request (`mxr_draft_assist`, `crates/mcp/src/lib.rs:1727`).
+through the same request (`mxr_draft_assist`, `core/mcp/src/lib.rs:1727`).
 
 **Every client is the same composer.** BK: "it just feels like a hodgepodge
 of stuff." Some causes are in the contract, not the pixels:
@@ -84,7 +84,7 @@ of stuff." Some causes are in the contract, not the pixels:
   arrives unmarked (D136).
 - The TUI's "Draft: New For Sender" puts the email's subject into the
   instruction, which sits outside the untrusted-mail markers
-  (`crates/tui/src/app/platform_actions.rs:47`).
+  (`core/tui/src/app/platform_actions.rs:47`).
 - `mxr draft` and `mxr draft-assist` overlap.
 - The reader's "Draft in your voice" opens a panel and waits; `d` in focus
   mode and Raycast generate at once.
@@ -96,7 +96,7 @@ Three nouns, used by every client and every part of the daemon.
 **The draft** is what 06 already defines: frontmatter and a body, stored
 by the daemon, autosaved. The composer adds one idea: the body has
 regions. **Your text** is what you wrote. **The signature** is the block
-`insert_signature_block` adds (`crates/compose/src/lib.rs:193-196`).
+`insert_signature_block` adds (`core/compose/src/lib.rs:193-196`).
 **The forward header** is the `---------- Forwarded message ----------` line.
 The quoted conversation is already outside the body, in the context block.
 Writing help reads and proposes only your text. The signature and forward
@@ -330,7 +330,7 @@ BK, 22 October 2026: "drafting should also understand all the things in
 composer". The skill was updated the same day to upstream 3.1.0 with BK's
 additions (`~/.dotfiles/.skills/humanizer/SKILL.md`, version `3.1.0+bk.1`).
 
-`crates/humanizer` becomes the catalogue. Each of the 26 patterns is one
+`core/humanizer` becomes the catalogue. Each of the 26 patterns is one
 entry with:
 
 - its number and group as the skill numbers them (A staging, B rhythm,
@@ -452,7 +452,7 @@ The classifier's lesson ([32](32-classifier.md), "A change is a redesign
 checked against the corpus") applies here: change the composer only
 against cases that say what a good draft must do.
 
-**The corpus** lives in `crates/provider-fake/src/fixtures/compose/`. Each
+**The corpus** lives in `core/provider-fake/src/fixtures/compose/`. Each
 case is a thread, a sender voice (a few sent emails), the draft's state
 (empty, typed text, a selection), the action and chips, and what the
 proposal must satisfy:
@@ -492,9 +492,9 @@ the composer that wrote it.
 ### Baseline: today's drafting on the quick set
 
 The snapshot layer is measured by `scripts/cargo-test -p mxr --lib -- handler::tests::compose_eval`.
-Its record is in `crates/daemon/src/handler/tests/snapshots/`: the prompt
+Its record is in `core/daemon/src/handler/tests/snapshots/`: the prompt
 today's code builds for each of the 40 cases, and the grade table for 35
-recorded model outputs. The corpus is `crates/provider-fake/src/fixtures/compose/`:
+recorded model outputs. The corpus is `core/provider-fake/src/fixtures/compose/`:
 40 cases in 20 near-miss pairs, 22 with typed text (two of them with a
 selection) and 18 without.
 

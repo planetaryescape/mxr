@@ -762,7 +762,7 @@ Most `mxr` code should never mention `UnsafeCell`.
 
 ## mxr placement rules
 
-### `crates/core`
+### `core/core`
 
 Default:
 
@@ -783,7 +783,7 @@ Reason:
 `core` is the provider-agnostic language of the app. It should describe mail
 truth, not runtime sharing mechanics.
 
-### `crates/protocol`
+### `core/protocol`
 
 Default:
 
@@ -815,7 +815,7 @@ Avoid:
 - holding locks while doing network I/O
 - `Rc` in provider code that may be used from daemon tasks
 
-### `crates/sync`
+### `core/sync`
 
 Good uses:
 
@@ -833,7 +833,7 @@ Reason:
 
 Sync is orchestration. Prefer explicit dataflow over hidden shared mutation.
 
-### `crates/daemon`
+### `core/daemon`
 
 Good uses:
 
@@ -852,7 +852,7 @@ Reason:
 The daemon is concurrent. Anything shared across handlers must be `Send + Sync`
 or deliberately kept local to one task.
 
-### `crates/tui`
+### `core/tui`
 
 Default:
 

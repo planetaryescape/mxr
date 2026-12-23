@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { create } from "zustand";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo, performUndo, registerUndo } from "@/features/mail-actions/mailUndo";
@@ -17,7 +17,6 @@ import { MESSAGES_KEY } from "@/features/messages/api";
 
 type Schemas = components["schemas"];
 export type ModeDoneOutcome = Schemas["ModeDoneOutcomeData"];
-type ModeDoneResponse = Extract<Schemas["ResponseData"], { kind: "ModeDone" }>;
 
 export type DoneMode = Exclude<ModeKind, "archive">;
 
@@ -85,12 +84,12 @@ export function doneModeRequest(
   dryRun: boolean,
   scope: DoneScope = {},
 ) {
-  return apiFetch<ModeDoneResponse>(`/api/v1/mail/modes/${mode}/done`, {
-    method: "POST",
+  return mxr().post("/api/v1/mail/modes/{mode}/done", {
+    params: { path: { mode } },
     body: {
-      thread_ids: threadIds,
+      thread_ids: [...threadIds],
       dry_run: dryRun,
-      ...(scope.todoIds?.length ? { todo_ids: scope.todoIds } : {}),
+      ...(scope.todoIds?.length ? { todo_ids: [...scope.todoIds] } : {}),
       ...(scope.sender ? { sender: scope.sender } : {}),
     },
   });

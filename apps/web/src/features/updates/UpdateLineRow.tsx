@@ -118,7 +118,8 @@ export const UpdateLineRow = memo(function UpdateLineRow({
   };
   const pinned = line.latest_message_pinned ?? false;
   const rawLink = openableLink(line);
-  const link = rawLink && safeWebUrl(rawLink.url) ? { ...rawLink, url: safeWebUrl(rawLink.url)! } : null;
+  const link =
+    rawLink && safeWebUrl(rawLink.url) ? { ...rawLink, url: safeWebUrl(rawLink.url)! } : null;
   const { name: rawName, host } = splitSourceName(line);
   const name = displaySourceName(rawName);
   const parcel = line.tracker?.kind === "parcel";
@@ -460,7 +461,8 @@ function Peek({
 }) {
   const { name } = splitSourceName(line);
   const rawLink = openableLink(line);
-  const link = rawLink && safeWebUrl(rawLink.url) ? { ...rawLink, url: safeWebUrl(rawLink.url)! } : null;
+  const link =
+    rawLink && safeWebUrl(rawLink.url) ? { ...rawLink, url: safeWebUrl(rawLink.url)! } : null;
   const tracker = line.tracker;
   const parcelItems = (tracker?.items ?? []).filter((item) => item.name.trim());
   const trackingNumber = tracker?.tracking_number?.trim() || undefined;

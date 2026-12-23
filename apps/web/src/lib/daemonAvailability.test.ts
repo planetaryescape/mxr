@@ -1,7 +1,7 @@
 import { onlineManager, QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 
-import { apiFetch, DaemonUnavailableError } from "@/api/client";
+import { DaemonUnavailableError, mxr } from "@/api/client";
 
 import {
   isDaemonDown,
@@ -106,7 +106,7 @@ describe("daemon availability", () => {
   test("an unanswered request probes; only a failed probe marks the daemon down", async () => {
     stop = startDaemonAvailability(new QueryClient());
     daemonUp = false;
-    await expect(apiFetch("/api/v1/mail/desk")).rejects.toBeInstanceOf(DaemonUnavailableError);
+    await expect(mxr().get("/api/v1/mail/desk")).rejects.toBeInstanceOf(DaemonUnavailableError);
     await settle();
     expect(fetchMock.mock.calls.map(([url]) => url)).toContain(
       "http://127.0.0.1:7777/api/v1/admin/status",

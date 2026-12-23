@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "mxr HTTP Bridge",
-    "description": "Local-first email daemon HTTP/WebSocket surface. Every mounted local `/api/v1` route is declared here with typed path/query parameters and request/response schemas. All routes declared in this document except /api/v1/health and /api/v1/auth/local-token require a bearer token, read from the `bridge-token` file in the active profile's config directory (`~/Library/Application Support/mxr` on macOS, `$XDG_CONFIG_HOME/mxr` or `~/.config/mxr` on Linux). `[bridge].token_path` wins over `MXR_BRIDGE_TOKEN_PATH`, which wins over `MXR_CONFIG_DIR`.",
+    "description": "Local-first email daemon HTTP/WebSocket surface. Every mounted local `/api/v1` route is declared here with typed path/query parameters and request/response schemas. Routes under /api/v1/remote/ are served only by a remote host; the local bridge answers 404. All routes declared in this document except /api/v1/health and /api/v1/auth/local-token require a bearer token, read from the `bridge-token` file in the active profile's config directory (`~/Library/Application Support/mxr` on macOS, `$XDG_CONFIG_HOME/mxr` or `~/.config/mxr` on Linux). `[bridge].token_path` wins over `MXR_BRIDGE_TOKEN_PATH`, which wins over `MXR_CONFIG_DIR`.",
     "contact": {
       "name": "mxr",
       "url": "https://mxr.sh"
@@ -3006,7 +3006,9 @@
             "description": "Category membership explanation",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryWhyResponse"
+                }
               }
             }
           },
@@ -3342,6 +3344,17 @@
       "post": {
         "tags": [],
         "operationId": "compose_session_start",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3390,6 +3403,17 @@
       "post": {
         "tags": [],
         "operationId": "compose_session_attachment",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3424,6 +3448,17 @@
       "post": {
         "tags": [],
         "operationId": "compose_session_audience",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3486,6 +3521,17 @@
         "tags": [],
         "summary": "Suggest maybe-include recipients for a compose session",
         "operationId": "compose_session_collaborators",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3517,6 +3563,17 @@
       "post": {
         "tags": [],
         "operationId": "compose_session_discard",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3566,6 +3623,17 @@
         "tags": [],
         "summary": "Find promises in an outgoing compose session",
         "operationId": "compose_session_promises",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3597,6 +3665,17 @@
       "post": {
         "tags": [],
         "operationId": "compose_session_refresh",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3646,6 +3725,17 @@
         "tags": [],
         "summary": "Restore compose session",
         "operationId": "compose_session_restore",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3681,6 +3771,17 @@
         "tags": [],
         "summary": "Run the pre-send safety report for a compose session",
         "operationId": "compose_session_safety_check",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3732,6 +3833,17 @@
       "post": {
         "tags": [],
         "operationId": "compose_session_save",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3833,6 +3945,17 @@
       "post": {
         "tags": [],
         "operationId": "compose_session_schedule",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3935,6 +4058,17 @@
         "tags": [],
         "summary": "Send compose session",
         "operationId": "compose_session_send",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -3986,6 +4120,17 @@
       "post": {
         "tags": [],
         "operationId": "compose_session_update",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4694,6 +4839,17 @@
         "tags": [],
         "summary": "List drafts",
         "operationId": "mail_drafts",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Saved drafts",
@@ -4801,6 +4957,17 @@
       "post": {
         "tags": [],
         "operationId": "mail_drafts_save_local",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -4857,6 +5024,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4889,6 +5065,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -4916,6 +5101,15 @@
           {
             "name": "draft_id",
             "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -4971,6 +5165,15 @@
           {
             "name": "draft_id",
             "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -5034,6 +5237,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5082,6 +5294,15 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5126,6 +5347,15 @@
           {
             "name": "draft_id",
             "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -6030,6 +6260,17 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Keep per-message evidence only for the newest `limit` messages",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
             }
           }
         ],
@@ -7050,14 +7291,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/BridgeReplyPlaceSwept"
-                    },
-                    {
-                      "$ref": "#/components/schemas/BridgeReplyJobStarted"
-                    }
-                  ]
+                  "$ref": "#/components/schemas/BridgeReplyPlaceSwept"
                 }
               }
             }
@@ -8074,6 +8308,17 @@
       "post": {
         "tags": [],
         "operationId": "recovery_activate",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8122,6 +8367,17 @@
       "post": {
         "tags": [],
         "operationId": "recovery_prepare",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8502,6 +8758,17 @@
       "post": {
         "tags": [],
         "operationId": "scheduled_sends_create",
+        "parameters": [
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8551,6 +8818,15 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -8983,6 +9259,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9018,6 +9303,15 @@
           {
             "name": "account_id",
             "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Mxr-Workspace",
+            "in": "header",
+            "description": "JSON object `{\"workspace_id\", \"recovery_generation\"}` that names the mailbox this call belongs to. Read it from `GET /api/v1/mail/archive-operations/workspace`. Without it the bridge returns 409 `workspace_owner_required`; when it no longer matches, 409 `workspace_conflict`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -9274,11 +9568,11 @@
         },
         "responses": {
           "200": {
-            "description": "Ack",
+            "description": "The `SignatureData` variant",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BridgeReplyAck"
+                  "$ref": "#/components/schemas/BridgeReplySignatureData"
                 }
               }
             }
@@ -12915,6 +13209,396 @@
           },
           "401": {
             "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/browser-approvals/{id}/approve": {
+      "post": {
+        "tags": [],
+        "summary": "Approve a browser sign-in",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_browser_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved browser sign-in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteBrowserApprovalResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/browser-approvals/{id}/reject": {
+      "post": {
+        "tags": [],
+        "summary": "Reject a browser sign-in",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_browser_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Browser sign-in rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/clients/{id}/revoke": {
+      "post": {
+        "tags": [],
+        "summary": "Revoke a paired device",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_client_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked device client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteDeviceClientResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/overview": {
+      "get": {
+        "tags": [],
+        "summary": "Passkeys, pending approvals and paired devices of a remote host",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_overview",
+        "responses": {
+          "200": {
+            "description": "Remote access overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteAccessOverviewResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/pairings/{id}/approve": {
+      "post": {
+        "tags": [],
+        "summary": "Approve a device pairing",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_pairing_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved device pairing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteDevicePairingResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/pairings/{id}/reject": {
+      "post": {
+        "tags": [],
+        "summary": "Reject a device pairing",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_pairing_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device pairing rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/passkeys/finish": {
+      "post": {
+        "tags": [],
+        "summary": "Save the passkey that the browser created",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_passkey_finish",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegisterFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Saved passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemotePasskeyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/passkeys/start": {
+      "post": {
+        "tags": [],
+        "summary": "Start passkey registration",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_passkey_start",
+        "responses": {
+          "200": {
+            "description": "Passkey registration challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemotePasskeyStartResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/passkeys/{id}": {
+      "put": {
+        "tags": [],
+        "summary": "Rename a passkey",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_passkey_rename",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenamePasskeyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed passkey",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemotePasskeyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      },
+      "delete": {
+        "tags": [],
+        "summary": "Delete a passkey",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_passkey_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Passkey deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/qr": {
+      "post": {
+        "tags": [],
+        "summary": "Create a QR sign-in link",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_qr",
+        "responses": {
+          "200": {
+            "description": "QR sign-in ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteQrTicketResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/access/sign-out": {
+      "post": {
+        "tags": [],
+        "summary": "End this browser session",
+        "description": "Served only by a remote mxr host with browser sign-in, never by the local bridge.",
+        "operationId": "access_sign_out",
+        "responses": {
+          "200": {
+            "description": "Browser session ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in again"
+          }
+        }
+      }
+    },
+    "/api/v1/remote/ready": {
+      "get": {
+        "tags": [],
+        "summary": "Identity, grants and state of a paired remote host",
+        "description": "Served only by a remote mxr host, never by the local bridge. Send `Authorization: Bearer <client_id>:<mail_secret>`.",
+        "operationId": "remote_ready",
+        "responses": {
+          "200": {
+            "description": "The host answered for this paired client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemoteReadyResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The pairing is unknown, revoked or expired"
+          },
+          "404": {
+            "description": "This is the local bridge, or a host without the route"
           }
         }
       }
@@ -18428,24 +19112,6 @@
           }
         }
       },
-      "BridgeReplyJobStarted": {
-        "type": "object",
-        "required": [
-          "job",
-          "kind"
-        ],
-        "properties": {
-          "job": {
-            "$ref": "#/components/schemas/JobData"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "JobStarted"
-            ]
-          }
-        }
-      },
       "BridgeReplyJobs": {
         "type": "object",
         "required": [
@@ -21339,6 +22005,42 @@
           }
         }
       },
+      "CategorySourceView": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "category_id",
+          "rule_id",
+          "rule_name",
+          "assigned",
+          "priority",
+          "rule_revision"
+        ],
+        "properties": {
+          "assigned": {
+            "type": "boolean"
+          },
+          "category_id": {
+            "$ref": "#/components/schemas/CategoryId"
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "rule_revision": {
+            "type": "string"
+          }
+        }
+      },
       "CategoryTokenBody": {
         "type": "object",
         "required": [
@@ -21358,6 +22060,48 @@
         "properties": {
           "mutation_id": {
             "type": "string"
+          }
+        }
+      },
+      "CategoryWhyResponse": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "category_id",
+          "assigned",
+          "sources"
+        ],
+        "properties": {
+          "assigned": {
+            "type": "boolean"
+          },
+          "category_id": {
+            "$ref": "#/components/schemas/CategoryId"
+          },
+          "manual_decision": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategorySourceView"
+            }
+          },
+          "winner": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategorySourceView"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -27161,9 +27905,7 @@
             "format": "date-time"
           },
           "flags": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
+            "type": "string"
           },
           "from": {
             "$ref": "#/components/schemas/Address"
@@ -29781,8 +30523,12 @@
           "mailbox": {
             "$ref": "#/components/schemas/MailboxPage"
           },
-          "shell": {},
-          "sidebar": {}
+          "shell": {
+            "$ref": "#/components/schemas/ShellHeaderView"
+          },
+          "sidebar": {
+            "$ref": "#/components/schemas/SidebarView"
+          }
         }
       },
       "MailboxView": {
@@ -32800,6 +33546,31 @@
           "waiting_days": {
             "type": "number",
             "format": "double"
+          }
+        }
+      },
+      "PasskeyRegisterFinish": {
+        "type": "object",
+        "required": [
+          "ceremony_id",
+          "credential"
+        ],
+        "properties": {
+          "ceremony_id": {
+            "type": "string"
+          },
+          "credential": {
+            "type": "object",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -36763,6 +37534,64 @@
           }
         }
       },
+      "RemoteAccessOverviewResponse": {
+        "type": "object",
+        "required": [
+          "rp_id",
+          "passkeys_supported",
+          "user_id",
+          "passkeys",
+          "browser_approvals",
+          "device_pairings",
+          "clients"
+        ],
+        "properties": {
+          "browser_approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingBrowserApproval"
+            }
+          },
+          "clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RegisteredClient"
+            }
+          },
+          "device_pairings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingPairing"
+            }
+          },
+          "passkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemotePasskeyRecord"
+            }
+          },
+          "passkeys_supported": {
+            "type": "boolean"
+          },
+          "rp_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        }
+      },
+      "RemoteBrowserApprovalResponse": {
+        "type": "object",
+        "required": [
+          "approval"
+        ],
+        "properties": {
+          "approval": {
+            "$ref": "#/components/schemas/PendingBrowserApproval"
+          }
+        }
+      },
       "RemoteCapability": {
         "type": "string",
         "enum": [
@@ -36772,6 +37601,28 @@
           "mail_ai",
           "remote_admin"
         ]
+      },
+      "RemoteDeviceClientResponse": {
+        "type": "object",
+        "required": [
+          "client"
+        ],
+        "properties": {
+          "client": {
+            "$ref": "#/components/schemas/RegisteredClient"
+          }
+        }
+      },
+      "RemoteDevicePairingResponse": {
+        "type": "object",
+        "required": [
+          "pairing"
+        ],
+        "properties": {
+          "pairing": {
+            "$ref": "#/components/schemas/PendingPairing"
+          }
+        }
       },
       "RemotePasskeyRecord": {
         "type": "object",
@@ -36823,6 +37674,44 @@
           }
         }
       },
+      "RemotePasskeyResponse": {
+        "type": "object",
+        "required": [
+          "passkey"
+        ],
+        "properties": {
+          "passkey": {
+            "$ref": "#/components/schemas/RemotePasskeyRecord"
+          }
+        }
+      },
+      "RemotePasskeyStartResponse": {
+        "type": "object",
+        "required": [
+          "ceremony_id",
+          "rp_id",
+          "user_id",
+          "options"
+        ],
+        "properties": {
+          "ceremony_id": {
+            "type": "string"
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "rp_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          }
+        }
+      },
       "RemotePasskeyStored": {
         "type": "object",
         "required": [
@@ -36868,6 +37757,85 @@
           },
           "surface": {
             "type": "string"
+          }
+        }
+      },
+      "RemoteQrTicketResponse": {
+        "type": "object",
+        "required": [
+          "url",
+          "svg",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "svg": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "RemoteReadyResponse": {
+        "type": "object",
+        "required": [
+          "protocol_version",
+          "host_id",
+          "workspace",
+          "client_id",
+          "capabilities",
+          "accepting_mail",
+          "boot_id",
+          "web_enabled"
+        ],
+        "properties": {
+          "accepting_mail": {
+            "type": "boolean"
+          },
+          "boot_id": {
+            "type": "string"
+          },
+          "capabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemoteCapability"
+            }
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "host_id": {
+            "type": "string"
+          },
+          "min_protocol_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "protocol_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "shutdown_deadline_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "web_enabled": {
+            "type": "boolean"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/ArchiveWorkspaceData"
           }
         }
       },
@@ -38326,6 +39294,17 @@
             "type": "string"
           },
           "old": {
+            "type": "string"
+          }
+        }
+      },
+      "RenamePasskeyBody": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
             "type": "string"
           }
         }
@@ -49101,7 +50080,22 @@
             "$ref": "#/components/schemas/BridgeReplyArchiveOperation"
           },
           {
-            "$ref": "#/components/schemas/BridgeReplyJobStarted"
+            "type": "object",
+            "required": [
+              "job",
+              "kind"
+            ],
+            "properties": {
+              "job": {
+                "$ref": "#/components/schemas/JobData"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "JobStarted"
+                ]
+              }
+            }
           },
           {
             "$ref": "#/components/schemas/BridgeReplyJobs"
@@ -50590,6 +51584,36 @@
           }
         }
       },
+      "RuleDryRunMatchView": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "from",
+          "subject",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              }
+            }
+          },
+          "from": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
+      },
       "RuleDryRunResponse": {
         "type": "object",
         "required": [
@@ -50598,7 +51622,31 @@
         "properties": {
           "results": {
             "type": "array",
-            "items": {}
+            "items": {
+              "$ref": "#/components/schemas/RuleDryRunResultView"
+            }
+          }
+        }
+      },
+      "RuleDryRunResultView": {
+        "type": "object",
+        "required": [
+          "rule_id",
+          "rule_name",
+          "matches"
+        ],
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleDryRunMatchView"
+            }
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "rule_name": {
+            "type": "string"
           }
         }
       },
@@ -50657,6 +51705,46 @@
           }
         }
       },
+      "RuleHistoryEntryView": {
+        "type": "object",
+        "required": [
+          "rule_id",
+          "rule_name",
+          "message_id",
+          "actions_applied",
+          "timestamp",
+          "success"
+        ],
+        "properties": {
+          "actions_applied": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message_id": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "rule_name": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          },
+          "timestamp": {
+            "type": "string"
+          }
+        }
+      },
       "RuleHistoryResponse": {
         "type": "object",
         "required": [
@@ -50665,9 +51753,51 @@
         "properties": {
           "entries": {
             "type": "array",
-            "items": {}
+            "items": {
+              "$ref": "#/components/schemas/RuleHistoryEntryView"
+            }
           }
         }
+      },
+      "RuleListItemView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RuleView"
+          },
+          {
+            "type": "object",
+            "required": [
+              "fire_count"
+            ],
+            "properties": {
+              "action": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The actions as text; absent when they have no text form."
+              },
+              "condition": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The conditions as search text; absent when they have no text form."
+              },
+              "fire_count": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "last_fired_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
       },
       "RuleObjectResponse": {
         "type": "object",
@@ -50675,7 +51805,9 @@
           "rule"
         ],
         "properties": {
-          "rule": {}
+          "rule": {
+            "$ref": "#/components/schemas/RuleView"
+          }
         }
       },
       "RuleTreatmentMatchData": {
@@ -50803,6 +51935,64 @@
           }
         }
       },
+      "RuleView": {
+        "type": "object",
+        "description": "A saved rule. `conditions` is the match tree and `actions` the steps, each\ntagged by `type`; `/platform/rules/form` gives both as editable text.",
+        "required": [
+          "id",
+          "name",
+          "enabled",
+          "priority",
+          "conditions",
+          "actions",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {},
+              "propertyNames": {
+                "type": "string"
+              }
+            }
+          },
+          "conditions": {
+            "type": "object",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
       "RulesListResponse": {
         "type": "object",
         "required": [
@@ -50811,7 +52001,9 @@
         "properties": {
           "rules": {
             "type": "array",
-            "items": {}
+            "items": {
+              "$ref": "#/components/schemas/RuleListItemView"
+            }
           }
         }
       },
@@ -50875,6 +52067,16 @@
           "draft_id"
         ],
         "properties": {
+          "draft": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Draft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "draft_id": {
             "$ref": "#/components/schemas/DraftId"
           },
@@ -53343,6 +54545,8 @@
           "account_id",
           "sender_email",
           "message_count",
+          "opened_count",
+          "archived_unread_count",
           "latest_message_id",
           "latest_thread_id",
           "latest_subject",
@@ -53354,6 +54558,11 @@
         "properties": {
           "account_id": {
             "$ref": "#/components/schemas/AccountId"
+          },
+          "archived_unread_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           },
           "latest_date": {
             "type": "string",
@@ -53375,6 +54584,11 @@
             "$ref": "#/components/schemas/ThreadId"
           },
           "message_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "opened_count": {
             "type": "integer",
             "format": "int32",
             "minimum": 0

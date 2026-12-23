@@ -103,7 +103,7 @@ jobs:
           tmp_spec="${RUNNER_TEMP}/openapi-ts.json"
           tmp_gen="${RUNNER_TEMP}/generated.ts"
           node apps/web/scripts/prepare-openapi-for-ts.mjs site/public/openapi.json "${tmp_spec}"
-          npx --prefix apps/web openapi-typescript "${tmp_spec}" --output "${tmp_gen}"
+          npx --prefix apps/web openapi-typescript "${tmp_spec}" --output "${tmp_gen}" --default-non-nullable false
           npx --prefix apps/web prettier --tab-width 4 --write "${tmp_gen}"
           diff -u packages/mxr-client/src/generated.ts "${tmp_gen}"
 

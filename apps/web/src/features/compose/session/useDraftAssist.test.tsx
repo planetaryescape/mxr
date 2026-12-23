@@ -1,22 +1,17 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi, beforeEach } from "vitest";
 import { useState, useRef, type ReactNode } from "react";
+import { toast } from "sonner";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { RawFetchOpts } from "@/api/client";
-import {
-  assertWorkspaceBinding,
-  observeWorkspace,
-  resetWorkspaceOwnerForTest,
-  WorkspaceConflictError,
-} from "@/lib/workspaceOwner";
+import { observeWorkspace, resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
 
 import type { ComposeDraftState, ComposeIntent } from "./composeDraft";
 import { useDraftAssist } from "./useDraftAssist";
 
 const apiFetch = vi.hoisted(() =>
-  vi.fn<(path: string, init?: RawFetchOpts) => Promise<ReturnType<typeof proposal>>>(),
+  vi.fn<(path: string, init?: unknown) => Promise<ReturnType<typeof proposal>>>(),
 );
-vi.mock("@/api/client", () => ({ apiFetch }));
+vi.mock("@/api/client", async () => (await import("@/test/bridge")).mockBridge(apiFetch));
 vi.mock("sonner", () => ({
   toast: { error: vi.fn<() => void>(), success: vi.fn<() => void>(), info: vi.fn<() => void>() },
 }));
@@ -121,13 +116,7 @@ describe("useDraftAssist", () => {
 
   test("an assist stays with its original workspace and fails closed after ownership changes", async () => {
     observeWorkspace(ownerA);
-    let networkRequests = 0;
-    apiFetch.mockImplementation((path, options) => {
-      const binding = options?.binding;
-      if (binding) assertWorkspaceBinding(binding);
-      networkRequests += 1;
-      return Promise.resolve(proposal("Hi", [{ kind: "added", text: "Hi" }]));
-    });
+    apiFetch.mockResolvedValue(proposal("Hi", [{ kind: "added", text: "Hi" }]));
     const { result } = renderHook(
       () => useHarness(draftWith("private draft", { binding: ownerA })),
       { wrapper },
@@ -138,10 +127,8 @@ describe("useDraftAssist", () => {
     });
 
     act(() => result.current.assist.submit());
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledOnce());
-    await waitFor(() => expect(apiFetch.mock.results[0]?.type).toBe("throw"));
-    expect(networkRequests).toBe(0);
-    expect(apiFetch.mock.results[0]?.value).toBeInstanceOf(WorkspaceConflictError);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+    expect(apiFetch).not.toHaveBeenCalled();
     expect(result.current.assist.proofOpen).toBe(false);
     expect(result.current.draft?.bodyMarkdown).toBe("private draft");
   });

@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 
 type Schemas = components["schemas"];
@@ -28,8 +28,8 @@ function postSweep(
   scope: SweepScope,
   body: { dry_run: boolean; preview_token?: string },
 ): Promise<PlaceSwept> {
-  return apiFetch<PlaceSwept>("/api/v1/mail/places/paper-trail/sweep", {
-    method: "POST",
+  return mxr().post("/api/v1/mail/places/{place}/sweep", {
+    params: { path: { place: "paper-trail" } },
     body: {
       account_id: scope.accountId,
       sender_email: scope.senderEmail,
@@ -43,9 +43,8 @@ export function pinMessages(
   pinned: boolean,
   expiresAt?: number,
 ): Promise<MessagesPinned> {
-  return apiFetch<MessagesPinned>("/api/v1/mail/messages/pin", {
-    method: "POST",
-    expiresAt,
+  return mxr().post("/api/v1/mail/messages/pin", {
+    sendBefore: expiresAt,
     body: { message_ids: messageIds, pinned },
   });
 }
@@ -56,10 +55,13 @@ export function setSenderKind(input: {
   kind: SenderKind | null;
   expiresAt?: number;
 }): Promise<SenderKindSet> {
-  return apiFetch<SenderKindSet>("/api/v1/mail/senders/kind", {
-    method: "POST",
-    expiresAt: input.expiresAt,
-    body: { account_id: input.accountId, sender_email: input.senderEmail, kind: input.kind },
+  return mxr().post("/api/v1/mail/senders/kind", {
+    sendBefore: input.expiresAt,
+    body: {
+      account_id: input.accountId,
+      sender_email: input.senderEmail,
+      kind: input.kind,
+    },
   });
 }
 
@@ -68,9 +70,9 @@ function messageKindKey(messageId: string) {
 }
 
 function fetchMessageKind(messageId: string): Promise<MessageKindResponse> {
-  return apiFetch<MessageKindResponse>(
-    `/api/v1/mail/messages/${encodeURIComponent(messageId)}/kind`,
-  );
+  return mxr().get("/api/v1/mail/messages/{message_id}/kind", {
+    params: { path: { message_id: messageId } },
+  });
 }
 
 export function messageKindQuery(messageId: string) {

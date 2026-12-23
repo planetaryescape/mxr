@@ -8,7 +8,7 @@ import { useUiPrefs } from "@/state/uiPrefsStore";
 const apiFetch = vi.fn<(path: string) => Promise<unknown>>();
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
-  apiFetch: (path: string) => apiFetch(path),
+  ...(await import("@/test/bridge")).mockBridge((path: string) => apiFetch(path)),
 }));
 
 const { useLedger } = await import("./api");

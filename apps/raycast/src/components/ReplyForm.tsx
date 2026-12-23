@@ -320,7 +320,7 @@ function ReplyEditor({
           shown.style = Toast.Style.Animated;
           shown.title = "Stopping…";
           try {
-            await cancelScheduled(draftId);
+            await cancelScheduled(written, draftId);
             shown.style = Toast.Style.Success;
             shown.title = "Not sent; kept as a draft in mxr";
           } catch (failure) {

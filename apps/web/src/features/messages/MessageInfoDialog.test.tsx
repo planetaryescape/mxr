@@ -11,7 +11,7 @@ import type { ConversationMessage } from "./api";
 const http = vi.hoisted(() => ({ send: vi.fn<(path: string) => Promise<unknown>>() }));
 vi.mock("@/api/client", async (original) => ({
   ...(await original<typeof import("@/api/client")>()),
-  apiFetch: http.send,
+  ...(await import("@/test/bridge")).mockBridge(http.send),
 }));
 const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 

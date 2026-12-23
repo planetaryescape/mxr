@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -8,7 +8,6 @@ type Schemas = components["schemas"];
 export type Rail = Schemas["RailData"];
 export type RailEntry = Schemas["RailEntryData"];
 export type RailLink = Schemas["RailLinkData"];
-type RailResponse = Extract<Schemas["ResponseData"], { kind: "Rail" }>;
 
 export const RAIL_PATHS: Record<string, string> = {
   now: "/now",
@@ -21,9 +20,11 @@ export const RAIL_PATHS: Record<string, string> = {
 };
 
 export async function fetchRail(account: string | null): Promise<Rail> {
-  const query = account ? `?account=${encodeURIComponent(account)}` : "";
-  const answer = await apiFetch<RailResponse>(`/api/v1/mail/rail${query}`);
-  return answer.rail;
+  return (
+    await mxr().get("/api/v1/mail/rail", {
+      params: { query: { account: account || undefined } },
+    })
+  ).rail;
 }
 
 export function useRailQuery() {

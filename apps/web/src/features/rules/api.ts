@@ -1,4 +1,4 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { formatRelative, plural } from "@/lib/format";
 
@@ -12,59 +12,40 @@ export interface RuleForm {
   enabled: boolean;
 }
 
-export interface RuleListItem extends Partial<RuleForm> {
-  rule?: string;
-  last_fired_at?: string | null;
-  fire_count?: number;
-  [key: string]: unknown;
-}
+export type RuleListItem = components["schemas"]["RuleListItemView"];
 
-export function ruleRunLabel(rule: RuleListItem, now = new Date()): string {
+export function ruleRunLabel(
+  rule: Partial<Pick<RuleListItem, "fire_count" | "last_fired_at">>,
+  now = new Date(),
+): string {
   if (!rule.last_fired_at || !rule.fire_count) return "never ran";
   return `ran ${formatRelative(rule.last_fired_at, now)} · ${plural(rule.fire_count, "match", "matches")}`;
 }
 
 export function fetchRules() {
-  return apiFetch<{ rules: RuleListItem[] }>("/api/v1/platform/rules");
+  return mxr().get("/api/v1/platform/rules");
 }
 
 export function fetchRuleForm(rule: string) {
-  return apiFetch<{ form: RuleForm }>(
-    `/api/v1/platform/rules/form?rule=${encodeURIComponent(rule)}`,
-  );
-}
-
-export interface RuleHistoryEntry {
-  rule_id: string;
-  rule_name: string;
-  message_id: string;
-  actions_applied: string[];
-  timestamp: string;
-  success: boolean;
-  error?: string | null;
-}
-
-export interface RuleDryRunResult {
-  rule_id: string;
-  rule_name: string;
-  matches: { message_id: string; from: string; subject: string; actions: unknown[] }[];
+  return mxr().get("/api/v1/platform/rules/form", {
+    params: { query: { rule } },
+  });
 }
 
 export function fetchRuleHistory(rule: string) {
-  return apiFetch<{ entries: RuleHistoryEntry[] }>(
-    `/api/v1/platform/rules/history?rule=${encodeURIComponent(rule)}`,
-  );
+  return mxr().get("/api/v1/platform/rules/history", {
+    params: { query: { rule } },
+  });
 }
 
 export function dryRunRule(rule: string) {
-  return apiFetch<{ results: RuleDryRunResult[] }>(
-    `/api/v1/platform/rules/dry-run?rule=${encodeURIComponent(rule)}`,
-  );
+  return mxr().get("/api/v1/platform/rules/dry-run", {
+    params: { query: { rule } },
+  });
 }
 
 export function upsertRuleForm(form: RuleForm, existingRule?: string | null) {
-  return apiFetch<{ rule: unknown }>("/api/v1/platform/rules/upsert-form", {
-    method: "POST",
+  return mxr().post("/api/v1/platform/rules/upsert-form", {
     body: {
       existing_rule: existingRule,
       account_id: form.account_id,
@@ -78,18 +59,17 @@ export function upsertRuleForm(form: RuleForm, existingRule?: string | null) {
 }
 
 export function deleteRule(rule: string) {
-  return apiFetch<{ ok: boolean }>("/api/v1/platform/rules/delete", {
-    method: "POST",
-    body: { rule },
-  });
+  return mxr().post("/api/v1/platform/rules/delete", { body: { rule } });
 }
 
 export type TreatmentMatch = components["schemas"]["RuleTreatmentMatchData"];
 export type TreatmentPreview = components["schemas"]["RuleTreatmentPreviewData"];
 export function previewTreatment(form: RuleForm, previewToken?: string) {
-  return apiFetch<TreatmentPreview>("/api/v1/platform/rules/treatment", {
-    method: "POST",
-    body: { form: { ...form, id: form.id ?? null }, preview_token: previewToken ?? null },
+  return mxr().post("/api/v1/platform/rules/treatment", {
+    body: {
+      form: { ...form, id: form.id ?? null },
+      preview_token: previewToken ?? null,
+    },
   });
 }
 
@@ -108,35 +88,12 @@ export function hasCategoryActions(action: string) {
     ruleActionParts(action)?.some((part) => /^\s*(?:add|remove)-category:/i.test(part)) ?? false
   );
 }
-interface CategoryPreview {
-  applied: boolean;
-  token?: string | null;
-  rule_id: string;
-  delete: boolean;
-  complete: boolean;
-  unavailable: number;
-  notice: string;
-  matches: {
-    message_id: string;
-    account_id: string;
-    category_id: string;
-    category_name: string;
-    from: string;
-    subject: string;
-    before: boolean;
-    after: boolean;
-    reason: string;
-    manual_decision?: boolean | null;
-    winner?: string | null;
-  }[];
-}
 export async function previewCategories(
   form: RuleForm,
   previewToken?: string,
   deleteRequested = false,
 ): Promise<TreatmentPreview> {
-  const result = await apiFetch<CategoryPreview>("/api/v1/platform/rules/categories", {
-    method: "POST",
+  const result = await mxr().post("/api/v1/platform/rules/categories", {
     body: {
       form: { ...form, id: form.id ?? null },
       preview_token: previewToken ?? null,

@@ -143,7 +143,7 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
       setAuthSessionId(result.session.session_id);
       if (result.session.verification_uri || result.session.auth_url) {
         window.open(
-          result.session.verification_uri ?? result.session.auth_url,
+          result.session.verification_uri ?? result.session.auth_url ?? undefined,
           "_blank",
           "noopener,noreferrer",
         );

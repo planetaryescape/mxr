@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const Module = require("node:module");
 const React = require("react");
 const ts = require("typescript");
+const { WORKSPACE_PATH, workspaceReply } = require("./workspace-stub.cjs");
 
 const dataDirectory = mkdtempSync(join(tmpdir(), "mxr-reading-pane-tests-"));
 writeFileSync(join(dataDirectory, "bridge-port"), "42772");
@@ -312,6 +313,7 @@ beforeEach(() => {
   cacheNamespaces.clear();
   global.fetch = async (input, init = {}) => {
     const { pathname } = new URL(input);
+    if (pathname === WORKSPACE_PATH) return workspaceReply();
     requests.push({ method: init.method ?? "GET", path: pathname, body: init.body });
     if (pathname === completionPath) return Response.json({ change: completionResult });
     if (!(pathname in routes)) throw new Error(`Unexpected bridge request: ${pathname}`);

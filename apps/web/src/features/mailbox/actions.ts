@@ -1,7 +1,7 @@
 import { PenLine, RefreshCw, Route as RouteIcon, UserSearch } from "lucide-react";
 import { toast } from "sonner";
 
-import { apiFetch, BridgeRequestError } from "@/api/client";
+import { BridgeRequestError, mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import type { ActionBehavior } from "@/lib/actions/types";
 import { fetchBridgeHealth } from "@/lib/bridgeHealth";
@@ -30,7 +30,7 @@ export async function syncNow(): Promise<void> {
   }
 
   try {
-    const response = await apiFetch<unknown>("/api/v1/mail/sync/all", { method: "POST", body: {} });
+    const response = await mxr().post("/api/v1/mail/sync/all");
     const results = syncResults(response);
     if (results.length === 0) {
       toast.info("No enabled sync-capable accounts");

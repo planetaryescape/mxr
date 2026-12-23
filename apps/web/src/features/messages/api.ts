@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import { getActiveQueryClient } from "@/lib/queryClient";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -20,11 +20,6 @@ export type PersonMerge = Schemas["PersonMergeData"];
 export type MergeSuggestion = Schemas["MergeSuggestionData"];
 export type MessagesTurn = Schemas["MessagesTurnData"];
 
-type ListResponse = Extract<Schemas["ResponseData"], { kind: "Messages" }>;
-type PageResponse = Extract<Schemas["ResponseData"], { kind: "PersonPage" }>;
-type AckResponse = Extract<Schemas["ResponseData"], { kind: "MessagesAck" }>;
-type MergeResponse = Extract<Schemas["ResponseData"], { kind: "PersonMerge" }>;
-
 export const MESSAGES_KEY = ["messages-mode"] as const;
 
 export const LOADING_MESSAGES: MessagesData = {
@@ -41,29 +36,22 @@ export const LOADING_MESSAGES: MessagesData = {
   merge_suggestion_count: 0,
 };
 
-function query(params: Record<string, string | null | undefined>): string {
-  const search = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (value) search.set(key, value);
-  }
-  const text = search.toString();
-  return text ? `?${text}` : "";
-}
-
 export async function fetchMessages(
   account: string | null,
   filter: MessagesFilter,
   signal?: AbortSignal,
 ): Promise<MessagesData> {
-  const answer = await apiFetch<ListResponse>(
-    `/api/v1/mail/people${query({
-      account,
-      turn: filter.turn,
-      unread: filter.unread ? "true" : null,
-      pace: filter.pastPace ? "true" : null,
-    })}`,
-    { signal },
-  );
+  const answer = await mxr().get("/api/v1/mail/people", {
+    params: {
+      query: {
+        account: account || undefined,
+        turn: filter.turn || undefined,
+        unread: filter.unread || undefined,
+        pace: filter.pastPace || undefined,
+      },
+    },
+    signal,
+  });
   return answer.messages;
 }
 
@@ -99,10 +87,16 @@ export async function fetchPerson(
   topic: string | null,
   signal?: AbortSignal,
 ): Promise<PersonPage> {
-  const answer = await apiFetch<PageResponse>(
-    `/api/v1/mail/people/page${query({ account, person, topic })}`,
-    { signal },
-  );
+  const answer = await mxr().get("/api/v1/mail/people/page", {
+    params: {
+      query: {
+        account: account || undefined,
+        person,
+        topic: topic || undefined,
+      },
+    },
+    signal,
+  });
   return answer.page;
 }
 
@@ -127,8 +121,7 @@ export function usePersonQuery(person: string | null, topic: string | null) {
 }
 
 export async function previewAck(threadId: string, signal?: AbortSignal): Promise<AckPlan> {
-  const answer = await apiFetch<AckResponse>("/api/v1/mail/people/ack", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/people/ack", {
     body: { thread_id: threadId, dry_run: true },
     signal,
   });
@@ -136,8 +129,7 @@ export async function previewAck(threadId: string, signal?: AbortSignal): Promis
 }
 
 export async function sendAck(plan: AckPlan): Promise<AckPlan> {
-  const answer = await apiFetch<AckResponse>("/api/v1/mail/people/ack", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/people/ack", {
     body: {
       thread_id: plan.thread_id,
       dry_run: false,
@@ -154,18 +146,15 @@ export async function mergePeople(
   addresses: string[],
   dryRun: boolean,
 ): Promise<PersonMerge> {
-  const answer = await apiFetch<MergeResponse>("/api/v1/mail/people/merge", {
-    method: "POST",
+  const answer = await mxr().post("/api/v1/mail/people/merge", {
     body: { account_id: accountId, into, addresses, dry_run: dryRun },
   });
   return answer.merge;
 }
 
 export async function setPinned(accountId: string, email: string, pinned: boolean): Promise<void> {
-  await apiFetch(`/api/v1/platform/cadence/${pinned ? "watch" : "unwatch"}`, {
-    method: "POST",
-    body: { account_id: accountId, email },
-  });
+  const path = pinned ? "/api/v1/platform/cadence/watch" : "/api/v1/platform/cadence/unwatch";
+  await mxr().post(path, { body: { account_id: accountId, email } });
 }
 
 export async function refreshMessages(): Promise<void> {

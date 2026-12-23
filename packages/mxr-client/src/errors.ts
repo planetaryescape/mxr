@@ -53,6 +53,8 @@ export class BridgeRequestError extends MxrError {
 
 /** HTTP 401 unauthorized error. Extends {@link BridgeRequestError}, so check this before `isBridgeRequestError`. */
 export class BridgeUnauthorizedError extends BridgeRequestError {
+  declare readonly status: 401;
+
   constructor(
     message = "Unauthorized",
     code = "unauthorized",
@@ -65,6 +67,8 @@ export class BridgeUnauthorizedError extends BridgeRequestError {
 
 /** Transport-level error thrown when the bridge could not be reached. */
 export class BridgeNetworkError extends MxrError {
+  declare readonly code: "network_error";
+
   constructor(message = "Could not reach the mxr bridge.", options?: ErrorOptions) {
     super(message, "network_error", options);
   }
@@ -72,6 +76,7 @@ export class BridgeNetworkError extends MxrError {
 
 /** Error thrown when `timeoutMs`, `expiresAt`, or SSE `idleTimeoutMs` elapses before completion. */
 export class BridgeTimeoutError extends MxrError {
+  declare readonly code: "timeout";
   readonly timeoutMs: number;
 
   constructor(timeoutMs: number, message?: string, options?: ErrorOptions) {
@@ -80,8 +85,9 @@ export class BridgeTimeoutError extends MxrError {
   }
 }
 
-/** Error thrown when `enforceWorkspace` is enabled and the bridge reports a different workspace owner. */
+/** Error thrown when the open mailbox is not the one the call was made for (see `workspace` and `enforceWorkspace`). */
 export class WorkspaceConflictError extends MxrError {
+  declare readonly code: "workspace_conflict";
   readonly expected?: WorkspaceOwner;
   readonly actual?: WorkspaceOwner;
 
@@ -95,6 +101,42 @@ export class WorkspaceConflictError extends MxrError {
     this.expected = expected;
     this.actual = actual;
   }
+}
+
+/** Reason that `connectMxr` could not open or keep a connection. */
+export type MxrConnectionErrorCode =
+  | "bridge_port_not_found"
+  | "invalid_connection_state"
+  | "selection_changed"
+  | "unreachable"
+  | "unauthorized"
+  | "remote_stopping"
+  | "remote_mismatch"
+  | "remote_incompatible"
+  | "remote_http_unavailable"
+  | "request_failed";
+
+/** Error thrown by `connectMxr`. `cause` holds the bridge error behind it, if there is one. */
+export class MxrConnectionError extends MxrError {
+  declare readonly code: MxrConnectionErrorCode;
+  readonly target: "local" | "remote";
+  readonly baseUrl?: string;
+
+  constructor(
+    code: MxrConnectionErrorCode,
+    message: string,
+    target: "local" | "remote",
+    options?: ErrorOptions & { baseUrl?: string },
+  ) {
+    super(message, code, options);
+    this.target = target;
+    this.baseUrl = options?.baseUrl;
+  }
+}
+
+/** Returns true if `error` is a {@link MxrConnectionError}. */
+export function isMxrConnectionError(error: unknown): error is MxrConnectionError {
+  return error instanceof MxrConnectionError;
 }
 
 /** Returns true if `error` is any {@link MxrError}. */
@@ -115,6 +157,17 @@ export function isBridgeUnauthorizedError(error: unknown): error is BridgeUnauth
 /** Returns true if `error` is a {@link BridgeNetworkError}. */
 export function isBridgeNetworkError(error: unknown): error is BridgeNetworkError {
   return error instanceof BridgeNetworkError;
+}
+
+/**
+ * Returns true if the daemon could not be reached: no connection, a bridge without its daemon, or a 5xx reply
+ * that a proxy sent instead of the bridge. A 5xx that the bridge itself explains returns false.
+ */
+export function isBridgeUnavailableError(error: unknown): boolean {
+  if (error instanceof BridgeNetworkError) return true;
+  if (!(error instanceof BridgeRequestError) || error.status < 500) return false;
+  if (error.headers?.get("x-mxr-offline") === "1") return false;
+  return error.code === "connect" || error.payload === undefined;
 }
 
 /** Returns true if `error` is a {@link BridgeTimeoutError}. */

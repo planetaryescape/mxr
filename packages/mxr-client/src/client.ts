@@ -11,15 +11,19 @@ import {
 } from "./errors.js";
 import type { DaemonEvent, DaemonEventHandler } from "./events.js";
 import { DEFAULT_BRIDGE_URL, fetchLocalToken, type BridgeCredentials } from "./localToken.js";
+import { PROTOCOL_VERSION } from "./protocol.js";
 import {
   streamBridgeEvents,
   subscribeBridgeEvents,
+  type EventStreamStatus,
   type EventSubscription,
 } from "./sse.js";
 import {
+  parseWorkspace,
   parseWorkspaceHeader,
   sameWorkspaceOwner,
   type WorkspaceOwner,
+  type WorkspaceTracker,
 } from "./workspace.js";
 
 /** All generated OpenAPI component schemas exposed by the mxr HTTP bridge. */
@@ -137,6 +141,63 @@ type IsBodyRequired<Op> = Op extends { requestBody: infer RB }
       : true
   : false;
 
+type RequiresWorkspace<Op> = Op extends {
+  parameters: { header: { "X-Mxr-Workspace": string } };
+}
+  ? true
+  : false;
+
+type OwnerPath<M extends Exclude<HttpMethod, "head">> = {
+  [P in PathsWithMethod<M>]: RequiresWorkspace<Operation<P, M>> extends true ? P : never;
+}[PathsWithMethod<M>];
+
+const OWNER_OPERATIONS: {
+  readonly [M in Exclude<HttpMethod, "head">]: Readonly<Record<OwnerPath<M>, true>>;
+} = {
+  get: {
+    "/api/v1/mail/drafts": true,
+    "/api/v1/mail/drafts/sync-status": true,
+    "/api/v1/mail/drafts/{draft_id}/sync-status": true,
+    "/api/v1/mail/send-outcomes/{operation_id}": true,
+  },
+  post: {
+    "/api/v1/mail/compose/session": true,
+    "/api/v1/mail/compose/session/attachment": true,
+    "/api/v1/mail/compose/session/audience": true,
+    "/api/v1/mail/compose/session/collaborators": true,
+    "/api/v1/mail/compose/session/discard": true,
+    "/api/v1/mail/compose/session/promises": true,
+    "/api/v1/mail/compose/session/refresh": true,
+    "/api/v1/mail/compose/session/restore": true,
+    "/api/v1/mail/compose/session/safety-check": true,
+    "/api/v1/mail/compose/session/save": true,
+    "/api/v1/mail/compose/session/schedule": true,
+    "/api/v1/mail/compose/session/send": true,
+    "/api/v1/mail/compose/session/update": true,
+    "/api/v1/mail/drafts/save-local": true,
+    "/api/v1/mail/drafts/{draft_id}/reset-orphan": true,
+    "/api/v1/mail/drafts/{draft_id}/resolve-conflict": true,
+    "/api/v1/mail/drafts/{draft_id}/retry-sync": true,
+    "/api/v1/mail/drafts/{draft_id}/send-stored": true,
+    "/api/v1/mail/recovery/activate": true,
+    "/api/v1/mail/recovery/prepare-draft": true,
+    "/api/v1/mail/scheduled-sends": true,
+    "/api/v1/mail/send-outcomes/{operation_id}/recover": true,
+  },
+  put: {},
+  patch: {},
+  delete: {
+    "/api/v1/mail/drafts/{draft_id}/stored": true,
+    "/api/v1/mail/scheduled-sends/{draft_id}": true,
+  },
+};
+
+const WORKSPACE_PATH = "/api/v1/mail/archive-operations/workspace";
+
+function needsWorkspace(method: HttpMethod, path: string): boolean {
+  return method !== "head" && Object.hasOwn(OWNER_OPERATIONS[method], path);
+}
+
 type SuccessStatus = 200 | 201 | 202 | 203 | 204 | 205 | 206 | "2XX";
 
 type ExtractContent<R> = R extends { content: infer C }
@@ -187,7 +248,6 @@ export interface TokenProviderContext {
   forceRefresh: boolean;
   /** Token string that was rejected with 401, if any. */
   rejectedToken?: string | undefined;
-  signal?: AbortSignal | undefined;
 }
 
 /** Static bearer token string or async callback returning the active bridge token. */
@@ -200,10 +260,15 @@ export interface BaseCallOptions<R extends ParseAs = "json"> {
   headers?: HeadersInit | undefined;
   /** Caller cancellation signal. Aborting rejects with `AbortError` (`isAbortError`). */
   signal?: AbortSignal | undefined;
-  /** Per-attempt timeout in milliseconds. Expiring rejects with {@link BridgeTimeoutError}. */
+  /** Per-attempt timeout in milliseconds, covering the response body. Expiring rejects with {@link BridgeTimeoutError}. */
   timeoutMs?: number | undefined;
   /** Absolute epoch timestamp (ms) deadline across retries. Expiring rejects with {@link BridgeTimeoutError}. */
   expiresAt?: number | undefined;
+  /**
+   * Epoch timestamp (ms) after which the request is not sent, such as the end of an undo window. Unlike
+   * `expiresAt`, a request that was already sent runs to completion. Rejects with {@link BridgeTimeoutError}.
+   */
+  sendBefore?: number | undefined;
   /** Override default retry policy. Pass `true` or {@link RetryOptions} to opt a mutation into retries. */
   retry?: boolean | RetryOptions | undefined;
   /** Override the `X-Mxr-Workspace` owner sent on this request. */
@@ -239,22 +304,44 @@ type ParseAsField<DefaultR extends ParseAs, R extends ParseAs> = "json" extends 
   ? { parseAs?: R | undefined }
   : { parseAs: R };
 
+type WorkspaceField<Op, Bound extends boolean> = [RequiresWorkspace<Op>, Bound] extends [
+  true,
+  false,
+]
+  ? { workspace: WorkspaceOwner }
+  : { workspace?: WorkspaceOwner | undefined };
+
 type CleanRequestOptions<
   R extends ParseAs,
   DefaultR extends ParseAs,
+  WorkspaceF,
   ParamsF,
   BodyF,
-> = Omit<BaseCallOptions<R>, "parseAs"> & ParseAsField<DefaultR, R> & ParamsF & BodyF;
+> = Omit<BaseCallOptions<R>, "parseAs" | "workspace"> &
+  ParseAsField<DefaultR, R> &
+  WorkspaceF &
+  ParamsF &
+  BodyF;
 
-export type OperationRequestOptions<Op, R extends ParseAs = DefaultParseAs<Op>> =
-  CleanRequestOptions<R, DefaultParseAs<Op>, ParamsField<Op>, BodyField<Op>>;
+/** Options for one typed call. `workspace` is required when the route needs it and the client is not `Bound`. */
+export type OperationRequestOptions<
+  Op,
+  R extends ParseAs = DefaultParseAs<Op>,
+  Bound extends boolean = false,
+> = CleanRequestOptions<
+  R,
+  DefaultParseAs<Op>,
+  WorkspaceField<Op, Bound>,
+  ParamsField<Op>,
+  BodyField<Op>
+>;
 
-type MaybeOptionalArgs<P, Op, R extends ParseAs = DefaultParseAs<Op>> =
+type MaybeOptionalArgs<P, Op, R extends ParseAs, Bound extends boolean> =
   IsUnion<P> extends true
-    ? [options?: OperationRequestOptions<Op, R>]
-    : HasRequiredKey<OperationRequestOptions<Op, R>> extends true
-      ? [options: OperationRequestOptions<Op, R>]
-      : [options?: OperationRequestOptions<Op, R>];
+    ? [options?: OperationRequestOptions<Op, R, Bound>]
+    : HasRequiredKey<OperationRequestOptions<Op, R, Bound>> extends true
+      ? [options: OperationRequestOptions<Op, R, Bound>]
+      : [options?: OperationRequestOptions<Op, R, Bound>];
 
 export interface UntypedRequestOptions<R extends ParseAs = "json"> extends BaseCallOptions<R> {
   params?: {
@@ -305,9 +392,15 @@ export interface MxrClientOptions {
   token?: TokenProvider | undefined;
   /** When true (default), falls back to `/api/v1/auth/local-token` if no token is provided or on 401. */
   autoLocalToken?: boolean | undefined;
-  /** Expected daemon workspace owner sent in `X-Mxr-Workspace`. */
-  workspace?: WorkspaceOwner | (() => WorkspaceOwner | undefined) | undefined;
-  /** Sends `X-Mxr-Workspace` only on mutations (`"mutations"`, default) or on every request (`"all"`). */
+  /**
+   * Expected daemon workspace owner sent in `X-Mxr-Workspace`. Pass a {@link WorkspaceTracker} to follow the
+   * mailbox that the bridge serves.
+   */
+  workspace?: WorkspaceOwner | (() => WorkspaceOwner | undefined) | WorkspaceTracker | undefined;
+  /**
+   * Sends `X-Mxr-Workspace` on mutations and on the reads that need it (`"mutations"`, default), or on every
+   * request and event stream (`"all"`).
+   */
   workspaceMode?: "mutations" | "all" | undefined;
   /** When true, throws {@link WorkspaceConflictError} if the bridge echoes a different workspace owner. */
   enforceWorkspace?: boolean | undefined;
@@ -317,10 +410,16 @@ export interface MxrClientOptions {
   timeoutMs?: number | undefined;
   /** Default retry configuration for safe `GET` and `HEAD` requests. */
   retry?: RetryOptions | undefined;
+  /** Runs before every request and event-stream connection. A rejection ends the call or stream with that error. */
+  guard?: (() => void | Promise<void>) | undefined;
+  /** Replaces the error that a failed call rejects with. Not called when the caller aborts. */
+  mapError?: ((error: Error) => Error) | undefined;
   /** Request, response, and error observability hooks. */
   hooks?: MxrClientHooks | undefined;
   /** Custom Fetch API implementation (defaults to `globalThis.fetch`). */
   fetch?: typeof globalThis.fetch | undefined;
+  /** WebSocket used when a daemon does not serve the event stream (defaults to `globalThis.WebSocket`). */
+  WebSocket?: typeof globalThis.WebSocket | undefined;
   /** Fetch credentials mode (`"omit"`, `"same-origin"`, or `"include"`). */
   credentials?: BridgeCredentials | undefined;
   /** Random number generator override for retry and reconnect jitter. */
@@ -334,6 +433,10 @@ export interface SubscribeOptions {
   onConnected?: (() => void) | undefined;
   onHeartbeat?: (() => void) | undefined;
   onReset?: ((reset: { cursor?: string; reason?: string }) => void) | undefined;
+  /** Called when the stream connects, drops, retries or ends. */
+  onStatus?: ((status: EventStreamStatus) => void) | undefined;
+  /** Called when the replay cursor moves. Store it and pass it back as `lastEventId` to resume. */
+  onCursor?: ((cursor: string | undefined) => void) | undefined;
   signal?: AbortSignal | undefined;
   lastEventId?: string | undefined;
   minBackoffMs?: number | undefined;
@@ -346,16 +449,21 @@ export interface SubscribeOptions {
 /** Options for {@link MxrClient.events}. */
 export type StreamOptions = Omit<SubscribeOptions, "onEvent">;
 
-/** Typed HTTP and SSE client for the mxr local HTTP bridge. */
-export interface MxrClient {
+/**
+ * Typed HTTP and SSE client for the mxr local HTTP bridge.
+ * `Bound` is true when the client was created with a `workspace`, so calls that need one may leave it out.
+ */
+export interface MxrClient<Bound extends boolean = false> {
   readonly baseUrl: string;
+  /** True when the client was created with a `workspace`. */
+  readonly workspaceBound: Bound extends true ? true : boolean;
   /** Sends a typed `GET` request to an OpenAPI bridge path. */
   get<
     P extends PathsWithMethod<"get">,
     R extends AllowedParseAs<Operation<P, "get">> = DefaultParseAs<Operation<P, "get">>,
   >(
     path: P,
-    ...args: MaybeOptionalArgs<P, Operation<P, "get">, R>
+    ...args: MaybeOptionalArgs<P, Operation<P, "get">, R, Bound>
   ): Promise<ParsedResponse<Operation<P, "get">, R>>;
   /** Sends a typed `POST` request to an OpenAPI bridge path. Never auto-retries unless `retry` is set. */
   post<
@@ -363,7 +471,7 @@ export interface MxrClient {
     R extends AllowedParseAs<Operation<P, "post">> = DefaultParseAs<Operation<P, "post">>,
   >(
     path: P,
-    ...args: MaybeOptionalArgs<P, Operation<P, "post">, R>
+    ...args: MaybeOptionalArgs<P, Operation<P, "post">, R, Bound>
   ): Promise<ParsedResponse<Operation<P, "post">, R>>;
   /** Sends a typed `PUT` request to an OpenAPI bridge path. Never auto-retries unless `retry` is set. */
   put<
@@ -371,7 +479,7 @@ export interface MxrClient {
     R extends AllowedParseAs<Operation<P, "put">> = DefaultParseAs<Operation<P, "put">>,
   >(
     path: P,
-    ...args: MaybeOptionalArgs<P, Operation<P, "put">, R>
+    ...args: MaybeOptionalArgs<P, Operation<P, "put">, R, Bound>
   ): Promise<ParsedResponse<Operation<P, "put">, R>>;
   /** Sends a typed `PATCH` request to an OpenAPI bridge path. Never auto-retries unless `retry` is set. */
   patch<
@@ -379,7 +487,7 @@ export interface MxrClient {
     R extends AllowedParseAs<Operation<P, "patch">> = DefaultParseAs<Operation<P, "patch">>,
   >(
     path: P,
-    ...args: MaybeOptionalArgs<P, Operation<P, "patch">, R>
+    ...args: MaybeOptionalArgs<P, Operation<P, "patch">, R, Bound>
   ): Promise<ParsedResponse<Operation<P, "patch">, R>>;
   /** Sends a typed `DELETE` request to an OpenAPI bridge path. Never auto-retries unless `retry` is set. */
   del<
@@ -387,13 +495,13 @@ export interface MxrClient {
     R extends AllowedParseAs<Operation<P, "delete">> = DefaultParseAs<Operation<P, "delete">>,
   >(
     path: P,
-    ...args: MaybeOptionalArgs<P, Operation<P, "delete">, R>
+    ...args: MaybeOptionalArgs<P, Operation<P, "delete">, R, Bound>
   ): Promise<ParsedResponse<Operation<P, "delete">, R>>;
-  /** Escape hatch for untyped JSON requests against custom or undocumented routes. */
+  /** Escape hatch for untyped requests against custom or undocumented routes. Decodes JSON unless `parseAs` is set. */
   request<T = unknown>(
     method: HttpMethod,
     path: string,
-    options?: UntypedRequestOptions<"json">,
+    options?: UntypedRequestOptions<ParseAs>,
   ): Promise<T>;
   /** Returns the raw Fetch `Response` without throwing on `304 Not Modified` or parsing JSON. */
   requestRaw(
@@ -425,6 +533,12 @@ const DEFAULT_RETRY: Required<RetryOptions> = {
   jitterRatio: 0.25,
 };
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+
+interface Exchange {
+  response: Response;
+  read<T>(consume: () => Promise<T>): Promise<T>;
+  release(): void;
+}
 
 function validateBaseUrl(raw: string): string {
   const trimmed = raw.trim();
@@ -574,20 +688,34 @@ function resolveRetryConfig(
   };
 }
 
+/** A client configuration that always has a workspace. */
+export interface BoundWorkspaceOption {
+  workspace: WorkspaceOwner | (() => WorkspaceOwner) | WorkspaceTracker;
+}
+
 /** Creates a runtime-agnostic typed client for the mxr local HTTP bridge. */
+export function createMxrClient(options: MxrClientOptions & BoundWorkspaceOption): MxrClient<true>;
+export function createMxrClient(options?: MxrClientOptions): MxrClient;
 export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
   const baseUrl = validateBaseUrl(options.baseUrl ?? DEFAULT_BRIDGE_URL);
-  const fetchImpl = options.fetch ?? globalThis.fetch;
+  const fetchImpl: typeof globalThis.fetch =
+    options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   const autoLocalToken = options.autoLocalToken ?? true;
   const defaultTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const workspaceMode = options.workspaceMode ?? "mutations";
   const enforceWorkspace = options.enforceWorkspace ?? false;
   const random = options.random ?? Math.random;
 
+  const tracker =
+    typeof options.workspace === "object" && "observe" in options.workspace
+      ? options.workspace
+      : undefined;
+
   let cachedLocalToken: string | undefined;
   let installedToken: string | undefined;
   let installedGeneration = 0;
   let resolutionGeneration = 0;
+  let inflightWorkspace: Promise<void> | undefined;
   let inflightInitialToken: Promise<string | undefined> | undefined;
   let inflightRefreshToken: Promise<string | undefined> | undefined;
 
@@ -697,7 +825,29 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
 
   function resolveWorkspace(override?: WorkspaceOwner): WorkspaceOwner | undefined {
     if (override) return override;
-    return typeof options.workspace === "function" ? options.workspace() : options.workspace;
+    if (typeof options.workspace === "function") return options.workspace();
+    if (options.workspace && "observe" in options.workspace) return options.workspace.current();
+    return options.workspace;
+  }
+
+  function reportWorkspace(workspace: WorkspaceOwner): void {
+    tracker?.observe(workspace);
+    options.onWorkspace?.(workspace);
+  }
+
+  async function discoverWorkspace(signal: AbortSignal | undefined): Promise<void> {
+    inflightWorkspace ??= attemptCall("get", WORKSPACE_PATH)
+      .then((reply) => {
+        const workspace = parseWorkspace((reply as { workspace?: unknown } | undefined)?.workspace);
+        if (!workspace) {
+          throw new MxrError("Bridge did not say which mailbox it serves.", "workspace_unknown");
+        }
+        tracker?.observe(workspace);
+      })
+      .finally(() => {
+        inflightWorkspace = undefined;
+      });
+    await awaitWithSignal(inflightWorkspace, signal);
   }
 
   function observeAndCheckWorkspace(
@@ -719,7 +869,7 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
           parsed.workspace,
         );
       }
-      options.onWorkspace?.(parsed.workspace);
+      reportWorkspace(parsed.workspace);
     }
     return parsed.workspace;
   }
@@ -735,7 +885,11 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
     userSignal?.throwIfAborted();
 
     const expiresAt = reqOptions?.expiresAt;
+    const sendBefore = reqOptions?.sendBefore;
     const checkDeadline = () => {
+      if (sendBefore !== undefined && Date.now() >= sendBefore) {
+        throw new BridgeTimeoutError(0, "The time to send this request has passed.");
+      }
       if (expiresAt !== undefined && Date.now() >= expiresAt) {
         throw new BridgeTimeoutError(0, "Request deadline expired before completion.");
       }
@@ -752,15 +906,31 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
           ? configuredTimeout
           : remainingBudget;
 
+    if (tracker && !reqOptions?.workspace && !tracker.current() && needsWorkspace(method, path)) {
+      await discoverWorkspace(userSignal);
+    }
     const expectedWorkspace = resolveWorkspace(reqOptions?.workspace);
+    const startedGeneration = tracker?.generation;
+    const checkMailbox = () => {
+      const current = tracker?.current();
+      if (
+        tracker?.generation !== startedGeneration ||
+        (current && reqOptions?.workspace && !sameWorkspaceOwner(current, reqOptions.workspace))
+      ) {
+        throw new WorkspaceConflictError(undefined, expectedWorkspace, current);
+      }
+    };
+    checkMailbox();
     const shouldAttachWorkspace =
       reqOptions?.workspace !== undefined ||
       workspaceMode === "all" ||
-      (method !== "get" && method !== "head");
+      (method !== "get" && method !== "head") ||
+      needsWorkspace(method, path);
 
     const buildRequestInit = (token: string | undefined): { headers: Headers; body?: BodyInit } => {
       const headers = new Headers(reqOptions?.headers);
       if (!headers.has("accept")) headers.set("accept", "application/json");
+      if (!headers.has("x-mxr-protocol")) headers.set("x-mxr-protocol", String(PROTOCOL_VERSION));
       if (token && !headers.has("authorization")) {
         headers.set("Authorization", `Bearer ${token}`);
       }
@@ -782,8 +952,10 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
       return { headers, body };
     };
 
-    const sendOnce = async (token: string | undefined): Promise<Response> => {
+    const sendOnce = async (token: string | undefined): Promise<Exchange> => {
+      if (options.guard) await awaitWithSignal(Promise.resolve(options.guard()), userSignal);
       checkDeadline();
+      checkMailbox();
       const { headers, body } = buildRequestInit(token);
       await options.hooks?.onRequest?.({
         method: method.toUpperCase(),
@@ -793,27 +965,47 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
         attempt,
       });
 
-      const attemptController = new AbortController();
-      let timedOut = false;
+      const timeoutController = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const onUserAbort = () => attemptController.abort(userSignal?.reason);
-      userSignal?.addEventListener("abort", onUserAbort, { once: true });
       if (effectiveTimeoutMs !== undefined && effectiveTimeoutMs > 0) {
-        timer = setTimeout(() => {
-          timedOut = true;
-          attemptController.abort(new BridgeTimeoutError(effectiveTimeoutMs));
-        }, effectiveTimeoutMs);
+        timer = setTimeout(
+          () => timeoutController.abort(new BridgeTimeoutError(effectiveTimeoutMs)),
+          effectiveTimeoutMs,
+        );
       }
+      const forwardAbort = () => timeoutController.abort(userSignal?.reason);
+      if (userSignal?.aborted) forwardAbort();
+      else userSignal?.addEventListener("abort", forwardAbort, { once: true });
+      const release = () => {
+        if (timer !== undefined) clearTimeout(timer);
+        if (reqOptions?.parseAs !== "response") {
+          userSignal?.removeEventListener("abort", forwardAbort);
+        }
+      };
+      const transportError = (error: unknown): unknown => {
+        if (userSignal?.aborted) return userSignal.reason ?? error;
+        if (timeoutController.signal.aborted) {
+          return new BridgeTimeoutError(effectiveTimeoutMs ?? 0, undefined, { cause: error });
+        }
+        if (isAbortError(error) || error instanceof MxrError) return error;
+        return new BridgeNetworkError("Could not reach the mxr bridge.", { cause: error });
+      };
 
       const startedAt = Date.now();
+      let response: Response;
       try {
-        const response = await fetchImpl(url, {
+        response = await fetchImpl(url, {
           method: method.toUpperCase(),
           headers,
           body,
-          signal: attemptController.signal,
+          signal: timeoutController.signal,
           credentials: options.credentials,
         });
+      } catch (error) {
+        release();
+        throw transportError(error);
+      }
+      try {
         await options.hooks?.onResponse?.({
           method: method.toUpperCase(),
           path,
@@ -822,87 +1014,127 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
           attempt,
           durationMs: Date.now() - startedAt,
         });
-        return response;
+        return {
+          response,
+          release,
+          read: async (consume) => {
+            try {
+              return await consume();
+            } catch (error) {
+              throw transportError(error);
+            }
+          },
+        };
       } catch (error) {
-        if (timedOut) {
-          throw new BridgeTimeoutError(effectiveTimeoutMs ?? 0, undefined, { cause: error });
-        }
-        if (userSignal?.aborted || isAbortError(error)) {
-          throw userSignal?.reason ?? error;
-        }
-        throw new BridgeNetworkError("Could not reach the mxr bridge.", { cause: error });
-      } finally {
-        if (timer !== undefined) clearTimeout(timer);
-        userSignal?.removeEventListener("abort", onUserAbort);
+        release();
+        throw error;
       }
     };
 
     let token = await resolveToken({ forceRefresh: false, signal: userSignal });
-    let response = await sendOnce(token);
-
-    if (response.status === 401 && (autoLocalToken || typeof options.token === "function")) {
-      const canRetryAuth = expiresAt === undefined || Date.now() < expiresAt;
-      if (canRetryAuth) {
-        for (let authAttempt = 0; authAttempt < 2 && response.status === 401; authAttempt += 1) {
+    let exchange = await sendOnce(token);
+    try {
+      if (
+        exchange.response.status === 401 &&
+        (autoLocalToken || typeof options.token === "function")
+      ) {
+        for (
+          let authAttempt = 0;
+          authAttempt < 2 && exchange.response.status === 401;
+          authAttempt += 1
+        ) {
+          const canRetryAuth =
+            (expiresAt === undefined || Date.now() < expiresAt) &&
+            (sendBefore === undefined || Date.now() < sendBefore);
+          if (!canRetryAuth) break;
+          const rejected = exchange.response;
+          const rejectedBody = await exchange.read(() => rejected.arrayBuffer());
+          exchange.release();
+          exchange.response = new Response(rejectedBody, rejected);
           const refreshed = await resolveToken({
             forceRefresh: true,
             rejectedToken: token,
             signal: userSignal,
           });
           if (!refreshed || refreshed === token) break;
-          await response.body?.cancel().catch(() => {});
           token = refreshed;
-          response = await sendOnce(token);
+          exchange = await sendOnce(token);
         }
       }
-    }
 
-    const observedWorkspace = observeAndCheckWorkspace(response, expectedWorkspace);
-    const parseAs = reqOptions?.parseAs ?? "json";
+      const { response, read } = exchange;
+      checkMailbox();
+      const observedWorkspace = observeAndCheckWorkspace(response, expectedWorkspace);
+      checkMailbox();
+      const readBody = async <T>(consume: () => Promise<T>): Promise<T> => {
+        const body = await read(consume);
+        checkMailbox();
+        return body;
+      };
+      const parseAs = reqOptions?.parseAs ?? "json";
 
-    if (parseAs === "response") {
-      return response;
-    }
+      if (parseAs === "response") {
+        return response;
+      }
 
-    if (response.status === 403 && response.headers.get("x-mxr-tailnet-required") === "1") {
-      const text = await response.text().catch(() => "");
-      const failure = parseBridgeError(response.status, response.statusText, text, {
-        headers: response.headers,
-        workspace: observedWorkspace,
-      });
-      throw new BridgeNetworkError("Remote mxr bridge requires a tailnet connection.", {
-        cause: failure,
-      });
-    }
+      if (response.status === 403 && response.headers.get("x-mxr-tailnet-required") === "1") {
+        const text = await readBody(() => response.text());
+        const failure = parseBridgeError(response.status, response.statusText, text, {
+          headers: response.headers,
+          workspace: observedWorkspace,
+        });
+        throw new BridgeNetworkError("Remote mxr bridge requires a tailnet connection.", {
+          cause: failure,
+        });
+      }
 
-    if (!response.ok) {
-      const text = await response.text().catch(() => "");
-      throw parseBridgeError(response.status, response.statusText, text, {
-        headers: response.headers,
-        workspace: observedWorkspace,
-      });
-    }
+      if (!response.ok) {
+        const text = await readBody(() => response.text());
+        throw parseBridgeError(response.status, response.statusText, text, {
+          headers: response.headers,
+          workspace: observedWorkspace,
+        });
+      }
 
-    if (parseAs === "blob") return await response.blob();
-    if (parseAs === "arrayBuffer") return await response.arrayBuffer();
-    if (parseAs === "bytes") return new Uint8Array(await response.arrayBuffer());
-    if (parseAs === "text") return await response.text();
+      if (parseAs === "blob") return await readBody(() => response.blob());
+      if (parseAs === "arrayBuffer") return await readBody(() => response.arrayBuffer());
+      if (parseAs === "bytes") return new Uint8Array(await readBody(() => response.arrayBuffer()));
+      if (parseAs === "text") return await readBody(() => response.text());
 
-    if (response.status === 204 || response.status === 205) return undefined;
-    const contentType = response.headers.get("content-type") ?? "";
-    const text = await response.text();
-    if (!text) return undefined;
-    if (isJsonContentType(contentType)) {
+      if (response.status === 204 || response.status === 205) return undefined;
+      const contentType = response.headers.get("content-type") ?? "";
+      const text = await readBody(() => response.text());
+      if (!text) return undefined;
+      if (!isJsonContentType(contentType)) {
+        throw new MxrError(
+          `Expected JSON from ${path}, received ${contentType || "no content type"}. Set parseAs to read another format.`,
+          "unexpected_content_type",
+        );
+      }
       try {
         return JSON.parse(text);
       } catch (error) {
         throw new MxrError("Bridge returned malformed JSON.", "invalid_json", { cause: error });
       }
+    } finally {
+      exchange.release();
     }
-    return text;
   }
 
   async function execute(
+    method: HttpMethod,
+    path: string,
+    reqOptions?: UntypedRequestOptions<ParseAs>,
+  ): Promise<unknown> {
+    try {
+      return await attemptCall(method, path, reqOptions);
+    } catch (error) {
+      const aborted = reqOptions?.signal?.aborted || isAbortError(error);
+      throw aborted || !options.mapError ? error : options.mapError(error as Error);
+    }
+  }
+
+  async function attemptCall(
     method: HttpMethod,
     path: string,
     reqOptions?: UntypedRequestOptions<ParseAs>,
@@ -960,8 +1192,22 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
     return execute(method, path, reqOptions) as Promise<T>;
   }
 
+  const eventStreamDefaults = {
+    baseUrl,
+    fetch: fetchImpl,
+    credentials: options.credentials,
+    WebSocket: options.WebSocket,
+    onWorkspace: reportWorkspace,
+    tracker,
+    workspace: () => (workspaceMode === "all" ? resolveWorkspace() : undefined),
+    guard: options.guard,
+    random,
+    getToken: resolveToken,
+  };
+
   return {
     baseUrl,
+    workspaceBound: options.workspace !== undefined,
     get(path, ...args) {
       return typedCall("get", path, args[0] as UntypedRequestOptions<ParseAs> | undefined);
     },
@@ -980,7 +1226,7 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
     request<T = unknown>(
       method: HttpMethod,
       path: string,
-      reqOptions?: UntypedRequestOptions<"json">,
+      reqOptions?: UntypedRequestOptions<ParseAs>,
     ): Promise<T> {
       return typedCall<T>(method, path, reqOptions);
     },
@@ -997,23 +1243,13 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
     subscribeEvents(subOptions: SubscribeOptions): EventSubscription {
       return subscribeBridgeEvents({
         ...subOptions,
-        baseUrl,
-        fetch: fetchImpl,
-        credentials: options.credentials,
-        onWorkspace: options.onWorkspace,
-        random,
-        getToken: (ctx) => resolveToken(ctx),
+        ...eventStreamDefaults,
       });
     },
     events(streamOptions: StreamOptions = {}): AsyncIterable<DaemonEvent> {
       return streamBridgeEvents({
         ...streamOptions,
-        baseUrl,
-        fetch: fetchImpl,
-        credentials: options.credentials,
-        onWorkspace: options.onWorkspace,
-        random,
-        getToken: (ctx) => resolveToken(ctx),
+        ...eventStreamDefaults,
       });
     },
   };

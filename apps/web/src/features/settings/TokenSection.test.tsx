@@ -24,15 +24,14 @@ function connect(token: string) {
 }
 
 test("checks the pasted token before storing it and opens mail without the expired URL", async () => {
-  fetchBridge.mockResolvedValue(new Response("{}", { status: 200 }));
+  fetchBridge.mockResolvedValue(Response.json({}, { status: 200 }));
   render(<TokenSection />);
   connect("  valid-token  ");
 
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
-  expect(fetchBridge).toHaveBeenCalledWith(
-    `${window.location.origin}/api/v1/admin/status`,
-    expect.objectContaining({ headers: { Authorization: "Bearer valid-token" } }),
-  );
+  const [url, init] = fetchBridge.mock.calls[0] ?? [];
+  expect(url).toBe(`${window.location.origin}/api/v1/admin/status`);
+  expect(new Headers(init?.headers).get("authorization")).toBe("Bearer valid-token");
   expect(window.localStorage.getItem("mxr.bridgeToken")).toBe("valid-token");
   const form = submit.mock.instances[0] as HTMLFormElement;
   expect(new URL(form.action).pathname).toBe("/now");
@@ -42,7 +41,7 @@ test("checks the pasted token before storing it and opens mail without the expir
 
 test("a rejected token stays on the form and does not replace the stored token", async () => {
   window.localStorage.setItem("mxr.bridgeToken", "existing-token");
-  fetchBridge.mockResolvedValue(new Response("{}", { status: 401 }));
+  fetchBridge.mockResolvedValue(Response.json({}, { status: 401 }));
   render(<TokenSection />);
   connect("wrong-token");
 

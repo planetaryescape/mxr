@@ -65,10 +65,10 @@ describe("DraftsRoute", () => {
         recovery_generation: "00000000-0000-7000-8000-000000000002",
       },
     });
-    vi.mocked(fetchSendOutcome).mockResolvedValue({ outcome: null });
+    vi.mocked(fetchSendOutcome).mockResolvedValue({ kind: "SendOutcome", outcome: null });
     api.deleteDraft.mockReset();
     vi.mocked(fetchSendOutcome).mockReset();
-    vi.mocked(fetchSendOutcome).mockResolvedValue({ outcome: null });
+    vi.mocked(fetchSendOutcome).mockResolvedValue({ kind: "SendOutcome", outcome: null });
     api.deleteDraft.mockResolvedValue({ ok: true });
     api.fetchDrafts.mockReset();
     api.fetchOrphanedDrafts.mockReset();
@@ -248,7 +248,10 @@ describe("DraftsRoute", () => {
 
     test("uncertain sends only expose an outcome query", async () => {
       vi.mocked(fetchSendOutcome).mockResolvedValue({
+        kind: "SendOutcome",
         outcome: {
+          account_id: "account-1",
+          draft_id: "draft-7",
           identity: { operation_id: "draft:draft-7", expected_revision: 1 },
           state: "unknown",
           local_message_id: null,

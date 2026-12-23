@@ -1,3 +1,8 @@
+use crate::openapi_schemas::{
+    RemoteAccessOverviewResponse, RemoteBrowserApprovalResponse, RemoteDeviceClientResponse,
+    RemoteDevicePairingResponse, RemotePasskeyResponse, RemotePasskeyStartResponse,
+    RemoteQrTicketResponse,
+};
 use crate::remote_authority::RemoteAuthority;
 use axum::{
     extract::{Path, State},
@@ -909,15 +914,15 @@ pub(crate) async fn access_overview(State(state): State<Arc<BrowserState>>) -> R
     (
         StatusCode::OK,
         [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({
-            "rp_id": rp_id,
-            "passkeys_supported": state.passkeys.is_some(),
-            "user_id": user_id,
-            "passkeys": passkey_records,
-            "browser_approvals": browser_approvals,
-            "device_pairings": device_pairings,
-            "clients": clients,
-        })),
+        Json(RemoteAccessOverviewResponse {
+            rp_id: rp_id.into(),
+            passkeys_supported: state.passkeys.is_some(),
+            user_id,
+            passkeys: passkey_records,
+            browser_approvals,
+            device_pairings,
+            clients,
+        }),
     )
         .into_response()
 }
@@ -1002,21 +1007,22 @@ pub(crate) async fn passkey_register_start(State(state): State<Arc<BrowserState>
     (
         StatusCode::OK,
         [(header::CACHE_CONTROL, "no-store")],
-        Json(serde_json::json!({
-            "ceremony_id": ceremony_id,
-            "rp_id": passkeys_svc.rp_id(),
-            "user_id": user_id_b64,
-            "options": options,
-        })),
+        Json(RemotePasskeyStartResponse {
+            ceremony_id,
+            rp_id: passkeys_svc.rp_id().into(),
+            user_id: user_id_b64,
+            options,
+        }),
     )
         .into_response()
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct PasskeyRegisterFinish {
     ceremony_id: String,
     #[serde(default)]
     name: Option<String>,
+    #[schema(value_type = std::collections::HashMap<String, serde_json::Value>)]
     credential: RegisterPublicKeyCredential,
 }
 
@@ -1098,7 +1104,7 @@ pub(crate) async fn passkey_register_finish(
         }) => (
             StatusCode::CREATED,
             [(header::CACHE_CONTROL, "no-store")],
-            Json(serde_json::json!({ "passkey": passkey })),
+            Json(RemotePasskeyResponse { passkey }),
         )
             .into_response(),
         Err(status) => json_error(status, "register_failed", "Could not save passkey"),
@@ -1110,7 +1116,7 @@ pub(crate) async fn passkey_register_finish(
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub(crate) struct RenamePasskeyBody {
     name: String,
 }
@@ -1136,7 +1142,7 @@ pub(crate) async fn passkey_rename(
         }) => (
             StatusCode::OK,
             [(header::CACHE_CONTROL, "no-store")],
-            Json(serde_json::json!({ "passkey": passkey })),
+            Json(RemotePasskeyResponse { passkey }),
         )
             .into_response(),
         Err(status) => json_error(status, "rename_failed", "Could not rename passkey"),
@@ -1204,11 +1210,11 @@ pub(crate) async fn issue_qr(State(state): State<Arc<BrowserState>>) -> Response
             (
                 StatusCode::OK,
                 [(header::CACHE_CONTROL, "no-store")],
-                Json(serde_json::json!({
-                    "url": url,
-                    "svg": svg,
-                    "expires_at": expires_at,
-                })),
+                Json(RemoteQrTicketResponse {
+                    url,
+                    svg,
+                    expires_at,
+                }),
             )
                 .into_response()
         }
@@ -1248,7 +1254,7 @@ pub(crate) async fn approve_browser(
         }) => (
             StatusCode::OK,
             [(header::CACHE_CONTROL, "no-store")],
-            Json(serde_json::json!({ "approval": approval })),
+            Json(RemoteBrowserApprovalResponse { approval }),
         )
             .into_response(),
         Err(failure) => failure.respond(
@@ -1318,7 +1324,7 @@ pub(crate) async fn approve_device_pairing(
         }) => (
             StatusCode::OK,
             [(header::CACHE_CONTROL, "no-store")],
-            Json(serde_json::json!({ "pairing": pairing })),
+            Json(RemoteDevicePairingResponse { pairing }),
         )
             .into_response(),
         Err(failure) => failure.respond(
@@ -1382,7 +1388,7 @@ pub(crate) async fn revoke_device_client(
         }) => (
             StatusCode::OK,
             [(header::CACHE_CONTROL, "no-store")],
-            Json(serde_json::json!({ "client": client })),
+            Json(RemoteDeviceClientResponse { client }),
         )
             .into_response(),
         Err(failure) => failure.respond("revoke_failed", "Could not revoke device"),

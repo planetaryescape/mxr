@@ -19,6 +19,8 @@ const reference = {
   draftId: "synthetic-draft",
 };
 const unknown = {
+  account_id: reference.accountId,
+  draft_id: reference.draftId,
   identity: { operation_id: reference.operationId, expected_revision: 2 },
   state: "unknown" as const,
   local_message_id: null,
@@ -41,15 +43,16 @@ function show() {
 }
 
 test("legacy recovery previews before confirming the exact evidence fingerprint", async () => {
-  vi.mocked(fetchSendOutcome).mockResolvedValue({ outcome: unknown });
+  vi.mocked(fetchSendOutcome).mockResolvedValue({ kind: "SendOutcome", outcome: unknown });
   vi.mocked(recoverSendOutcome)
     .mockResolvedValueOnce({
+      kind: "SendRecoveryPreview",
       outcome: unknown,
       recoverable: true,
       reason: "local_gmail_gate_proves_non_submission",
       evidence_sha256: "synthetic-proof-hash",
     })
-    .mockResolvedValueOnce({ outcome: { ...unknown, state: "waiting" } });
+    .mockResolvedValueOnce({ kind: "SendOutcome", outcome: { ...unknown, state: "waiting" } });
   show();
   fireEvent.click(await screen.findByRole("button", { name: "Preview recovery" }));
   await waitFor(() => expect(recoverSendOutcome).toHaveBeenCalledWith(reference, undefined));

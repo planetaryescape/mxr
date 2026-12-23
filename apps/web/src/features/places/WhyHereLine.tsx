@@ -48,9 +48,7 @@ export function WhyHereLine({
   if (assessment?.pending_body) flags.push("Waiting for full email");
   const hasDetails = Boolean(
     assessment &&
-      (assessment.deciding?.reason ||
-        assessment.overridden.length > 0 ||
-        assessment.not_sure),
+    (assessment.deciding?.reason || assessment.overridden.length > 0 || assessment.not_sure),
   );
   return (
     <div
@@ -66,14 +64,7 @@ export function WhyHereLine({
             {also ? ` ${also}` : ""}
           </span>
           {flags.map((flag) => (
-            <span
-              key={flag}
-              className={
-                flag === "Not sure"
-                  ? "text-cue"
-                  : "text-text-2"
-              }
-            >
+            <span key={flag} className={flag === "Not sure" ? "text-cue" : "text-text-2"}>
               · {flag}
             </span>
           ))}
@@ -120,9 +111,7 @@ export function WhyHereLine({
               <>
                 <dt className="text-text-3">Also matched</dt>
                 <dd>
-                  {assessment.overridden
-                    .map((claim) => claim.reason || claim.rule)
-                    .join(" · ")}
+                  {assessment.overridden.map((claim) => claim.reason || claim.rule).join(" · ")}
                 </dd>
               </>
             ) : null}

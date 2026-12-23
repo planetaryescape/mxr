@@ -5,7 +5,7 @@ import { runLatestUndo, useUndo } from "@/state/undoStore";
 import { markModeDone } from "./modeDone";
 
 const fetchMock = vi.hoisted(() => vi.fn<(path: string, opts?: unknown) => Promise<unknown>>());
-vi.mock("@/api/client", () => ({ apiFetch: fetchMock }));
+vi.mock("@/api/client", async () => (await import("@/test/bridge")).mockBridge(fetchMock));
 
 const todoDone = (id: string) => ({
   kind: "ModeDone",
@@ -56,7 +56,7 @@ describe("named Todos completion in flight", () => {
   });
 
   test("a duplicate activation sends once and preserves the successful Undo", async () => {
-    let finish!: (value: ReturnType<typeof todoDone>) => void;
+    let finish: ((value: ReturnType<typeof todoDone>) => void) | undefined;
     fetchMock.mockImplementationOnce(
       () => new Promise<ReturnType<typeof todoDone>>((resolve) => (finish = resolve)),
     );
@@ -67,7 +67,8 @@ describe("named Todos completion in flight", () => {
     });
     const first = markModeDone("todo", ["shared"], { todoIds: ["one"] });
     await markModeDone("todo", ["shared"], { todoIds: ["one"] });
-    finish(todoDone("undo-one"));
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    finish?.(todoDone("undo-one"));
     await first;
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(useUndo.getState().lastMutationId).toBe("undo-one");

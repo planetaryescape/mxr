@@ -373,3 +373,73 @@ test("live SSE server: unrecoverable 401 surfaces BridgeUnauthorizedError and st
     await srv.close();
   }
 });
+
+test("timeoutMs and the caller's signal still apply while the response body is stalled", async () => {
+  const srv = await startServer((req, res) => {
+    const status = req.url.endsWith("/health") ? 200 : 500;
+    res.writeHead(status, { "content-type": "application/json" });
+    res.write("{");
+  });
+  try {
+    const client = createMxrClient({ baseUrl: srv.baseUrl, token: "t", retry: { maxRetries: 0 } });
+    await assert.rejects(client.get("/api/v1/health", { timeoutMs: 100 }), isBridgeTimeoutError);
+    await assert.rejects(client.get("/api/v1/admin/status", { timeoutMs: 100 }), isBridgeTimeoutError);
+
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 100);
+    await assert.rejects(client.get("/api/v1/health", { signal: controller.signal }), {
+      name: "AbortError",
+    });
+
+    const raw = await client.requestRaw("get", "/api/v1/health", { timeoutMs: 100 });
+    const rawController = new AbortController();
+    const cancellable = await client.requestRaw("get", "/api/v1/health", {
+      signal: rawController.signal,
+    });
+    setTimeout(() => rawController.abort(), 200);
+    await assert.rejects(cancellable.text(), { name: "AbortError" });
+    assert.equal(raw.bodyUsed, false);
+    await raw.body.cancel();
+  } finally {
+    await srv.close();
+  }
+});
+
+test("a connection dropped mid-body is a network error", async () => {
+  const srv = await startServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write("{");
+    setTimeout(() => res.destroy(), 20);
+  });
+  try {
+    const client = createMxrClient({ baseUrl: srv.baseUrl, token: "t", retry: { maxRetries: 0 } });
+    await assert.rejects(client.get("/api/v1/health"), { name: "BridgeNetworkError" });
+  } finally {
+    await srv.close();
+  }
+});
+
+test("an event stream sends the bound workspace and ends when the daemon changes mailbox", async () => {
+  const workspace = { workspace_id: "ws", recovery_generation: "gen" };
+  const headers = [];
+  const srv = await startServer((req, res) => {
+    headers.push(req.headers["x-mxr-workspace"]);
+    res.writeHead(409, { "content-type": "application/json" });
+    res.end(JSON.stringify({ error: "Workspace changed", code: "workspace_conflict" }));
+  });
+  try {
+    const client = createMxrClient({
+      baseUrl: srv.baseUrl,
+      token: "fixed",
+      workspace,
+      workspaceMode: "all",
+    });
+    await assert.rejects(client.events()[Symbol.asyncIterator]().next(), {
+      status: 409,
+      code: "workspace_conflict",
+    });
+    assert.deepEqual(headers, [JSON.stringify(workspace)]);
+  } finally {
+    await srv.close();
+  }
+});

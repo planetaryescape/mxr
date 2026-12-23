@@ -2,6 +2,7 @@ export {
   createMxrClient,
   expectReply,
   type BaseCallOptions,
+  type BoundWorkspaceOption,
   type ErrorHookContext,
   type HttpMethod,
   type MxrClient,
@@ -27,6 +28,7 @@ export {
   BridgeRequestError,
   BridgeTimeoutError,
   BridgeUnauthorizedError,
+  MxrConnectionError,
   MxrError,
   WorkspaceConflictError,
   isAbortError,
@@ -34,12 +36,15 @@ export {
   isBridgeRequestError,
   isBridgeTimeoutError,
   isBridgeUnauthorizedError,
+  isBridgeUnavailableError,
+  isMxrConnectionError,
   isMxrError,
   isWorkspaceConflictError,
   parseBridgeError,
   parseJsonObject,
   parseRetryAfterMs,
   type BridgeRequestErrorMeta,
+  type MxrConnectionErrorCode,
 } from "./errors.js";
 export {
   isKnownDaemonEventType,
@@ -58,19 +63,23 @@ export {
   type BridgeCredentials,
   type FetchLocalTokenOptions,
 } from "./localToken.js";
+export { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "./protocol.js";
 export {
   SseParser,
   streamBridgeEvents,
   subscribeBridgeEvents,
+  type EventStreamStatus,
   type EventSubscription,
   type ParsedSseMessage,
   type StreamEventsOptions,
   type SubscribeEventsOptions,
 } from "./sse.js";
 export {
+  createWorkspaceTracker,
   parseWorkspace,
   parseWorkspaceHeader,
   sameWorkspaceOwner,
   type WorkspaceHeaderParseResult,
   type WorkspaceOwner,
+  type WorkspaceTracker,
 } from "./workspace.js";

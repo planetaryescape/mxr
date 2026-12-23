@@ -54,6 +54,7 @@ export function JobsRoute() {
 function JobRow({ job }: { job: JobData }) {
   const { progress } = job;
   const pct = progress.total > 0 ? Math.round((progress.completed / progress.total) * 100) : 0;
+  const undoIds = Math.max(job.undo_ids?.length ?? 0, job.undo_id_count ?? 0);
   return (
     <li className="border-b border-border/60 px-2 py-3">
       <div className="flex items-baseline justify-between gap-3">
@@ -76,9 +77,7 @@ function JobRow({ job }: { job: JobData }) {
           <span className="text-destructive">{progress.failed.toLocaleString()} failed</span>
         ) : null}
         <span>started {formatRelative(new Date(job.started_at))}</span>
-        {Math.max(job.undo_ids.length, job.undo_id_count ?? 0) > 0 ? (
-          <span>{plural(Math.max(job.undo_ids.length, job.undo_id_count ?? 0), "undo id")}</span>
-        ) : null}
+        {undoIds > 0 ? <span>{plural(undoIds, "undo id")}</span> : null}
       </div>
       {job.error ? <p className="mt-1.5 text-xs text-destructive">{job.error}</p> : null}
     </li>

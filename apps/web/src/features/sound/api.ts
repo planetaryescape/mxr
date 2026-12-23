@@ -1,23 +1,16 @@
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 
 export type ChimeSettings = components["schemas"]["NotificationChimesData"];
 export type ChimeSoundName = components["schemas"]["NotificationChimeSoundData"];
-export type ChimesPatch = Partial<components["schemas"]["NotificationChimesPatchData"]>;
-
-interface ChimesResponse {
-  kind: "NotificationChimes";
-  config: ChimeSettings;
-}
-
-const CHIMES_PATH = "/api/v1/platform/notifications/chimes";
+export type ChimesPatch = components["schemas"]["NotificationChimesPatchData"];
 
 export async function fetchChimeSettings(): Promise<ChimeSettings> {
-  return (await apiFetch<ChimesResponse>(CHIMES_PATH)).config;
+  return (await mxr().get("/api/v1/platform/notifications/chimes")).config;
 }
 
 export async function saveChimeSettings(patch: ChimesPatch): Promise<ChimeSettings> {
-  return (await apiFetch<ChimesResponse>(CHIMES_PATH, { method: "POST", body: patch })).config;
+  return (await mxr().post("/api/v1/platform/notifications/chimes", { body: patch })).config;
 }
 
 export const chimeSettingsQuery = {

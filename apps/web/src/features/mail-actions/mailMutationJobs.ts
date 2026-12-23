@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
+import type { components } from "@/api/generated";
 import type { MutationResponse } from "@/features/mailbox/types";
 import { plural } from "@/lib/format";
 import { verb } from "./actionPastTense";
@@ -8,7 +9,7 @@ import type { MailAction, MailActionPayload } from "./pendingMailOps";
 
 export const JOB_THRESHOLD = 200;
 
-type JobMutationCommand = Record<string, unknown> & { mutation: string; message_ids: string[] };
+type JobMutationCommand = components["schemas"]["MutationCommand"];
 
 export function jobCommand(
   action: MailAction,
@@ -53,29 +54,13 @@ export function jobCommand(
   }
 }
 
-interface JobSnapshot {
-  job_id: string;
-  status: "queued" | "running" | "succeeded" | "failed";
-  progress: {
-    total: number;
-    completed: number;
-    succeeded: number;
-    skipped: number;
-    failed: number;
-  };
-  undo_ids?: string[];
-  error?: string | null;
-  result?: MutationResponse["result"];
-}
-
 export async function runAsJob(
   action: MailAction,
   command: JobMutationCommand,
   count: number,
   payload?: MailActionPayload,
 ): Promise<MutationResponse> {
-  const started = await apiFetch<{ job_id: string }>("/api/v1/mail/mutation-jobs", {
-    method: "POST",
+  const started = await mxr().post("/api/v1/mail/mutation-jobs", {
     body: command,
   });
   const doing = verb(action, payload);
@@ -96,9 +81,9 @@ export async function awaitJob(
     // oxlint-disable-next-line no-await-in-loop
     await new Promise((resolve) => setTimeout(resolve, 600));
     // oxlint-disable-next-line no-await-in-loop
-    const { job } = await apiFetch<{ job: JobSnapshot }>(
-      `/api/v1/mail/jobs/${encodeURIComponent(jobId)}`,
-    );
+    const { job } = await mxr().get("/api/v1/mail/jobs/{job_id}", {
+      params: { path: { job_id: jobId } },
+    });
     const { completed, total } = job.progress;
     if (job.status === "queued" || job.status === "running") {
       toast.loading(copy.progress(completed, total), {

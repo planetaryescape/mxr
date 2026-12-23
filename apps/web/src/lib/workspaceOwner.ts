@@ -1,7 +1,10 @@
 import {
+  createWorkspaceTracker,
   parseWorkspace,
   sameWorkspaceOwner as sameOwner,
+  WorkspaceConflictError as BridgeWorkspaceConflictError,
   type WorkspaceOwner,
+  type WorkspaceTracker,
 } from "mxr-client";
 import { getBridgeBaseUrl } from "./tokenStorage";
 
@@ -10,40 +13,53 @@ export interface WorkspaceBinding {
   target: string;
   workspace: WorkspaceOwner;
 }
-export class WorkspaceConflictError extends Error {
-  readonly code = "workspace_conflict";
+export class WorkspaceConflictError extends BridgeWorkspaceConflictError {
   constructor() {
     super(
       "Selected workspace changed. Your private edits and pending outcomes remain retained; return to the original workspace to recover.",
     );
   }
 }
-let selected: WorkspaceBinding | undefined;
-let generation = 0;
+let selectedTarget: string | undefined;
+let tracker = createWorkspaceTracker();
+let earlierGenerations = 0;
 const listeners = new Set<() => void>();
+function notifyChanged(): void {
+  for (const listener of listeners) listener();
+}
+export function workspaceTracker(target: string): WorkspaceTracker {
+  if (selectedTarget === target) return tracker;
+  const moved = tracker.current() !== undefined;
+  earlierGenerations += tracker.generation + (moved ? 1 : 0);
+  const next = createWorkspaceTracker();
+  next.subscribe(() => {
+    if (tracker === next) notifyChanged();
+  });
+  selectedTarget = target;
+  tracker = next;
+  if (moved) notifyChanged();
+  return next;
+}
 export function assertTarget(target: string): void {
   if (target !== getBridgeBaseUrl()) throw new WorkspaceConflictError();
 }
 export function assertWorkspaceBinding(binding: WorkspaceBinding): void {
   assertTarget(binding.target);
+  const selected = selectedWorkspace();
   if (selected?.target === binding.target && !sameOwner(selected.workspace, binding.workspace))
     throw new WorkspaceConflictError();
 }
 export function observeWorkspace(binding: WorkspaceBinding): void {
-  const changed =
-    selected != null &&
-    (selected.target !== binding.target || !sameOwner(selected.workspace, binding.workspace));
-  selected = binding;
-  if (changed) {
-    generation += 1;
-    for (const listener of listeners) listener();
-  }
+  workspaceTracker(binding.target).observe(binding.workspace);
 }
 export function workspaceGeneration(): number {
-  return generation;
+  return earlierGenerations + tracker.generation;
 }
 export function selectedWorkspace(): WorkspaceBinding | undefined {
-  return selected;
+  const workspace = tracker.current();
+  return workspace && selectedTarget !== undefined
+    ? { target: selectedTarget, workspace }
+    : undefined;
 }
 export function onWorkspaceChanged(listener: () => void): () => void {
   listeners.add(listener);
@@ -51,7 +67,8 @@ export function onWorkspaceChanged(listener: () => void): () => void {
 }
 
 export function resetWorkspaceOwnerForTest(): void {
-  selected = undefined;
-  generation = 0;
+  selectedTarget = undefined;
+  tracker = createWorkspaceTracker();
+  earlierGenerations = 0;
   listeners.clear();
 }

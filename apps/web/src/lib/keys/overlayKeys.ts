@@ -16,10 +16,10 @@ type KeyPress = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "
 export function isComposingKey(event: ComposingLike): boolean {
   return Boolean(
     event.isComposing ||
-      event.key === "Process" ||
-      event.keyCode === 229 ||
-      event.nativeEvent?.isComposing ||
-      event.nativeEvent?.keyCode === 229,
+    event.key === "Process" ||
+    event.keyCode === 229 ||
+    event.nativeEvent?.isComposing ||
+    event.nativeEvent?.keyCode === 229,
   );
 }
 

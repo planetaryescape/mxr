@@ -74,7 +74,13 @@ function renderOnboarding(children: ReactNode) {
 }
 
 function session(overrides: Partial<AuthSession>): AuthSession {
-  return { session_id: "sess-1", state: "waiting_for_user", ...overrides };
+  return {
+    session_id: "sess-1",
+    account_key: "work",
+    flow: "installed",
+    state: "waiting_for_user",
+    ...overrides,
+  };
 }
 
 async function reachAuthStep(

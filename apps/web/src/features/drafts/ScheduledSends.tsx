@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { formatLongDate, formatRelative } from "@/lib/format";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
-const OUTCOME_TEXT: Record<NonNullable<ScheduledSend["last_attempt_outcome"]>, string> = {
+const OUTCOME_TEXT: Record<string, string> = {
   sent: "Last attempt reported sent",
   blocked: "Last attempt was blocked by a safety check",
   failed: "Last attempt failed",
@@ -18,7 +18,7 @@ const OUTCOME_TEXT: Record<NonNullable<ScheduledSend["last_attempt_outcome"]>, s
 };
 
 function recipients(send: ScheduledSend): string {
-  const all = [...send.to, ...send.cc, ...send.bcc];
+  const all = [...(send.to ?? []), ...(send.cc ?? []), ...(send.bcc ?? [])];
   if (all.length === 0) return "no recipients";
   return all.map((address) => address.name || address.email).join(", ");
 }
@@ -76,7 +76,8 @@ export function ScheduledSends() {
                 {send.last_attempt_outcome ? (
                   <span className="mt-0.5 flex items-center gap-1 text-warning">
                     <AlertTriangle className="size-3" aria-hidden="true" />
-                    {OUTCOME_TEXT[send.last_attempt_outcome]}
+                    {OUTCOME_TEXT[send.last_attempt_outcome] ??
+                      `Last attempt: ${send.last_attempt_outcome}`}
                     {send.last_attempt_at ? ` ${formatRelative(send.last_attempt_at)}` : ""}
                   </span>
                 ) : null}

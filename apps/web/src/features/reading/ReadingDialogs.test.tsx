@@ -38,6 +38,8 @@ const preview: UnsubscribePurgeResponse = {
   result: {
     address: "news@digest.example",
     status: "preview",
+    dry_run: true,
+    query: "from:news@digest.example",
     method: { OneClick: { url: "https://digest.example/u" } },
     message_count: 12,
     archived_count: 0,

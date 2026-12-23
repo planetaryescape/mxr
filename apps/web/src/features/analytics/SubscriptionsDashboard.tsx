@@ -38,7 +38,7 @@ export function SubscriptionsDashboard() {
   const [confirm, setConfirm] = useState<SubscriptionSummary | null>(null);
   const subscriptions = useQuery({
     queryKey: ["subscriptions", account ?? "all"],
-    queryFn: () => fetchSubscriptions(100, account),
+    queryFn: () => fetchSubscriptions(account),
   });
   const subscriptionsHeld = useHeldPending(subscriptions.isPending);
   const unsubscribe = useMutation({

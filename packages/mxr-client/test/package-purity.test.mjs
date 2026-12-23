@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,18 @@ test("package.json has zero runtime deps, public publish metadata, sideEffects f
     for (const [condition, relPath] of Object.entries(target)) {
       const fullPath = join(pkgRoot, relPath);
       assert.ok(existsSync(fullPath), `missing export target for ${subpath} (${condition}): ${relPath}`);
+    }
+  }
+});
+
+test("every entrypoint loads from CommonJS and resolves types without exports support", () => {
+  const pkg = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8"));
+  const require = createRequire(import.meta.url);
+  for (const [subpath, target] of Object.entries(pkg.exports)) {
+    assert.ok(require(join(pkgRoot, target.default)), subpath);
+    assert.equal(require.resolve(`mxr-client${subpath.slice(1)}`), join(pkgRoot, target.default));
+    if (subpath !== ".") {
+      assert.deepEqual(pkg.typesVersions["*"][subpath.slice(2)], [target.types]);
     }
   }
 });
@@ -54,7 +67,12 @@ test("browser entrypoints contain zero node:* imports, zero NodeJS types, and ze
     }
   }
 
-  for (const nodeDecl of ["dist/node.d.ts", "dist/discovery.d.ts"]) {
+  for (const nodeDecl of [
+    "dist/node.d.ts",
+    "dist/discovery.d.ts",
+    "dist/local.d.ts",
+    "dist/connection.d.ts",
+  ]) {
     const content = readFileSync(join(pkgRoot, nodeDecl), "utf8");
     assert.doesNotMatch(content, /\bNodeJS\./, `${nodeDecl} must not require @types/node`);
     assert.doesNotMatch(content, /:\s*any\b|<any>/, `${nodeDecl} must not leak any`);

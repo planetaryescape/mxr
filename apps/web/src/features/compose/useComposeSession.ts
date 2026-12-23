@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 
-import { apiFetch } from "@/api/client";
+import { mxr } from "@/api/client";
 import { requestCoordinator } from "@/lib/requestCoordinator";
 import {
   discardComposeSession,
@@ -31,9 +31,8 @@ import {
   splitAddresses,
   type ComposeDraftState,
   type ComposeIntent,
-  type Snippet,
 } from "./session/composeDraft";
-import type { ComposeController, Signature } from "./session/composeController";
+import type { ComposeController } from "./session/composeController";
 import { handleComposeShortcut } from "./session/composeShortcuts";
 import { useCollaboratorSuggestions } from "./session/useCollaboratorSuggestions";
 import { useComposeAttachments } from "./session/useComposeAttachments";
@@ -71,7 +70,7 @@ export function useComposeSession(
 
   const snippets = useQuery({
     queryKey: ["snippets"],
-    queryFn: () => apiFetch<{ snippets: Snippet[] }>("/api/v1/mail/snippets"),
+    queryFn: () => mxr().get("/api/v1/mail/snippets"),
     staleTime: 60_000,
   });
   const canonicalReopenRef = useRef(false);
@@ -95,7 +94,7 @@ export function useComposeSession(
   const [signatureFoldOpen, setSignatureFoldOpen] = useState(false);
   const signatures = useQuery({
     queryKey: ["signatures"],
-    queryFn: () => apiFetch<{ signatures: Signature[] }>("/api/v1/mail/signatures"),
+    queryFn: () => mxr().get("/api/v1/mail/signatures"),
     enabled: signaturePickerOpen || signatureFoldOpen,
     staleTime: 60_000,
   });

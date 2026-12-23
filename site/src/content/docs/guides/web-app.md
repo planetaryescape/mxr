@@ -209,6 +209,9 @@ runtime identity's `<config_dir>/bridge-port`. By default a dev Vite
 server looks at `mxr-dev`; set `MXR_INSTANCE=mxr` only when you
 intentionally want it to talk to the installed runtime.
 
+Start the daemon first. If the profile has no `bridge-port` file, `npm run dev`
+stops with an error.
+
 Set `MXR_BRIDGE_URL=http://127.0.0.1:9000` to override.
 
 ## The page header

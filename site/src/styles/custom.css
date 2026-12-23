@@ -1397,7 +1397,7 @@ main:has(.apps-showcase) .content-panel > .sl-container {
 }
 
 .apps-showcase:not(.apps-showcase-compact) .app-card:first-child {
-  grid-column: 1 / -1;
+  grid-column: auto;
 }
 
 .app-stage {
@@ -1571,18 +1571,31 @@ main:has(.apps-showcase) .content-panel > .sl-container {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: baseline;
-  gap: 0.25rem 0.75rem;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
   font-family: var(--font-mono);
   font-variation-settings: var(--rec-meta);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
+}
+
+.app-card-sdk {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.5rem;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--signal) 42%, var(--rule));
+  background: var(--signal-soft);
+  color: var(--signal-deep) !important;
+  text-decoration: none !important;
+  font-variation-settings: var(--rec-mono-em);
+  transition: border-color 0.15s ease;
+}
+
+.app-card-sdk:hover {
+  border-color: var(--signal);
 }
 
 .app-card-platforms {
-  color: var(--signal);
-}
-
-.app-card-stack {
   color: var(--paper-mute);
 }
 
@@ -1660,18 +1673,15 @@ main:has(.apps-showcase) .content-panel > .sl-container {
 
 /* ---- Compact visual bento gallery on homepage (#apps) ---- */
 .apps-showcase-compact {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1.5rem;
   margin-top: 0;
 }
 
-.apps-showcase-compact .app-card {
-  grid-column: span 2;
-}
-
+.apps-showcase-compact .app-card,
 .apps-showcase-compact .app-card:nth-child(1),
 .apps-showcase-compact .app-card:nth-child(2) {
-  grid-column: span 3;
+  grid-column: auto;
 }
 
 .apps-showcase-compact .app-stage {

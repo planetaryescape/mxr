@@ -27,17 +27,23 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 | **Linux** | `dist/email-todos` | In-app launcher shortcut (global hotkeys pending in Blood Linux host) | `$XDG_CONFIG_HOME/email-todos/` |
 | **Web** | `dist/web/surface.wasm` (~485 KB gzip, 0 Wasm imports) | In-app launcher shortcut, `localStorage` preferences | Browser `localStorage` |
 
-## Build and run from source
+## Install
 
-Signed prebuilt downloads are not published yet. Until they are, build from the `mxr` repository with `mxr` already installed and configured.
+Install Email To-Dos with the install script on macOS or Linux:
+
+```bash
+curl -fsSL https://mxr.sh/install-email-todos.sh | bash
+```
+
+The script checks GitHub Releases for a prebuilt archive first. When no prebuilt archive exists for your platform yet, it fetches the Blood client source, runs `./build.sh --release` with your local `blood` binary, and installs `Email To-Dos.app` into `/Applications` (or `~/.local/bin/email-todos` on Linux).
 
 ### Requirements
 
 - [mxr CLI](/getting-started/install/) installed and connected to a local or paired mailbox.
-- [Blood](https://blood-lang.org/) `0.0.19` on your `PATH`.
-- Node.js 24 (for the local web host).
+- [Blood](https://blood-lang.org/) `0.0.19` on your `PATH` (when building locally from source).
+- Node.js 24 (only for the local browser WebAssembly host).
 
-### Build the release native app and WebAssembly bundle
+### Build manually from a local clone
 
 ```bash
 cd apps/blood-todos
@@ -48,16 +54,16 @@ On macOS this produces `apps/blood-todos/dist/Email To-Dos.app` and `apps/blood-
 
 ### Launch the native app
 
-On macOS:
+On macOS (after running the installer):
 
 ```bash
-open "apps/blood-todos/dist/Email To-Dos.app"
+open "/Applications/Email To-Dos.app"
 ```
 
 On Linux:
 
 ```bash
-./apps/blood-todos/dist/email-todos
+email-todos
 ```
 
 ### Run the WebAssembly build locally

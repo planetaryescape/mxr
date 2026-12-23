@@ -13,7 +13,7 @@ interface AppAction {
 }
 
 interface AppVisual {
-  kind: 'window' | 'bleed' | 'phones' | 'browser';
+  kind: 'window' | 'bleed' | 'phones' | 'browser' | 'terminal';
   src: string;
   srcSecondary?: string;
   alt: string;
@@ -26,8 +26,9 @@ interface AppVisual {
 interface AppEntry {
   id: string;
   name: string;
+  sdk: string;
+  sdkHref: string;
   platforms: string;
-  stack: string;
   summary: string;
   highlights: string[];
   installCmd?: string;
@@ -38,16 +39,199 @@ interface AppEntry {
 
 const apps: AppEntry[] = [
   {
+    id: 'blood-todos',
+    name: 'Email To-Dos',
+    sdk: 'Blood · mxr_sdk',
+    sdkHref: 'https://github.com/planetaryescape/mxr/tree/main/sdks/blood',
+    platforms: 'macOS · Linux · Windows · Web',
+    summary:
+      'A small single-job client. Whenever an email asks you to pay a bill, sign a form or reply, it shows up as a to-do with the source email beside it.',
+    highlights: [
+      'Pulls out bank details, amounts and payment references with quotes from the email or PDF',
+      'Opens from any app as a floating launcher with a shortcut you record in Settings',
+      'One Blood codebase builds a ~2.1 MB native binary and a ~485 KB gzip WebAssembly build',
+    ],
+    installCmd: 'curl -fsSL https://mxr.sh/install-email-todos.sh | bash',
+    note: 'Installs a prebuilt archive when published, or builds locally with Blood 0.0.19.',
+    visual: {
+      kind: 'window',
+      src: '/apps/email-todos-blood.webp',
+      alt: 'Email To-Dos built with Blood showing an overdue energy bill with extracted payment details and PDF provenance',
+      chromeLabel: 'Email To-Dos',
+      width: 1200,
+      height: 750,
+    },
+    actions: [
+      {
+        label: 'Guide & shortcuts',
+        href: '/guides/email-todos-app/',
+      },
+      {
+        label: 'Blood SDK',
+        href: 'https://github.com/planetaryescape/mxr/tree/main/sdks/blood',
+        external: true,
+      },
+    ],
+  },
+  {
+    id: 'tui',
+    name: 'mxr Terminal UI',
+    sdk: 'Rust · mxr-sdk (IPC)',
+    sdkHref: 'https://github.com/planetaryescape/mxr/tree/main/sdks/rust',
+    platforms: 'macOS · Linux',
+    summary:
+      'The terminal client, rebuilt on the public Rust SDK over local IPC. Open 50,000 synced messages in your shell without touching provider protocols.',
+    highlights: [
+      'Move with j and k, search offline and compose in $EDITOR',
+      'Dry-run rules and preview batch changes before anything moves',
+      'Proves the Rust SDK covers the full daemon contract over direct IPC',
+    ],
+    installCmd: 'brew install planetaryescape/mxr/mxr',
+    note: 'Run mxr with no arguments to open the TUI.',
+    visual: {
+      kind: 'terminal',
+      src: '/apps/mxr-tui.webp',
+      alt: 'mxr Terminal UI showing synced rules overview and dry-run preview across 50,000 local messages',
+      chromeLabel: 'mxr · terminal',
+      width: 1280,
+      height: 800,
+    },
+    actions: [
+      {
+        label: 'TUI reference',
+        href: '/reference/tui/',
+      },
+      {
+        label: 'Rust SDK',
+        href: 'https://github.com/planetaryescape/mxr/tree/main/sdks/rust',
+        external: true,
+      },
+    ],
+  },
+  {
+    id: 'ios',
+    name: 'mxr for iPhone',
+    sdk: 'Swift · MxrSDK',
+    sdkHref: 'https://github.com/planetaryescape/mxr/tree/main/sdks/swift',
+    platforms: 'iOS · Native SwiftUI',
+    summary:
+      'A native iPhone client built on MxrSDK. Talks to mxr serve over HTTPS and SSE, caches mail in SQLite for offline search and never speaks IMAP or OAuth.',
+    highlights: [
+      'Explore with sample mail offline before connecting a server',
+      'Copy one-time login codes in one tap and screen first-time senders',
+      'Share text, photos and PDFs from other iOS apps into Compose',
+    ],
+    note: 'Public TestFlight beta. Open on iPhone with the TestFlight app.',
+    visual: {
+      kind: 'phones',
+      src: '/apps/mxr-ios-inbox.webp',
+      srcSecondary: '/apps/mxr-ios-thread.webp',
+      alt: 'mxr for iPhone Inbox showing a GitHub sign-in code card, new sender screener, Your turn and bundles',
+      altSecondary: 'mxr for iPhone conversation view showing a thread with PDF attachment and quick reply',
+      width: 640,
+      height: 1391,
+    },
+    actions: [
+      {
+        label: 'Join TestFlight Beta',
+        href: 'https://testflight.apple.com/join/XtaDT3a1',
+        primary: true,
+        external: true,
+      },
+      {
+        label: 'Setup guide',
+        href: '/guides/ios-app/',
+      },
+      {
+        label: 'Swift SDK',
+        href: 'https://github.com/planetaryescape/mxr/tree/main/sdks/swift',
+        external: true,
+      },
+    ],
+  },
+  {
+    id: 'raycast',
+    name: 'mxr for Raycast',
+    sdk: 'TypeScript · mxr-sdk',
+    sdkHref: 'https://github.com/planetaryescape/mxr/tree/main/sdks/typescript',
+    platforms: 'macOS · Raycast Store',
+    summary:
+      'Nine commands and three Root Search widgets built on the TypeScript SDK. Copy Latest Code is 31 lines long because mxr already synced and parsed the mail.',
+    highlights: [
+      'Root Search widgets for Mail Overview, Your Turn and Due Soon',
+      'Hit Return to copy the newest login code without opening an inbox',
+      'Reads from a local daemon or a paired remote host',
+    ],
+    visual: {
+      kind: 'bleed',
+      src: '/apps/mxr-raycast.webp',
+      alt: 'mxr for Raycast showing the Now view with people waiting on you, due tasks and notices',
+      width: 1400,
+      height: 875,
+    },
+    actions: [
+      {
+        label: 'Install from Raycast Store',
+        href: 'https://www.raycast.com/bhekanik/mxr',
+        primary: true,
+        external: true,
+      },
+      {
+        label: 'Guide',
+        href: '/guides/raycast/',
+      },
+      {
+        label: 'TypeScript SDK',
+        href: 'https://github.com/planetaryescape/mxr/tree/main/sdks/typescript',
+        external: true,
+      },
+    ],
+  },
+  {
+    id: 'web',
+    name: 'mxr Web App',
+    sdk: 'TypeScript · mxr-sdk',
+    sdkHref: 'https://github.com/planetaryescape/mxr/tree/main/sdks/typescript',
+    platforms: 'Browser · Installable PWA',
+    summary:
+      'The browser client built on the TypeScript SDK. Separates people, bills, notices, newsletters and records on top of the local HTTP bridge.',
+    highlights: [
+      'Opens in one command at http://mxr.localhost:42829',
+      'Installable as a standalone desktop or mobile PWA with cached offline reads',
+      'Vim-style compose, Records lookup and preview-before-apply actions',
+    ],
+    installCmd: 'mxr web',
+    visual: {
+      kind: 'browser',
+      src: '/apps/mxr-web.webp',
+      alt: 'mxr Web App showing the Records ledger with invoices, amounts and provenance details',
+      chromeLabel: 'mxr.localhost:42829/records',
+      width: 1280,
+      height: 800,
+    },
+    actions: [
+      {
+        label: 'Web app guide',
+        href: '/guides/web-app/',
+      },
+      {
+        label: 'Install mxr CLI',
+        href: '/getting-started/install/',
+      },
+    ],
+  },
+  {
     id: 'desktop',
     name: 'mxr Desktop for Mac',
+    sdk: 'TypeScript + Tauri · mxr-sdk',
+    sdkHref: 'https://github.com/planetaryescape/mxr/tree/main/sdks/typescript',
     platforms: 'macOS · Apple Silicon & Intel',
-    stack: 'Bundled runtime · Signed & notarised',
     summary:
-      'Dedicated macOS window for your local or paired mailbox with a global new-message shortcut and automatic updates.',
+      'The TypeScript client packaged as a signed Mac app with the local mail engine bundled inside, so you can open a mailbox without Homebrew.',
     highlights: [
-      'Includes the local mail engine and sound player',
-      'Global Control+Option+Command+M compose shortcut',
-      'Native menus synced to the same keymap as web and TUI',
+      'Press Control+Option+Command+M from any app to start a new message',
+      'Native Mac menus wired to the same keymap as the web app and TUI',
+      'Connects to a local mailbox or a paired remote mxr host',
     ],
     installCmd: 'brew install --cask planetaryescape/mxr/mxr-desktop',
     visual: {
@@ -73,144 +257,6 @@ const apps: AppEntry[] = [
       {
         label: 'Guide',
         href: '/guides/desktop-app/',
-      },
-    ],
-  },
-  {
-    id: 'blood-todos',
-    name: 'Email To-Dos',
-    platforms: 'macOS · Linux · Windows · Web',
-    stack: 'Built with Blood · ~2.1 MB native / ~485 KB gzip Wasm',
-    summary:
-      'Focused to-do and important-mail client with a customisable floating mini launcher, payment detail provenance and Neovim navigation.',
-    highlights: [
-      'One Blood codebase compiling to native GPU and zero-import WebAssembly',
-      'Auto-extracted bill payment details with source quotes and PDF links',
-      'Record your own global mini launcher shortcut in Settings',
-    ],
-    installCmd: 'cd apps/blood-todos && ./build.sh --release',
-    note: 'Builds from source with Blood 0.0.19.',
-    visual: {
-      kind: 'window',
-      src: '/apps/email-todos-blood.webp',
-      alt: 'Email To-Dos built with Blood showing an overdue energy bill with extracted payment details and PDF provenance',
-      chromeLabel: 'Email To-Dos',
-      width: 1200,
-      height: 750,
-    },
-    actions: [
-      {
-        label: 'Install & shortcuts guide',
-        href: '/guides/email-todos-app/',
-      },
-      {
-        label: 'Source on GitHub',
-        href: 'https://github.com/planetaryescape/mxr/tree/main/apps/blood-todos',
-        external: true,
-      },
-    ],
-  },
-  {
-    id: 'raycast',
-    name: 'mxr for Raycast',
-    platforms: 'macOS · Raycast Store',
-    stack: '3 widgets · 9 commands',
-    summary:
-      'Check who is waiting on you, tick off due tasks, copy one-time codes and search your mailbox from Root Search.',
-    highlights: [
-      'Root Search widgets for Mail Overview, Your Turn and Due Soon',
-      'Copy Latest Code and Sync Now without opening a window',
-      'Works with both a local daemon and a paired remote host',
-    ],
-    visual: {
-      kind: 'bleed',
-      src: '/apps/mxr-raycast.webp',
-      alt: 'mxr for Raycast showing the Now view with people waiting on you, due tasks and notices',
-      width: 1400,
-      height: 875,
-    },
-    actions: [
-      {
-        label: 'Install from Raycast Store',
-        href: 'https://www.raycast.com/bhekanik/mxr',
-        primary: true,
-        external: true,
-      },
-      {
-        label: 'Guide',
-        href: '/guides/raycast/',
-      },
-    ],
-  },
-  {
-    id: 'ios',
-    name: 'mxr for iPhone',
-    platforms: 'iOS · Native SwiftUI',
-    stack: 'Offline SQLite + FTS5 · APNs alerts',
-    summary:
-      'Read and search synced mail offline, share files into Compose from other apps and get push alerts from mxr serve.',
-    highlights: [
-      'Try with sample mail offline before connecting a server',
-      'One-tap sign-in code copy, sender screening and mail modes',
-      'Share Extension hands text, photos and PDFs into Compose',
-    ],
-    note: 'Public TestFlight beta. Open on iPhone with the TestFlight app.',
-    visual: {
-      kind: 'phones',
-      src: '/apps/mxr-ios-inbox.webp',
-      srcSecondary: '/apps/mxr-ios-thread.webp',
-      alt: 'mxr for iPhone Inbox showing a GitHub sign-in code card, new sender screener, Your turn and bundles',
-      altSecondary: 'mxr for iPhone conversation view showing a thread with PDF attachment and quick reply',
-      width: 640,
-      height: 1391,
-    },
-    actions: [
-      {
-        label: 'Join TestFlight Beta',
-        href: 'https://testflight.apple.com/join/XtaDT3a1',
-        primary: true,
-        external: true,
-      },
-      {
-        label: 'iPhone setup guide',
-        href: '/guides/ios-app/',
-      },
-      {
-        label: 'Source',
-        href: 'https://github.com/planetaryescape/mxr/tree/main/apps/ios',
-        external: true,
-      },
-    ],
-  },
-  {
-    id: 'web',
-    name: 'mxr Web App',
-    platforms: 'Browser · Installable PWA',
-    stack: 'Included with mxr CLI',
-    summary:
-      'Full multi-account mail client in any browser with vim-compatible compose, Records lookup, offline cached reads and live sync.',
-    highlights: [
-      'One command opens your mailbox at http://mxr.localhost:42829',
-      'Installable as a standalone desktop or mobile PWA',
-      'Command palette, assistant proofs and full keyboard triage',
-    ],
-    installCmd: 'mxr web',
-    visual: {
-      kind: 'browser',
-      src: '/apps/mxr-web.webp',
-      alt: 'mxr Web App showing the Records ledger with invoices, amounts and provenance details',
-      chromeLabel: 'mxr.localhost:42829/records',
-      width: 1280,
-      height: 800,
-    },
-    actions: [
-      {
-        label: 'Web app guide',
-        href: '/guides/web-app/',
-      },
-      {
-        label: 'Install mxr CLI',
-        href: '/getting-started/install/',
       },
     ],
   },
@@ -240,7 +286,7 @@ const apps: AppEntry[] = [
                   alt={app.visual.altSecondary ?? ''}
                   width={app.visual.width}
                   height={app.visual.height}
-                  loading="lazy"
+                  loading={compact ? 'lazy' : 'eager'}
                   decoding="async"
                 />
               </figure>
@@ -253,12 +299,12 @@ const apps: AppEntry[] = [
               alt={app.visual.alt}
               width={app.visual.width}
               height={app.visual.height}
-              loading="lazy"
+              loading={compact ? 'lazy' : 'eager'}
               decoding="async"
             />
           </div>
         ) : (
-          <div class:list={['app-window-frame', { 'app-browser-frame': app.visual.kind === 'browser' }]}>
+          <div class:list={['app-window-frame', { 'app-browser-frame': app.visual.kind === 'browser', 'app-terminal-frame': app.visual.kind === 'terminal' }]}>
             <div class="app-window-bar" aria-hidden="true">
               <span class="app-window-dots"><i></i><i></i><i></i></span>
               {app.visual.chromeLabel && <span class="app-window-title">{app.visual.chromeLabel}</span>}
@@ -268,7 +314,7 @@ const apps: AppEntry[] = [
               alt={app.visual.alt}
               width={app.visual.width}
               height={app.visual.height}
-              loading="lazy"
+              loading={compact ? 'lazy' : 'eager'}
               decoding="async"
             />
           </div>
@@ -278,8 +324,8 @@ const apps: AppEntry[] = [
       <div class="app-card-body">
         <div class="app-card-head">
           <div class="app-card-meta">
+            <a class="app-card-sdk" href={app.sdkHref} target="_blank" rel="noopener noreferrer">{app.sdk}</a>
             <span class="app-card-platforms">{app.platforms}</span>
-            <span class="app-card-stack">{app.stack}</span>
           </div>
           <h3>{app.name}</h3>
         </div>
@@ -292,7 +338,7 @@ const apps: AppEntry[] = [
           </ul>
         )}
 
-        {!compact && app.installCmd && (
+        {app.installCmd && (
           <div class="app-card-cmd">
             <code>{app.installCmd}</code>
           </div>

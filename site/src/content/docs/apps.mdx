@@ -1,20 +1,23 @@
 ---
 title: Apps built on mxr
-description: Desktop, iPhone, Raycast, web and Blood apps that share one local mxr mailbox, with direct downloads and store links.
+description: Thin clients built on the Rust, TypeScript, Swift and Blood SDKs, all sharing one local mxr mail engine.
 tableOfContents: false
 ---
 
 import AppsShowcase from '../../components/AppsShowcase.astro';
 
-Every client below talks to the same local or paired `mxr` runtime. Switch between the Mac app, Raycast, your iPhone, a browser or the Blood Email To-Dos app without duplicating sync engines or search indexes.
+Gmail has labels, Outlook has folders, IMAP renumbers messages and POP3 does not know what you read. `mxr` runs on your computer and handles all of them. Your client only has to ask over HTTP, SSE, direct IPC or the CLI.
+
+Every app below is a thin client written against one of four SDKs. None of them contain a sync engine, OAuth dance or search index. A client can be a full inbox, or a small tool with one job, like pulling bills and requests into a to-do list or copying a login code in 31 lines of TypeScript.
 
 <AppsShowcase />
 
-## Build your own client on mxr
+## Build your own client
 
-Because `mxr` separates mail sync, storage and search from the interface, you can build a focused mail or workflow app in any language without implementing IMAP, OAuth or full-text search.
+Pick a language and talk to the same local or paired `mxr` daemon. Get bored of an interface, bin it and build another one. Your mail stays on your computer.
 
-- **[HTTP bridge API](/reference/bridge/)** and **[interactive API explorer](/reference/api-explorer/)**: JSON endpoints and Server-Sent Events for reading, searching, triage and sending.
-- **[CLI JSON contract](/reference/json-output/)**: call `mxr` subprocesses directly from native apps or scripts (how Email To-Dos connects).
-- **[MCP server](/reference/mcp/)**: expose preview-and-confirm mail tools to AI agents.
-- **TypeScript, Rust, Swift and Blood SDKs**: use `sdks/typescript`, `sdks/rust`, `sdks/swift` or `sdks/blood` in the [mxr repository](https://github.com/planetaryescape/mxr/tree/main/sdks).
+- **[Rust SDK (`mxr-sdk`)](https://github.com/planetaryescape/mxr/tree/main/sdks/rust)**: direct daemon IPC over Unix sockets, loopback TCP, child stdio and paired remote WebSockets.
+- **[TypeScript SDK (`mxr-sdk`)](https://github.com/planetaryescape/mxr/tree/main/sdks/typescript)**: HTTP + SSE for browsers and extensions (`mxr-sdk`), plus direct IPC in Node (`mxr-sdk/node`).
+- **[Swift SDK (`MxrSDK`)](https://github.com/planetaryescape/mxr/tree/main/sdks/swift)**: HTTP + SSE (`MxrHTTP`) and IPC / paired WSS (`MxrIPC`) for iOS and macOS apps.
+- **[Blood SDK (`mxr_sdk`)](https://github.com/planetaryescape/mxr/tree/main/sdks/blood)**: direct IPC over Unix sockets, loopback TCP and paired WSS.
+- **[HTTP bridge reference](/reference/bridge/)**, **[API explorer](/reference/api-explorer/)**, **[CLI JSON contract](/reference/json-output/)** and **[MCP server](/reference/mcp/)**.

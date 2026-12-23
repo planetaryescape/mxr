@@ -2,7 +2,7 @@
 
 ## Where
 
-`crates/tui/src/app/compose_helpers.rs` and `crates/tui/src/compose_flow.rs` parse `fm.from` again after draft validation.
+`core/tui/src/app/compose_helpers.rs` and `core/tui/src/compose_flow.rs` parse `fm.from` again after draft validation.
 
 ## Problem
 

@@ -1,6 +1,6 @@
 # IPC Audit
 
-This audit classifies every protocol item in [crates/protocol/src/types.rs](../../crates/protocol/src/types.rs) using the four-bucket model:
+This audit classifies every protocol item in [core/protocol/src/types.rs](../../core/protocol/src/types.rs) using the four-bucket model:
 
 - `core-mail`
 - `mxr-platform`
@@ -13,7 +13,7 @@ Current conclusion:
 - `mxr-platform` holds reusable mxr runtime features that are not timeless mail concepts.
 - `admin-maintenance` remains in IPC, but is conceptually fenced off.
 - No current `Request`, `ResponseData`, or `DaemonEvent` variants should live in `client-specific`.
-- Client-specific shaping already lives in [crates/tui](../../crates/tui) and [crates/web](../../crates/web).
+- Client-specific shaping already lives in [core/tui](../../core/tui) and [core/web](../../core/web).
 
 ## Requests
 
@@ -154,10 +154,10 @@ That is the right outcome.
 
 Current client-owned shaping already lives in:
 
-- [crates/tui/src/local_state.rs](../../crates/tui/src/local_state.rs)
-- [crates/tui/src/daemon_events.rs](../../crates/tui/src/daemon_events.rs)
-- [crates/web/src/chrome.rs](../../crates/web/src/chrome.rs)
-- [crates/web/src/envelope_list.rs](../../crates/web/src/envelope_list.rs)
+- [core/tui/src/local_state.rs](../../core/tui/src/local_state.rs)
+- [core/tui/src/daemon_events.rs](../../core/tui/src/daemon_events.rs)
+- [core/web/src/chrome.rs](../../core/web/src/chrome.rs)
+- [core/web/src/envelope_list.rs](../../core/web/src/envelope_list.rs)
 
 Examples kept out of daemon IPC:
 

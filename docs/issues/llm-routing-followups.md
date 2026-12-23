@@ -16,9 +16,9 @@ Left open by the Claude routing change (Anthropic first, OpenRouter fallback).
   often during an outage.
 - **TUI and MCP have no LLM status surface.** `mxr llm status` is CLI and web
   only; there was no existing TUI or MCP status screen to extend.
-- **`scripts/pre-pr-rust-gate` skips the root crate.** `crates/daemon/src`
+- **`scripts/pre-pr-rust-gate` skips the root crate.** `core/daemon/src`
   belongs to the `mxr` package, but the path mapping only finds
-  `crates/<name>/Cargo.toml`, so daemon-only changes get no clippy from the
+  `core/<name>/Cargo.toml`, so daemon-only changes get no clippy from the
   gate. Run `cargo clippy -p mxr --lib --tests -- -D warnings` by hand.
 - **Keys are not mirrored to the OS keychain.** The keychain crate can't
   delete an entry, and a removed key must not return through the keychain

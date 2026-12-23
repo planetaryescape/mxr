@@ -12,7 +12,7 @@ git grep -n '<test name>' origin/main -- crates apps
 
 ## A draft with `body_text` but no `body_html` is rejected
 
-`DraftContent` refuses a text alternative without an HTML body (`crates/core/src/types.rs`, the `"draft carries body_text without body_html"` error). The decision in [store-web-protocol.md](../code-decisions/store-web-protocol.md) says the precedence rules it replaced "silently drop a body or make safety checks analyse nothing, which is how the wrong message gets sent". `carrying_both_bodies_is_rejected_rather_than_resolved_by_precedence` still covers the markdown-plus-HTML case. The removed test was `body_text_alongside_markdown_is_also_rejected`.
+`DraftContent` refuses a text alternative without an HTML body (`core/core/src/types.rs`, the `"draft carries body_text without body_html"` error). The decision in [store-web-protocol.md](../code-decisions/store-web-protocol.md) says the precedence rules it replaced "silently drop a body or make safety checks analyse nothing, which is how the wrong message gets sent". `carrying_both_bodies_is_rejected_rather_than_resolved_by_precedence` still covers the markdown-plus-HTML case. The removed test was `body_text_alongside_markdown_is_also_rejected`.
 
 ## Safety analysis reads the supplied text alternative
 
@@ -20,11 +20,11 @@ git grep -n '<test name>' origin/main -- crates apps
 
 ## The web app acknowledges only the opened revision of a row
 
-`useMarkRowSeen` (`apps/web/src/features/modes/rowSeen.ts`) sends a seen acknowledgement for the revision that was opened, and sends nothing for rows or payloads from older daemons. D190 in the [decision log](../blueprint/15-decision-log.md) owns the contract. The removed file was `apps/web/src/features/modes/rowSeen.test.tsx`. `updates.spec.ts` still checks that a peek persists its revision through reload, but nothing checks the older-daemon case.
+`useMarkRowSeen` (`clients/web/src/features/modes/rowSeen.ts`) sends a seen acknowledgement for the revision that was opened, and sends nothing for rows or payloads from older daemons. D190 in the [decision log](../blueprint/15-decision-log.md) owns the contract. The removed file was `apps/web/src/features/modes/rowSeen.test.tsx`. `updates.spec.ts` still checks that a peek persists its revision through reload, but nothing checks the older-daemon case.
 
 ## A loaded contact style produces a tone warning
 
-`build_safety_context` fills `contact_styles`, and the safety check warns when a draft's tone departs from the recipient's style. The removed test was `contact_styles_loaded_emits_tone_warning` (`crates/daemon/src/handler/mutations.rs`). See [daemon-handler-comments-that-guarded-unstated-constraints.md](daemon-handler-comments-that-guarded-unstated-constraints.md).
+`build_safety_context` fills `contact_styles`, and the safety check warns when a draft's tone departs from the recipient's style. The removed test was `contact_styles_loaded_emits_tone_warning` (`core/daemon/src/handler/mutations.rs`). See [daemon-handler-comments-that-guarded-unstated-constraints.md](daemon-handler-comments-that-guarded-unstated-constraints.md).
 
 ## Fix
 

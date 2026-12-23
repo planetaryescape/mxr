@@ -82,7 +82,7 @@ either value is omitted, the release falls back to BYOC-only Gmail setup.
 
 ### Current approach
 
-mxr wraps yup-oauth2 with `DiskTokenStorage` (`crates/provider-gmail/src/auth_storage.rs`). The store is a JSON file under the token directory, written with mode `0600` (`<data_dir>/tokens`, or `MXR_TOKEN_DIR`).
+mxr wraps yup-oauth2 with `DiskTokenStorage` (`core/provider-gmail/src/auth_storage.rs`). The store is a JSON file under the token directory, written with mode `0600` (`<data_dir>/tokens`, or `MXR_TOKEN_DIR`).
 
 Older builds kept the cache in the OS credential store (Keychain Access on macOS, Secret Service on Linux) under the service `mxr-gmail-oauth`, scoped per non-production instance by `mxr_config::gmail_oauth_keychain_service()`. When the token file does not exist, mxr reads that item once and copies it to disk. `MXR_KEYCHAIN=off` skips the read. See `docs/code-decisions/providers.md` for why the keychain stopped being the store.
 
@@ -155,7 +155,7 @@ mxr can ship a bundled Azure `client_id` compiled into the binary at build time 
 OUTLOOK_CLIENT_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx cargo build --release
 ```
 
-The value is embedded via `option_env!("OUTLOOK_CLIENT_ID")` in `crates/provider-outlook/src/auth.rs`. If the env var is not set at compile time, the constant is `None` and users must supply their own `client_id`.
+The value is embedded via `option_env!("OUTLOOK_CLIENT_ID")` in `core/provider-outlook/src/auth.rs`. If the env var is not set at compile time, the constant is `None` and users must supply their own `client_id`.
 
 ### Checking whether a bundled ID is present
 

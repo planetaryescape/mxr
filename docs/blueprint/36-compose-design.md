@@ -10,7 +10,7 @@ what you see and touch: the reply, Draft for me, the new-message sheet, the
 model picker, the Messages filter bar, the TUI review and Raycast. It rests
 on D161 (the page and the proof) and D162 (Messages filters), and follows
 chapter 35's key rules. Colours are the shipped generated theme
-(`apps/web/src/styles/themes.generated.css`), not chapter 27's printed hex
+(`clients/web/src/styles/themes.generated.css`), not chapter 27's printed hex
 values, which have drifted.
 
 ## Today every way into a reply looks different, and every control has the same weight

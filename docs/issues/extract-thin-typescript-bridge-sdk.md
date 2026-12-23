@@ -11,8 +11,8 @@ entrypoint (`mxr-sdk/node`).
 
 ## Completed
 
-- Settled and verified the public `createMxrClient` API through `apps/web`,
-  `apps/raycast`, and `scripts/check-mxr-sdk.sh` (`publint --strict` and
+- Settled and verified the public `createMxrClient` API through `clients/web`,
+  `clients/raycast`, and `scripts/check-mxr-sdk.sh` (`publint --strict` and
   `attw --profile esm-only`).
 - Published the TypeScript SDK publicly on npm (initially as `mxr-client@0.1.6`,
   run `51107571467`) and moved it to `sdks/typescript` as `mxr-sdk`, wired into
@@ -29,6 +29,6 @@ entrypoint (`mxr-sdk/node`).
 
 ## Remaining follow-up
 
-- `apps/raycast/scripts/export-store.mjs` now depends on the `mxr-sdk` npm
+- `clients/raycast/scripts/export-store.mjs` now depends on the `mxr-sdk` npm
   version in `sdks/typescript/package.json`. The next Store export needs the
   first `mxr-sdk` release on npm. Until then `npm install` stops the export.

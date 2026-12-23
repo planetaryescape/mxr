@@ -35,7 +35,7 @@ Details are in [31](31-design-open-questions.md).
 - `full.css` and the type roles ([27](27-web-design-system.md#type), D126).
 - The shape rule and `check-shape.mjs` (D127).
 - `PageFrame` replacing `ModeFrame`, `Page` and the bespoke headers, with `check-frames.mjs` (D128).
-- `apps/web/DESIGN.md` pointing at chapters 26 and 27, and `tokens.css`'s header pointing at 27 (D137).
+- `clients/web/DESIGN.md` pointing at chapters 26 and 27, and `tokens.css`'s header pointing at 27 (D137).
 
 **Design:** every page's header; touches every journey's first glance. The comp is a static HTML page showing Now, Messages, To do and Settings headers in Midnight and Light at 1440 and 390px, built with the new tokens. BK sees this comp: it is the concept's first appearance.
 

@@ -4,8 +4,8 @@ The IMAP and Gmail adapters still decode cursor shapes from before the opaque, v
 
 ## Where
 
-- `crates/provider-imap/src/cursor.rs`: `decode_legacy`, `LegacyOutcome`, and the scalar `uid_validity` / `uid_next` reconstruction of a singleton INBOX entry.
-- `crates/provider-gmail/src/cursor.rs`: `decode_legacy`, `LegacyOutcome`.
+- `core/provider-imap/src/cursor.rs`: `decode_legacy`, `LegacyOutcome`, and the scalar `uid_validity` / `uid_next` reconstruction of a singleton INBOX entry.
+- `core/provider-gmail/src/cursor.rs`: `decode_legacy`, `LegacyOutcome`.
 
 ## What it works around
 

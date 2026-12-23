@@ -8,11 +8,11 @@ Re-checked 2026-11-05 on `fix/web-small-followups` (base `d574d0e29`). All three
 
 In the no-account frame, `AppShell` mounts only `HelpDialog`; the palette,
 search and compose hosts are rendered only in the full shell
-(`apps/web/src/components/AppShell.tsx:153-171,242-249`). Their actions still
-set modal or compose state (`apps/web/src/lib/actions/navigationActions.ts:61-107`),
+(`clients/web/src/components/AppShell.tsx:153-171,242-249`). Their actions still
+set modal or compose state (`clients/web/src/lib/actions/navigationActions.ts:61-107`),
 and `useKeyDispatcher` treats that state as keyboard ownership
-(`apps/web/src/hooks/useKeyDispatcher.ts:22-31`). The dispatcher then drops
-keyboard actions (`apps/web/src/lib/keys/dispatcher.ts:92-105`). Onboarding
+(`clients/web/src/hooks/useKeyDispatcher.ts:22-31`). The dispatcher then drops
+keyboard actions (`clients/web/src/lib/keys/dispatcher.ts:92-105`). Onboarding
 still works through the visible form, but those shortcuts stop working until
 the host can mount. Consider guarding these actions in the no-account frame
 or mounting their hosts there.
@@ -21,7 +21,7 @@ or mounting their hosts there.
 
 Before `fetchAccounts` returns, `accounts.data` is undefined and
 `noAccounts` is false, so the first render takes the full-shell branch
-(`apps/web/src/components/AppShell.tsx:99-105,158`). The zero-account frame
+(`clients/web/src/components/AppShell.tsx:99-105,158`). The zero-account frame
 appears after the empty result arrives. The test that waited for
 that switch (`AppShell.test.tsx`) was removed in the 2026-11-22 test cull. Consider keeping the frame neutral while the first account query
 is pending.
@@ -29,8 +29,8 @@ is pending.
 ## The no-account frame omits connection status
 
 The minimal frame does not render `OfflineBanner`
-(`apps/web/src/components/AppShell.tsx:153-171`); the full shell renders it
-above the route (`apps/web/src/components/AppShell.tsx:222-229`). The banner
+(`clients/web/src/components/AppShell.tsx:153-171`); the full shell renders it
+above the route (`clients/web/src/components/AppShell.tsx:222-229`). The banner
 communicates a stopped daemon, a protocol mismatch, or a prolonged stream
-disconnect (`apps/web/src/components/OfflineBanner.tsx:10-16,32-69`). Consider
+disconnect (`clients/web/src/components/OfflineBanner.tsx:10-16,32-69`). Consider
 providing that status during onboarding as well.

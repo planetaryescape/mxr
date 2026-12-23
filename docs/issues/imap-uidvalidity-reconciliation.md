@@ -9,11 +9,11 @@ never loses mail.
 
 ## Two problems after a reset
 
-IMAP provider ids are `folder:uid` (`crates/provider-imap/src/folders.rs`,
+IMAP provider ids are `folder:uid` (`core/provider-imap/src/folders.rs`,
 `format_provider_id`), and the message id is derived from account, folder
 and UID. When a folder's `UIDVALIDITY` changes, every old UID is void and the
 provider refetches the folder from `1:*`
-(`crates/provider-imap/src/lib.rs`, `delta_sync_folder` and the Gmail All
+(`core/provider-imap/src/lib.rs`, `delta_sync_folder` and the Gmail All
 Mail branch).
 
 - **Stale rows.** A stored row whose UID the server no longer has is never

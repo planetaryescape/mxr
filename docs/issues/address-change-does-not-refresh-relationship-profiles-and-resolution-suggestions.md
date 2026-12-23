@@ -18,11 +18,11 @@ something else rebuilds them.
   stale with the contacts table. Gist keys omit ownership and direction, so a
   cached gist can outlive an ownership change (`thread_gist.rs:483`).
 - Relationship profile reads return the persisted profile directly
-  (`crates/daemon/src/handler/relationship_profile.rs:47`). They do not check
+  (`core/daemon/src/handler/relationship_profile.rs:47`). They do not check
   direction, so a profile built before the change is served as current.
 - Accepting a resolution suggestion checks that its source still exists, not
   that the direction it was offered under still holds
-  (`crates/store/src/todo_resolution.rs:537`). Existing offers and their
+  (`core/store/src/todo_resolution.rs:537`). Existing offers and their
   evidence are not reconciled.
 
 ## Why it is deferred

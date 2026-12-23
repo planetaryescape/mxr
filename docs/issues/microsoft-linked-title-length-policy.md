@@ -8,7 +8,7 @@ Status: open, nonblocking hardening. Source: independent review of
 Edit a linked title in Microsoft To Do to more than 120 characters, then sync
 into Mixer. `handler/microsoft_todo.rs::local_update` preserves it, rejecting only
 empty titles and titles larger than 32,768 bytes. The local create/edit paths in
-`crates/daemon/src/handler/todos.rs` clip to 120 characters. This is a local input
+`core/daemon/src/handler/todos.rs` clip to 120 characters. This is a local input
 policy, not a database constraint: migration 059 stores `title TEXT NOT NULL`.
 TUI row rendering already truncates to its viewport width, and web renders title
 text with wrapping; storage growth is bounded but the policies differ.

@@ -165,7 +165,7 @@ for the write paths, predicate and regression checks.
 ## Classification is rules first, then the user's model, and every item says why
 
 1. **Sender rules (exist today).** `mail_kind::classify`
-   (`crates/daemon/src/handler/mail_kind.rs`) places a sender as Person,
+   (`core/daemon/src/handler/mail_kind.rs`) places a sender as Person,
    List or Automated and returns the rule as a reason; a screener
    disposition wins over every rule. Person is Messages, List is Reading,
    Automated is Updates (and Archive when the message is a record), Deny
@@ -227,7 +227,7 @@ BK decided this on 2026-10-02 (D114).
 Without a cloud model the smart tier runs locally and marks its fields
 unchecked. Config is two named tiers, `llm.tiers.fast` and
 `llm.tiers.smart`, each an `LlmOverrideConfig` (the struct `llm.overrides`
-uses today in `crates/config/src/types.rs`, inheriting unset fields from
+uses today in `core/config/src/types.rs`, inheriting unset fields from
 `[llm]` through `LlmConfig::effective_override`), plus a fixed
 feature-to-tier table in code. `llm.overrides` stays for the 14 features
 it covers today, so no existing config breaks; precedence is per-feature
@@ -451,7 +451,7 @@ by amended D119; this is historical copy, not current shipped behavior:
 |---|---|---|---:|
 | N1 (superseded). From an address you've written to, with you in To or Bcc | Historical override of list/no-reply evidence; no longer applied | See amended D119 and the Messages guide | 21 arrivals; 3 had gone to Reading |
 | N2. A security alert: new sign-in, password or two-step change, account recovery | Updates' batching | Now's Updates card, as a line that stays until opened | 12 by subject (an upper bound); all in Updates, none in To do |
-| N3. A failed payment | Updates | To do, surfacing at once (`payment_failed`, `crates/todo/src/detect.rs`) | 2 by subject or to-do; both already to-dos |
+| N3. A failed payment | Updates | To do, surfacing at once (`payment_failed`, `core/todo/src/detect.rs`) | 2 by subject or to-do; both already to-dos |
 | N4. A dated deadline | Reading and Updates | To do on its runway | 13 by subject or due date; 6 already to-dos |
 
 - Only the user's own sender decision (`K`) overrides N1. A first-time
@@ -653,7 +653,7 @@ from `reply_pairs` ("usually 47m"; Tyler and Tang, ECSCW 2003); new message
 text with signatures and repeated trailing history removed; inline
 questions and forwarded context retained beside answers; the ask quoted
 verbatim; due words; attachments; incoming Gmail reactions as a mark on
-the message. `crates/reader` returns the same cleaned text and trim flags
+the message. `core/reader` returns the same cleaned text and trim flags
 to each client. A provider snippet is marked incomplete so clients do not
 present it as the full message.
 
@@ -1137,7 +1137,7 @@ query returns an answer card.
 ## Each mode indexes the part of the email it cares about
 
 Semantic search has one recipe for every message today. `build_chunks`
-(`crates/semantic/src/lib.rs`, line 1655 at `bdf997c4`) makes a header
+(`core/semantic/src/lib.rs`, line 1655 at `bdf997c4`) makes a header
 chunk (subject, sender, recipients, snippet), body chunks from
 `mxr_reader::clean` output in 120-word windows with 30-word overlap
 (`chunk_text`), and for each attachment a filename and type chunk plus
@@ -1170,7 +1170,7 @@ with its recipe version and classification version, and only stale
 messages reindex, through the existing resumable `SemanticIndexJob`. There
 stays one embedding model and one ANN (`hnsw_rs`) index per profile;
 search gains a mode filter beside `allowed_source_kinds`. Recipes start as
-a typed, versioned table in `crates/semantic`, not user config, so lifting
+a typed, versioned table in `core/semantic`, not user config, so lifting
 them into config later stays possible. Before switching, a local retrieval
 eval on BK's real mail reports top-5 hit rate (counts only) for today's
 chunking and for the recipes. Each mode's recipe ships in that mode's
@@ -1182,7 +1182,7 @@ The modes share one key map, and [chapter 35](35-keyboard.md) owns it: its
 verb table keeps this chapter's verbs (`e` is done here, `o` opens the
 email as sent, `t` makes a to-do, `X` passes the email to another mode) and
 sets each key. Every key outside the overlays lives in one definition,
-`crates/keymap/keymap.toml`, which both clients read and which generates
+`core/keymap/keymap.toml`, which both clients read and which generates
 the [keybindings reference](../../site/src/content/docs/reference/keybindings.md),
 the TUI tables included. `mxr keys --context todo` lists a mode's keys.
 
@@ -1612,7 +1612,7 @@ Settled as D115 and D116.
 BK's real store shows both (read-only counts, 2026-10-02): 83 deliveries
 listed as active, 63 of them with no event for over 30 days, because the
 active list has no age bound (`DeliveryListFilter::Active` in
-`crates/store/src/deliveries.rs`); 50 unanswered RSVP requests, every one
+`core/store/src/deliveries.rs`); 50 unanswered RSVP requests, every one
 for an event already over; and 1,842 open promises the user made, 93%
 undated and 1,447 from mail older than 30 days. As `ListTodos` is
 specified above, To do would open with all of them. Windows clear the
@@ -1693,7 +1693,7 @@ same set in JSON.
 1. **Newest first.** Classification reads a queue ordered by message date,
    not by sync order: Gmail's list order is undocumented, and Gmail over
    IMAP still pages All Mail oldest first. A generic IMAP account pages
-   newest first (`crates/provider-imap/src/generic_backfill.rs`): batches of
+   newest first (`core/provider-imap/src/generic_backfill.rs`): batches of
    at most 500 messages, INBOX first, then the other folders in LIST order,
    each folder from its highest UID downward, so a first IMAP sync shows
    the newest INBOX mail in its first batch instead of nothing until every
@@ -1937,7 +1937,7 @@ mode filter on search.
 
 `conversation_shape`, the `people` identity layer with manual merge,
 closeness bands, thread-aware quote and signature stripping in
-`crates/reader` with `trimmed` flags, the ask (smart tier, quoted
+`core/reader` with `trimmed` flags, the ask (smart tier, quoted
 verbatim), `GetPerson`, `mxr messages`
 (`--turn`, `show <person>`, `ack <thread> --dry-run` printing the exact
 text), the web list and person page with the permanent composer and Got
@@ -2023,7 +2023,7 @@ only. Index: section-aware chunks and link items, embedded lazily.
   dry_run }`, `RecordReadingEngagement`, `FetchArticle`, `SaveHighlight`,
   `ExportReadingHighlights` and `SetReadingSource`; let go is `SetModeDone {
   mode: reading, dry_run }` and unsubscribe the existing `UnsubscribePurge {
-  dry_run }`. Extraction lives in `crates/reading` (rules over `scraper`, no
+  dry_run }`. Extraction lives in `core/reading` (rules over `scraper`, no
   model) and fetched articles go through `dom_smoothie`, a maintained
   Readability.js port on the same HTML stack. Storage is migration 066.
   Three choices made while building: the unsubscribe evidence counts only

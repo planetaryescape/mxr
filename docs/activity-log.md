@@ -20,7 +20,7 @@ The differentiation trade-off test passes: a competitor *could* credibly claim t
 2. **Storage shape**: a new dedicated table. We deliberately did *not* extend `event_log` (system diagnostics, different schema, different consumer) or `message_events` (per-message state transitions, keyed by message_id, not by user intent). Mixing surfaces would have collapsed three different audit needs into one undifferentiated firehose.
 3. **Tombstone, not delete**: redaction sets `redacted=1` and clears `context_json`. The audit-trail columns (id, ts, source, action, target) survive. Retention prune is the only path that *hard* deletes. This means a user can prove they cleared something at time T without revealing what.
 4. **Action tiers** — `ephemeral | standard | important`. Default retention 30 / 90 / 365 days. Configurable per-tier. Tier is assigned by the mapper from the action token; we never let callers pass tier in directly because that's a soft-rule we'd inevitably regret.
-5. **Single recording policy seam**: `crates/daemon/src/activity/`. The IPC dispatcher maps successful requests; direct producers also submit through the recorder. The recorder enforces enablement and metadata controls before queuing entries for persistence or coalescing. No deep TUI-local hooks in v1 — we explicitly do not capture cursor moves, scroll, pane focus, or palette opens-then-cancelled.
+5. **Single recording policy seam**: `core/daemon/src/activity/`. The IPC dispatcher maps successful requests; direct producers also submit through the recorder. The recorder enforces enablement and metadata controls before queuing entries for persistence or coalescing. No deep TUI-local hooks in v1 — we explicitly do not capture cursor moves, scroll, pane focus, or palette opens-then-cancelled.
 6. **Source tagging on the wire**: every `IpcMessage` carries `source: ClientKind` (`Human | Tui | Cli | Script | Web | Daemon | Agent | Mcp | Assistant`). The table accepted only the first four web/terminal sources until migration 89, so rows from agent, MCP, human and script clients were refused and dropped before then. The in-app assistant's mailbox actions are recorded with `Assistant`; its chat text never is. The client sets it at request-build time. Legacy clients (pre-source-field) decode as `Cli` via `#[serde(default)]` — the most realistic guess for scripts hand-rolled against the socket.
 7. **Link-click capture is opt-in**. `activity.track_link_clicks` defaults to `false`. URL history reveals a lot; making it explicit means users who *do* enable it know what they're trading.
 8. **Search query bodies are stored verbatim** with a per-row redact path. We accepted the privacy trade-off because the alternative — auto-redacting every query — destroyed the recall feature ("what did I search for last week?"). Users with sensitive query habits can disable `track_search_queries` or clear with `mxr activity clear`.
@@ -71,24 +71,24 @@ The differentiation trade-off test passes: a competitor *could* credibly claim t
 
 | Concern | Path |
 |---|---|
-| Migrations | `crates/store/migrations/035_user_activity.sql`, `036_user_activity_fts.sql`, `037_saved_activity_filters.sql` |
-| Storage repo | `crates/store/src/user_activity.rs` |
+| Migrations | `core/store/migrations/035_user_activity.sql`, `036_user_activity_fts.sql`, `037_saved_activity_filters.sql` |
+| Storage repo | `core/store/src/user_activity.rs` |
 | Tier / ClientKind types | `mxr_store::Tier`, `mxr_protocol::ClientKind` |
-| Recorder (mpsc worker) | `crates/daemon/src/activity/mod.rs` |
-| Mapper (Request → entry) | `crates/daemon/src/activity/mapper.rs` |
-| Tier classifier | `crates/daemon/src/activity/tier.rs` |
-| Dispatcher seam | `crates/daemon/src/handler/mod.rs::handle_request` |
-| IPC handlers | `crates/daemon/src/handler/activity.rs` |
-| Daily prune loop | `crates/daemon/src/loops.rs::activity_prune_loop` (spawned from `server.rs`) |
-| CLI subcommand tree | `crates/daemon/src/cli/mod.rs` + `commands/activity.rs` |
-| TUI modal state | `crates/tui/src/app/state/modals.rs::ActivityModalState` |
-| TUI modal renderer | `crates/tui/src/ui/activity_modal.rs` |
-| TUI diagnostics integration | `crates/tui/src/app/state/diagnostics.rs` (`Activity` pane) |
-| Web bridge routes | `crates/web/src/routes_v6.rs` under `extend_admin` (`/api/v1/admin/activity/*`) |
-| Web React surface | `apps/web/src/features/activity/{ActivityRoute.tsx,api.ts}` + `apps/web/src/routes/activity.tsx` |
-| Web diagnostics integration | `apps/web/src/features/diagnostics/{DiagnosticsRoute.tsx,EventsPanel.tsx,LogsPanel.tsx}` |
-| Config | `crates/config/src/types.rs::ActivityConfig` + `ActivityRetentionConfig` |
-| PII audit + structural test | `crates/daemon/tests/integration/activity_invariants.rs` |
+| Recorder (mpsc worker) | `core/daemon/src/activity/mod.rs` |
+| Mapper (Request → entry) | `core/daemon/src/activity/mapper.rs` |
+| Tier classifier | `core/daemon/src/activity/tier.rs` |
+| Dispatcher seam | `core/daemon/src/handler/mod.rs::handle_request` |
+| IPC handlers | `core/daemon/src/handler/activity.rs` |
+| Daily prune loop | `core/daemon/src/loops.rs::activity_prune_loop` (spawned from `server.rs`) |
+| CLI subcommand tree | `core/cli/src/cli/mod.rs` + `commands/activity.rs` |
+| TUI modal state | `core/tui/src/app/state/modals.rs::ActivityModalState` |
+| TUI modal renderer | `core/tui/src/ui/activity_modal.rs` |
+| TUI diagnostics integration | `core/tui/src/app/state/diagnostics.rs` (`Activity` pane) |
+| Web bridge routes | `core/web/src/routes_v6.rs` under `extend_admin` (`/api/v1/admin/activity/*`) |
+| Web React surface | `clients/web/src/features/activity/{ActivityRoute.tsx,api.ts}` + `clients/web/src/routes/activity.tsx` |
+| Web diagnostics integration | `clients/web/src/features/diagnostics/{DiagnosticsRoute.tsx,EventsPanel.tsx,LogsPanel.tsx}` |
+| Config | `core/config/src/types.rs::ActivityConfig` + `ActivityRetentionConfig` |
+| PII audit + structural test | `core/daemon/tests/integration/activity_invariants.rs` |
 | Bench harness | `benches/user_activity.rs` |
 
 ## Capture seam — why one place, what flows through it
@@ -126,14 +126,14 @@ Compaction lives inside the worker. The cache is a small per-process `HashMap<(a
 
 Whenever someone adds a new `Request` variant, you have two options:
 
-1. **It's user-intent worth logging.** Add an explicit arm in `crates/daemon/src/activity/mapper.rs`. Pick the action token from the canonical taxonomy (`<noun>.<verb>`, snake_case, present tense, paired verbs for inverses). Pick `target_kind`/`target_id` if applicable. Build `context_json` honoring the size and PII rules below. Then add the action to `tier.rs` so it doesn't fall into the `Standard` default if you wanted a different tier.
+1. **It's user-intent worth logging.** Add an explicit arm in `core/daemon/src/activity/mapper.rs`. Pick the action token from the canonical taxonomy (`<noun>.<verb>`, snake_case, present tense, paired verbs for inverses). Pick `target_kind`/`target_id` if applicable. Build `context_json` honoring the size and PII rules below. Then add the action to `tier.rs` so it doesn't fall into the `Standard` default if you wanted a different tier.
 2. **It's a getter / poll / internal.** Do nothing. The catch-all `_ => None` arm logs a `tracing::debug!` and skips. If you want a compile-time signal, add a unit test in `mapper.rs` that asserts `map_request(&Request::YourNewVerb { … }, …)` returns `None`.
 
 A new action token also needs:
 
 - An entry in the canonical action catalog (now collapsed into the user-facing guide at `site/.../guides/activity-log.md`; if it's important enough to surface to users, document it there).
-- A formatter in `apps/web/src/features/activity/ActivityRoute.tsx` if the default JSON.stringify isn't readable.
-- A replay template in `crates/daemon/src/commands/activity.rs::describe_group` if it belongs in narrative output.
+- A formatter in `clients/web/src/features/activity/ActivityRoute.tsx` if the default JSON.stringify isn't readable.
+- A replay template in `core/cli/src/commands/activity.rs::describe_group` if it belongs in narrative output.
 
 ### Context-JSON discipline (codified in recorder)
 
@@ -160,7 +160,7 @@ Never store: OAuth tokens, refresh tokens, password hashes, attachment bytes, fu
 | `standard` | searches, snippet inserts, thread reads, attachment views | 90 days | Mid-value. Matches `event_retention_days` default for symmetry. |
 | `important` | mail mutations, sends, account changes, rule edits, redactions, retention prunes | 365 days | Permanent record of state-changing actions. |
 
-Three knobs is the right number. Two collapses ephemeral and standard into noise; four is decision paralysis. The retention windows aren't arbitrary — they map to common "how far back would I look?" intervals (a month, a quarter, a year). If you want different defaults, change `crates/config/src/types.rs::ActivityRetentionConfig::default` and the docs that mention the defaults (search for "30 / 90 / 365" across `site/`).
+Three knobs is the right number. Two collapses ephemeral and standard into noise; four is decision paralysis. The retention windows aren't arbitrary — they map to common "how far back would I look?" intervals (a month, a quarter, a year). If you want different defaults, change `core/config/src/types.rs::ActivityRetentionConfig::default` and the docs that mention the defaults (search for "30 / 90 / 365" across `site/`).
 
 If you add a new top-level action prefix that doesn't fit existing buckets, decide its tier *before* shipping. The default for unknown actions is `Standard`. That's safe for most cases but wrong for, say, a `bulk_*` family — those usually belong in `important`.
 
@@ -177,7 +177,7 @@ If you add a new top-level action prefix that doesn't fit existing buckets, deci
 
 The activity surface in the TUI lives in two places:
 
-1. **Modal** (`g Y` chord from any screen): `crates/tui/src/ui/activity_modal.rs` + `ActivityModalState`. Read-only browser of the last 24h. Pause toggle, but no redact — destructive ops flow through the CLI in v1.
+1. **Modal** (`g Y` chord from any screen): `core/tui/src/ui/activity_modal.rs` + `ActivityModalState`. Read-only browser of the last 24h. Pause toggle, but no redact — destructive ops flow through the CLI in v1.
 2. **Diagnostics pane**: `DiagnosticsPaneKind::Activity` in the existing diagnostics six-pane layout. Same data, different framing — diagnostics is for "something's broken, what was I doing?".
 
 Both consume the same `ListActivity` IPC. Refetch is opt-in via `r` in the diagnostics page; the modal refetches on open and on pause toggle. Don't add an auto-poll — the TUI is keyboard-driven and pollers fight with vim-style navigation.
@@ -188,16 +188,16 @@ The `/` key in the diagnostics page enters live-search mode for the focused pane
 
 The web app has two activity surfaces:
 
-1. **`/activity`** — the dedicated browser route. `apps/web/src/routes/activity.tsx` → `features/activity/ActivityRoute.tsx`. `ActivityBrowser` is the reusable inner component; `ActivityRoute` is the page wrapper. We extracted the browser so the Diagnostics tab can embed it without duplicating filter logic.
+1. **`/activity`** — the dedicated browser route. `clients/web/src/routes/activity.tsx` → `features/activity/ActivityRoute.tsx`. `ActivityBrowser` is the reusable inner component; `ActivityRoute` is the page wrapper. We extracted the browser so the Diagnostics tab can embed it without duplicating filter logic.
 2. **`/diagnostics`** Activity tab — tabbed layout: Overview / Logs / Events / Activity. Same `ActivityBrowser` embedded with `embedded` prop to suppress the outer header.
 
 The Diagnostics page got a similar treatment for logs and events: `LogsPanel` and `EventsPanel` are rich filtering panels with category dropdowns, free-text search, level filters, paging, and (logs only) live-tail with pause. They consume new bridge routes `/events/count` and `/events/categories` for pagination and dropdown population respectively.
 
-The bridge dispatch is a thin proxy — no transformation in Rust. The OpenAPI snapshot at `crates/web/src/snapshots/mxr_web__tests__openapi_spec_summary.snap` is generated; if you add types to `ResponseData`, the snapshot will drift and the test will tell you. Accept the new snapshot.
+The bridge dispatch is a thin proxy — no transformation in Rust. The OpenAPI snapshot at `core/web/src/snapshots/mxr_web__tests__openapi_spec_summary.snap` is generated; if you add types to `ResponseData`, the snapshot will drift and the test will tell you. Accept the new snapshot.
 
 The Activity list and count routes read their filter from the raw query string through one parser (`ActivityListQuery::parse`), so the two routes can't apply different filters. A list filter reaches it as repeated keys (`source=cli&source=web`), comma-separated values (`source=cli,web`) or the legacy bracket form (`source[0]=cli`); all three map to the same `ActivityFilter`. A source or tier name the bridge can't resolve is a 400 rather than an unfiltered result, and every `ClientKind` the recorder writes (`human`, `tui`, `cli`, `script`, `web`, `daemon`, `agent`, `mcp`, `assistant`) parses back through `ClientKind::from_str`.
 
-TanStack Router uses file-based routing. `apps/web/src/routes/activity.tsx` is the route file; the `routeTree.gen.ts` is generated by `vite build`. Don't hand-edit `routeTree.gen.ts`.
+TanStack Router uses file-based routing. `clients/web/src/routes/activity.tsx` is the route file; the `routeTree.gen.ts` is generated by `vite build`. Don't hand-edit `routeTree.gen.ts`.
 
 ## Privacy — three control layers and one trap
 
@@ -248,7 +248,7 @@ The compaction cache is per-process. Daemon restart drops it. That's fine — th
 | `mxr::commands::activity` tests (11) | Duration parsing, recall grammar, replay grouping | Yes |
 | `mxr_tui::activity_modal` state tests (5) | Pure state machine — open, select, clamp, close | Yes |
 | `cli_help` snapshots (15) | Snapshot the user-facing help text. Drift means user docs are now wrong | Accept the snapshot when you change a flag intentionally; do not delete the test |
-| `activity_invariants` integration (2) | **PII audit** (no forbidden keys ever appear) and **structural single-writer** (no code path outside `crates/daemon/src/activity/` calls `record_activity` or writes to `user_activity`) | Absolutely — these are the privacy gates |
+| `activity_invariants` integration (2) | **PII audit** (no forbidden keys ever appear) and **structural single-writer** (no code path outside `core/daemon/src/activity/` calls `record_activity` or writes to `user_activity`) | Absolutely — these are the privacy gates |
 
 The structural test reads the workspace as text. If you split the activity module, update the allow-list in the test. If a legitimate new path needs to write to `user_activity` (it shouldn't, but if), add it explicitly with a comment explaining why.
 
@@ -257,10 +257,10 @@ The structural test reads the workspace as text. If you split the activity modul
 These appear in `STATUS.md`-style checklists but the actual gates are tests and code-review discipline:
 
 1. Activity write failures never propagate to user-facing actions. Tested by recorder unit tests; enforced by `Recorder::record` swallowing errors.
-2. Source enum is set correctly on every IPC request. Verified at the four client construction sites: `crates/tui/src/ipc.rs` → `Tui`, `crates/web/src/ipc.rs` → `Web`, `crates/daemon/src/ipc_client.rs` → `Cli`, daemon-synthesized markers → `Daemon`.
+2. Source enum is set correctly on every IPC request. Verified at the four client construction sites: `core/tui/src/ipc.rs` → `Tui`, `core/web/src/remote_browser.rs` → `Web`, `core/cli/src/ipc_client.rs` → `Cli`, daemon-synthesized markers → `Daemon`.
 3. Heartbeats / polls / internal getters are not logged. Tested by `ping_produces_no_activity` in the mapper tests.
 4. No credential material ever lands in `context_json`. Tested by the PII audit integration test.
-5. Only `crates/daemon/src/activity/` writes to `user_activity`. Tested by the structural single-writer integration test.
+5. Only `core/daemon/src/activity/` writes to `user_activity`. Tested by the structural single-writer integration test.
 
 If you have to break #5 for a feature that genuinely belongs outside `activity/`, that's the signal to revisit the module boundary, not to relax the test.
 
@@ -284,15 +284,15 @@ When adding new behavior:
 - [ ] If the schema changes, mind the 4 KiB context-json cap and the WAL behavior. Add a migration; don't try to evolve existing rows in place.
 - [ ] If a new IPC verb queries the table, make sure it can't bypass the `redacted` filter unless `include_redacted=true` is explicit. We accidentally exposed redacted rows in the first export-handler draft; the test in `redact_excluded_from_default_list` (in storage tests) catches that.
 - [ ] If the TUI gains a new pane, register it in `DiagnosticsPaneKind::next()/prev()`, `all_panes()`, `pane_label()`, scroll offset accessors, and `summary_lines` / `pane_lines`. Then re-snapshot the diagnostics-page test.
-- [ ] If the web gains a new bridge route, add it to `extend_admin` (or the appropriate router), regenerate the OpenAPI snapshot, and add a typed client in `apps/web/src/features/activity/api.ts`.
-- [ ] If the CLI gains a new subcommand, regenerate `crates/daemon/tests/integration/snapshots/integration__cli_help__*.snap` and the published reference page (`cd site && npm run generate`).
+- [ ] If the web gains a new bridge route, add it to `extend_admin` (or the appropriate router), regenerate the OpenAPI snapshot, and add a typed client in `clients/web/src/features/activity/api.ts`.
+- [ ] If the CLI gains a new subcommand, regenerate `core/daemon/tests/integration/snapshots/integration__cli_help__*.snap` and the published reference page (`cd site && npm run generate`).
 
 When changing existing behavior:
 
 - [ ] Don't break the `(ts DESC, id DESC)` cursor invariant. Anything that changes ordering breaks pagination under concurrent writes.
 - [ ] Don't change the tombstone semantics. Redacted rows must keep audit columns and drop `context_json`. Anything else breaks the "scrub but provable" property.
 - [ ] Don't add automatic recovery for redacted rows. See the "Privacy" section's trap warning.
-- [ ] Don't move writes outside `crates/daemon/src/activity/`. The single-writer test will catch it; the structural property is what users trust.
+- [ ] Don't move writes outside `core/daemon/src/activity/`. The single-writer test will catch it; the structural property is what users trust.
 - [ ] Don't make pause/resume markers themselves redactable in the same `clear`/`redact` call. They land *after* the redact completes for a reason — the user needs to be able to see what was redacted, even if not what was inside it.
 
 ## Test verification commands

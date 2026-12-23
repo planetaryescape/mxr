@@ -122,7 +122,7 @@ The web app, the TUI, the CLI and the assistant are one product:
 - **Same words.** Mode names, verbs (done here, later, let go, tick off), reasons and error sentences come from the daemon (`GetModeGuide`, the reason strings, readouts), so a reason reads the same in `mxr todo --format json`, the TUI row and the web row.
 - **Same keys.** The keymap parity test (`keymapParity.test.ts`) stays the gate; the lamp is the TUI's cursor.
 - **Same states.** Working, waiting on you, done, failed mean the same in the web assistant, the TUI pane and `mxr assistant show`.
-- **Same light.** The TUI already has one cursor and a dim/bright palette (`crates/tui/src/theme.rs`); its theme follows the same tiers ([27](27-web-design-system.md#colour)).
+- **Same light.** The TUI already has one cursor and a dim/bright palette (`core/tui/src/theme.rs`); its theme follows the same tiers ([27](27-web-design-system.md#colour)).
 
 ### The system's own state
 

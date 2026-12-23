@@ -11,7 +11,7 @@ SQLite expires a statement in `sqlite3_clear_bindings` when the planner marked a
 ## Evidence
 
 - A sample of `classify_eval_full` (macOS `sample`, 200 s): on the SQLite worker thread, `sqlite3Reprepare` had 5,076 samples and `sqlite3VdbeExec` had 3,755. `sqlite3_prepare_v3` had 60, so the statement cache worked. Across all threads, re-preparing was about 21% of the active samples.
-- `sqlite3_stmt_status(SQLITE_STMTSTATUS_REPREPARE)` on the test's connection: 6,535 re-prepares in 39,088 runs. The worst statements re-prepared on every run, for example `ASKS_FOR_MESSAGES` in `crates/store/src/asks.rs` (3,157 of 3,157) and the asks expiry `UPDATE todos` in `crates/store/src/asks_todos.rs` (2,145 of 2,145).
+- `sqlite3_stmt_status(SQLITE_STMTSTATUS_REPREPARE)` on the test's connection: 6,535 re-prepares in 39,088 runs. The worst statements re-prepared on every run, for example `ASKS_FOR_MESSAGES` in `core/store/src/asks.rs` (3,157 of 3,157) and the asks expiry `UPDATE todos` in `core/store/src/asks_todos.rs` (2,145 of 2,145).
 - A ctypes test against a migrated schema (`mxr-store`'s `create_db` example, SQLite 3.54.1): the same statements re-prepared on every run only when `sqlite3_clear_bindings` ran between runs.
 - With a temporary switch that skipped `clear_bindings`, the `classify_eval_full` generated-demo test ran with 16% fewer instructions retired (133.6e9 to 112.6e9, three alternating runs each, `/usr/bin/time -l`).
 

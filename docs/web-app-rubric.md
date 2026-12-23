@@ -2,8 +2,8 @@
 
 What "great" means for the mxr web app, written so each line can be checked
 against the running app rather than argued about. Use it to score a change, to
-decide what to fix next, and to review PRs that touch `apps/web` or
-`crates/web`.
+decide what to fix next, and to review PRs that touch `clients/web` or
+`core/web`.
 
 The bar is the best keyboard-first mail clients (Superhuman, Mimestream,
 Fastmail, mutt/aerc for the power user), adjusted for what mxr is: local-first,
@@ -186,7 +186,7 @@ against the FakeProvider demo daemon at 1440 and 900 px.
 
 ## Re-score: 2026-09-27, branch `feat/web-app-parity`
 
-Scored from the Playwright suite against the FakeProvider daemon (`apps/web/e2e`,
+Scored from the Playwright suite against the FakeProvider daemon (`clients/web/e2e`,
 71 specs, run twice in full) and a recorded journey at 1440 and 900 px. The
 pass bar was **not yet met** at first: every criterion is at 2 or better, but seven in
 sections 1 and 2 are at 2, not 3. What would move each one is in its row.

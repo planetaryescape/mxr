@@ -1,16 +1,16 @@
 # Daemon (outside the handlers)
 
-Paths are relative to `crates/daemon/`; a path that starts with `crates/` is relative to the repository root.
+Paths are relative to `core/daemon/`; a path that starts with `core/` is relative to the repository root.
 
 ### The CLI is its own crate, so a daemon edit does not recompile it
-**Chosen**: The command line lives in `mxr-cli` (`crates/cli`): the clap surface, every command, output, the IPC client facade, `--local-read`, `init_tracing` and the client half of daemon lifecycle (autostart, restart, recovery). `mxr-cli` never depends on the `mxr` package. The commands that need the daemon library in-process (foreground and `--stdio` daemons, the bug report body, doctor without a daemon, log purge cutoffs, backups, offline account repair, the `[llm.fallback]` check, API key cleaning) call it through the `DaemonHost` trait in `mxr-cli`, which the `mxr` binary implements in `src/cli_host.rs`. Code both sides need moved down: the daemon's socket, pid and identity files and `process_probe` to `mxr-client`, the text-log namespace to `mxr-config`, `terminal_text` to `mxr-core`, `classify_health`, `DoctorFindingInputs` and the shared operation names and caps to `mxr-protocol`, and the bug report body to `src/bug_report.rs`. Before the split a one-line daemon edit rebuilt about 40k lines of CLI with the rest of the library.
+**Chosen**: The command line lives in `mxr-cli` (`core/cli`): the clap surface, every command, output, the IPC client facade, `--local-read`, `init_tracing` and the client half of daemon lifecycle (autostart, restart, recovery). `mxr-cli` never depends on the `mxr` package. The commands that need the daemon library in-process (foreground and `--stdio` daemons, the bug report body, doctor without a daemon, log purge cutoffs, backups, offline account repair, the `[llm.fallback]` check, API key cleaning) call it through the `DaemonHost` trait in `mxr-cli`, which the `mxr` binary implements in `src/cli_host.rs`. Code both sides need moved down: the daemon's socket, pid and identity files and `process_probe` to `mxr-sdk`, the text-log namespace to `mxr-config`, `terminal_text` to `mxr-core`, `classify_health`, `DoctorFindingInputs` and the shared operation names and caps to `mxr-protocol`, and the bug report body to `src/bug_report.rs`. Before the split a one-line daemon edit rebuilt about 40k lines of CLI with the rest of the library.
 **Rejected**: The `mxr` library depending on `mxr-cli` for the pieces it shared with the CLI. A CLI edit would then rebuild the daemon library, and the daemon would carry CLI code again. A global host the CLI looks up instead of a passed `&dyn DaemonHost`: it hides which commands reach into the daemon and fails at run time, not compile time.
-**Where**: `crates/cli/src/host.rs`, `DaemonHost`; `src/cli_host.rs`, `LibraryHost`; `src/main.rs`; `crates/client/src/daemon_process.rs`.
+**Where**: `core/cli/src/host.rs`, `DaemonHost`; `src/cli_host.rs`, `LibraryHost`; `src/main.rs`; `sdks/rust/src/daemon_process.rs`.
 
 ### A dedicated runtime lock plus Tantivy's idle lock keep daemons exclusive across versions
 **Chosen**: `AppState::new` acquires `.mxr-daemon.lock` (mode `0600`, symlink-rejected) before touching the socket file, and `SearchIndex` holds Tantivy's `INDEX_WRITER_LOCK` (`.tantivy-writer.lock`) continuously — via a zero-memory `DirectoryLock` while idle and via the 1-thread 15 MiB `IndexWriter` while writing — releasing the writer after 30 s idle (`ReloadPolicy::Manual`). Holding both locks guarantees that old daemons (which only check `.tantivy-writer.lock`) and new daemons cannot coexist against the same profile, even while the writer is idle. `doctor` probes `.mxr-daemon.lock` and `.tantivy-writer.lock` directly without opening a `SearchIndex`.
 **Rejected**: Holding a permanent 50 MiB Tantivy `IndexWriter` solely as the process lock, dropping `.tantivy-writer.lock` while idle (allowed cross-version `--stdio` overlap), or removing a "stale" socket first.
-**Where**: `crates/store/src/workspace_lease.rs`, `acquire_daemon_lock`, `is_daemon_locked`; `src/state.rs`, `AppState::new`; `crates/search/src/index.rs`, `crates/search/src/service.rs`; `crates/cli/src/commands/doctor.rs`, `probe_index_lock`.
+**Where**: `core/store/src/workspace_lease.rs`, `acquire_daemon_lock`, `is_daemon_locked`; `src/state.rs`, `AppState::new`; `core/search/src/index.rs`, `core/search/src/service.rs`; `core/cli/src/commands/doctor.rs`, `probe_index_lock`.
 
 ### The daemon finds out that Raycast opened from the macOS window list
 **Chosen**: When the mxr extension is installed, the daemon reads the list of on-screen windows once a second. A Raycast window above the normal level that was not there at the last look counts as an opening, and it wakes the sync loop of each account that is not backing off. At most one opening counts every ten seconds. The comparison uses window numbers, because a Raycast Notes window can float for hours. Raycast tells extensions nothing when it opens, so the extension cannot do this for a person who has no widget. The window list gives the app name, number and level without Screen Recording permission (checked on macOS 27.0.1 with Raycast 2.16.2).
@@ -45,47 +45,47 @@ Paths are relative to `crates/daemon/`; a path that starts with `crates/` is rel
 ### The CLI never kills or unlinks on a pid it cannot still prove is the daemon
 **Chosen**: Daemon identity is checked twice (verification, then a re-check just before SIGTERM, and again before SIGKILL after the graceful-exit wait), because the pid may be recycled in each window. A record that names another pid or profile rejects the pid file outright. With no record (an older daemon) the check falls back to argv. A `ps` that will not answer is "no evidence", not a rejection, in both phases. Same-second start times (`lstart` has one-second resolution) fall back on the rest of the evidence. A scan-sourced pid was identified by profile alone, so the profile must hold again: an unreadable environment rejects.
 **Rejected**: Treating silence as rejection (it stranded live daemons: pid file cleared, successor spawned, successor dies on the index lock). Using the argv `daemon` subcommand check alone (a neighbouring profile's daemon passes it). Restarting one of two live daemons for a profile (it just picks a side).
-**Where**: `crates/cli/src/server.rs`, `still_the_same_process`, `pid_file_verdict`, `live_daemon_pid`, `fallback_live_daemon_pid_without_pid_file`, `recover_broken_running_daemon`; `crates/client/src/process_probe.rs`.
+**Where**: `core/cli/src/server.rs`, `still_the_same_process`, `pid_file_verdict`, `live_daemon_pid`, `fallback_live_daemon_pid_without_pid_file`, `recover_broken_running_daemon`; `sdks/rust/src/process_probe.rs`.
 
 ### The pre-signal re-check does not weigh the `--instance` name
 **Chosen**: Verification may reject on the instance heuristic because a rejection falls through to the `ps` scan, which can adopt the daemon by canonical executable and environment. The re-check cannot: its "no" goes straight to clearing the pid file and unlinking the socket of a daemon never signalled. `--instance` is a marker the daemon discards, so it is not worth that.
 **Rejected**: One shared check for both phases (it made them disagree and one transient `ps` failure stranded a live daemon).
-**Where**: `crates/cli/src/server.rs`, `still_the_same_process` and its tests.
+**Where**: `core/cli/src/server.rs`, `still_the_same_process` and its tests.
 
 ### Recovery re-probes before it blames a losing successor
 **Chosen**: If another client's replacement binds the socket first, the successor spawned here loses the index lock and exits fast. Before reporting failure, recovery re-probes, because losing that race proves the replacement is alive. A late recovery must not unlink the files a live replacement wrote. A daemon answering on our socket is never restarted, whichever pid the earlier scan found. Someone else's replacement is judged by the same live-socket check as every other path.
 **Rejected**: Reporting the successor's exit as a failure (it sends the user to debug a daemon that is running).
-**Where**: `crates/cli/src/server.rs`, `recover_broken_running_daemon`.
+**Where**: `core/cli/src/server.rs`, `recover_broken_running_daemon`.
 
 ### Restart and maintenance shutdown wait for the old process, not only its socket
 **Chosen**: The old pid is captured before shutdown clears the pid file. The wait has two phases: socket gone (the daemon unlinks it at the very end of shutdown), then process gone for up to drain 5s plus runtime tasks 5s. Spawning the successor inside that window loses a race against the old daemon's cleanup. `reset --hard` relies on the daemon being fully gone before it mutates shared state.
 **Rejected**: Treating socket-gone as done (it caused the `reset_cli` flake).
-**Where**: `crates/cli/src/server.rs`, `restart_daemon_process`, `shutdown_daemon_for_maintenance`.
+**Where**: `core/cli/src/server.rs`, `restart_daemon_process`, `shutdown_daemon_for_maintenance`.
 
 ### A daemon that a service manager runs is restarted through that manager
 **Chosen**: before a client restarts or recovers a daemon, it asks who runs it. On Linux the daemon is a systemd service when `SYSTEMD_EXEC_PID` in its environment equals its own pid; its cgroup names the unit. When the client cannot read the daemon's environment (another user's process), it asks systemd for the unit's `MainPID` instead. The client restarts a user unit with `systemctl --user restart <unit>`; a system unit needs root, so the client fails with the `sudo` command. On macOS `launchctl list` maps the pid to a job label, and the client runs `launchctl kickstart -k <domain>/<label>`. Before it sends the restart, it verifies the recorded profile, process start time and service owner. If the PID file contradicts the daemon identity, the client stops before sending a shutdown request. It waits for a daemon with a new pid and checks that its build matches. This applies only to a running daemon that the service manager owns: when the service is stopped, a client without `MXR_DAEMON_AUTOSTART=off` starts its own daemon as before. "Same binary" means the service's command (`argv[0]`) and the client's executable resolve to the same file. If the service's command resolves to a different binary than the client, a restart would bring back the same build: the client keeps that daemon when the IPC protocol matches, and fails with an explanation when it does not.
 **Rejected**: stopping the service's daemon and spawning one from the client. The service manager then starts its own copy, finds the socket taken, and fails in a loop. Relying on `MXR_DAEMON_AUTOSTART=off` alone (every shell, script and agent has to set it). `INVOCATION_ID` as the signal (shells started from systemd units inherit it). Comparing the running daemon's executable (`/proc/<pid>/exe`, or the path in its build id) with the client's: after a Homebrew upgrade it still points at the old Cellar path, so the check would never restart. The service's command is the `bin/mxr` symlink, which resolves to the new build.
-**Where**: `crates/cli/src/service_manager.rs`; `crates/cli/src/server.rs`, `restart_daemon_process`, `recover_broken_running_daemon`, `ensure_current_daemon_matches_binary`.
+**Where**: `core/cli/src/service_manager.rs`; `core/cli/src/server.rs`, `restart_daemon_process`, `recover_broken_running_daemon`, `ensure_current_daemon_matches_binary`.
 
 ### A service daemon takes over from a client-started daemon
 **Chosen**: when a daemon that a service manager owns starts, it looks for this profile's running daemon. If that daemon has `MXR_DAEMON_CLIENT_AUTOSTART` in its environment, the service daemon sends it SIGTERM, waits up to 15 seconds, sends SIGKILL if the process is unchanged, and starts as usual once that process has exited. If it has not exited 2 seconds after SIGKILL, startup fails. The other daemon must be proven ours first: the profile's identity record has to name its pid, its start time and this profile. This closes the gap where a client starts a daemon while the service is stopped or waiting out `RestartSec`, and the service then fails in a loop on the socket and the search-index lock. It also covers clients from older builds, which still spawn a daemon in that gap.
 **Rejected**: a client that starts the service instead of spawning its own daemon. The client does not know the unit name or label while no daemon runs, and older clients would keep the gap open. Taking over from a daemon started by hand (`mxr daemon --foreground`): that is a deliberate choice, so the service still fails until the user stops it. Taking over when the other daemon's environment cannot be read.
-**Where**: `crates/cli/src/server/service_takeover.rs`, `take_over_from_client_daemon`; called from `crates/cli/src/lib.rs` before the `daemon` command starts the daemon.
+**Where**: `core/cli/src/server/service_takeover.rs`, `take_over_from_client_daemon`; called from `core/cli/src/lib.rs` before the `daemon` command starts the daemon.
 
 ### Autostart waits past the normal window while the child lives
 **Chosen**: A dead child fails fast with the log tail. A live one keeps getting time, because startup after an upgrade runs migrations, WAL recovery or an index rebuild before the socket binds. Autostarted daemons detach so SIGHUP from a shell does not stop them.
 **Rejected**: Declaring failure at the window, which tempts the user or a wrapper into a second daemon against a half-migrated store.
-**Where**: `crates/cli/src/server.rs`, `spawn_daemon_process`.
+**Where**: `core/cli/src/server.rs`, `spawn_daemon_process`.
 
 ### Local lifecycle management applies only to local daemon targets
 **Chosen**: Autostart, stale-socket probes and pid-file recovery run only for the default local socket. `tcp://` and `cmd://` values in `MXR_DAEMON_ADDR` and saved paired remotes own their reachability, so the daemon's own bind falls back to the default socket path and the TUI never probes the local socket for them. A degraded status answered by a live ping is enough to launch the TUI. Destructive `reset` probes the same socket the daemon binds, and fails on a malformed `MXR_DAEMON_ADDR`.
 **Rejected**: Probing the bare per-instance path (reset could call a live daemon stopped and delete its state). Spawning or ping-blocking on remote targets.
-**Where**: `crates/cli/src/server.rs`, `ensure_daemon_running`, `ensure_daemon_supports_tui`; `crates/cli/src/commands/reset.rs`, `discover_reset_context`; `crates/cli/src/commands/doctor.rs`.
+**Where**: `core/cli/src/server.rs`, `ensure_daemon_running`, `ensure_daemon_supports_tui`; `core/cli/src/commands/reset.rs`, `discover_reset_context`; `core/cli/src/commands/doctor.rs`.
 
 ### Account repair talks only to a local daemon, otherwise writes disk directly
 **Chosen**: `repair_account` probes only the local unix socket. A running local daemon is the secrets store's single writer, and doing the write there also reloads its cached credential. With no local daemon, the in-process disk-first write runs.
 **Rejected**: Going through the `MXR_DAEMON_ADDR` connector (a `tcp://` value would ship local credentials to a remote daemon, a `cmd://` value would spawn a process).
-**Where**: `crates/cli/src/commands/accounts.rs`, `repair_account`; test in `tests/integration/accounts_repair_cli.rs`.
+**Where**: `core/cli/src/commands/accounts.rs`, `repair_account`; test in `tests/integration/accounts_repair_cli.rs`.
 
 ### Credentials resolve lazily and disk-first, and a bad one degrades one account
 **Chosen**: IMAP and SMTP secrets resolve at connect, sync or send time, never at construction. A bad or unreadable secret makes that account unhealthy, and boot continues. Disk is read first. A keychain hit mirrors to disk and an empty keychain value counts as absent. `MXR_KEYCHAIN=off` makes disk the only source and a miss final.
@@ -150,32 +150,32 @@ Paths are relative to `crates/daemon/`; a path that starts with `crates/` is rel
 ### Demo seeding is judged by the store's own count and the account's progress, not one reading
 **Chosen**: The wait keeps the last usable reading as its fingerprint. A failed poll feeds that reading back, so every non-advancing shape (all failing, alternating, two failure modes) hits the same stall clock. A daemon error stops the wait, a transport failure reconnects, a degraded snapshot waits without reconnecting. Failure is checked before completion, because a failed pass clears `sync_in_progress` and `last_synced_count` keeps the last good page. The stored message count is the finish line when the sync lands inside the same second as the startup sync. Account progress inside a page counts as movement.
 **Rejected**: Trusting `sync_in_progress` after a transport error, resetting the clock on failures, using `last_synced_count` across reruns.
-**Where**: `crates/cli/src/commands/demo.rs`, `wait_for_demo_sync`, `wait_for_seeded_count`, `sync_demo_account`.
+**Where**: `core/cli/src/commands/demo.rs`, `wait_for_demo_sync`, `wait_for_seeded_count`, `sync_demo_account`.
 
 ### `mxr sync --wait` compares errors against a baseline taken before the trigger
 **Chosen**: The daemon acks at once, so a failed sync leaves an idle account with an error that looks like an old one. The pre-trigger error is the baseline. `None` means no reading, never an empty baseline, which would make every old error look new. Polling continues through stalled or degraded status reads, and the progress line prints only when the text changes.
 **Rejected**: Judging failure by `last_error` alone.
-**Where**: `crates/cli/src/commands/sync_cmd.rs`, `run`.
+**Where**: `core/cli/src/commands/sync_cmd.rs`, `run`.
 
 ### The demo runs beside the real profile and leaves a marker before the slow prewarms
 **Chosen**: Demo config moves default bridge ports. The sticky marker lives outside the demo data dir and is written before prewarms, so a Ctrl-C during a long prewarm still leaves a usable demo. The semantic reindex runs on its own connection with `force: false`, watched by counters, and a rejection is reported at once.
 **Rejected**: Marker after prewarm; blocking on a half-hour reindex call.
-**Where**: `crates/cli/src/commands/demo.rs`, `run`, `ensure_demo_config`, `prewarm_demo_runtime`, `await_semantic_prewarm`.
+**Where**: `core/cli/src/commands/demo.rs`, `run`, `ensure_demo_config`, `prewarm_demo_runtime`, `await_semantic_prewarm`.
 
 ### Long-running CLI requests use the no-deadline path
 **Chosen**: Deliveries backfill, draft eval, doctor and semantic rebuilds, and compose assist call `request_with_events`, which has no timeout, because each can run for minutes and exceeds the 120s cap (#179). Progress goes to stderr so stdout stays clean. An older daemon rejects the new request instead of replaying mail.
 **Rejected**: The default IPC timeout.
-**Where**: `crates/cli/src/commands/deliveries.rs`, `draft.rs`, `doctor.rs`, `semantic.rs`, `compose_assist.rs`.
+**Where**: `core/cli/src/commands/deliveries.rs`, `draft.rs`, `doctor.rs`, `semantic.rs`, `compose_assist.rs`.
 
 ### `mxr daemon` byte pipe: every exit path terminates the process explicitly
 **Chosen**: Upstream (stdin to socket) and downstream (socket to stdout) run separately. Downstream is the lifetime anchor and its errors are not normalised; upstream socket errors after the daemon left are. When the daemon closes, the result returns without waiting on upstream, whose stdin read is parked in an uncancellable blocking read. After piping starts there is no `?`, because a normal return would hang runtime shutdown.
 **Rejected**: A single joined pump (hangs on the stdin read).
-**Where**: `crates/cli/src/commands/daemon.rs`, `run`, `pump_upstream`.
+**Where**: `core/cli/src/commands/daemon.rs`, `run`, `pump_upstream`.
 
 ### Concurrent writers: the CLI holds the config lock from read to write
 **Chosen**: The running daemon also saves config, so the CLI holds the file lock across read and write. In-process writers come first, then the file lock, always in that order. A fallback `mxr` cannot use is left out so the rest of `[llm]` (including turning AI off) still applies, and `mxr llm status` explains.
 **Rejected**: Last-writer-wins; failing the whole change over one unusable fallback.
-**Where**: `crates/cli/src/commands/config.rs`, `run`, `apply_llm_change_to_running_daemon`; `src/state.rs`, config update and `sync_llm_from_disk`.
+**Where**: `core/cli/src/commands/config.rs`, `run`, `apply_llm_change_to_running_daemon`; `src/state.rs`, config update and `sync_llm_from_disk`.
 
 ### Wire-protocol framing: separate halves, queued events first, canned replies for what cannot be framed
 **Chosen**: `serve_client_connection` uses framed read and write halves, not `Framed::split()`, because `SplitSink` defers `encode` to the next flush and would put encode failures back on the flush path. Events queued before a response go out before it (this arm outranks the event arm), so a CLI that stops at the response sees them. An unframeable response (usually past the codec cap) gets an error reply, not a hang-up. An event too big for a frame is dropped and the client resyncs, since dropping the connection also loses the in-flight response. The first frame a lagged client sees is the resync signal.
@@ -190,7 +190,7 @@ Paths are relative to `crates/daemon/`; a path that starts with `crates/` is rel
 ### Bridge: loopback only, stable port, no managed bridge when the port is taken
 **Chosen**: Daemon-hosted serving is loopback-only until remote bridge TLS, token distribution and Host/CORS policy are a validated product decision. If the preferred port is busy the daemon runs without its managed bridge and `mxr web` reports the conflict with process-owner diagnostics. A cached port that stops answering is cleared and the configured port is checked next. The web sign-in code is never printed in a URL.
 **Rejected**: Binding non-loopback; picking a random port (the local URL must stay stable); printing the coded URL.
-**Where**: `src/bridge.rs`, `spawn_bridge_loop`; `src/server.rs`; `crates/cli/src/commands/web.rs`.
+**Where**: `src/bridge.rs`, `spawn_bridge_loop`; `src/server.rs`; `core/cli/src/commands/web.rs`.
 
 ### Activity recording keeps counts and ids, never content
 **Chosen**: The mapper records kind and counts for compose, ids and counts for reading and highlights, and nothing for records (amounts, references, account numbers) until the catalog has an ids-and-counts shape. Previews are not activities. No wildcard arm, so a new `Request` variant breaks the daemon unit tests until it is logged or skipped on purpose. Pause drops entries silently. The cache evicts the lowest `ts`.
@@ -200,7 +200,7 @@ Paths are relative to `crates/daemon/`; a path that starts with `crates/` is rel
 ### Logging never captures secrets, and logging setup cannot block config recovery
 **Chosen**: async-imap and tungstenite are filtered out of both log sinks at TRACE because they log LOGIN passwords, message bodies and paired credentials. Tracing init does not load config strictly, so `mxr config` can open bad TOML. The logger's config read does not use `load_config` (its missing-file DEBUG event would re-enter the writer). Errors from parsing the LLM keys file never name its contents. Log reads do not initialise or rotate the files they read, and a purge does not hold the archive lock across a database wait.
 **Rejected**: Default dependency log levels; recursive config loading in the writer.
-**Where**: `crates/cli/src/lib.rs`, `safe_dependency_log`, `init_tracing`; `crates/config/src/logging.rs`; `crates/cli/src/commands/logs.rs`; `src/llm_keys.rs`.
+**Where**: `core/cli/src/lib.rs`, `safe_dependency_log`, `init_tracing`; `core/config/src/logging.rs`; `core/cli/src/commands/logs.rs`; `src/llm_keys.rs`.
 
 ### Config-driven providers: setup first, then the address registry; every restart owes reconciliation
 **Chosen**: The registry is built after provider setup inserts configured accounts, so the first sync sees primaries. It starts empty (direction reads Unknown). Repair debt lives in memory, so a restart marks every stored account as owing a reconciliation on its next pass. Config-only accounts get the colour and tag insertion will store, in key order, with configured tags reserved. A pass that cannot get a current address set classifies Unknown.
@@ -210,22 +210,22 @@ Paths are relative to `crates/daemon/`; a path that starts with `crates/` is rel
 ### Status degrades honestly: no readings print unknown, not zero
 **Chosen**: A degraded snapshot prints "unknown" where the daemon sent filler zeros, empties `sync_statuses` so the health class cannot read healthy, but still reports the version fields read without the database. A count with `total` falls back to the sample size for older daemons that never send `total`.
 **Rejected**: Printing filler values with a contradicting note.
-**Where**: `crates/cli/src/commands/status.rs`, `render_status`; `crates/protocol/src/types.rs`, `classify_health`; `crates/cli/src/commands/events.rs`, `render_event`.
+**Where**: `core/cli/src/commands/status.rs`, `render_status`; `core/protocol/src/types.rs`, `classify_health`; `core/cli/src/commands/events.rs`, `render_event`.
 
 ### Mutations and compose: what the CLI refuses and what it only warns about
 **Chosen**: An HTML body never opens `$EDITOR` (round-tripping it through markdown destroys the markup). An unresolved reference is a warning. `--draft` is computed locally as "not sending" instead of relying on clap's conflict. Draft files go to the 0700 scratch dir with 0600 perms. Selection de-duplicates threads keeping the newest message and over-fetches as a margin, capped. If `--first` and `--limit` both arrive, `--first` wins. Non-interactive confirmation refuses rather than guesses. Reply, forward and send previews carry a token so the daemon refuses a send if anything changed. Web sign-in codes stay out of URLs.
 **Rejected**: Opening the editor on HTML; world-readable temp files; unbounded over-fetch.
-**Where**: `crates/cli/src/commands/mutations/compose.rs`, `crates/cli/src/commands/selection.rs`, `crates/cli/src/commands/messages.rs`, `crates/cli/src/commands/labels.rs`.
+**Where**: `core/cli/src/commands/mutations/compose.rs`, `core/cli/src/commands/selection.rs`, `core/cli/src/commands/messages.rs`, `core/cli/src/commands/labels.rs`.
 
 ### CLI parsing: duration units are peeled by character
 **Chosen**: `parse_duration_ms` and `parse_duration_secs` take the last character, not the last byte, so a multibyte trailing character fails to match instead of panicking at `split_at`. Units are ASCII.
 **Rejected**: Byte slicing.
-**Where**: `crates/cli/src/commands/activity.rs`, `parse_duration_ms`; `crates/cli/src/commands/history.rs`, `parse_duration_secs`.
+**Where**: `core/cli/src/commands/activity.rs`, `parse_duration_ms`; `core/cli/src/commands/history.rs`, `parse_duration_secs`.
 
 ### Remote hosting stop and setup survive crashes
 **Chosen**: Setup persists the old receipt and the new intent before replacing a service file, so a crash on either side of the rename reconciles without adopting unrelated contents. A tagged daemon exiting during its own drain counts as a successful stop even if the final reply is lost. A hosting-only stop leaves local provider work running (launchd kills children in a stopped job's group). The daemon's socket and index lock stay the ownership arbiter.
 **Rejected**: Replacing the file first; requiring the final Shutdown reply.
-**Where**: `crates/cli/src/commands/serve/hosting.rs`, `setup`, `stop`; `crates/cli/src/commands/serve/runner.rs`.
+**Where**: `core/cli/src/commands/serve/hosting.rs`, `setup`, `stop`; `core/cli/src/commands/serve/runner.rs`.
 
 ### Test hygiene that encodes a decision
 **Chosen**: The activity invariants test scans from `CARGO_MANIFEST_DIR` (the workspace root, since the `mxr` package manifest is the root `Cargo.toml`) and skips build output, `node_modules` and dot-directories, because `.claude/worktrees/` holds full checkouts that would count another branch's edits. Demo CLI tests use a uniquely named binary so a developer's real demo daemon is never adopted. The reset test waits for the process to exit, not the socket.
@@ -260,21 +260,21 @@ Paths are relative to `crates/daemon/`; a path that starts with `crates/` is rel
 ### Semantic backend migration runs on active sync cycles without waiting for idle
 **Chosen**: When semantic search is enabled, `sync_loop_for_account` checks `state.semantic.needs_backend_migration()` after each successful sync pass and spawns `backfill_active_limited(200)` immediately when a backend upgrade is pending, without waiting for zero new messages or 30 idle minutes. Migration-triggered backfill does not itself reset `last_message_sync_at` (a pass that synced new messages still updates it before the migration check), keeping normal idle tracking accurate.
 **Rejected**: Gating backend migration on the 30-minute idle window, which starves busy mailboxes and leaves semantic search falling back to lexical ranking indefinitely after a `fastembed` upgrade.
-**Where**: `crates/daemon/src/loops.rs`, `sync_loop_for_account`.
+**Where**: `core/daemon/src/loops.rs`, `sync_loop_for_account`.
 
 ### Updates, delete fan-out, relationship reads and semantic delete rebuilds stay bounded
 **Chosen**: `Store::assessment_facets_for_messages`, `ask_freshness_for_messages` and `asks_for_messages` chunk IDs by `SQLITE_BIND_CHUNK` inside one read transaction and stream rows instead of buffering one `fetch_all` vector. `Store::mode_candidates`, `place_candidates`, `recent_from_senders`, `update_fact_inputs`, `recent_contact_messages` and `recent_user_voice_messages` stream rows one at a time. Direction previews count changes. Applying them keeps at most 512 changed IDs at a time in one transaction. Background writing profiles share the database permit with contact refreshes because each holds a reader for the full pass. They skip text processing below 20 eligible messages and retain IDs and metrics so the daemon can choose examples without holding up to 500 original and cleaned bodies. `update_fact_inputs` returns both `text_plain` and `text_html`, because senders often put a sign-in code in only one of them (D201). `facts_for` checks `update_body_message_ids` before loading stale bodies in batches of four. Each batch reads bodies and arrival times in one SQLite statement. Separate reads could see a new body with an old header date and cache the wrong expiry. Groups of 64 share a cache write. Sync computes facts for arrivals. The first Updates request fills gaps and reads history in groups of 100 senders. This can slow the first request after an upgrade, but avoids loading the entire inbox on every restart. `AccountKinds::load` materialises pending threads per chunk and reloads facets only for those pending threads. `drain_pending_forgets_coalesced` uses `ForgetDrainGate` on `AppState` so concurrent delete fan-outs coalesce into one active runner plus at most one follow-up pass, probes direct paths for up to 64 IDs before falling back to `read_dir`, and takes `lock_message_cleanup` per message only for IDs with directories on disk before one batched `existing_message_ids` check for semantic forgetting. `generate_relationship_summary` checks LLM configuration, attempt backoff, metadata-only `summary_due` and `contact_has_live_arrival` before loading message bodies, and contact/voice SQL queries cap `text_plain` at 32,768 characters and `text_html` at 65,536 characters. `SemanticEngine` coalesces delete-only HNSW rebuilds under a fixed 30-second ceiling from the first delete while immediate search filtering stays in place via `chunks_by_id`.
 **Rejected**: Unbatched `fetch_all` across tens of thousands of inbox rows, double-loading bodiless message bodies, scanning every inbox on the first To do tick, running overlapping `read_dir` walks on every single-message move, loading 40 full message bodies before checking whether a summary is due or enabled, and launching back-to-back full HNSW graph copies during move bursts.
-**Where**: `crates/store/src/analytics.rs`, `crates/relationship/src/service.rs`, `crates/relationship/src/stylometry.rs`, `crates/daemon/src/loops.rs`, `crates/store/src/asks.rs`; `crates/store/src/places.rs`; `crates/store/src/updates.rs`; `crates/store/src/contact_style.rs`; `crates/store/src/user_voice_profile.rs`; `crates/daemon/src/handler/updates.rs`; `crates/daemon/src/handler/places.rs`; `crates/daemon/src/message_deletion.rs`; `crates/daemon/src/state.rs`; `crates/relationship/src/summary.rs`; `crates/relationship/src/commitments.rs`; `crates/semantic/src/lib.rs`.
+**Where**: `core/store/src/analytics.rs`, `core/relationship/src/service.rs`, `core/relationship/src/stylometry.rs`, `core/daemon/src/loops.rs`, `core/store/src/asks.rs`; `core/store/src/places.rs`; `core/store/src/updates.rs`; `core/store/src/contact_style.rs`; `core/store/src/user_voice_profile.rs`; `core/daemon/src/handler/updates.rs`; `core/daemon/src/handler/places.rs`; `core/daemon/src/message_deletion.rs`; `core/daemon/src/state.rs`; `core/relationship/src/summary.rs`; `core/relationship/src/commitments.rs`; `core/semantic/src/lib.rs`.
 
 ### Automatic attachment downloads read their work from the store and give way to sync
 **Chosen**: one loop downloads attachments whose `local_path` is empty, newest first, through the same `materialize_attachment_capped` as an open. That query is both the backfill and the resume point. Retry times stay in memory, so a restart tries failed files once more. The loop skips an account whose last sync failed, so sync alone tests a broken connection. It checks the last sync and the provider lock before each file. `fetch_attachment_bytes` holds the lock during a download only when the provider has an exclusive session, for opens and background downloads alike: POP3 servers lock the maildrop, and for the others a held lock would delay the user's actions by a whole download. A fetched file is saved and recorded in its own task, so a timeout cannot leave a file that no row names. The first pass clears paths whose file is gone, unless the cache's parent folder is missing (an unmounted disk).
 **Rejected**: a queue table, which can disagree with `local_path`; fetching in the sync pass, which would hold sync; extending the records PDF prefetch, which has a byte budget and covers only filed records; giving up on a file for good, because an outage looks the same as a broken file.
-**Where**: `crates/daemon/src/attachment_downloads.rs`; `crates/store/src/attachment_cache.rs`; `crates/daemon/src/handler/mod.rs`, `fetch_attachment_bytes`, `save_attachment`; `crates/core/src/provider.rs`, `exclusive_session`.
+**Where**: `core/daemon/src/attachment_downloads.rs`; `core/store/src/attachment_cache.rs`; `core/daemon/src/handler/mod.rs`, `fetch_attachment_bytes`, `save_attachment`; `core/core/src/provider.rs`, `exclusive_session`.
 
 ### Smaller choices worth a line
-- `request_timeout` resolves once; `mxr demo` sets its env before any request goes out. Where: `crates/cli/src/ipc_client.rs`. A clean close from the daemon stays retryable rather than claiming a version mismatch.
+- `request_timeout` resolves once; `mxr demo` sets its env before any request goes out. Where: `core/cli/src/ipc_client.rs`. A clean close from the daemon stays retryable rather than claiming a version mismatch.
 - Shell hooks never fetch remote data to build a payload; a stale cache pointer or a directory is ignored. Where: `src/loops.rs`, `shell_hook_payload`.
-- `looks_like_email` is deliberately loose (one `@`, a dot in the domain) to tell a message id from a sender, not to validate RFC 5322. Where: `crates/cli/src/commands/mutations/mod.rs`.
+- `looks_like_email` is deliberately loose (one `@`, a dot in the domain) to tell a message id from a sender, not to validate RFC 5322. Where: `core/cli/src/commands/mutations/mod.rs`.
 - Sync progress totals add the remaining count to what is stored, and reset on restart because the account re-pages from scratch. Where: `src/loops.rs`, `src/state.rs`.
-- `hostile_filenames_stay_inside_target_dir` pins that a CLI attachment copy cannot escape `--dir`. Where: `crates/cli/src/commands/mutations/attachments.rs`.
+- `hostile_filenames_stay_inside_target_dir` pins that a CLI attachment copy cannot escape `--dir`. Where: `core/cli/src/commands/mutations/attachments.rs`.

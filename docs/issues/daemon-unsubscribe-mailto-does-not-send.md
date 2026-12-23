@@ -4,7 +4,7 @@
 
 ## What happens
 
-`crates/daemon/src/unsubscribe.rs`, `UnsubscribeMethod::Mailto` arm: the daemon returns
+`core/daemon/src/unsubscribe.rs`, `UnsubscribeMethod::Mailto` arm: the daemon returns
 `UnsubscribeResult::Success("Send an email to <address> to unsubscribe.")`. It does not send the
 mail. A comment there said this was a stand-in for a full implementation.
 

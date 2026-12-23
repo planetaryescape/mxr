@@ -9,7 +9,7 @@ client has no variant for) are fixed; the numbering of the rest is unchanged.
 
 ## 1. The Not-sure cap counts surviving conflicts, not questions shown
 
-`not_sure_today` (`crates/daemon/src/handler/arrivals.rs`) takes the first
+`not_sure_today` (`core/daemon/src/handler/arrivals.rs`) takes the first
 three conflict rows first seen today on every request. The cap is meant to
 be three questions asked a day. If three questions are shown and one of the
 emails is then deleted, its arrival row cascades away and the fourth
@@ -22,8 +22,8 @@ fewer than three have been shown.
 ## 2. "Written to" trusts From == the account on inbound mail
 
 Sync marks a message outbound when its `From` matches the receiving
-account (`crates/sync/src/engine.rs`), and the written-to query
-(`crates/store/src/desk.rs`) trusts that row's recipients. A delivered or
+account (`core/sync/src/engine.rs`), and the written-to query
+(`core/store/src/desk.rs`) trusts that row's recipients. A delivered or
 imported message with `From` set to the user and `To` set to a stranger
 makes the stranger count as someone the user wrote to, which the never-bury
 rule then trusts. The direction heuristic predates this PR; the never-bury
@@ -44,7 +44,7 @@ existing mail-mutation undo?
 
 ## 4. The 8 MiB runtime stack is still needed
 
-`crates/daemon/src/main.rs` keeps the 8 MiB tokio worker stack from #313.
+`core/daemon/src/main.rs` keeps the 8 MiB tokio worker stack from #313.
 `dispatch` is one large `match` and its poll frame is still big; Reading,
 Updates' `get_digest`/`let_go` and the arrivals requests are boxed, but
 other arms are not. Follow-up: measure the frame, box the remaining large

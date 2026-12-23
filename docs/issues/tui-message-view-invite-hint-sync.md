@@ -2,8 +2,8 @@
 
 ## Where
 
-- `crates/tui/src/app/input.rs`: the `i` prefix arms (`ia`/`im`/`id` auto-confirm with a one-second undo; `iA`/`iM`/`iD` open compose with a comment).
-- `crates/tui/src/ui/message_view.rs`: the invite card hint text names the same chords.
+- `core/tui/src/app/input.rs`: the `i` prefix arms (`ia`/`im`/`id` auto-confirm with a one-second undo; `iA`/`iM`/`iD` open compose with a comment).
+- `core/tui/src/ui/message_view.rs`: the invite card hint text names the same chords.
 
 ## Problem
 

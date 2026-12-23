@@ -2,7 +2,7 @@
 
 ## Where
 
-`crates/provider-imap/src/parse.rs`, the `parsed_headers.from.unwrap_or_else(...)` fallback in the envelope builder.
+`core/provider-imap/src/parse.rs`, the `parsed_headers.from.unwrap_or_else(...)` fallback in the envelope builder.
 
 ## What it works around
 

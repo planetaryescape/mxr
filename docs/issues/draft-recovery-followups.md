@@ -4,7 +4,7 @@ Verified against integrated S02 `a631583c8fd8438abc6892fdf10fb49dc09e3748`, tree
 
 ## Typing during Retry can require copying into the accepted draft
 
-`apps/web/src/features/compose/session/useDraftSaveActions.ts:104-121` refuses
+`clients/web/src/features/compose/session/useDraftSaveActions.ts:104-121` refuses
 to adopt an accepted retry if newer typing superseded it. The latest text and
 owned attachment paths remain in the original private recovery at its original
 revision, as covered by `useRecoveryAttachments.test.tsx:350`. Another Retry
@@ -19,11 +19,11 @@ saved once, with no false Saved indicator or loss of the previous recovery.
 
 ## Provider-linked autosave cannot update canonical storage offline (Resolved)
 
-Resolved in #1122 (`crates/daemon/src/handler/draft_sync.rs`, `crates/daemon/src/handler/mutations.rs`, migration `122_draft_auto_sync.sql`). `SaveDraft`, `UpdateDraft`, `SetReplyDraftAudience`, and `DeleteDraft` now commit to local SQLite first without blocking on network I/O, track explicit sync state (`local_only`, `syncing`, `synced`, `failed`, `conflicted`), synced local revision, and content hash, and sync asynchronously via `draft_sync_loop`. Offline edits stay canonical locally and retry on reconnect or manual retry. Concurrent local and remote edits mark the draft `conflicted` instead of overwriting local text.
+Resolved in #1122 (`core/daemon/src/handler/draft_sync.rs`, `core/daemon/src/handler/mutations.rs`, migration `122_draft_auto_sync.sql`). `SaveDraft`, `UpdateDraft`, `SetReplyDraftAudience`, and `DeleteDraft` now commit to local SQLite first without blocking on network I/O, track explicit sync state (`local_only`, `syncing`, `synced`, `failed`, `conflicted`), synced local revision, and content hash, and sync asynchronously via `draft_sync_loop`. Offline edits stay canonical locally and retry on reconnect or manual retry. Concurrent local and remote edits mark the draft `conflicted` instead of overwriting local text.
 
 ## Discard should tolerate a draft already removed elsewhere
 
-`crates/web/src/lib.rs:158-172` canonicalizes the compose file for locking, so
+`core/web/src/lib.rs:158-172` canonicalizes the compose file for locking, so
 a missing file fails. Its discard handler at lines 1402-1419 also propagates
 a missing canonical draft before removing the editor's files. Closing remains
 available, and private content is retained, but Discard cannot finish in those

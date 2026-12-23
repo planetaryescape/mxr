@@ -3,7 +3,7 @@
 **Status:** open · **Found:** 2026-09-27 on `feat/reader` (verifier round 2)
 
 The reader's context block (`GetThreadContext` and `GetThreadGist`, see
-`crates/daemon/src/handler/thread_context.rs` and `thread_gist.rs`) shipped
+`core/daemon/src/handler/thread_context.rs` and `thread_gist.rs`) shipped
 with these known gaps. None of them sends data it shouldn't; they are
 staleness, a rare layout shift, and query cost.
 
@@ -13,7 +13,7 @@ Saving LLM settings drops every cached gist in that tab
 (`LlmSettingsSection.tsx`), and gist queries are keyed on the model and the
 sharing flag. A second open tab keeps its cached gist until the query goes
 stale (5 minutes, `threadGistQuery` in
-`apps/web/src/features/thread/context/api.ts`). This is display only:
+`clients/web/src/features/thread/context/api.ts`). This is display only:
 nothing new is sent, and the daemon's cache key already includes the
 endpoint and the sharing flag.
 
@@ -40,7 +40,7 @@ counted live.
 
 ## 4. The outbound last-contact search scans recipient JSON
 
-`latest_outbound_elsewhere` in `crates/store/src/thread_context.rs` walks
+`latest_outbound_elsewhere` in `core/store/src/thread_context.rs` walks
 outbound mail newest first, parsing To, Cc and Bcc JSON on each row, and
 stops at the first match. For someone you last wrote to long ago, or only in
 this thread, it walks the whole outbound history.

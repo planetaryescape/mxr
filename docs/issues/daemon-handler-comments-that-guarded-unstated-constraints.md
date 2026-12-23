@@ -1,6 +1,6 @@
 # Handler constraints that lived only in comments
 
-Status: open. Found: delete-comment sweep of `crates/daemon/src/handler`.
+Status: open. Found: delete-comment sweep of `core/daemon/src/handler`.
 
 These comments were deleted. Each named a constraint with no test or type behind it:
 

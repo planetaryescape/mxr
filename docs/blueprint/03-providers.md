@@ -32,7 +32,7 @@ We initially considered:
 
 ### MailSyncProvider (inbox access, reading, mutations)
 
-The [provider traits](../../crates/core/src/provider.rs) define `MailSyncProvider`.
+The [provider traits](../../core/core/src/provider.rs) define `MailSyncProvider`.
 
 `mutate.labels == false` does not mean "no folders." It means callers must not assume Gmail-style stable multi-assign label semantics. Folder-backed providers may map the same `Mutation::ModifyLabels` request to move or copy behavior instead.
 
@@ -48,7 +48,7 @@ For generic IMAP accounts, `[accounts.<name>.sync]` accepts optional `archive_fo
 
 ### MailSendProvider (outbound mail only)
 
-The [provider traits](../../crates/core/src/provider.rs) define `MailSendProvider`.
+The [provider traits](../../core/core/src/provider.rs) define `MailSendProvider`.
 
 Server drafts are an optional mailbox capability on `MailSyncProvider`, not the canonical mxr draft model. Automatic draft sync uses `MailSyncProvider` when available and retains the legacy `MailSendProvider` hooks for accounts whose draft backend uses the send provider.
 

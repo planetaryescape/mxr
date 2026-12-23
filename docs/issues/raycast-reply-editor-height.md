@@ -1,6 +1,6 @@
 # Raycast sets the reply editor height from its contents
 
-**Status** The height limit still affects the optional Raycast form. The default editor opens [a resizable window](../../apps/raycast/ReplyComposer/Sources/ReplyComposer/ReplyWindow.swift) with the draft beside the original message.
+**Status** The height limit still affects the optional Raycast form. The default editor opens [a resizable window](../../clients/raycast/ReplyComposer/Sources/ReplyComposer/ReplyWindow.swift) with the draft beside the original message.
 
 Choose **Reply Editor → Raycast Form** to check the workaround below. Press **⌘⇧E** to move the same reply into the larger editor.
 

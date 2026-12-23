@@ -14,13 +14,13 @@ The internal model is the most important design decision in mxr. All application
 
 ## Typed IDs
 
-[Typed IDs](../../crates/core/src/id.rs) keep message, thread, and account IDs distinct at compile time.
+[Typed IDs](../../core/core/src/id.rs) keep message, thread, and account IDs distinct at compile time.
 
 We use UUIDv7 (not v4) because v7 is time-sortable. This means our primary keys are naturally ordered by creation time, which gives efficient range queries and natural ordering without a separate timestamp index.
 
 ## Core types
 
-The [core types](../../crates/core/src/types.rs) define the model.
+The [core types](../../core/core/src/types.rs) define the model.
 
 ### Account
 
@@ -146,7 +146,7 @@ The `LlmContext` format is specifically designed for feeding email threads to AI
 
 ## SQLite schema
 
-The [store migrations](../../crates/store/migrations/) define the schema.
+The [store migrations](../../core/store/migrations/) define the schema.
 
 ### Why both FTS5 and Tantivy?
 

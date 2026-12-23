@@ -80,7 +80,9 @@ if [[ "${MXR_SWIFT_SKIP_CONFORMANCE:-0}" != "1" ]] && command -v node >/dev/null
   done
   if [[ -n "$mxr_bin" ]]; then
     swift_bin_dir="$(swift build --package-path sdks/conformance/drivers/swift-driver --show-bin-path)"
-    MXR_BIN="$mxr_bin" node sdks/conformance/runner.mjs run --driver "${swift_bin_dir}/MxrSwiftHTTPDriver"
-    MXR_BIN="$mxr_bin" node sdks/conformance/runner.mjs run --driver "${swift_bin_dir}/MxrSwiftIPCDriver"
+    printf -v swift_http_driver '%q' "${swift_bin_dir}/MxrSwiftHTTPDriver"
+    printf -v swift_ipc_driver '%q' "${swift_bin_dir}/MxrSwiftIPCDriver"
+    MXR_BIN="$mxr_bin" node sdks/conformance/runner.mjs run --driver "$swift_http_driver"
+    MXR_BIN="$mxr_bin" node sdks/conformance/runner.mjs run --driver "$swift_ipc_driver"
   fi
 fi

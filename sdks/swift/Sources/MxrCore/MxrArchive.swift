@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 public struct MxrArchiveIdentity: Codable, Sendable, Equatable, Hashable {
@@ -320,6 +321,15 @@ public struct MxrArchiveJournal: Sendable {
 
     public func retain(_ operation: MxrArchiveOperation) throws {
         let fileURL = try operationURL(for: operation.identity.operation_id)
+        let lockURL = rootURL.appendingPathComponent(".\(operation.identity.operation_id).lock", isDirectory: false)
+        let lockFD = Darwin.open(lockURL.path, O_CREAT | O_RDWR | O_EXLOCK, S_IRUSR | S_IWUSR)
+        guard lockFD >= 0 else {
+            throw MxrError.transport(message: "Could not acquire archive journal lock for \(operation.identity.operation_id).")
+        }
+        defer {
+            Darwin.close(lockFD)
+        }
+
         if FileManager.default.fileExists(atPath: fileURL.path) {
             let existing = try load(operationID: operation.identity.operation_id)
             if existing.identity != operation.identity || existing.review_id != operation.review_id {

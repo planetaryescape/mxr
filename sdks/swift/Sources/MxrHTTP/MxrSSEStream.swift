@@ -302,8 +302,17 @@ public actor MxrSSEStream {
             lastCursor = nil
             lastWorkspaceGeneration = currentGen
         }
-        let request = try await client.buildSSERequest(since: lastCursor)
-        let (statusCode, headers, lines) = try await transport.openStream(for: request)
+        var request = try await client.buildSSERequest(since: lastCursor)
+        var (statusCode, headers, lines) = try await transport.openStream(for: request)
+        if statusCode == 401,
+           client.configuration.autoLocalToken,
+           try await client.refreshLocalTokenForSSE(
+               failingAuthorizationHeader: request.value(forHTTPHeaderField: "Authorization"),
+               timeout: configuration.requestTimeoutSeconds
+           ) {
+            request = try await client.buildSSERequest(since: lastCursor)
+            (statusCode, headers, lines) = try await transport.openStream(for: request)
+        }
         guard (200...299).contains(statusCode) else {
             switch statusCode {
             case 401:

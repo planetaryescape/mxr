@@ -120,7 +120,7 @@ public enum MxrBridgeDiscovery {
         let token = readBridgeToken(in: configDir) ?? ""
         var probeResolved = probeConfig
         probeResolved.enforceWorkspace = false
-        probeResolved.autoLocalToken = token.isEmpty
+        probeResolved.autoLocalToken = probeConfig.autoLocalToken || token.isEmpty
 
         let probeCreds = MxrCredentials(
             serverURL: baseURL,
@@ -138,7 +138,7 @@ public enum MxrBridgeDiscovery {
             generation: workspace.recovery_generation
         )
         var boundConfig = finalConfiguration
-        boundConfig.autoLocalToken = token.isEmpty
+        boundConfig.autoLocalToken = finalConfiguration.autoLocalToken || token.isEmpty
         let boundClient = MxrHTTPClient(
             credentials: boundCreds,
             configuration: boundConfig,

@@ -57,8 +57,10 @@ if [[ "$(uname -s)" == "Darwin" ]] && command -v swift >/dev/null 2>&1 && [[ "${
   echo "Building Swift SDK conformance drivers..." >&2
   swift build --package-path sdks/conformance/drivers/swift-driver -Xswiftc -warnings-as-errors
   swift_bin_dir="$(swift build --package-path sdks/conformance/drivers/swift-driver --show-bin-path)"
+  printf -v swift_http_driver '%q' "${swift_bin_dir}/MxrSwiftHTTPDriver"
+  printf -v swift_ipc_driver '%q' "${swift_bin_dir}/MxrSwiftIPCDriver"
   echo "Running SDK conformance suite against Swift HTTP driver..."
-  node sdks/conformance/runner.mjs run --driver "${swift_bin_dir}/MxrSwiftHTTPDriver"
+  node sdks/conformance/runner.mjs run --driver "$swift_http_driver"
   echo "Running SDK conformance suite against Swift IPC driver..."
-  node sdks/conformance/runner.mjs run --driver "${swift_bin_dir}/MxrSwiftIPCDriver"
+  node sdks/conformance/runner.mjs run --driver "$swift_ipc_driver"
 fi

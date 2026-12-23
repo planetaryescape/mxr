@@ -106,4 +106,4 @@ Run the verification script from the repository root:
 bash scripts/check-swift-sdk.sh
 ```
 
-The script verifies that Swift sources contain no code comments and runs all unit and live integration tests with warnings as errors. It also builds `MxrIPCExample` and the Swift conformance drivers under `sdks/conformance/drivers/swift-driver/`. When a local `mxr` binary and Node.js are available, the script runs the cross-SDK conformance suite against both `MxrSwiftHTTPDriver` and `MxrSwiftIPCDriver`.
+The script verifies that Swift sources contain no code comments and runs all tests with warnings as errors. It also builds `MxrIPCExample` and the Swift conformance drivers under `sdks/conformance/drivers/swift-driver/`. When no local `mxr` binary exists on `PATH`, in `target-cli/`, or at `MXR_LIVE_BIN`, `MxrLiveIntegrationTests` skips its live daemon test. When a local `mxr` binary and Node.js are available, the script also runs the cross-SDK conformance suite against both `MxrSwiftHTTPDriver` and `MxrSwiftIPCDriver`.

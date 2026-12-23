@@ -292,9 +292,12 @@ public enum MxrIPCRequest: Sendable, Equatable {
             object["message_id"] = .string(messageID)
             object["attachment_id"] = .string(attachmentID)
         case .readAttachmentChunk(let messageID, let attachmentID, let offset, let length):
+            guard let safeOffset = Int64(exactly: offset) else {
+                throw MxrError.framing(message: "Attachment chunk offset \(offset) exceeds supported range.")
+            }
             object["message_id"] = .string(messageID)
             object["attachment_id"] = .string(attachmentID)
-            object["offset"] = .integer(Int64(offset))
+            object["offset"] = .integer(safeOffset)
             object["length"] = .integer(Int64(length))
         case .getEventChanges(let since, let limit):
             if let since {

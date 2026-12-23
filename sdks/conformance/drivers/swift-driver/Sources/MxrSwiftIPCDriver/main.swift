@@ -290,7 +290,10 @@ private func handle(_ req: DriverRequest, state: inout DriverState) async throws
         let untilEvent = req.until_event ?? ""
         let timeoutMs = req.timeout_ms ?? 8_000
         let stream = await client.events()
-        try await client.ping()
+
+        let pingTask = Task {
+            try await client.ping()
+        }
 
         let collectorTask = Task<MxrJSONValue, Never> {
             var events: [MxrJSONValue] = []
@@ -343,10 +346,12 @@ private func handle(_ req: DriverRequest, state: inout DriverState) async throws
 
         let timerTask = Task {
             try? await Task.sleep(for: .milliseconds(Int64(timeoutMs)))
+            pingTask.cancel()
             collectorTask.cancel()
         }
         let result = await collectorTask.value
         timerTask.cancel()
+        pingTask.cancel()
         return result
 
     case "disconnect", "teardown":

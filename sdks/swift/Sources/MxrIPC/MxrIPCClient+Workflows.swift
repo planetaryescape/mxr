@@ -116,24 +116,29 @@ extension MxrIPCClient {
         guard case .attachmentTransferMetadata(let meta) = metaData,
               meta.message_id == messageID,
               meta.attachment_id == attachmentID,
-              meta.max_chunk_bytes > 0 else {
+              meta.max_chunk_bytes > 0,
+              meta.length_bytes <= UInt64(MxrProtocol.maxAttachmentBytes),
+              let capacity = Int(exactly: meta.length_bytes) else {
             throw MxrError.decoding(message: "Invalid attachment transfer metadata.")
         }
 
         var assembled = Data()
-        assembled.reserveCapacity(Int(meta.length_bytes))
+        assembled.reserveCapacity(capacity)
         var offset: UInt64 = 0
         while offset < meta.length_bytes {
             if Task.isCancelled {
                 throw MxrError.cancelled
             }
             let chunkLen = min(meta.max_chunk_bytes, meta.length_bytes - offset)
+            guard let chunkLenU32 = UInt32(exactly: chunkLen) else {
+                throw MxrError.decoding(message: "Attachment chunk length exceeds supported range.")
+            }
             let chunkData = try await call(
                 .readAttachmentChunk(
                     messageID: messageID,
                     attachmentID: attachmentID,
                     offset: offset,
-                    length: UInt32(chunkLen)
+                    length: chunkLenU32
                 ),
                 expectedWorkspace: expectedWorkspace,
                 timeout: timeout
@@ -227,7 +232,15 @@ extension MxrIPCClient {
         }
         let sourceOperation: MxrArchiveOperation
         if let journal {
-            sourceOperation = try journal.load(operationID: operation.identity.operation_id)
+            let retained = try journal.load(operationID: operation.identity.operation_id)
+            guard retained.identity == operation.identity,
+                  retained.review_id == operation.review_id,
+                  retained.items.map(\.message_id) == operation.items.map(\.message_id) else {
+                throw MxrError.workspaceConflict(
+                    message: "Archive journal entry does not match the approved review for operation \(operation.identity.operation_id)."
+                )
+            }
+            sourceOperation = retained
         } else {
             sourceOperation = operation
         }
@@ -293,6 +306,7 @@ extension MxrIPCClient {
                 await onPoll(operation)
             }
             if !operation.running {
+                _ = try remainingSeconds(until: deadline, totalTimeout: timeout)
                 return operation
             }
             let waitRemaining = try remainingSeconds(until: deadline, totalTimeout: timeout)
@@ -356,6 +370,7 @@ extension MxrIPCClient {
                 await onPoll(job)
             }
             if job.status.isTerminal {
+                _ = try remainingSeconds(until: deadline, totalTimeout: timeout)
                 return job
             }
             let waitRemaining = try remainingSeconds(until: deadline, totalTimeout: timeout)

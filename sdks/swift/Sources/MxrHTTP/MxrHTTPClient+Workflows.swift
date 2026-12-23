@@ -33,11 +33,13 @@ extension MxrHTTPClient {
         )
         guard meta.message_id == messageID,
               meta.attachment_id == attachmentID,
-              meta.max_chunk_bytes > 0 else {
+              meta.max_chunk_bytes > 0,
+              meta.length_bytes <= UInt64(MxrProtocol.maxAttachmentBytes),
+              let capacity = Int(exactly: meta.length_bytes) else {
             throw MxrError.decoding(message: "Invalid attachment details.")
         }
         var assembled = Data()
-        assembled.reserveCapacity(Int(meta.length_bytes))
+        assembled.reserveCapacity(capacity)
         var offset: UInt64 = 0
         while offset < meta.length_bytes {
             if Task.isCancelled {
@@ -143,7 +145,15 @@ extension MxrHTTPClient {
         }
         let sourceOperation: MxrArchiveOperation
         if let journal {
-            sourceOperation = try journal.load(operationID: operation.identity.operation_id)
+            let retained = try journal.load(operationID: operation.identity.operation_id)
+            guard retained.identity == operation.identity,
+                  retained.review_id == operation.review_id,
+                  retained.items.map(\.message_id) == operation.items.map(\.message_id) else {
+                throw MxrError.workspaceConflict(
+                    message: "Archive journal entry does not match the approved review for operation \(operation.identity.operation_id)."
+                )
+            }
+            sourceOperation = retained
         } else {
             sourceOperation = operation
         }
@@ -214,6 +224,7 @@ extension MxrHTTPClient {
                 await onPoll(operation)
             }
             if !operation.running {
+                _ = try remainingSeconds(until: deadline, totalTimeout: timeout)
                 return operation
             }
             let waitRemaining = try remainingSeconds(until: deadline, totalTimeout: timeout)
@@ -271,6 +282,7 @@ extension MxrHTTPClient {
                 await onPoll(job)
             }
             if job.status.isTerminal {
+                _ = try remainingSeconds(until: deadline, totalTimeout: timeout)
                 return job
             }
             let waitRemaining = try remainingSeconds(until: deadline, totalTimeout: timeout)

@@ -222,4 +222,67 @@ struct MxrHTTPWorkflowTests {
         #expect(results == Array(repeating: 7, count: 6))
         #expect(transport.callCount(method: "GET", path: "/api/v1/auth/local-token") == 2)
     }
+
+    @Test func rejectsSubmitArchiveWhenJournalEntryDiffersFromApprovedReview() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mxr-http-mismatch-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let journal = try MxrArchiveJournal(dataDirectory: dir)
+
+        let workspace = MxrWorkspaceIdentity(
+            workspace_id: UUID().uuidString.lowercased(),
+            recovery_generation: UUID().uuidString.lowercased()
+        )
+        let opID = UUID().uuidString.lowercased()
+        let stored = MxrArchiveOperation(
+            identity: MxrArchiveIdentity(
+                operation_id: opID,
+                caller_id: UUID().uuidString.lowercased(),
+                workspace: workspace
+            ),
+            review_id: "rev-journal",
+            mutation_id: "mut-journal",
+            accepted: false,
+            items: [MxrArchiveItem(message_id: "m-other", account_id: "a-1", provider_id: "p-1", was_inbox: true, state: .pending)]
+        )
+        try journal.retain(stored)
+
+        let approved = MxrArchiveOperation(
+            identity: MxrArchiveIdentity(
+                operation_id: opID,
+                caller_id: UUID().uuidString.lowercased(),
+                workspace: workspace
+            ),
+            review_id: "rev-caller",
+            mutation_id: "mut-caller",
+            accepted: false,
+            items: [MxrArchiveItem(message_id: "m-approved", account_id: "a-1", provider_id: "p-1", was_inbox: true, state: .pending)]
+        )
+
+        let transport = WorkflowHTTPTransport { _ in
+            Issue.record("Submit must not reach the transport on journal mismatch.")
+            return MxrHTTPResponse(statusCode: 500, data: Data())
+        }
+        let creds = MxrCredentials(serverURL: "http://127.0.0.1:42829", accessToken: "tok", deviceName: "Test")
+        let client = MxrHTTPClient(credentials: creds, transport: transport)
+
+        await #expect(throws: MxrError.self) {
+            _ = try await client.submitArchive(approved, journal: journal)
+        }
+    }
+
+    @Test func rejectsOversizedAttachmentMetadataBeforeAllocating() async throws {
+        let transport = WorkflowHTTPTransport { _ in
+            let body = """
+            {"message_id":"m-1","attachment_id":"att-1","filename":"huge.bin","mime_type":"application/octet-stream","length_bytes":18446744073709551615,"max_chunk_bytes":1024,"sha256":"\(String(repeating: "a", count: 64))"}
+            """
+            return MxrHTTPResponse(statusCode: 200, data: Data(body.utf8))
+        }
+        let creds = MxrCredentials(serverURL: "http://127.0.0.1:42829", accessToken: "tok", deviceName: "Test")
+        let client = MxrHTTPClient(credentials: creds, transport: transport)
+
+        await #expect(throws: MxrError.self) {
+            _ = try await client.downloadAttachmentDetails(messageID: "m-1", attachmentID: "att-1")
+        }
+    }
 }

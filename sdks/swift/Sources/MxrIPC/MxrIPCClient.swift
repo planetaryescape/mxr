@@ -50,11 +50,14 @@ public actor MxrIPCClient {
     private let encoder: JSONEncoder
 
     private var activeConnectionID = UUID()
+    private var handshakeVerified = false
+    private var bufferedHandshakeEvents: [MxrStreamEvent] = []
     private var nextID: UInt64 = 1
     private var pending: [UInt64: CheckedContinuation<MxrIPCResponseData, Error>] = [:]
     private var eventSubscribers: [UUID: AsyncStream<MxrStreamEvent>.Continuation] = [:]
     private var readerTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
+    private var inFlightReconnect: (id: UUID, task: Task<any MxrIPCFrameTransport, Error>)?
     private var closed = false
     private var reportedProtocolVersion: Int?
     private var observedDaemonWorkspace: MxrWorkspaceIdentity?
@@ -63,7 +66,6 @@ public actor MxrIPCClient {
     private static let ownHostProbeTimeout: TimeInterval = 1.0
 
     private init(
-        transport: any MxrIPCFrameTransport,
         transportFactory: (@Sendable () async throws -> any MxrIPCFrameTransport)?,
         configuration: MxrIPCConfiguration,
         workspaceTracker: MxrWorkspaceTracker,
@@ -74,7 +76,7 @@ public actor MxrIPCClient {
         isOwnHost: Bool,
         pinnedWorkspace: MxrWorkspaceIdentity?
     ) {
-        self.activeTransport = transport
+        self.activeTransport = nil
         self.transportFactory = transportFactory
         self.configuration = configuration
         self.workspaceTracker = workspaceTracker
@@ -142,7 +144,8 @@ public actor MxrIPCClient {
             selectionState: target.selectionState,
             isRemote: target.isRemote,
             isOwnHost: false,
-            pinnedWorkspace: configuration.enforceWorkspace ? initialWorkspace : nil
+            pinnedWorkspace: configuration.enforceWorkspace ? initialWorkspace : nil,
+            handshakeTimeoutOverride: nil
         )
     }
 
@@ -168,7 +171,8 @@ public actor MxrIPCClient {
             selectionState: nil,
             isRemote: false,
             isOwnHost: false,
-            pinnedWorkspace: configuration.enforceWorkspace ? workspaceTracker.current : nil
+            pinnedWorkspace: configuration.enforceWorkspace ? workspaceTracker.current : nil,
+            handshakeTimeoutOverride: nil
         )
     }
 
@@ -180,9 +184,7 @@ public actor MxrIPCClient {
         selectionGeneration: UInt64?,
         selectionState: MxrSavedConnectionState?
     ) async throws -> MxrIPCClient? {
-        var probeConfig = configuration
-        probeConfig.handshakeTimeout = min(configuration.handshakeTimeout, ownHostProbeTimeout)
-        probeConfig.requestTimeout = min(configuration.requestTimeout, ownHostProbeTimeout)
+        let probeTimeout = min(configuration.handshakeTimeout, ownHostProbeTimeout)
         let target = MxrDaemonTarget.unixSocket(
             path: socketPath,
             selectionStatePath: selectionStatePath,
@@ -194,14 +196,15 @@ public actor MxrIPCClient {
         let probeClient = try await connectInternal(
             transport: transport,
             transportFactory: factory,
-            configuration: probeConfig,
+            configuration: configuration,
             workspaceTracker: MxrWorkspaceTracker(initial: expectedWorkspace),
             selectionStatePath: selectionStatePath,
             selectionGeneration: selectionGeneration,
             selectionState: selectionState,
             isRemote: false,
             isOwnHost: true,
-            pinnedWorkspace: expectedWorkspace
+            pinnedWorkspace: expectedWorkspace,
+            handshakeTimeoutOverride: probeTimeout
         )
         let observed = await probeClient.currentObservedWorkspace()
         if observed == expectedWorkspace {
@@ -244,10 +247,10 @@ public actor MxrIPCClient {
         selectionState: MxrSavedConnectionState?,
         isRemote: Bool,
         isOwnHost: Bool,
-        pinnedWorkspace: MxrWorkspaceIdentity?
+        pinnedWorkspace: MxrWorkspaceIdentity?,
+        handshakeTimeoutOverride: TimeInterval?
     ) async throws -> MxrIPCClient {
         let client = MxrIPCClient(
-            transport: transport,
             transportFactory: transportFactory,
             configuration: configuration,
             workspaceTracker: workspaceTracker,
@@ -259,9 +262,14 @@ public actor MxrIPCClient {
             pinnedWorkspace: pinnedWorkspace
         )
         do {
-            try await client.performHandshake(on: transport, emitConnected: true)
+            try await client.performHandshake(
+                on: transport,
+                emitConnected: true,
+                timeoutOverride: handshakeTimeoutOverride
+            )
             return client
         } catch {
+            await transport.close()
             await client.close()
             throw error
         }
@@ -300,8 +308,12 @@ public actor MxrIPCClient {
     public func close() async {
         guard !closed else { return }
         closed = true
+        handshakeVerified = false
+        bufferedHandshakeEvents.removeAll()
         reconnectTask?.cancel()
         reconnectTask = nil
+        inFlightReconnect?.task.cancel()
+        inFlightReconnect = nil
         readerTask?.cancel()
         readerTask = nil
         let transport = activeTransport
@@ -486,9 +498,14 @@ public actor MxrIPCClient {
         let shouldRetry = (allowRetry ?? request.isSafeRead) && request.isSafeRead && transportFactory != nil
         let maxAttempts = shouldRetry ? (1 + configuration.maxReadRetries) : 1
         let effectiveTimeout = timeout ?? configuration.requestTimeout
+        let deadline = Date().addingTimeInterval(effectiveTimeout)
 
         if let resolvedExpectedWorkspace, request.requiresWorkspaceVerification {
-            try await verifyWorkspaceMatches(resolvedExpectedWorkspace, timeout: effectiveTimeout)
+            try await verifyWorkspaceMatches(
+                resolvedExpectedWorkspace,
+                deadline: deadline,
+                totalTimeout: effectiveTimeout
+            )
         }
 
         var attempt = 0
@@ -498,14 +515,18 @@ public actor MxrIPCClient {
                 throw MxrError.cancelled
             }
             try await enforceSelectionCurrent()
-            let transport = try await ensureConnectedTransport()
+            let remainingBeforeConnect = try remainingBudget(until: deadline, totalTimeout: effectiveTimeout)
+            let transport = try await ensureConnectedTransport(timeout: remainingBeforeConnect)
+            let remainingBeforeSend = try remainingBudget(until: deadline, totalTimeout: effectiveTimeout)
             do {
-                return try await sendSingleCall(
+                let result = try await sendSingleCall(
                     request,
                     on: transport,
                     expectedWorkspace: resolvedExpectedWorkspace,
-                    timeout: effectiveTimeout
+                    timeout: remainingBeforeSend
                 )
+                _ = try remainingBudget(until: deadline, totalTimeout: effectiveTimeout)
+                return result
             } catch let error as MxrError {
                 let isDisconnect: Bool
                 switch error {
@@ -516,7 +537,8 @@ public actor MxrIPCClient {
                 }
                 if shouldRetry && attempt < maxAttempts && isDisconnect && !closed && !Task.isCancelled {
                     try await enforceSelectionCurrent()
-                    try await reconnectNow()
+                    let remainingForReconnect = try remainingBudget(until: deadline, totalTimeout: effectiveTimeout)
+                    _ = try await reconnectNow(timeout: remainingForReconnect)
                     continue
                 }
                 throw error
@@ -524,9 +546,18 @@ public actor MxrIPCClient {
         }
     }
 
+    private func remainingBudget(until deadline: Date, totalTimeout: TimeInterval) throws -> TimeInterval {
+        let remaining = deadline.timeIntervalSinceNow
+        if remaining <= 0 {
+            throw MxrError.timeout(seconds: totalTimeout)
+        }
+        return remaining
+    }
+
     private func verifyWorkspaceMatches(
         _ expected: MxrWorkspaceIdentity,
-        timeout: TimeInterval
+        deadline: Date,
+        totalTimeout: TimeInterval
     ) async throws {
         if let observed = observedDaemonWorkspace, observed != expected {
             throw MxrError.workspaceConflict(
@@ -535,12 +566,14 @@ public actor MxrIPCClient {
                 actual: observed
             )
         }
-        let transport = try await ensureConnectedTransport()
+        let remainingForConnect = try remainingBudget(until: deadline, totalTimeout: totalTimeout)
+        let transport = try await ensureConnectedTransport(timeout: remainingForConnect)
+        let remainingForQuery = try remainingBudget(until: deadline, totalTimeout: totalTimeout)
         if let data = try? await sendSingleCall(
             .getArchiveWorkspace,
             on: transport,
             expectedWorkspace: nil,
-            timeout: timeout
+            timeout: remainingForQuery
         ), case .archiveWorkspace(let actual) = data {
             observedDaemonWorkspace = actual
             if actual != expected {
@@ -553,42 +586,96 @@ public actor MxrIPCClient {
         }
     }
 
-    private func ensureConnectedTransport() async throws -> any MxrIPCFrameTransport {
+    private func ensureConnectedTransport(timeout: TimeInterval? = nil) async throws -> any MxrIPCFrameTransport {
         guard !closed else {
             throw MxrError.transport(message: "IPC connection is closed.")
         }
-        if let activeTransport {
+        if let activeTransport, handshakeVerified {
             return activeTransport
         }
         guard transportFactory != nil else {
             throw MxrError.transport(message: "IPC connection is closed.")
         }
-        try await reconnectNow()
-        guard let activeTransport else {
-            throw MxrError.transport(message: "Could not reconnect IPC transport.")
-        }
-        return activeTransport
+        return try await reconnectNow(timeout: timeout)
     }
 
-    private func reconnectNow() async throws {
+    @discardableResult
+    private func reconnectNow(timeout: TimeInterval? = nil) async throws -> any MxrIPCFrameTransport {
         guard !closed else {
             throw MxrError.transport(message: "IPC connection is closed.")
+        }
+        if let existing = inFlightReconnect {
+            return try await existing.task.value
         }
         guard let transportFactory else {
             throw MxrError.transport(message: "IPC transport cannot reconnect.")
         }
         try await enforceSelectionCurrent()
+
+        let reconnectID = UUID()
+        let handshakeTimeoutOverride = timeout.map { min(configuration.handshakeTimeout, $0) }
+        let task = Task<any MxrIPCFrameTransport, Error> { [weak self] in
+            guard let self else {
+                throw MxrError.transport(message: "IPC client closed.")
+            }
+            return try await self.executeReconnect(
+                reconnectID: reconnectID,
+                transportFactory: transportFactory,
+                handshakeTimeoutOverride: handshakeTimeoutOverride
+            )
+        }
+        inFlightReconnect = (id: reconnectID, task: task)
+        do {
+            let transport = try await task.value
+            if inFlightReconnect?.id == reconnectID {
+                inFlightReconnect = nil
+            }
+            return transport
+        } catch {
+            if inFlightReconnect?.id == reconnectID {
+                inFlightReconnect = nil
+            }
+            throw error
+        }
+    }
+
+    private func executeReconnect(
+        reconnectID: UUID,
+        transportFactory: @escaping @Sendable () async throws -> any MxrIPCFrameTransport,
+        handshakeTimeoutOverride: TimeInterval?
+    ) async throws -> any MxrIPCFrameTransport {
+        try await enforceSelectionCurrent()
         let oldTransport = activeTransport
         activeTransport = nil
+        handshakeVerified = false
+        bufferedHandshakeEvents.removeAll()
         readerTask?.cancel()
         readerTask = nil
         await oldTransport?.close()
 
         let freshTransport = try await transportFactory()
-        activeTransport = freshTransport
+        guard !closed, inFlightReconnect?.id == reconnectID else {
+            await freshTransport.close()
+            throw MxrError.transport(message: "IPC client closed.")
+        }
         do {
-            try await performHandshake(on: freshTransport, emitConnected: true)
+            try await performHandshake(
+                on: freshTransport,
+                emitConnected: true,
+                timeoutOverride: handshakeTimeoutOverride
+            )
+            guard !closed, inFlightReconnect?.id == reconnectID else {
+                if activeTransport.map({ ObjectIdentifier($0 as AnyObject) }) == ObjectIdentifier(freshTransport as AnyObject) {
+                    activeTransport = nil
+                }
+                handshakeVerified = false
+                await freshTransport.close()
+                throw MxrError.transport(message: "IPC client closed.")
+            }
+            return freshTransport
         } catch {
+            handshakeVerified = false
+            bufferedHandshakeEvents.removeAll()
             if activeTransport.map({ ObjectIdentifier($0 as AnyObject) }) == ObjectIdentifier(freshTransport as AnyObject) {
                 activeTransport = nil
             }
@@ -636,9 +723,14 @@ public actor MxrIPCClient {
 
     private func performHandshake(
         on transport: any MxrIPCFrameTransport,
-        emitConnected: Bool
+        emitConnected: Bool,
+        timeoutOverride: TimeInterval? = nil
     ) async throws {
-        try await withTimeout(seconds: configuration.handshakeTimeout, transport: transport) {
+        let effectiveHandshakeTimeout = timeoutOverride ?? configuration.handshakeTimeout
+        handshakeVerified = false
+        bufferedHandshakeEvents.removeAll()
+
+        try await withTimeout(seconds: effectiveHandshakeTimeout, transport: transport) {
             if let token = transport.authToken {
                 let authData = try await self.sendSetupRequest(.authenticate(token: token), on: transport)
                 guard case .authenticated = authData else {
@@ -686,7 +778,7 @@ public actor MxrIPCClient {
                 .restrictToLocalReads,
                 on: transport,
                 expectedWorkspace: nil,
-                timeout: configuration.handshakeTimeout
+                timeout: effectiveHandshakeTimeout
             )
             guard case .ack = restrictData else {
                 throw MxrError.protocolMismatch(
@@ -703,7 +795,7 @@ public actor MxrIPCClient {
                 .getDaemonIdentity,
                 on: transport,
                 expectedWorkspace: nil,
-                timeout: configuration.handshakeTimeout
+                timeout: effectiveHandshakeTimeout
             )
             guard case .daemonIdentity(let identity) = identityData else {
                 throw MxrError.decoding(message: "Unexpected response to GetDaemonIdentity.")
@@ -715,7 +807,7 @@ public actor MxrIPCClient {
                     .getStatus,
                     on: transport,
                     expectedWorkspace: nil,
-                    timeout: configuration.handshakeTimeout
+                    timeout: effectiveHandshakeTimeout
                 )
                 guard case .status(let currentStatus) = statusData else {
                     throw MxrError.decoding(message: "Unexpected response to GetStatus.")
@@ -739,29 +831,43 @@ public actor MxrIPCClient {
             )
         }
 
+        var verifiedWorkspace: MxrWorkspaceIdentity?
         if let wsData = try? await sendSingleCall(
             .getArchiveWorkspace,
             on: transport,
             expectedWorkspace: nil,
-            timeout: configuration.handshakeTimeout
+            timeout: effectiveHandshakeTimeout
         ), case .archiveWorkspace(let workspace) = wsData {
-            observedDaemonWorkspace = workspace
-            if configuration.enforceWorkspace,
-               let expected = pinnedWorkspace ?? workspaceTracker.current,
-               expected != workspace {
+            let requiredWorkspace = pinnedWorkspace ?? (configuration.enforceWorkspace ? workspaceTracker.current : nil)
+            if let requiredWorkspace, requiredWorkspace != workspace {
                 throw MxrError.workspaceConflict(
                     message: "Connected daemon serves a different workspace.",
-                    expected: expected,
+                    expected: requiredWorkspace,
                     actual: workspace
                 )
             }
-            workspaceTracker.observe(workspace)
-            emit(.workspace(workspace))
+            observedDaemonWorkspace = workspace
+            verifiedWorkspace = workspace
         }
 
         try await enforceSelectionCurrent()
+        guard !closed, activeConnectionID == connectionID else {
+            throw MxrError.transport(message: "IPC connection superseded during handshake.")
+        }
+
+        activeTransport = transport
+        handshakeVerified = true
+        if let verifiedWorkspace {
+            workspaceTracker.observe(verifiedWorkspace)
+            emit(.workspace(verifiedWorkspace))
+        }
         if emitConnected {
             emit(.connected)
+        }
+        let queuedEvents = bufferedHandshakeEvents
+        bufferedHandshakeEvents.removeAll()
+        for queued in queuedEvents {
+            emit(queued)
         }
     }
 
@@ -813,10 +919,13 @@ public actor MxrIPCClient {
                     } catch {
                         break
                     }
-                    if event.event == "EventsLagged" {
-                        emit(.lagged(skipped: event.skipped ?? 0))
+                    let streamEvent: MxrStreamEvent = event.event == "EventsLagged"
+                        ? .lagged(skipped: event.skipped ?? 0)
+                        : .event(cursor: nil, event: event)
+                    if handshakeVerified {
+                        emit(streamEvent)
                     } else {
-                        emit(.event(cursor: nil, event: event))
+                        bufferedHandshakeEvents.append(streamEvent)
                     }
                 case .request:
                     break
@@ -844,6 +953,8 @@ public actor MxrIPCClient {
     ) async {
         guard !closed, activeConnectionID == connectionID else { return }
         activeTransport = nil
+        handshakeVerified = false
+        bufferedHandshakeEvents.removeAll()
         readerTask = nil
         await transport.close()
 
@@ -893,7 +1004,7 @@ public actor MxrIPCClient {
                 break
             }
             do {
-                try await reconnectNow()
+                _ = try await reconnectNow()
                 break
             } catch let error as MxrError {
                 if error.isTerminalAuthOrProtocol {

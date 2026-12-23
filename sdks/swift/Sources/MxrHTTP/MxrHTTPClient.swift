@@ -15,6 +15,7 @@ public actor MxrHTTPClient {
     public let decoder: JSONDecoder
     public let encoder: JSONEncoder
     private var credentialEpoch: UInt64 = 0
+    private var localTokenRefreshID: UUID?
     private var localTokenRefreshTask: Task<String, Error>?
     var inlineETags: [String: String] = [:]
     private var workspaceObserver: (@Sendable (MxrCredentials) -> Void)?
@@ -68,6 +69,7 @@ public actor MxrHTTPClient {
         credentials = newCredentials
         if changed {
             credentialEpoch &+= 1
+            localTokenRefreshID = nil
             localTokenRefreshTask?.cancel()
             localTokenRefreshTask = nil
         }
@@ -145,6 +147,10 @@ public actor MxrHTTPClient {
             deviceName: deviceName,
             clientID: candidateClientID
         )
+        credentialEpoch &+= 1
+        localTokenRefreshID = nil
+        localTokenRefreshTask?.cancel()
+        localTokenRefreshTask = nil
         credentials = initial
         workspaceTracker.reset(to: nil)
 
@@ -233,6 +239,18 @@ public actor MxrHTTPClient {
             query.append(URLQueryItem(name: "since", value: cursor))
         }
         return try await get("/api/v1/changes", query: query, timeout: timeout)
+    }
+
+    func refreshLocalTokenForSSE(
+        failingAuthorizationHeader: String?,
+        timeout: TimeInterval
+    ) async throws -> Bool {
+        guard configuration.autoLocalToken else { return false }
+        try checkSelectionCurrent()
+        try checkBinding()
+        let failingToken = bearerToken(from: failingAuthorizationHeader)
+        _ = try await refreshLocalToken(failingToken: failingToken, timeout: timeout)
+        return true
     }
 
     public func buildSSERequest(since cursor: String? = nil) async throws -> URLRequest {
@@ -476,6 +494,7 @@ public actor MxrHTTPClient {
         let expectedWorkspace = parsedExpectedWorkspace(from: prepared) ?? credentials?.workspaceIdentity ?? workspaceTracker.current
         let startingEpoch = credentialEpoch
         let effectiveTimeout = prepared.timeout ?? configuration.requestTimeout
+        let overallDeadline = prepared.timeout.map { Date().addingTimeInterval($0) }
         var refreshedAuth = false
 
         var attempt = 0
@@ -487,16 +506,37 @@ public actor MxrHTTPClient {
             try checkSelectionCurrent()
             try checkBinding()
             try checkEpochUnchanged(startingEpoch)
+            let attemptTimeout: TimeInterval
+            if let overallDeadline {
+                let remaining = overallDeadline.timeIntervalSinceNow
+                if remaining <= 0 {
+                    throw MxrError.timeout(seconds: effectiveTimeout)
+                }
+                attemptTimeout = remaining
+            } else {
+                attemptTimeout = effectiveTimeout
+            }
             let response: MxrHTTPResponse
             do {
-                response = try await sendWithTimeout(prepared, seconds: effectiveTimeout)
+                response = try await sendWithTimeout(prepared, seconds: attemptTimeout)
             } catch let error as MxrError {
                 try checkSelectionCurrent()
                 try checkBinding()
                 try checkEpochUnchanged(startingEpoch)
                 if shouldRetry && attempt < maxAttempts && error.isRetryableRead {
                     let delay = retryDelay(attempt: attempt, error: error)
-                    try await sleepForRetry(seconds: delay)
+                    if let overallDeadline {
+                        let remaining = overallDeadline.timeIntervalSinceNow
+                        if remaining <= 0 {
+                            throw MxrError.timeout(seconds: effectiveTimeout)
+                        }
+                        try await sleepForRetry(seconds: min(delay, remaining))
+                        if overallDeadline.timeIntervalSinceNow <= 0 {
+                            throw MxrError.timeout(seconds: effectiveTimeout)
+                        }
+                    } else {
+                        try await sleepForRetry(seconds: delay)
+                    }
                     continue
                 }
                 throw error
@@ -510,7 +550,18 @@ public actor MxrHTTPClient {
                 let wrapped = MxrError.unreachable(host: host, detail: error.localizedDescription)
                 if shouldRetry && attempt < maxAttempts {
                     let delay = retryDelay(attempt: attempt, error: wrapped)
-                    try await sleepForRetry(seconds: delay)
+                    if let overallDeadline {
+                        let remaining = overallDeadline.timeIntervalSinceNow
+                        if remaining <= 0 {
+                            throw MxrError.timeout(seconds: effectiveTimeout)
+                        }
+                        try await sleepForRetry(seconds: min(delay, remaining))
+                        if overallDeadline.timeIntervalSinceNow <= 0 {
+                            throw MxrError.timeout(seconds: effectiveTimeout)
+                        }
+                    } else {
+                        try await sleepForRetry(seconds: delay)
+                    }
                     continue
                 }
                 throw wrapped
@@ -524,8 +575,18 @@ public actor MxrHTTPClient {
                configuration.autoLocalToken,
                !refreshedAuth {
                 refreshedAuth = true
+                let refreshTimeout: TimeInterval
+                if let overallDeadline {
+                    let remaining = overallDeadline.timeIntervalSinceNow
+                    if remaining <= 0 {
+                        throw MxrError.timeout(seconds: effectiveTimeout)
+                    }
+                    refreshTimeout = remaining
+                } else {
+                    refreshTimeout = effectiveTimeout
+                }
                 let usedToken = bearerToken(from: prepared.headers["Authorization"])
-                let freshToken = try await refreshLocalToken(failingToken: usedToken, timeout: effectiveTimeout)
+                let freshToken = try await refreshLocalToken(failingToken: usedToken, timeout: refreshTimeout)
                 prepared.headers["Authorization"] = "Bearer \(freshToken)"
                 attempt -= 1
                 continue
@@ -536,13 +597,27 @@ public actor MxrHTTPClient {
                 expectedWorkspace: expectedWorkspace
             )
             if (200...299).contains(response.statusCode) {
+                if let overallDeadline, overallDeadline.timeIntervalSinceNow <= 0 {
+                    throw MxrError.timeout(seconds: effectiveTimeout)
+                }
                 return response
             }
             let mappedError = mapHTTPError(response: response, expectedWorkspace: expectedWorkspace)
             let offline = response.headerValue(for: MxrProtocol.offlineHeader) == "1"
             if shouldRetry && attempt < maxAttempts && !offline && mappedError.isRetryableRead {
                 let delay = retryDelay(attempt: attempt, error: mappedError)
-                try await sleepForRetry(seconds: delay)
+                if let overallDeadline {
+                    let remaining = overallDeadline.timeIntervalSinceNow
+                    if remaining <= 0 {
+                        throw MxrError.timeout(seconds: effectiveTimeout)
+                    }
+                    try await sleepForRetry(seconds: min(delay, remaining))
+                    if overallDeadline.timeIntervalSinceNow <= 0 {
+                        throw MxrError.timeout(seconds: effectiveTimeout)
+                    }
+                } else {
+                    try await sleepForRetry(seconds: delay)
+                }
                 continue
             }
             throw mappedError
@@ -602,14 +677,18 @@ public actor MxrHTTPClient {
 
     private func refreshLocalToken(failingToken: String?, timeout: TimeInterval) async throws -> String {
         let creds = try requireCredentials()
+        let startingEpoch = credentialEpoch
         if let failingToken,
            !creds.accessToken.isEmpty,
            creds.accessToken != failingToken {
             return creds.accessToken
         }
         if let existingTask = localTokenRefreshTask {
-            return try await existingTask.value
+            let token = try await existingTask.value
+            try checkEpochUnchanged(startingEpoch)
+            return token
         }
+        let refreshID = UUID()
         let serverURL = creds.serverURL
         let transport = self.transport
         let decoder = self.decoder
@@ -645,10 +724,15 @@ public actor MxrHTTPClient {
             }
             return payload.token
         }
+        localTokenRefreshID = refreshID
         localTokenRefreshTask = task
         do {
             let freshToken = try await task.value
-            localTokenRefreshTask = nil
+            if localTokenRefreshID == refreshID {
+                localTokenRefreshID = nil
+                localTokenRefreshTask = nil
+            }
+            try checkEpochUnchanged(startingEpoch)
             if let current = credentials, current.serverURL == serverURL {
                 credentials = MxrCredentials(
                     serverURL: current.serverURL,
@@ -664,7 +748,10 @@ public actor MxrHTTPClient {
             }
             return freshToken
         } catch {
-            localTokenRefreshTask = nil
+            if localTokenRefreshID == refreshID {
+                localTokenRefreshID = nil
+                localTokenRefreshTask = nil
+            }
             throw error
         }
     }
@@ -684,23 +771,67 @@ public actor MxrHTTPClient {
         guard seconds > 0 && seconds.isFinite else {
             return try await transport.send(request)
         }
-        return try await withThrowingTaskGroup(of: MxrHTTPResponse.self) { group in
-            group.addTask {
-                try await transport.send(request)
+        let settled = OSAllocatedUnfairLock(initialState: false)
+        let tasks = OSAllocatedUnfairLock<(Task<Void, Never>?, Task<Void, Never>?)>(initialState: (nil, nil))
+        let continuationHolder = OSAllocatedUnfairLock<CheckedContinuation<MxrHTTPResponse, Error>?>(initialState: nil)
+
+        @Sendable func finish(with result: Result<MxrHTTPResponse, Error>) {
+            let shouldResume = settled.withLock { already -> Bool in
+                if already { return false }
+                already = true
+                return true
             }
-            group.addTask {
-                do {
-                    try await Task.sleep(for: .seconds(seconds))
-                } catch is CancellationError {
-                    throw MxrError.cancelled
+            guard shouldResume else { return }
+            let pair = tasks.withLock { current -> (Task<Void, Never>?, Task<Void, Never>?) in
+                let copy = current
+                current = (nil, nil)
+                return copy
+            }
+            pair.0?.cancel()
+            pair.1?.cancel()
+            let continuation = continuationHolder.withLock { current -> CheckedContinuation<MxrHTTPResponse, Error>? in
+                let copy = current
+                current = nil
+                return copy
+            }
+            continuation?.resume(with: result)
+        }
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                continuationHolder.withLock { $0 = continuation }
+                if Task.isCancelled {
+                    finish(with: .failure(MxrError.cancelled))
+                    return
                 }
-                throw MxrError.timeout(seconds: seconds)
+                let sendTask = Task {
+                    do {
+                        let response = try await transport.send(request)
+                        finish(with: .success(response))
+                    } catch is CancellationError {
+                        finish(with: .failure(MxrError.cancelled))
+                    } catch {
+                        finish(with: .failure(error))
+                    }
+                }
+                let timerTask = Task {
+                    do {
+                        try await Task.sleep(for: .seconds(seconds))
+                        finish(with: .failure(MxrError.timeout(seconds: seconds)))
+                    } catch {
+                        finish(with: .failure(MxrError.cancelled))
+                    }
+                }
+                let alreadySettled = settled.withLock { $0 }
+                if alreadySettled {
+                    sendTask.cancel()
+                    timerTask.cancel()
+                } else {
+                    tasks.withLock { $0 = (sendTask, timerTask) }
+                }
             }
-            guard let first = try await group.next() else {
-                throw MxrError.cancelled
-            }
-            group.cancelAll()
-            return first
+        } onCancel: {
+            finish(with: .failure(MxrError.cancelled))
         }
     }
 

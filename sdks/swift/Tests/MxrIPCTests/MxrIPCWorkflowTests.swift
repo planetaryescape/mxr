@@ -181,4 +181,16 @@ struct MxrIPCWorkflowTests {
 
         await client.close()
     }
+
+    @Test func rejectsOverflowingAttachmentChunkOffsetWithoutTrapping() throws {
+        let request = MxrIPCRequest.readAttachmentChunk(
+            messageID: "m-1",
+            attachmentID: "att-1",
+            offset: UInt64.max,
+            length: 1024
+        )
+        #expect(throws: MxrError.self) {
+            _ = try MxrJSON.makeEncoder().encode(request)
+        }
+    }
 }

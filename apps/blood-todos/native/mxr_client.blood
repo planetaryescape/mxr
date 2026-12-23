@@ -159,7 +159,7 @@ priv fn ack_event(res: Result<(), mxr_sdk.MxrError>, summary: str, scope: str) -
 pub fn execute_with_client(
     mut client: mxr_sdk.Client,
     move action: todos_shared.HostAction,
-) -> todos_shared.HostEvent needs { std.sys.Net, std.sys.Poll, std.sys.Unix, mxr_sdk.Tls } {
+) -> todos_shared.HostEvent needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, mxr_sdk.Tls } {
     match move action {
         .FetchRunway => match client.get_todo_runway(.None, false) {
             .Ok(runway) => .RunwayLoaded { runway: map_runway(move runway) }
@@ -366,7 +366,7 @@ pub fn execute_action(
     target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>,
     mut client_slot: Option<mxr_sdk.Client>,
     move action: todos_shared.HostAction,
-) -> todos_shared.HostEvent needs { std.sys.Net, std.sys.Poll, std.sys.Unix, mxr_sdk.Tls } {
+) -> todos_shared.HostEvent needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, mxr_sdk.Tls } {
     if client_slot is .None {
         let target = match target_res {
             .Ok(t) => t.clone()

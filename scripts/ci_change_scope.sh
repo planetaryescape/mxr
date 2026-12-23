@@ -115,7 +115,7 @@ classify_path() {
   esac
 
   case "$path" in
-    sdks/blood/*|apps/blood-todos/*|workspace.blood|package.lock|scripts/check-blood-sdk.sh|sdks/ipc-schema.json|crates/protocol/*|crates/transport/*)
+    sdks/blood/*|sdks/conformance/*|apps/blood-todos/*|workspace.blood|package.lock|scripts/check-blood-sdk.sh|sdks/ipc-schema.json|crates/protocol/*|crates/transport/*)
       blood=true
       ;;
   esac

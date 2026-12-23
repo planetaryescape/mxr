@@ -2,6 +2,7 @@ Workspace {
     members: [
         "sdks/blood"
         "sdks/blood/live_test"
+        "sdks/conformance/drivers/blood"
         "apps/blood-todos/shared"
         "apps/blood-todos/native"
         "apps/blood-todos/web"

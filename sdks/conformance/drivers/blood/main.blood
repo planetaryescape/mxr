@@ -1,0 +1,473 @@
+namespace mxr_sdk_conformance_driver
+
+priv fn push_json_str(mut out: std.bytes.Bytes, text: str) {
+    std.json.push_str_with(mut out, text, std.json.PutStrOptions {})
+}
+
+priv fn write_json_line(line: str) needs { std.sys.Stdio } {
+    let out = std.bytes.Bytes.with_capacity(line.len() + 1u64)
+    out.push_str(line)
+    out.push_byte(10u8)
+    let _ = try {
+        std.sys.Stdio.write_out(out.view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn ok_reply(result_json: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(result_json.len() + 24u64)
+    out.push_str("{\"ok\":true,\"result\":")
+    out.push_str(result_json)
+    out.push_byte(125u8)
+    out.to_str() ?? "{\"ok\":true,\"result\":{}}"
+}
+
+priv fn err_reply(code: str, message: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(message.len() + 64u64)
+    out.push_str("{\"ok\":false,\"error\":")
+    push_json_str(mut out, message)
+    out.push_str(",\"error_code\":")
+    push_json_str(mut out, code)
+    out.push_byte(125u8)
+    out.to_str() ?? "{\"ok\":false,\"error\":\"error\",\"error_code\":\"unknown\"}"
+}
+
+priv fn classify_error(err: mxr_sdk.MxrError) -> str {
+    match err {
+        .SelectionChanged { .. } => "selection_changed"
+        .IncompatibleProtocol { .. } => "protocol_mismatch"
+        .WorkspaceConflict { .. } => "workspace_conflict"
+        .Timeout { .. } => "timeout"
+        .Cancelled { .. } => "cancelled"
+        .Unauthorized { .. } => "unauthorized"
+        .Connect { .. } => "network_error"
+        .Closed { .. } => "network_error"
+        .Transport { .. } => "network_error"
+        .Daemon { code, .. } => if code == "workspace_conflict" { "workspace_conflict" } else { "daemon_error" }
+        _ => "unknown"
+    }
+}
+
+priv fn close_slot(mut slot: Option<mxr_sdk.Client>) needs { std.sys.Net, mxr_sdk.Tls } {
+    let old = std.mem.replace(mut slot, .None)
+    if move old is .Some(c) {
+        c.close()
+    }
+}
+
+priv fn release_slot(move slot: Option<mxr_sdk.Client>) needs { std.sys.Net, mxr_sdk.Tls } {
+    if move slot is .Some(c) {
+        c.close()
+    }
+}
+
+priv fn parse_workspace_opt(root: std.json.Cursor) -> Option<mxr_sdk.WorkspacePin> fails { std.json.Bad } {
+    let .Some(ws) = root.opt_field("workspace")? else { return .None }
+    let id = ws.str_or("workspace_id", "")?
+    if id.is_empty() { return .None }
+    .Some(mxr_sdk.WorkspacePin {
+        workspace_id: move id
+        recovery_generation: ws.str_or("recovery_generation", "")?
+    })
+}
+
+priv fn encode_workspace_opt(mut out: std.bytes.Bytes, ws_opt: Option<mxr_sdk.WorkspacePin>) {
+    match ws_opt {
+        .Some(ws) => {
+            if ws.workspace_id.is_empty() {
+                out.push_str("null")
+            } else {
+                out.push_str("{\"workspace_id\":")
+                push_json_str(mut out, ws.workspace_id)
+                out.push_str(",\"recovery_generation\":")
+                push_json_str(mut out, ws.recovery_generation)
+                out.push_byte(125u8)
+            }
+        }
+        .None => out.push_str("null")
+    }
+}
+
+priv fn handle_connect(
+    root: std.json.Cursor,
+    mut slot: Option<mxr_sdk.Client>,
+) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, mxr_sdk.Tls } fails { std.json.Bad } {
+    close_slot(mut slot)
+    let use_discovery = root.bool_or("use_discovery", false)?
+    let timeout_ms = root.u64_or("timeout_ms", 10_000u64)?
+    let ws_opt = parse_workspace_opt(root)?
+
+    let target = if use_discovery {
+        match mxr_sdk.discover_target(.None) {
+            .Ok(t) => move t
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+    } else {
+        let sock = root.str_or("socket_path", "")?
+        if sock.is_empty() {
+            return err_reply("invalid_request", "missing socket_path")
+        }
+        mxr_sdk.DaemonTarget.unix(move sock)
+    }
+
+    let opts = mxr_sdk.ConnectOptions {
+        target: move target
+        timeout_ms: timeout_ms
+        expected_workspace: move ws_opt
+        verify_workspace_on_connect: false
+    }
+    let client = match mxr_sdk.connect_with(move opts) {
+        .Ok(c) => move c
+        .Err(err) => return err_reply(classify_error(err), err.message())
+    }
+
+    let kind = if client.is_remote() { "remote" } else { "local" }
+    let own_host = client.is_own_host()
+    let proto = client.identity.protocol_version
+    let ws = client.expected_workspace.clone()
+
+    let prev = std.mem.replace(mut slot, .Some(move client))
+    if move prev is .Some(old) { old.close() }
+
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"connected\":true,\"kind\":")
+    push_json_str(mut out, kind)
+    out.push_str(",\"own_host\":")
+    out.push_str(if own_host { "true" } else { "false" })
+    out.push_str(",\"workspace\":")
+    encode_workspace_opt(mut out, ws)
+    out.push_str(",\"protocol_version\":")
+    out.push_u64(proto.to_u64())
+    out.push_byte(125u8)
+    ok_reply(out.to_str() ?? "{}")
+}
+
+priv fn handle_with_client(
+    op: str,
+    root: std.json.Cursor,
+    mut client: mxr_sdk.Client,
+) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.tasks.Tasks, mxr_sdk.Tls } fails { std.json.Bad } {
+    if op == "pin_workspace" {
+        let .Some(ws) = parse_workspace_opt(root)? else {
+            return err_reply("invalid_request", "missing workspace")
+        }
+        client.set_expected_workspace(.Some(move ws))
+        return ok_reply("{\"pinned\":true}")
+    }
+
+    if op == "status" {
+        return match client.status() {
+            .Ok(st) => {
+                let out = std.bytes.Bytes.new()
+                out.push_str("{\"ok\":true,\"protocol_version\":")
+                out.push_u64(st.protocol_version.to_u64())
+                out.push_byte(125u8)
+                ok_reply(out.to_str() ?? "{}")
+            }
+            .Err(err) => err_reply(classify_error(err), err.message())
+        }
+    }
+
+    if op == "safe_read" {
+        let timeout_ms = root.u64_or("timeout_ms", client.timeout_ms)?
+        return match client.count_with_timeout("is:inbox", .None, timeout_ms) {
+            .Ok(cnt) => {
+                let out = std.bytes.Bytes.new()
+                out.push_str("{\"count\":")
+                out.push_u64(cnt)
+                out.push_byte(125u8)
+                ok_reply(out.to_str() ?? "{}")
+            }
+            .Err(err) => err_reply(classify_error(err), err.message())
+        }
+    }
+
+    if op == "mutation" {
+        let name = root.str_or("name", "")?
+        if name.is_empty() {
+            return err_reply("invalid_request", "missing label name")
+        }
+        return match client.create_label(name, .None, .None) {
+            .Ok(_) => ok_reply("{\"created\":true}")
+            .Err(err) => err_reply(classify_error(err), err.message())
+        }
+    }
+
+    if op == "cancel_read" {
+        let cancel_after_ms = root.u64_or("cancel_after_ms", 80u64)?
+        let cancel_ch = std.sync.Channel.new<bool>(1u64)
+        defer std.sync.Channel.release(move cancel_ch)
+        let res: Result<u64, mxr_sdk.MxrError> = .Ok(0u64)
+        scope {
+            let canceller = fork {
+                std.sys.Clock.sleep(std.time.millis(cancel_after_ms.to_i64()))
+                std.sync.Channel.close(cancel_ch)
+            }
+            res = client.count_cancellable("is:inbox", .None, 10_000u64, cancel_ch)
+            std.tasks.Task.join_ok(move canceller)
+        }
+        return match res {
+            .Ok(_) => ok_reply("{\"completed\":true}")
+            .Err(err) => err_reply(classify_error(err), err.message())
+        }
+    }
+
+    if op == "read_mail_roundtrip" {
+        let accounts = match client.list_accounts() {
+            .Ok(a) => move a
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        let threads = match client.list_threads(.None, .None, 20u32, 0u32) {
+            .Ok(t) => move t
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        if threads.is_empty() {
+            return err_reply("daemon_error", "no threads returned")
+        }
+        let detail = match client.get_thread(threads[0].id) {
+            .Ok(d) => move d
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        if detail.messages.is_empty() {
+            return err_reply("daemon_error", "thread had no messages")
+        }
+        let sample_msg_id = detail.messages[0].id.clone()
+        let body = match client.get_message_body(sample_msg_id) {
+            .Ok(b) => move b
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        let body_len = if !body.text_plain.is_empty() { body.text_plain.len() } else { body.text_html.len() }
+        let search = match client.search("is:inbox", 10u32, 0u32, .None) {
+            .Ok(s) => move s
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        let att_msg_id = ""
+        let att_id = ""
+        let att_search = match client.search("has:attachment", 10u32, 0u32, .None) {
+            .Ok(s) => move s
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        let i: u64 = 0
+        while i < att_search.rows.len() {
+            let hit_msg = att_search.rows[i].message_id
+            if client.get_message_body(hit_msg) is .Ok(cand) {
+                if !cand.attachments.is_empty() && !cand.attachments[0].id.is_empty() {
+                    att_msg_id = hit_msg.clone()
+                    att_id = cand.attachments[0].id.clone()
+                    break
+                }
+            }
+            i += 1
+        }
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\"accounts\":")
+        out.push_u64(accounts.len())
+        out.push_str(",\"threads\":")
+        out.push_u64(threads.len())
+        out.push_str(",\"body_len\":")
+        out.push_u64(body_len)
+        out.push_str(",\"search_hits\":")
+        out.push_u64(search.rows.len())
+        out.push_str(",\"sample_message_id\":")
+        push_json_str(mut out, sample_msg_id)
+        out.push_str(",\"attachment_message_id\":")
+        if att_msg_id.is_empty() { out.push_str("null") } else { push_json_str(mut out, att_msg_id) }
+        out.push_str(",\"attachment_id\":")
+        if att_id.is_empty() { out.push_str("null") } else { push_json_str(mut out, att_id) }
+        out.push_byte(125u8)
+        return ok_reply(out.to_str() ?? "{}")
+    }
+
+    if op == "archive_workflow" {
+        let msg_id = root.str_or("message_id", "")?
+        if msg_id.is_empty() {
+            return err_reply("invalid_request", "missing message_id")
+        }
+        let reviewed = match client.preview_archive([move msg_id], .None, .None) {
+            .Ok(r) => move r
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        let submitted = match client.submit_archive(reviewed) {
+            .Ok(s) => move s
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        let settled = match client.wait_for_archive(submitted.identity, 25u64, 15_000u64) {
+            .Ok(done) => move done
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\"accepted\":")
+        out.push_str(if settled.accepted { "true" } else { "false" })
+        out.push_str(",\"running\":")
+        out.push_str(if settled.running { "true" } else { "false" })
+        out.push_str(",\"completed\":")
+        out.push_str(if settled.all_completed() { "true" } else { "false" })
+        out.push_str(",\"operation_id\":")
+        push_json_str(mut out, settled.identity.operation_id)
+        out.push_byte(125u8)
+        return ok_reply(out.to_str() ?? "{}")
+    }
+
+    if op == "download_attachment" {
+        let msg_id = root.str_or("message_id", "")?
+        let att_id = root.str_or("attachment_id", "")?
+        if msg_id.is_empty() || att_id.is_empty() {
+            return err_reply("invalid_request", "missing message_id or attachment_id")
+        }
+        let dl = match client.download_attachment(msg_id, att_id) {
+            .Ok(d) => move d
+            .Err(err) => return err_reply(classify_error(err), err.message())
+        }
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\"filename\":")
+        push_json_str(mut out, dl.filename)
+        out.push_str(",\"length_bytes\":")
+        out.push_u64(dl.length_bytes)
+        out.push_str(",\"sha256\":")
+        push_json_str(mut out, dl.sha256)
+        out.push_byte(125u8)
+        return ok_reply(out.to_str() ?? "{}")
+    }
+
+    if op == "collect_events" {
+        let until_event = root.str_or("until_event", "")?
+        let timeout_ms = root.u64_or("timeout_ms", 8000u64)?
+        if client.ping() is .Err(err) {
+            return err_reply(classify_error(err), err.message())
+        }
+        let events_json = std.bytes.Bytes.new()
+        events_json.push_byte(91u8)
+        let event_count: u64 = 0
+        let saw_reconnect = false
+        let saw_lag_or_reset = false
+        let saw_unknown = false
+        let start_ns = std.sys.Clock.now()
+        let budget_ns = timeout_ms * 1_000_000u64
+        loop {
+            if std.sys.Clock.now() - start_ns >= budget_ns {
+                break
+            }
+            match client.poll_event_reconnecting(150u64) {
+                .Ok(res) => {
+                    if res.reconnected {
+                        saw_reconnect = true
+                    }
+                    if res.event is .Some(ev) {
+                        let ev_name = ev.name()
+                        if ev is .EventsLagged { .. } {
+                            saw_lag_or_reset = true
+                        }
+                        if ev is .Unknown { .. } {
+                            saw_unknown = true
+                        }
+                        if event_count > 0 { events_json.push_byte(44u8) }
+                        events_json.push_str("{\"type\":")
+                        push_json_str(mut events_json, ev_name)
+                        events_json.push_byte(125u8)
+                        event_count += 1
+                        if !until_event.is_empty() && ev_name == until_event {
+                            break
+                        }
+                    }
+                }
+                .Err(_) => break
+            }
+        }
+        events_json.push_byte(93u8)
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\"events\":")
+        out.push_bytes(events_json.view_of())
+        out.push_str(",\"saw_reconnect\":")
+        out.push_str(if saw_reconnect { "true" } else { "false" })
+        out.push_str(",\"saw_lag_or_reset\":")
+        out.push_str(if saw_lag_or_reset { "true" } else { "false" })
+        out.push_str(",\"saw_unknown\":")
+        out.push_str(if saw_unknown { "true" } else { "false" })
+        out.push_byte(125u8)
+        return ok_reply(out.to_str() ?? "{}")
+    }
+
+    err_reply("unknown", "unsupported op: ${op}")
+}
+
+priv fn run_driver() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks, mxr_sdk.Tls } {
+    let reader = std.io.StdinLineReader.new(std.io.Options {})
+    let client_slot: Option<mxr_sdk.Client> = .None
+
+    loop {
+        let line_opt: Option<str> = try { reader.next_line()? } catch {
+            std.sys.IoError { .. } => break
+            std.Malformed { .. } => {
+                write_json_line(err_reply("invalid_json", "invalid UTF-8 on stdin"))
+                continue
+            }
+            std.io.TooLong { .. } => {
+                write_json_line(err_reply("invalid_json", "input line too long"))
+                continue
+            }
+        }
+        let .Some(raw_line) = move line_opt else { break }
+        let trimmed = raw_line.trim()
+        if trimmed.is_empty() { continue }
+
+        let bytes = std.bytes.of_str(trimmed)
+        let op = try {
+            let root = std.json.Cursor.new(bytes.view_of())
+            root.str_or("op", "")?
+        } catch {
+            std.json.Bad { .. } => {
+                write_json_line(err_reply("invalid_json", "invalid JSON request"))
+                continue
+            }
+        }
+
+        if op == "capabilities" {
+            write_json_line(ok_reply("{\"name\":\"mxr-sdk-blood-ipc\",\"version\":\"0.1.0\",\"language\":\"blood\",\"transports\":[\"ipc\"],\"features\":{\"selection_discovery\":true,\"own_host_selection\":true,\"token_refresh\":false,\"cancellation\":true,\"live_events\":true,\"archive_workflow\":true,\"attachments\":true}}"))
+            continue
+        }
+
+        if op == "disconnect" || op == "teardown" {
+            close_slot(mut client_slot)
+            write_json_line(ok_reply("{\"ok\":true}"))
+            if op == "teardown" { break }
+            continue
+        }
+
+        if op == "connect" {
+            let reply = try {
+                let root = std.json.Cursor.new(bytes.view_of())
+                handle_connect(root, mut client_slot)?
+            } catch {
+                std.json.Bad { .. } => err_reply("invalid_json", "invalid connect payload")
+            }
+            write_json_line(reply)
+            continue
+        }
+
+        let taken = std.mem.replace(mut client_slot, .None)
+        let .Some(client) = move taken else {
+            write_json_line(err_reply("not_connected", "driver is not connected"))
+            continue
+        }
+        let reply = try {
+            let root = std.json.Cursor.new(bytes.view_of())
+            handle_with_client(op, root, mut client)?
+        } catch {
+            std.json.Bad { .. } => err_reply("invalid_json", "invalid request payload")
+        }
+        let prev = std.mem.replace(mut client_slot, .Some(move client))
+        if move prev is .Some(old) { old.close() }
+        write_json_line(reply)
+    }
+
+    release_slot(move client_slot)
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, mxr_sdk.Tls } {
+        run_driver()
+    }
+}

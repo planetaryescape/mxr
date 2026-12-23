@@ -45,10 +45,12 @@ provide { std.sys.Host, mxr_sdk.Tls } {
 ## Operations
 
 - Daemon and workspace: `ping`, `daemon_identity`, `status`, `workspace`, `pin_workspace`, `verify_workspace`
-- Mail reads: `list_accounts`, `search`, `get_thread`, `get_message_body`, `list_drafts`, `get_now`, `resolve_time`
+- Mail reads: `list_accounts`, `list_threads`, `count`, `count_with_timeout`, `count_cancellable`, `search`, `get_thread`, `get_message_body`, `list_drafts`, `get_now`, `resolve_time`
+- Attachments: `download_attachment`, `upload_attachment`
+- Recoverable archive and jobs: `preview_archive`, `submit_archive`, `get_archive_operation`, `wait_for_archive`, `get_job`, `wait_for_job`
 - To-dos: `get_todo_runway`, `set_todo_state`, `schedule_todo`, `update_todo`, `correct_todo`, `create_todo`
-- Mail actions: `archive_messages`, `read_and_archive_messages`, `trash_messages`, `set_messages_read`, `set_messages_starred`, `undo_mutation`, `snooze_message`, `snooze_message_phrase`, `unsnooze_message`, `move_message`
-- Events: `poll_event`, `next_event`, `drain_events`, `open_event_stream`
+- Mail actions: `create_label`, `archive_messages`, `read_and_archive_messages`, `trash_messages`, `set_messages_read`, `set_messages_starred`, `undo_mutation`, `snooze_message`, `snooze_message_phrase`, `unsnooze_message`, `move_message`
+- Events: `poll_event`, `poll_event_reconnecting`, `next_event`, `drain_events`, `open_event_stream`
 
 ## Verification and CI
 
@@ -58,4 +60,4 @@ Run the check script from the repository root on a host with Blood `0.0.19` and 
 bash scripts/check-blood-sdk.sh
 ```
 
-The script typechecks and lints `mxr_sdk`, `mxr_sdk_live_test`, and `todos_native`, and runs the Blood unit, mock-socket, and mock-WebSocket test suites. It then starts an isolated `mxr daemon --foreground --no-bridge` process to prove live UDS communication without the HTTP bridge. GitHub Actions runs this script in the `Blood SDK (mxr_sdk)` job on Ubuntu 24.04 using a SHA256-verified Blood `0.0.19` toolchain.
+The script typechecks and lints `mxr_sdk`, `mxr_sdk_live_test`, `mxr_sdk_conformance_driver`, and `todos_native`, and runs the Blood unit, mock-socket, and mock-WebSocket test suites. It then starts an isolated `mxr daemon --foreground --no-bridge` process for the live UDS check and runs the full 14-case IPC suite in [sdks/conformance](../conformance/README.md). GitHub Actions runs this script in the `Blood SDK (mxr_sdk)` job on Ubuntu 24.04 using a SHA256-verified Blood `0.0.19` toolchain.

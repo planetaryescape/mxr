@@ -130,10 +130,20 @@ pub struct ThreadDetail {
 }
 
 @derive(Eq)
+pub struct AttachmentMeta {
+    pub id: str = ""
+    pub message_id: str = ""
+    pub filename: str = ""
+    pub mime_type: str = ""
+    pub size_bytes: u64 = 0
+}
+
+@derive(Eq)
 pub struct MessageBody {
     pub message_id: str = ""
     pub text_plain: str = ""
     pub text_html: str = ""
+    pub attachments: Vec<AttachmentMeta> = []
 }
 
 pub fn MessageBody.readable_text(body: MessageBody) -> str {
@@ -367,6 +377,146 @@ pub struct DraftSummary {
 }
 
 @derive(Eq)
+pub struct ThreadSummary {
+    pub id: str = ""
+    pub account_id: str = ""
+    pub subject: str = ""
+    pub message_count: u32 = 0u32
+    pub unread_count: u32 = 0u32
+    pub latest_date: str = ""
+    pub snippet: str = ""
+}
+
+@derive(Eq)
+pub struct LabelInfo {
+    pub id: str = ""
+    pub account_id: str = ""
+    pub name: str = ""
+    pub kind: str = ""
+    pub color: Option<str> = .None
+    pub unread_count: u32 = 0u32
+    pub total_count: u32 = 0u32
+}
+
+@derive(Eq)
+pub struct AttachmentTransferMeta {
+    pub message_id: str = ""
+    pub attachment_id: str = ""
+    pub filename: str = ""
+    pub mime_type: str = ""
+    pub length_bytes: u64 = 0
+    pub sha256: str = ""
+    pub max_chunk_bytes: u32 = 0u32
+}
+
+@derive(Eq)
+pub struct AttachmentChunkData {
+    pub message_id: str = ""
+    pub attachment_id: str = ""
+    pub offset: u64 = 0
+    pub data_base64: str = ""
+}
+
+@derive(Eq)
+pub struct DownloadedAttachment {
+    pub message_id: str = ""
+    pub attachment_id: str = ""
+    pub filename: str = ""
+    pub mime_type: str = ""
+    pub length_bytes: u64 = 0
+    pub sha256: str = ""
+    pub bytes: Vec<u8> = []
+}
+
+@derive(Eq)
+pub struct DraftAttachmentInfo {
+    pub id: str = ""
+    pub draft_id: str = ""
+    pub account_id: str = ""
+    pub filename: str = ""
+    pub mime_type: str = ""
+    pub content_id: Option<str> = .None
+    pub content_location: Option<str> = .None
+    pub length_bytes: u64 = 0
+    pub sha256: str = ""
+}
+
+pub struct UploadAttachmentInput {
+    pub draft_id: str
+    pub account_id: str
+    pub filename: str
+    pub mime_type: str
+    pub bytes: Vec<u8>
+    pub content_id: Option<str> = .None
+    pub content_location: Option<str> = .None
+    pub resource_id: Option<str> = .None
+    pub chunk_size_bytes: u32 = MAX_ATTACHMENT_CHUNK_BYTES
+}
+
+@derive(Eq)
+pub struct ArchiveIdentity {
+    pub workspace: WorkspacePin
+    pub caller_id: str
+    pub operation_id: str
+}
+
+@derive(Eq)
+pub struct ArchiveItem {
+    pub message_id: str = ""
+    pub account_id: str = ""
+    pub state: str = ""
+    pub reason: Option<str> = .None
+}
+
+@derive(Eq)
+pub struct ArchiveOperation {
+    pub identity: ArchiveIdentity
+    pub review_id: str = ""
+    pub mutation_id: str = ""
+    pub accepted: bool = false
+    pub undo_available: bool = false
+    pub running: bool = false
+    pub started_at: i64 = 0
+    pub items: Vec<ArchiveItem> = []
+}
+
+pub fn ArchiveOperation.all_completed(op: ArchiveOperation) -> bool {
+    let i: u64 = 0
+    while i < op.items.len() {
+        if op.items[i].state != "completed" {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+@derive(Copy, Eq)
+pub struct JobProgress {
+    pub total: u32 = 0u32
+    pub completed: u32 = 0u32
+    pub succeeded: u32 = 0u32
+    pub skipped: u32 = 0u32
+    pub failed: u32 = 0u32
+}
+
+@derive(Eq)
+pub struct JobInfo {
+    pub job_id: str = ""
+    pub kind: str = ""
+    pub status: str = ""
+    pub progress: JobProgress = JobProgress {}
+    pub undo_ids: Vec<str> = []
+    pub error: Option<str> = .None
+    pub started_at: i64 = 0
+    pub finished_at: Option<i64> = .None
+}
+
+pub fn JobInfo.is_terminal(job: JobInfo) -> bool {
+    job.status != "queued" && job.status != "running"
+}
+
+@derive(Eq)
 pub enum DaemonEvent {
     NewMessages { count: u64 }
     SyncCompleted { account_id: str, messages_synced: u64 }
@@ -377,5 +527,28 @@ pub enum DaemonEvent {
     MessageUnsnoozed { message_id: str }
     EventsLagged { skipped: u64 }
     ServerStopping { boot_id: str, deadline_at: i64 }
+    ContactsRefreshed
     Unknown { event: str }
+}
+
+pub fn DaemonEvent.name(ev: DaemonEvent) -> str {
+    match ev {
+        .NewMessages { .. } => "NewMessages"
+        .SyncCompleted { .. } => "SyncCompleted"
+        .SyncError { .. } => "SyncError"
+        .MailChanged => "MailChanged"
+        .ModesChanged { .. } => "ModesChanged"
+        .ImportantBreakthrough { .. } => "ImportantBreakthrough"
+        .MessageUnsnoozed { .. } => "MessageUnsnoozed"
+        .EventsLagged { .. } => "EventsLagged"
+        .ServerStopping { .. } => "ServerStopping"
+        .ContactsRefreshed => "ContactsRefreshed"
+        .Unknown { .. } => "Unknown"
+    }
+}
+
+@derive(Eq)
+pub struct EventPollResult {
+    pub event: Option<DaemonEvent> = .None
+    pub reconnected: bool = false
 }

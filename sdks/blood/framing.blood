@@ -377,6 +377,43 @@ pub fn try_read_stream_frame(
     }
 }
 
+priv fn check_cancelled(cancel: std.sync.Channel<bool>) -> bool {
+    match cancel.try_recv() {
+        .Ok(_) => true
+        .Err(.Closed) => true
+        .Err(.Empty) => false
+    }
+}
+
+pub fn read_stream_frame_cancellable(
+    mut stream: TransportStream,
+    timeout_ms: u64,
+    cancel: std.sync.Channel<bool>,
+) -> Result<Vec<u8>, MxrError> needs { std.sys.Clock, std.sys.Net, std.sys.Poll, Tls } {
+    let start_ns = std.sys.Clock.now()
+    let has_deadline = timeout_ms > 0u64
+    let budget_ns = timeout_ms * 1_000_000u64
+    loop {
+        if check_cancelled(cancel) {
+            return .Err(.Cancelled { message: "Request cancelled by caller." })
+        }
+        let slice_ms: u64 = 25u64
+        if has_deadline {
+            let elapsed_ns = std.sys.Clock.now() - start_ns
+            if elapsed_ns >= budget_ns {
+                return .Err(.Timeout { message: "Timed out waiting for daemon IPC frame." })
+            }
+            let rem_ms = (budget_ns - elapsed_ns) / 1_000_000u64
+            let clamped = if rem_ms == 0u64 { 1u64 } else if rem_ms < slice_ms { rem_ms } else { slice_ms }
+            slice_ms = clamped
+        }
+        match try_read_stream_frame(mut stream, slice_ms)? {
+            .Some(frame) => return .Ok(move frame)
+            .None => {}
+        }
+    }
+}
+
 pub fn dial_unix_stream(path: str) -> Result<TransportStream, MxrError> needs { std.sys.Unix } {
     try {
         let fd = std.sys.Unix.connect(path)?

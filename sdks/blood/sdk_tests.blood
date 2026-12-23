@@ -1067,3 +1067,325 @@ test "reports Connect error when OS TLS handshake fails against non-TLS peer" {
         }
     }
 }
+
+test "downloads multi-chunk attachments with SHA-256 verification and rejects corrupted digests" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
+        let sock = make_temp_sock_path("att-dl")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 4i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        let payload = std.bytes.of_str("hello world attachment!")
+        let good_sha = std.enc.hex_32(std.crypto.sha256(payload.view_of()))
+        let part1 = std.enc.base64_str(payload.view_of()[0u64..10u64], std.enc.Base64.Standard)
+        let part2 = std.enc.base64_str(payload.view_of()[10u64..20u64], std.enc.Base64.Standard)
+        let part3 = std.enc.base64_str(payload.view_of()[20u64..payload.len()], std.enc.Base64.Standard)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Unix.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    if move accepted is .Some(conn) {
+                        defer std.sys.Net.close_quiet(move conn)
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let text = std.text.from_utf8_slice(frame.view_of()) ?? ""
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            let reply = if cmd == "DeclareClient" {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else if cmd == "GetDaemonIdentity" {
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6\",\"daemon_build_id\":\"b\",\"daemon_pid\":1}")
+                            } else if cmd == "GetAttachmentTransferMetadata" {
+                                if text.contains("\"att-bad\"") {
+                                    make_ok_frame(id, "{\"kind\":\"AttachmentTransferMetadata\",\"metadata\":{\"message_id\":\"m1\",\"attachment_id\":\"att-bad\",\"filename\":\"bad.txt\",\"mime_type\":\"text/plain\",\"length_bytes\":23,\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"max_chunk_bytes\":10}}")
+                                } else {
+                                    make_ok_frame(id, "{\"kind\":\"AttachmentTransferMetadata\",\"metadata\":{\"message_id\":\"m1\",\"attachment_id\":\"att-1\",\"filename\":\"note.txt\",\"mime_type\":\"text/plain\",\"length_bytes\":23,\"sha256\":\"${good_sha}\",\"max_chunk_bytes\":10}}")
+                                }
+                            } else if cmd == "ReadAttachmentChunk" {
+                                let aid = if text.contains("\"att-bad\"") { "att-bad" } else { "att-1" }
+                                if text.contains("\"offset\":0") {
+                                    make_ok_frame(id, "{\"kind\":\"AttachmentChunk\",\"chunk\":{\"message_id\":\"m1\",\"attachment_id\":\"${aid}\",\"offset\":0,\"data_base64\":\"${part1}\"}}")
+                                } else if text.contains("\"offset\":10") {
+                                    make_ok_frame(id, "{\"kind\":\"AttachmentChunk\",\"chunk\":{\"message_id\":\"m1\",\"attachment_id\":\"${aid}\",\"offset\":10,\"data_base64\":\"${part2}\"}}")
+                                } else {
+                                    make_ok_frame(id, "{\"kind\":\"AttachmentChunk\",\"chunk\":{\"message_id\":\"m1\",\"attachment_id\":\"${aid}\",\"offset\":20,\"data_base64\":\"${part3}\"}}")
+                                }
+                            } else {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            }
+                            let _ = write_frame_fd(conn, reply.view_of(), 5000u64)
+                        }
+                    }
+                }
+            }
+
+            let conn_res = connect_unix(sock.clone())
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+                let dl = client.download_attachment("m1", "att-1")
+                assert dl.is_ok()
+                if dl is .Ok(att) {
+                    assert att.filename == "note.txt"
+                    assert att.length_bytes == 23u64
+                    assert att.sha256 == good_sha
+                    assert (std.text.from_utf8(att.bytes) ?? "") == "hello world attachment!"
+                }
+                let bad = client.download_attachment("m1", "att-bad")
+                assert bad is .Err(.Decode { .. })
+                client.disconnect()
+            }
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+test "uploads multi-chunk draft attachments and validates Begin, Write, and Finalize" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
+        let sock = make_temp_sock_path("att-ul")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 4i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        let body_bytes = std.bytes.of_str("chunked-draft-attachment-body")
+        let expected_sha = std.enc.hex_32(std.crypto.sha256(body_bytes.view_of()))
+        let chunk_count_ch = std.sync.Channel.new<u64>(2u64)
+        defer std.sync.Channel.release(move chunk_count_ch)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Unix.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    let chunks: u64 = 0
+                    if move accepted is .Some(conn) {
+                        defer std.sys.Net.close_quiet(move conn)
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            let reply = if cmd == "DeclareClient" {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else if cmd == "GetDaemonIdentity" {
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6\",\"daemon_build_id\":\"b\",\"daemon_pid\":1}")
+                            } else if cmd == "BeginDraftAttachment" || cmd == "FinalizeDraftAttachment" {
+                                make_ok_frame(id, "{\"kind\":\"DraftAttachment\",\"metadata\":{\"id\":\"res-1\",\"draft_id\":\"d1\",\"account_id\":\"a1\",\"filename\":\"report.pdf\",\"mime_type\":\"application/pdf\",\"content_id\":null,\"content_location\":null,\"length_bytes\":29,\"sha256\":\"${expected_sha}\"}}")
+                            } else if cmd == "WriteDraftAttachmentChunk" {
+                                chunks += 1
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            }
+                            let _ = write_frame_fd(conn, reply.view_of(), 5000u64)
+                        }
+                    }
+                    let _ = chunk_count_ch.try_send(chunks)
+                }
+            }
+
+            let conn_res = connect_unix(sock.clone())
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+                let ul = client.upload_attachment(UploadAttachmentInput {
+                    draft_id: "d1"
+                    account_id: "a1"
+                    filename: "report.pdf"
+                    mime_type: "application/pdf"
+                    bytes: std.bytes.of_str("chunked-draft-attachment-body")
+                    resource_id: .Some("res-1")
+                    chunk_size_bytes: 12u32
+                })
+                assert ul.is_ok()
+                if ul is .Ok(meta) {
+                    assert meta.id == "res-1"
+                    assert meta.sha256 == expected_sha
+                    assert meta.length_bytes == 29u64
+                }
+                client.disconnect()
+            }
+            std.tasks.Task.join_ok(move server)
+        }
+        assert chunk_count_ch.try_recv() == .Ok(3u64)
+    }
+}
+
+test "runs recoverable archive preview, submit, wait, and background job wait" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
+        let sock = make_temp_sock_path("archive-job")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 4i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Unix.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    if move accepted is .Some(conn) {
+                        defer std.sys.Net.close_quiet(move conn)
+                        let archive_polls: u64 = 0
+                        let job_polls: u64 = 0
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            let reply = if cmd == "DeclareClient" {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else if cmd == "GetDaemonIdentity" {
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6\",\"daemon_build_id\":\"b\",\"daemon_pid\":1}")
+                            } else if cmd == "GetArchiveWorkspace" {
+                                make_ok_frame(id, "{\"kind\":\"ArchiveWorkspace\",\"workspace\":{\"workspace_id\":\"ws-1\",\"recovery_generation\":\"g1\"}}")
+                            } else if cmd == "PreviewArchive" {
+                                make_ok_frame(id, "{\"kind\":\"ArchiveOperation\",\"operation\":{\"identity\":{\"workspace\":{\"workspace_id\":\"ws-1\",\"recovery_generation\":\"g1\"},\"caller_id\":\"c1\",\"operation_id\":\"op1\"},\"review_id\":\"rev-1\",\"mutation_id\":\"\",\"accepted\":false,\"undo_available\":false,\"running\":false,\"started_at\":100,\"items\":[{\"message_id\":\"m1\",\"account_id\":\"a1\",\"state\":\"pending\",\"reason\":null}]}}")
+                            } else if cmd == "SubmitArchive" {
+                                make_ok_frame(id, "{\"kind\":\"ArchiveOperation\",\"operation\":{\"identity\":{\"workspace\":{\"workspace_id\":\"ws-1\",\"recovery_generation\":\"g1\"},\"caller_id\":\"c1\",\"operation_id\":\"op1\"},\"review_id\":\"rev-1\",\"mutation_id\":\"mut-1\",\"accepted\":true,\"undo_available\":true,\"running\":true,\"started_at\":100,\"items\":[{\"message_id\":\"m1\",\"account_id\":\"a1\",\"state\":\"pending\",\"reason\":null}]}}")
+                            } else if cmd == "GetArchiveOperation" {
+                                archive_polls += 1
+                                if archive_polls == 1 {
+                                    make_ok_frame(id, "{\"kind\":\"ArchiveOperation\",\"operation\":{\"identity\":{\"workspace\":{\"workspace_id\":\"ws-1\",\"recovery_generation\":\"g1\"},\"caller_id\":\"c1\",\"operation_id\":\"op1\"},\"review_id\":\"rev-1\",\"mutation_id\":\"mut-1\",\"accepted\":true,\"undo_available\":true,\"running\":true,\"started_at\":100,\"items\":[{\"message_id\":\"m1\",\"account_id\":\"a1\",\"state\":\"pending\",\"reason\":null}]}}")
+                                } else {
+                                    make_ok_frame(id, "{\"kind\":\"ArchiveOperation\",\"operation\":{\"identity\":{\"workspace\":{\"workspace_id\":\"ws-1\",\"recovery_generation\":\"g1\"},\"caller_id\":\"c1\",\"operation_id\":\"op1\"},\"review_id\":\"rev-1\",\"mutation_id\":\"mut-1\",\"accepted\":true,\"undo_available\":true,\"running\":false,\"started_at\":100,\"items\":[{\"message_id\":\"m1\",\"account_id\":\"a1\",\"state\":\"completed\",\"reason\":null}]}}")
+                                }
+                            } else if cmd == "GetJob" {
+                                job_polls += 1
+                                let st = if job_polls == 1 { "queued" } else if job_polls == 2 { "running" } else { "succeeded" }
+                                make_ok_frame(id, "{\"kind\":\"Job\",\"job\":{\"job_id\":\"job-9\",\"kind\":\"archive\",\"status\":\"${st}\",\"progress\":{\"total\":2,\"completed\":2,\"succeeded\":2,\"skipped\":0,\"failed\":0},\"undo_ids\":[\"u1\"],\"error\":null,\"started_at\":10,\"finished_at\":20}}")
+                            } else {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            }
+                            let _ = write_frame_fd(conn, reply.view_of(), 5000u64)
+                        }
+                    }
+                }
+            }
+
+            let conn_res = connect_unix(sock.clone())
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+                let preview = client.preview_archive(["m1"], .Some("c1"), .Some("op1"))
+                assert preview.is_ok()
+                if preview is .Ok(rev) {
+                    assert rev.review_id == "rev-1"
+                    let sub = client.submit_archive(rev)
+                    assert sub.is_ok()
+                    if sub is .Ok(submitted) {
+                        assert submitted.accepted
+                        let settled = client.wait_for_archive(submitted.identity, 10u64, 5000u64)
+                        assert settled.is_ok()
+                        if settled is .Ok(done) {
+                            assert !done.running
+                            assert done.all_completed()
+                        }
+                    }
+                }
+                let job = client.wait_for_job("job-9", 10u64, 5000u64)
+                assert job.is_ok()
+                if job is .Ok(j) {
+                    assert j.status == "succeeded"
+                    assert j.undo_ids.len() == 1u64
+                }
+                client.disconnect()
+            }
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+test "cancels stalled Count call promptly and rejects selection_changed after config update" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
+        let sock = make_temp_sock_path("cancel-sel")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 4i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        let cfg_dir = "/tmp/mxr-blood-sdk-sel-test"
+        std.sys.Fs.make_dir_all(cfg_dir)?
+        let sel_path = std.path.join(cfg_dir, "client-connection.json")
+        std.sys.write_text(sel_path, "{\"generation\":1,\"selected\":null}")?
+        defer {
+            let _ = try { std.sys.Fs.remove(sel_path)?; true } catch { std.sys.IoError { .. } => false }
+        }
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Unix.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    if move accepted is .Some(conn) {
+                        defer std.sys.Net.close_quiet(move conn)
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            if cmd == "Count" {
+                                std.sys.Clock.sleep(std.time.millis(500i64))
+                                break
+                            }
+                            let reply = if cmd == "DeclareClient" {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else if cmd == "GetDaemonIdentity" {
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6\",\"daemon_build_id\":\"b\",\"daemon_pid\":1}")
+                            } else {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            }
+                            let _ = write_frame_fd(conn, reply.view_of(), 5000u64)
+                        }
+                    }
+                }
+            }
+
+            let target = DaemonTarget {
+                addr: .Unix { path: sock.clone() }
+                config_dir: cfg_dir.clone()
+                selection_snapshot: .Some(capture_selection_snapshot(cfg_dir))
+            }
+            let conn_res = connect_with(ConnectOptions.for_target(move target))
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+
+                let cancel_ch = std.sync.Channel.new<bool>(1u64)
+                scope {
+                    let canceller = fork {
+                        provide { std.sys.Host } {
+                            std.sys.Clock.sleep(std.time.millis(60i64))
+                            std.sync.Channel.close(cancel_ch)
+                        }
+                    }
+                    let c_res = client.count_cancellable("is:inbox", .None, 5000u64, cancel_ch)
+                    assert c_res is .Err(.Cancelled { .. })
+                    std.tasks.Task.join_ok(move canceller)
+                }
+                std.sync.Channel.release(move cancel_ch)
+
+                let wrote_sel = try {
+                    std.sys.write_text(sel_path, "{\"generation\":2,\"selected\":{\"origin\":\"https://other.example\"}}")?
+                    true
+                } catch {
+                    std.sys.IoError { .. } => false
+                }
+                assert wrote_sel
+                let sel_res = client.ping()
+                assert sel_res is .Err(.SelectionChanged { .. })
+                client.disconnect()
+            }
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}

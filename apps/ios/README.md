@@ -88,7 +88,7 @@ node apps/ios/scripts/release.mjs "Short beta release notes for testers."
 The script refuses empty notes and notes that say "bug fixes and improvements". It also stops if the checkout has uncommitted or untracked changes, so the build matches a commit. It ignores the generated `Mxr.xcodeproj`, `Config/Info.plist` and `.build/`. It then:
 
 1. Registers the bundle ID if it is missing and runs `xcodegen generate`.
-2. Archives with the build number set to the current UTC time (`YYYYMMDDHHMM`, for example `202612201607`). `MARKETING_VERSION` stays as set in `project.yml`.
+2. Archives with the build number set to the current UTC time (`YYYYMMDDHHMM`, for example `202612201607`). `MARKETING_VERSION` in `project.yml` matches the mxr `0.6.x` release version and updates automatically through Release Please.
 3. Exports and uploads the build for internal testing only.
 4. Waits up to 60 minutes for App Store Connect to mark the build `VALID`.
 5. Writes your notes as the build's "What to Test" text (`en-GB`), and adds a last line such as `Built from commit 22fb1b137.`

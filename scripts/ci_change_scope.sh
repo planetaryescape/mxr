@@ -154,12 +154,17 @@ normalize_mxr_sdk_package() {
   python3 -c 'import json,sys; data=json.load(sys.stdin); data["version"]="*"; json.dump(data, sys.stdout, sort_keys=True, separators=(",", ":"))'
 }
 
+normalize_ios_project() {
+  awk '/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"/ { sub(/"[^"]*"/, "\"*\"") } { print }'
+}
+
 version_only_manifest() {
   local path="$1" normalize before after
   case "$path" in
     Cargo.lock) normalize=normalize_lock ;;
     Cargo.toml | crates/*/Cargo.toml | sdks/rust/Cargo.toml) normalize=normalize_manifest ;;
     sdks/typescript/package.json) normalize=normalize_mxr_sdk_package ;;
+    apps/ios/project.yml) normalize=normalize_ios_project ;;
     *) return 1 ;;
   esac
   before="$(git show "${base}:${path}")" || return 1

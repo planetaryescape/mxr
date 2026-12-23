@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.375](https://github.com/planetaryescape/mxr/compare/v0.6.374...v0.6.375) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ios:** match iOS version to 0.6.x release version ([#1414](https://github.com/planetaryescape/mxr/issues/1414)) ([9fd2a24](https://github.com/planetaryescape/mxr/commit/9fd2a24f7c2efae36d309004b927375f017f39d6))
+
 ## [0.6.374](https://github.com/planetaryescape/mxr/compare/v0.6.373...v0.6.374) (2026-12-23)
 
 

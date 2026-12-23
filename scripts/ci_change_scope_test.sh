@@ -174,9 +174,19 @@ assert_scope pull_request "$baseline" HEAD false false false false false false t
 
 reset_fixture
 mkdir -p apps/ios
-echo 'name: Mxr' >apps/ios/project.yml
+cat <<'EOF' >apps/ios/project.yml
+name: Mxr
+settings:
+  base:
+    MARKETING_VERSION: "0.6.373" # x-release-please-version
+EOF
 commit_all 'iOS app change'
 assert_scope pull_request "$baseline" HEAD false false false false false false true false
+
+ios_base="$(git rev-parse HEAD)"
+sed -i.bak 's/"0.6.373"/"0.6.374"/' apps/ios/project.yml && rm -f apps/ios/project.yml.bak
+commit_all 'iOS marketing version bump only'
+assert_scope pull_request "$ios_base" HEAD false false false false false false false false
 
 reset_fixture
 mkdir -p sdks/blood

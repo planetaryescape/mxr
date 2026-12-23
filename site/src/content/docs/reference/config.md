@@ -261,9 +261,9 @@ retry delay. IMAP IDLE notifications can trigger an earlier sync.
 
 ### `auto_download_attachments`
 
-By default mxr downloads an attachment when you open or save it. Records
-downloads the PDFs of [record emails](#records) earlier. To keep every
-attachment on your machine:
+By default mxr downloads an attachment when you open or save it. It downloads
+record PDFs and files that look like bills or dispatch notes
+[earlier](#records). To keep every attachment on your machine:
 
 ```bash
 mxr config set general.auto_download_attachments true
@@ -651,7 +651,7 @@ Current profiles:
 Notes:
 
 - embeddings stay local
-- OCR is not used for semantic indexing
+- scanned PDFs are read with OCR only when [Poppler and Tesseract](/guides/semantic-search/#scanned-pdfs-need-poppler-and-tesseract) are installed; images are not read
 - semantic readiness is opportunistic and must not block sync, read, send, or lexical search
 - `max_pending_jobs` and `query_timeout_ms` are currently parsed config fields, not active runtime guarantees yet
 
@@ -1198,10 +1198,25 @@ pdf_max_file_mb = 15
 ```
 
 `enabled` controls automatic record filing and history scanning.
-`pdf_prefetch` downloads record PDFs into the managed attachment cache for
-offline reading and text extraction. `pdf_budget_mb` limits the total
-prefetch budget; PDFs larger than `pdf_max_file_mb` wait until you open
-them. Detection is local rules/schema.org processing, not smart-tier model
+`pdf_prefetch` downloads files into the managed attachment cache before you
+open them, so mxr can read their text and you can open them offline. Three
+features use it:
+
+- **Records** downloads the PDFs of filed records.
+- **[Todos](/guides/todos/)** downloads attachments that look like bills or
+  statements, from mail of the last 90 days.
+- **[Deliveries](/guides/deliveries/#attached-dispatch-notes-are-read-too)**
+  downloads attachments that look like orders or dispatch notes, from mail of
+  the last 90 days.
+
+Todos and Deliveries leave spam and trash out. Turn one feature off
+(`todos.enabled` or `deliveries.enabled`) to stop only its downloads.
+
+`pdf_budget_mb` limits these downloads. Every attachment on disk counts toward
+it, including the ones you opened or downloaded with
+[`auto_download_attachments`](#auto_download_attachments), so downloads stop
+when the cache reaches that size. Files larger than `pdf_max_file_mb` wait until
+you open them. Detection is local rules/schema.org processing, not smart-tier model
 extraction. See [Records](/guides/records/).
 
 Edit these sections in `mxr config edit`, then restart the daemon with

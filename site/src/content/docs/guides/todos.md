@@ -109,6 +109,23 @@ including one named only in the subject. The account number you pay into does
 not count, because the sender's other customers pay into it too. A reminder
 with no date keeps the due date the earlier email gave.
 
+### Bills in attachments are read
+
+When an email says only "invoice attached", mxr takes the amount, the due date
+and the bank details from the file. It downloads attachments that look like bills
+or statements (PDF, Word, Excel, CSV, HTML or text) from mail of the last 90 days,
+and reads them on your machine. The task shows the bank details as **Payment** on
+the web, and names the file it read:
+
+```bash
+mxr todos why TODO_ID
+```
+
+Check bank details against an earlier bill before you pay. mxr copies what the
+file says and cannot tell if it is genuine. To stop these downloads, set
+[`records.pdf_prefetch = false`](/reference/config/#records). A scanned bill needs
+[Poppler and Tesseract](/guides/semantic-search/#scanned-pdfs-need-poppler-and-tesseract).
+
 ## Correct ownership or details
 
 Press `X` in the web app or TUI and choose `Not a to-do`, `Not mine`,

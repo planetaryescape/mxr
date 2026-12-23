@@ -319,16 +319,20 @@ never suggests deleting old records.
 ## PDFs are on disk before you need them
 
 mxr downloads the PDFs of record emails ahead of time, newest first, so a
-record's document opens offline and its text is searchable. It stays
-within a budget and skips large files:
+record's document opens offline and its text is searchable. It reads up to
+four attachments with the email, so a total or a reference that is only in the
+PDF can still fill the record. It stays within a budget and skips large files:
 
 ```toml
 [records]
 enabled = true          # file records from mail
 pdf_prefetch = true     # false: a PDF downloads when you open it
-pdf_budget_mb = 512     # the most disk record PDFs may take
+pdf_budget_mb = 512     # stop when all saved attachments reach this size
 pdf_max_file_mb = 15    # larger PDFs wait until you open them
 ```
+
+[Todos and Deliveries](/reference/config/#records) use the same switch and
+limits for the files that they read.
 
 Each record email also gets one field chunk in
 [semantic search](/guides/semantic-search/#records-emails-get-one-more-chunk),

@@ -23,7 +23,9 @@ Default release-build locations:
 
 The Tantivy search index and semantic model cache are local and rebuildable. Attachments opened or saved through mxr are written locally. With `general.auto_download_attachments = true` (off by default), the daemon downloads the attachments of all synced mail from your own mail provider to the same local cache.
 
-Archive's records (receipts, orders, bookings, bills and documents) are rows in the local SQLite database, read from your mail by rules and schema.org markup on your machine. No model reads them, and the activity log records nothing about them. To make record PDFs open offline and searchable, the daemon downloads the PDFs of emails filed as records from your own mail provider ahead of time, newest first, up to 512 MB in total and skipping any over 15 MB. They are stored in the same attachment cache as files you open. Set `records.pdf_prefetch = false` in `config.toml` to download them only when opened, or `records.enabled = false` to file no records.
+Records (receipts, orders, bookings, bills and documents) are rows in the local SQLite database, read from your mail by rules and schema.org markup on your machine. No model reads them, and the activity log records nothing about them. Set `records.enabled = false` in `config.toml` to file no records.
+
+The daemon downloads some attachments from your own mail provider before you open them: the PDFs of emails filed as records, files that look like bills or statements (for Todos), and files that look like orders or dispatch notes (for Deliveries). mxr reads them on your machine and stores them in the same attachment cache as files you open. Downloads stop when that cache reaches 512 MB, and skip any file over 15 MB. Set `records.pdf_prefetch = false` to download them only when opened. If you use a cloud model to confirm deliveries, it receives the first 6,000 characters of the email and its attachment text together.
 
 ---
 

@@ -122,7 +122,7 @@ Semantic attachment extraction uses real text only:
 - spreadsheets
 - PDFs with extractable text
 
-Semantic indexing does **not** use OCR.
+Scanned PDFs go through local OCR (`pdftoppm` and `tesseract`, first four pages) when both programs are installed. Images are not read.
 
 Skipped:
 
@@ -413,7 +413,7 @@ Mode is part of the saved search behavior, not a global toggle.
 
 - Semantic search is a real mxr platform feature, not a required mail primitive.
 - Embeddings are local by default and by design.
-- OCR is intentionally out of scope for active semantic indexing.
+- OCR covers scanned PDFs only, and only where `pdftoppm` and `tesseract` are installed.
 - Hybrid search is pragmatic, not magical.
 - When docs conflict with code, prefer code, then update docs.
 - See [sync-index-lifecycle-audit.md](sync-index-lifecycle-audit.md) for the end-to-end lifecycle audit.

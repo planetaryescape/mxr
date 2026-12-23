@@ -1,7 +1,7 @@
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 use std::collections::{HashMap, HashSet};
 
-use mxr_client::types::{HintData, ModeGuideData};
+use mxr_sdk::types::{HintData, ModeGuideData};
 
 use super::*;
 use crate::app::state::{NowRow, ReadingRow, UpdatesRow};
@@ -285,7 +285,7 @@ impl App {
         let label = command.label.trim_end_matches('\u{2026}');
         self.queue_best_effort_mutation(
             Command::SetHintSeen(ops::SetHintSeen {
-                hint: mxr_client::types::next_time_hint(id),
+                hint: mxr_sdk::types::next_time_hint(id),
                 seen: true,
             }),
             MutationEffect::NextTime(format!("{label}. Next time: {key}")),

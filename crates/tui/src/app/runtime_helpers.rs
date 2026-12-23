@@ -1,6 +1,6 @@
 use super::*;
 use crate::async_result::StatusSnapshot;
-use mxr_client::{ops, replies, Mxr};
+use mxr_sdk::{ops, replies, Mxr};
 
 impl App {
     pub async fn load(&mut self, mxr: &Mxr) -> Result<(), MxrError> {

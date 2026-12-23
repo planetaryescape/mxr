@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::ArchiveStep;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {

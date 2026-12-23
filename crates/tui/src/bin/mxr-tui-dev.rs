@@ -53,10 +53,10 @@ fn main() -> anyhow::Result<ExitCode> {
     std::env::set_var("MXR_CONFIG_DIR", &config_dir);
     std::env::set_var("MXR_DATA_DIR", &data_dir);
     std::env::set_var("MXR_SOCKET_PATH", &socket);
-    mxr_client::enable_standalone_dev_client();
+    mxr_sdk::enable_standalone_dev_client();
     std::env::set_var("MXR_DAEMON_ADDR", format!("unix://{socket_display}"));
     std::env::set_var("MXR_DAEMON_AUTOSTART", "off");
-    mxr_client::verify_standalone_dev_profile()
+    mxr_sdk::verify_standalone_dev_profile()
         .with_context(|| format!("TUI session on development socket {socket_display}"))?;
     mxr_html_worker::install_for_current_executable();
     tokio::runtime::Runtime::new()?

@@ -492,7 +492,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
-      - name: Publish mxr-client and the crates it needs
+      - name: Publish mxr-sdk and the crates it needs
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: bash ./scripts/publish_crates.sh

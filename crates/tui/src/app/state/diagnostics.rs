@@ -42,16 +42,16 @@ pub struct DiagnosticsPageState {
     pub daemon_pid: Option<u32>,
     pub accounts: Vec<String>,
     pub total_messages: Option<u32>,
-    pub sync_statuses: Vec<mxr_client::types::AccountSyncStatus>,
+    pub sync_statuses: Vec<mxr_sdk::types::AccountSyncStatus>,
     pub status_degraded: bool,
     pub recovery: Option<mxr_core::RecoveryStatusData>,
     pub recovery_preview: Option<RecoveryPreview>,
     pub selected_recovery_draft: usize,
-    pub doctor: Option<mxr_client::types::DoctorReport>,
-    pub events: Vec<mxr_client::types::EventLogEntry>,
+    pub doctor: Option<mxr_sdk::types::DoctorReport>,
+    pub events: Vec<mxr_sdk::types::EventLogEntry>,
     pub logs: Vec<String>,
-    pub jobs: Vec<mxr_client::types::JobData>,
-    pub activity: Vec<mxr_client::types::ActivityEntry>,
+    pub jobs: Vec<mxr_sdk::types::JobData>,
+    pub activity: Vec<mxr_sdk::types::ActivityEntry>,
     pub events_search: String,
     pub logs_search: String,
     pub activity_search: String,
@@ -73,10 +73,10 @@ pub struct DiagnosticsPageState {
 #[derive(Debug, Clone)]
 pub enum RecoveryPreview {
     Activation {
-        owner: mxr_client::types::ArchiveWorkspaceData,
+        owner: mxr_sdk::types::ArchiveWorkspaceData,
     },
     Draft {
-        owner: mxr_client::types::ArchiveWorkspaceData,
+        owner: mxr_sdk::types::ArchiveWorkspaceData,
         draft_id: mxr_core::DraftId,
         revision: i64,
         prepared_draft: Box<mxr_core::Draft>,
@@ -93,8 +93,7 @@ pub struct DiagnosticsState {
     pub pending_status_refresh: bool,
     pub status_request_id: u64,
     pub request_id: u64,
-    pub pending_recovery_request:
-        Option<(mxr_client::Command, mxr_client::types::ArchiveWorkspaceData)>,
+    pub pending_recovery_request: Option<(mxr_sdk::Command, mxr_sdk::types::ArchiveWorkspaceData)>,
 }
 
 impl DiagnosticsPageState {

@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use mxr_client::types::TodoData;
+use mxr_sdk::types::TodoData;
 
 use crate::ui::received_label::{received_label, DisplayZone};
 use crate::ui::sanitize::one_line;

@@ -1,8 +1,8 @@
 use super::*;
 use crate::app::TodoPanel;
 use crate::ui::todo_lens::tests::{council_tax, page, runway, todo};
-use mxr_client::types::{TodoCatchupDecisionData, TodoChangeData, TodoStateActionData};
-use mxr_client::{ops, Command, Reply};
+use mxr_sdk::types::{TodoCatchupDecisionData, TodoChangeData, TodoStateActionData};
+use mxr_sdk::{ops, Command, Reply};
 
 fn press(app: &mut App, code: KeyCode) {
     if let Some(action) = app.handle_key(KeyEvent::new(code, KeyModifiers::NONE)) {
@@ -42,7 +42,7 @@ fn todo_app(hints_seen: bool) -> App {
 
 fn attach_resolution(app: &mut App, status: &str) {
     let mut row = app.mailbox.todo_page.runway.as_ref().unwrap().now[0].clone();
-    row.resolution = Some(mxr_client::types::TodoResolutionData {
+    row.resolution = Some(mxr_sdk::types::TodoResolutionData {
         id: "resolution-1".into(),
         message_id: mxr_core::id::MessageId::new(),
         thread_id: mxr_core::id::ThreadId::new(),
@@ -62,7 +62,7 @@ fn attach_resolution(app: &mut App, status: &str) {
 fn microsoft_sync_preview_must_be_rendered_on_the_runway_before_confirmation() {
     let mut app = todo_app(true);
     app.microsoft_todo_answer(Reply::MicrosoftTodoStatus {
-        status: mxr_client::types::MicrosoftTodoStatusData {
+        status: mxr_sdk::types::MicrosoftTodoStatusData {
             installed: true,
             install_url: "https://example.test".into(),
             hint: "installed".into(),
@@ -80,16 +80,16 @@ fn microsoft_sync_preview_must_be_rendered_on_the_runway_before_confirmation() {
     press(&mut app, KeyCode::Char('3'));
     assert_eq!(app.mailbox.todo_page.panel, TodoPanel::Expired);
     app.mailbox.todo_page.expired = vec![council_tax()];
-    let fields = mxr_client::types::MicrosoftTodoFieldsData {
+    let fields = mxr_sdk::types::MicrosoftTodoFieldsData {
         title: "Pay changed title".into(),
         due: None,
         scheduled: None,
         completed: false,
     };
     let answer = Reply::MicrosoftTodoSync {
-        sync: mxr_client::types::MicrosoftTodoSyncData {
+        sync: mxr_sdk::types::MicrosoftTodoSyncData {
             dry_run: true,
-            results: vec![mxr_client::types::MicrosoftTodoSyncItemData {
+            results: vec![mxr_sdk::types::MicrosoftTodoSyncItemData {
                 todo_id: id.clone(),
                 state: "changes".into(),
                 summary: "Review pending changes".into(),
@@ -154,7 +154,7 @@ fn resolution_requires_preview_and_explicit_accept_and_opens_exact_source() {
     let mut app = todo_app(true);
     let source_id = mxr_core::id::MessageId::new();
     let mut row = app.mailbox.todo_page.runway.as_ref().unwrap().now[0].clone();
-    row.resolution = Some(mxr_client::types::TodoResolutionData {
+    row.resolution = Some(mxr_sdk::types::TodoResolutionData {
         id: "resolution-1".into(),
         message_id: source_id.clone(),
         thread_id: mxr_core::id::ThreadId::new(),
@@ -210,7 +210,7 @@ fn resolution_requires_preview_and_explicit_accept_and_opens_exact_source() {
     assert!(matches!(
         queued(&app).as_slice(),
         [Command::ResolveTodoSuggestion(ops::ResolveTodoSuggestion {
-            action: mxr_client::types::TodoResolutionActionData::Accept,
+            action: mxr_sdk::types::TodoResolutionActionData::Accept,
             dry_run: false,
             ..
         })]
@@ -313,7 +313,7 @@ fn x_chooses_a_durable_correction_before_changing_the_row() {
     assert!(matches!(
         queued(&app).as_slice(),
         [Command::CorrectTodo(ops::CorrectTodo {
-            reason: mxr_client::types::TodoCorrectionData::NotMine,
+            reason: mxr_sdk::types::TodoCorrectionData::NotMine,
             dry_run: false,
             ..
         })]
@@ -362,7 +362,7 @@ fn comma_edits_a_field_and_refuses_a_line_without_equals() {
         queued(&app).as_slice(),
         [Command::CorrectTodo(ops::CorrectTodo {
             todo_id,
-            reason: mxr_client::types::TodoCorrectionData::WrongDetails,
+            reason: mxr_sdk::types::TodoCorrectionData::WrongDetails,
             edits,
             dry_run: false,
             ..
@@ -435,7 +435,7 @@ fn the_catch_up_keeps_lets_go_and_lets_go_of_exactly_the_preview() {
         todo("todo_a", "Sign Tenancy renewal"),
         todo("todo_b", "Pay water bill"),
     ];
-    app.set_todo_catchup(mxr_client::types::TodoCatchupData {
+    app.set_todo_catchup(mxr_sdk::types::TodoCatchupData {
         title: "Catch up: 2 things".into(),
         why: String::new(),
         window_days: 14,
@@ -443,7 +443,7 @@ fn the_catch_up_keeps_lets_go_and_lets_go_of_exactly_the_preview() {
         overflow_count: 0,
         already_over: Vec::new(),
         already_over_line: None,
-        first_run: mxr_client::types::TodoFirstRunData {
+        first_run: mxr_sdk::types::TodoFirstRunData {
             complete: true,
             scanned: 1,
             reached: None,

@@ -1,12 +1,12 @@
 [package]
-name = "mxr-client"
+name = "mxr-sdk"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 description = "Rust SDK for the mxr mail daemon: read, search, send and organise mail from your own app"
-documentation = "https://docs.rs/mxr-client"
+documentation = "https://docs.rs/mxr-sdk"
 readme = "README.md"
 keywords = ["email", "mail", "mxr", "sdk", "client"]
 categories = ["email", "api-bindings"]

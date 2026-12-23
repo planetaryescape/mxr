@@ -1,4 +1,4 @@
-use mxr_client::types::{AccountSummaryData, SenderKindData};
+use mxr_sdk::types::{AccountSummaryData, SenderKindData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 
@@ -189,8 +189,8 @@ fn plural(n: u32, one: &str, many: &str) -> String {
 mod tests {
     use super::*;
     use crate::app::SweepTarget;
-    use mxr_client::types::{MailPlaceData, SweepPreviewData};
     use mxr_core::AccountId;
+    use mxr_sdk::types::{MailPlaceData, SweepPreviewData};
     use mxr_test_support::render_to_string;
     #[test]
     fn sender_picker_shows_the_reason_and_all_key_hints() {
@@ -198,9 +198,9 @@ mod tests {
             account_id: AccountId::new(),
             sender_email: "news@example.com".into(),
             display: "News".into(),
-            current: mxr_client::types::MailKindData {
+            current: mxr_sdk::types::MailKindData {
                 kind: SenderKindData::Reading,
-                rule: mxr_client::types::KindRuleData::ListUnsubscribe,
+                rule: mxr_sdk::types::KindRuleData::ListUnsubscribe,
                 reason: "Here because: you subscribed.".into(),
                 corrected: false,
             },

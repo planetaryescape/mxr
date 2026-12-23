@@ -6,9 +6,9 @@
 //! session.
 //!
 //! ```no_run
-//! use mxr_client::{ops, Mxr};
+//! use mxr_sdk::{ops, Mxr};
 //!
-//! # async fn demo() -> Result<(), mxr_client::Error> {
+//! # async fn demo() -> Result<(), mxr_sdk::Error> {
 //! let mxr = Mxr::connect().await?;
 //!
 //! for account in mxr.call(ops::ListAccounts).await? {

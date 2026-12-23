@@ -1,20 +1,20 @@
 use crate::app::{self, AttachmentOperation};
 use crate::terminal_images::HtmlImageKey;
 use image::DynamicImage;
-use mxr_client::types::{
+use mxr_core::types::SubscriptionSummary;
+use mxr_core::{Draft, Envelope, Label, MessageBody, MessageId, MxrError, Thread, ThreadId};
+use mxr_sdk::types::{
     AccountOperationResult, AccountSummaryData, AccountSyncStatus, AttachmentFile, AuthSessionData,
     BodyFailure, DaemonEvent, DeliveryData, ReplyContext, RuleFormData, ScreenerQueueEntryData,
     SenderProfileData, SnippetData, ThreadSummaryData,
 };
-use mxr_core::types::SubscriptionSummary;
-use mxr_core::{Draft, Envelope, Label, MessageBody, MessageId, MxrError, Thread, ThreadId};
 use ratatui_image::thread::ResizeResponse;
 
 pub(crate) enum AsyncResult {
     HtmlRendered,
     Assistant {
         call: crate::app::AssistantCall,
-        result: Box<Result<mxr_client::Reply, MxrError>>,
+        result: Box<Result<mxr_sdk::Reply, MxrError>>,
     },
     SendIdentityRetained(mxr_core::AccountId, mxr_core::SendIdentity),
     ScheduledIdentityRetained(
@@ -37,7 +37,7 @@ pub(crate) enum AsyncResult {
         generation: u64,
         report_if_stale: bool,
         view_category_id: Option<mxr_core::CategoryId>,
-        result: Result<Box<mxr_client::Reply>, MxrError>,
+        result: Result<Box<mxr_sdk::Reply>, MxrError>,
     },
     RuleDetail {
         request_id: u64,
@@ -60,12 +60,12 @@ pub(crate) enum AsyncResult {
     RuleUpsert(Result<serde_json::Value, MxrError>),
     Diagnostics {
         request_id: u64,
-        result: Box<Result<mxr_client::Reply, mxr_client::Error>>,
+        result: Box<Result<mxr_sdk::Reply, mxr_sdk::Error>>,
     },
     Recovery {
-        owner: mxr_client::types::ArchiveWorkspaceData,
-        request: mxr_client::Command,
-        result: Box<Result<mxr_client::Reply, mxr_client::Error>>,
+        owner: mxr_sdk::types::ArchiveWorkspaceData,
+        request: mxr_sdk::Command,
+        result: Box<Result<mxr_sdk::Reply, mxr_sdk::Error>>,
     },
     Status {
         request_id: u64,
@@ -79,8 +79,8 @@ pub(crate) enum AsyncResult {
     OwedReplies(
         Result<
             (
-                Vec<mxr_client::types::OwedReplyRowData>,
-                Option<mxr_client::types::PeopleSplitData>,
+                Vec<mxr_sdk::types::OwedReplyRowData>,
+                Option<mxr_sdk::types::PeopleSplitData>,
             ),
             MxrError,
         >,
@@ -89,8 +89,8 @@ pub(crate) enum AsyncResult {
     FocusQueue {
         owed: Result<
             (
-                mxr_client::types::DeskLaneData,
-                mxr_client::types::PeopleSplitData,
+                mxr_sdk::types::DeskLaneData,
+                mxr_sdk::types::PeopleSplitData,
             ),
             MxrError,
         >,
@@ -99,25 +99,25 @@ pub(crate) enum AsyncResult {
     Now(
         Result<
             Box<(
-                mxr_client::types::NowData,
-                Option<mxr_client::types::ModeGuideData>,
+                mxr_sdk::types::NowData,
+                Option<mxr_sdk::types::ModeGuideData>,
             )>,
             MxrError,
         >,
     ),
-    Rail(Result<mxr_client::types::RailData, MxrError>),
-    Arrivals(Result<Box<mxr_client::types::ArrivalsData>, MxrError>),
+    Rail(Result<mxr_sdk::types::RailData, MxrError>),
+    Arrivals(Result<Box<mxr_sdk::types::ArrivalsData>, MxrError>),
     ArrivalsList(
         crate::app::ArrivalsListFetch,
-        Result<Box<mxr_client::types::ArrivalListData>, MxrError>,
+        Result<Box<mxr_sdk::types::ArrivalListData>, MxrError>,
     ),
-    ArrivalModes(Result<Vec<mxr_client::types::ArrivalItemData>, MxrError>),
-    Moved(Box<mxr_client::types::MoveOutcomeData>, bool),
+    ArrivalModes(Result<Vec<mxr_sdk::types::ArrivalItemData>, MxrError>),
+    Moved(Box<mxr_sdk::types::MoveOutcomeData>, bool),
     Messages(
         Result<
             Box<(
-                mxr_client::types::MessagesData,
-                Option<mxr_client::types::ModeGuideData>,
+                mxr_sdk::types::MessagesData,
+                Option<mxr_sdk::types::ModeGuideData>,
             )>,
             MxrError,
         >,
@@ -125,15 +125,15 @@ pub(crate) enum AsyncResult {
     PersonPage(
         String,
         Option<mxr_core::id::ThreadId>,
-        Result<Box<mxr_client::types::PersonPageData>, MxrError>,
+        Result<Box<mxr_sdk::types::PersonPageData>, MxrError>,
     ),
-    MessagesAck(Result<Box<mxr_client::types::AckPlanData>, MxrError>),
-    NowDigestPreview(Result<mxr_client::types::UpdatesLetGoData, MxrError>),
+    MessagesAck(Result<Box<mxr_sdk::types::AckPlanData>, MxrError>),
+    NowDigestPreview(Result<mxr_sdk::types::UpdatesLetGoData, MxrError>),
     Updates(
         Result<
             Box<(
-                mxr_client::types::UpdatesDigestData,
-                Option<mxr_client::types::ModeGuideData>,
+                mxr_sdk::types::UpdatesDigestData,
+                Option<mxr_sdk::types::ModeGuideData>,
             )>,
             MxrError,
         >,
@@ -141,82 +141,79 @@ pub(crate) enum AsyncResult {
     ReadingEdition(
         Result<
             Box<(
-                mxr_client::types::ReadingEditionData,
-                Option<mxr_client::types::ModeGuideData>,
+                mxr_sdk::types::ReadingEditionData,
+                Option<mxr_sdk::types::ModeGuideData>,
             )>,
             MxrError,
         >,
     ),
     ReadingItem(
         String,
-        Result<Box<mxr_client::types::ReadingItemDetailData>, MxrError>,
+        Result<Box<mxr_sdk::types::ReadingItemDetailData>, MxrError>,
     ),
-    ReadingArticle(
-        String,
-        Result<mxr_client::types::ReadingFetchData, MxrError>,
-    ),
+    ReadingArticle(String, Result<mxr_sdk::types::ReadingFetchData, MxrError>),
     ReadingLetGoPreview(
         Vec<mxr_core::id::ThreadId>,
-        Result<Vec<mxr_client::types::ModeDoneOutcomeData>, MxrError>,
+        Result<Vec<mxr_sdk::types::ModeDoneOutcomeData>, MxrError>,
     ),
     ReadingUnsubscribePreview(
         crate::app::ReadingUnsubscribeTarget,
-        Result<Box<mxr_client::types::UnsubscribePurgeResultData>, MxrError>,
+        Result<Box<mxr_sdk::types::UnsubscribePurgeResultData>, MxrError>,
     ),
     ReadingOriginal(Result<String, MxrError>),
     UpdatesLetGoPreview(
         Result<
             (
                 Option<(mxr_core::id::AccountId, String)>,
-                mxr_client::types::UpdatesLetGoData,
+                mxr_sdk::types::UpdatesLetGoData,
             ),
             MxrError,
         >,
     ),
-    LatestCodes(Result<Vec<mxr_client::types::OneTimeCodeData>, MxrError>),
+    LatestCodes(Result<Vec<mxr_sdk::types::OneTimeCodeData>, MxrError>),
     TodoRunway(
         Result<
             (
-                mxr_client::types::TodoRunwayData,
-                Option<mxr_client::types::ModeGuideData>,
+                mxr_sdk::types::TodoRunwayData,
+                Option<mxr_sdk::types::ModeGuideData>,
             ),
             MxrError,
         >,
     ),
-    TodoExpired(Result<Vec<mxr_client::types::TodoData>, MxrError>),
-    MicrosoftTodo(Result<Box<mxr_client::Reply>, MxrError>),
-    TodoCatchup(Result<mxr_client::types::TodoCatchupData, MxrError>),
-    TodoCatchupPreview(Result<mxr_client::types::TodoChangeData, MxrError>),
+    TodoExpired(Result<Vec<mxr_sdk::types::TodoData>, MxrError>),
+    MicrosoftTodo(Result<Box<mxr_sdk::Reply>, MxrError>),
+    TodoCatchup(Result<mxr_sdk::types::TodoCatchupData, MxrError>),
+    TodoCatchupPreview(Result<mxr_sdk::types::TodoChangeData, MxrError>),
     TodoResolutionPreview(
         String,
         String,
-        Result<mxr_client::types::TodoChangeData, MxrError>,
+        Result<mxr_sdk::types::TodoChangeData, MxrError>,
     ),
     SweepPreview(Result<crate::app::PendingSweepConfirm, MxrError>),
     PlaceSwept(Result<(u32, Vec<String>), MxrError>),
-    CalendarInvites(Result<Vec<mxr_client::types::CalendarInviteData>, MxrError>),
+    CalendarInvites(Result<Vec<mxr_sdk::types::CalendarInviteData>, MxrError>),
     VoiceSourceOpened(u64, Result<Envelope, MxrError>),
     InviteEnvelopeOpened(Result<Envelope, MxrError>),
     RecordsLedger(
         Result<
             Box<(
-                mxr_client::types::RecordLedgerData,
-                Option<mxr_client::types::ModeGuideData>,
+                mxr_sdk::types::RecordLedgerData,
+                Option<mxr_sdk::types::ModeGuideData>,
             )>,
             MxrError,
         >,
     ),
-    RecordsAnswer(Result<Box<mxr_client::types::RecordAnswerData>, MxrError>),
-    RecordSubscriptions(Result<Box<mxr_client::types::RecordSubscriptionsData>, MxrError>),
-    RecordCard(Result<Box<mxr_client::types::RecordData>, MxrError>),
-    RecordsExport(Result<Box<mxr_client::types::RecordExportData>, MxrError>),
-    RecordFixPreview(Result<Box<mxr_client::types::RecordChangeData>, MxrError>),
-    RecordFilePreview(Result<Box<mxr_client::types::RecordChangeData>, MxrError>),
+    RecordsAnswer(Result<Box<mxr_sdk::types::RecordAnswerData>, MxrError>),
+    RecordSubscriptions(Result<Box<mxr_sdk::types::RecordSubscriptionsData>, MxrError>),
+    RecordCard(Result<Box<mxr_sdk::types::RecordData>, MxrError>),
+    RecordsExport(Result<Box<mxr_sdk::types::RecordExportData>, MxrError>),
+    RecordFixPreview(Result<Box<mxr_sdk::types::RecordChangeData>, MxrError>),
+    RecordFilePreview(Result<Box<mxr_sdk::types::RecordChangeData>, MxrError>),
     RecordEnvelopeOpened(Result<Envelope, MxrError>),
     TodoEnvelopeOpened(Result<Envelope, MxrError>, Option<String>),
-    Briefing(Result<mxr_client::types::ThreadBriefingData, MxrError>),
-    Whois(Result<mxr_client::types::EntityExplanationData, MxrError>),
-    Expert(Result<Vec<mxr_client::types::ExpertSuggestionData>, MxrError>),
+    Briefing(Result<mxr_sdk::types::ThreadBriefingData, MxrError>),
+    Whois(Result<mxr_sdk::types::EntityExplanationData, MxrError>),
+    Expert(Result<Vec<mxr_sdk::types::ExpertSuggestionData>, MxrError>),
     CommitmentCounts(std::collections::HashMap<(mxr_core::AccountId, mxr_core::ThreadId), u32>),
     AccountOperation(Result<AccountOperationResult, MxrError>),
     AuthSession(AuthSessionData),
@@ -272,8 +269,8 @@ pub(crate) enum AsyncResult {
     },
     LocalStateSaved(Result<(), String>),
     DaemonEvent(DaemonEvent),
-    SyncBatch(Vec<mxr_client::types::SyncAccountResult>),
-    WorkspaceOwner(mxr_client::types::ArchiveWorkspaceData),
+    SyncBatch(Vec<mxr_sdk::types::SyncAccountResult>),
+    WorkspaceOwner(mxr_sdk::types::ArchiveWorkspaceData),
     ConnectionState(app::ConnectionState),
     #[expect(
         dead_code,
@@ -297,12 +294,12 @@ pub(crate) enum AsyncResult {
         pending: Box<app::PendingSend>,
         model: Option<String>,
         request_id: u64,
-        result: Result<mxr_client::types::ComposeProposalData, MxrError>,
+        result: Result<mxr_sdk::types::ComposeProposalData, MxrError>,
     },
     ComposeModelsLoaded {
         pending: Box<app::PendingSend>,
         purpose: app::ComposeModelPickerPurpose,
-        result: Result<mxr_client::types::AssistantModelsData, MxrError>,
+        result: Result<mxr_sdk::types::AssistantModelsData, MxrError>,
     },
     ComposeAssistAccepted {
         pending: Box<app::PendingSend>,
@@ -330,7 +327,7 @@ pub(crate) enum AsyncResult {
     },
     DeliveryThreadOpened(Result<Vec<Envelope>, MxrError>),
     AssistantThreadOpened(Result<Vec<Envelope>, MxrError>),
-    ActivityList(Result<Vec<mxr_client::types::ActivityEntry>, MxrError>),
+    ActivityList(Result<Vec<mxr_sdk::types::ActivityEntry>, MxrError>),
     ActivityPauseToggled(Result<bool, MxrError>),
     SenderProfileLoaded {
         email: String,
@@ -351,22 +348,22 @@ pub(crate) enum AsyncResult {
     },
     ThreadContextLoaded {
         thread_id: mxr_core::ThreadId,
-        result: Result<Box<mxr_client::types::ThreadContextData>, MxrError>,
+        result: Result<Box<mxr_sdk::types::ThreadContextData>, MxrError>,
     },
     PromisesDetected {
         message_id: mxr_core::MessageId,
-        result: Result<Box<mxr_client::types::PromiseDetectionData>, MxrError>,
+        result: Result<Box<mxr_sdk::types::PromiseDetectionData>, MxrError>,
     },
     RowGistsLoaded {
         thread_ids: Vec<mxr_core::ThreadId>,
         epoch: u64,
-        result: Result<Box<mxr_client::types::ThreadGistBatchData>, MxrError>,
+        result: Result<Box<mxr_sdk::types::ThreadGistBatchData>, MxrError>,
     },
     ThreadGistLoaded {
         thread_id: mxr_core::ThreadId,
-        result: Result<Box<mxr_client::types::ThreadGistData>, MxrError>,
+        result: Result<Box<mxr_sdk::types::ThreadGistData>, MxrError>,
     },
-    StoredDraftsLoaded(Result<(Vec<Draft>, Vec<mxr_client::types::ScheduledSendData>), MxrError>),
+    StoredDraftsLoaded(Result<(Vec<Draft>, Vec<mxr_sdk::types::ScheduledSendData>), MxrError>),
     StoredDraftUnscheduled {
         draft_id: mxr_core::DraftId,
         result: Result<(), MxrError>,
@@ -390,10 +387,10 @@ pub(crate) enum AnalyticsResultPayload {
     Stale(Vec<mxr_core::types::StaleThreadRow>),
     Asymmetry(Vec<mxr_core::types::ContactAsymmetryRow>),
     Decay(Vec<mxr_core::types::ContactDecayRow>),
-    CadenceDrift(Vec<mxr_client::types::CadenceDriftRowData>),
+    CadenceDrift(Vec<mxr_sdk::types::CadenceDriftRowData>),
     ResponseTime(mxr_core::types::ResponseTimeSummary),
     Subscriptions(Vec<mxr_core::types::SubscriptionSummary>),
-    SearchAggregation(Vec<mxr_client::types::SearchAggregationRow>),
+    SearchAggregation(Vec<mxr_sdk::types::SearchAggregationRow>),
     Wrapped(Box<mxr_core::types::WrappedSummary>),
     ContactsRefreshed { rows: u32 },
 }
@@ -413,7 +410,7 @@ pub(crate) struct SearchResultData {
     pub(crate) scores: std::collections::HashMap<MessageId, f32>,
     pub(crate) triage_verdicts: std::collections::HashMap<MessageId, String>,
     pub(crate) has_more: bool,
-    pub(crate) degraded: Option<mxr_client::types::SearchDegraded>,
+    pub(crate) degraded: Option<mxr_sdk::types::SearchDegraded>,
 }
 
 pub(crate) struct StatusSnapshot {
@@ -423,7 +420,7 @@ pub(crate) struct StatusSnapshot {
     pub(crate) total_messages: u32,
     pub(crate) sync_statuses: Vec<AccountSyncStatus>,
     pub(crate) degraded: bool,
-    pub(crate) freshness: Option<mxr_client::types::FreshnessData>,
+    pub(crate) freshness: Option<mxr_sdk::types::FreshnessData>,
 }
 
 pub(crate) struct UnsubscribeResultData {

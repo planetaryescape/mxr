@@ -222,14 +222,14 @@ async fn collect_daemon_summary(socket_exists: bool) -> DaemonSummary {
 
 /// The connection `mxr bug-report` has always opened: the selected daemon, as
 /// the CLI, with the CLI's default request timeout.
-async fn connect_to_daemon() -> anyhow::Result<mxr_client::IpcConnection> {
-    let target = mxr_client::SelectedDaemonTarget::resolve(mxr_config::socket_path(), || {
+async fn connect_to_daemon() -> anyhow::Result<mxr_sdk::IpcConnection> {
+    let target = mxr_sdk::SelectedDaemonTarget::resolve(mxr_config::socket_path(), || {
         mxr_config::resolve_daemon_token(false).map_err(std::io::Error::other)
     })?;
     Ok(target
         .connect(mxr_protocol::ClientKind::Cli)
         .await?
-        .with_default_timeout(mxr_client::cli_request_timeout()))
+        .with_default_timeout(mxr_sdk::cli_request_timeout()))
 }
 
 async fn collect_account_summaries(

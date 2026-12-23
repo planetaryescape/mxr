@@ -1,11 +1,11 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(crate) fn apply_recovery_preview_result(
         &mut self,
-        owner: mxr_client::types::ArchiveWorkspaceData,
-        request: mxr_client::Command,
+        owner: mxr_sdk::types::ArchiveWorkspaceData,
+        request: mxr_sdk::Command,
         action: mxr_core::RecoveryActionData,
     ) {
         let action_status_matches_owner = action.status.workspace_id == owner.workspace_id
@@ -126,7 +126,7 @@ impl App {
                     .as_ref()
                     .filter(|r| r.restore_pending)
                 {
-                    let owner = mxr_client::types::ArchiveWorkspaceData {
+                    let owner = mxr_sdk::types::ArchiveWorkspaceData {
                         workspace_id: recovery.workspace_id.clone(),
                         recovery_generation: recovery.recovery_generation.clone(),
                     };
@@ -159,7 +159,7 @@ impl App {
                     );
                     return;
                 };
-                let current = mxr_client::types::ArchiveWorkspaceData {
+                let current = mxr_sdk::types::ArchiveWorkspaceData {
                     workspace_id: recovery.workspace_id.clone(),
                     recovery_generation: recovery.recovery_generation.clone(),
                 };
@@ -215,7 +215,7 @@ impl App {
                         Some("This original already has a prepared new draft.".into());
                     return;
                 }
-                let owner = mxr_client::types::ArchiveWorkspaceData {
+                let owner = mxr_sdk::types::ArchiveWorkspaceData {
                     workspace_id: recovery.workspace_id.clone(),
                     recovery_generation: recovery.recovery_generation.clone(),
                 };
@@ -243,7 +243,7 @@ impl App {
                         Some("Refresh recovery status before confirming a prepared draft.".into());
                     return;
                 };
-                let current = mxr_client::types::ArchiveWorkspaceData {
+                let current = mxr_sdk::types::ArchiveWorkspaceData {
                     workspace_id: recovery.workspace_id.clone(),
                     recovery_generation: recovery.recovery_generation.clone(),
                 };

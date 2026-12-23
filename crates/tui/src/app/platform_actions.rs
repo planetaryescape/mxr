@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn apply_platform_action(&mut self, action: Action) {
@@ -100,7 +100,7 @@ impl App {
                     Command::ListCommitments(ops::ListCommitments {
                         account_id,
                         email,
-                        status: Some(mxr_client::types::CommitmentStatusData::Open),
+                        status: Some(mxr_sdk::types::CommitmentStatusData::Open),
                     }),
                     "Open commitments",
                     "Loading open commitments...",
@@ -243,12 +243,12 @@ impl App {
         self.queue_platform_request_after(
             vec![Command::SaveDraft(ops::SaveDraft { draft })],
             Command::ComposeAssist(ops::ComposeAssist {
-                draft: mxr_client::types::DraftTargetData::Stored { draft_id },
+                draft: mxr_sdk::types::DraftTargetData::Stored { draft_id },
                 text,
                 selection: None,
                 action: None,
                 instruction: None,
-                adjust: mxr_client::types::AssistAdjustData::default(),
+                adjust: mxr_sdk::types::AssistAdjustData::default(),
                 model,
                 revise: None,
             }),

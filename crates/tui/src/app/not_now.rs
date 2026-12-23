@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::state::NotNowTarget;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(crate) fn not_now_target(&self) -> Option<NotNowTarget> {

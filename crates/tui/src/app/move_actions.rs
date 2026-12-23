@@ -3,11 +3,11 @@ use super::*;
 use crate::app::state::{
     ArrivalsListFetch, ArrivalsListState, MoveMenu, MoveOption, NowRow, SenderAsk, UpdatesRow,
 };
-use mxr_client::types::{
+use mxr_sdk::types::{
     ArrivalBucketData, ArrivalItemData, ArrivalListData, ArrivalsData, ModeKindData,
     MoveOutcomeData, SenderKindData,
 };
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 pub(crate) const fn new_sender_key(kind: SenderKindData) -> char {
     match kind {

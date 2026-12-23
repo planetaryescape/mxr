@@ -18,6 +18,7 @@ include = [
     "build.rs",
     ".sqlx/**",
     "crates/**",
+    "sdks/rust/**",
 ]
 
 [package.metadata.docs.rs]
@@ -70,7 +71,6 @@ members = [
     "crates/assistant",
     "crates/chime-player",
     "crates/cli",
-    "crates/client",
     "crates/compose",
     "crates/composer",
     "crates/config",
@@ -110,6 +110,7 @@ members = [
     "crates/tui",
     "crates/updates",
     "crates/web",
+    "sdks/rust",
 ]
 default-members = ["."]
 exclude = [
@@ -167,7 +168,7 @@ mail-codes = "0.1.2"
 mail-parcels = "0.1.4"
 mail-signs = "0.1.3"
 mxr-cli = { path = "crates/cli", version = "0.6.0" }
-mxr-client = { path = "crates/client", version = "0.6.0" }
+mxr-sdk = { path = "sdks/rust", version = "0.6.0" }
 mxr-compose = { path = "crates/compose", version = "0.6.0" }
 mxr-composer = { path = "crates/composer", version = "0.6.0" }
 mxr-config = { path = "crates/config", version = "0.6.0" }
@@ -373,7 +374,7 @@ libc = "0.2"
 mail-judge = { workspace = true, features = ["serde"] }
 mail-signs = { workspace = true }
 mxr-cli = { workspace = true }
-mxr-client = { workspace = true, features = ["internal"] }
+mxr-sdk = { workspace = true, features = ["internal"] }
 mxr-compose = { workspace = true }
 mxr-composer = { workspace = true }
 mxr-config = { workspace = true, features = ["dev-instance"] }

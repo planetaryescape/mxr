@@ -24,7 +24,7 @@ async fn health(
         "service": "mxr-bridge",
         "protocol_version": mxr_protocol::IPC_PROTOCOL_VERSION,
         "min_protocol_version": mxr_protocol::MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
-        "build_id": mxr_client::current_daemon_build_id(),
+        "build_id": mxr_sdk::current_daemon_build_id(),
     });
     if let Some(nonce) = query.nonce.as_deref() {
         if platform::is_valid_proof_nonce(nonce) {

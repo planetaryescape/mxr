@@ -37,7 +37,7 @@ impl App {
         let mut state = self.base_status_bar_state();
         if self.mailbox.mailbox_view == MailboxView::People {
             if let Some(label) =
-                mxr_client::types::messages_copy::filter_label(self.mailbox.messages_page.filter)
+                mxr_sdk::types::messages_copy::filter_label(self.mailbox.messages_page.filter)
             {
                 state.mailbox_name = format!("MESSAGES · {label}");
             }
@@ -203,10 +203,10 @@ impl App {
             return self.last_sync_status.clone();
         };
         let now = chrono::Utc::now();
-        let mut label = mxr_client::types::freshness_copy::latest_mail(data.newest_message_at, now);
+        let mut label = mxr_sdk::types::freshness_copy::latest_mail(data.newest_message_at, now);
         if let Some(worst) = data.worst_account(now) {
             label.push_str(" · ");
-            label.push_str(&mxr_client::types::freshness_copy::sync_line(
+            label.push_str(&mxr_sdk::types::freshness_copy::sync_line(
                 worst,
                 data.stale_after_secs,
                 now,
@@ -224,15 +224,13 @@ impl App {
         let retry_at = error.retry_at.filter(|at| *at > now);
         let detail = match (account.sync_in_progress, error.kind, retry_at) {
             (true, _, _) => "syncing now".to_string(),
-            (_, mxr_client::types::SyncErrorKindData::Auth, _) => "sign in again".to_string(),
+            (_, mxr_sdk::types::SyncErrorKindData::Auth, _) => "sign in again".to_string(),
             (_, _, Some(at)) => format!(
                 "retrying {}",
                 at.with_timezone(&chrono::Local).format("%H:%M")
             ),
-            (_, mxr_client::types::SyncErrorKindData::Offline, None) => "can't reach".to_string(),
-            (_, mxr_client::types::SyncErrorKindData::RateLimited, None) => {
-                "rate limited".to_string()
-            }
+            (_, mxr_sdk::types::SyncErrorKindData::Offline, None) => "can't reach".to_string(),
+            (_, mxr_sdk::types::SyncErrorKindData::RateLimited, None) => "rate limited".to_string(),
             _ => "sync failing".to_string(),
         };
         Some(format!("{}: {detail}", account.label))
@@ -282,14 +280,14 @@ impl App {
         ];
         let degraded = features
             .iter()
-            .filter(|health| matches!(health, mxr_client::types::FeatureHealth::Degraded { .. }))
+            .filter(|health| matches!(health, mxr_sdk::types::FeatureHealth::Degraded { .. }))
             .count();
         if degraded > 0 {
             return Some(format!("AI degraded:{degraded}"));
         }
         let disabled = features
             .iter()
-            .filter(|health| matches!(health, mxr_client::types::FeatureHealth::Disabled))
+            .filter(|health| matches!(health, mxr_sdk::types::FeatureHealth::Disabled))
             .count();
         if disabled > 0 {
             return Some(format!("AI partial:{disabled}"));
@@ -298,7 +296,7 @@ impl App {
     }
 
     pub(super) fn summarize_sync_status(
-        sync_statuses: &[mxr_client::types::AccountSyncStatus],
+        sync_statuses: &[mxr_sdk::types::AccountSyncStatus],
     ) -> String {
         if sync_statuses.is_empty() {
             return "not synced".into();
@@ -630,7 +628,7 @@ impl App {
         &mut self,
         requested: Vec<MessageId>,
         bodies: Vec<MessageBody>,
-        failures: Vec<mxr_client::types::BodyFailure>,
+        failures: Vec<mxr_sdk::types::BodyFailure>,
     ) {
         let mut returned = std::collections::HashSet::new();
         for body in bodies {
@@ -905,8 +903,8 @@ mod tests {
         sync_in_progress: bool,
         healthy: bool,
         last_success_at: Option<String>,
-    ) -> mxr_client::types::AccountSyncStatus {
-        mxr_client::types::AccountSyncStatus {
+    ) -> mxr_sdk::types::AccountSyncStatus {
+        mxr_sdk::types::AccountSyncStatus {
             account_id: mxr_core::AccountId::new(),
             account_name: "test".into(),
             last_attempt_at: None,

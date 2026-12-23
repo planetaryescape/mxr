@@ -40,7 +40,7 @@ pub struct HelpModalState<'a> {
     pub scroll_offset: u16,
     pub query: &'a str,
     pub selected: usize,
-    pub mode_guide: Option<&'a mxr_client::types::ModeGuideData>,
+    pub mode_guide: Option<&'a mxr_sdk::types::ModeGuideData>,
     pub key_places: Vec<&'static str>,
     pub mode_common: Option<Vec<(String, String)>>,
     pub _marker: std::marker::PhantomData<&'a ()>,
@@ -74,7 +74,7 @@ pub fn draw(frame: &mut Frame, area: Rect, state: HelpModalState<'_>, theme: &cr
     }
 }
 
-fn mode_section(guide: &mxr_client::types::ModeGuideData) -> HelpSection {
+fn mode_section(guide: &mxr_sdk::types::ModeGuideData) -> HelpSection {
     let mut entries = vec![
         ("What it's for".to_string(), guide.header.clone()),
         ("What lands here".to_string(), guide.lands_here.clone()),

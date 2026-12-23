@@ -2,7 +2,7 @@ import type { WorkspaceOwner } from "./workspace.js";
 
 const MAX_TEXT_ERROR_CHARS = 300;
 
-/** Base class for all errors thrown by `mxr-client`. */
+/** Base class for all errors thrown by `mxr-sdk`. */
 export class MxrError extends Error {
   readonly code?: string;
 

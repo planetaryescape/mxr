@@ -30,7 +30,7 @@ classify_path() {
     site/scripts/cli-reference-examples.json|site/scripts/demo-search-examples.json)
       rust=true
       ;;
-    Cargo.toml|Cargo.lock|rust-toolchain*|build.rs|crates/*|src/*|.sqlx/*)
+    Cargo.toml|Cargo.lock|rust-toolchain*|build.rs|crates/*|sdks/rust/*|src/*|.sqlx/*)
       rust=true
       ;;
     deny.toml|tests/*|benches/*|examples/*|scripts/test_quality_audit.sh|scripts/test_quality_audit_test.sh|scripts/check_architecture_boundaries.sh|scripts/check_architecture_boundaries_test.sh|scripts/s08c_headless_smoke.py)
@@ -88,9 +88,9 @@ classify_path() {
       ;;
     # The Raycast extension and TypeScript SDK share generated bridge types.
     # A release-please changelog bump does not change those types.
-    packages/mxr-client/CHANGELOG.md)
+    sdks/typescript/CHANGELOG.md)
       ;;
-    apps/raycast/*|packages/mxr-client/*|scripts/check-mxr-client.sh)
+    apps/raycast/*|sdks/typescript/*|scripts/check-mxr-sdk.sh)
       web=true
       ;;
     # Web unit tests check these docs against the web keymap and TUI parity.
@@ -116,7 +116,7 @@ classify_path() {
 }
 
 # A release-please merge bumps the workspace version in Cargo.toml, every
-# workspace crate's entry in Cargo.lock, and packages/mxr-client/package.json
+# workspace crate's entry in Cargo.lock, and sdks/typescript/package.json
 # (release-please-config.json). Nothing compiles differently, so those
 # manifests alone don't start the Rust or web suites. Compared with the
 # versions blanked, so a dependency, feature or checksum change in the same
@@ -133,7 +133,7 @@ normalize_manifest() {
     { print }'
 }
 
-normalize_mxr_client_package() {
+normalize_mxr_sdk_package() {
   python3 -c 'import json,sys; data=json.load(sys.stdin); data["version"]="*"; json.dump(data, sys.stdout, sort_keys=True, separators=(",", ":"))'
 }
 
@@ -141,8 +141,8 @@ version_only_manifest() {
   local path="$1" normalize before after
   case "$path" in
     Cargo.lock) normalize=normalize_lock ;;
-    Cargo.toml | crates/*/Cargo.toml) normalize=normalize_manifest ;;
-    packages/mxr-client/package.json) normalize=normalize_mxr_client_package ;;
+    Cargo.toml | crates/*/Cargo.toml | sdks/rust/Cargo.toml) normalize=normalize_manifest ;;
+    sdks/typescript/package.json) normalize=normalize_mxr_sdk_package ;;
     *) return 1 ;;
   esac
   before="$(git show "${base}:${path}")" || return 1

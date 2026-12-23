@@ -12,7 +12,7 @@ publish = false
 workspace = true
 
 [features]
-dev-runner = ["mxr-client/standalone-dev"]
+dev-runner = ["mxr-sdk/standalone-dev"]
 
 [[bin]]
 name = "mxr-tui-dev"
@@ -22,7 +22,7 @@ test = false
 
 [dependencies]
 anyhow = { workspace = true }
-mxr-client = { workspace = true }
+mxr-sdk = { workspace = true }
 mxr-compose = { workspace = true }
 mxr-config = { workspace = true, features = ["dev-instance"] }
 mxr-core = { workspace = true }
@@ -61,7 +61,7 @@ nix = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
 insta = { workspace = true }
-mxr-client = { workspace = true, features = ["test-util"] }
+mxr-sdk = { workspace = true, features = ["test-util"] }
 mxr-test-support = { workspace = true, features = ["tui"] }
 pretty_assertions = { workspace = true }
 temp-env = "0.3"

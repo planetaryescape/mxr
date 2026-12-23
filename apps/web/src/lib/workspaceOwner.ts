@@ -5,7 +5,7 @@ import {
   WorkspaceConflictError as BridgeWorkspaceConflictError,
   type WorkspaceOwner,
   type WorkspaceTracker,
-} from "mxr-client";
+} from "mxr-sdk";
 import { getBridgeBaseUrl } from "./tokenStorage";
 
 export { parseWorkspace, sameOwner, type WorkspaceOwner };

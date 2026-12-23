@@ -9,5 +9,5 @@
   "packages/mail-signs": "0.1.4",
   "packages/mail-threading": "0.1.5",
   "packages/mailbox-formats": "0.1.5",
-  "packages/mxr-client": "0.1.7"
+  "sdks/typescript": "0.1.7"
 }

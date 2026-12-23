@@ -1,10 +1,10 @@
 use super::*;
 use chrono::{Duration, TimeZone, Utc};
-use mxr_client::types::{
+use mxr_core::id::{AccountId, MessageId, ThreadId};
+use mxr_sdk::types::{
     ReadingBandGroupData, ReadingEditionData, ReadingItemKindData, ReadingLinkData,
     ReadingShapeData, ReadingSourceData, READING_GUIDE,
 };
-use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_test_support::render_to_string;
 
 fn fixture_now() -> chrono::DateTime<Utc> {

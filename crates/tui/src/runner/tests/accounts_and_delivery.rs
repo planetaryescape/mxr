@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command, Error, Reply};
+use mxr_sdk::{ops, Command, Error, Reply};
 
 #[test]
 fn send_key_is_ignored_for_unchanged_draft_confirmation() {
@@ -197,12 +197,12 @@ fn test_draft(subject: &str) -> Draft {
 fn test_draft_account(
     account_id: AccountId,
     supports_server_drafts: bool,
-) -> mxr_client::types::AccountSummaryData {
-    let capabilities = mxr_client::types::AccountCapabilitiesData {
+) -> mxr_sdk::types::AccountSummaryData {
+    let capabilities = mxr_sdk::types::AccountCapabilitiesData {
         supports_server_drafts,
         ..Default::default()
     };
-    mxr_client::types::AccountSummaryData {
+    mxr_sdk::types::AccountSummaryData {
         identity: None,
         account_id,
         key: Some("work".into()),
@@ -213,8 +213,8 @@ fn test_draft_account(
         send_kind: Some("gmail".into()),
         enabled: true,
         is_default: true,
-        source: mxr_client::types::AccountSourceData::Runtime,
-        editable: mxr_client::types::AccountEditModeData::RuntimeOnly,
+        source: mxr_sdk::types::AccountSourceData::Runtime,
+        editable: mxr_sdk::types::AccountEditModeData::RuntimeOnly,
         sync: None,
         send: None,
         capabilities,
@@ -589,7 +589,7 @@ fn diagnostics_recovery_keys_preview_and_confirm_the_same_workspace_owner() {
 fn diagnostics_refuses_draft_confirmation_after_original_revision_changes() {
     let mut app = App::new();
     app.screen = Screen::Diagnostics;
-    let owner = mxr_client::types::ArchiveWorkspaceData {
+    let owner = mxr_sdk::types::ArchiveWorkspaceData {
         workspace_id: "workspace-a".into(),
         recovery_generation: "generation-2".into(),
     };
@@ -700,11 +700,11 @@ fn snooze_action_opens_modal_then_queues_request() {
     }
 }
 
-fn pending_session() -> mxr_client::types::AuthSessionData {
-    mxr_client::types::AuthSessionData {
-        session_id: mxr_client::types::AuthSessionId("test-session".into()),
-        state: mxr_client::types::AuthSessionStateData::WaitingForUser,
-        flow: mxr_client::types::AuthFlowData::Device,
+fn pending_session() -> mxr_sdk::types::AuthSessionData {
+    mxr_sdk::types::AuthSessionData {
+        session_id: mxr_sdk::types::AuthSessionId("test-session".into()),
+        state: mxr_sdk::types::AuthSessionStateData::WaitingForUser,
+        flow: mxr_sdk::types::AuthFlowData::Device,
         account_key: "test-key".into(),
         auth_url: None,
         user_code: Some("ABC-DEF".into()),
@@ -716,11 +716,11 @@ fn pending_session() -> mxr_client::types::AuthSessionData {
     }
 }
 
-fn authorized_session() -> mxr_client::types::AuthSessionData {
-    mxr_client::types::AuthSessionData {
-        session_id: mxr_client::types::AuthSessionId("test-session".into()),
-        state: mxr_client::types::AuthSessionStateData::Authorized,
-        flow: mxr_client::types::AuthFlowData::Device,
+fn authorized_session() -> mxr_sdk::types::AuthSessionData {
+    mxr_sdk::types::AuthSessionData {
+        session_id: mxr_sdk::types::AuthSessionId("test-session".into()),
+        state: mxr_sdk::types::AuthSessionStateData::Authorized,
+        flow: mxr_sdk::types::AuthFlowData::Device,
         account_key: "test-key".into(),
         auth_url: None,
         user_code: None,
@@ -737,10 +737,10 @@ async fn auth_session_poller_retries_after_transient_error() {
     use crate::async_result::AsyncResult;
     use tokio::sync::mpsc;
 
-    let (mxr, mut daemon) = mxr_client::testing::daemon();
+    let (mxr, mut daemon) = mxr_sdk::testing::daemon();
     let (result_tx, mut result_rx) = mpsc::unbounded_channel::<AsyncResult>();
 
-    let account = mxr_client::types::AccountConfigData {
+    let account = mxr_sdk::types::AccountConfigData {
         color: None,
         tag: None,
         key: "test".into(),
@@ -790,10 +790,10 @@ async fn auth_session_poller_aborts_after_max_consecutive_failures() {
     use crate::async_result::AsyncResult;
     use tokio::sync::mpsc;
 
-    let (mxr, mut daemon) = mxr_client::testing::daemon();
+    let (mxr, mut daemon) = mxr_sdk::testing::daemon();
     let (result_tx, mut result_rx) = mpsc::unbounded_channel::<AsyncResult>();
 
-    let account = mxr_client::types::AccountConfigData {
+    let account = mxr_sdk::types::AccountConfigData {
         color: None,
         tag: None,
         key: "test".into(),

@@ -11,8 +11,8 @@ import {
   type MxrClient,
   type MxrConnectionError,
   type MxrError,
-} from "mxr-client";
-import { connectMxr, type MxrConnection } from "mxr-client/node";
+} from "mxr-sdk";
+import { connectMxr, type MxrConnection } from "mxr-sdk/node";
 
 const CLIENT_OPTIONS = { timeoutMs: 20_000, retry: { maxRetries: 0 } };
 

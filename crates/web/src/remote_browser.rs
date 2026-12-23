@@ -10,11 +10,11 @@ use axum::{
     routing::{get, post, put},
     Json, Router,
 };
-use mxr_client::{ClientError, IpcConnection};
 use mxr_core::RemoteSecret;
 use mxr_protocol::{
     ClientKind, RemoteRequest, RemoteResponse, Request as IpcRequest, ResponseData,
 };
+use mxr_sdk::{ClientError, IpcConnection};
 use serde::Deserialize;
 use std::{
     collections::VecDeque,

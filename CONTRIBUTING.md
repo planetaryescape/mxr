@@ -521,14 +521,14 @@ generated pages under `reference/cli/`.
 The OpenAPI generator uses Cargo when available and otherwise retains
 `site/public/openapi.json`. For prose-only work, that committed spec is enough.
 When changing HTTP routes or transported protocol types, regenerate the OpenAPI
-spec and `packages/mxr-client/src/generated.ts`, then run the SDK and web
+spec and `sdks/typescript/src/generated.ts`, then run the SDK and web
 crate contract tests:
 
 ```bash
 site/scripts/dump-openapi-spec.sh
 npm --prefix apps/web ci
 npm --prefix apps/web run gen:types
-bash scripts/check-mxr-client.sh
+bash scripts/check-mxr-sdk.sh
 scripts/cargo-test -p mxr-web --tests
 ```
 

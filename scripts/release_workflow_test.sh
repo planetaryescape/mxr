@@ -128,10 +128,10 @@ if grep -Fq 'cache: npm' "$desktop_workflow"; then
 fi
 
 publish_packages_workflow=".github/workflows/publish-packages.yml"
-if ! grep -Fq '"mxr-client-v*"' "$publish_packages_workflow" \
+if ! grep -Fq '"mxr-sdk-v*"' "$publish_packages_workflow" \
     || ! grep -Fq 'publish-npm:' "$publish_packages_workflow" \
     || ! grep -Fq 'id-token: write' "$publish_packages_workflow"; then
-    echo "Publish Packages workflow must publish mxr-client-v* tags with OIDC provenance." >&2
+    echo "Publish Packages workflow must publish mxr-sdk-v* tags with OIDC provenance." >&2
     exit 1
 fi
 

@@ -28,7 +28,7 @@ pub struct AccountInfo {
 }
 
 pub fn sync_indicator_for(
-    status: Option<&mxr_client::types::AccountSyncStatus>,
+    status: Option<&mxr_sdk::types::AccountSyncStatus>,
     synced_age: Option<String>,
 ) -> AccountSyncIndicator {
     let Some(status) = status else {
@@ -726,8 +726,8 @@ mod tests {
         sync_in_progress: bool,
         healthy: bool,
         error: Option<&str>,
-    ) -> mxr_client::types::AccountSyncStatus {
-        mxr_client::types::AccountSyncStatus {
+    ) -> mxr_sdk::types::AccountSyncStatus {
+        mxr_sdk::types::AccountSyncStatus {
             account_id: AccountId::new(),
             account_name: "test".into(),
             last_attempt_at: None,

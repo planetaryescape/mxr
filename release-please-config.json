@@ -96,9 +96,9 @@
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true
     },
-    "packages/mxr-client": {
+    "sdks/typescript": {
       "release-type": "node",
-      "component": "mxr-client",
+      "component": "mxr-sdk",
       "include-component-in-tag": true,
       "tag-separator": "-",
       "bump-minor-pre-major": true,

@@ -1,10 +1,10 @@
 use crate::app::{self, App, MutationId, Toast};
-use mxr_client::types::DaemonEvent;
-use mxr_client::{ops, Command};
 use mxr_core::MxrError;
+use mxr_sdk::types::DaemonEvent;
+use mxr_sdk::{ops, Command};
 
 pub(super) fn mutation_verb_past(req: &Command) -> &'static str {
-    use mxr_client::types::MutationCommand;
+    use mxr_sdk::types::MutationCommand;
     if let Command::Mutation(ops::Mutation { mutation: cmd, .. }) = req {
         match cmd {
             MutationCommand::Archive { .. } => "Archived",
@@ -23,7 +23,7 @@ pub(super) fn mutation_verb_past(req: &Command) -> &'static str {
     }
 }
 
-pub(super) fn format_mutation_failure(result: &mxr_client::types::MutationResultData) -> String {
+pub(super) fn format_mutation_failure(result: &mxr_sdk::types::MutationResultData) -> String {
     let errors: Vec<&str> = result
         .accounts
         .iter()
@@ -297,7 +297,7 @@ pub(crate) fn queue_active_list_fetch(app: &mut App) {
     }
 }
 
-pub(super) fn handle_sync_batch(app: &mut App, results: Vec<mxr_client::types::SyncAccountResult>) {
+pub(super) fn handle_sync_batch(app: &mut App, results: Vec<mxr_sdk::types::SyncAccountResult>) {
     if !app.user_sync_pending {
         return;
     }
@@ -306,7 +306,7 @@ pub(super) fn handle_sync_batch(app: &mut App, results: Vec<mxr_client::types::S
     for result in &results {
         app.user_sync_batch_accounts
             .insert(result.account_id.clone());
-        if result.result == mxr_client::types::SyncAccountResultKind::Failed {
+        if result.result == mxr_sdk::types::SyncAccountResultKind::Failed {
             let error = result
                 .error
                 .clone()
@@ -319,7 +319,7 @@ pub(super) fn handle_sync_batch(app: &mut App, results: Vec<mxr_client::types::S
     app.user_sync_targets.extend(
         results
             .iter()
-            .filter(|result| result.result != mxr_client::types::SyncAccountResultKind::Failed)
+            .filter(|result| result.result != mxr_sdk::types::SyncAccountResultKind::Failed)
             .map(|result| result.account_id.clone()),
     );
     flush_user_sync_events(app);
@@ -428,7 +428,7 @@ fn settle_user_sync_pending(app: &mut App) {
 pub(super) fn apply_thread_context_loaded(
     app: &mut App,
     thread_id: &mxr_core::ThreadId,
-    result: Result<Box<mxr_client::types::ThreadContextData>, MxrError>,
+    result: Result<Box<mxr_sdk::types::ThreadContextData>, MxrError>,
 ) {
     let open = app
         .context_envelope()
@@ -443,7 +443,7 @@ pub(super) fn apply_thread_context_loaded(
 pub(super) fn apply_thread_gist_loaded(
     app: &mut App,
     thread_id: &mxr_core::ThreadId,
-    result: Result<Box<mxr_client::types::ThreadGistData>, MxrError>,
+    result: Result<Box<mxr_sdk::types::ThreadGistData>, MxrError>,
 ) {
     let open = app
         .context_envelope()
@@ -608,7 +608,7 @@ pub(super) fn restore_mail_list_selection(app: &mut App, selected_id: Option<mxr
 mod tests {
     use super::*;
     use crate::app::App;
-    use mxr_client::types::DaemonEvent;
+    use mxr_sdk::types::DaemonEvent;
 
     #[test]
     fn startup_mail_lists_queue_only_after_the_now_request() {
@@ -660,12 +660,12 @@ mod tests {
 
     fn app_with_account(account_id: &mxr_core::AccountId) -> App {
         let mut app = App::new();
-        app.freshness = Some(mxr_client::types::FreshnessData {
+        app.freshness = Some(mxr_sdk::types::FreshnessData {
             generated_at: chrono::Utc::now(),
             newest_message_at: None,
             stale_after_secs: 900,
             worst_account_id: None,
-            accounts: vec![mxr_client::types::AccountFreshnessData {
+            accounts: vec![mxr_sdk::types::AccountFreshnessData {
                 account_id: account_id.clone(),
                 account_name: "Work".into(),
                 label: "Work".into(),
@@ -673,7 +673,7 @@ mod tests {
                 last_sync_ok_at: None,
                 last_sync_attempt_at: None,
                 sync_in_progress: false,
-                health: mxr_client::types::SyncHealthData::Ok,
+                health: mxr_sdk::types::SyncHealthData::Ok,
                 last_sync_error: None,
             }],
             arrivals: vec![],
@@ -847,11 +847,11 @@ mod tests {
     fn sync_result(
         account_id: &mxr_core::AccountId,
         account_name: &str,
-    ) -> mxr_client::types::SyncAccountResult {
-        mxr_client::types::SyncAccountResult {
+    ) -> mxr_sdk::types::SyncAccountResult {
+        mxr_sdk::types::SyncAccountResult {
             account_id: account_id.clone(),
             account_name: account_name.into(),
-            result: mxr_client::types::SyncAccountResultKind::Started,
+            result: mxr_sdk::types::SyncAccountResultKind::Started,
             error: None,
         }
     }

@@ -1,7 +1,7 @@
 use crate::ipc::{ipc_call, ipc_try};
-use mxr_client::types::IpcErrorKind;
-use mxr_client::{ops, Error, Mxr};
 use mxr_core::{AccountId, DraftId, MxrError, SendIdentity, SendOutcomeState};
+use mxr_sdk::types::IpcErrorKind;
+use mxr_sdk::{ops, Error, Mxr};
 
 pub(crate) async fn reviewed_send_identity(
     bg: &Mxr,
@@ -116,13 +116,13 @@ fn same_reviewed_content(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_client::testing::{FakeCall, FakeDaemon};
-    use mxr_client::types::ArchiveWorkspaceData;
-    use mxr_client::{Command, Reply};
     use mxr_core::DraftSendOutcome;
+    use mxr_sdk::testing::{FakeCall, FakeDaemon};
+    use mxr_sdk::types::ArchiveWorkspaceData;
+    use mxr_sdk::{Command, Reply};
 
     fn fixture_daemon() -> (Mxr, FakeDaemon) {
-        let (mxr, daemon) = mxr_client::testing::daemon();
+        let (mxr, daemon) = mxr_sdk::testing::daemon();
         daemon.set_workspace(fixture_workspace());
         (mxr, daemon)
     }

@@ -5,7 +5,7 @@ import {
   isWorkspaceConflictError,
   type MxrClient,
   type WorkspaceTracker,
-} from "mxr-client";
+} from "mxr-sdk";
 
 import { tryLocalHandshake } from "@/lib/localHandshake";
 import { getBridgeBaseUrl, getToken } from "@/lib/tokenStorage";
@@ -20,7 +20,7 @@ import {
 } from "@/lib/workspaceOwner";
 import { OFFLINE_HEADER } from "@/pwa/offlineReads";
 
-export { BridgeRequestError, BridgeUnauthorizedError as UnauthorizedError } from "mxr-client";
+export { BridgeRequestError, BridgeUnauthorizedError as UnauthorizedError } from "mxr-sdk";
 
 export class DaemonUnavailableError extends Error {
   constructor(options?: { cause?: unknown }) {

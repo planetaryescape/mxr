@@ -1,8 +1,8 @@
 use crate::app::{ExportDestination, PendingExport};
 use crate::ipc::ipc_try;
-use mxr_client::{ops, Mxr};
 use mxr_core::id::ThreadId;
 use mxr_core::ExportFormat;
+use mxr_sdk::{ops, Mxr};
 
 use std::io::Write;
 use std::path::Path;

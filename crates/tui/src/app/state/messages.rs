@@ -1,8 +1,8 @@
-use mxr_client::types::{
+use mxr_core::id::{AccountId, MessageId, ThreadId};
+use mxr_sdk::types::{
     AckPlanData, MessagesData, MessagesFilterData, MessagesRowData, ModeGuideData, PersonPageData,
     TopicStateData,
 };
-use mxr_core::id::{AccountId, MessageId, ThreadId};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, Copy)]

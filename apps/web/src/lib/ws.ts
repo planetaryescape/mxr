@@ -3,7 +3,7 @@ import type {
   DaemonEventHandler,
   EventStreamStatus,
   EventSubscription,
-} from "mxr-client";
+} from "mxr-sdk";
 
 import { mxr } from "@/api/client";
 import { getBridgeBaseUrl, getToken, onTokenChange } from "@/lib/tokenStorage";

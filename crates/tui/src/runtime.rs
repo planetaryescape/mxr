@@ -2,7 +2,7 @@ use crate::app;
 use crate::async_result::{AsyncResult, StatusSnapshot};
 use crate::ipc::{ipc_call, ipc_try};
 use crate::search_ipc::ipc_search_segment;
-use mxr_client::{ops, replies, Command, Mxr};
+use mxr_sdk::{ops, replies, Command, Mxr};
 
 use std::collections::VecDeque;
 use std::future::Future;

@@ -10,11 +10,11 @@ use axum::{
     Json, Router,
 };
 use futures::{SinkExt, StreamExt};
-use mxr_client::IpcConnection;
 use mxr_core::RemoteSecret;
 use mxr_protocol::{
     ClientKind, DaemonEvent, IpcCodec, IpcMessage, IpcPayload, RemoteRequest, Request, Response,
 };
+use mxr_sdk::IpcConnection;
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -139,7 +139,7 @@ async fn upgrade(
         .on_upgrade(move |ws| session(ws, authority, id, secret))
         .into_response();
     response.headers_mut().insert(
-        mxr_client::DECLARATION_PIPELINING_HEADER,
+        mxr_sdk::DECLARATION_PIPELINING_HEADER,
         axum::http::HeaderValue::from_static("1"),
     );
     Ok(response)
@@ -222,7 +222,7 @@ async fn session(
                             }
                             break;
                         }
-                        Ok(Err(mxr_client::ClientError::Daemon {
+                        Ok(Err(mxr_sdk::ClientError::Daemon {
                             kind: mxr_protocol::IpcErrorKind::Policy,
                             ..
                         })) => {
@@ -569,7 +569,7 @@ async fn dispatch_request(
                 response: Box::new(response),
             }
         }
-        Err(mxr_client::ClientError::Timeout(limit)) => DispatchOutcome::Reply {
+        Err(mxr_sdk::ClientError::Timeout(limit)) => DispatchOutcome::Reply {
             id: frame_id,
             response: Box::new(timed_out(limit)),
         },

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { syncNow } from "./actions";
 import { useConnectionStore } from "@/state/connectionStore";
 import { useModals } from "@/state/modalStore";
-import { PROTOCOL_VERSION } from "mxr-client";
+import { PROTOCOL_VERSION } from "mxr-sdk";
 
 const client = vi.hoisted(() => ({
   apiFetch: vi.fn<(path: string, init?: unknown) => Promise<unknown>>(),

@@ -1,4 +1,4 @@
-import { createMxrClient } from "mxr-client";
+import { createMxrClient } from "mxr-sdk";
 
 import type { BridgeHealthResponse } from "@/lib/protocolCompatibility";
 import { getBridgeBaseUrl } from "@/lib/tokenStorage";

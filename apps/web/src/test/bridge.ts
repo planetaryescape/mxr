@@ -1,4 +1,4 @@
-import { createMxrClient, type MxrClient } from "mxr-client";
+import { createMxrClient, type MxrClient } from "mxr-sdk";
 
 import { assertWorkspaceBinding, type WorkspaceBinding } from "@/lib/workspaceOwner";
 

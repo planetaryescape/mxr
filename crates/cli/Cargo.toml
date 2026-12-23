@@ -12,7 +12,7 @@ publish = false
 workspace = true
 
 [dependencies]
-mxr-client = { workspace = true, features = ["internal"] }
+mxr-sdk = { workspace = true, features = ["internal"] }
 mxr-compose = { workspace = true }
 mxr-composer = { workspace = true }
 mxr-config = { workspace = true, features = ["dev-instance"] }

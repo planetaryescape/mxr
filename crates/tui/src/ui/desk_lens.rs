@@ -1,4 +1,4 @@
-use mxr_client::types::{DeskElsewhereData, DeskLaneData, DeskLaneKind, DeskRowData};
+use mxr_sdk::types::{DeskElsewhereData, DeskLaneData, DeskLaneKind, DeskRowData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 

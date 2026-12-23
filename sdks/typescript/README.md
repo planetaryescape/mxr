@@ -1,7 +1,7 @@
-# mxr-client
+# mxr-sdk
 
 ```bash
-npm install mxr-client
+npm install mxr-sdk
 ```
 
 Typed TypeScript client for the mxr local HTTP bridge (`mxr-web`). Zero runtime
@@ -16,18 +16,18 @@ The client exposes typed `get`, `post`, `put`, `patch`, and `del` (for HTTP
 
 ## Entrypoints
 
-- `mxr-client`: runtime-agnostic client, OpenAPI types
+- `mxr-sdk`: runtime-agnostic client, OpenAPI types
   (`paths`, `components`, `Schemas`, `Reply`, `expectReply`), typed errors,
   workspace helpers, and SSE event streaming (`events()` and `subscribeEvents()`).
   Safe for browsers, Bun, Deno, and Node.
-- `mxr-client/node`: Node helpers. `connectMxr` opens the mailbox that mxr itself
+- `mxr-sdk/node`: Node helpers. `connectMxr` opens the mailbox that mxr itself
   uses, on this machine or on a paired host. `createLocalMxrClient`,
   `discoverLocalBridge` and `resolveLocalBridgeUrlSync` read the local
   `bridge-port` and `bridge-token` files.
-- Focused subpaths for low-level utilities: `mxr-client/errors`,
-  `mxr-client/events`, `mxr-client/sse`,
-  `mxr-client/workspace`, and
-  `mxr-client/generated`.
+- Focused subpaths for low-level utilities: `mxr-sdk/errors`,
+  `mxr-sdk/events`, `mxr-sdk/sse`,
+  `mxr-sdk/workspace`, and
+  `mxr-sdk/generated`.
 
 ## Quick start (Node)
 
@@ -35,7 +35,7 @@ The client exposes typed `get`, `post`, `put`, `patch`, and `del` (for HTTP
 selected with `mxr connect`, or the daemon on this machine if there is none.
 
 ```ts
-import { connectMxr } from "mxr-client/node";
+import { connectMxr } from "mxr-sdk/node";
 
 const { client: mxr, kind, workspace } = await connectMxr();
 const page = await mxr.get("/api/v1/mail/search", {
@@ -107,7 +107,7 @@ or call `expectReply(reply, kind)` to narrow at compile time and validate at
 runtime:
 
 ```ts
-import { expectReply } from "mxr-client";
+import { expectReply } from "mxr-sdk";
 
 const undo = await mxr.post("/api/v1/mail/mutations/undo", {
   body: { mutation_id: "mut_1" },
@@ -251,7 +251,7 @@ import {
   isBridgeTimeoutError,
   isBridgeUnauthorizedError,
   isWorkspaceConflictError,
-} from "mxr-client";
+} from "mxr-sdk";
 
 try {
   await mxr.post("/api/v1/mail/mutations/archive", {
@@ -292,7 +292,7 @@ try {
 ## Browser setup, hooks, and workspace pinning
 
 ```ts
-import { createMxrClient } from "mxr-client";
+import { createMxrClient } from "mxr-sdk";
 
 const mxr = createMxrClient({
   baseUrl: "http://127.0.0.1:42829",
@@ -329,7 +329,7 @@ leave it out. `connectMxr()` returns such a client.
 An app that stays open while the user changes mailbox can pass a tracker:
 
 ```ts
-import { createMxrClient, createWorkspaceTracker } from "mxr-client";
+import { createMxrClient, createWorkspaceTracker } from "mxr-sdk";
 
 const workspace = createWorkspaceTracker();
 workspace.subscribe(() => console.log("Mailbox changed. Clear cached mail."));

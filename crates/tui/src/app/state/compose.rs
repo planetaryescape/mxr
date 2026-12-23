@@ -1,8 +1,8 @@
 use crate::ui::compose_picker::ComposePicker;
-use mxr_client::types::{CalendarInviteActionData, ReplyContext, MAX_CACHED_QUOTE_BYTES};
 use mxr_core::id::AccountId;
 use mxr_core::types::InlineCalendarReply;
 use mxr_core::{DraftIntent, MessageId};
+use mxr_sdk::types::{CalendarInviteActionData, ReplyContext, MAX_CACHED_QUOTE_BYTES};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
@@ -17,7 +17,7 @@ pub struct PendingSend {
     pub safety_report: Option<mxr_core::DraftSafetyReport>,
     pub safety_check_failed: Option<String>,
     pub override_token: Option<String>,
-    pub suggested_collaborators: Vec<mxr_client::types::SuggestedRecipientData>,
+    pub suggested_collaborators: Vec<mxr_sdk::types::SuggestedRecipientData>,
     pub invite_reply: Option<InlineCalendarReply>,
     pub resolved_from: Option<mxr_core::types::Address>,
     pub stored_draft: Option<Box<mxr_core::Draft>>,
@@ -26,7 +26,7 @@ pub struct PendingSend {
 #[derive(Debug, Clone)]
 pub struct ComposeAssistReview {
     pub pending: PendingSend,
-    pub proposals: Vec<mxr_client::types::ComposeProposalData>,
+    pub proposals: Vec<mxr_sdk::types::ComposeProposalData>,
     pub proposal_models: Vec<Option<String>>,
     pub current_index: usize,
     pub note_input: Option<String>,
@@ -43,14 +43,14 @@ pub enum ComposeModelPickerPurpose {
 
 #[derive(Debug, Clone)]
 pub struct ComposeModelPicker {
-    pub choices: mxr_client::types::AssistantModelsData,
+    pub choices: mxr_sdk::types::AssistantModelsData,
     pub selected_index: usize,
     pub pending: Box<PendingSend>,
     pub purpose: ComposeModelPickerPurpose,
 }
 
 impl ComposeAssistReview {
-    pub fn proposal(&self) -> Option<&mxr_client::types::ComposeProposalData> {
+    pub fn proposal(&self) -> Option<&mxr_sdk::types::ComposeProposalData> {
         self.proposals.get(self.current_index)
     }
 
@@ -64,7 +64,7 @@ impl ComposeAssistReview {
 
     pub fn push_proposal(
         &mut self,
-        proposal: mxr_client::types::ComposeProposalData,
+        proposal: mxr_sdk::types::ComposeProposalData,
         model: Option<String>,
     ) {
         self.proposals.push(proposal);
@@ -164,7 +164,7 @@ pub struct DeferredCompose {
 
 #[derive(Default)]
 pub struct ComposeState {
-    pub workspace_owner: Option<mxr_client::types::ArchiveWorkspaceData>,
+    pub workspace_owner: Option<mxr_sdk::types::ArchiveWorkspaceData>,
     pub failed_send: Option<PendingSend>,
     pub pending_schedule_files: std::collections::HashSet<std::path::PathBuf>,
     pub last_send_query: Option<String>,

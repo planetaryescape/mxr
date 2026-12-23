@@ -1,6 +1,6 @@
 use super::*;
-use mxr_client::ops;
-use mxr_client::Command;
+use mxr_sdk::ops;
+use mxr_sdk::Command;
 
 impl App {
     pub(crate) fn apply_retained_send_identity(

@@ -30,7 +30,7 @@ pub fn enter(command: &mut Option<Command>) -> anyhow::Result<()> {
     {
         mode.get_or_insert(SearchModeArg::Lexical);
     }
-    mxr_client::remote_connection::suspend_cleanup();
+    mxr_sdk::remote_connection::suspend_cleanup();
     ENABLED.store(true, Ordering::Relaxed);
     Ok(())
 }

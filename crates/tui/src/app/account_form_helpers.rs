@@ -1,14 +1,14 @@
 use super::*;
 
 impl App {
-    pub(super) fn selected_account_config(&self) -> Option<mxr_client::types::AccountConfigData> {
+    pub(super) fn selected_account_config(&self) -> Option<mxr_sdk::types::AccountConfigData> {
         self.selected_account().and_then(account_summary_to_config)
     }
 
     pub fn account_sync_status(
         &self,
-        account: &mxr_client::types::AccountSummaryData,
-    ) -> Option<&mxr_client::types::AccountSyncStatus> {
+        account: &mxr_sdk::types::AccountSummaryData,
+    ) -> Option<&mxr_sdk::types::AccountSyncStatus> {
         self.diagnostics
             .page
             .sync_statuses
@@ -20,7 +20,7 @@ impl App {
     /// failure state (auth issue, repeated failures, etc.). Returns
     /// false for unknown accounts so a freshly added account doesn't
     /// flicker through "unhealthy" before its first sync.
-    pub fn account_unhealthy(&self, account: &mxr_client::types::AccountSummaryData) -> bool {
+    pub fn account_unhealthy(&self, account: &mxr_sdk::types::AccountSummaryData) -> bool {
         self.account_sync_status(account)
             .is_some_and(|status| !status.healthy)
     }
@@ -29,7 +29,7 @@ impl App {
         match self.accounts.page.form.mode {
             AccountFormMode::Gmail => {
                 if self.accounts.page.form.gmail_credential_source
-                    == mxr_client::types::GmailCredentialSourceData::Custom
+                    == mxr_sdk::types::GmailCredentialSourceData::Custom
                 {
                     8
                 } else {
@@ -42,10 +42,7 @@ impl App {
         }
     }
 
-    pub(super) fn account_form_data(
-        &self,
-        is_default: bool,
-    ) -> mxr_client::types::AccountConfigData {
+    pub(super) fn account_form_data(&self, is_default: bool) -> mxr_sdk::types::AccountConfigData {
         let form = &self.accounts.page.form;
         let key = form.key.trim().to_string();
         let name = if form.name.trim().is_empty() {
@@ -95,7 +92,7 @@ impl App {
             form.outlook_token_ref.trim().to_string()
         };
         let sync = match form.mode {
-            AccountFormMode::Gmail => Some(mxr_client::types::AccountSyncConfigData::Gmail {
+            AccountFormMode::Gmail => Some(mxr_sdk::types::AccountSyncConfigData::Gmail {
                 credential_source: form.gmail_credential_source.clone(),
                 client_id: form.gmail_client_id.trim().to_string(),
                 client_secret: if form.gmail_client_secret.trim().is_empty() {
@@ -105,7 +102,7 @@ impl App {
                 },
                 token_ref: gmail_token_ref,
             }),
-            AccountFormMode::ImapSmtp => Some(mxr_client::types::AccountSyncConfigData::Imap {
+            AccountFormMode::ImapSmtp => Some(mxr_sdk::types::AccountSyncConfigData::Imap {
                 host: form.imap_host.trim().to_string(),
                 port: form.imap_port.parse().unwrap_or(993),
                 max_connections: form.imap_max_connections.parse().unwrap_or(4),
@@ -128,7 +125,7 @@ impl App {
                 } else {
                     Some(form.outlook_client_id.trim().to_string())
                 };
-                Some(mxr_client::types::AccountSyncConfigData::OutlookPersonal {
+                Some(mxr_sdk::types::AccountSyncConfigData::OutlookPersonal {
                     client_id,
                     token_ref: outlook_token_ref.clone(),
                 })
@@ -139,28 +136,28 @@ impl App {
                 } else {
                     Some(form.outlook_client_id.trim().to_string())
                 };
-                Some(mxr_client::types::AccountSyncConfigData::OutlookWork {
+                Some(mxr_sdk::types::AccountSyncConfigData::OutlookWork {
                     client_id,
                     token_ref: outlook_token_ref.clone(),
                 })
             }
         };
         let send = match form.mode {
-            AccountFormMode::Gmail => Some(mxr_client::types::AccountSendConfigData::Gmail),
+            AccountFormMode::Gmail => Some(mxr_sdk::types::AccountSendConfigData::Gmail),
             AccountFormMode::OutlookPersonal => {
-                Some(mxr_client::types::AccountSendConfigData::OutlookPersonal {
+                Some(mxr_sdk::types::AccountSendConfigData::OutlookPersonal {
                     client_id: None,
                     token_ref: outlook_token_ref,
                 })
             }
             AccountFormMode::OutlookWork => {
-                Some(mxr_client::types::AccountSendConfigData::OutlookWork {
+                Some(mxr_sdk::types::AccountSendConfigData::OutlookWork {
                     client_id: None,
                     token_ref: outlook_token_ref,
                 })
             }
             AccountFormMode::ImapSmtp | AccountFormMode::SmtpOnly => {
-                Some(mxr_client::types::AccountSendConfigData::Smtp {
+                Some(mxr_sdk::types::AccountSendConfigData::Smtp {
                     host: form.smtp_host.trim().to_string(),
                     port: form.smtp_port.parse().unwrap_or(587),
                     username: smtp_username,
@@ -177,7 +174,7 @@ impl App {
                 })
             }
         };
-        mxr_client::types::AccountConfigData {
+        mxr_sdk::types::AccountConfigData {
             color: None,
             tag: None,
             key,
@@ -192,7 +189,7 @@ impl App {
 
     pub(super) fn account_form_validation_failure(
         &self,
-    ) -> Option<(mxr_client::types::AccountOperationResult, usize)> {
+    ) -> Option<(mxr_sdk::types::AccountOperationResult, usize)> {
         let form = &self.accounts.page.form;
         let mut first_invalid = None;
         let mut remember_first_invalid = |field: usize| {
@@ -211,7 +208,7 @@ impl App {
             remember_first_invalid(3);
         }
 
-        let save = (!form_issues.is_empty()).then(|| mxr_client::types::AccountOperationStep {
+        let save = (!form_issues.is_empty()).then(|| mxr_sdk::types::AccountOperationStep {
             ok: false,
             detail: form_issues.join(" "),
         });
@@ -222,8 +219,7 @@ impl App {
 
         match form.mode {
             AccountFormMode::Gmail => {
-                if form.gmail_credential_source
-                    == mxr_client::types::GmailCredentialSourceData::Custom
+                if form.gmail_credential_source == mxr_sdk::types::GmailCredentialSourceData::Custom
                 {
                     let mut auth_issues = Vec::new();
                     if form.gmail_client_id.trim().is_empty() {
@@ -237,7 +233,7 @@ impl App {
                         remember_first_invalid(6);
                     }
                     if !auth_issues.is_empty() {
-                        auth = Some(mxr_client::types::AccountOperationStep {
+                        auth = Some(mxr_sdk::types::AccountOperationStep {
                             ok: false,
                             detail: auth_issues.join(" "),
                         });
@@ -285,7 +281,7 @@ impl App {
                     }
                 }
                 if !sync_issues.is_empty() {
-                    sync = Some(mxr_client::types::AccountOperationStep {
+                    sync = Some(mxr_sdk::types::AccountOperationStep {
                         ok: false,
                         detail: sync_issues.join(" "),
                     });
@@ -319,7 +315,7 @@ impl App {
                     }
                 }
                 if !send_issues.is_empty() {
-                    send = Some(mxr_client::types::AccountOperationStep {
+                    send = Some(mxr_sdk::types::AccountOperationStep {
                         ok: false,
                         detail: send_issues.join(" "),
                     });
@@ -355,7 +351,7 @@ impl App {
                     }
                 }
                 if !send_issues.is_empty() {
-                    send = Some(mxr_client::types::AccountOperationStep {
+                    send = Some(mxr_sdk::types::AccountOperationStep {
                         ok: false,
                         detail: send_issues.join(" "),
                     });
@@ -368,7 +364,7 @@ impl App {
         }
 
         Some((
-            mxr_client::types::AccountOperationResult {
+            mxr_sdk::types::AccountOperationResult {
                 ok: false,
                 saved: false,
                 summary: "Account form has problems. Fix the listed fields and try again.".into(),
@@ -386,7 +382,7 @@ impl App {
 
     pub(super) fn fail_account_form_submission(
         &mut self,
-        result: mxr_client::types::AccountOperationResult,
+        result: mxr_sdk::types::AccountOperationResult,
         first_invalid_field: usize,
     ) {
         self.accounts.page.operation_in_flight = false;
@@ -584,7 +580,7 @@ impl App {
 
     pub(crate) fn apply_account_operation_result(
         &mut self,
-        result: mxr_client::types::AccountOperationResult,
+        result: mxr_sdk::types::AccountOperationResult,
     ) {
         self.accounts.page.operation_in_flight = false;
         self.accounts.page.throbber = Default::default();
@@ -623,7 +619,7 @@ impl App {
 
     pub(super) fn open_account_result_details_modal(
         &mut self,
-        result: &mxr_client::types::AccountOperationResult,
+        result: &mxr_sdk::types::AccountOperationResult,
     ) {
         self.show_error_modal(
             account_result_modal_title(result),

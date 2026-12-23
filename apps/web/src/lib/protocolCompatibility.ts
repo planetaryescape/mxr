@@ -1,4 +1,4 @@
-import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "mxr-client";
+import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "mxr-sdk";
 
 export interface BridgeHealthResponse {
   status?: string;

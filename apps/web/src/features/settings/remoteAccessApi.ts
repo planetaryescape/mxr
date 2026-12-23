@@ -1,7 +1,7 @@
 import "webauthn-polyfills";
 
 import { mxr } from "@/api/client";
-import { isBridgeRequestError, type Schemas } from "mxr-client";
+import { isBridgeRequestError, type Schemas } from "mxr-sdk";
 
 export type PasskeyRecord = Schemas["RemotePasskeyRecord"];
 export type PendingBrowserApproval = Schemas["PendingBrowserApproval"];

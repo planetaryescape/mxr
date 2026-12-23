@@ -178,7 +178,7 @@ async fn native_bearer_authenticates_api_requests_and_keeps_host_routes_blocked(
                             data: ResponseData::DaemonIdentity {
                                 protocol_version: IPC_PROTOCOL_VERSION,
                                 daemon_version: env!("CARGO_PKG_VERSION").into(),
-                                daemon_build_id: mxr_client::current_daemon_build_id(),
+                                daemon_build_id: mxr_sdk::current_daemon_build_id(),
                                 daemon_pid: 1,
                             },
                         },
@@ -559,7 +559,7 @@ async fn bare_remote_gateway_serves_native_bearer_api_and_ready_while_hiding_una
                             data: ResponseData::DaemonIdentity {
                                 protocol_version: IPC_PROTOCOL_VERSION,
                                 daemon_version: env!("CARGO_PKG_VERSION").into(),
-                                daemon_build_id: mxr_client::current_daemon_build_id(),
+                                daemon_build_id: mxr_sdk::current_daemon_build_id(),
                                 daemon_pid: 1,
                             },
                         },
@@ -835,7 +835,7 @@ async fn passkey_status_browser_approval_and_qr_ticket_flows_issue_browser_sessi
                         IpcRequest::GetDaemonIdentity => ResponseData::DaemonIdentity {
                             protocol_version: IPC_PROTOCOL_VERSION,
                             daemon_version: env!("CARGO_PKG_VERSION").into(),
-                            daemon_build_id: mxr_client::current_daemon_build_id(),
+                            daemon_build_id: mxr_sdk::current_daemon_build_id(),
                             daemon_pid: 1,
                         },
                         IpcRequest::RemoteAuthority { request } => match request {
@@ -1268,7 +1268,7 @@ async fn browser_sign_in_accepts_reusable_access_key_renders_errors_and_rate_lim
                             data: ResponseData::DaemonIdentity {
                                 protocol_version: IPC_PROTOCOL_VERSION,
                                 daemon_version: env!("CARGO_PKG_VERSION").into(),
-                                daemon_build_id: mxr_client::current_daemon_build_id(),
+                                daemon_build_id: mxr_sdk::current_daemon_build_id(),
                                 daemon_pid: 1,
                             },
                         },

@@ -21,12 +21,13 @@ assert_scope() {
   local event_name="$1" base="$2" head="$3"
   local expected_rust="$4" expected_web="$5" expected_apps_web="$6" expected_docs="$7" expected_expensive="$8"
   local expected_classifier="${9:-false}"
-  local expected_blood="${10:-false}"
+  local expected_swift="${10:-false}"
+  local expected_blood="${11:-false}"
   local expected actual
 
-  expected="$(printf 'rust=%s\nweb=%s\napps_web=%s\ndocs=%s\nexpensive=%s\nclassifier=%s\nblood=%s' \
+  expected="$(printf 'rust=%s\nweb=%s\napps_web=%s\ndocs=%s\nexpensive=%s\nclassifier=%s\nswift=%s\nblood=%s' \
     "$expected_rust" "$expected_web" "$expected_apps_web" "$expected_docs" "$expected_expensive" \
-    "$expected_classifier" "$expected_blood")"
+    "$expected_classifier" "$expected_swift" "$expected_blood")"
   actual="$(bash scripts/ci_change_scope.sh "$event_name" "$base" "$head")"
   if [[ "$actual" != "$expected" ]]; then
     printf 'unexpected scope for %s %s %s\nexpected:\n%s\nactual:\n%s\n' \
@@ -64,7 +65,7 @@ assert_scope push "$baseline" HEAD false true true false false
 reset_fixture
 echo protocol >crates/protocol/src/lib.rs
 commit_all 'protocol change'
-assert_scope pull_request "$baseline" HEAD true true false false false false true
+assert_scope pull_request "$baseline" HEAD true true false false false false true true
 
 # The full-set classifier eval runs for the code that decides a graded
 # answer: the demo generator, the detectors, the daemon's post-sync
@@ -123,7 +124,7 @@ assert_scope pull_request "$baseline" HEAD true false false false false false
 reset_fixture
 echo web >crates/web/src/lib.rs
 commit_all 'web crate change'
-assert_scope push "$baseline" HEAD true true false false false
+assert_scope push "$baseline" HEAD true true false false false false true
 
 reset_fixture
 echo change >scripts/check_architecture_boundaries_test.sh
@@ -166,22 +167,34 @@ commit_all 'SDK conformance suite change'
 assert_scope pull_request "$baseline" HEAD true true false false false
 
 reset_fixture
+mkdir -p sdks/swift/Sources/MxrCore
+echo 'public enum A {}' >sdks/swift/Sources/MxrCore/A.swift
+commit_all 'Swift SDK change'
+assert_scope pull_request "$baseline" HEAD false false false false false false true false
+
+reset_fixture
+mkdir -p apps/ios
+echo 'name: Mxr' >apps/ios/project.yml
+commit_all 'iOS app change'
+assert_scope pull_request "$baseline" HEAD false false false false false false true false
+
+reset_fixture
 mkdir -p sdks/blood
 echo blood >sdks/blood/client.blood
 commit_all 'Blood SDK change'
-assert_scope pull_request "$baseline" HEAD false false false false false false true
+assert_scope pull_request "$baseline" HEAD false false false false false false false true
 
 reset_fixture
 mkdir -p apps/blood-todos/native
 echo blood >apps/blood-todos/native/main.blood
 commit_all 'Blood Todos app change'
-assert_scope pull_request "$baseline" HEAD false false false false false false true
+assert_scope pull_request "$baseline" HEAD false false false false false false false true
 
 reset_fixture
 mkdir -p crates/transport/src
 echo wss >crates/transport/src/wss.rs
 commit_all 'Transport crate change'
-assert_scope pull_request "$baseline" HEAD true false false false false false true
+assert_scope pull_request "$baseline" HEAD true false false false false false false true
 
 reset_fixture
 mkdir -p docs/reference
@@ -202,18 +215,18 @@ for workflow_file in .github/workflows/ci.yml .github/workflows/openapi-conforma
   reset_fixture
   echo workflow >"$workflow_file"
   commit_all "workflow change $workflow_file"
-  assert_scope push "$baseline" HEAD true true false true false true true
+  assert_scope push "$baseline" HEAD true true false true false true true true
 done
 
 reset_fixture
 printf '\n# scope script change\n' >>scripts/ci_change_scope.sh
 commit_all 'scope script change'
-assert_scope push "$baseline" HEAD true true false true false true true
+assert_scope push "$baseline" HEAD true true false true false true true true
 
 reset_fixture
 printf '\n# workflow test change\n' >>scripts/ci_workflow_test.sh
 commit_all 'workflow test change'
-assert_scope push "$baseline" HEAD true true false true false true true
+assert_scope push "$baseline" HEAD true true false true false true true true
 
 reset_fixture
 echo rust >src/main.rs
@@ -294,9 +307,9 @@ commit_all 'fix(mail-threading): standalone package edit'
 assert_scope push "$baseline" HEAD false false false false false false
 
 reset_fixture
-assert_scope push '' HEAD true true true true false true true
-assert_scope push 0000000000000000000000000000000000000000 HEAD true true true true false true true
-assert_scope workflow_dispatch '' '' true true true true true true true
+assert_scope push '' HEAD true true true true false true true true
+assert_scope push 0000000000000000000000000000000000000000 HEAD true true true true false true true true
+assert_scope workflow_dispatch '' '' true true true true true true true true
 
 if bash scripts/ci_change_scope.sh push invalid-ref HEAD >/dev/null 2>&1; then
   echo 'invalid base ref must fail' >&2

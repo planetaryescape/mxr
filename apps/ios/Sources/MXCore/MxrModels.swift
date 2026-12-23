@@ -1,253 +1,6 @@
 import Foundation
-
-public enum MxrJSON {
-    public static func makeDecoder() -> JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .custom { decoder in
-            let container = try decoder.singleValueContainer()
-            let string = try container.decode(String.self)
-            if let date = parseDate(string) {
-                return date
-            }
-            throw DecodingError.dataCorruptedError(
-                in: container,
-                debugDescription: "Invalid date string: \(string)"
-            )
-        }
-        return decoder
-    }
-
-    public static func makeEncoder() -> JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        return encoder
-    }
-
-    public static func parseDate(_ string: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = fractional.date(from: string) {
-            return d
-        }
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        if let d = standard.date(from: string) {
-            return d
-        }
-        let dayOnly = DateFormatter()
-        dayOnly.locale = Locale(identifier: "en_US_POSIX")
-        dayOnly.timeZone = TimeZone(secondsFromGMT: 0)
-        dayOnly.dateFormat = "yyyy-MM-dd"
-        return dayOnly.date(from: string)
-    }
-}
-
-public struct MxrHealthResponse: Codable, Sendable {
-    public let service: String
-    public let protocol_version: Int
-    public let min_protocol_version: Int
-    public let profile_id: String?
-}
-
-public struct MxrWorkspaceIdentity: Codable, Sendable, Equatable {
-    public let workspace_id: String
-    public let recovery_generation: String
-}
-
-public struct MxrRemoteReadyResponse: Codable, Sendable {
-    public let protocol_version: Int
-    public let min_protocol_version: Int
-    public let host_id: String
-    public let workspace: MxrWorkspaceIdentity
-    public let client_id: String
-    public let capabilities: [String]
-    public let accepting_mail: Bool
-    public let shutdown_deadline_at: Date?
-    public let boot_id: String?
-    public let web_enabled: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case protocol_version, min_protocol_version, host_id, workspace, client_id
-        case capabilities, accepting_mail, shutdown_deadline_at, boot_id, web_enabled
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        protocol_version = try c.decodeIfPresent(Int.self, forKey: .protocol_version) ?? 38
-        min_protocol_version = try c.decodeIfPresent(Int.self, forKey: .min_protocol_version) ?? 36
-        host_id = try c.decodeIfPresent(String.self, forKey: .host_id) ?? ""
-        workspace = try c.decode(MxrWorkspaceIdentity.self, forKey: .workspace)
-        client_id = try c.decodeIfPresent(String.self, forKey: .client_id) ?? ""
-        capabilities = try c.decodeIfPresent([String].self, forKey: .capabilities) ?? []
-        accepting_mail = try c.decodeIfPresent(Bool.self, forKey: .accepting_mail) ?? true
-        shutdown_deadline_at = try c.decodeIfPresent(Date.self, forKey: .shutdown_deadline_at)
-        boot_id = try c.decodeIfPresent(String.self, forKey: .boot_id)
-        web_enabled = try c.decodeIfPresent(Bool.self, forKey: .web_enabled)
-    }
-}
-
-public struct MxrAdminStatusResponse: Codable, Sendable {
-    public let uptime_secs: UInt64?
-    public let accounts: [String]?
-    public let total_messages: UInt64?
-    public let protocol_version: Int?
-    public let is_demo: Bool?
-}
-
-public struct MxrAccountsEnvelope: Codable, Sendable {
-    public let accounts: [MxrAccountSummary]
-}
-
-public struct MxrAccountIdentity: Codable, Sendable, Equatable {
-    public let color: String?
-    public let tag: String?
-}
-
-public struct MxrAccountSummary: Codable, Sendable, Identifiable, Equatable {
-    public let id: String
-    public let name: String
-    public let email: String
-    public let provider: String?
-    public let tag: String?
-    public let color_slot: String?
-    public let enabled: Bool
-
-    enum CodingKeys: String, CodingKey {
-        case id, account_id, name, display_name, email, address, provider, provider_kind, tag, color_slot, slot, identity, enabled
-    }
-
-    public init(
-        id: String,
-        name: String,
-        email: String,
-        provider: String? = nil,
-        tag: String? = nil,
-        color_slot: String? = nil,
-        enabled: Bool = true
-    ) {
-        self.id = id
-        self.name = name
-        self.email = email
-        self.provider = provider
-        self.tag = tag
-        self.color_slot = color_slot
-        self.enabled = enabled
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decodeIfPresent(String.self, forKey: .id)
-            ?? c.decodeIfPresent(String.self, forKey: .account_id)
-            ?? UUID().uuidString
-        let rawEmail = try c.decodeIfPresent(String.self, forKey: .email)
-            ?? c.decodeIfPresent(String.self, forKey: .address)
-            ?? ""
-        email = rawEmail
-        name = try c.decodeIfPresent(String.self, forKey: .name)
-            ?? c.decodeIfPresent(String.self, forKey: .display_name)
-            ?? rawEmail
-        provider = try c.decodeIfPresent(String.self, forKey: .provider_kind)
-            ?? c.decodeIfPresent(String.self, forKey: .provider)
-        let identity = try c.decodeIfPresent(MxrAccountIdentity.self, forKey: .identity)
-        let topTag = try c.decodeIfPresent(String.self, forKey: .tag)
-        let topSlot = try c.decodeIfPresent(String.self, forKey: .color_slot)
-        let altSlot = try c.decodeIfPresent(String.self, forKey: .slot)
-        tag = identity?.tag ?? topTag
-        color_slot = identity?.color ?? topSlot ?? altSlot
-        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id)
-        try c.encode(name, forKey: .name)
-        try c.encode(email, forKey: .email)
-        try c.encodeIfPresent(provider, forKey: .provider)
-        try c.encodeIfPresent(tag, forKey: .tag)
-        try c.encodeIfPresent(color_slot, forKey: .color_slot)
-        try c.encode(enabled, forKey: .enabled)
-    }
-
-    public var shortTag: String {
-        if let tag, !tag.isEmpty { return tag }
-        let base = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let first = base.first { return String(first).uppercased() }
-        return "M"
-    }
-}
-
-public struct MxrAddress: Codable, Sendable, Equatable, Hashable {
-    public let name: String?
-    public let email: String
-
-    public init(name: String? = nil, email: String) {
-        self.name = name
-        self.email = email
-    }
-
-    public var displayName: String {
-        if let name, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return name
-        }
-        return email
-    }
-}
-
-public struct MxrPendingPairing: Codable, Sendable {
-    public let request_id: String
-    public let challenge: String
-    public let expires_at: Date?
-    public let name: String?
-    public let capabilities: [String]
-
-    enum CodingKeys: String, CodingKey {
-        case request_id, challenge, expires_at, name, capabilities
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        request_id = try c.decode(String.self, forKey: .request_id)
-        challenge = try c.decode(String.self, forKey: .challenge)
-        expires_at = try c.decodeIfPresent(Date.self, forKey: .expires_at)
-        name = try c.decodeIfPresent(String.self, forKey: .name)
-        capabilities = try c.decodeIfPresent([String].self, forKey: .capabilities) ?? []
-    }
-}
-
-public struct MxrRegisteredClient: Codable, Sendable {
-    public let client_id: String
-    public let name: String
-    public let capabilities: [String]
-    public let created_at: Date?
-    public let expires_at: Date?
-    public let revoked_at: Date?
-
-    enum CodingKeys: String, CodingKey {
-        case client_id, name, capabilities, created_at, expires_at, revoked_at
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        client_id = try c.decode(String.self, forKey: .client_id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "iPhone"
-        capabilities = try c.decodeIfPresent([String].self, forKey: .capabilities) ?? []
-        created_at = try c.decodeIfPresent(Date.self, forKey: .created_at)
-        expires_at = try c.decodeIfPresent(Date.self, forKey: .expires_at)
-        revoked_at = try c.decodeIfPresent(Date.self, forKey: .revoked_at)
-    }
-}
-
-public struct MxrPairingOuterEnvelope: Codable, Sendable {
-    public let kind: String?
-    public let response: MxrPairingInnerResponse?
-}
-
-public struct MxrPairingInnerResponse: Codable, Sendable {
-    public let result: String?
-    public let pairing: MxrPendingPairing?
-    public let client: MxrRegisteredClient?
-    public let status: String?
-}
+@_exported import MxrCore
+@_exported import MxrHTTP
 
 public struct MxrFreshnessEnvelope: Codable, Sendable {
     public let kind: String?
@@ -3326,23 +3079,6 @@ public struct MxrAttachmentMeta: Codable, Sendable, Identifiable {
     }
 }
 
-public struct MxrAttachmentTransferMeta: Codable, Sendable {
-    public let message_id: String
-    public let attachment_id: String
-    public let filename: String
-    public let mime_type: String
-    public let length_bytes: UInt64
-    public let sha256: String
-    public let max_chunk_bytes: UInt64
-}
-
-public struct MxrAttachmentChunk: Codable, Sendable {
-    public let message_id: String
-    public let attachment_id: String
-    public let offset: UInt64
-    public let data_base64: String
-}
-
 public struct MxrSearchPage: Codable, Sendable {
     public let scope: String
     public let sort: String
@@ -3747,9 +3483,18 @@ public struct MxrDaemonEvent: Codable, Sendable {
         total = try c.decodeIfPresent(UInt32.self, forKey: .total)
         assistant = event == "AssistantUpdated" ? (try? MxrAskLiveEvent(from: decoder)) : nil
     }
-}
 
-public struct MxrAPIErrorPayload: Codable, Sendable {
-    public let error: String
-    public let code: String?
+    public init(liveEvent: MxrLiveEvent) {
+        self.event = liveEvent.event
+        self.operation = liveEvent.operation
+        self.boot_id = liveEvent.boot_id
+        self.deadline_at = liveEvent.deadline_at
+        self.account_id = liveEvent.account_id
+        self.message_id = liveEvent.message_id
+        self.draft_id = liveEvent.draft_id
+        self.total = liveEvent.total
+        self.assistant = liveEvent.event == "AssistantUpdated"
+            ? (try? liveEvent.decodePayload(MxrAskLiveEvent.self))
+            : nil
+    }
 }

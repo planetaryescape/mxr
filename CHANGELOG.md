@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.370](https://github.com/planetaryescape/mxr/compare/v0.6.369...v0.6.370) (2026-12-23)
+
+
+### Features
+
+* **sdk:** add native IPC Blood SDK (mxr_sdk) and migrate blood-todos ([#1395](https://github.com/planetaryescape/mxr/issues/1395)) ([b035345](https://github.com/planetaryescape/mxr/commit/b03534585d3d64b704bb757a9df5cddc8d4c4b77))
+* **sdk:** close TypeScript SDK parity gaps and add cross-SDK conformance suite ([#1396](https://github.com/planetaryescape/mxr/issues/1396)) ([10daff5](https://github.com/planetaryescape/mxr/commit/10daff50905ceaf5b01b74486d38e08476448f98))
+
+
+### Bug Fixes
+
+* replace launch video with bt709 peak-safe copy and link from README ([#1380](https://github.com/planetaryescape/mxr/issues/1380)) ([cd71c2e](https://github.com/planetaryescape/mxr/commit/cd71c2eff91c1d1b8ffd0be3ccea9ee7fd3e24ec))
+
+
+### Documentation
+
+* document brand icon regeneration and live Raycast Store updates ([#1398](https://github.com/planetaryescape/mxr/issues/1398)) ([14e1d09](https://github.com/planetaryescape/mxr/commit/14e1d09efd1926f42143ccbe327c21f23011405c))
+
 ## [0.6.369](https://github.com/planetaryescape/mxr/compare/v0.6.368...v0.6.369) (2026-12-23)
 
 

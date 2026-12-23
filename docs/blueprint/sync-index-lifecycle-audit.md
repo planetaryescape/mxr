@@ -88,7 +88,7 @@ Current repair/recovery behavior:
 What does **not** currently happen:
 
 - no startup semantic repair pass
-- no OCR fallback repair path
+- no separate OCR repair path
 - no cloud embedding recovery path
 
 ## The gap this task closed
@@ -124,7 +124,7 @@ Net effect:
 - semantic retrieval is opportunistic/platform-level, even though the default config enables it
 - later semantic enablement is cheaper because chunk prep is already done
 - embeddings remain local
-- OCR is not part of active semantic indexing
+- scanned PDFs are read with local OCR when the tools are installed (since PR 1406); images are not
 
 ## Practical examples
 

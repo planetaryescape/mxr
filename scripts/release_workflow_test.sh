@@ -32,6 +32,10 @@ if grep -Fq 'exit 1' <<<"$sign_block"; then
     echo "Release workflow must not fail when APPLE_DEVELOPER_ID is absent." >&2
     exit 1
 fi
+if ! grep -Fq 'bash scripts/codesign_retry.sh --force --options runtime --timestamp' <<<"$sign_block"; then
+    echo "Release workflow must retry CLI codesign on Apple timestamp-server failures." >&2
+    exit 1
+fi
 
 notary_block="$(sed -n '/name: Notarize macOS binary/,/name: Generate CLI SHA256 checksum/p' "$workflow")"
 if ! grep -Fq "APPLE_CODESIGNED == 'true'" <<<"$notary_block"; then
@@ -157,6 +161,24 @@ if ! grep -Fq 'timeout-minutes: 20' <<<"$spec_lint_block" \
 fi
 bash scripts/staple_dmg_test.sh
 bash scripts/blood_todos_build_test.sh
+bash scripts/codesign_retry_test.sh
+
+desktop_stage_block="$(sed -n '/name: Stage bundled engine binaries/,/name: Build the dmg/p' "$desktop_workflow")"
+desktop_build_block="$(sed -n '/name: Build the dmg/,/name: Sign the dmg if the build left it unsigned/p' "$desktop_workflow")"
+desktop_sign_dmg_block="$(sed -n '/name: Sign the dmg if the build left it unsigned/,/name: Notarise and staple the dmg/p' "$desktop_workflow")"
+if ! grep -Fq 'bash scripts/codesign_retry.sh --force --options runtime --timestamp' <<<"$desktop_stage_block"; then
+    echo "Desktop signed workflow must retry sidecar codesign on Apple timestamp-server failures." >&2
+    exit 1
+fi
+if ! grep -Fq 'bash "$GITHUB_WORKSPACE/scripts/with_codesign_retry.sh"' <<<"$desktop_build_block" \
+    || ! grep -Fq 'npx tauri build --target "${TARGET_TRIPLE}" --bundles app,dmg' <<<"$desktop_build_block"; then
+    echo "Desktop signed workflow must wrap tauri build so Tauri codesign retries Apple timestamp-server failures." >&2
+    exit 1
+fi
+if ! grep -Fq 'bash scripts/codesign_retry.sh --force --timestamp --keychain "$KEYCHAIN_PATH" --sign "$APPLE_SIGNING_IDENTITY" "$DMG"' <<<"$desktop_sign_dmg_block"; then
+    echo "Desktop signed workflow must retry DMG codesign on Apple timestamp-server failures." >&2
+    exit 1
+fi
 
 build_cross_block="$(sed -n '/name: Build (cross)/,/name: Build (native)/p' "$workflow")"
 build_native_block="$(sed -n '/name: Build (native)/,/name: Verify macOS dynamic libraries/p' "$workflow")"

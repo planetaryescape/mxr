@@ -97,6 +97,20 @@ Secrets are optional and the job summary records which level was reached:
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `KEYCHAIN_PASSWORD` | Signed (Tauri's names, v2.tauri.app/distribute/sign/macos) |
 | The above plus `APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_PRIVATE_KEY` (the `.p8` contents) | Signed, notarised and stapled. Tauri notarises the app during the build; the workflow notarises and staples the dmg. |
 
+macOS `codesign` talks to Apple's timestamp server. A transient miss fails with
+`A timestamp was expected but was not found` even when the certificate and
+identity are valid. `scripts/codesign_retry.sh` retries a signing command at
+most three times, after 10 then 20 seconds, and only for that timestamp-server
+error or `timestamp service is not available`. Verify/display invocations,
+other signing errors, and cancellation exits 130/143 fail immediately.
+`scripts/with_codesign_retry.sh` puts a `codesign` shim on `PATH` so Tauri's
+`Command::new("codesign")` during `tauri build` gets the same retry. Retrying
+the sign in place is enough: `--force` replaces a partial signature, and the
+compile output stays put. Re-running the whole `tauri build` is unnecessary
+and would need a clean `bundle/` directory first. CLI signing in `release.yml`
+and the sidecar/DMG signing steps in `desktop-signed.yml` call
+`scripts/codesign_retry.sh` directly.
+
 After the dmg's `notarytool submit --wait` succeeds, `scripts/staple_dmg.sh`
 attempts stapling at most three times. Only staple exit 68 is retried, after
 5 then 15 seconds, to tolerate the observed CloudKit network-loss failure.

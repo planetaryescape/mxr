@@ -42,7 +42,7 @@ relevant_diff() {
   return 1
 }
 
-cargo_toml_ignore='^[+-][[:space:]]*$|^[+-][[:space:]]*#|^[+-][[:space:]]*version([[:space:]]*=[[:space:]]*"[^"]+"|\.workspace[[:space:]]*=[[:space:]]*true)$|^[+-][[:space:]]*mxr-[^[:space:]=]+[[:space:]]*=[[:space:]]*\{[[:space:]]*path[[:space:]]*=[[:space:]]*"(crates/[^"]+|sdks/rust)",[[:space:]]*version[[:space:]]*=[[:space:]]*"[^"]+".*\}$'
+cargo_toml_ignore='^[+-][[:space:]]*$|^[+-][[:space:]]*#|^[+-][[:space:]]*version([[:space:]]*=[[:space:]]*"[^"]+"|\.workspace[[:space:]]*=[[:space:]]*true)$|^[+-][[:space:]]*mxr-[^[:space:]=]+[[:space:]]*=[[:space:]]*\{[[:space:]]*path[[:space:]]*=[[:space:]]*"(core/[^"]+|sdks/rust)",[[:space:]]*version[[:space:]]*=[[:space:]]*"[^"]+".*\}$'
 cargo_lock_ignore='^[+-][[:space:]]*$|^[+-][[:space:]]*version[[:space:]]*=[[:space:]]*"[^"]+"$'
 package_json_ignore='^[+-][[:space:]]*"version":[[:space:]]*"[^"]+",?$'
 
@@ -52,7 +52,7 @@ packages_changed=false
 while IFS= read -r path; do
   [[ -z "${path}" ]] && continue
   case "${path}" in
-    crates/*/Cargo.toml|sdks/rust/Cargo.toml|Cargo.toml|Cargo.lock)
+    core/*/Cargo.toml|sdks/rust/Cargo.toml|Cargo.toml|Cargo.lock)
       ;;
     packages/*|sdks/typescript/*)
       packages_changed=true
@@ -65,16 +65,16 @@ while IFS= read -r path; do
       ;;
     # The desktop app ships in the same release as the CLI archives, so a
     # change to it needs a release even when no CLI byte changed.
-    apps/desktop/*|.github/workflows/desktop-signed.yml|scripts/render_homebrew_cask.sh|packaging/homebrew/mxr-desktop.rb)
+    clients/desktop/*|.github/workflows/desktop-signed.yml|scripts/render_homebrew_cask.sh|packaging/homebrew/mxr-desktop.rb)
       cli_changed=true
       ;;
     scripts/v1_launch_proof.sh|scripts/v1_launch_proof_cleanup.sh|scripts/verify-mailmerge-outcomes.py|scripts/s08c_headless_smoke.py|scripts/verify-archive-recovery.py)
       cli_changed=true
       ;;
-    crates/*|sdks/rust/*|vendor/*|.sqlx/*)
+    core/*|sdks/rust/*|vendor/*|.sqlx/*)
       cli_changed=true
       ;;
-    apps/web/*)
+    clients/web/*)
       cli_changed=true
       ;;
   esac
@@ -94,7 +94,7 @@ while IFS= read -r manifest; do
     cli_changed=true
     break
   fi
-done < <(printf '%s\n' "${changed_files}" | grep -E '^(crates/.+|sdks/rust)/Cargo\.toml$' || true)
+done < <(printf '%s\n' "${changed_files}" | grep -E '^(core/.+|sdks/rust)/Cargo\.toml$' || true)
 
 has_artifacts=false
 if [[ "${cli_changed}" == true ]]; then

@@ -106,7 +106,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const repo = fileURLToPath(new URL('../', import.meta.url));
   const tracked = execFileSync('git', ['ls-files', '-z', '--', '*.rs'], { cwd: repo });
   const handlers = new Map();
-  const root = 'crates/daemon/src/handler/';
+  const root = 'core/daemon/src/handler/';
   for (const path of tracked.toString().split('\0').filter(Boolean)) {
     if (path.startsWith('vendor/')) continue;
     const source = readFileSync(join(repo, path), 'utf8');

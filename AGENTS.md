@@ -19,7 +19,7 @@ use. Keep its examples consistent with the [site guides](site/src/content/docs/g
   The daemon belongs to the root package. Check sibling imports with
   `node scripts/check-rust-module-paths.mjs`.
 - For app imports, install the web dependencies and run
-  `npm --prefix apps/web run lint:cycles`. This covers Raycast too.
+  `npm --prefix clients/web run lint:cycles`. This covers Raycast too.
 - For README changes, run `node scripts/check-readmes.mjs`. The check scans
   tracked paths. Include new files in the index before checking links.
 - For site changes, follow [the site build steps](CONTRIBUTING.md#regenerate-and-verify-the-docs-site).

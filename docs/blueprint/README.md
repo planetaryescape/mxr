@@ -52,7 +52,7 @@ chapter as a specification.
 | 32 | [Classifier and attention](32-classifier.md) | How the classifier assigns mail to modes and chooses what appears in Now. Includes rules and evaluation. |
 | 33 | [Account identity](33-account-identity.md) | One colour and tag per account, owned by the daemon and drawn the same way in every row of the web app, TUI and CLI while a view mixes accounts (D147) |
 | 34 | [The composer](34-composer.md) | Drafts, assistance, editing and review across web, TUI, Raycast and the CLI. |
-| 35 | [Keyboard](35-keyboard.md) | Shared commands, keyboard shortcuts, overlays and accessibility (D163–D173). See [key definitions](../../crates/keymap/keymap.toml). |
+| 35 | [Keyboard](35-keyboard.md) | Shared commands, keyboard shortcuts, overlays and accessibility (D163–D173). See [key definitions](../../core/keymap/keymap.toml). |
 | 35r | Keyboard research | [How good shortcut systems are designed, and the audit of mxr's keys](../research/keyboard-shortcuts.md) |
 | 36 | [Compose design](36-compose-design.md) | Compose screens, reply placement and draft reviews across clients (D161, D162). |
 | 37 | [What an email asks of you](37-what-it-asks.md) | How mxr finds requests, actors and deadlines (D174–D185). See the [R2c implementation contract](../implementation/r2c-asks/README.md). |

@@ -233,41 +233,41 @@ renderPng(
   terminalMailMark({ ...brandDarkPalette, mode: 'full', scale: 1.0, idPrefix: 'ios-any' }),
   1024,
   1024,
-  join(root, 'apps/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-Any.png'),
+  join(root, 'clients/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-Any.png'),
 );
 renderPng(
   terminalMailMark({ ...iosDarkPalette, scale: 1.0, idPrefix: 'ios-dark' }),
   1024,
   1024,
-  join(root, 'apps/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-Dark.png'),
+  join(root, 'clients/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-Dark.png'),
 );
 renderPng(
   terminalMailMark({ ...iosTintedPalette, scale: 1.0, idPrefix: 'ios-tinted' }),
   1024,
   1024,
-  join(root, 'apps/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-Tinted.png'),
+  join(root, 'clients/ios/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-Tinted.png'),
 );
 renderPng(
   terminalMailMark({ ...iosEclipsePalette, mode: 'full', scale: 1.0, idPrefix: 'ios-eclipse' }),
   1024,
   1024,
-  join(root, 'apps/ios/Resources/Assets.xcassets/AppIconEclipse.appiconset/AppIconEclipse.png'),
+  join(root, 'clients/ios/Resources/Assets.xcassets/AppIconEclipse.appiconset/AppIconEclipse.png'),
 );
 renderPng(
   terminalMailMark({ ...iosPaperPalette, mode: 'full', scale: 1.0, idPrefix: 'ios-paper' }),
   1024,
   1024,
-  join(root, 'apps/ios/Resources/Assets.xcassets/AppIconPaper.appiconset/AppIconPaper.png'),
+  join(root, 'clients/ios/Resources/Assets.xcassets/AppIconPaper.appiconset/AppIconPaper.png'),
 );
 
 const macLargeSvg = terminalMailMark({ ...brandDarkPalette, mode: 'macos', scale: 0.84, idPrefix: 'mac-lg' });
 const macSmallSvg = terminalMailMark({ ...brandDarkPalette, mode: 'macos', scale: 0.9, small: true, idPrefix: 'mac-sm' });
 
-const png32 = renderPng(macSmallSvg, 32, 32, join(root, 'apps/desktop/src-tauri/icons/32x32.png'));
+const png32 = renderPng(macSmallSvg, 32, 32, join(root, 'clients/desktop/src-tauri/icons/32x32.png'));
 const png64 = execFileSync('rsvg-convert', ['-w', '64', '-h', '64', '-f', 'png'], { input: macSmallSvg });
-const png128 = renderPng(macLargeSvg, 128, 128, join(root, 'apps/desktop/src-tauri/icons/128x128.png'));
-const png256 = renderPng(macLargeSvg, 256, 256, join(root, 'apps/desktop/src-tauri/icons/128x128@2x.png'));
-const png512 = renderPng(macLargeSvg, 512, 512, join(root, 'apps/desktop/src-tauri/icons/icon.png'));
+const png128 = renderPng(macLargeSvg, 128, 128, join(root, 'clients/desktop/src-tauri/icons/128x128.png'));
+const png256 = renderPng(macLargeSvg, 256, 256, join(root, 'clients/desktop/src-tauri/icons/128x128@2x.png'));
+const png512 = renderPng(macLargeSvg, 512, 512, join(root, 'clients/desktop/src-tauri/icons/icon.png'));
 const png1024 = execFileSync('rsvg-convert', ['-w', '1024', '-h', '1024', '-f', 'png'], {
   input: macLargeSvg,
   maxBuffer: 32 * 1024 * 1024,
@@ -284,23 +284,23 @@ writeIcns(
     { type: 'ic09', data: png512 },
     { type: 'ic10', data: png1024 },
   ],
-  join(root, 'apps/desktop/src-tauri/icons/icon.icns'),
+  join(root, 'clients/desktop/src-tauri/icons/icon.icns'),
 );
 
 renderPng(
   terminalMailMark({ ...brandDarkPalette, mode: 'raycast', scale: 0.88, idPrefix: 'ray' }),
   512,
   512,
-  join(root, 'apps/raycast/assets/extension-icon.png'),
+  join(root, 'clients/raycast/assets/extension-icon.png'),
 );
 
 const pwaRoundedSvg = terminalMailMark({ ...brandDarkPalette, mode: 'pwa', scale: 0.96, idPrefix: 'pwa' });
 const pwaMaskableSvg = terminalMailMark({ ...brandDarkPalette, mode: 'full', scale: 0.78, idPrefix: 'pwa-mask' });
-renderPng(pwaRoundedSvg, 192, 192, join(root, 'apps/web/public/pwa-192.png'));
-renderPng(pwaRoundedSvg, 512, 512, join(root, 'apps/web/public/pwa-512.png'));
-renderPng(pwaMaskableSvg, 512, 512, join(root, 'apps/web/public/pwa-maskable-512.png'));
+renderPng(pwaRoundedSvg, 192, 192, join(root, 'clients/web/public/pwa-192.png'));
+renderPng(pwaRoundedSvg, 512, 512, join(root, 'clients/web/public/pwa-512.png'));
+renderPng(pwaMaskableSvg, 512, 512, join(root, 'clients/web/public/pwa-maskable-512.png'));
 
-writeFileSync(join(root, 'apps/web/public/favicon.svg'), faviconSvg);
+writeFileSync(join(root, 'clients/web/public/favicon.svg'), faviconSvg);
 writeFileSync(join(root, 'site/public/favicon.svg'), faviconSvg);
 
 renderPng(

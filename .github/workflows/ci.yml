@@ -14,7 +14,7 @@ on:
 # instead, so no main run is ever cancelled or queued behind another: each push
 # only tests its own diff (github.event.before..sha in `changes`), so a
 # cancelled or superseded main run leaves that commit's suites unrun for good.
-# Sharing one group per ref cancelled nearly every apps/web merge, because the
+# Sharing one group per ref cancelled nearly every clients/web merge, because the
 # release-please merge lands minutes later, and the full Web E2E matrix never
 # finished on main.
 concurrency:
@@ -128,11 +128,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: clients/web/package-lock.json
       - run: node --test scripts/check-readmes.test.mjs
       - run: node scripts/check-readmes.mjs
       - name: Install TypeScript for the comment scanner
-        working-directory: apps/web
+        working-directory: clients/web
         run: npm ci --ignore-scripts
       - run: node --test scripts/comment-ratchet.test.mjs
       - run: node scripts/comment-ratchet.mjs
@@ -386,7 +386,7 @@ jobs:
           name: classify-eval-full-log
           path: |
             classify-eval-full.log
-            crates/daemon/src/handler/tests/snapshots/mxr__handler__tests__classify_eval_full__the_full_set_is_graded_on_the_whole_demo.snap.new
+            core/daemon/src/handler/tests/snapshots/mxr__handler__tests__classify_eval_full__the_full_set_is_graded_on_the_whole_demo.snap.new
           retention-days: 3
 
   test-quality-audit:
@@ -457,9 +457,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: clients/web/package-lock.json
       - name: Install TypeScript and esbuild tooling
-        working-directory: apps/web
+        working-directory: clients/web
         run: npm ci --ignore-scripts
       - name: Build, typecheck, test, bundle, and lint package
         run: bash scripts/check-mxr-sdk.sh
@@ -480,10 +480,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: clients/web/package-lock.json
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - name: Install TypeScript tooling
-        working-directory: apps/web
+        working-directory: clients/web
         run: npm ci --ignore-scripts
       - name: Run cross-SDK conformance suite (Rust IPC, TypeScript HTTP, TypeScript IPC)
         run: bash scripts/check-sdk-conformance.sh
@@ -557,14 +557,14 @@ jobs:
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.expensive == 'true'
     defaults:
       run:
-        working-directory: apps/raycast
+        working-directory: clients/raycast
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/raycast/package-lock.json
+          cache-dependency-path: clients/raycast/package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Typecheck
@@ -579,14 +579,14 @@ jobs:
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.expensive == 'true'
     defaults:
       run:
-        working-directory: apps/web
+        working-directory: clients/web
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: clients/web/package-lock.json
       - name: Install dependencies
         id: install
         run: npm ci
@@ -614,7 +614,7 @@ jobs:
       !failure() && !cancelled() &&
       (needs.changes.outputs.apps_web == 'true' || needs.changes.outputs.expensive == 'true') &&
       (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    # One runner: the suite is a handful of core journeys (apps/web/e2e/README.md)
+    # One runner: the suite is a handful of core journeys (clients/web/e2e/README.md)
     # against a prebuilt daemon binary.
     timeout-minutes: 40
     strategy:
@@ -623,14 +623,14 @@ jobs:
         shard: [1]
     defaults:
       run:
-        working-directory: apps/web
+        working-directory: clients/web
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: clients/web/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - name: Download E2E mxr binary
@@ -665,8 +665,8 @@ jobs:
         with:
           name: playwright-results-shard-${{ matrix.shard }}
           path: |
-            apps/web/test-results
-            apps/web/playwright-run.log
+            clients/web/test-results
+            clients/web/playwright-run.log
           retention-days: 3
       # The keydown-to-paint gate against a production build (about 20 s):
       # the development build's owner-stack capture isn't what users run.
@@ -682,7 +682,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: playwright-speed-results
-          path: apps/web/test-results-speed
+          path: clients/web/test-results-speed
           retention-days: 3
 
   coverage:
@@ -718,7 +718,7 @@ jobs:
           --package mxr
           --exclude-from-report mxr
           --features semantic-local
-          --ignore-filename-regex 'crates/provider-gmail/src/(auth|client)\.rs|crates/provider-imap/src/session\.rs'
+          --ignore-filename-regex 'core/provider-gmail/src/(auth|client)\.rs|core/provider-imap/src/session\.rs'
           --summary-only
           --fail-under-lines 90
           --fail-under-regions 75
@@ -863,7 +863,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - run: cargo install --path . --locked --root "$RUNNER_TEMP/mxr-install"
-      - run: cargo install --path crates/chime-player --locked --root "$RUNNER_TEMP/mxr-install"
+      - run: cargo install --path core/chime-player --locked --root "$RUNNER_TEMP/mxr-install"
       - run: |
           "$RUNNER_TEMP/mxr-install/bin/mxr" version
           test -x "$RUNNER_TEMP/mxr-install/bin/mxr-chime-player"

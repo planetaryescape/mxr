@@ -8,7 +8,7 @@ you a local API. A script, an agent and the app you build can search the
 same mailbox without each implementing Gmail, Outlook, IMAP, JMAP, and POP3 sync.
 
 For example, the [Raycast extension](/guides/raycast/) can copy a current
-sign-in code. Its [command](https://github.com/planetaryescape/mxr/blob/main/apps/raycast/src/copy-code.ts)
+sign-in code. Its [command](https://github.com/planetaryescape/mxr/blob/main/clients/raycast/src/copy-code.ts)
 asks the [HTTP bridge](/reference/bridge/) for recent codes. The daemon
 handles the mail. Raycast handles the clipboard.
 

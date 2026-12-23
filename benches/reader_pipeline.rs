@@ -3,7 +3,7 @@ use mxr_reader::{clean, ReaderConfig};
 use std::hint::black_box;
 
 fn bench_reader_pipeline(c: &mut Criterion) {
-    let html = include_str!("../crates/reader/tests/fixtures/newsletter.html");
+    let html = include_str!("../core/reader/tests/fixtures/newsletter.html");
     let config = ReaderConfig::default();
 
     c.bench_function("reader_clean_html_newsletter", |b| {

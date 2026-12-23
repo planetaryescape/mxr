@@ -61,8 +61,8 @@ bash scripts/release_workflow_test.sh
 `target-cli/debug/mxr` from `cargo nextest` instead of running `cargo build`.
 
 When adding an MCP tool, register its authority in
-`crates/assistant/src/gate.rs` and its step wording in
-`crates/daemon/src/assistant/titles.rs`. Run
+`core/assistant/src/gate.rs` and its step wording in
+`core/daemon/src/assistant/titles.rs`. Run
 `scripts/cargo-test -p mxr --lib assistant::` as well as the MCP crate tests;
 the host checks that every exposed tool has both entries.
 
@@ -124,7 +124,7 @@ check `$profile/daemon.log`. To stop the daemon, run `kill -INT "$daemon_pid"`.
 For test-quality and web-facing changes, run:
 
 ```bash
-npm --prefix apps/web ci
+npm --prefix clients/web ci
 scripts/pre-pr-test-gate
 ```
 
@@ -153,7 +153,7 @@ node scripts/comment-ratchet.mjs
 
 `node scripts/comment-ratchet.mjs --list <path>` lists counted comments. `--stats` shows the totals.
 
-The same CI job runs `node scripts/check-rust-module-paths.mjs` (and its test `scripts/check-rust-module-paths.test.mjs`) to reject `#[path]` overrides in Rust code. Web lint runs `apps/web/scripts/check-e2e-journeys.mjs` so Playwright specs stay registered in `apps/web/e2e/journeys.json`. OpenAPI CI runs `node --test scripts/openapi-freshness.test.mjs` to verify that `.github/workflows/openapi-conformance.yml` watches every direct workspace schema dependency from Cargo metadata.
+The same CI job runs `node scripts/check-rust-module-paths.mjs` (and its test `scripts/check-rust-module-paths.test.mjs`) to reject `#[path]` overrides in Rust code. Web lint runs `clients/web/scripts/check-e2e-journeys.mjs` so Playwright specs stay registered in `clients/web/e2e/journeys.json`. OpenAPI CI runs `node --test scripts/openapi-freshness.test.mjs` to verify that `.github/workflows/openapi-conformance.yml` watches every direct workspace schema dependency from Cargo metadata.
 
 ## Verify the user workflow
 
@@ -216,7 +216,7 @@ kind of ask from blueprint 37 (`pay`, `fix_payment`, `sign`, `verify`, `reply`,
 `contact`, `other`), a direction (`asks_you`, or `you_promised` for your sent
 mail), the counterparty, the amount and the due words, plus whether a reply is
 owed. Annotated items also grade the exact source quote, actor and state.
-`Row::from_asks` in `crates/daemon/src/handler/classify_eval_asks.rs` builds
+`Row::from_asks` in `core/daemon/src/handler/classify_eval_asks.rs` builds
 measured items from stored asks and their linked task rows. The eval matches
 these to expected items by kind and direction.
 
@@ -317,7 +317,7 @@ gap shows up as a mismatch.
 The full set also reports held-out accuracy on its own line, per question.
 Each family of generated mail (below) keeps a fixed share of its phrasings out
 of the mail you read while changing a judge, in
-`crates/provider-fake/src/fixtures/scenarios/held_out.rs`. If held-out accuracy
+`core/provider-fake/src/fixtures/scenarios/held_out.rs`. If held-out accuracy
 falls behind the overall figure, the change taught a judge the generator's
 wording, not the mail. Do not read `held_out.rs` while you change a judge, and
 do not tune against it.
@@ -334,7 +334,7 @@ result on emails that the fit never sees.
 
 ### Where the labels live
 
-They are in `crates/provider-fake/src/fixtures/scenarios/`:
+They are in `core/provider-fake/src/fixtures/scenarios/`:
 
 - `curated.rs` states the outcome the hand-written demo fixtures describe in
   prose.
@@ -418,7 +418,7 @@ diff first: it is the list of answers your change moved.
 
 ### The per-kind floor
 
-`crates/daemon/src/handler/tests/classify_eval_floor.json` holds the precision
+`core/daemon/src/handler/tests/classify_eval_floor.json` holds the precision
 and recall each kind of ask reached, for the quick and the full set. The quick
 snapshot test and the full-set test (which CI runs) fail when any kind falls
 below its floor, so a change cannot lose recall on one kind behind a gain on
@@ -522,7 +522,7 @@ rebuilds `site/public/og.png` and `site/public/apple-touch-icon.png`. When
 `og.png` changes, bump the `?v=` query parameter in `site/astro.config.mjs`.
 
 Keep the inline vector geometry aligned in
-`apps/ios/Sources/MXDesign/MXMailMark.swift`,
+`clients/ios/Sources/MXDesign/MXMailMark.swift`,
 `site/src/components/Header.astro`, and `site/src/layouts/legal.astro`.
 Verify the regenerated `.icns` on macOS with `iconutil -c iconset`, then run
 `npm --prefix site run validate` and `npm --prefix site run build`.
@@ -530,7 +530,7 @@ Verify the regenerated `.icns` on macOS with `iconutil -c iconset`, then run
 ### Regenerate and verify the docs site
 
 Use Node 24 from the repository root. If you changed command help, review
-the snapshots under `crates/daemon/tests/integration/snapshots/` first.
+the snapshots under `core/daemon/tests/integration/snapshots/` first.
 
 ```bash
 npm --prefix site ci
@@ -552,8 +552,8 @@ crate contract tests:
 
 ```bash
 site/scripts/dump-openapi-spec.sh
-npm --prefix apps/web ci
-npm --prefix apps/web run gen:types
+npm --prefix clients/web ci
+npm --prefix clients/web run gen:types
 bash scripts/check-mxr-sdk.sh
 scripts/cargo-test -p mxr-web --tests
 ```
@@ -610,16 +610,16 @@ the release-please PR. Let release-please manage versions, changelogs and
 tags. Check the [release workflow](.github/workflows/release.yml) for the
 new tag, then verify the published binaries and Homebrew update.
 
-A change that touches only `apps/ios/`, `site/` or `docs/` opens no
+A change that touches only `clients/ios/`, `site/` or `docs/` opens no
 release-please PR ([release scope](scripts/release_change_scope.sh)).
 
 ### Ship the iPhone app
 
 The iPhone app ships to TestFlight separately. Merge to `main`, then run
-[the release script](apps/ios/scripts/release.mjs) from a clean checkout of
-that commit. The [iOS README](apps/ios/README.md#ship-to-testflight) lists the
+[the release script](clients/ios/scripts/release.mjs) from a clean checkout of
+that commit. The [iOS README](clients/ios/README.md#ship-to-testflight) lists the
 credentials and options.
 
 ```bash
-node apps/ios/scripts/release.mjs "Specific notes for testers."
+node clients/ios/scripts/release.mjs "Specific notes for testers."
 ```

@@ -20,8 +20,8 @@ Every SDK uses the same package name in the convention of its language.
 
 Two wire surfaces reach the mxr daemon:
 
-1. Direct daemon IPC carries 4-byte length-prefixed JSON frames (up to 16 MiB) defined in [mxr-protocol](../crates/protocol/src/lib.rs) and exported in [ipc-schema.json](ipc-schema.json). The [transport layer](../crates/transport/src/lib.rs) runs those frames over Unix domain sockets (`unix://`), loopback TCP with a token (`tcp://`), child stdio (`cmd://`) and paired remote WebSockets over TLS (`wss://`).
-2. The [HTTP bridge](../crates/web/src/lib.rs) serves `/api/v1/*` JSON endpoints, an OpenAPI 3.1 document at `/api/v1/openapi.json` and live daemon updates over Server-Sent Events (`/api/v1/events/stream`) with a WebSocket fallback (`/api/v1/events`). Browsers, Raycast and HTTPS-only runtimes use this surface.
+1. Direct daemon IPC carries 4-byte length-prefixed JSON frames (up to 16 MiB) defined in [mxr-protocol](../core/protocol/src/lib.rs) and exported in [ipc-schema.json](ipc-schema.json). The [transport layer](../core/transport/src/lib.rs) runs those frames over Unix domain sockets (`unix://`), loopback TCP with a token (`tcp://`), child stdio (`cmd://`) and paired remote WebSockets over TLS (`wss://`).
+2. The [HTTP bridge](../core/web/src/lib.rs) serves `/api/v1/*` JSON endpoints, an OpenAPI 3.1 document at `/api/v1/openapi.json` and live daemon updates over Server-Sent Events (`/api/v1/events/stream`) with a WebSocket fallback (`/api/v1/events`). Browsers, Raycast and HTTPS-only runtimes use this surface.
 
 Each SDK selects its transport at compile time or entrypoint time, so callers carry zero dead transport code. In TypeScript, importing `mxr-sdk` or `mxr-sdk/testing` loads only runtime-agnostic Fetch and SSE code with zero `node:*` imports. Importing `mxr-sdk/node` adds Node disk discovery, paired host selection (`connectMxr`), and optional direct framed IPC (`connectMxrIpc` over UDS, loopback TCP, and paired WSS). In Rust, `mxr-sdk` compiles directly against the IPC transport layer and keeps test harnesses behind the `test-util` feature. In Swift, `MxrSDK` splits `MxrCore`, `MxrHTTP`, and `MxrIPC` into separate library products so iOS apps carry zero IPC code.
 
@@ -43,7 +43,7 @@ Each SDK selects its transport at compile time or entrypoint time, so callers ca
 | Child stdio transport (`cmd://`) | Yes | No | No | No | No |
 | HTTP 401 bearer token refresh dedup | No (IPC uses socket/token auth) | Yes (single-flight refresh) | No (IPC uses socket/token auth) | Yes (`autoLocalToken: true` single-flight refresh) | No (IPC uses socket/token auth) |
 | Cross-SDK conformance driver | Yes (`drivers/rust`) | Yes (`drivers/ts-http.mjs`) | Yes (`drivers/ts-ipc.mjs`) | Yes (`drivers/swift-driver`) | Yes (`drivers/blood`) |
-| First-party proof apps | TUI, CLI, MCP, web bridge | Web app, desktop app, Raycast extension | Node CLI and backend tools | iOS app (`apps/ios`), `MxrIPCExample` | Native macOS `apps/blood-todos` |
+| First-party proof apps | TUI, CLI, MCP, web bridge | Web app, desktop app, Raycast extension | Node CLI and backend tools | iOS app (`clients/ios`), `MxrIPCExample` | Native macOS `clients/blood-todos` |
 
 ## Intentional wire-surface differences
 
@@ -58,9 +58,9 @@ Some features belong to one wire surface by design:
 
 Before shipping a new SDK or adding a major capability, check it against the real daemon and an app that uses only the public API:
 
-1. Generate or bind types from the canonical daemon contract in [mxr-protocol](../crates/protocol/src/lib.rs), [ipc-schema.json](ipc-schema.json), or [openapi.json](../site/public/openapi.json).
+1. Generate or bind types from the canonical daemon contract in [mxr-protocol](../core/protocol/src/lib.rs), [ipc-schema.json](ipc-schema.json), or [openapi.json](../site/public/openapi.json).
 2. Add a driver under [conformance/](conformance/README.md) and pass all applicable cases for its transport.
-3. Build a real client or example using only the public entrypoints (as `crates/tui` and [the inbox example](rust/examples/inbox.rs) do for Rust, and `apps/web` and `apps/raycast` do for TypeScript).
+3. Build a real client or example using only the public entrypoints (as `core/tui` and [the inbox example](rust/examples/inbox.rs) do for Rust, and `clients/web` and `clients/raycast` do for TypeScript).
 4. Add a repository verification script (such as [`scripts/check-mxr-sdk.sh`](../scripts/check-mxr-sdk.sh) for TypeScript) and wire it into CI.
 
 ## Check the current SDKs
@@ -70,7 +70,7 @@ Run these commands from the repository root:
 ```bash
 scripts/cargo-test --locked -p mxr-sdk
 cargo test -p mxr-sdk --locked --doc --features test-util
-npm --prefix apps/web ci --ignore-scripts
+npm --prefix clients/web ci --ignore-scripts
 bash scripts/check-mxr-sdk.sh
 bash scripts/check-swift-sdk.sh
 bash scripts/check-blood-sdk.sh

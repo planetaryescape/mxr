@@ -27,7 +27,7 @@ State-changing or intent-expressing actions:
 - **Snippets / signatures / screener / reminders**: edits and triage decisions.
 - **Microsoft task links**: `todo.microsoft_link`, `todo.microsoft_sync` for confirmed link and manual sync requests. These record only the task ID, not its title, notes or email content. Previews and automatic reconciliation are not captured.
 
-Mapping is closed: every IPC verb that produces activity has an explicit entry in `crates/daemon/src/activity/mapper.rs`. New IPC verbs default to "no activity" until someone decides what to log.
+Mapping is closed: every IPC verb that produces activity has an explicit entry in `core/daemon/src/activity/mapper.rs`. New IPC verbs default to "no activity" until someone decides what to log.
 
 ```bash
 # Show the last day of activity in a table

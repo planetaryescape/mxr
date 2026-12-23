@@ -17,7 +17,7 @@ include = [
     "LICENSE-APACHE",
     "build.rs",
     ".sqlx/**",
-    "crates/**",
+    "core/**",
     "sdks/rust/**",
 ]
 
@@ -27,20 +27,20 @@ rustdoc-args = ["--cfg", "docsrs"]
 
 [lib]
 name = "mxr"
-path = "crates/daemon/src/lib.rs"
+path = "core/daemon/src/lib.rs"
 
 [[bin]]
 name = "mxr"
-path = "crates/daemon/src/main.rs"
+path = "core/daemon/src/main.rs"
 
 [[bin]]
 name = "mxr-runtime"
-path = "crates/daemon/src/runtime/mod.rs"
+path = "core/daemon/src/runtime/mod.rs"
 required-features = ["split-runtime"]
 
 [[test]]
 name = "integration"
-path = "crates/daemon/tests/integration/main.rs"
+path = "core/daemon/tests/integration/main.rs"
 
 [features]
 default = []
@@ -68,55 +68,55 @@ langfuse = [
 resolver = "2"
 members = [
     ".",
-    "crates/assistant",
-    "crates/chime-player",
-    "crates/cli",
-    "crates/compose",
-    "crates/composer",
-    "crates/config",
-    "crates/core",
-    "crates/deliveries",
-    "crates/export",
-    "crates/keychain",
-    "crates/keymap",
-    "crates/html-worker",
-    "crates/humanizer",
-    "crates/llm",
-    "crates/mail-parse",
-    "crates/mailmerge",
-    "crates/mcp",
-    "crates/outbound",
-    "crates/protocol",
-    "crates/provider-fake",
-    "crates/provider-gmail",
-    "crates/provider-imap",
-    "crates/provider-jmap",
-    "crates/provider-outlook",
-    "crates/provider-pop3",
-    "crates/provider-smtp",
-    "crates/reader",
-    "crates/records",
-    "crates/reading",
-    "crates/relationship",
-    "crates/rules",
-    "crates/safety",
-    "crates/search",
-    "crates/semantic",
-    "crates/store",
-    "crates/sync",
-    "crates/test-support",
-    "crates/todo",
-    "crates/transport",
-    "crates/tui",
-    "crates/updates",
-    "crates/web",
+    "core/assistant",
+    "core/chime-player",
+    "core/cli",
+    "core/compose",
+    "core/composer",
+    "core/config",
+    "core/core",
+    "core/deliveries",
+    "core/export",
+    "core/keychain",
+    "core/keymap",
+    "core/html-worker",
+    "core/humanizer",
+    "core/llm",
+    "core/mail-parse",
+    "core/mailmerge",
+    "core/mcp",
+    "core/outbound",
+    "core/protocol",
+    "core/provider-fake",
+    "core/provider-gmail",
+    "core/provider-imap",
+    "core/provider-jmap",
+    "core/provider-outlook",
+    "core/provider-pop3",
+    "core/provider-smtp",
+    "core/reader",
+    "core/records",
+    "core/reading",
+    "core/relationship",
+    "core/rules",
+    "core/safety",
+    "core/search",
+    "core/semantic",
+    "core/store",
+    "core/sync",
+    "core/test-support",
+    "core/todo",
+    "core/transport",
+    "core/tui",
+    "core/updates",
+    "core/web",
     "sdks/rust",
 ]
 default-members = ["."]
 exclude = [
     "examples/adapter-skeleton",
     "examples/transport-skeleton",
-    "apps/desktop/src-tauri",
+    "clients/desktop/src-tauri",
     "fuzz",
     "vendor/hnsw_rs",
     "vendor/imap-proto",
@@ -132,7 +132,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.6.374"
+version = "0.6.375"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 rust-version = "1.98"
@@ -167,52 +167,52 @@ significant_drop_in_scrutinee = "warn"
 mail-codes = "0.1.2"
 mail-parcels = "0.1.5"
 mail-signs = "0.1.3"
-mxr-cli = { path = "crates/cli", version = "0.6.0" }
+mxr-cli = { path = "core/cli", version = "0.6.0" }
 mxr-sdk = { path = "sdks/rust", version = "0.6.0" }
-mxr-compose = { path = "crates/compose", version = "0.6.0" }
-mxr-composer = { path = "crates/composer", version = "0.6.0" }
-mxr-config = { path = "crates/config", version = "0.6.0" }
-mxr-core = { path = "crates/core", version = "0.6.0" }
-mxr-deliveries = { path = "crates/deliveries", version = "0.6.0" }
-mxr-todo = { path = "crates/todo", version = "0.6.0" }
-mxr-records = { path = "crates/records", version = "0.6.0" }
-mxr-updates = { path = "crates/updates", version = "0.6.0" }
-mxr-export = { path = "crates/export", version = "0.6.0" }
-mxr-keychain = { path = "crates/keychain", version = "0.6.0" }
-mxr-keymap = { path = "crates/keymap", version = "0.6.0" }
-mxr-html-worker = { path = "crates/html-worker", version = "0.6.0" }
-mxr-humanizer = { path = "crates/humanizer", version = "0.6.0" }
-mxr-assistant = { path = "crates/assistant", version = "0.6.0" }
-mxr-llm = { path = "crates/llm", version = "0.6.0" }
+mxr-compose = { path = "core/compose", version = "0.6.0" }
+mxr-composer = { path = "core/composer", version = "0.6.0" }
+mxr-config = { path = "core/config", version = "0.6.0" }
+mxr-core = { path = "core/core", version = "0.6.0" }
+mxr-deliveries = { path = "core/deliveries", version = "0.6.0" }
+mxr-todo = { path = "core/todo", version = "0.6.0" }
+mxr-records = { path = "core/records", version = "0.6.0" }
+mxr-updates = { path = "core/updates", version = "0.6.0" }
+mxr-export = { path = "core/export", version = "0.6.0" }
+mxr-keychain = { path = "core/keychain", version = "0.6.0" }
+mxr-keymap = { path = "core/keymap", version = "0.6.0" }
+mxr-html-worker = { path = "core/html-worker", version = "0.6.0" }
+mxr-humanizer = { path = "core/humanizer", version = "0.6.0" }
+mxr-assistant = { path = "core/assistant", version = "0.6.0" }
+mxr-llm = { path = "core/llm", version = "0.6.0" }
 mail-judge = "0.1.4"
-mxr-mail-parse = { path = "crates/mail-parse", version = "0.6.0", default-features = false }
-mxr-mcp = { path = "crates/mcp", version = "0.6.0" }
+mxr-mail-parse = { path = "core/mail-parse", version = "0.6.0", default-features = false }
+mxr-mcp = { path = "core/mcp", version = "0.6.0" }
 mail-threading = "0.1.0"
 list-unsubscribe = "0.1.3"
 mail-query = "0.1.0"
 mailbox-formats = "0.1.0"
-mxr-outbound = { path = "crates/outbound", version = "0.6.0" }
-mxr-protocol = { path = "crates/protocol", version = "0.6.0" }
-mxr-provider-fake = { path = "crates/provider-fake", version = "0.6.0" }
-mxr-provider-gmail = { path = "crates/provider-gmail", version = "0.6.0" }
-mxr-provider-imap = { path = "crates/provider-imap", version = "0.6.0" }
-mxr-provider-jmap = { path = "crates/provider-jmap", version = "0.6.0" }
-mxr-provider-outlook = { path = "crates/provider-outlook", version = "0.6.0" }
-mxr-provider-pop3 = { path = "crates/provider-pop3", version = "0.6.0" }
-mxr-provider-smtp = { path = "crates/provider-smtp", version = "0.6.0" }
-mxr-reader = { path = "crates/reader", version = "0.6.0" }
-mxr-reading = { path = "crates/reading", version = "0.6.0" }
-mxr-relationship = { path = "crates/relationship", version = "0.6.0" }
-mxr-rules = { path = "crates/rules", version = "0.6.0" }
-mxr-safety = { path = "crates/safety", version = "0.6.0" }
-mxr-search = { path = "crates/search", version = "0.6.0" }
-mxr-semantic = { path = "crates/semantic", version = "0.6.0" }
-mxr-store = { path = "crates/store", version = "0.6.0" }
-mxr-sync = { path = "crates/sync", version = "0.6.0" }
-mxr-test-support = { path = "crates/test-support", version = "0.6.0" }
-mxr-transport = { path = "crates/transport", version = "0.6.0" }
-mxr-tui = { path = "crates/tui", version = "0.6.0" }
-mxr-web = { path = "crates/web", version = "0.6.0" }
+mxr-outbound = { path = "core/outbound", version = "0.6.0" }
+mxr-protocol = { path = "core/protocol", version = "0.6.0" }
+mxr-provider-fake = { path = "core/provider-fake", version = "0.6.0" }
+mxr-provider-gmail = { path = "core/provider-gmail", version = "0.6.0" }
+mxr-provider-imap = { path = "core/provider-imap", version = "0.6.0" }
+mxr-provider-jmap = { path = "core/provider-jmap", version = "0.6.0" }
+mxr-provider-outlook = { path = "core/provider-outlook", version = "0.6.0" }
+mxr-provider-pop3 = { path = "core/provider-pop3", version = "0.6.0" }
+mxr-provider-smtp = { path = "core/provider-smtp", version = "0.6.0" }
+mxr-reader = { path = "core/reader", version = "0.6.0" }
+mxr-reading = { path = "core/reading", version = "0.6.0" }
+mxr-relationship = { path = "core/relationship", version = "0.6.0" }
+mxr-rules = { path = "core/rules", version = "0.6.0" }
+mxr-safety = { path = "core/safety", version = "0.6.0" }
+mxr-search = { path = "core/search", version = "0.6.0" }
+mxr-semantic = { path = "core/semantic", version = "0.6.0" }
+mxr-store = { path = "core/store", version = "0.6.0" }
+mxr-sync = { path = "core/sync", version = "0.6.0" }
+mxr-test-support = { path = "core/test-support", version = "0.6.0" }
+mxr-transport = { path = "core/transport", version = "0.6.0" }
+mxr-tui = { path = "core/tui", version = "0.6.0" }
+mxr-web = { path = "core/web", version = "0.6.0" }
 
 glob-match = "0.2"
 shell-words = "1.1"

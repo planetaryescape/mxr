@@ -9,10 +9,10 @@ search_index/
 .env*.local
 node_modules/
 dist/
-apps/desktop/node_modules/
-apps/desktop/dist/
-apps/desktop/out/
-apps/desktop/resources/bin/
+clients/desktop/node_modules/
+clients/desktop/dist/
+clients/desktop/out/
+clients/desktop/resources/bin/
 .claude/*.lock
 mxr-v*.tar.gz
 mxr-v*.tar.gz.sha256
@@ -24,5 +24,5 @@ mxr-v*.zip.sha256
 .playwright-mcp/
 .astro/
 site/.playwright-cli/
-apps/desktop/.openapi-spec.json
+clients/desktop/.openapi-spec.json
 .blood/

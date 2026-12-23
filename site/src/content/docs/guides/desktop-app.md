@@ -148,7 +148,7 @@ installable as a PWA if you prefer that to the desktop app.
 From the repository root, run the following commands.
 
 ```bash
-cd apps/desktop
+cd clients/desktop
 npm ci --ignore-scripts
 npx tauri build --bundles app
 ```

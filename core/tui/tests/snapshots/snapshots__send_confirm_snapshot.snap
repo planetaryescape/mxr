@@ -1,0 +1,24 @@
+---
+source: core/tui/tests/snapshots.rs
+expression: snapshot
+---
+"                                                                      "
+"                                                                      "
+"                                                                      "
+"                                                                      "
+"                                                                      "
+"     ╭ Draft Ready ─────────────────────────────────────────────╮     "
+"     │Send this draft?                                          │     "
+"     │From: me@example.com                                      │     "
+"     │Subject: Snapshot draft                                   │     "
+"     │Voice match: not scored for manual edits                  │     "
+"     │Humanizer: scored on AI draft outputs                     │     "
+"     │                                                          │     "
+"     │› [s] send   [a] send at   [n] remind   [d] save draft    │     "
+"     │[r] draft for me   [e/Esc] edit again   [#] discard draft │     "
+"     ╰──────────────────────────────────────────────────────────╯     "
+"                                                                      "
+"                                                                      "
+"                                                                      "
+"                                                                      "
+"                                                                      "

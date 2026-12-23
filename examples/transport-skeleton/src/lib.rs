@@ -14,7 +14,7 @@
 //! byte-piped. See `docs/blueprint/20-transports.md`.
 //!
 //! Study `UdsServerTransport` (the production reference) and `MemoryTransport`
-//! (the in-memory reference, behind `test-util`) in `crates/transport/` for two
+//! (the in-memory reference, behind `test-util`) in `core/transport/` for two
 //! worked implementations.
 
 use std::io;

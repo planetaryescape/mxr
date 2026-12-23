@@ -1364,7 +1364,7 @@ Moving an action to a new key retires its default keys in that mode only. The hi
 
 ### Action names
 
-Bindings reference names registered in `crates/tui/src/keybindings.rs`. These include navigation, mail mutations, screen switching (`open_tab_1`–`open_tab_6`), reader-mode toggles, and the standard chords. Deferred pattern-selection and count-prefix features are not enabled by this file.
+Bindings reference names registered in `core/tui/src/keybindings.rs`. These include navigation, mail mutations, screen switching (`open_tab_1`–`open_tab_6`), reader-mode toggles, and the standard chords. Deferred pattern-selection and count-prefix features are not enabled by this file.
 
 Unknown action names and invalid key strings are ignored, leaving their defaults unchanged. `mxr keys check` lists everything mxr would ignore, and exits non-zero when it finds something. If the file is malformed TOML or contains a non-string action value, the TUI uses defaults for the whole file. The daemon reads `single_keys` and `[actions]` from it; the pane and mode sections stay with the TUI.
 

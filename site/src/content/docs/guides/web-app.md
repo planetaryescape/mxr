@@ -173,7 +173,7 @@ listener using that port. Pass `--auto-port` to try the next free port
 (up to 32 attempts). The actual bound port is written
 to `<config_dir>/bridge-port` for the active runtime identity so:
 
-- The Vite dev proxy (`apps/web/`) reads it to know where to send `/api`.
+- The Vite dev proxy (`clients/web/`) reads it to know where to send `/api`.
 - Scripts can read it instead of hardcoding `42829`.
 - `mxr web --print-url` prints the URL with the port it actually bound.
 
@@ -197,7 +197,7 @@ run on the daemon's machine and use its local zone.
 
 The React app connects to the daemon through an HTTP and WebSocket bridge.
 Build `mxr` with `--features web-ui` to embed the app in the binary.
-To work on the frontend separately, run this command in `apps/web/`.
+To work on the frontend separately, run this command in `clients/web/`.
 
 ```bash
 npm run dev

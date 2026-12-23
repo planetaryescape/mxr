@@ -69,7 +69,7 @@ git -C "${root}" ls-files -z | tar -C "${root}" --null -T - -cf - | tar -C "${wo
 for crate in "${crates[@]}"; do
   case "${crate}" in
     mxr-sdk) rel_path="sdks/rust" ;;
-    *) rel_path="crates/${crate#mxr-}" ;;
+    *) rel_path="core/${crate#mxr-}" ;;
   esac
   line="${crate} = { path = \"${rel_path}\", version = \""
   if ! grep -qF "${line}" "${work}/src/Cargo.toml"; then

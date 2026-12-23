@@ -180,7 +180,7 @@ async fn delivery_scan_makes_exactly_the_calls_its_dry_run_predicted() {
             from,
             ME,
             &subject,
-            "Your download is ready. Thank you for buying the digital edition.",
+            "Thanks for your order from Acme Store. Your shipment is being prepared and we will email you when it leaves the warehouse.",
             days,
         )
         .await;

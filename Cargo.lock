@@ -4616,9 +4616,9 @@ dependencies = [
 
 [[package]]
 name = "mail-parcels"
-version = "0.1.4"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "677cb7f80b3f887fa14f13e373efd0cd433a00737875edd836d9fd40696993a9"
+checksum = "0e5ab363a225e5cca274229103f5505c4f2d11a527d491b09bbaf7d19cb44dd2"
 dependencies = [
  "aho-corasick",
  "mail-signs",

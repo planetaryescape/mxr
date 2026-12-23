@@ -123,4 +123,4 @@ Six drivers pass the suite:
 | Swift (`MxrIPC`) | `sdks/conformance/drivers/swift-driver` (`MxrSwiftIPCDriver`) | Direct IPC |
 | Blood (`mxr_sdk`) | `sdks/conformance/drivers/blood` | Direct IPC |
 
-The suite checks protocol handshakes, safe-read retry without retrying mutations, workspace conflict detection, live event reconnects, attachment upload and download, recoverable archive preview and commit workflows, and background job waiting. See the [SDKs guide](/guides/sdks/) for setup and usage.
+The 15-case suite checks profile and own-host discovery, `selection_changed` detection, protocol handshakes, safe-read retry without retrying mutations, HTTP 401 token-refresh deduplication, request timeouts and cancellation, workspace conflict detection, live event reconnects with lag and unknown-event tolerance, mail read and search roundtrips, SHA-256 verified attachment download, and recoverable archive preview, submit, and wait workflows. See the [SDKs guide](/guides/sdks/) for setup and usage.

@@ -2781,7 +2781,7 @@ impl AppState {
             config.search.semantic.enabled = false;
             config.search.semantic.auto_download_models = false;
         }
-        mxr_client::daemon_process::clear_fake_only_identity_record().map_err(|error| {
+        mxr_sdk::daemon_process::clear_fake_only_identity_record().map_err(|error| {
             format!("failed to clear fake-only daemon identity before account reload: {error}")
         })?;
         let before = owned_sets_by_account(&self.store)
@@ -2856,8 +2856,8 @@ impl AppState {
                 .map_err(|error| error.to_string())?;
         }
         *self.config.write() = config;
-        if mxr_client::daemon_process::read_daemon_pid_file() == Some(std::process::id()) {
-            mxr_client::daemon_process::write_daemon_identity_file_with_fake_only(
+        if mxr_sdk::daemon_process::read_daemon_pid_file() == Some(std::process::id()) {
+            mxr_sdk::daemon_process::write_daemon_identity_file_with_fake_only(
                 self.is_fake_only_profile().await,
             );
         }

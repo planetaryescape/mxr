@@ -344,9 +344,8 @@ mod tests {
 
     #[test]
     fn a_limited_answer_replaces_the_count_line_with_the_daemons_own_words() {
-        let degraded = mxr_client::types::SearchDegraded::new(
-            mxr_client::types::SearchDegradedReason::IndexStopped,
-        );
+        let degraded =
+            mxr_sdk::types::SearchDegraded::new(mxr_sdk::types::SearchDegradedReason::IndexStopped);
         let state = SearchPageState {
             query: "invoice".into(),
             ui_status: SearchUiStatus::Loaded,

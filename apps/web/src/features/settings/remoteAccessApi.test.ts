@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { PROTOCOL_VERSION } from "mxr-client";
+import { PROTOCOL_VERSION } from "mxr-sdk";
 
 import { fetchRemoteAccessOverview } from "./remoteAccessApi";
 

@@ -1,7 +1,7 @@
 use super::App;
-use mxr_client::types::DeliveryData;
-use mxr_client::{ops, Command};
 use mxr_core::MxrError;
+use mxr_sdk::types::DeliveryData;
+use mxr_sdk::{ops, Command};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClosedDelivery {

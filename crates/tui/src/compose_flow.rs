@@ -1,12 +1,12 @@
 use crate::app::{App, ComposeAction, PendingSend, PendingSendMode};
 use crate::async_result::{ComposeReadyData, DraftEditReadyData};
 use crate::ipc::{ipc_call, ipc_try};
-use mxr_client::types::{AccountSummaryData, ReplyContext, SignatureContextData};
-use mxr_client::{ops, Command, Error, Mxr};
 use mxr_core::AccountId;
 use mxr_core::Draft;
 use mxr_core::MessageId;
 use mxr_core::MxrError;
+use mxr_sdk::types::{AccountSummaryData, ReplyContext, SignatureContextData};
+use mxr_sdk::{ops, Command, Error, Mxr};
 
 pub(crate) async fn fetch_reply_context(
     bg: &Mxr,
@@ -64,7 +64,7 @@ pub(crate) async fn handle_compose_action(
 async fn handle_compose_action_owned(
     bg: &Mxr,
     action: ComposeAction,
-    owner: mxr_client::types::ArchiveWorkspaceData,
+    owner: mxr_sdk::types::ArchiveWorkspaceData,
 ) -> Result<ComposeReadyData, MxrError> {
     #[cfg(test)]
     let _ = &owner;
@@ -439,10 +439,10 @@ pub(crate) async fn handle_draft_edit_status(
 }
 
 fn invite_action_to_partstat(
-    action: mxr_client::types::CalendarInviteActionData,
+    action: mxr_sdk::types::CalendarInviteActionData,
 ) -> mxr_core::types::CalendarPartstat {
-    use mxr_client::types::CalendarInviteActionData;
     use mxr_core::types::CalendarPartstat;
+    use mxr_sdk::types::CalendarInviteActionData;
     match action {
         CalendarInviteActionData::Accept => CalendarPartstat::Accepted,
         CalendarInviteActionData::Tentative => CalendarPartstat::Tentative,
@@ -453,8 +453,8 @@ fn invite_action_to_partstat(
 async fn fetch_invite_response_preview(
     bg: &Mxr,
     message_id: MessageId,
-    action: mxr_client::types::CalendarInviteActionData,
-) -> Result<mxr_client::types::CalendarInviteResponsePreview, MxrError> {
+    action: mxr_sdk::types::CalendarInviteActionData,
+) -> Result<mxr_sdk::types::CalendarInviteResponsePreview, MxrError> {
     ipc_call(bg, ops::PrepareInviteResponse { message_id, action }).await
 }
 
@@ -728,8 +728,8 @@ async fn stamp_safety_report(pending: &mut PendingSend, bg: &Mxr) {
             return;
         }
     };
-    let context = mxr_client::types::DraftSafetyContextData {
-        mode: mxr_client::types::DraftSafetyModeData::Check,
+    let context = mxr_sdk::types::DraftSafetyContextData {
+        mode: mxr_sdk::types::DraftSafetyModeData::Check,
         reply_all: matches!(pending.intent, mxr_core::DraftIntent::ReplyAll),
         original_message_id: None,
         thread_id: pending.fm.thread_id.as_ref().and_then(|s| s.parse().ok()),
@@ -808,8 +808,8 @@ pub(crate) fn draft_from_pending(
 #[cfg(test)]
 mod tests {
 
-    use mxr_client::types::{AccountEditModeData, AccountSourceData, AccountSummaryData};
-    use mxr_client::{ops, Command, Reply};
+    use mxr_sdk::types::{AccountEditModeData, AccountSourceData, AccountSummaryData};
+    use mxr_sdk::{ops, Command, Reply};
 
     fn test_account_summary(email: &str, enabled: bool, is_default: bool) -> AccountSummaryData {
         AccountSummaryData {
@@ -833,7 +833,7 @@ mod tests {
 
     fn editor_owner() -> Reply {
         Reply::ArchiveWorkspace {
-            workspace: mxr_client::types::ArchiveWorkspaceData {
+            workspace: mxr_sdk::types::ArchiveWorkspaceData {
                 workspace_id: "00000000-0000-7000-8000-000000000001".into(),
                 recovery_generation: "00000000-0000-7000-8000-000000000002".into(),
             },
@@ -861,7 +861,7 @@ mod tests {
             invite_reply: None,
         };
         let mut app = App::new();
-        let (bg, _bg_rx) = mxr_client::testing::daemon();
+        let (bg, _bg_rx) = mxr_sdk::testing::daemon();
 
         super::handle_compose_editor_status(
             &mut app,
@@ -915,7 +915,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
-        let (bg, mut requests) = mxr_client::testing::daemon();
+        let (bg, mut requests) = mxr_sdk::testing::daemon();
         let stored = draft.clone();
         let asked = source.clone();
         tokio::spawn(async move {
@@ -985,7 +985,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
-        let (bg, mut requests) = mxr_client::testing::daemon();
+        let (bg, mut requests) = mxr_sdk::testing::daemon();
         tokio::spawn(async move {
             for _ in 0..2 {
                 let capture = requests.next_call().await.expect("editor owner");
@@ -1054,7 +1054,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
-        let (bg, mut bg_rx) = mxr_client::testing::daemon();
+        let (bg, mut bg_rx) = mxr_sdk::testing::daemon();
 
         let refusal = tokio::time::timeout(
             std::time::Duration::from_secs(10),
@@ -1122,7 +1122,7 @@ mod tests {
             path: path.clone(),
         };
 
-        let (bg, mut requests) = mxr_client::testing::daemon();
+        let (bg, mut requests) = mxr_sdk::testing::daemon();
         let saved_id = stored.id.clone();
         tokio::spawn(async move {
             while let Some(request) = requests.next_call().await {
@@ -1207,7 +1207,7 @@ mod tests {
             invite_reply: None,
         };
         let mut app = App::new();
-        let (bg, _bg_rx) = mxr_client::testing::daemon();
+        let (bg, _bg_rx) = mxr_sdk::testing::daemon();
 
         super::handle_compose_editor_status(
             &mut app,

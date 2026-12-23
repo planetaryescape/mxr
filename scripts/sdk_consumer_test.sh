@@ -17,13 +17,13 @@ edition = "2021"
 [workspace]
 
 [dependencies]
-mxr-client = { path = "${root}/crates/client" }
+mxr-sdk = { path = "${root}/sdks/rust" }
 tokio = { version = "1", features = ["macros", "rt"] }
 TOML
 cat > "${app}/src/main.rs" <<'RUST'
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    match mxr_client::Mxr::connect().await {
+    match mxr_sdk::Mxr::connect().await {
         Ok(_) => println!("connected"),
         Err(error) => println!("{error}"),
     }
@@ -37,7 +37,7 @@ output="$(env -u MXR_INSTANCE -u MXR_SOCKET_PATH -u MXR_CONFIG_DIR -u MXR_DATA_D
   HOME="${app}/home" XDG_RUNTIME_DIR="${app}/run" MXR_DAEMON_AUTOSTART=0 \
   "${CARGO_TARGET_DIR}/debug/sdk-consumer")"
 if [[ "${output}" != *"/mxr/mxr.sock"* ]]; then
-  echo "a debug build that uses mxr-client must look for the installed mxr, got: ${output}" >&2
+  echo "a debug build that uses mxr-sdk must look for the installed mxr, got: ${output}" >&2
   exit 1
 fi
 echo "sdk_consumer_test: ok"

@@ -42,7 +42,7 @@ relevant_diff() {
   return 1
 }
 
-cargo_toml_ignore='^[+-][[:space:]]*$|^[+-][[:space:]]*#|^[+-][[:space:]]*version([[:space:]]*=[[:space:]]*"[^"]+"|\.workspace[[:space:]]*=[[:space:]]*true)$|^[+-][[:space:]]*mxr-[^[:space:]=]+[[:space:]]*=[[:space:]]*\{[[:space:]]*path[[:space:]]*=[[:space:]]*"crates/[^"]+",[[:space:]]*version[[:space:]]*=[[:space:]]*"[^"]+".*\}$'
+cargo_toml_ignore='^[+-][[:space:]]*$|^[+-][[:space:]]*#|^[+-][[:space:]]*version([[:space:]]*=[[:space:]]*"[^"]+"|\.workspace[[:space:]]*=[[:space:]]*true)$|^[+-][[:space:]]*mxr-[^[:space:]=]+[[:space:]]*=[[:space:]]*\{[[:space:]]*path[[:space:]]*=[[:space:]]*"(crates/[^"]+|sdks/rust)",[[:space:]]*version[[:space:]]*=[[:space:]]*"[^"]+".*\}$'
 cargo_lock_ignore='^[+-][[:space:]]*$|^[+-][[:space:]]*version[[:space:]]*=[[:space:]]*"[^"]+"$'
 package_json_ignore='^[+-][[:space:]]*"version":[[:space:]]*"[^"]+",?$'
 
@@ -52,9 +52,9 @@ packages_changed=false
 while IFS= read -r path; do
   [[ -z "${path}" ]] && continue
   case "${path}" in
-    crates/*/Cargo.toml|Cargo.toml|Cargo.lock)
+    crates/*/Cargo.toml|sdks/rust/Cargo.toml|Cargo.toml|Cargo.lock)
       ;;
-    packages/*)
+    packages/*|sdks/typescript/*)
       packages_changed=true
       ;;
     .github/workflows/release.yml|.github/workflows/release-please.yml|release-please-config.json|scripts/release_change_scope.sh)
@@ -71,7 +71,7 @@ while IFS= read -r path; do
     scripts/v1_launch_proof.sh|scripts/v1_launch_proof_cleanup.sh|scripts/verify-mailmerge-outcomes.py|scripts/s08c_headless_smoke.py|scripts/verify-archive-recovery.py)
       cli_changed=true
       ;;
-    crates/*|vendor/*|.sqlx/*)
+    crates/*|sdks/rust/*|vendor/*|.sqlx/*)
       cli_changed=true
       ;;
     apps/web/*)
@@ -94,7 +94,7 @@ while IFS= read -r manifest; do
     cli_changed=true
     break
   fi
-done < <(printf '%s\n' "${changed_files}" | grep '^crates/.*/Cargo.toml$' || true)
+done < <(printf '%s\n' "${changed_files}" | grep -E '^(crates/.+|sdks/rust)/Cargo\.toml$' || true)
 
 has_artifacts=false
 if [[ "${cli_changed}" == true ]]; then

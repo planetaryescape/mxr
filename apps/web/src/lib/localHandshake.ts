@@ -1,4 +1,4 @@
-import { fetchLocalToken } from "mxr-client";
+import { fetchLocalToken } from "mxr-sdk";
 import { getBridgeBaseUrl, setToken } from "@/lib/tokenStorage";
 
 let inflight: Promise<string | undefined> | undefined;

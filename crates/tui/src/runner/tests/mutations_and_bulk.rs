@@ -1,5 +1,5 @@
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 #[test]
 fn paired_remote_open_does_not_auto_mark_unread_message_read() {
@@ -162,13 +162,13 @@ fn auth_required_form_generates_secret_refs_from_account_key() {
 
     let pending = app.accounts.pending_test.take().unwrap();
     match pending.sync.unwrap() {
-        mxr_client::types::AccountSyncConfigData::Imap { password_ref, .. } => {
+        mxr_sdk::types::AccountSyncConfigData::Imap { password_ref, .. } => {
             assert_eq!(password_ref, "mxr/work-imap");
         }
         other => panic!("expected imap config, got {other:?}"),
     }
     match pending.send.unwrap() {
-        mxr_client::types::AccountSendConfigData::Smtp { password_ref, .. } => {
+        mxr_sdk::types::AccountSendConfigData::Smtp { password_ref, .. } => {
             assert_eq!(password_ref, "mxr/work-smtp");
         }
         other => panic!("expected smtp config, got {other:?}"),
@@ -292,7 +292,7 @@ fn archive_preview_retains_selection_without_queueing_a_mutation() {
 
 #[test]
 fn partial_archive_error_keeps_undo_for_confirmed_completed_items() {
-    use mxr_client::types::{
+    use mxr_sdk::types::{
         ArchiveIdentityData, ArchiveItemData, ArchiveItemStateData, ArchiveOperationData,
         ArchiveWorkspaceData,
     };

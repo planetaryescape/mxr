@@ -1,15 +1,15 @@
 use crate::cli_error::CliError;
-use mxr_client::{ClientError, IpcConnection};
 use mxr_protocol::*;
+use mxr_sdk::{ClientError, IpcConnection};
 use mxr_transport::TransportError;
 use std::path::Path;
 
 /// CLI / daemon-internal IPC client.
 ///
-/// A thin facade over [`mxr_client::IpcConnection`] that preserves this crate's
+/// A thin facade over [`mxr_sdk::IpcConnection`] that preserves this crate's
 /// long-standing `IpcClient` surface — the shape ~58 command files call. The
 /// connection mechanism (connect, frame, correlate, event forwarding, timeout)
-/// lives in `mxr-client`; this type only maps that crate's [`ClientError`] onto
+/// lives in `mxr-sdk`; this type only maps that crate's [`ClientError`] onto
 /// the `anyhow` messages the CLI has always produced (including the
 /// protocol-mismatch guidance).
 pub struct IpcClient {
@@ -28,8 +28,8 @@ impl IpcClient {
         attachment_id: &mxr_core::AttachmentId,
         destination: &Path,
         replace_existing: bool,
-    ) -> anyhow::Result<mxr_client::DownloadedAttachment> {
-        mxr_client::download_attachment_to(
+    ) -> anyhow::Result<mxr_sdk::DownloadedAttachment> {
+        mxr_sdk::download_attachment_to(
             &mut self.conn,
             message_id,
             attachment_id,
@@ -53,7 +53,7 @@ impl IpcClient {
     }
 
     pub(crate) async fn from_connection(conn: IpcConnection) -> anyhow::Result<Self> {
-        let mut conn = conn.with_default_timeout(mxr_client::cli_request_timeout());
+        let mut conn = conn.with_default_timeout(mxr_sdk::cli_request_timeout());
         if crate::local_read::enabled() {
             conn.restrict_to_local_reads()
                 .await
@@ -76,7 +76,7 @@ impl IpcClient {
                 )),
                 other => anyhow::Error::new(other),
             })?
-            .with_default_timeout(mxr_client::cli_request_timeout());
+            .with_default_timeout(mxr_sdk::cli_request_timeout());
         Ok(Self {
             conn,
             workspace: None,
@@ -117,12 +117,7 @@ impl IpcClient {
             self.workspace.clone()
         };
         self.conn
-            .request_response_owned(
-                req,
-                owner.as_ref(),
-                |_| {},
-                mxr_client::cli_request_timeout(),
-            )
+            .request_response_owned(req, owner.as_ref(), |_| {}, mxr_sdk::cli_request_timeout())
             .await
             .map(crate::output::sanitize_response)
             .map_err(map_request_error)
@@ -161,7 +156,7 @@ impl IpcClient {
         &mut self,
         mutation: MutationCommand,
     ) -> anyhow::Result<ArchiveOperationData> {
-        let journal = mxr_client::ArchiveJournal::new(&mxr_config::data_dir())?;
+        let journal = mxr_sdk::ArchiveJournal::new(&mxr_config::data_dir())?;
         Ok(self.conn.preview_archive(&journal, mutation).await?)
     }
     pub async fn submit_archive(
@@ -169,7 +164,7 @@ impl IpcClient {
         operation: &ArchiveOperationData,
         wait: bool,
     ) -> anyhow::Result<ArchiveOperationData> {
-        let journal = mxr_client::ArchiveJournal::new(&mxr_config::data_dir())?;
+        let journal = mxr_sdk::ArchiveJournal::new(&mxr_config::data_dir())?;
         let accepted = self.conn.submit_archive(&journal, operation).await?;
         if wait {
             Ok(self.conn.wait_archive(accepted.identity).await?)
@@ -227,7 +222,7 @@ fn map_connect_error(error: ClientError) -> anyhow::Error {
     }
 }
 
-/// Map a `mxr-client` failure onto the `anyhow` messages the CLI has always
+/// Map a `mxr-sdk` failure onto the `anyhow` messages the CLI has always
 /// surfaced. Framing/decode errors keep the protocol-mismatch hint via
 /// [`describe_ipc_failure`]; a clean close keeps the upgrade-and-restart
 /// guidance.

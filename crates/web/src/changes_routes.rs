@@ -111,7 +111,7 @@ enum DrainOutcome {
 
 async fn run_sse_stream(
     socket_path: PathBuf,
-    mut stream_connection: mxr_client::IpcConnection,
+    mut stream_connection: mxr_sdk::IpcConnection,
     initial_since: Option<String>,
     heartbeat_interval: Duration,
     tx: mpsc::Sender<Bytes>,
@@ -217,7 +217,7 @@ async fn emit_direct_event(event: DaemonEvent, tx: &mpsc::Sender<Bytes>) -> bool
 }
 
 async fn drain_changes(
-    connection: &mut mxr_client::IpcConnection,
+    connection: &mut mxr_sdk::IpcConnection,
     initial_since: Option<String>,
     current_cursor: &mut Option<String>,
     tx: &mpsc::Sender<Bytes>,
@@ -269,7 +269,7 @@ async fn drain_changes(
 }
 
 async fn fetch_event_changes(
-    connection: &mut mxr_client::IpcConnection,
+    connection: &mut mxr_sdk::IpcConnection,
     since: Option<String>,
     limit: Option<u32>,
 ) -> Result<ChangesResponse, BridgeError> {

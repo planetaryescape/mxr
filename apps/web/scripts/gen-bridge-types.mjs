@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../../..");
-const target = resolve(repoRoot, "packages/mxr-client/src/generated.ts");
+const target = resolve(repoRoot, "sdks/typescript/src/generated.ts");
 
 console.info("[gen:types] building OpenAPI spec exporter…");
 const build = spawnSync(

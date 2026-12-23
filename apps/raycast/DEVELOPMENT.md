@@ -29,8 +29,8 @@ Using sample mail, press **⌘R** in Inbox. Type a reply, press **Esc** and chec
 
 ## Keep the clients in sync
 
-The extension calls mxr through [`mxr-client`](../../packages/mxr-client/README.md), linked from
-`packages/mxr-client`. The `dev`, `build`, `test` and `typecheck` scripts build the
+The extension calls mxr through [`mxr-sdk`](../../sdks/typescript/README.md), linked from
+`sdks/typescript`. The `dev`, `build`, `test` and `typecheck` scripts build the
 package first. Put each call in `src/bridge/` and run it through `bridge()`, which
 opens the selected mailbox with `connectMxr` and turns SDK errors into messages for people.
 It shares the web app’s quote folding, reply text regions and draft proofs.
@@ -43,7 +43,7 @@ to refresh `src/keymap.generated.json`.
 
 Raycast builds each extension on its own. The exporter copies the shared
 code, rewrites imports to work inside the extension and depends on the
-`mxr-client` version in this repo. Publish that version to npm first. Run it from the repo root with a new directory
+`mxr-sdk` version in this repo. Publish that version to npm first. Run it from the repo root with a new directory
 outside the checkout.
 
 ```sh

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publish the Rust SDK (mxr-client) and the crates it is built from.
+# Publish the Rust SDK (mxr-sdk) and the crates it is built from.
 #
 # Usage:
 #   scripts/publish_crates.sh --dry-run   # package and build, upload nothing
@@ -12,7 +12,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-crates=(mxr-core mxr-transport mxr-config mxr-protocol mxr-client)
+crates=(mxr-core mxr-transport mxr-config mxr-protocol mxr-sdk)
 
 dry_run=false
 if [[ "${1:-}" == "--dry-run" ]]; then
@@ -67,8 +67,11 @@ fi
 mkdir "${work}/src"
 git -C "${root}" ls-files -z | tar -C "${root}" --null -T - -cf - | tar -C "${work}/src" -xf -
 for crate in "${crates[@]}"; do
-  directory="${crate#mxr-}"
-  line="${crate} = { path = \"crates/${directory}\", version = \""
+  case "${crate}" in
+    mxr-sdk) rel_path="sdks/rust" ;;
+    *) rel_path="crates/${crate#mxr-}" ;;
+  esac
+  line="${crate} = { path = \"${rel_path}\", version = \""
   if ! grep -qF "${line}" "${work}/src/Cargo.toml"; then
     echo "Cargo.toml has no workspace dependency line for ${crate}" >&2
     exit 1

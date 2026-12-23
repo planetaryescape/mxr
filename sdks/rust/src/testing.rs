@@ -1,7 +1,7 @@
 //! A scripted daemon for testing an app built on [`Mxr`].
 //!
 //! ```
-//! use mxr_client::{ops, testing, Command, Reply};
+//! use mxr_sdk::{ops, testing, Command, Reply};
 //!
 //! # #[tokio::main(flavor = "current_thread")]
 //! # async fn main() {

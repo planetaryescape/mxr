@@ -200,8 +200,8 @@ jobs:
       - run: bash scripts/sdk_consumer_test.sh
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/target-cli/publish
-      - run: cargo test -p mxr-client --locked --doc --features test-util
-      - run: cargo clippy -p mxr-client --example inbox --locked -- -D warnings
+      - run: cargo test -p mxr-sdk --locked --doc --features test-util
+      - run: cargo clippy -p mxr-sdk --example inbox --locked -- -D warnings
 
   release-gates:
     name: Release Gate Scripts
@@ -444,8 +444,8 @@ jobs:
           path: target-cli/debug/mxr
           retention-days: 1
 
-  mxr-client:
-    name: TypeScript SDK (mxr-client)
+  mxr-sdk:
+    name: TypeScript SDK (mxr-sdk)
     runs-on: ubuntu-24.04
     needs: changes
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.expensive == 'true'
@@ -460,7 +460,7 @@ jobs:
         working-directory: apps/web
         run: npm ci --ignore-scripts
       - name: Build, typecheck, test, bundle, and lint package
-        run: bash scripts/check-mxr-client.sh
+        run: bash scripts/check-mxr-sdk.sh
 
   raycast:
     name: Raycast Typecheck and Tests

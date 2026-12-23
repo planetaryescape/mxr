@@ -23,9 +23,9 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "mxr-client": ["../../packages/mxr-client/src/index.ts"],
-      "mxr-client/node": ["../../packages/mxr-client/src/node.ts"],
-      "mxr-client/generated": ["../../packages/mxr-client/src/generated.ts"]
+      "mxr-sdk": ["../../sdks/typescript/src/index.ts"],
+      "mxr-sdk/node": ["../../sdks/typescript/src/node.ts"],
+      "mxr-sdk/generated": ["../../sdks/typescript/src/generated.ts"]
     }
   },
   "include": ["src", "vite.config.ts", "vitest.config.ts", "playwright.config.ts", "e2e"],

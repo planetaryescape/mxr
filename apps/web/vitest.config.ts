@@ -18,14 +18,14 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
-      "mxr-client/generated": fileURLToPath(
-        new URL("../../packages/mxr-client/src/generated.ts", import.meta.url),
+      "mxr-sdk/generated": fileURLToPath(
+        new URL("../../sdks/typescript/src/generated.ts", import.meta.url),
       ),
-      "mxr-client/node": fileURLToPath(
-        new URL("../../packages/mxr-client/src/node.ts", import.meta.url),
+      "mxr-sdk/node": fileURLToPath(
+        new URL("../../sdks/typescript/src/node.ts", import.meta.url),
       ),
-      "mxr-client": fileURLToPath(
-        new URL("../../packages/mxr-client/src/index.ts", import.meta.url),
+      "mxr-sdk": fileURLToPath(
+        new URL("../../sdks/typescript/src/index.ts", import.meta.url),
       ),
     },
   },

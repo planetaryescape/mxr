@@ -106,7 +106,7 @@ impl App {
 
     pub(crate) fn finish_identity_write(
         &mut self,
-        result: Option<&mxr_client::types::AccountOperationResult>,
+        result: Option<&mxr_sdk::types::AccountOperationResult>,
     ) {
         let Some(editor) = self.accounts.page.identity_editor.as_mut() else {
             return;
@@ -134,7 +134,7 @@ impl App {
     }
 }
 
-fn step_detail(result: &mxr_client::types::AccountOperationResult) -> String {
+fn step_detail(result: &mxr_sdk::types::AccountOperationResult) -> String {
     [&result.save, &result.auth, &result.sync, &result.send]
         .into_iter()
         .flatten()
@@ -191,11 +191,11 @@ mod tests {
             "first Enter is a dry run"
         );
         app.accounts.pending_identity = None;
-        app.finish_identity_write(Some(&mxr_client::types::AccountOperationResult {
+        app.finish_identity_write(Some(&mxr_sdk::types::AccountOperationResult {
             ok: true,
             saved: false,
             summary: "Would set identity".into(),
-            save: Some(mxr_client::types::AccountOperationStep {
+            save: Some(mxr_sdk::types::AccountOperationStep {
                 ok: true,
                 detail: "Would set identity for account 'work' (sky, W).".into(),
             }),
@@ -234,11 +234,11 @@ mod tests {
         let mut app = App::new();
         app.accounts.page.identity_editor = Some(editor(AccountColor::Sky, "W"));
         press(&mut app, KeyCode::Enter);
-        app.finish_identity_write(Some(&mxr_client::types::AccountOperationResult {
+        app.finish_identity_write(Some(&mxr_sdk::types::AccountOperationResult {
             ok: false,
             saved: false,
             summary: "Failed to set identity".into(),
-            save: Some(mxr_client::types::AccountOperationStep {
+            save: Some(mxr_sdk::types::AccountOperationStep {
                 ok: false,
                 detail: "tag 'W' is already held by account 'home'".into(),
             }),

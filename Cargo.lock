@@ -4974,7 +4974,6 @@ dependencies = [
  "mxr-assistant",
  "mxr-async-imap",
  "mxr-cli",
- "mxr-client",
  "mxr-compose",
  "mxr-composer",
  "mxr-config",
@@ -5003,6 +5002,7 @@ dependencies = [
  "mxr-relationship",
  "mxr-rules",
  "mxr-safety",
+ "mxr-sdk",
  "mxr-search",
  "mxr-semantic",
  "mxr-store",
@@ -5122,7 +5122,6 @@ dependencies = [
  "htmlescape",
  "inquire",
  "libc",
- "mxr-client",
  "mxr-compose",
  "mxr-composer",
  "mxr-config",
@@ -5138,6 +5137,7 @@ dependencies = [
  "mxr-reader",
  "mxr-reading",
  "mxr-rules",
+ "mxr-sdk",
  "mxr-search",
  "mxr-store",
  "mxr-todo",
@@ -5162,34 +5162,6 @@ dependencies = [
  "url",
  "uuid",
  "which",
-]
-
-[[package]]
-name = "mxr-client"
-version = "0.6.368"
-dependencies = [
- "anyhow",
- "async-trait",
- "base16ct",
- "base64 0.23.1",
- "chrono",
- "futures",
- "mxr-config",
- "mxr-core",
- "mxr-protocol",
- "mxr-transport",
- "reqwest 0.13.5",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "temp-env",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "toml",
- "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -5404,11 +5376,11 @@ dependencies = [
  "async-trait",
  "base64 0.23.1",
  "chrono",
- "mxr-client",
  "mxr-config",
  "mxr-core",
  "mxr-mail-parse",
  "mxr-protocol",
+ "mxr-sdk",
  "rmcp",
  "schemars 1.2.3",
  "serde",
@@ -5725,6 +5697,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "mxr-sdk"
+version = "0.6.368"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base16ct",
+ "base64 0.23.1",
+ "chrono",
+ "futures",
+ "mxr-config",
+ "mxr-core",
+ "mxr-protocol",
+ "mxr-transport",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "temp-env",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "mxr-search"
 version = "0.6.368"
 dependencies = [
@@ -5871,7 +5871,6 @@ dependencies = [
  "htmlescape",
  "image",
  "insta",
- "mxr-client",
  "mxr-compose",
  "mxr-config",
  "mxr-core",
@@ -5879,6 +5878,7 @@ dependencies = [
  "mxr-keymap",
  "mxr-mail-parse",
  "mxr-reader",
+ "mxr-sdk",
  "mxr-test-support",
  "nix 0.31.3",
  "nucleo",
@@ -5927,12 +5927,12 @@ dependencies = [
  "include_dir",
  "insta",
  "mime_guess",
- "mxr-client",
  "mxr-compose",
  "mxr-config",
  "mxr-core",
  "mxr-mail-parse",
  "mxr-protocol",
+ "mxr-sdk",
  "nix 0.31.3",
  "qrcode",
  "reqwest 0.13.5",

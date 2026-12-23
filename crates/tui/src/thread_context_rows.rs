@@ -1,5 +1,5 @@
 use chrono::{DateTime, Local, Utc};
-use mxr_client::types::{
+use mxr_sdk::types::{
     AiLocalityData, AiProvenanceData, AiSourceData, ThreadContextData, ThreadCounterpartyData,
     ThreadGistData, ThreadGistStatusData,
 };
@@ -217,11 +217,11 @@ fn day_label(when: DateTime<Utc>, now: DateTime<Utc>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_client::types::{
+    use mxr_core::id::{AccountId, MessageId, ThreadId};
+    use mxr_sdk::types::{
         CommitmentData, CommitmentDirectionData, CommitmentStatusData, OwedReplyHereData,
         ThreadPromiseData,
     };
-    use mxr_core::id::{AccountId, MessageId, ThreadId};
 
     fn facts() -> ThreadContextData {
         let thread_id = ThreadId::new();

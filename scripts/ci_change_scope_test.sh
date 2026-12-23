@@ -147,8 +147,14 @@ commit_all 'Raycast extension change'
 assert_scope pull_request "$baseline" HEAD false true false false false
 
 reset_fixture
-mkdir -p packages/mxr-client/src
-echo sdk >packages/mxr-client/src/client.ts
+mkdir -p sdks/rust/src
+echo rust >sdks/rust/src/lib.rs
+commit_all 'Rust SDK change'
+assert_scope pull_request "$baseline" HEAD true false false false false
+
+reset_fixture
+mkdir -p sdks/typescript/src
+echo sdk >sdks/typescript/src/client.ts
 commit_all 'TypeScript SDK change'
 assert_scope pull_request "$baseline" HEAD false true false false false
 
@@ -220,11 +226,11 @@ write_release_files() {
   printf '# generated\nversion = 4\n\n[[package]]\nname = "mxr"\nversion = "%s"\ndependencies = [\n "mxr-core",\n "serde",\n]\n\n[[package]]\nname = "mxr-core"\nversion = "%s"\n\n[[package]]\nname = "serde"\nversion = "%s"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "%s"\n' \
     "$version" "$version" "$serde_version" "$serde_checksum" >Cargo.lock
   printf '{\n  ".": "%s"\n}\n' "$version" >.release-please-manifest.json
-  mkdir -p site/public packages/mxr-client
+  mkdir -p site/public sdks/typescript
   printf '{\n  "info": {\n    "version": "%s"\n  }\n}\n' "$version" >site/public/openapi.json
   echo "## $version" >>CHANGELOG.md
-  printf '{\n  "name": "mxr-client",\n  "version": "%s"\n}\n' "$version" >packages/mxr-client/package.json
-  echo "## $version" >>packages/mxr-client/CHANGELOG.md
+  printf '{\n  "name": "mxr-sdk",\n  "version": "%s"\n}\n' "$version" >sdks/typescript/package.json
+  echo "## $version" >>sdks/typescript/CHANGELOG.md
 }
 
 reset_fixture
@@ -252,7 +258,7 @@ assert_scope push "$release_base" HEAD true false false true false false
 # the web suites, including Raycast.
 git reset -q --hard "$release_base"
 write_release_files 0.6.2 1.0.1 aaaa
-printf '{\n  "name": "mxr-client",\n  "version": "0.6.2",\n  "description": "changed"\n}\n' >packages/mxr-client/package.json
+printf '{\n  "name": "mxr-sdk",\n  "version": "0.6.2",\n  "description": "changed"\n}\n' >sdks/typescript/package.json
 commit_all 'chore(main): release 0.6.2'
 assert_scope push "$release_base" HEAD false true false true false false
 

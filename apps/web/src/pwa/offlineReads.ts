@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "mxr-client";
+import { PROTOCOL_VERSION } from "mxr-sdk";
 
 export const OFFLINE_MAIL_CACHE = `mxr-opened-mail-v1-ipc${PROTOCOL_VERSION}`;
 export const OFFLINE_HEADER = "x-mxr-offline";

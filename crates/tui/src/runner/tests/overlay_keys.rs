@@ -5,8 +5,8 @@ use crate::app::{
     PendingBulkConfirm, PendingUnsubscribeConfirm, ReplyLaterPromptState, SavedSearchFormField,
     SavedSearchFormState, TodoPromptKind, TodoPromptState,
 };
-use mxr_client::types::SenderKindData;
-use mxr_client::{ops, Command};
+use mxr_sdk::types::SenderKindData;
+use mxr_sdk::{ops, Command};
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 use std::collections::BTreeMap;
@@ -185,7 +185,7 @@ fn move_menu(app: &mut App, sender_only: bool, new_sender: bool) {
         sender_only,
         not_sure: false,
         current: None,
-        new_sender: new_sender.then(|| mxr_client::types::ScreenerQuestionData {
+        new_sender: new_sender.then(|| mxr_sdk::types::ScreenerQuestionData {
             account_id: AccountId::new(),
             sender_email: "maya@example.com".into(),
             question: "New sender. Keep in Messages?".into(),
@@ -196,7 +196,7 @@ fn move_menu(app: &mut App, sender_only: bool, new_sender: bool) {
                 (SenderKindData::ScreenedOut, "Block"),
             ]
             .into_iter()
-            .map(|(kind, label)| mxr_client::types::ScreenerChoiceData {
+            .map(|(kind, label)| mxr_sdk::types::ScreenerChoiceData {
                 kind,
                 label: label.into(),
             })
@@ -224,9 +224,9 @@ fn sender_kind_picker(app: &mut App) {
         account_id: AccountId::new(),
         sender_email: "news@example.com".into(),
         display: "News".into(),
-        current: mxr_client::types::MailKindData {
+        current: mxr_sdk::types::MailKindData {
             kind: SenderKindData::Reading,
-            rule: mxr_client::types::KindRuleData::ListUnsubscribe,
+            rule: mxr_sdk::types::KindRuleData::ListUnsubscribe,
             reason: "a list".into(),
             corrected: false,
         },
@@ -373,7 +373,7 @@ fn blocked_send_review(app: &mut App) {
         checked_at: None,
     });
     pending.override_token = Some("token".into());
-    pending.suggested_collaborators = vec![mxr_client::types::SuggestedRecipientData {
+    pending.suggested_collaborators = vec![mxr_sdk::types::SuggestedRecipientData {
         email: "ana@example.com".into(),
         display_name: None,
         reason: "often copied".into(),
@@ -452,7 +452,7 @@ fn compose_picker(app: &mut App) {
 
 fn model_picker(app: &mut App) {
     *app = inbox();
-    let choice = |id: &str| mxr_client::types::ModelChoiceData {
+    let choice = |id: &str| mxr_sdk::types::ModelChoiceData {
         id: id.into(),
         label: id.into(),
         cloud: true,
@@ -461,7 +461,7 @@ fn model_picker(app: &mut App) {
         unavailable_reason: None,
     };
     app.compose.model_picker = Some(crate::app::ComposeModelPicker {
-        choices: mxr_client::types::AssistantModelsData {
+        choices: mxr_sdk::types::AssistantModelsData {
             current: None,
             choices: vec![choice("luna"), choice("sol")],
         },
@@ -611,7 +611,7 @@ fn arrivals_list(app: &mut App) {
     let now = chrono::DateTime::parse_from_rfc3339("2026-01-05T09:00:00Z")
         .expect("a valid time")
         .with_timezone(&chrono::Utc);
-    let item = |subject: &str| mxr_client::types::ArrivalItemData {
+    let item = |subject: &str| mxr_sdk::types::ArrivalItemData {
         account_id: AccountId::new(),
         message_id: MessageId::new(),
         thread_id: ThreadId::new(),
@@ -620,8 +620,8 @@ fn arrivals_list(app: &mut App) {
         subject: subject.into(),
         date: now,
         first_seen_at: now,
-        arrived_in: mxr_client::types::ArrivalBucketData::Messages,
-        bucket: mxr_client::types::ArrivalBucketData::Messages,
+        arrived_in: mxr_sdk::types::ArrivalBucketData::Messages,
+        bucket: mxr_sdk::types::ArrivalBucketData::Messages,
         reason: None,
         chip: "→ Messages · from a person".into(),
         moved: false,
@@ -633,9 +633,9 @@ fn arrivals_list(app: &mut App) {
     app.mailbox.trust.arrivals_list = Some(crate::app::ArrivalsListState {
         since: now,
         until: now,
-        buckets: vec![mxr_client::types::ArrivalBucketData::Messages],
+        buckets: vec![mxr_sdk::types::ArrivalBucketData::Messages],
         bucket: None,
-        list: Some(mxr_client::types::ArrivalListData {
+        list: Some(mxr_sdk::types::ArrivalListData {
             since: now,
             until: now,
             bucket: None,
@@ -683,10 +683,10 @@ fn identity_editor(app: &mut App) {
 
 fn auth_session(app: &mut App) {
     accounts_screen(app);
-    app.accounts.page.active_auth_session = Some(mxr_client::types::AuthSessionData {
-        session_id: mxr_client::types::AuthSessionId("probe".into()),
-        state: mxr_client::types::AuthSessionStateData::WaitingForUser,
-        flow: mxr_client::types::AuthFlowData::Device,
+    app.accounts.page.active_auth_session = Some(mxr_sdk::types::AuthSessionData {
+        session_id: mxr_sdk::types::AuthSessionId("probe".into()),
+        state: mxr_sdk::types::AuthSessionStateData::WaitingForUser,
+        flow: mxr_sdk::types::AuthFlowData::Device,
         account_key: "work".into(),
         auth_url: None,
         user_code: Some("ABC-DEF".into()),
@@ -699,10 +699,10 @@ fn auth_session(app: &mut App) {
 }
 
 fn assistant_history(app: &mut App) {
-    let summary = |id: &str, title: &str| mxr_client::types::AssistantConversationSummaryData {
+    let summary = |id: &str, title: &str| mxr_sdk::types::AssistantConversationSummaryData {
         id: id.into(),
         title: title.into(),
-        status: mxr_client::types::AssistantStatusData::Idle,
+        status: mxr_sdk::types::AssistantStatusData::Idle,
         last_outcome: None,
         created_at: 0,
         updated_at: 0,

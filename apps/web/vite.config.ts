@@ -7,7 +7,7 @@ import { visualizer } from "rollup-plugin-visualizer";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
-import { resolveLocalBridgeUrlSync } from "../../packages/mxr-client/src/discovery.ts";
+import { resolveLocalBridgeUrlSync } from "../../sdks/typescript/src/discovery.ts";
 import { mxrVersion } from "./scripts/mxr-version";
 import { keymapModules } from "./src/lib/actions/keymapPlugin";
 import { pwaOptions } from "./src/lib/pwaConfig";
@@ -43,14 +43,14 @@ export default defineConfig(({ command }) => ({
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
-      "mxr-client/generated": fileURLToPath(
-        new URL("../../packages/mxr-client/src/generated.ts", import.meta.url),
+      "mxr-sdk/generated": fileURLToPath(
+        new URL("../../sdks/typescript/src/generated.ts", import.meta.url),
       ),
-      "mxr-client/node": fileURLToPath(
-        new URL("../../packages/mxr-client/src/node.ts", import.meta.url),
+      "mxr-sdk/node": fileURLToPath(
+        new URL("../../sdks/typescript/src/node.ts", import.meta.url),
       ),
-      "mxr-client": fileURLToPath(
-        new URL("../../packages/mxr-client/src/index.ts", import.meta.url),
+      "mxr-sdk": fileURLToPath(
+        new URL("../../sdks/typescript/src/index.ts", import.meta.url),
       ),
     },
   },

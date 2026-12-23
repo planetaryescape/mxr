@@ -1,9 +1,9 @@
 use chrono::{DateTime, Utc};
-use mxr_client::types::{
+use mxr_core::id::MessageId;
+use mxr_sdk::types::{
     ArrivalBucketData, ArrivalItemData, ArrivalListData, ModeKindData, ScreenerQuestionData,
     SenderKindData,
 };
-use mxr_core::id::MessageId;
 use std::collections::{HashMap, HashSet};
 
 pub const CHIP_BATCH: usize = 200;

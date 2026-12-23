@@ -10,15 +10,15 @@ mod service_takeover;
 
 use crate::cli_error::CliError;
 use crate::ipc_client::IpcClient;
-use mxr_client::daemon_process::{
+pub(crate) use mxr_protocol::classify_health;
+use mxr_protocol::{Request, Response, ResponseData};
+use mxr_sdk::daemon_process::{
     clear_daemon_pid_file, daemon_identity_file_path, daemon_pid_file_path, normalize_profile_path,
     read_daemon_identity_file, read_daemon_pid_file, write_identity_record, DaemonIdentity,
 };
-pub(crate) use mxr_client::daemon_process::{
+pub(crate) use mxr_sdk::daemon_process::{
     inspect_socket_state, resolve_daemon_addr, resolve_daemon_socket, SocketState,
 };
-pub(crate) use mxr_protocol::classify_health;
-use mxr_protocol::{Request, Response, ResponseData};
 use nix::errno::Errno;
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
@@ -62,8 +62,8 @@ pub(crate) fn resolve_daemon_socket_unix_only() -> anyhow::Result<PathBuf> {
 /// `MXR_DAEMON_TOKEN` > token file); `cmd://` spawns the command and pipes its
 /// stdio (SSH / container bridges). Token/cmd transports do not autostart a
 /// local daemon.
-pub(crate) fn selected_daemon_target() -> anyhow::Result<mxr_client::SelectedDaemonTarget> {
-    mxr_client::SelectedDaemonTarget::resolve(mxr_config::socket_path(), || {
+pub(crate) fn selected_daemon_target() -> anyhow::Result<mxr_sdk::SelectedDaemonTarget> {
+    mxr_sdk::SelectedDaemonTarget::resolve(mxr_config::socket_path(), || {
         mxr_config::resolve_daemon_token(false).map_err(std::io::Error::other)
     })
     .map_err(anyhow::Error::new)
@@ -142,7 +142,7 @@ pub async fn ensure_daemon_running() -> anyhow::Result<()> {
     }
     anyhow::ensure!(!crate::commands::serve::daemon_desired_stopped()?,"This hosted daemon was explicitly stopped. Run `mxr serve start --confirm` to resume hosting or `mxr daemon` to start only the local owner; client reconnects cannot reverse the stopped state");
     let sock_path = resolve_daemon_socket()?;
-    let autostart_enabled = mxr_client::daemon_autostart_enabled();
+    let autostart_enabled = mxr_sdk::daemon_autostart_enabled();
 
     let socket_state = inspect_socket_state(&sock_path).await;
     if matches!(socket_state, SocketState::Reachable) {
@@ -155,7 +155,7 @@ pub async fn ensure_daemon_running() -> anyhow::Result<()> {
     if !autostart_enabled {
         return Err(CliError::daemon_unavailable(format!(
             "{} ({})",
-            mxr_client::daemon_autostart_disabled_message(),
+            mxr_sdk::daemon_autostart_disabled_message(),
             sock_path.display()
         )));
     }
@@ -191,7 +191,7 @@ async fn ensure_supervised_daemon_compatible(sock_path: &std::path::Path) -> any
         .map_err(|error| {
             CliError::daemon_unavailable(format!(
                 "{} ({}) — daemon status failed: {error}",
-                mxr_client::daemon_autostart_disabled_message(),
+                mxr_sdk::daemon_autostart_disabled_message(),
                 sock_path.display()
             ))
         })?;
@@ -276,7 +276,7 @@ pub(crate) fn daemon_requires_restart(
     daemon_version: Option<&str>,
     daemon_build_id: Option<&str>,
 ) -> bool {
-    !mxr_client::daemon_matches_current_binary(protocol_version, daemon_version, daemon_build_id)
+    !mxr_sdk::daemon_matches_current_binary(protocol_version, daemon_version, daemon_build_id)
 }
 
 pub(crate) fn process_is_alive(pid: u32) -> bool {
@@ -321,7 +321,7 @@ impl VerifiedDaemon {
         Self {
             pid,
             evidence,
-            started_at: mxr_client::process_probe::start_time(pid),
+            started_at: mxr_sdk::process_probe::start_time(pid),
         }
     }
 
@@ -338,9 +338,9 @@ impl VerifiedDaemon {
         Self::still_the_same_process(
             self.started_at.as_deref(),
             self.evidence,
-            mxr_client::process_probe::start_time(self.pid).as_deref(),
+            mxr_sdk::process_probe::start_time(self.pid).as_deref(),
             || {
-                mxr_client::process_probe::command_words(self.pid)
+                mxr_sdk::process_probe::command_words(self.pid)
                     .map(|words| command_runs_a_daemon(&words))
             },
             || process_runs_our_profile(self.pid),
@@ -481,9 +481,9 @@ fn pid_file_still_names_our_daemon(pid: u32) -> bool {
     pid_file_verdict(
         pid,
         record,
-        || mxr_client::process_probe::start_time(pid),
+        || mxr_sdk::process_probe::start_time(pid),
         || {
-            mxr_client::process_probe::command_words(pid).map(|words| {
+            mxr_sdk::process_probe::command_words(pid).map(|words| {
                 command_runs_a_daemon(&words)
                     && !command_names_another_instance(&words, &mxr_config::app_instance_name())
             })
@@ -563,12 +563,12 @@ fn fallback_live_daemon_pid_without_pid_file() -> Option<u32> {
     let current_exe = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
     let current_instance = mxr_config::app_instance_name();
 
-    let commands = mxr_client::process_probe::all_command_lines()?
+    let commands = mxr_sdk::process_probe::all_command_lines()?
         .into_iter()
         .filter(|(_, command)| command.split_whitespace().any(|word| word == "daemon"));
     #[cfg(target_os = "linux")]
     let commands =
-        commands.filter_map(|(pid, _)| Some((pid, mxr_client::process_probe::command_words(pid)?)));
+        commands.filter_map(|(pid, _)| Some((pid, mxr_sdk::process_probe::command_words(pid)?)));
     #[cfg(not(target_os = "linux"))]
     let commands =
         commands.map(|(pid, line)| (pid, line.split_whitespace().map(str::to_owned).collect()));
@@ -621,10 +621,10 @@ fn scan_daemon_processes(
                 return None;
             }
             let exe = words.first()?;
-            let matches = mxr_client::process_probe::exe_is(exe, our_exe)
+            let matches = mxr_sdk::process_probe::exe_is(exe, our_exe)
                 || launcher
                     .as_ref()
-                    .is_some_and(|launcher| mxr_client::process_probe::exe_is(exe, launcher));
+                    .is_some_and(|launcher| mxr_sdk::process_probe::exe_is(exe, launcher));
             matches.then_some(pid)
         })
         .collect()
@@ -651,13 +651,13 @@ const PROFILE_ENV_KEYS: &[&str] = &[
 /// match and a `SIGTERM`, so a probe that cannot answer must not be read as
 /// agreement.
 fn process_runs_our_profile(pid: u32) -> bool {
-    mxr_client::process_probe::environment(pid)
+    mxr_sdk::process_probe::environment(pid)
         .is_some_and(|environment| environment_selects_our_profile(&environment))
 }
 
 fn environment_selects_our_profile(environment: &[String]) -> bool {
     PROFILE_ENV_KEYS.iter().all(|key| {
-        mxr_client::process_probe::environment_value(environment, key)
+        mxr_sdk::process_probe::environment_value(environment, key)
             == std::env::var(key).ok().as_deref()
     })
 }
@@ -918,7 +918,7 @@ async fn fetch_daemon_status_snapshot_from_path(
 ) -> anyhow::Result<DaemonStatusSnapshot> {
     let (_, identity) = tokio::time::timeout(
         timeout,
-        mxr_client::IpcConnection::connect_with_identity(sock_path, mxr_protocol::ClientKind::Cli),
+        mxr_sdk::IpcConnection::connect_with_identity(sock_path, mxr_protocol::ClientKind::Cli),
     )
     .await
     .map_err(|_| {
@@ -929,7 +929,7 @@ async fn fetch_daemon_status_snapshot_from_path(
         )
     })?
     .map_err(|error| match error {
-        mxr_client::ClientError::Connect { path, source } => CliError::daemon_unavailable(format!(
+        mxr_sdk::ClientError::Connect { path, source } => CliError::daemon_unavailable(format!(
             "Cannot connect to daemon at {}: {}. Is the daemon running? Try: mxr daemon",
             path.display(),
             source
@@ -1037,7 +1037,7 @@ async fn restart_through_service_manager(
         let present_owner = crate::service_manager::service_owning(old_pid);
         let identity = read_daemon_identity_file();
         let record = identity.as_ref().map(|identity| (identity, identity.describes_our_profile()));
-        let started_at = mxr_client::process_probe::start_time(old_pid);
+        let started_at = mxr_sdk::process_probe::start_time(old_pid);
         anyhow::ensure!(
             managed_restart_is_verified(
                 old_pid, record, started_at.as_deref(), &restart_owner, present_owner.as_ref()
@@ -1256,11 +1256,11 @@ fn detach_daemon_child(_command: &mut std::process::Command) {}
 mod tests {
     use super::{daemon_requires_restart, daemon_responds_to_status};
     use futures::{SinkExt, StreamExt};
-    use mxr_client::current_daemon_build_id as current_build_id;
     use mxr_core::RemoteSecret;
     use mxr_protocol::{
         IpcCodec, IpcMessage, IpcPayload, Response, ResponseData, IPC_PROTOCOL_VERSION,
     };
+    use mxr_sdk::current_daemon_build_id as current_build_id;
     use std::time::Duration;
     use tokio::net::UnixListener;
     use tokio_util::codec::Framed;

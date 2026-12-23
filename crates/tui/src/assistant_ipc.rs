@@ -2,7 +2,7 @@ use crate::app::App;
 use crate::async_result::AsyncResult;
 use crate::ipc::ipc_call;
 use crate::runtime::{submit_task, AsyncResultTask};
-use mxr_client::Mxr;
+use mxr_sdk::Mxr;
 use tokio::sync::mpsc;
 
 pub(crate) fn spawn_assistant_requests(

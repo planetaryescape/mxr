@@ -5,9 +5,9 @@
 //! back:
 //!
 //! ```no_run
-//! use mxr_client::{ops, Mxr};
+//! use mxr_sdk::{ops, Mxr};
 //!
-//! # async fn demo(mxr: Mxr) -> Result<(), mxr_client::Error> {
+//! # async fn demo(mxr: Mxr) -> Result<(), mxr_sdk::Error> {
 //! let found = mxr.call(ops::Search::new("from:alice is:unread").limit(20)).await?;
 //! println!("{} messages", found.results.len());
 //! # Ok(())

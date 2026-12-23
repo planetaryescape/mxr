@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use mxr_client::Command;
 use mxr_core::id::MessageId;
 use mxr_core::types::MessageFlags;
 use mxr_core::Envelope;
+use mxr_sdk::Command;
 
 use super::MutationEffect;
 
@@ -43,7 +43,7 @@ impl MutationIdGenerator {
 
 #[derive(Debug, Clone)]
 pub struct QueuedMutation {
-    pub expected_workspace: Option<mxr_client::types::ArchiveWorkspaceData>,
+    pub expected_workspace: Option<mxr_sdk::types::ArchiveWorkspaceData>,
     pub id: MutationId,
     pub request: Command,
     pub effect: MutationEffect,

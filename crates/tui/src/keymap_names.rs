@@ -1,8 +1,8 @@
 use crate::action::{Action, PatternKind};
 use crate::app::AnalyticsView;
-use mxr_client::types::CalendarInviteActionData as Invite;
-use mxr_client::types::{ModeKindData as Mode, SenderKindData as Kind};
 use mxr_core::types::SemanticProfile;
+use mxr_sdk::types::CalendarInviteActionData as Invite;
+use mxr_sdk::types::{ModeKindData as Mode, SenderKindData as Kind};
 
 pub(crate) fn action_named(name: &str) -> Option<Action> {
     Some(match name {

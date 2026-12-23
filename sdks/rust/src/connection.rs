@@ -164,7 +164,7 @@ impl DaemonIdentity {
 
 /// Resolve `MXR_DAEMON_ADDR` to a Unix socket path for unix-only clients. Thin
 /// wrapper over [`TransportAddr::resolve_unix_socket`] so callers depend only on
-/// `mxr-client`.
+/// `mxr-sdk`.
 pub fn resolve_unix_socket(
     default_socket: std::path::PathBuf,
 ) -> Result<std::path::PathBuf, TransportError> {

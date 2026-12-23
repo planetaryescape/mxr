@@ -26,7 +26,7 @@ fn cli_build_id() -> String {
     let binary = env!("CARGO_BIN_EXE_mxr-runtime");
     #[cfg(not(all(target_os = "linux", feature = "split-runtime")))]
     let binary = MXR_BIN;
-    mxr_client::daemon_build_id_for(binary.into())
+    mxr_sdk::daemon_build_id_for(binary.into())
 }
 
 fn status() -> ResponseData {

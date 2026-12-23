@@ -19,13 +19,13 @@ in `[bridge]`). The spec is authenticated like the rest of the bridge API. It
 covers every local `/api/v1` route with typed parameters, request bodies, and
 narrowed response schemas. It marks `X-Mxr-Workspace` as required on the routes
 that need it, and includes `/api/v1/remote/ready`, which only a paired host serves. The web app and Raycast extension use the
-zero-dependency TypeScript client under `packages/mxr-client`, generated from
+zero-dependency TypeScript client under `sdks/typescript`, generated from
 this spec via `openapi-typescript`. Use the route tables below for operational
 detail.
 
 The [API route inventory](/reference/api-explorer/) reads the website's
 [`/openapi.json`](/openapi.json) download. OpenAPI CI checks both that
-checked-in export and `packages/mxr-client/src/generated.ts` against `mxr-web`.
+checked-in export and `sdks/typescript/src/generated.ts` against `mxr-web`.
 A daemon's `/api/v1/openapi.json` describes its installed version, which may
 differ from the website.
 
@@ -796,7 +796,7 @@ token.
 
 Connect a WebSocket to `/api/v1/events` or an SSE stream to `/api/v1/events/stream`
 and you'll receive a JSON event per daemon update. The TypeScript shapes are in
-`packages/mxr-client/src/events.ts` (`DaemonEvent`) and `packages/mxr-client/src/generated.ts`. Common ones:
+`sdks/typescript/src/events.ts` (`DaemonEvent`) and `sdks/typescript/src/generated.ts`. Common ones:
 
 - `MutationCompleted` — your last mutation landed (or rolled back)
 - `SyncStarted` / `SyncFinished`
@@ -817,21 +817,21 @@ websocat -H "Authorization: Bearer $MXR_TOKEN" \
   ws://mxr.localhost:$MXR_PORT/api/v1/events
 ```
 
-## TypeScript client (`mxr-client`)
+## TypeScript client (`mxr-sdk`)
 
 ```bash
-npm install mxr-client
+npm install mxr-sdk
 ```
 
-Install [`mxr-client`](https://www.npmjs.com/package/mxr-client) (source in
-`packages/mxr-client`), the zero-dependency TypeScript client used by both the
+Install [`mxr-sdk`](https://www.npmjs.com/package/mxr-sdk) (source in
+`sdks/typescript`), the zero-dependency TypeScript client used by both the
 web app and the Raycast extension. Its root export is runtime-agnostic
 (browser, Bun, Deno and Node). Its `/node` export opens the mailbox that the mxr
 CLI uses, which is the daemon on this machine or the host you paired with
 `mxr connect`:
 
 ```ts
-import { connectMxr } from "mxr-client/node";
+import { connectMxr } from "mxr-sdk/node";
 
 const { client: mxr } = await connectMxr();
 const results = await mxr.get("/api/v1/mail/search", {

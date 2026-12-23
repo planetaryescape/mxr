@@ -6,11 +6,15 @@ on:
       - main
     paths:
       - "packages/**"
+      - "sdks/typescript/**"
+      - "scripts/check-mxr-sdk.sh"
       - ".github/workflows/packages-ci.yml"
       - ".github/workflows/publish-packages.yml"
   pull_request:
     paths:
       - "packages/**"
+      - "sdks/typescript/**"
+      - "scripts/check-mxr-sdk.sh"
       - ".github/workflows/packages-ci.yml"
       - ".github/workflows/publish-packages.yml"
   workflow_dispatch:
@@ -32,7 +36,7 @@ jobs:
     outputs:
       packages: ${{ steps.scope.outputs.packages }}
       has_packages: ${{ steps.scope.outputs.has_packages }}
-      has_mxr_client: ${{ steps.scope.outputs.has_mxr_client }}
+      has_mxr_sdk: ${{ steps.scope.outputs.has_mxr_sdk }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,7 +68,7 @@ jobs:
 
           if event == "workflow_dispatch" or not base or set(base) == {"0"}:
               selected = all_pkgs
-              has_mxr_client = Path("packages/mxr-client/package.json").is_file()
+              has_mxr_sdk = Path("sdks/typescript/package.json").is_file()
           else:
               diff = subprocess.check_output(
                   ["git", "diff", "--name-only", base, head], text=True
@@ -77,7 +81,7 @@ jobs:
                   for p in diff
               ):
                   selected = all_pkgs
-                  has_mxr_client = Path("packages/mxr-client/package.json").is_file()
+                  has_mxr_sdk = Path("sdks/typescript/package.json").is_file()
               else:
                   touched = {
                       p.split("/")[1]
@@ -85,11 +89,14 @@ jobs:
                       if p.startswith("packages/") and len(p.split("/")) >= 3
                   }
                   selected = [pkg for pkg in all_pkgs if pkg in touched]
-                  has_mxr_client = "mxr-client" in touched
+                  has_mxr_sdk = any(
+                      p.startswith("sdks/typescript/") or p == "scripts/check-mxr-sdk.sh"
+                      for p in diff
+                  )
 
           print(f"packages={json.dumps(selected)}")
           print(f"has_packages={'true' if selected else 'false'}")
-          print(f"has_mxr_client={'true' if has_mxr_client else 'false'}")
+          print(f"has_mxr_sdk={'true' if has_mxr_sdk else 'false'}")
           PY
 
   check:
@@ -124,10 +131,10 @@ jobs:
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo publish --dry-run --locked
 
-  check-mxr-client:
-    name: Check (mxr-client)
+  check-mxr-sdk:
+    name: Check (mxr-sdk)
     needs: detect
-    if: needs.detect.outputs.has_mxr_client == 'true'
+    if: needs.detect.outputs.has_mxr_sdk == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -142,4 +149,4 @@ jobs:
         working-directory: apps/web
         run: npm ci --ignore-scripts
       - name: Build, typecheck, test, bundle, and lint package
-        run: bash scripts/check-mxr-client.sh
+        run: bash scripts/check-mxr-sdk.sh

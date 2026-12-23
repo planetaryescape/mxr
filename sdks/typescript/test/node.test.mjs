@@ -16,7 +16,7 @@ import {
 } from "../dist/node.js";
 
 test("discoverLocalBridge reads port and token files from explicit configDir", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mxr-client-node-"));
+  const dir = mkdtempSync(join(tmpdir(), "mxr-sdk-node-"));
   try {
     writeFileSync(join(dir, "bridge-port"), "43123\n");
     writeFileSync(join(dir, "bridge-token"), "disk-token-123\n", { mode: 0o600 });
@@ -36,7 +36,7 @@ test("discoverLocalBridge reads port and token files from explicit configDir", a
 });
 
 test("createLocalMxrClient recovers from a stale bridge-token file on 401 via live loopback server", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mxr-client-rotate-"));
+  const dir = mkdtempSync(join(tmpdir(), "mxr-sdk-rotate-"));
   let currentToken = "fresh-daemon-token";
   let authAttempts = 0;
 
@@ -86,7 +86,7 @@ test("createLocalMxrClient recovers from a stale bridge-token file on 401 via li
 });
 
 test("security: MXR_BRIDGE_URL never leaks local disk token and explicit overrides never fall back to prod dirs", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mxr-client-sec-"));
+  const dir = mkdtempSync(join(tmpdir(), "mxr-sdk-sec-"));
   try {
     writeFileSync(join(dir, "bridge-port"), "43123\n");
     writeFileSync(join(dir, "bridge-token"), "super-secret-local-token\n");
@@ -115,7 +115,7 @@ test("security: MXR_BRIDGE_URL never leaks local disk token and explicit overrid
 
 test("security: rejects symlinked control files and checks strictPermissions on Unix", async () => {
   if (process.platform === "win32") return;
-  const dir = mkdtempSync(join(tmpdir(), "mxr-client-symlink-"));
+  const dir = mkdtempSync(join(tmpdir(), "mxr-sdk-symlink-"));
   try {
     const realFile = join(dir, "real-token");
     writeFileSync(realFile, "secret\n", { mode: 0o600 });
@@ -123,7 +123,7 @@ test("security: rejects symlinked control files and checks strictPermissions on 
 
     assert.equal(await readBridgeToken(dir), undefined);
 
-    const looseDir = mkdtempSync(join(tmpdir(), "mxr-client-perm-"));
+    const looseDir = mkdtempSync(join(tmpdir(), "mxr-sdk-perm-"));
     try {
       const tokenPath = join(looseDir, "bridge-token");
       writeFileSync(tokenPath, "loose-secret\n");
@@ -176,7 +176,7 @@ test("defaultBridgeConfigDirs matches platform rules (ignores relative XDG and e
 });
 
 test("a chosen profile without a port never falls back to the default daemon", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mxr-client-noport-"));
+  const dir = mkdtempSync(join(tmpdir(), "mxr-sdk-noport-"));
   try {
     const missing = { code: "bridge_port_not_found" };
     await assert.rejects(createLocalMxrClient({ configDir: dir, env: {} }), missing);
@@ -207,7 +207,7 @@ test("a chosen profile without a port never falls back to the default daemon", a
 });
 
 test("timeoutMs bounds a token handshake that never answers", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mxr-client-handshake-"));
+  const dir = mkdtempSync(join(tmpdir(), "mxr-sdk-handshake-"));
   const server = createServer((req, res) => {
     if (req.url === "/api/v1/auth/local-token") return;
     res.writeHead(401, { "content-type": "application/json" });
@@ -228,7 +228,7 @@ test("timeoutMs bounds a token handshake that never answers", async () => {
 });
 
 test("a location set in code wins over MXR_* variables", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "mxr-client-chosen-"));
+  const dir = mkdtempSync(join(tmpdir(), "mxr-sdk-chosen-"));
   try {
     writeFileSync(join(dir, "bridge-port"), "43123");
     writeFileSync(join(dir, "bridge-token"), "chosen-token");

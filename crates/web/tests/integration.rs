@@ -806,7 +806,7 @@ async fn compose_assist_returns_the_proposal_and_apply_writes_it() {
 #[test]
 fn typescript_client_declares_this_protocol_version() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/mxr-client/src/protocol.ts");
+        .join("../../sdks/typescript/src/protocol.ts");
     let source = std::fs::read_to_string(path).unwrap();
     for (name, version) in [
         ("PROTOCOL_VERSION", mxr_protocol::IPC_PROTOCOL_VERSION),
@@ -817,7 +817,7 @@ fn typescript_client_declares_this_protocol_version() {
     ] {
         assert!(
             source.contains(&format!("export const {name} = {version};")),
-            "set {name} to {version} in packages/mxr-client/src/protocol.ts"
+            "set {name} to {version} in sdks/typescript/src/protocol.ts"
         );
     }
 }

@@ -1,7 +1,7 @@
-use mxr_client::ops;
-use mxr_client::types::MutationCommand;
 use mxr_compose::frontmatter::ComposeFrontmatter;
 use mxr_core::id::{AccountId, MessageId};
+use mxr_sdk::ops;
+use mxr_sdk::types::MutationCommand;
 use mxr_test_support::render_to_string;
 use mxr_tui::app::{MutationEffect, PendingBulkConfirm, PendingSend, PendingSendMode};
 use mxr_tui::ui::bulk_confirm_modal::draw as draw_bulk_confirm_modal;

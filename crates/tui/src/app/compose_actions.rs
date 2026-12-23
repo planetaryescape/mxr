@@ -138,7 +138,7 @@ fn reply_action(
     reply_all: bool,
     message_id: mxr_core::MessageId,
     account_id: mxr_core::AccountId,
-    preloaded: Option<mxr_client::types::ReplyContext>,
+    preloaded: Option<mxr_sdk::types::ReplyContext>,
 ) -> ComposeAction {
     if reply_all {
         ComposeAction::ReplyAll {
@@ -164,7 +164,7 @@ mod tests {
         let mut app = App::new();
         let id = mxr_core::MessageId::new();
         let account = mxr_core::AccountId::new();
-        let mut context = mxr_client::types::ReplyContext {
+        let mut context = mxr_sdk::types::ReplyContext {
             account_id: account.clone(),
             in_reply_to: String::new(),
             references: vec![],
@@ -172,7 +172,7 @@ mod tests {
             cc: String::new(),
             subject: String::new(),
             from: String::new(),
-            thread_context: "a".repeat(mxr_client::types::MAX_CACHED_QUOTE_BYTES + 1),
+            thread_context: "a".repeat(mxr_sdk::types::MAX_CACHED_QUOTE_BYTES + 1),
             thread_id: None,
         };
         app.compose.last_prewarmed_message_id = Some(id.clone());

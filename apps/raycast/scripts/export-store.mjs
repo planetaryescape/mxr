@@ -61,14 +61,14 @@ for (const script of [
 ]) {
   delete manifest.scripts[script];
 }
-manifest.dependencies["mxr-client"] = JSON.parse(
-  read("../../packages/mxr-client/package.json"),
+manifest.dependencies["mxr-sdk"] = JSON.parse(
+  read("../../sdks/typescript/package.json"),
 ).version;
 delete manifest.devDependencies["react-test-renderer"];
 write("package.json", JSON.stringify(manifest, null, 2) + "\n");
 const lock = JSON.parse(read("package-lock.json"));
-delete lock.packages["../../packages/mxr-client"];
-delete lock.packages["node_modules/mxr-client"];
+delete lock.packages["../../sdks/typescript"];
+delete lock.packages["node_modules/mxr-sdk"];
 write("package-lock.json", JSON.stringify(lock, null, 2) + "\n");
 execFileSync(
   "npm",
@@ -93,6 +93,6 @@ for (const file of [
 ]) {
   await formatFile(
     "src/shared/features/" + file,
-    read("../web/src/features/" + file).replaceAll('"@/api/generated"', '"mxr-client"'),
+    read("../web/src/features/" + file).replaceAll('"@/api/generated"', '"mxr-sdk"'),
   );
 }

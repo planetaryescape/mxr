@@ -1,6 +1,6 @@
 use crate::theme::Theme;
-use mxr_client::types::AccountSummaryData;
 use mxr_core::{AccountColor, AccountId};
+use mxr_sdk::types::AccountSummaryData;
 use ratatui::prelude::*;
 use std::collections::HashMap;
 
@@ -159,12 +159,12 @@ pub(crate) fn plain_marks_for_tests(accounts: &[(&AccountId, &str, &str)]) -> Ac
             send_kind: None,
             enabled: true,
             is_default: false,
-            source: mxr_client::types::AccountSourceData::Config,
-            editable: mxr_client::types::AccountEditModeData::Full,
+            source: mxr_sdk::types::AccountSourceData::Config,
+            editable: mxr_sdk::types::AccountEditModeData::Full,
             sync: None,
             send: None,
             capabilities: Default::default(),
-            identity: Some(mxr_client::types::AccountIdentityData {
+            identity: Some(mxr_sdk::types::AccountIdentityData {
                 color: AccountColor::Sky,
                 tag: (*tag).into(),
             }),
@@ -176,10 +176,10 @@ pub(crate) fn plain_marks_for_tests(accounts: &[(&AccountId, &str, &str)]) -> Ac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_client::types::AccountIdentityData;
+    use mxr_sdk::types::AccountIdentityData;
 
     fn account(key: &str, enabled: bool, identity: Option<AccountColor>) -> AccountSummaryData {
-        let mut summary = mxr_client::types::AccountSummaryData {
+        let mut summary = mxr_sdk::types::AccountSummaryData {
             account_id: AccountId::new(),
             key: Some(key.into()),
             name: key.into(),
@@ -189,8 +189,8 @@ mod tests {
             send_kind: None,
             enabled,
             is_default: false,
-            source: mxr_client::types::AccountSourceData::Config,
-            editable: mxr_client::types::AccountEditModeData::Full,
+            source: mxr_sdk::types::AccountSourceData::Config,
+            editable: mxr_sdk::types::AccountEditModeData::Full,
             sync: None,
             send: None,
             capabilities: Default::default(),

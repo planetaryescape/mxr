@@ -1,18 +1,18 @@
 //! A small mail client: list unread inbox mail, read a message, archive it and undo that.
 //!
 //! ```text
-//! cargo run -p mxr-client --example inbox -- list
-//! cargo run -p mxr-client --example inbox -- read <message-id>
-//! cargo run -p mxr-client --example inbox -- archive <message-id> [--yes]
-//! cargo run -p mxr-client --example inbox -- undo <id>
-//! cargo run -p mxr-client --example inbox -- watch
+//! cargo run -p mxr-sdk --example inbox -- list
+//! cargo run -p mxr-sdk --example inbox -- read <message-id>
+//! cargo run -p mxr-sdk --example inbox -- archive <message-id> [--yes]
+//! cargo run -p mxr-sdk --example inbox -- undo <id>
+//! cargo run -p mxr-sdk --example inbox -- watch
 //! ```
 //!
 //! It uses the daemon your mxr configuration selects. Set `MXR_SOCKET_PATH`
 //! to use another one.
 
-use mxr_client::types::MessageId;
-use mxr_client::{ops, ArchiveJournal, ConnectionState, Error, Event, Mxr};
+use mxr_sdk::types::MessageId;
+use mxr_sdk::{ops, ArchiveJournal, ConnectionState, Error, Event, Mxr};
 use std::process::ExitCode;
 
 const UNREAD: &str = "is:inbox is:unread";

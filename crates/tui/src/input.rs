@@ -441,7 +441,7 @@ impl InputHandler {
             ) => {
                 self.state = KeyState::Normal;
                 Some(Action::RespondInvite(
-                    mxr_client::types::CalendarInviteActionData::Accept,
+                    mxr_sdk::types::CalendarInviteActionData::Accept,
                 ))
             }
             (
@@ -451,7 +451,7 @@ impl InputHandler {
             ) => {
                 self.state = KeyState::Normal;
                 Some(Action::RespondInvite(
-                    mxr_client::types::CalendarInviteActionData::Tentative,
+                    mxr_sdk::types::CalendarInviteActionData::Tentative,
                 ))
             }
             (
@@ -461,7 +461,7 @@ impl InputHandler {
             ) => {
                 self.state = KeyState::Normal;
                 Some(Action::RespondInvite(
-                    mxr_client::types::CalendarInviteActionData::Decline,
+                    mxr_sdk::types::CalendarInviteActionData::Decline,
                 ))
             }
             (KeyState::WaitingForSecond { first: 'i', .. }, KeyCode::Char('A'), modifiers)
@@ -469,7 +469,7 @@ impl InputHandler {
             {
                 self.state = KeyState::Normal;
                 Some(Action::RespondInviteWithComment(
-                    mxr_client::types::CalendarInviteActionData::Accept,
+                    mxr_sdk::types::CalendarInviteActionData::Accept,
                 ))
             }
             (KeyState::WaitingForSecond { first: 'i', .. }, KeyCode::Char('M'), modifiers)
@@ -477,7 +477,7 @@ impl InputHandler {
             {
                 self.state = KeyState::Normal;
                 Some(Action::RespondInviteWithComment(
-                    mxr_client::types::CalendarInviteActionData::Tentative,
+                    mxr_sdk::types::CalendarInviteActionData::Tentative,
                 ))
             }
             (KeyState::WaitingForSecond { first: 'i', .. }, KeyCode::Char('D'), modifiers)
@@ -485,7 +485,7 @@ impl InputHandler {
             {
                 self.state = KeyState::Normal;
                 Some(Action::RespondInviteWithComment(
-                    mxr_client::types::CalendarInviteActionData::Decline,
+                    mxr_sdk::types::CalendarInviteActionData::Decline,
                 ))
             }
 
@@ -717,7 +717,7 @@ mod tests {
         assert_eq!(
             action,
             Some(Action::RespondInvite(
-                mxr_client::types::CalendarInviteActionData::Accept
+                mxr_sdk::types::CalendarInviteActionData::Accept
             ))
         );
     }

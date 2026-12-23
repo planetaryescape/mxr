@@ -1,1 +1,1 @@
-export type * from "mxr-client/generated";
+export type * from "mxr-sdk/generated";

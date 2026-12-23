@@ -1,10 +1,10 @@
 use crate::ipc::ipc_call;
 use crate::AsyncResult;
 use image::DynamicImage;
-use mxr_client::{ops, replies, Mxr};
 use mxr_core::id::MessageId;
 use mxr_core::types::HtmlImageAsset;
 use mxr_core::MxrError;
+use mxr_sdk::{ops, replies, Mxr};
 
 use ratatui::layout::Rect;
 use ratatui_image::picker::{Picker, ProtocolType};

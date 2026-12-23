@@ -41,8 +41,8 @@ fn identity_names_daemon(
 }
 
 fn was_started_by_client(pid: u32) -> bool {
-    mxr_client::process_probe::environment(pid).is_some_and(|environment| {
-        mxr_client::process_probe::environment_value(&environment, "MXR_DAEMON_CLIENT_AUTOSTART")
+    mxr_sdk::process_probe::environment(pid).is_some_and(|environment| {
+        mxr_sdk::process_probe::environment_value(&environment, "MXR_DAEMON_CLIENT_AUTOSTART")
             .is_some()
     })
 }

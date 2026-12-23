@@ -1,14 +1,14 @@
 use crate::ipc::ipc_call;
-use mxr_client::types::{
+use mxr_config::socket_path as config_socket_path;
+use mxr_core::MxrError;
+use mxr_sdk::types::{
     AccountConfigData, AccountOperationResult, AccountSyncConfigData, AuthSessionData,
     AuthSessionId,
 };
-use mxr_client::{ops, Mxr, Operation};
-use mxr_config::socket_path as config_socket_path;
-use mxr_core::MxrError;
+use mxr_sdk::{ops, Mxr, Operation};
 
-pub(crate) fn selected_daemon_target() -> anyhow::Result<mxr_client::SelectedDaemonTarget> {
-    mxr_client::SelectedDaemonTarget::resolve(config_socket_path(), || {
+pub(crate) fn selected_daemon_target() -> anyhow::Result<mxr_sdk::SelectedDaemonTarget> {
+    mxr_sdk::SelectedDaemonTarget::resolve(config_socket_path(), || {
         mxr_config::resolve_daemon_token(false).map_err(std::io::Error::other)
     })
     .map_err(anyhow::Error::new)
@@ -31,7 +31,7 @@ pub(crate) async fn ipc_start_auth_session(
         ops::StartAuthSession {
             account,
             reauthorize,
-            flow: mxr_client::types::AuthFlowData::Device,
+            flow: mxr_sdk::types::AuthFlowData::Device,
             redirect_port: None,
         },
     )
@@ -97,7 +97,7 @@ pub(crate) async fn run_post_auth_save_workflow(
     account: AccountConfigData,
 ) -> Result<AccountOperationResult, MxrError> {
     let mut result = empty_account_operation_result();
-    result.auth = Some(mxr_client::types::AccountOperationStep {
+    result.auth = Some(mxr_sdk::types::AccountOperationStep {
         ok: true,
         detail: String::new(),
     });

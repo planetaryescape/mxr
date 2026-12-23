@@ -103,7 +103,7 @@ fn short_id(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_client::types::CitationRefData;
+    use mxr_sdk::types::CitationRefData;
     use mxr_test_support::render_to_string;
 
     fn fixed_thread_id() -> mxr_core::ThreadId {

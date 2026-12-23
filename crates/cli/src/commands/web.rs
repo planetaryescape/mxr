@@ -203,9 +203,9 @@ async fn run_selected_remote(args: &Args) -> anyhow::Result<()> {
         .selected
         .ok_or_else(|| anyhow::anyhow!("Saved remote selection changed; retry mxr web"))?;
     let _connection =
-        mxr_client::selected_daemon::connect_registration(&saved, mxr_protocol::ClientKind::Web)
+        mxr_sdk::selected_daemon::connect_registration(&saved, mxr_protocol::ClientKind::Web)
             .await?;
-    let data = mxr_client::remote_connection::authority(
+    let data = mxr_sdk::remote_connection::authority(
         &saved.origin,
         "browser-grants",
         mxr_protocol::RemoteRequest::IssueBrowserCode {
@@ -342,7 +342,7 @@ fn should_retry_port(args: &Args) -> bool {
 }
 
 fn current_bridge_build_id() -> String {
-    mxr_client::current_daemon_build_id()
+    mxr_sdk::current_daemon_build_id()
 }
 
 fn should_restart_stale_detached_bridge(

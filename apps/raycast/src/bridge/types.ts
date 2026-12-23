@@ -1,6 +1,6 @@
-import type { Schemas } from "mxr-client";
+import type { Schemas } from "mxr-sdk";
 
-export type { Reply, Schemas } from "mxr-client";
+export type { Reply, Schemas } from "mxr-sdk";
 
 export type NowData = Schemas["NowData"];
 export type MessagesData = Schemas["MessagesData"];

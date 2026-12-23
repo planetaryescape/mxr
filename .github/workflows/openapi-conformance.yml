@@ -14,7 +14,7 @@ on:
       - "site/public/openapi.json"
       - "sdks/ipc-schema.json"
       - "scripts/dump-ipc-schema.sh"
-      - "packages/mxr-client/src/generated.ts"
+      - "sdks/typescript/src/generated.ts"
       - "apps/web/scripts/gen-bridge-types.mjs"
       - "apps/web/scripts/prepare-openapi-for-ts.mjs"
       - "site/scripts/dump-openapi-spec.sh"
@@ -35,7 +35,7 @@ on:
       - "site/public/openapi.json"
       - "sdks/ipc-schema.json"
       - "scripts/dump-ipc-schema.sh"
-      - "packages/mxr-client/src/generated.ts"
+      - "sdks/typescript/src/generated.ts"
       - "apps/web/scripts/gen-bridge-types.mjs"
       - "apps/web/scripts/prepare-openapi-for-ts.mjs"
       - "site/scripts/dump-openapi-spec.sh"
@@ -109,7 +109,7 @@ jobs:
           node apps/web/scripts/prepare-openapi-for-ts.mjs site/public/openapi.json "${tmp_spec}"
           npx --prefix apps/web openapi-typescript "${tmp_spec}" --output "${tmp_gen}" --default-non-nullable false
           npx --prefix apps/web prettier --tab-width 4 --write "${tmp_gen}"
-          diff -u packages/mxr-client/src/generated.ts "${tmp_gen}"
+          diff -u sdks/typescript/src/generated.ts "${tmp_gen}"
 
       - name: Test artifact freshness and atomic generation
         run: node --test scripts/openapi-freshness.test.mjs

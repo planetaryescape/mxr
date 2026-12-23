@@ -1,9 +1,9 @@
-use mxr_client::types::{
+use mxr_sdk::types::{
     AssistantAvailabilityData, AssistantConversationData, AssistantConversationSummaryData,
     AssistantDeleteData, AssistantItemData, AssistantLinkData, AssistantModelsData,
     AssistantPendingData, AssistantProgressData, AssistantStatusData,
 };
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 use std::collections::HashSet;
 use std::time::Instant;
 

@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::state::{HighlightStep, HighlightsPanel};
-use mxr_client::types::ReadingHighlightData;
-use mxr_client::{ops, Command};
+use mxr_sdk::types::ReadingHighlightData;
+use mxr_sdk::{ops, Command};
 
 const MADE_ELSEWHERE: &str = "Made in Marginalia; change it there";
 

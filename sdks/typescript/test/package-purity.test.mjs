@@ -33,7 +33,7 @@ test("every entrypoint loads from CommonJS and resolves types without exports su
   const require = createRequire(import.meta.url);
   for (const [subpath, target] of Object.entries(pkg.exports)) {
     assert.ok(require(join(pkgRoot, target.default)), subpath);
-    assert.equal(require.resolve(`mxr-client${subpath.slice(1)}`), join(pkgRoot, target.default));
+    assert.equal(require.resolve(`mxr-sdk${subpath.slice(1)}`), join(pkgRoot, target.default));
     if (subpath !== ".") {
       assert.deepEqual(pkg.typesVersions["*"][subpath.slice(2)], [target.types]);
     }

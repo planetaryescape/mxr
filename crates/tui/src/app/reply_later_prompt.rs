@@ -1,8 +1,8 @@
 use super::*;
 use crate::app::state::ReplyLaterPromptState;
-use mxr_client::types::DeskLaneKind;
-use mxr_client::{ops, Command};
 use mxr_core::id::ThreadId;
+use mxr_sdk::types::DeskLaneKind;
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn reply_later_target(&self) -> Option<(ThreadId, MessageId, bool)> {

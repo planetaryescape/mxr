@@ -1,11 +1,11 @@
 use super::*;
 use crate::app::state::{UpdatesRow, UpdatesTuneMenu};
-use mxr_client::types::{
+use mxr_sdk::types::{
     UpdateLineData, UpdateSignalData, UpdateSourceSettingData, UpdatesDigestData,
 };
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
-pub(crate) const UPDATES_MODE: &str = mxr_client::types::UPDATES_GUIDE.mode;
+pub(crate) const UPDATES_MODE: &str = mxr_sdk::types::UPDATES_GUIDE.mode;
 
 pub(crate) const TUNE_CHOICES: [(UpdateSourceSettingData, &str); 4] = [
     (UpdateSourceSettingData::EveryDigest, "every digest"),
@@ -102,7 +102,7 @@ impl App {
     pub(crate) fn set_updates_digest(
         &mut self,
         digest: UpdatesDigestData,
-        guide: Option<mxr_client::types::ModeGuideData>,
+        guide: Option<mxr_sdk::types::ModeGuideData>,
     ) {
         let page = &mut self.mailbox.updates_page;
         page.digest = Some(digest);
@@ -199,7 +199,7 @@ impl App {
     pub(crate) fn show_updates_let_go_preview(
         &mut self,
         source: Option<(mxr_core::id::AccountId, String)>,
-        preview: mxr_client::types::UpdatesLetGoData,
+        preview: mxr_sdk::types::UpdatesLetGoData,
     ) {
         self.status_message = None;
         if preview.message_ids.is_empty() {
@@ -379,7 +379,7 @@ impl App {
         }
     }
 
-    pub(crate) fn copy_latest_code(&mut self, codes: &[mxr_client::types::OneTimeCodeData]) {
+    pub(crate) fn copy_latest_code(&mut self, codes: &[mxr_sdk::types::OneTimeCodeData]) {
         match codes.iter().find(|code| code.current) {
             Some(code) => {
                 let from = named(&code.sender_name, &code.sender_email);
@@ -440,7 +440,7 @@ impl App {
             self.queue_mutation(
                 Command::SetModeRowSeen(ops::SetModeRowSeen {
                     account_id: line.account_id.clone(),
-                    mode: mxr_client::types::ModeKindData::Updates,
+                    mode: mxr_sdk::types::ModeKindData::Updates,
                     row_id: line.id.clone(),
                     revision: revision.clone(),
                     dry_run: false,

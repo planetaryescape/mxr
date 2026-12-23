@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::bulk_preview::request_message_ids;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 use std::collections::HashSet;
 
 fn press(app: &mut App, c: char) {

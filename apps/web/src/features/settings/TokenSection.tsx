@@ -1,5 +1,5 @@
 import { Eye, EyeOff } from "lucide-react";
-import { createMxrClient, isBridgeRequestError, isBridgeUnauthorizedError } from "mxr-client";
+import { createMxrClient, isBridgeRequestError, isBridgeUnauthorizedError } from "mxr-sdk";
 import { useState } from "react";
 
 import { RemoteAccessSection } from "./RemoteAccessSection";

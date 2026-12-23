@@ -1,5 +1,5 @@
 use crate::app::{DiagnosticsPageState, DiagnosticsPaneKind};
-use mxr_client::types::{
+use mxr_sdk::types::{
     AccountSyncStatus, DoctorDataStats, DoctorFinding, DoctorFindingCategory,
     DoctorFindingSeverity, EventLogEntry, FeatureHealth, FeatureHealthReport,
 };
@@ -798,7 +798,7 @@ fn pane_lines(state: &DiagnosticsPageState, pane: DiagnosticsPaneKind) -> Vec<St
                 }]
             } else {
                 let needle = state.activity_search.trim().to_lowercase();
-                let filtered: Vec<&mxr_client::types::ActivityEntry> = state
+                let filtered: Vec<&mxr_sdk::types::ActivityEntry> = state
                     .activity
                     .iter()
                     .filter(|e| {
@@ -948,18 +948,18 @@ fn format_timestamp_compact(value: Option<&str>, default: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mxr_client::types::{DoctorFinding, DoctorReport};
+    use mxr_sdk::types::{DoctorFinding, DoctorReport};
 
     fn empty_doctor_with_findings(findings: Vec<DoctorFinding>) -> DoctorReport {
         DoctorReport {
             healthy: false,
-            health_class: mxr_client::types::DaemonHealthClass::Degraded,
-            lexical_index_freshness: mxr_client::types::IndexFreshness::Current,
+            health_class: mxr_sdk::types::DaemonHealthClass::Degraded,
+            lexical_index_freshness: mxr_sdk::types::IndexFreshness::Current,
             last_successful_sync_at: None,
             lexical_last_rebuilt_at: None,
             semantic_enabled: false,
             semantic_active_profile: None,
-            semantic_index_freshness: mxr_client::types::IndexFreshness::Current,
+            semantic_index_freshness: mxr_sdk::types::IndexFreshness::Current,
             semantic_last_indexed_at: None,
             feature_health: None,
             data_stats: DoctorDataStats::default(),
@@ -993,7 +993,7 @@ mod tests {
             log_total_bytes: 0,
             history_retention_days: None,
             address_cache_stale: false,
-            html_helper: mxr_client::types::HtmlHelperStats::default(),
+            html_helper: mxr_sdk::types::HtmlHelperStats::default(),
         }
     }
 

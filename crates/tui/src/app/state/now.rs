@@ -1,8 +1,8 @@
-use mxr_client::types::{
+use mxr_core::id::ThreadId;
+use mxr_sdk::types::{
     ArrivalsData, ModeGuideData, NotSureData, NowBreakthroughData, NowData, NowPersonData,
     NowReadingPickData, NowTodoData, NowUpdatesCardData, UpdatesLetGoData,
 };
-use mxr_core::id::ThreadId;
 
 #[derive(Debug, Clone, Copy)]
 pub enum NowRow<'a> {

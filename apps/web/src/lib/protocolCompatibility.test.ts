@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 
-import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "mxr-client";
+import { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "mxr-sdk";
 import { evaluateProtocolCompatibility, isIpcProtocolCompatible } from "./protocolCompatibility";
 
 describe("protocol compatibility", () => {

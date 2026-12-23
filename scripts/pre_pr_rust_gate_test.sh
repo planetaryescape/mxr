@@ -18,6 +18,8 @@ expect_map() {
 
 expect_map "crate source maps to its package" "mxr-llm" \
   crates/llm/src/lib.rs
+expect_map "Rust SDK source maps to mxr-sdk" "mxr-sdk" \
+  sdks/rust/src/lib.rs
 expect_map "crate manifest maps to its package" "mxr-llm" \
   crates/llm/Cargo.toml
 expect_map "root sources map to the mxr binary crate" "mxr" \

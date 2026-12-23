@@ -1,6 +1,6 @@
 use super::mutation_helpers::BulkActionRequest;
 use super::*;
-use mxr_client::{ops, Command};
+use mxr_sdk::{ops, Command};
 
 impl App {
     pub(super) fn apply_mutation_action(&mut self, action: Action) {
@@ -164,7 +164,7 @@ impl App {
                             self.queue_mutation(
                                 Command::SetTodoState(ops::SetTodoState {
                                     todo_ids,
-                                    action: mxr_client::types::TodoStateActionData::Undo,
+                                    action: mxr_sdk::types::TodoStateActionData::Undo,
                                     dry_run: false,
                                 }),
                                 MutationEffect::Todo("Back on the runway".into()),
@@ -193,7 +193,7 @@ impl App {
                                 Command::ResolveTodoSuggestion(ops::ResolveTodoSuggestion {
                                     todo_id,
                                     suggestion_id,
-                                    action: mxr_client::types::TodoResolutionActionData::Undo,
+                                    action: mxr_sdk::types::TodoResolutionActionData::Undo,
                                     dry_run: false,
                                 }),
                                 MutationEffect::Todo("Resolution undone".into()),
@@ -204,10 +204,9 @@ impl App {
                             self.queue_mutation(
                                 Command::SetTodoCatchup(ops::SetTodoCatchup {
                                     account_id: None,
-                                    decision:
-                                        mxr_client::types::TodoCatchupDecisionData::Undecide {
-                                            todo_ids,
-                                        },
+                                    decision: mxr_sdk::types::TodoCatchupDecisionData::Undecide {
+                                        todo_ids,
+                                    },
                                     dry_run: false,
                                 }),
                                 MutationEffect::Todo("Back in the catch-up".into()),
@@ -773,10 +772,10 @@ impl App {
 }
 
 fn invite_action_partstat(
-    action: mxr_client::types::CalendarInviteActionData,
+    action: mxr_sdk::types::CalendarInviteActionData,
 ) -> mxr_core::i18n::SendableCalendarPartstat {
-    use mxr_client::types::CalendarInviteActionData;
     use mxr_core::i18n::SendableCalendarPartstat;
+    use mxr_sdk::types::CalendarInviteActionData;
     match action {
         CalendarInviteActionData::Accept => SendableCalendarPartstat::Accepted,
         CalendarInviteActionData::Tentative => SendableCalendarPartstat::Tentative,

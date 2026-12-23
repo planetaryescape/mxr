@@ -32,7 +32,13 @@ resolve_mxr_bin() {
     printf '%s\n' "$MXR_BIN"
     return 0
   fi
-  for candidate in "$repo_root/target/debug/mxr" "$repo_root/target/release/mxr" "/opt/homebrew/bin/mxr" "/usr/local/bin/mxr"; do
+  for candidate in \
+    "$repo_root/target-cli/debug/mxr" \
+    "$repo_root/target-cli/release/mxr" \
+    "$repo_root/target/debug/mxr" \
+    "$repo_root/target/release/mxr" \
+    "/opt/homebrew/bin/mxr" \
+    "/usr/local/bin/mxr"; do
     if [[ -x "$candidate" ]]; then
       printf '%s\n' "$candidate"
       return 0

@@ -1,0 +1,720 @@
+namespace mxr_sdk
+
+priv const WS_GUID: str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+priv const WS_MAX_MESSAGE_BYTES: u64 = 16_777_220u64
+priv const WS_MAX_HEADER_BYTES: u64 = 16_384u64
+
+pub shareable extern service Tls {
+    fn connect(host: [u8], port: u16, timeout_ms: u64) -> i64 = "mxr_tls_connect"
+    fn write_all(handle: i64, buf: [u8], timeout_ms: u64) -> i32 = "mxr_tls_write_all"
+    fn poll_read(handle: i64, timeout_ms: u64) -> i32 = "mxr_tls_poll_read"
+    fn read(handle: i64, mut buf: [u8], timeout_ms: u64) -> i64 = "mxr_tls_read"
+    fn close(handle: i64) = "mxr_tls_close"
+    fn sha1(data: [u8], mut out: [u8]) -> i32 = "mxr_tls_sha1"
+    fn random(mut out: [u8]) -> i32 = "mxr_tls_random"
+}
+
+@derive(Eq)
+pub struct ParsedHttpsOrigin {
+    pub normalized: str
+    pub host: str
+    pub port: u16
+    pub host_header: str
+}
+
+priv fn ascii_lower_str(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    out.to_str() ?? raw.clone()
+}
+
+priv fn parse_port_u16(raw: str) -> Option<u16> {
+    if raw.is_empty() || raw.len() > 5 { return .None }
+    let n = try { std.num.parse_u64(raw)? } catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    if n == 0 || n > 65535 { return .None }
+    .Some(n.to_u16())
+}
+
+priv fn is_valid_host_bytes(host: str) -> bool {
+    if host.is_empty() { return false }
+    let i: u64 = 0
+    while i < host.len() {
+        let b = host.byte(i)
+        let ok = (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || (b >= 48u8 && b <= 57u8)
+            || b == 45u8 || b == 46u8 || b == 58u8 || b == 91u8 || b == 93u8
+        if !ok { return false }
+        i += 1
+    }
+    true
+}
+
+pub fn validate_https_origin(raw: str) -> Result<ParsedHttpsOrigin, MxrError> {
+    if !raw.starts_with("https://") {
+        return .Err(.InvalidInput {
+            message: "Expected an HTTPS origin without credentials, path, query or fragment."
+        })
+    }
+    let rest = raw[8u64..raw.len()].clone()
+    if rest.is_empty() {
+        return .Err(.InvalidInput { message: "HTTPS origin requires a host." })
+    }
+    if rest.contains("@") || rest.contains("?") || rest.contains("#") || rest.contains(" ") || rest.contains("\r") || rest.contains("\n") {
+        return .Err(.InvalidInput {
+            message: "Expected an HTTPS origin without credentials, path, query or fragment."
+        })
+    }
+    let authority = if rest.ends_with("/") {
+        rest[0u64..rest.len() - 1].clone()
+    } else {
+        rest.clone()
+    }
+    if authority.is_empty() || authority.contains("/") {
+        return .Err(.InvalidInput {
+            message: "Expected an HTTPS origin without credentials, path, query or fragment."
+        })
+    }
+    let host = ""
+    let port: u16 = 443u16
+    if authority.starts_with("[") {
+        let close_idx = try { authority.find("]")? } catch {
+            NotFound { .. } => return .Err(.InvalidInput { message: "Malformed IPv6 host in HTTPS origin." })
+        }
+        host = ascii_lower_str(authority[1u64..close_idx].clone())
+        let tail = authority[close_idx + 1..authority.len()].clone()
+        if !tail.is_empty() {
+            if !tail.starts_with(":") {
+                return .Err(.InvalidInput { message: "Invalid port in HTTPS origin." })
+            }
+            let .Some(p) = parse_port_u16(tail[1u64..tail.len()].clone()) else {
+                return .Err(.InvalidInput { message: "Invalid port in HTTPS origin." })
+            }
+            port = p
+        }
+    } else {
+        let colon_opt: Option<u64> = try { .Some(authority.find(":")?) } catch {
+            NotFound { .. } => .None
+        }
+        match colon_opt {
+            .Some(colon) => {
+                host = ascii_lower_str(authority[0u64..colon].clone())
+                let port_str = authority[colon + 1..authority.len()].clone()
+                if port_str.contains(":") {
+                    return .Err(.InvalidInput { message: "Invalid host:port in HTTPS origin." })
+                }
+                let .Some(p) = parse_port_u16(port_str) else {
+                    return .Err(.InvalidInput { message: "Invalid port in HTTPS origin." })
+                }
+                port = p
+            }
+            .None => {
+                host = ascii_lower_str(authority)
+            }
+        }
+    }
+    if !is_valid_host_bytes(host) {
+        return .Err(.InvalidInput { message: "Invalid host in HTTPS origin." })
+    }
+    let host_part = if host.contains(":") { "[${host}]" } else { host.clone() }
+    let host_header = if port == 443u16 { host_part.clone() } else { "${host_part}:${port}" }
+    let normalized = "https://${host_header}"
+    .Ok(ParsedHttpsOrigin {
+        normalized: move normalized
+        host: move host
+        port: port
+        host_header: move host_header
+    })
+}
+
+pub fn compute_ws_accept(client_key: str) -> Result<str, MxrError> needs { Tls } {
+    let combined = "${client_key}${WS_GUID}"
+    let digest: [u8; 20] = [0u8; 20]
+    let rc = Tls.sha1(std.bytes.of_str(combined).view_of(), mut digest)
+    if rc != 0i32 {
+        return .Err(.Transport { message: "Could not compute WebSocket handshake digest." })
+    }
+    .Ok(std.enc.base64_str(digest, std.enc.Base64.Standard))
+}
+
+priv fn generate_ws_key() -> Result<str, MxrError> needs { Tls } {
+    let raw: [u8; 16] = [0u8; 16]
+    let rc = Tls.random(mut raw)
+    if rc != 0i32 {
+        return .Err(.Transport { message: "Could not generate WebSocket nonce." })
+    }
+    .Ok(std.enc.base64_str(raw, std.enc.Base64.Standard))
+}
+
+priv fn generate_ws_mask() -> Result<[u8; 4], MxrError> needs { Tls } {
+    let mask: [u8; 4] = [0u8; 4]
+    let rc = Tls.random(mut mask)
+    if rc != 0i32 {
+        return .Err(.Transport { message: "Could not generate WebSocket frame mask." })
+    }
+    .Ok(mask)
+}
+
+pub fn tls_dial(host: str, port: u16, timeout_ms: u64) -> Result<i64, MxrError> needs { Tls } {
+    let handle = Tls.connect(std.bytes.of_str(host).view_of(), port, timeout_ms)
+    if handle == -2i64 {
+        return .Err(.Timeout { message: "Timed out connecting to https://${host}:${port}." })
+    }
+    if handle <= 0i64 {
+        return .Err(.Connect {
+            endpoint: "https://${host}:${port}"
+            message: "TLS connection failed for https://${host}:${port}."
+        })
+    }
+    .Ok(handle)
+}
+
+pub fn tls_close_handle(handle: i64) needs { Tls } {
+    if handle > 0i64 {
+        Tls.close(handle)
+    }
+}
+
+priv fn tls_write_bytes(handle: i64, bytes: [u8], timeout_ms: u64) -> Result<(), MxrError> needs { Tls } {
+    let rc = Tls.write_all(handle, bytes, timeout_ms)
+    if rc == -2i32 {
+        return .Err(.Timeout { message: "Timed out writing to TLS stream." })
+    }
+    if rc != 0i32 {
+        return .Err(.Transport { message: "Failed writing to TLS stream." })
+    }
+    .Ok(())
+}
+
+priv fn tls_read_some(handle: i64, mut out: std.bytes.Bytes, max_bytes: u64, timeout_ms: u64) -> Result<u64, MxrError> needs { Tls } {
+    let chunk: [u8; 16384] = [0u8; 16384]
+    let want = if max_bytes < 16384u64 { max_bytes } else { 16384u64 }
+    let got = Tls.read(handle, mut chunk[0u64..want], timeout_ms)
+    if got == -2i64 {
+        return .Err(.Timeout { message: "Timed out reading from TLS stream." })
+    }
+    if got < 0i64 {
+        return .Err(.Transport { message: "Failed reading from TLS stream." })
+    }
+    if got > 0i64 {
+        out.push_bytes(chunk[0u64..got.to_u64()])
+    }
+    .Ok(got.to_u64())
+}
+
+pub fn tls_poll_readable(handle: i64, timeout_ms: u64) -> Result<bool, MxrError> needs { Tls } {
+    let rc = Tls.poll_read(handle, timeout_ms)
+    if rc < 0i32 {
+        return .Err(.Transport { message: "TLS stream poll failed." })
+    }
+    .Ok(rc > 0i32)
+}
+
+priv fn find_crlfcrlf(buf: [u8]) -> Option<u64> {
+    if buf.len() < 4 { return .None }
+    let i: u64 = 0
+    while i + 3 < buf.len() {
+        if buf[i] == 13u8 && buf[i + 1] == 10u8 && buf[i + 2] == 13u8 && buf[i + 3] == 10u8 {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+priv struct WsUpgradeArgs {
+    host_header: str
+    path: str
+    proof: str
+    key: str
+}
+
+priv fn build_ws_upgrade_request(args: WsUpgradeArgs) -> Vec<u8> {
+    let req = std.bytes.Bytes.with_capacity(256u64)
+    req.push_str("GET ")
+    req.push_str(args.path)
+    req.push_str(" HTTP/1.1\r\nHost: ")
+    req.push_str(args.host_header)
+    req.push_str("\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ")
+    req.push_str(args.key)
+    if !args.proof.is_empty() {
+        req.push_str("\r\nAuthorization: Bearer ")
+        req.push_str(args.proof)
+    }
+    req.push_str("\r\n\r\n")
+    std.bytes.Bytes.into_vec(move req)
+}
+
+priv fn verify_ws_upgrade_headers(header_bytes: [u8], expected_accept: str) -> Result<(), MxrError> {
+    let text = std.text.from_utf8_slice(header_bytes) ?? ""
+    let lines = text.lines()
+    if lines.is_empty() {
+        return .Err(.Decode { message: "Empty WebSocket HTTP response." })
+    }
+    let status_parts = lines[0].trim().split(" ")
+    if status_parts.len() < 2 {
+        return .Err(.Decode { message: "Malformed WebSocket HTTP status line." })
+    }
+    let status = try { std.num.parse_u64(status_parts[1])? } catch {
+        std.Malformed { .. } => return .Err(.Decode { message: "Invalid WebSocket HTTP status code." })
+        std.Overflow { .. } => return .Err(.Decode { message: "Invalid WebSocket HTTP status code." })
+    }
+    if status == 401u64 || status == 403u64 {
+        return .Err(.Unauthorized { message: "Remote gateway rejected WebSocket credentials (HTTP ${status})." })
+    }
+    if status != 101u64 {
+        return .Err(.Connect {
+            endpoint: "wss"
+            message: "Remote WebSocket upgrade rejected with HTTP ${status}."
+        })
+    }
+    let upgrade_ok = false
+    let connection_ok = false
+    let accept_val = ""
+    let i: u64 = 1
+    while i < lines.len() {
+        let line = lines[i].trim()
+        if !line.is_empty() {
+            let colon = try { line.find(":")? } catch { NotFound { .. } => line.len() }
+            if colon < line.len() {
+                let k = ascii_lower_str(line[0u64..colon].trim())
+                let v = line[colon + 1..line.len()].trim()
+                if k == "upgrade" && ascii_lower_str(v) == "websocket" {
+                    upgrade_ok = true
+                } else if k == "connection" && ascii_lower_str(v).contains("upgrade") {
+                    connection_ok = true
+                } else if k == "sec-websocket-accept" {
+                    accept_val = move v
+                }
+            }
+        }
+        i += 1
+    }
+    if !upgrade_ok || !connection_ok || accept_val != expected_accept {
+        return .Err(.Decode { message: "Invalid WebSocket upgrade response headers." })
+    }
+    .Ok(())
+}
+
+pub fn encode_ws_client_frame(opcode: u8, payload: [u8]) -> Result<Vec<u8>, MxrError> needs { Tls } {
+    if payload.len() > WS_MAX_MESSAGE_BYTES {
+        return .Err(.FrameTooLarge { size: payload.len(), limit: WS_MAX_MESSAGE_BYTES })
+    }
+    let mask = generate_ws_mask()?
+    let out = std.bytes.Bytes.with_capacity(14u64 + payload.len())
+    out.push_byte(0x80u8 | (opcode & 0x0Fu8))
+    let n = payload.len()
+    if n < 126u64 {
+        out.push_byte(0x80u8 | n.to_u8())
+    } else if n <= 65535u64 {
+        out.push_byte(0x80u8 | 126u8)
+        out.push_u16_be(n.to_u16())
+    } else {
+        out.push_byte(0x80u8 | 127u8)
+        out.push_u64_be(n)
+    }
+    out.push_byte(mask[0])
+    out.push_byte(mask[1])
+    out.push_byte(mask[2])
+    out.push_byte(mask[3])
+    let i: u64 = 0
+    while i < n {
+        let m = mask[i & 3u64]
+        out.push_byte(payload[i] ^ m)
+        i += 1
+    }
+    .Ok(std.bytes.Bytes.into_vec(move out))
+}
+
+pub fn ws_upgrade_tls(
+    handle: i64,
+    host_header: str,
+    path: str,
+    proof: str,
+    timeout_ms: u64,
+) -> Result<Vec<u8>, MxrError> needs { Tls } {
+    let key = generate_ws_key()?
+    let expected = compute_ws_accept(key)?
+    let req = build_ws_upgrade_request(WsUpgradeArgs {
+        host_header: host_header.clone()
+        path: path.clone()
+        proof: proof.clone()
+        key: move key
+    })
+    tls_write_bytes(handle, req.view_of(), timeout_ms)?
+
+    let buf = std.bytes.Bytes.with_capacity(1024u64)
+    loop {
+        if find_crlfcrlf(buf.view_of()) is .Some(end_idx) {
+            verify_ws_upgrade_headers(buf.view_of()[0u64..end_idx], expected)?
+            let extra = std.bytes.Bytes.with_capacity(buf.len() - (end_idx + 4))
+            extra.push_bytes(buf.view_of()[end_idx + 4..buf.len()])
+            return .Ok(std.bytes.Bytes.into_vec(move extra))
+        }
+        if buf.len() > WS_MAX_HEADER_BYTES {
+            return .Err(.Decode { message: "WebSocket upgrade response headers exceeded limit." })
+        }
+        let got = tls_read_some(handle, mut buf, 4096u64, timeout_ms)?
+        if got == 0 {
+            return .Err(.Closed { message: "Remote closed connection during WebSocket upgrade." })
+        }
+    }
+}
+
+pub fn ws_upgrade_plain(
+    fd: std.os.Fd,
+    host_header: str,
+    path: str,
+    proof: str,
+    timeout_ms: u64,
+) -> Result<Vec<u8>, MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
+    let key = generate_ws_key()?
+    let expected = compute_ws_accept(key)?
+    let req = build_ws_upgrade_request(WsUpgradeArgs {
+        host_header: host_header.clone()
+        path: path.clone()
+        proof: proof.clone()
+        key: move key
+    })
+    if timeout_ms > 0 {
+        let ready = poll_fd_ready(fd, std.sys.Interest.of(.Writable), timeout_ms)?
+        if !ready {
+            return .Err(.Timeout { message: "Timed out sending WebSocket upgrade." })
+        }
+    }
+    let ok = try {
+        std.sys.Net.send(fd, req.view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !ok {
+        return .Err(.Transport { message: "Failed sending WebSocket upgrade request." })
+    }
+
+    let buf = std.bytes.Bytes.with_capacity(1024u64)
+    loop {
+        if find_crlfcrlf(buf.view_of()) is .Some(end_idx) {
+            verify_ws_upgrade_headers(buf.view_of()[0u64..end_idx], expected)?
+            let extra = std.bytes.Bytes.with_capacity(buf.len() - (end_idx + 4))
+            extra.push_bytes(buf.view_of()[end_idx + 4..buf.len()])
+            return .Ok(std.bytes.Bytes.into_vec(move extra))
+        }
+        if buf.len() > WS_MAX_HEADER_BYTES {
+            return .Err(.Decode { message: "WebSocket upgrade response headers exceeded limit." })
+        }
+        if timeout_ms > 0 {
+            let ready = poll_fd_ready(fd, std.sys.Interest.of(.Readable), timeout_ms)?
+            if !ready {
+                return .Err(.Timeout { message: "Timed out waiting for WebSocket upgrade response." })
+            }
+        }
+        let got = try { std.sys.Net.recv_upto(fd, mut buf, 4096u64)? } catch {
+            std.sys.IoError { .. } => return .Err(.Transport { message: "Failed reading WebSocket upgrade response." })
+        }
+        if got == 0 {
+            return .Err(.Closed { message: "Remote closed connection during WebSocket upgrade." })
+        }
+    }
+}
+
+priv fn compact_raw_buf(mut raw_buf: Vec<u8>, mut raw_pos: u64) {
+    if raw_pos == 0 { return }
+    if raw_pos >= raw_buf.len() {
+        raw_buf = []
+        raw_pos = 0
+        return
+    }
+    if raw_pos >= 65536u64 {
+        let keep = std.bytes.Bytes.with_capacity(raw_buf.len() - raw_pos)
+        keep.push_bytes(raw_buf.view_of()[raw_pos..raw_buf.len()])
+        raw_buf = std.bytes.Bytes.into_vec(move keep)
+        raw_pos = 0
+    }
+}
+
+priv fn ensure_tls_raw_bytes(
+    handle: i64,
+    mut raw_buf: Vec<u8>,
+    mut raw_pos: u64,
+    need: u64,
+    timeout_ms: u64,
+    allow_clean_eof: bool,
+) -> Result<bool, MxrError> needs { Tls } {
+    compact_raw_buf(mut raw_buf, mut raw_pos)
+    while raw_buf.len() - raw_pos < need {
+        let tmp = std.bytes.Bytes.with_capacity(16384u64)
+        let got = tls_read_some(handle, mut tmp, 16384u64, timeout_ms)?
+        if got == 0 {
+            if allow_clean_eof && raw_buf.len() == raw_pos {
+                return .Ok(false)
+            }
+            return .Err(.Closed { message: "Remote closed TLS WebSocket stream." })
+        }
+        let combined = std.bytes.Bytes.with_capacity((raw_buf.len() - raw_pos) + tmp.len())
+        if raw_pos < raw_buf.len() {
+            combined.push_bytes(raw_buf.view_of()[raw_pos..raw_buf.len()])
+        }
+        combined.push_bytes(tmp.view_of())
+        raw_buf = std.bytes.Bytes.into_vec(move combined)
+        raw_pos = 0
+    }
+    .Ok(true)
+}
+
+priv fn ensure_plain_raw_bytes(
+    fd: std.os.Fd,
+    mut raw_buf: Vec<u8>,
+    mut raw_pos: u64,
+    need: u64,
+    timeout_ms: u64,
+    allow_clean_eof: bool,
+) -> Result<bool, MxrError> needs { std.sys.Net, std.sys.Poll } {
+    compact_raw_buf(mut raw_buf, mut raw_pos)
+    while raw_buf.len() - raw_pos < need {
+        if timeout_ms > 0 {
+            let ready = poll_fd_ready(fd, std.sys.Interest.of(.Readable), timeout_ms)?
+            if !ready {
+                return .Err(.Timeout { message: "Timed out waiting for WebSocket bytes." })
+            }
+        }
+        let tmp = std.bytes.Bytes.with_capacity(16384u64)
+        let got = try { std.sys.Net.recv_upto(fd, mut tmp, 16384u64)? } catch {
+            std.sys.IoError { .. } => return .Err(.Transport { message: "Failed reading WebSocket bytes." })
+        }
+        if got == 0 {
+            if allow_clean_eof && raw_buf.len() == raw_pos {
+                return .Ok(false)
+            }
+            return .Err(.Closed { message: "Remote closed WebSocket stream." })
+        }
+        let combined = std.bytes.Bytes.with_capacity((raw_buf.len() - raw_pos) + tmp.len())
+        if raw_pos < raw_buf.len() {
+            combined.push_bytes(raw_buf.view_of()[raw_pos..raw_buf.len()])
+        }
+        combined.push_bytes(tmp.view_of())
+        raw_buf = std.bytes.Bytes.into_vec(move combined)
+        raw_pos = 0
+    }
+    .Ok(true)
+}
+
+priv fn decode_ws_payload_len_bytes(raw_buf: Vec<u8>, pos: u64, len7: u8) -> (u64, u64) {
+    if len7 < 126u8 {
+        return (len7.to_u64(), 0u64)
+    }
+    if len7 == 126u8 {
+        let len = (raw_buf[pos].to_u64() << 8) | raw_buf[pos + 1].to_u64()
+        return (len, 2u64)
+    }
+    let len = (raw_buf[pos].to_u64() << 56)
+        | (raw_buf[pos + 1].to_u64() << 48)
+        | (raw_buf[pos + 2].to_u64() << 40)
+        | (raw_buf[pos + 3].to_u64() << 32)
+        | (raw_buf[pos + 4].to_u64() << 24)
+        | (raw_buf[pos + 5].to_u64() << 16)
+        | (raw_buf[pos + 6].to_u64() << 8)
+        | raw_buf[pos + 7].to_u64()
+    (len, 8u64)
+}
+
+pub fn ws_send_binary_tls(handle: i64, payload: [u8], timeout_ms: u64) -> Result<(), MxrError> needs { Tls } {
+    let frame = encode_ws_client_frame(0x02u8, payload)?
+    tls_write_bytes(handle, frame.view_of(), timeout_ms)
+}
+
+pub fn ws_send_binary_plain(fd: std.os.Fd, payload: [u8], timeout_ms: u64) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
+    let frame = encode_ws_client_frame(0x02u8, payload)?
+    if timeout_ms > 0 {
+        let ready = poll_fd_ready(fd, std.sys.Interest.of(.Writable), timeout_ms)?
+        if !ready {
+            return .Err(.Timeout { message: "Timed out sending WebSocket binary frame." })
+        }
+    }
+    let ok = try {
+        std.sys.Net.send(fd, frame.view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !ok {
+        return .Err(.Transport { message: "Failed writing WebSocket binary frame." })
+    }
+    .Ok(())
+}
+
+pub fn ws_read_binary_chunk_tls(
+    handle: i64,
+    mut raw_buf: Vec<u8>,
+    mut raw_pos: u64,
+    mut out: std.bytes.Bytes,
+    timeout_ms: u64,
+) -> Result<bool, MxrError> needs { Tls } {
+    let assembling = false
+    let assembled_len: u64 = 0
+    loop {
+        let has_hdr = ensure_tls_raw_bytes(handle, mut raw_buf, mut raw_pos, 2u64, timeout_ms, !assembling)?
+        if !has_hdr {
+            return .Ok(false)
+        }
+        let b0 = raw_buf[raw_pos]
+        let b1 = raw_buf[raw_pos + 1]
+        raw_pos += 2
+        let fin = (b0 & 0x80u8) != 0u8
+        let opcode = b0 & 0x0Fu8
+        let masked = (b1 & 0x80u8) != 0u8
+        let len7 = b1 & 0x7Fu8
+        let ext_need: u64 = if len7 == 126u8 { 2u64 } else if len7 == 127u8 { 8u64 } else { 0u64 }
+        if ext_need > 0 {
+            let _ = ensure_tls_raw_bytes(handle, mut raw_buf, mut raw_pos, ext_need, timeout_ms, false)?
+        }
+        let (payload_len, ext_used) = decode_ws_payload_len_bytes(raw_buf, raw_pos, len7)
+        raw_pos += ext_used
+        if payload_len > WS_MAX_MESSAGE_BYTES || assembled_len + payload_len > WS_MAX_MESSAGE_BYTES {
+            return .Err(.FrameTooLarge { size: assembled_len + payload_len, limit: WS_MAX_MESSAGE_BYTES })
+        }
+        let mask_key: [u8; 4] = [0u8; 4]
+        if masked {
+            let _ = ensure_tls_raw_bytes(handle, mut raw_buf, mut raw_pos, 4u64, timeout_ms, false)?
+            mask_key[0] = raw_buf[raw_pos]
+            mask_key[1] = raw_buf[raw_pos + 1]
+            mask_key[2] = raw_buf[raw_pos + 2]
+            mask_key[3] = raw_buf[raw_pos + 3]
+            raw_pos += 4
+        }
+        if payload_len > 0 {
+            let _ = ensure_tls_raw_bytes(handle, mut raw_buf, mut raw_pos, payload_len, timeout_ms, false)?
+        }
+        let frame_data = std.bytes.Bytes.with_capacity(payload_len)
+        if masked {
+            let i: u64 = 0
+            while i < payload_len {
+                frame_data.push_byte(raw_buf[raw_pos + i] ^ mask_key[i & 3u64])
+                i += 1
+            }
+        } else if payload_len > 0 {
+            frame_data.push_bytes(raw_buf.view_of()[raw_pos..raw_pos + payload_len])
+        }
+        raw_pos += payload_len
+
+        if opcode == 0x09u8 {
+            let pong = encode_ws_client_frame(0x0Au8, frame_data.view_of())?
+            tls_write_bytes(handle, pong.view_of(), timeout_ms)?
+            continue
+        }
+        if opcode == 0x0Au8 {
+            continue
+        }
+        if opcode == 0x08u8 {
+            return .Ok(false)
+        }
+        if opcode == 0x02u8 || (opcode == 0x00u8 && assembling) {
+            out.push_bytes(frame_data.view_of())
+            assembled_len += payload_len
+            assembling = !fin
+            if fin {
+                return .Ok(true)
+            }
+            continue
+        }
+        return .Err(.Decode { message: "Unexpected WebSocket opcode ${opcode}." })
+    }
+}
+
+pub fn ws_read_binary_chunk_plain(
+    fd: std.os.Fd,
+    mut raw_buf: Vec<u8>,
+    mut raw_pos: u64,
+    mut out: std.bytes.Bytes,
+    timeout_ms: u64,
+) -> Result<bool, MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
+    let assembling = false
+    let assembled_len: u64 = 0
+    loop {
+        let has_hdr = ensure_plain_raw_bytes(fd, mut raw_buf, mut raw_pos, 2u64, timeout_ms, !assembling)?
+        if !has_hdr {
+            return .Ok(false)
+        }
+        let b0 = raw_buf[raw_pos]
+        let b1 = raw_buf[raw_pos + 1]
+        raw_pos += 2
+        let fin = (b0 & 0x80u8) != 0u8
+        let opcode = b0 & 0x0Fu8
+        let masked = (b1 & 0x80u8) != 0u8
+        let len7 = b1 & 0x7Fu8
+        let ext_need: u64 = if len7 == 126u8 { 2u64 } else if len7 == 127u8 { 8u64 } else { 0u64 }
+        if ext_need > 0 {
+            let _ = ensure_plain_raw_bytes(fd, mut raw_buf, mut raw_pos, ext_need, timeout_ms, false)?
+        }
+        let (payload_len, ext_used) = decode_ws_payload_len_bytes(raw_buf, raw_pos, len7)
+        raw_pos += ext_used
+        if payload_len > WS_MAX_MESSAGE_BYTES || assembled_len + payload_len > WS_MAX_MESSAGE_BYTES {
+            return .Err(.FrameTooLarge { size: assembled_len + payload_len, limit: WS_MAX_MESSAGE_BYTES })
+        }
+        let mask_key: [u8; 4] = [0u8; 4]
+        if masked {
+            let _ = ensure_plain_raw_bytes(fd, mut raw_buf, mut raw_pos, 4u64, timeout_ms, false)?
+            mask_key[0] = raw_buf[raw_pos]
+            mask_key[1] = raw_buf[raw_pos + 1]
+            mask_key[2] = raw_buf[raw_pos + 2]
+            mask_key[3] = raw_buf[raw_pos + 3]
+            raw_pos += 4
+        }
+        if payload_len > 0 {
+            let _ = ensure_plain_raw_bytes(fd, mut raw_buf, mut raw_pos, payload_len, timeout_ms, false)?
+        }
+        let frame_data = std.bytes.Bytes.with_capacity(payload_len)
+        if masked {
+            let i: u64 = 0
+            while i < payload_len {
+                frame_data.push_byte(raw_buf[raw_pos + i] ^ mask_key[i & 3u64])
+                i += 1
+            }
+        } else if payload_len > 0 {
+            frame_data.push_bytes(raw_buf.view_of()[raw_pos..raw_pos + payload_len])
+        }
+        raw_pos += payload_len
+
+        if opcode == 0x09u8 {
+            let pong = encode_ws_client_frame(0x0Au8, frame_data.view_of())?
+            let ok = try {
+                std.sys.Net.send(fd, pong.view_of())?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+            if !ok {
+                return .Err(.Transport { message: "Failed writing WebSocket Pong frame." })
+            }
+            continue
+        }
+        if opcode == 0x0Au8 {
+            continue
+        }
+        if opcode == 0x08u8 {
+            return .Ok(false)
+        }
+        if opcode == 0x02u8 || (opcode == 0x00u8 && assembling) {
+            out.push_bytes(frame_data.view_of())
+            assembled_len += payload_len
+            assembling = !fin
+            if fin {
+                return .Ok(true)
+            }
+            continue
+        }
+        return .Err(.Decode { message: "Unexpected WebSocket opcode ${opcode}." })
+    }
+}

@@ -57,6 +57,20 @@ if ! grep -Fq 'npm run typecheck' <<<"$raycast_block" || ! grep -Fq 'npm test' <
   exit 1
 fi
 
+blood_sdk_block="$(sed -n '/^  blood-sdk:/,/^  raycast:/p' "$workflow")"
+if ! grep -Fq "if: needs.changes.outputs.blood == 'true' || needs.changes.outputs.expensive == 'true'" <<<"$blood_sdk_block"; then
+  echo "Blood SDK must use the blood change-scope output." >&2
+  exit 1
+fi
+if ! grep -Fq '1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8' <<<"$blood_sdk_block"; then
+  echo "Blood SDK CI must verify the Blood release archive SHA256 before unpacking." >&2
+  exit 1
+fi
+if ! grep -Fq 'bash scripts/check-blood-sdk.sh' <<<"$blood_sdk_block"; then
+  echo "Blood SDK CI must run scripts/check-blood-sdk.sh." >&2
+  exit 1
+fi
+
 web_tests_block="$(sed -n '/^  web-tests:/,/^  web-e2e:/p' "$workflow")"
 if ! grep -Fq "if: needs.changes.outputs.web == 'true' || needs.changes.outputs.expensive == 'true'" <<<"$web_tests_block"; then
   echo "Web Unit Tests must use the web change-scope output." >&2

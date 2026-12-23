@@ -10,7 +10,7 @@ priv fn fail_msg(msg: str) -> u8 needs { std.sys.Stdio } {
     1u8
 }
 
-priv fn run_live() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Unix } {
+priv fn run_live() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Unix, mxr_sdk.Tls } {
     let client = match mxr_sdk.connect(.None) {
         .Ok(c) => move c
         .Err(err) => return fail_msg("connect failed: ${err.message()}")
@@ -114,7 +114,7 @@ priv fn run_live() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.P
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, mxr_sdk.Tls } {
         run_live()
     }
 }

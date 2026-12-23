@@ -36,6 +36,7 @@ jobs:
       docs: ${{ steps.filter.outputs.docs }}
       expensive: ${{ steps.filter.outputs.expensive }}
       classifier: ${{ steps.filter.outputs.classifier }}
+      blood: ${{ steps.filter.outputs.blood }}
       rust_version: ${{ steps.rust-version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
@@ -485,6 +486,52 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Run cross-SDK conformance suite (Rust IPC, TypeScript HTTP, TypeScript IPC)
         run: bash scripts/check-sdk-conformance.sh
+
+  blood-sdk:
+    name: Blood SDK (mxr_sdk)
+    runs-on: ubuntu-24.04
+    needs: changes
+    if: needs.changes.outputs.blood == 'true' || needs.changes.outputs.expensive == 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang libssl-dev libasound2-dev libdbus-1-dev pkg-config
+      - name: Cache Blood toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blood
+            .blood/pkgs
+          key: blood-v0.0.19-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.lock') }}
+          restore-keys: |
+            blood-v0.0.19-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install Blood 0.0.19
+        run: |
+          set -euo pipefail
+          if [[ ! -x "$HOME/.blood/bin/blood" ]]; then
+            tmp_dir="$(mktemp -d)"
+            trap 'rm -rf "$tmp_dir"' EXIT
+            curl -fsSL -o "$tmp_dir/blood.tar.gz" \
+              "https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz"
+            echo "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  $tmp_dir/blood.tar.gz" | sha256sum -c -
+            mkdir -p "$HOME/.blood/toolchains/v0.0.19" "$HOME/.blood/bin"
+            tar -xzf "$tmp_dir/blood.tar.gz" -C "$HOME/.blood/toolchains/v0.0.19"
+            ln -sfn "toolchains/v0.0.19" "$HOME/.blood/default"
+            ln -sfn "../default/blood" "$HOME/.blood/bin/blood"
+            ln -sfn "../default/blood-dev" "$HOME/.blood/bin/blood-dev"
+          fi
+          "$HOME/.blood/bin/blood" --version
+      - name: Build mxr binary for live daemon IPC check
+        run: cargo build -p mxr --locked
+      - name: Check, lint, unit test, and live-test Blood SDK
+        env:
+          MXR_BIN: ${{ github.workspace }}/target-cli/debug/mxr
+        run: bash scripts/check-blood-sdk.sh
 
   raycast:
     name: Raycast Typecheck and Tests

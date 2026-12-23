@@ -1,5 +1,32 @@
 namespace mxr_sdk
 
+@derive(Copy, Eq)
+pub enum StreamKind {
+    Socket
+    WsTls
+    WsPlain
+}
+
+pub linear struct TransportStream {
+    pub kind: StreamKind
+    priv fd: Option<std.os.Fd>
+    priv tls_handle: i64
+    priv raw_buf: Vec<u8>
+    priv raw_pos: u64
+    priv msg_buf: Vec<u8>
+    priv msg_pos: u64
+}
+
+pub fn TransportStream.close(move s: TransportStream) needs { std.sys.Net, Tls } {
+    let TransportStream { fd, tls_handle, .. } = move s
+    if move fd is .Some(f) {
+        std.sys.Net.close_quiet(move f)
+    }
+    if tls_handle > 0i64 {
+        tls_close_handle(tls_handle)
+    }
+}
+
 pub fn encode_frame(payload: [u8]) -> Result<Vec<u8>, MxrError> {
     if payload.len() > IPC_MAX_FRAME_BYTES {
         return .Err(.FrameTooLarge {
@@ -157,27 +184,222 @@ pub fn read_frame_fd(fd: std.os.Fd, timeout_ms: u64) -> Result<Vec<u8>, MxrError
     .Ok(std.bytes.Bytes.into_vec(move body))
 }
 
-pub fn try_read_frame_fd(fd: std.os.Fd, timeout_ms: u64) -> Result<Option<Vec<u8>>, MxrError> needs { std.sys.Net, std.sys.Poll } {
-    let ready = poll_fd_ready(fd, std.sys.Interest.of(.Readable), timeout_ms)?
-    if !ready {
-        return .Ok(.None)
+priv fn append_to_msg_buf(mut msg_buf: Vec<u8>, mut msg_pos: u64, chunk: [u8]) {
+    let combined = std.bytes.Bytes.with_capacity((msg_buf.len() - msg_pos) + chunk.len())
+    if msg_pos < msg_buf.len() {
+        combined.push_bytes(msg_buf.view_of()[msg_pos..msg_buf.len()])
     }
-    let frame = read_frame_fd(fd, timeout_ms)?
-    .Ok(.Some(move frame))
+    combined.push_bytes(chunk)
+    msg_buf = std.bytes.Bytes.into_vec(move combined)
+    msg_pos = 0
 }
 
-pub fn dial_target(target: DaemonTarget, timeout_ms: u64) -> Result<std.os.Fd, MxrError> needs { std.sys.Net, std.sys.Unix } {
-    match target.addr {
-        .Unix { path } => {
-            try {
-                .Ok(std.sys.Unix.connect(path)?)
-            } catch {
-                std.sys.IoError { .. } => .Err(.Connect {
-                    endpoint: "unix://${path}"
-                    message: "Could not connect to mxr daemon socket at ${path}."
-                })
+priv fn take_from_msg_buf(mut msg_buf: Vec<u8>, mut msg_pos: u64, count: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(count)
+    out.push_bytes(msg_buf.view_of()[msg_pos..msg_pos + count])
+    msg_pos += count
+    if msg_pos >= msg_buf.len() {
+        msg_buf = []
+        msg_pos = 0
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn read_frame_ws_tls(
+    handle: i64,
+    mut raw_buf: Vec<u8>,
+    mut raw_pos: u64,
+    mut msg_buf: Vec<u8>,
+    mut msg_pos: u64,
+    timeout_ms: u64,
+) -> Result<Vec<u8>, MxrError> needs { Tls } {
+    while msg_buf.len() - msg_pos < 4u64 {
+        let chunk = std.bytes.Bytes.new()
+        let ok = ws_read_binary_chunk_tls(handle, mut raw_buf, mut raw_pos, mut chunk, timeout_ms)?
+        if !ok {
+            return .Err(.Closed { message: "Remote daemon closed the WebSocket connection." })
+        }
+        append_to_msg_buf(mut msg_buf, mut msg_pos, chunk.view_of())
+    }
+    let hdr = take_from_msg_buf(mut msg_buf, mut msg_pos, 4u64)
+    let payload_len = decode_frame_length(hdr.view_of())?
+    while msg_buf.len() - msg_pos < payload_len {
+        let chunk = std.bytes.Bytes.new()
+        let ok = ws_read_binary_chunk_tls(handle, mut raw_buf, mut raw_pos, mut chunk, timeout_ms)?
+        if !ok {
+            return .Err(.Closed { message: "Remote daemon closed the WebSocket connection mid-frame." })
+        }
+        append_to_msg_buf(mut msg_buf, mut msg_pos, chunk.view_of())
+    }
+    .Ok(take_from_msg_buf(mut msg_buf, mut msg_pos, payload_len))
+}
+
+priv fn read_frame_ws_plain(
+    fd: std.os.Fd,
+    mut raw_buf: Vec<u8>,
+    mut raw_pos: u64,
+    mut msg_buf: Vec<u8>,
+    mut msg_pos: u64,
+    timeout_ms: u64,
+) -> Result<Vec<u8>, MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
+    while msg_buf.len() - msg_pos < 4u64 {
+        let chunk = std.bytes.Bytes.new()
+        let ok = ws_read_binary_chunk_plain(fd, mut raw_buf, mut raw_pos, mut chunk, timeout_ms)?
+        if !ok {
+            return .Err(.Closed { message: "Remote daemon closed the WebSocket connection." })
+        }
+        append_to_msg_buf(mut msg_buf, mut msg_pos, chunk.view_of())
+    }
+    let hdr = take_from_msg_buf(mut msg_buf, mut msg_pos, 4u64)
+    let payload_len = decode_frame_length(hdr.view_of())?
+    while msg_buf.len() - msg_pos < payload_len {
+        let chunk = std.bytes.Bytes.new()
+        let ok = ws_read_binary_chunk_plain(fd, mut raw_buf, mut raw_pos, mut chunk, timeout_ms)?
+        if !ok {
+            return .Err(.Closed { message: "Remote daemon closed the WebSocket connection mid-frame." })
+        }
+        append_to_msg_buf(mut msg_buf, mut msg_pos, chunk.view_of())
+    }
+    .Ok(take_from_msg_buf(mut msg_buf, mut msg_pos, payload_len))
+}
+
+pub fn write_stream_frame(
+    mut stream: TransportStream,
+    payload: [u8],
+    timeout_ms: u64,
+) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
+    match stream.kind {
+        .Socket => {
+            if stream.fd is .Some(fd) {
+                write_frame_fd(fd, payload, timeout_ms)
+            } else {
+                .Err(.Closed { message: "IPC socket is closed." })
             }
         }
+        .WsTls => {
+            let framed = encode_frame(payload)?
+            ws_send_binary_tls(stream.tls_handle, framed.view_of(), timeout_ms)
+        }
+        .WsPlain => {
+            if stream.fd is .Some(fd) {
+                let framed = encode_frame(payload)?
+                ws_send_binary_plain(fd, framed.view_of(), timeout_ms)
+            } else {
+                .Err(.Closed { message: "WebSocket stream is closed." })
+            }
+        }
+    }
+}
+
+pub fn read_stream_frame(
+    mut stream: TransportStream,
+    timeout_ms: u64,
+) -> Result<Vec<u8>, MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
+    match stream.kind {
+        .Socket => {
+            if stream.fd is .Some(fd) {
+                read_frame_fd(fd, timeout_ms)
+            } else {
+                .Err(.Closed { message: "IPC socket is closed." })
+            }
+        }
+        .WsTls => {
+            read_frame_ws_tls(
+                stream.tls_handle,
+                mut stream.raw_buf,
+                mut stream.raw_pos,
+                mut stream.msg_buf,
+                mut stream.msg_pos,
+                timeout_ms,
+            )
+        }
+        .WsPlain => {
+            if stream.fd is .Some(fd) {
+                read_frame_ws_plain(
+                    fd,
+                    mut stream.raw_buf,
+                    mut stream.raw_pos,
+                    mut stream.msg_buf,
+                    mut stream.msg_pos,
+                    timeout_ms,
+                )
+            } else {
+                .Err(.Closed { message: "WebSocket stream is closed." })
+            }
+        }
+    }
+}
+
+pub fn try_read_stream_frame(
+    mut stream: TransportStream,
+    timeout_ms: u64,
+) -> Result<Option<Vec<u8>>, MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
+    match stream.kind {
+        .Socket => {
+            let .Some(fd) = stream.fd else {
+                return .Err(.Closed { message: "IPC socket is closed." })
+            }
+            let ready = poll_fd_ready(fd, std.sys.Interest.of(.Readable), timeout_ms)?
+            if !ready { return .Ok(.None) }
+            .Ok(.Some(read_frame_fd(fd, timeout_ms)?))
+        }
+        .WsTls => {
+            if stream.msg_buf.len() <= stream.msg_pos && stream.raw_buf.len() <= stream.raw_pos {
+                let ready = tls_poll_readable(stream.tls_handle, timeout_ms)?
+                if !ready { return .Ok(.None) }
+            }
+            .Ok(.Some(read_frame_ws_tls(
+                stream.tls_handle,
+                mut stream.raw_buf,
+                mut stream.raw_pos,
+                mut stream.msg_buf,
+                mut stream.msg_pos,
+                timeout_ms,
+            )?))
+        }
+        .WsPlain => {
+            let .Some(fd) = stream.fd else {
+                return .Err(.Closed { message: "WebSocket stream is closed." })
+            }
+            if stream.msg_buf.len() <= stream.msg_pos && stream.raw_buf.len() <= stream.raw_pos {
+                let ready = poll_fd_ready(fd, std.sys.Interest.of(.Readable), timeout_ms)?
+                if !ready { return .Ok(.None) }
+            }
+            .Ok(.Some(read_frame_ws_plain(
+                fd,
+                mut stream.raw_buf,
+                mut stream.raw_pos,
+                mut stream.msg_buf,
+                mut stream.msg_pos,
+                timeout_ms,
+            )?))
+        }
+    }
+}
+
+pub fn dial_unix_stream(path: str) -> Result<TransportStream, MxrError> needs { std.sys.Unix } {
+    try {
+        let fd = std.sys.Unix.connect(path)?
+        .Ok(TransportStream {
+            kind: .Socket
+            fd: .Some(move fd)
+            tls_handle: 0i64
+            raw_buf: []
+            raw_pos: 0u64
+            msg_buf: []
+            msg_pos: 0u64
+        })
+    } catch {
+        std.sys.IoError { .. } => .Err(.Connect {
+            endpoint: "unix://${path}"
+            message: "Could not connect to mxr daemon socket at ${path}."
+        })
+    }
+}
+
+pub fn dial_stream(target: DaemonTarget, timeout_ms: u64) -> Result<TransportStream, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
+    match target.addr {
+        .Unix { path } => dial_unix_stream(path)
         .Tcp { addr } => {
             let timeout: Option<std.os.Timespec> = if timeout_ms > 0 {
                 .Some(std.os.Timespec {
@@ -188,7 +410,16 @@ pub fn dial_target(target: DaemonTarget, timeout_ms: u64) -> Result<std.os.Fd, M
                 .None
             }
             try {
-                .Ok(std.sys.Net.connect(addr, timeout)?)
+                let fd = std.sys.Net.connect(addr, timeout)?
+                .Ok(TransportStream {
+                    kind: .Socket
+                    fd: .Some(move fd)
+                    tls_handle: 0i64
+                    raw_buf: []
+                    raw_pos: 0u64
+                    msg_buf: []
+                    msg_pos: 0u64
+                })
             } catch {
                 std.sys.IoError { .. } => .Err(.Connect {
                     endpoint: "tcp://${addr.text()}"
@@ -196,14 +427,66 @@ pub fn dial_target(target: DaemonTarget, timeout_ms: u64) -> Result<std.os.Fd, M
                 })
             }
         }
-        .PairedRemote { origin } => {
-            .Err(.UnsupportedTransport {
-                message: "Saved paired remote host '${origin}' requires TLS WebSockets, which Blood does not yet provide in an audited stdlib. Set MXR_DAEMON_ADDR=unix://<path> or tcp://<host:port> to target a local daemon."
-            })
+        .PairedRemote { registration, .. } => {
+            let parsed = validate_https_origin(registration.origin)?
+            if registration.client_id.is_empty() || registration.mail_secret.is_empty() {
+                return .Err(.Unauthorized {
+                    message: "Saved paired remote registration is missing client credentials."
+                })
+            }
+            let handle = tls_dial(parsed.host, parsed.port, timeout_ms)?
+            let proof = "${registration.client_id}:${registration.mail_secret}"
+            match ws_upgrade_tls(handle, parsed.host_header, "/api/v1/remote/ipc", proof, timeout_ms) {
+                .Ok(leftover) => .Ok(TransportStream {
+                    kind: .WsTls
+                    fd: .None
+                    tls_handle: handle
+                    raw_buf: move leftover
+                    raw_pos: 0u64
+                    msg_buf: []
+                    msg_pos: 0u64
+                })
+                .Err(err) => {
+                    tls_close_handle(handle)
+                    .Err(move err)
+                }
+            }
+        }
+        .WsLoopback { addr, registration } => {
+            let timeout: Option<std.os.Timespec> = if timeout_ms > 0 {
+                .Some(std.os.Timespec {
+                    sec: (timeout_ms / 1000).to_i64()
+                    nsec: ((timeout_ms % 1000) * 1_000_000).to_i64()
+                })
+            } else {
+                .None
+            }
+            let fd = try { std.sys.Net.connect(addr, timeout)? } catch {
+                std.sys.IoError { .. } => return .Err(.Connect {
+                    endpoint: "ws://${addr.text()}/api/v1/remote/ipc"
+                    message: "Could not connect to WebSocket gateway at ${addr.text()}."
+                })
+            }
+            let proof = "${registration.client_id}:${registration.mail_secret}"
+            match ws_upgrade_plain(fd, addr.text(), "/api/v1/remote/ipc", proof, timeout_ms) {
+                .Ok(leftover) => .Ok(TransportStream {
+                    kind: .WsPlain
+                    fd: .Some(move fd)
+                    tls_handle: 0i64
+                    raw_buf: move leftover
+                    raw_pos: 0u64
+                    msg_buf: []
+                    msg_pos: 0u64
+                })
+                .Err(err) => {
+                    std.sys.Net.close_quiet(move fd)
+                    .Err(move err)
+                }
+            }
         }
         .Cmd { .. } => {
             .Err(.UnsupportedTransport {
-                message: "cmd:// transport is not supported by mxr_sdk; use unix://<path> or tcp://<host:port>."
+                message: "cmd:// transport is not supported by mxr_sdk; use unix://<path>, tcp://<host:port>, or a paired remote."
             })
         }
     }

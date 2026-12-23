@@ -532,9 +532,38 @@ priv fn ack_event(res: Result<(), mxr_sdk.MxrError>, summary: str, scope: str) -
     }
 }
 
+priv fn try_cli_payment_details(bin: str, todo_id: str) -> Option<todos_shared.PaymentDetails> needs { std.sys.Process } {
+    let cmd = std.sys.command(bin)
+    cmd.args = ["todos", "payment-details", "--format", "json", todo_id.clone()]
+    cmd.timeout_ns = 25_000_000_000u64
+    let out = try { std.sys.run_bytes(cmd, 16_777_216u64)? } catch {
+        std.sys.IoError { .. } => return .None
+    }
+    if out.timed_out || out.truncated {
+        return .None
+    }
+    if !(out.status is .Code { code: 0u8 }) {
+        return .None
+    }
+    try {
+        .Some(todos_shared.parse_payment_details_json(out.stdout.view_of())?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+priv fn is_unsupported_payment_err(err: mxr_sdk.MxrError) -> bool {
+    match err {
+        .Closed { .. } | .Transport { .. } | .Decode { .. } => true
+        .Daemon { kind: .Unsupported | .InvalidRequest, .. } => true
+        _ => false
+    }
+}
+
 pub fn execute_with_client(
     mut client: mxr_sdk.Client,
     target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>,
+    bin: str,
     preview_dir: str,
     move action: todos_shared.HostAction,
 ) -> todos_shared.HostEvent needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, mxr_sdk.Tls } {
@@ -681,7 +710,18 @@ pub fn execute_with_client(
         )
         .ExtractPaymentDetails { todo_id } => match client.get_todo_payment_details(todo_id) {
             .Ok(details) => .PaymentDetailsLoaded { details: map_payment_details(move details) }
-            .Err(err) => .PaymentDetailsFailed { todo_id: move todo_id, message: err.message() }
+            .Err(err) => {
+                if is_unsupported_payment_err(err) && client.ping() is .Ok(_) {
+                    if try_cli_payment_details(bin, todo_id) is .Some(details) {
+                        return .PaymentDetailsLoaded { details: move details }
+                    }
+                    return .PaymentDetailsFailed {
+                        todo_id: move todo_id
+                        message: "Payment details need a newer mxr daemon on your server. Update mxr on your host, then select Re-check."
+                    }
+                }
+                .PaymentDetailsFailed { todo_id: move todo_id, message: err.message() }
+            }
         }
         .OpenAttachment { message_id, index, filename } => {
             let body = match client.get_message_body(message_id) {
@@ -874,7 +914,7 @@ pub fn execute_action(
     let .Some(client) = move taken else {
         return .HostError { message: "Could not connect to the mxr daemon." }
     }
-    let ev = execute_with_client(mut client, target_res, preview_dir, move action)
+    let ev = execute_with_client(mut client, target_res, bin, preview_dir, move action)
     let prev = std.mem.replace(mut client_slot, .Some(move client))
     if move prev is .Some(old) { old.close() }
     move ev

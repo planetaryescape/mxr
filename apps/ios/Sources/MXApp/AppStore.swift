@@ -1128,8 +1128,16 @@ public final class AppStore {
             isOffline = false
         case .resetRequired:
             await refreshAll()
-        case .disconnected:
+        case .disconnected(let error):
             isSSEConnected = false
+            if let api = error as? MxrAPIError {
+                switch api {
+                case .unauthorized, .protocolMismatch, .permissionRequired:
+                    sseStarted = false
+                default:
+                    break
+                }
+            }
         case .event(_, let ev):
             if let live = ev.assistant {
                 for listener in askListeners.values { listener.yield(live) }

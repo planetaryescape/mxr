@@ -23,7 +23,7 @@ If your canonical mxr daemon runs on another computer (for example, a Linux desk
 - An unrelated local mxr daemon does not override a selected remote mailbox. Raycast uses a local bridge shortcut only when that local daemon proves it owns the saved `workspace_id` and `recovery_generation`.
 - Each active command pins its target and checks the saved selection generation. If you switch connections with `mxr connect`, close and reopen the command so mail and drafts stay in their original workspace.
 - Bare `mxr serve` serves Raycast API calls with paired bearer authentication. Pass `--public-origin` to `mxr serve` if you also want **Open in mxr** to open the hosted web app in your browser.
-- Remote connection support and overdue task highlighting are published in the public [Raycast Store](https://www.raycast.com/bhekanik/mxr) (`raycast/extensions#35352`). If your installed Store extension targets only `127.0.0.1`, update it from the Raycast Store.
+- Remote connections, overdue task highlighting, the side-by-side reply editor (`raycast/extensions#35609`), and the Terminal Mail Primitive icon (`raycast/extensions#35648`) are published in the public [Raycast Store](https://www.raycast.com/bhekanik/mxr). If your installed Store extension targets only `127.0.0.1` or lacks the **Reply Editor** preference, update it from the Raycast Store.
 
 ## Install from the Raycast Store
 
@@ -236,9 +236,9 @@ on the toast, instead of being reported as done.
 ## Reply
 
 Press **⌘R** to reply or **⌘⇧R** to reply to everyone in a conversation.
-If your extension has no **Reply Editor** preference, write in the Raycast
-form. The [source build](https://github.com/planetaryescape/mxr/tree/main/apps/raycast)
-also includes a side-by-side editor.
+By default, replies open in a side-by-side Mac window. If your installed
+extension does not show a **Reply Editor** preference, update **mxr** in the
+Raycast Store to get it.
 
 The side-by-side editor opens in a resizable Mac window. Write on the left.
 Check the recipients, sending address, subject and original message on the

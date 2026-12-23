@@ -1,6 +1,7 @@
 # [![mxr. Make your email programmable.](site/public/og.png)](https://mxr.sh/)
 
 <p align="center">
+  <a href="https://mxr.sh/#film">Watch the video</a> ·
   <a href="https://mxr.sh/#demo">Try it online</a> ·
   <a href="https://mxr.sh/getting-started/install/">Install</a> ·
   <a href="https://mxr.sh/#clients">Apps</a> ·
@@ -21,6 +22,10 @@ and an open local protocol for custom tools. Opinionated workflow modules
 assistant) are on by default and can be turned off in
 [config](https://mxr.sh/reference/config/#optional-workflow-modules) when you
 want a bare mail runtime.
+
+[![Watch the mxr launch video on mxr.sh (2:36).](site/public/videos/mxr-launch.jpg)](https://mxr.sh/#film)
+
+[Watch the video on mxr.sh (2:36)](https://mxr.sh/#film)
 
 ## Find two failed builds in 2,000 sample messages
 

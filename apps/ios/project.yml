@@ -16,6 +16,9 @@ settings:
     CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     STRING_CATALOG_GENERATE_SYMBOLS: NO
+packages:
+  MxrSDK:
+    path: ../../sdks/swift
 targets:
   Mxr:
     type: application
@@ -40,6 +43,10 @@ targets:
     dependencies:
       - target: MxrShareExtension
         embed: true
+      - package: MxrSDK
+        product: MxrCore
+      - package: MxrSDK
+        product: MxrHTTP
     info:
       path: Config/Info.plist
       properties:

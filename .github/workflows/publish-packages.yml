@@ -42,6 +42,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  latest-release:
+    name: App downloads are still on the latest release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq '"\(.tag_name) \(any(.assets[]; .name == "latest.json"))"')"
+          echo "Latest release and whether it has latest.json: ${latest}"
+          if [[ ! "${latest}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+\ true$ ]]; then
+            echo "::error ::The releases/latest download links are broken. Mark the newest app release that has downloads as Latest: gh release edit <tag> --latest"
+            exit 1
+          fi
+
   publish:
     name: Publish crate
     if: github.event.inputs.package != 'mxr-sdk' && !startsWith(github.ref_name, 'mxr-sdk-v')

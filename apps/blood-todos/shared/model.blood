@@ -1,0 +1,951 @@
+namespace todos_shared
+
+@derive(Copy, Eq)
+pub enum AppView {
+    Todos
+    Important
+}
+
+pub fn AppView.from_index(index: u64) -> AppView {
+    match index {
+        1 => .Important
+        _ => .Todos
+    }
+}
+
+pub fn AppView.to_index(view: AppView) -> u64 {
+    match view {
+        .Todos => 0
+        .Important => 1
+    }
+}
+
+@derive(Copy, Eq)
+pub enum OverlayMode {
+    None
+    CommandPalette
+    Shortcuts
+    SnoozePicker
+    DeadlinePicker
+    EditTodo
+    CorrectTodo
+    AddTodoSheet
+    TrashConfirm
+}
+
+@derive(Copy, Eq)
+pub enum Band {
+    Now
+    ComingUp
+    Later
+    Whenever
+    Done
+}
+
+pub fn Band.label(b: Band) -> str {
+    match b {
+        .Now => "Now"
+        .ComingUp => "Coming up"
+        .Later => "Later"
+        .Whenever => "Whenever"
+        .Done => "Done"
+    }
+}
+
+@derive(Copy, Eq)
+pub enum FilterTab {
+    AllOpen
+    Now
+    ComingUp
+    Later
+    Whenever
+    Done
+}
+
+pub fn FilterTab.from_index(index: u64) -> FilterTab {
+    match index {
+        0 => .AllOpen
+        1 => .Now
+        2 => .ComingUp
+        3 => .Later
+        4 => .Whenever
+        5 => .Done
+        _ => .AllOpen
+    }
+}
+
+pub fn FilterTab.to_index(tab: FilterTab) -> u64 {
+    match tab {
+        .AllOpen => 0
+        .Now => 1
+        .ComingUp => 2
+        .Later => 3
+        .Whenever => 4
+        .Done => 5
+    }
+}
+
+pub fn FilterTab.band(tab: FilterTab) -> Band {
+    match tab {
+        .AllOpen | .Now => .Now
+        .ComingUp => .ComingUp
+        .Later => .Later
+        .Whenever => .Whenever
+        .Done => .Done
+    }
+}
+
+pub fn FilterTab.label(tab: FilterTab) -> str {
+    match tab {
+        .AllOpen => "Open"
+        .Now => "Now"
+        .ComingUp => "Coming up"
+        .Later => "Later"
+        .Whenever => "Whenever"
+        .Done => "Done"
+    }
+}
+
+@derive(Copy, Eq)
+pub enum StatusTone {
+    Info
+    Ok
+    Warn
+    Danger
+}
+
+@derive(Eq)
+pub struct FieldProvenance {
+    pub field: str = ""
+    pub source_label: str = ""
+    pub evidence: str = ""
+    pub checked: bool = true
+}
+
+@derive(Eq)
+pub struct EmailDocument {
+    pub todo_id: str = ""
+    pub message_id: str = ""
+    pub subject: str = ""
+    pub from: str = ""
+    pub to: str = ""
+    pub cc: str = ""
+    pub date: str = ""
+    pub body: str = ""
+    pub paragraphs: Vec<str> = []
+    pub highlights: Vec<bool> = []
+}
+
+pub struct TodoItem {
+    pub id: str = ""
+    pub kind: str = "other"
+    pub title: str = ""
+    pub counterparty: str = ""
+    pub person_label: str = ""
+    pub amount_display: str = ""
+    pub when_label: str = ""
+    pub overdue: bool = false
+    pub state: str = "open"
+    pub origin: str = ""
+    pub why: str = ""
+    pub next: str = ""
+    pub looks_done_reason: str = ""
+    pub action_label: str = ""
+    pub action_domain: str = ""
+    pub source_message_id: str = ""
+    pub thread_id: str = ""
+    pub source_date: str = ""
+    pub due_at: str = ""
+    pub runway_pct: f32 = -1.0
+    pub user_touched: bool = false
+    pub band: Band = .Now
+    pub week_label: str = ""
+    pub fields: Vec<FieldProvenance> = []
+}
+
+@derive(Eq)
+pub struct TodoPatch {
+    pub title: str = ""
+    pub when_label: str = ""
+    pub amount_display: str = ""
+    pub counterparty: str = ""
+    pub has_title: bool = false
+    pub has_when: bool = false
+    pub has_amount: bool = false
+    pub has_counterparty: bool = false
+}
+
+pub struct TodoRunway {
+    pub header: str = "Things email asked you to do, ordered by when to act."
+    pub headline: str = ""
+    pub empty_state: str = ""
+    pub items: Vec<TodoItem> = []
+    pub now_count: u64 = 0
+    pub coming_up_count: u64 = 0
+    pub later_count: u64 = 0
+    pub whenever_count: u64 = 0
+    pub done_count: u64 = 0
+    pub catchup_count: u64 = 0
+    pub expired_since_last_looked: u64 = 0
+    pub next_surface_title: str = ""
+    pub next_surface_label: str = ""
+    pub scanned_messages: i64 = 0
+}
+
+@derive(Eq)
+pub struct ImportantEmail {
+    pub message_id: str = ""
+    pub thread_id: str = ""
+    pub account_id: str = ""
+    pub sender_name: str = ""
+    pub sender_email: str = ""
+    pub subject: str = ""
+    pub date: str = ""
+    pub home: str = ""
+    pub level: str = "important"
+    pub why: str = ""
+    pub unread: bool = false
+    pub starred: bool = false
+}
+
+pub struct ImportantFeed {
+    pub headline: str = ""
+    pub total: u64 = 0
+    pub items: Vec<ImportantEmail> = []
+}
+
+@derive(Eq)
+pub struct DismissPreview {
+    pub todo_id: str
+    pub summary: str
+}
+
+@derive(Eq)
+pub enum UndoTarget {
+    None
+    TodoReopen { todo_id: str }
+    TodoUnsnooze { todo_id: str }
+    TodoRestoreDue { todo_id: str, previous_due: str }
+    MailMutation { mutation_id: str, message_id: str }
+    PendingMailMutation { message_id: str }
+    MailUnsnooze { message_id: str }
+}
+
+@derive(Eq)
+pub enum HostAction {
+    FetchRunway
+    FetchImportant
+    MarkDone { todo_id: str }
+    MarkUndo { todo_id: str }
+    Snooze { todo_id: str, when: str }
+    ClearSnooze { todo_id: str }
+    SetTodoDue { todo_id: str, due: str }
+    EditTodo { todo_id: str, title: str, due: str, amount: str, counterparty: str }
+    DismissPreview { todo_id: str }
+    DismissCommit { todo_id: str }
+    CorrectTodo { todo_id: str, reason: str }
+    LoadEmail { todo_id: str, message_id: str, thread_id: str }
+    CreateTodoFromEmail { message_id: str, title: str, due: str }
+    ArchiveEmail { message_id: str }
+    ReadArchiveEmail { message_id: str }
+    TrashEmail { message_id: str }
+    MarkEmailRead { message_id: str, read: bool }
+    StarEmail { message_id: str, starred: bool }
+    SnoozeEmail { message_id: str, until: str }
+    UnsnoozeEmail { message_id: str }
+    ReclassifyEmail { message_id: str, mode: str }
+    UndoMailMutation { mutation_id: str }
+    SavePrefs { dark: bool, sound: bool }
+}
+
+pub enum HostEvent {
+    RunwayLoaded { runway: TodoRunway }
+    ImportantLoaded { feed: ImportantFeed }
+    ImportantFailed { message: str }
+    MutationDone { summary: str, mutation_id: str, scope: str }
+    DismissPreviewReady { todo_id: str, summary: str }
+    EmailLoaded { doc: EmailDocument }
+    EmailFailed { todo_id: str, message: str }
+    PrefsLoaded { dark: bool, sound: bool }
+    HostError { message: str }
+}
+
+@derive(Eq)
+pub enum Msg {
+    Refresh
+    SelectView { index: u64 }
+    SelectTab { index: u64 }
+    SelectItem { index: u64 }
+    SelectImportant { index: u64 }
+    SelectNext
+    SelectPrev
+    SelectFirst
+    SelectLast
+    PageDown
+    PageUp
+    InspectorLeft
+    InspectorRight
+    SidebarPrev
+    SidebarNext
+    ToggleLauncher
+    CloseLauncher
+    OpenMainWindow
+    FocusLauncherSearch
+    BlurFocus
+    SwitchLauncherView
+    ToggleSidebar
+    SearchChanged { query: str }
+    ClearSearch
+    ToggleDone { index: u64 }
+    ToggleSelectedDone
+    PrimaryAction
+    SnoozeSelected { when: str }
+    QuickSnooze { when: str }
+    ClearSelectedSnooze
+    OpenSnoozePicker
+    SnoozeCustomChanged { text: str }
+    SubmitCustomSnooze
+    OpenDeadlinePicker
+    DeadlineCustomChanged { text: str }
+    SetSelectedDeadline { due: str }
+    SubmitCustomDeadline
+    OpenEditTodo
+    EditTitleChanged { text: str }
+    EditDueChanged { text: str }
+    EditAmountChanged { text: str }
+    EditCounterpartyChanged { text: str }
+    SubmitEditTodo
+    OpenCorrectTodo
+    CommitCorrectTodo { reason: str }
+    RequestDismissSelected
+    ConfirmDismiss
+    CancelDismiss
+    SelectInspectorTab { index: u64 }
+    ToggleInspectorTab
+    OpenEmailSheet
+    CloseEmailSheet
+    RetryEmail
+    CreateTodoFromSelectedImportant
+    OpenAddTodoSheet
+    AddTitleChanged { text: str }
+    AddDueChanged { text: str }
+    SubmitAddTodo
+    ArchiveSelectedEmail
+    ReadArchiveSelectedEmail
+    ToggleSelectedEmailRead
+    ToggleSelectedEmailStar
+    SnoozeSelectedEmail { until: str }
+    RequestTrashSelectedEmail
+    ConfirmTrashSelectedEmail
+    ReclassifySelectedEmail { mode: str }
+    OpenCommandPalette
+    CommandQueryChanged { query: str }
+    CommandNext
+    CommandPrev
+    CommandRunSelected
+    CommandRunIndex { index: u64 }
+    ToggleShortcuts
+    FocusSearch
+    ToggleTheme
+    ToggleSound
+    UndoLast
+    DismissStatus
+    ArmStatusExpiry
+    TickStatus { generation: u64 }
+    ExpireStatus { generation: u64 }
+}
+
+pub struct AppState {
+    pub view: AppView = .Todos
+    pub overlay: OverlayMode = .None
+    pub sidebar_open: bool = true
+    pub titlebar_inset: f32 = 0.0
+    pub main_open: bool = true
+    pub launcher_open: bool = false
+    pub launcher_focus_pending: bool = false
+    pub runway: TodoRunway = TodoRunway {}
+    pub important: ImportantFeed = ImportantFeed {}
+    pub important_loaded: bool = false
+    pub important_loading: bool = false
+    pub important_error: str = ""
+    pub selected_important_id: str = ""
+    pub tab: FilterTab = .AllOpen
+    pub search: str = ""
+    pub selected_id: str = ""
+    pub inspector_tab: u64 = 0
+    pub email_modal_open: bool = false
+    pub email_loading_id: str = ""
+    pub email_cache: Map<str, EmailDocument> = Map.new()
+    pub email_errors: Map<str, str> = Map.new()
+    pub optimistic_done: Map<str, bool> = Map.new()
+    pub optimistic_hidden_todos: Set<str> = Set.new()
+    pub optimistic_todo_edits: Map<str, TodoPatch> = Map.new()
+    pub optimistic_hidden_emails: Set<str> = Set.new()
+    pub optimistic_email_unread: Map<str, bool> = Map.new()
+    pub optimistic_email_starred: Map<str, bool> = Map.new()
+    pub optimistic_email_home: Map<str, str> = Map.new()
+    pub hidden_id: str = ""
+    pub pending_undo_id: str = ""
+    pub pending_mail_undo_msg: str = ""
+    pub pending_undo_requested: bool = false
+    pub undo_id: str = ""
+    pub last_undo: UndoTarget = .None
+    pub restore_id: str = ""
+    pub cmd_query: str = ""
+    pub cmd_index: u64 = 0
+    pub cmd_reveal: bool = false
+    pub snooze_custom: str = ""
+    pub deadline_custom: str = ""
+    pub edit_title: str = ""
+    pub edit_due: str = ""
+    pub edit_amount: str = ""
+    pub edit_counterparty: str = ""
+    pub add_title: str = ""
+    pub add_due: str = ""
+    pub dark_mode: bool = true
+    pub sound_enabled: bool = true
+    pub haptics_enabled: bool = true
+    pub loading: bool = true
+    pub in_flight: u64 = 0
+    pub busy: bool = false
+    pub has_loaded: bool = false
+    pub status_message: str = ""
+    pub status_tone: StatusTone = .Info
+    pub status_generation: u64 = 0
+    pub status_armed: u64 = 0
+    pub status_remaining_secs: u64 = 0
+    pub load_error: str = ""
+    pub refresh_requested: bool = false
+    pub reveal_selection: bool = false
+    pub dismiss_preview: Option<DismissPreview> = .None
+    pub outbox: Vec<HostAction> = []
+    pub feedback_outbox: Vec<FeedbackCue> = []
+}
+
+pub fn AppState.new() -> AppState {
+    let s = AppState {}
+    s.outbox.push(.FetchRunway)
+    move s
+}
+
+pub fn AppState.emit_feedback(mut s: AppState, cue: FeedbackCue) {
+    if s.sound_enabled || s.haptics_enabled {
+        s.feedback_outbox.push(cue)
+    }
+}
+
+pub fn AppState.take_feedback(mut s: AppState) -> Vec<FeedbackCue> {
+    std.mem.take(mut s.feedback_outbox)
+}
+
+pub fn AppState.peek_feedback_json(s: AppState) -> Option<str> {
+    if s.feedback_outbox.is_empty() { return .None }
+    .Some(encode_feedback_json(s.feedback_outbox[0], FeedbackPrefs { sound: s.sound_enabled, haptics: s.haptics_enabled }))
+}
+
+pub fn AppState.drop_first_feedback(mut s: AppState) {
+    if s.feedback_outbox.is_empty() { return }
+    let next: Vec<FeedbackCue> = []
+    let i: u64 = 1
+    while i < s.feedback_outbox.len() {
+        next.push(s.feedback_outbox[i])
+        i += 1
+    }
+    s.feedback_outbox = move next
+}
+
+pub fn AppState.effective_todo(s: AppState, item: TodoItem) -> TodoItem {
+    let out = item.clone()
+    if s.optimistic_todo_edits.get_view(item.id) is .Some(patch) {
+        if patch.has_title { out.title = patch.title.clone() }
+        if patch.has_when { out.when_label = patch.when_label.clone() }
+        if patch.has_amount { out.amount_display = patch.amount_display.clone() }
+        if patch.has_counterparty { out.counterparty = patch.counterparty.clone() }
+        out.user_touched = true
+    }
+    move out
+}
+
+pub fn AppState.is_todo_hidden(s: AppState, id: str) -> bool {
+    id == s.hidden_id || s.optimistic_hidden_todos.contains(id)
+}
+
+pub fn AppState.is_item_done(s: AppState, item: TodoItem) -> bool {
+    s.optimistic_done.lookup(item.id) ?? (item.band is .Done)
+}
+
+pub fn AppState.is_email_hidden(s: AppState, message_id: str) -> bool {
+    s.optimistic_hidden_emails.contains(message_id)
+}
+
+pub fn AppState.is_email_unread(s: AppState, item: ImportantEmail) -> bool {
+    s.optimistic_email_unread.lookup(item.message_id) ?? item.unread
+}
+
+pub fn AppState.is_email_starred(s: AppState, item: ImportantEmail) -> bool {
+    s.optimistic_email_starred.lookup(item.message_id) ?? item.starred
+}
+
+pub fn AppState.effective_email_home(s: AppState, item: ImportantEmail) -> str {
+    s.optimistic_email_home.lookup(item.message_id) ?? item.home.clone()
+}
+
+pub fn AppState.effective_important_total(s: AppState) -> u64 {
+    let hidden = s.optimistic_hidden_emails.len()
+    if s.important.total > hidden { s.important.total - hidden } else { 0 }
+}
+
+pub fn AppState.can_undo(s: AppState) -> bool {
+    !s.undo_id.is_empty() || !(s.last_undo is .None)
+}
+
+pub fn AppState.open_in_band(s: AppState, band: Band) -> u64 {
+    let count: u64 = 0
+    for i in 0..s.runway.items.len() {
+        let item = s.runway.items[i]
+        if item.band == band && !s.is_todo_hidden(item.id) && !s.is_item_done(item) {
+            count += 1
+        }
+    }
+    count
+}
+
+pub fn AppState.set_status(mut s: AppState, move message: str, tone: StatusTone) {
+    s.status_message = move message
+    s.status_tone = tone
+    s.status_generation += 1
+    s.status_remaining_secs = if tone is .Danger { 0 } else { 6 }
+}
+
+pub fn AppState.clear_status(mut s: AppState) {
+    s.status_message = ""
+    s.status_remaining_secs = 0
+    s.undo_id = ""
+    s.last_undo = .None
+}
+
+pub fn AppState.take_status_arm(mut s: AppState) -> bool {
+    if s.status_message.is_empty() || s.status_tone is .Danger { return false }
+    if s.status_armed == s.status_generation { return false }
+    s.status_armed = s.status_generation
+    true
+}
+
+pub fn AppState.effective_done_count(s: AppState) -> u64 {
+    let count: u64 = 0
+    for i in 0..s.runway.items.len() {
+        if !s.is_todo_hidden(s.runway.items[i].id) && s.is_item_done(s.runway.items[i]) {
+            count += 1
+        }
+    }
+    count
+}
+
+pub fn AppState.effective_open_count(s: AppState) -> u64 {
+    s.open_in_band(.Now) + s.open_in_band(.ComingUp) + s.open_in_band(.Later) + s.open_in_band(.Whenever)
+}
+
+pub fn ascii_lower(input: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(input.len())
+    let i: u64 = 0
+    while i < input.len() {
+        let b = input.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            out.push_byte(b + 32u8)
+        } else {
+            out.push_byte(b)
+        }
+        i += 1
+    }
+    out.to_str() ?? input.clone()
+}
+
+pub fn item_matches_tab(item: TodoItem, tab: FilterTab) -> bool {
+    match tab {
+        .AllOpen => !(item.band is .Done)
+        .Now => item.band is .Now
+        .ComingUp => item.band is .ComingUp
+        .Later => item.band is .Later
+        .Whenever => item.band is .Whenever
+        .Done => item.band is .Done
+    }
+}
+
+pub fn item_matches_query(item: TodoItem, needle: str) -> bool {
+    if needle.is_empty() { return true }
+    if ascii_lower(item.title).contains(needle) { return true }
+    if ascii_lower(item.counterparty).contains(needle) { return true }
+    if ascii_lower(item.person_label).contains(needle) { return true }
+    if ascii_lower(item.kind).contains(needle) { return true }
+    if ascii_lower(item.when_label).contains(needle) { return true }
+    if ascii_lower(item.amount_display).contains(needle) { return true }
+    false
+}
+
+pub fn AppState.open_count(s: AppState) -> u64 {
+    s.runway.now_count + s.runway.coming_up_count + s.runway.later_count + s.runway.whenever_count
+}
+
+pub fn AppState.visible_indices(s: AppState) -> Vec<u64> {
+    let needle = ascii_lower(s.search.trim())
+    let out: Vec<u64> = []
+    let i: u64 = 0
+    while i < s.runway.items.len() {
+        let item = s.effective_todo(s.runway.items[i])
+        if !s.is_todo_hidden(item.id) && item_matches_tab(item, s.tab) && item_matches_query(item, needle) {
+            out.push(i)
+        }
+        i += 1
+    }
+    move out
+}
+
+pub fn AppState.selected_item_index(s: AppState) -> Option<u64> {
+    let visible = s.visible_indices()
+    if visible.is_empty() { return .None }
+    if !s.selected_id.is_empty() {
+        let i: u64 = 0
+        while i < visible.len() {
+            let idx = visible[i]
+            if s.runway.items[idx].id == s.selected_id {
+                return .Some(idx)
+            }
+            i += 1
+        }
+    }
+    .Some(visible[0])
+}
+
+pub fn AppState.ensure_selected_email_loaded(mut s: AppState) {
+    let .Some(idx) = s.selected_item_index() else { return }
+    let item = s.runway.items[idx]
+    if item.source_message_id.is_empty() { return }
+    if s.email_cache.contains(item.id) || s.email_errors.contains(item.id) { return }
+    if s.email_loading_id == item.id { return }
+    s.email_loading_id = item.id.clone()
+    s.outbox.push(.LoadEmail {
+        todo_id: item.id.clone()
+        message_id: item.source_message_id.clone()
+        thread_id: item.thread_id.clone()
+    })
+}
+
+pub fn AppState.selected_position(s: AppState) -> u64 {
+    let visible = s.visible_indices()
+    for i in 0..visible.len() {
+        if s.runway.items[visible[i]].id == s.selected_id { return i }
+    }
+    0
+}
+
+pub fn AppState.settle_selection(mut s: AppState, position: u64) {
+    let visible = s.visible_indices()
+    if visible.is_empty() {
+        s.selected_id = ""
+        s.dismiss_preview = .None
+        s.email_modal_open = false
+        return
+    }
+    for i in 0..visible.len() {
+        if s.runway.items[visible[i]].id == s.selected_id { return }
+    }
+    let last = visible.len() - 1
+    let at = if position < last { position } else { last }
+    s.selected_id = s.runway.items[visible[at]].id.clone()
+    s.dismiss_preview = .None
+    s.email_modal_open = false
+    s.ensure_selected_email_loaded()
+}
+
+pub fn important_matches_query(item: ImportantEmail, home: str, needle: str) -> bool {
+    if needle.is_empty() { return true }
+    if ascii_lower(item.subject).contains(needle) { return true }
+    if ascii_lower(item.sender_name).contains(needle) { return true }
+    if ascii_lower(item.sender_email).contains(needle) { return true }
+    if ascii_lower(item.why).contains(needle) { return true }
+    if ascii_lower(home).contains(needle) { return true }
+    false
+}
+
+pub fn AppState.visible_important_indices(s: AppState) -> Vec<u64> {
+    let needle = ascii_lower(s.search.trim())
+    let out: Vec<u64> = []
+    for i in 0..s.important.items.len() {
+        let item = s.important.items[i]
+        if !s.is_email_hidden(item.message_id) && important_matches_query(item, s.effective_email_home(item), needle) {
+            out.push(i)
+        }
+    }
+    move out
+}
+
+pub fn AppState.selected_important_index(s: AppState) -> Option<u64> {
+    let visible = s.visible_important_indices()
+    if visible.is_empty() { return .None }
+    if !s.selected_important_id.is_empty() {
+        for i in 0..visible.len() {
+            let idx = visible[i]
+            if s.important.items[idx].message_id == s.selected_important_id {
+                return .Some(idx)
+            }
+        }
+    }
+    .Some(visible[0])
+}
+
+pub fn AppState.selected_important_position(s: AppState) -> u64 {
+    let visible = s.visible_important_indices()
+    for i in 0..visible.len() {
+        if s.important.items[visible[i]].message_id == s.selected_important_id { return i }
+    }
+    0
+}
+
+pub fn AppState.ensure_selected_important_email_loaded(mut s: AppState) {
+    let .Some(idx) = s.selected_important_index() else { return }
+    let item = s.important.items[idx]
+    if item.message_id.is_empty() { return }
+    if s.email_cache.contains(item.message_id) || s.email_errors.contains(item.message_id) { return }
+    if s.email_loading_id == item.message_id { return }
+    s.email_loading_id = item.message_id.clone()
+    s.outbox.push(.LoadEmail {
+        todo_id: item.message_id.clone()
+        message_id: item.message_id.clone()
+        thread_id: item.thread_id.clone()
+    })
+}
+
+pub fn AppState.settle_important_selection(mut s: AppState, position: u64) {
+    let visible = s.visible_important_indices()
+    if visible.is_empty() {
+        s.selected_important_id = ""
+        s.email_modal_open = false
+        return
+    }
+    for i in 0..visible.len() {
+        if s.important.items[visible[i]].message_id == s.selected_important_id {
+            if s.view is .Important { s.ensure_selected_important_email_loaded() }
+            return
+        }
+    }
+    let last = visible.len() - 1
+    let at = if position < last { position } else { last }
+    s.selected_important_id = s.important.items[visible[at]].message_id.clone()
+    if s.view is .Important {
+        s.ensure_selected_important_email_loaded()
+    }
+}
+
+pub fn AppState.sync_important_selection(mut s: AppState) {
+    s.settle_important_selection(0)
+}
+
+pub fn AppState.sync_selection(mut s: AppState) {
+    s.settle_selection(0)
+    s.sync_important_selection()
+}
+
+pub fn AppState.take_actions(mut s: AppState) -> Vec<HostAction> {
+    std.mem.take(mut s.outbox)
+}
+
+pub fn AppState.peek_action_json(s: AppState) -> Option<str> {
+    if s.outbox.is_empty() { return .None }
+    .Some(encode_host_action_json(s.outbox[0]))
+}
+
+pub fn AppState.drop_first_action(mut s: AppState) {
+    if s.outbox.is_empty() { return }
+    let next: Vec<HostAction> = []
+    let i: u64 = 1
+    while i < s.outbox.len() {
+        next.push(s.outbox[i].clone())
+        i += 1
+    }
+    s.outbox = move next
+}
+
+priv fn clear_todo_optimistics(mut s: AppState) {
+    s.optimistic_done = Map.new()
+    s.optimistic_hidden_todos = Set.new()
+    s.optimistic_todo_edits = Map.new()
+    s.hidden_id = ""
+}
+
+priv fn clear_email_optimistics(mut s: AppState) {
+    s.optimistic_hidden_emails = Set.new()
+    s.optimistic_email_unread = Map.new()
+    s.optimistic_email_starred = Map.new()
+    s.optimistic_email_home = Map.new()
+}
+
+pub fn AppState.begin_mutation(mut s: AppState) {
+    s.in_flight += 1
+    s.busy = true
+}
+
+pub fn AppState.apply_host_event(mut s: AppState, move ev: HostEvent) {
+    match move ev {
+        .RunwayLoaded { runway } => {
+            let position = s.selected_position()
+            s.runway = move runway
+            s.loading = false
+            s.has_loaded = true
+            s.load_error = ""
+            if s.in_flight == 0 {
+                clear_todo_optimistics(mut s)
+                if !s.restore_id.is_empty() {
+                    s.selected_id = std.mem.take(mut s.restore_id)
+                    s.reveal_selection = true
+                }
+            }
+            s.settle_selection(position)
+            if !s.important_loaded && !s.important_loading {
+                s.important_loading = true
+                s.outbox.push(.FetchImportant)
+            }
+            if s.refresh_requested {
+                s.refresh_requested = false
+                s.emit_feedback(.Synced)
+            }
+        }
+        .ImportantLoaded { feed } => {
+            let position = s.selected_important_position()
+            s.important = move feed
+            s.important_loaded = true
+            s.important_loading = false
+            s.important_error = ""
+            if s.in_flight == 0 {
+                clear_email_optimistics(mut s)
+                if !s.restore_id.is_empty() && s.view is .Important {
+                    s.selected_important_id = std.mem.take(mut s.restore_id)
+                    s.reveal_selection = true
+                }
+            }
+            s.settle_important_selection(position)
+            if s.refresh_requested && !s.loading {
+                s.refresh_requested = false
+                s.emit_feedback(.Synced)
+            }
+        }
+        .ImportantFailed { message } => {
+            s.important_loading = false
+            s.important_error = sentence_case(message)
+            s.refresh_requested = false
+            s.emit_feedback(.Error)
+        }
+        .MutationDone { summary, mutation_id, scope } => {
+            if s.in_flight > 0 { s.in_flight -= 1 }
+            s.busy = s.in_flight > 0
+            s.dismiss_preview = .None
+            if !mutation_id.is_empty() {
+                if s.pending_undo_requested {
+                    s.pending_undo_requested = false
+                    s.pending_mail_undo_msg = ""
+                    s.last_undo = .None
+                    s.undo_id = ""
+                    s.begin_mutation()
+                    s.outbox.push(.UndoMailMutation { mutation_id: move mutation_id })
+                } else {
+                    let msg_id = std.mem.take(mut s.pending_mail_undo_msg)
+                    s.last_undo = .MailMutation { mutation_id: move mutation_id, message_id: move msg_id }
+                    s.undo_id = ""
+                }
+            } else if !s.pending_undo_id.is_empty() {
+                let tid = std.mem.take(mut s.pending_undo_id)
+                s.undo_id = tid.clone()
+                if s.last_undo is .None {
+                    s.last_undo = .TodoReopen { todo_id: move tid }
+                }
+            }
+            if s.status_message.is_empty() {
+                if !summary.is_empty() {
+                    s.set_status(move summary, .Ok)
+                } else {
+                    s.set_status("Updated.", .Ok)
+                }
+            }
+            if s.in_flight == 0 {
+                if scope == "important" {
+                    s.important_loading = true
+                    s.outbox.push(.FetchImportant)
+                } else if scope == "both" {
+                    s.loading = true
+                    s.important_loading = true
+                    s.outbox.push(.FetchRunway)
+                    s.outbox.push(.FetchImportant)
+                } else {
+                    s.loading = true
+                    s.outbox.push(.FetchRunway)
+                }
+            }
+        }
+        .DismissPreviewReady { todo_id, summary } => {
+            if s.in_flight > 0 { s.in_flight -= 1 }
+            s.busy = s.in_flight > 0
+            s.dismiss_preview = .Some(DismissPreview {
+                todo_id: move todo_id
+                summary: move summary
+            })
+            s.emit_feedback(.DismissWarn)
+        }
+        .EmailLoaded { doc } => {
+            let tid = doc.todo_id.clone()
+            if s.email_loading_id == tid {
+                s.email_loading_id = ""
+            }
+            let _ = s.email_errors.remove(tid)
+            doc.paragraphs = email_paragraphs(doc.body)
+            for item in s.runway.items {
+                if item.id == tid { doc.highlights = evidence_matches(doc.paragraphs, item.fields) }
+            }
+            s.email_cache.insert(move tid, move doc)
+        }
+        .EmailFailed { todo_id, message } => {
+            if s.email_loading_id == todo_id {
+                s.email_loading_id = ""
+            }
+            let shown = sentence_case(message)
+            s.email_errors.insert(move todo_id, move shown)
+            s.emit_feedback(.Error)
+        }
+        .PrefsLoaded { dark, sound } => {
+            s.dark_mode = dark
+            s.sound_enabled = sound
+        }
+        .HostError { message } => {
+            s.loading = false
+            s.important_loading = false
+            s.in_flight = 0
+            s.busy = false
+            s.refresh_requested = false
+            clear_todo_optimistics(mut s)
+            clear_email_optimistics(mut s)
+            s.pending_undo_id = ""
+            s.pending_mail_undo_msg = ""
+            s.pending_undo_requested = false
+            s.undo_id = ""
+            s.last_undo = .None
+            s.restore_id = ""
+            if s.has_loaded {
+                s.set_status(move message, .Danger)
+            } else {
+                s.load_error = move message
+            }
+            s.settle_selection(0)
+            s.settle_important_selection(0)
+            s.emit_feedback(.Error)
+        }
+    }
+}
+
+pub fn AppState.apply_host_event_json(mut s: AppState, data: [u8]) -> bool {
+    let parsed = try { parse_host_event_json(data)? } catch {
+        std.json.Bad { .. } => {
+            s.apply_host_event(.HostError { message: "Could not read response from mxr." })
+            return false
+        }
+    }
+    s.apply_host_event(move parsed)
+    true
+}

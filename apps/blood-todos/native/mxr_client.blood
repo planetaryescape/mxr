@@ -1,0 +1,187 @@
+namespace todos_native
+
+priv const MXR_TIMEOUT_NS: u64 = 15_000_000_000u64
+priv const MXR_CAPTURE_LIMIT: u64 = 16_777_216u64
+
+pub fn resolve_mxr_bin() -> str needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("MXR_BIN") is .Some(bin) && !bin.trim().is_empty() {
+        return bin.trim()
+    }
+    if (std.sys.Fs.exists("/opt/homebrew/bin/mxr") ?? false) {
+        return "/opt/homebrew/bin/mxr"
+    }
+    if (std.sys.Fs.exists("/usr/local/bin/mxr") ?? false) {
+        return "/usr/local/bin/mxr"
+    }
+    "mxr"
+}
+
+priv fn run_mxr(bin: str, move args: Vec<str>) -> Result<Vec<u8>, str> needs { std.sys.Process } {
+    let cmd = std.sys.command(bin)
+    cmd.args = move args
+    cmd.timeout_ns = MXR_TIMEOUT_NS
+    let out = try { std.sys.run_bytes(cmd, MXR_CAPTURE_LIMIT)? } catch {
+        std.sys.IoError { .. } => {
+            return .Err("Could not run ${bin}. Make sure mxr is installed and running.")
+        }
+    }
+    if out.timed_out {
+        return .Err("mxr timed out after 15 seconds.")
+    }
+    if out.spawn is .Some(_) {
+        return .Err("Could not start ${bin}.")
+    }
+    match out.status {
+        .Code { code } => {
+            if code != 0u8 {
+                let err_txt = (std.text.from_utf8(out.stderr) ?? "").trim()
+                if err_txt.is_empty() {
+                    return .Err("mxr exited with status ${code}.")
+                }
+                return .Err(move err_txt)
+            }
+        }
+        .Signal { number } => return .Err("mxr terminated by signal ${number}.")
+        .Unknown => return .Err("mxr exited unexpectedly.")
+    }
+    .Ok(move out.stdout)
+}
+
+priv fn run_mutation(bin: str, move args: Vec<str>, fallback: str, scope: str) -> todos_shared.HostEvent needs { std.sys.Process } {
+    match run_mxr(bin, move args) {
+        .Ok(bytes) => {
+            let summary = todos_shared.parse_change_summary(bytes.view_of(), fallback)
+            let mutation_id = todos_shared.parse_mutation_id(bytes.view_of()) ?? ""
+            .MutationDone {
+                summary: move summary
+                mutation_id: move mutation_id
+                scope: scope.clone()
+            }
+        }
+        .Err(msg) => .HostError { message: move msg }
+    }
+}
+
+pub fn execute_action(bin: str, move action: todos_shared.HostAction) -> todos_shared.HostEvent needs { std.sys.Process } {
+    match move action {
+        .FetchRunway => {
+            let args: Vec<str> = ["todos", "--format", "json"]
+            match run_mxr(bin, move args) {
+                .Ok(bytes) => {
+                    try {
+                        let runway = todos_shared.parse_runway_json(bytes.view_of())?
+                        .RunwayLoaded { runway: move runway }
+                    } catch {
+                        std.json.Bad { .. } => .HostError { message: "mxr sent a to-do list this app cannot read." }
+                    }
+                }
+                .Err(msg) => .HostError { message: move msg }
+            }
+        }
+        .FetchImportant => {
+            let args: Vec<str> = ["now", "--format", "json"]
+            match run_mxr(bin, move args) {
+                .Ok(bytes) => {
+                    try {
+                        let feed = todos_shared.parse_important_json(bytes.view_of())?
+                        .ImportantLoaded { feed: move feed }
+                    } catch {
+                        std.json.Bad { .. } => .ImportantFailed { message: "mxr sent an important email list this app cannot read." }
+                    }
+                }
+                .Err(msg) => .ImportantFailed { message: move msg }
+            }
+        }
+        .MarkDone { todo_id } => run_mutation(bin, ["todos", "done", "--format", "json", move todo_id], "Ticked off.", "todos")
+        .MarkUndo { todo_id } => run_mutation(bin, ["todos", "undo", "--format", "json", move todo_id], "Reopened.", "todos")
+        .Snooze { todo_id, when } => run_mutation(bin, ["todos", "snooze", "--format", "json", move todo_id, move when], "Snoozed.", "todos")
+        .ClearSnooze { todo_id } => run_mutation(bin, ["todos", "snooze", "--clear", "--format", "json", move todo_id], "Cleared snooze.", "todos")
+        .SetTodoDue { todo_id, due } => {
+            let trimmed = due.trim()
+            let fallback = if trimmed.is_empty() { "Deadline cleared." } else { "Deadline updated." }
+            run_mutation(bin, ["todos", "edit", "--format", "json", move todo_id, "due=${trimmed}"], fallback, "todos")
+        }
+        .EditTodo { todo_id, title, due, amount, counterparty } => {
+            let args: Vec<str> = ["todos", "edit", "--format", "json", move todo_id]
+            if !title.trim().is_empty() { args.push("title=${title.trim()}") }
+            if !due.trim().is_empty() { args.push("due=${due.trim()}") }
+            if !amount.trim().is_empty() { args.push("amount=${amount.trim()}") }
+            if !counterparty.trim().is_empty() { args.push("counterparty=${counterparty.trim()}") }
+            run_mutation(bin, move args, "Saved changes.", "todos")
+        }
+        .DismissPreview { todo_id } => {
+            let args: Vec<str> = ["todos", "dismiss", "--dry-run", "--format", "json", todo_id.clone()]
+            match run_mxr(bin, move args) {
+                .Ok(bytes) => {
+                    let summary = todos_shared.parse_change_summary(bytes.view_of(), "Would mark this item as not a to-do.")
+                    .DismissPreviewReady {
+                        todo_id: move todo_id
+                        summary: move summary
+                    }
+                }
+                .Err(msg) => .HostError { message: move msg }
+            }
+        }
+        .DismissCommit { todo_id } => run_mutation(bin, ["todos", "dismiss", "--format", "json", move todo_id], "Dismissed.", "todos")
+        .CorrectTodo { todo_id, reason } => run_mutation(bin, ["todos", "correct", "--format", "json", move todo_id, move reason], "Updated.", "todos")
+        .CreateTodoFromEmail { message_id, title, due } => {
+            let args: Vec<str> = ["todos", "add", "--from", move message_id, "--title", move title, "--format", "json"]
+            if !due.trim().is_empty() {
+                args.push("--due")
+                args.push(due.trim())
+            }
+            run_mutation(bin, move args, "Added to to-dos.", "both")
+        }
+        .ArchiveEmail { message_id } => run_mutation(bin, ["archive", "--yes", "--format", "json", move message_id], "Archived.", "important")
+        .ReadArchiveEmail { message_id } => run_mutation(bin, ["read-archive", "--yes", "--format", "json", move message_id], "Marked read and archived.", "important")
+        .TrashEmail { message_id } => run_mutation(bin, ["trash", "--yes", "--format", "json", move message_id], "Moved to Trash.", "important")
+        .MarkEmailRead { message_id, read } => {
+            let cmd = if read { "read" } else { "unread" }
+            run_mutation(bin, [cmd, "--yes", "--format", "json", move message_id], if read { "Marked read." } else { "Marked unread." }, "important")
+        }
+        .StarEmail { message_id, starred } => {
+            let cmd = if starred { "star" } else { "unstar" }
+            run_mutation(bin, [cmd, "--yes", "--format", "json", move message_id], if starred { "Starred." } else { "Removed star." }, "important")
+        }
+        .SnoozeEmail { message_id, until } => run_mutation(bin, ["snooze", "--yes", "--until", move until, "--format", "json", move message_id], "Snoozed email.", "important")
+        .UnsnoozeEmail { message_id } => run_mutation(bin, ["unsnooze", "--format", "json", move message_id], "Unsnoozed email.", "important")
+        .ReclassifyEmail { message_id, mode } => run_mutation(bin, ["reclassify", "--format", "json", move message_id, move mode], "Reclassified email.", "both")
+        .UndoMailMutation { mutation_id } => run_mutation(bin, ["undo", "--format", "json", move mutation_id], "Undid email action.", "important")
+        .SavePrefs { dark, sound } => .PrefsLoaded { dark, sound }
+        .LoadEmail { todo_id, message_id, thread_id } => {
+            let meta = todos_shared.ThreadMessageMeta {}
+            if !thread_id.is_empty() {
+                let targs: Vec<str> = ["thread", move thread_id, "--format", "json"]
+                if run_mxr(bin, move targs) is .Ok(tbytes) {
+                    meta = try {
+                        todos_shared.parse_thread_message_meta(tbytes.view_of(), message_id)?
+                    } catch {
+                        std.json.Bad { .. } => todos_shared.ThreadMessageMeta {}
+                    }
+                }
+            }
+            let cargs: Vec<str> = ["cat", message_id.clone(), "--format", "json"]
+            let body = match run_mxr(bin, move cargs) {
+                .Ok(cbytes) => todos_shared.parse_cat_body_text(cbytes.view_of(), meta.snippet)
+                .Err(msg) => {
+                    if meta.snippet.is_empty() {
+                        return .EmailFailed { todo_id: move todo_id, message: move msg }
+                    }
+                    meta.snippet.clone()
+                }
+            }
+            .EmailLoaded {
+                doc: todos_shared.EmailDocument {
+                    todo_id: move todo_id
+                    message_id: move message_id
+                    subject: move meta.subject
+                    from: move meta.from
+                    to: move meta.to
+                    cc: move meta.cc
+                    date: move meta.date
+                    body: move body
+                }
+            }
+        }
+    }
+}

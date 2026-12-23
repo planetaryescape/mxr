@@ -1,0 +1,20 @@
+Package {
+    name: "todos_web"
+    deps: [
+        Dep { name: "todos_shared", source: .Path { path: "../shared" } }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.web", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: [
+            "open_surface"
+            "close_surface"
+            "step_surface"
+            "edit_surface"
+            "push_host_event"
+            "pop_host_action"
+            "pop_feedback"
+            "read_surface_*"
+        ]
+    }
+}

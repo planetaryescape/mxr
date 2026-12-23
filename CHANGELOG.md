@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.367](https://github.com/planetaryescape/mxr/compare/v0.6.366...v0.6.367) (2026-12-23)
+
+
+### Features
+
+* add Blood email to-do app for macOS and web ([#1385](https://github.com/planetaryescape/mxr/issues/1385)) ([298c5f9](https://github.com/planetaryescape/mxr/commit/298c5f9ef435f9124cdacc5e779fa2f7572b0fd6))
+* build the Raycast extension and web app on mxr-client ([#1372](https://github.com/planetaryescape/mxr/issues/1372)) ([862a292](https://github.com/planetaryescape/mxr/commit/862a292e045f897250c439b2df1c43014f9c6f72))
+
+
+### Bug Fixes
+
+* **deps:** resolve site npm audit advisories in domutils and postcss-selector-parser ([#1383](https://github.com/planetaryescape/mxr/issues/1383)) ([5617cde](https://github.com/planetaryescape/mxr/commit/5617cde1ac4b6c7260d80f6e31f85b1fc2188bbd))
+
 ## [0.6.366](https://github.com/planetaryescape/mxr/compare/v0.6.365...v0.6.366) (2026-12-23)
 
 

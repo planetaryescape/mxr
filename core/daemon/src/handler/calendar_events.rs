@@ -137,11 +137,6 @@ pub(crate) async fn classify_and_persist_message(
     };
     let plain = mxr_reader::plain_text(body.text_plain.as_deref(), body.text_html.as_deref());
     let texts = [plain.as_str()];
-    let attachment_names: Vec<&str> = body
-        .attachments
-        .iter()
-        .map(|a| a.filename.as_str())
-        .collect();
     let has_unsubscribe = !matches!(
         envelope.unsubscribe,
         mxr_core::types::UnsubscribeMethod::None
@@ -160,60 +155,9 @@ pub(crate) async fn classify_and_persist_message(
     };
 
     let tier1 = assess_event(&email);
-    let mut event = tier1.event;
     let mut model_used: Option<String> = None;
 
-    let should_run_neural =
-        ics_meta.is_none() && (tier1.uncertain || event.as_ref().is_some_and(|e| e.uncertain));
-    if should_run_neural {
-        if let Some(neural) =
-            super::neural_calendar::refine(&tier1.signs, &email, &attachment_names)
-        {
-            model_used = Some("neural-calendar".to_string());
-            if neural.kind == EventKind::None {
-                event = None;
-            } else if let Some(stage) = neural.stage {
-                let existing = event.take();
-                let (starts_at_text, timezone_text) =
-                    mail_events::extract::extract_when_and_tz(&envelope.subject, &plain);
-                event = Some(mail_events::CalendarEvent {
-                    kind: neural.kind,
-                    stage,
-                    title: existing
-                        .as_ref()
-                        .and_then(|e| e.title.clone())
-                        .or_else(|| mail_events::extract::clean_title(&envelope.subject)),
-                    starts_at_text: existing
-                        .as_ref()
-                        .and_then(|e| e.starts_at_text.clone())
-                        .or(starts_at_text),
-                    ends_at_text: existing.as_ref().and_then(|e| e.ends_at_text.clone()),
-                    timezone_text: existing
-                        .as_ref()
-                        .and_then(|e| e.timezone_text.clone())
-                        .or(timezone_text),
-                    location_or_url: existing
-                        .as_ref()
-                        .and_then(|e| e.location_or_url.clone())
-                        .or_else(|| mail_events::extract::extract_location_or_url(&[], &plain)),
-                    organizer: existing
-                        .as_ref()
-                        .and_then(|e| e.organizer.clone())
-                        .or_else(|| Some(sender.clone())),
-                    confirmation_ref: existing
-                        .as_ref()
-                        .and_then(|e| e.confirmation_ref.clone())
-                        .or_else(|| mail_events::extract::extract_confirmation_ref(&plain)),
-                    needs_rsvp: stage == EventStage::Invited,
-                    odds: neural.confidence,
-                    uncertain: !neural.sure,
-                    signs: tier1.signs.clone(),
-                });
-            }
-        }
-    }
-
-    let Some(mut classified) = event else {
+    let Some(mut classified) = tier1.event else {
         return Ok(None);
     };
 

@@ -44,6 +44,7 @@ fn main() {
         .get(1)
         .expect("usage: eval_calendar <gold.jsonl> [--errors]");
     let show_errors = args.iter().any(|a| a == "--errors");
+    let dump_jsonl = args.iter().any(|a| a == "--dump");
     let reader = BufReader::new(File::open(path).expect("open jsonl"));
 
     let mut total = 0usize;
@@ -113,6 +114,22 @@ fn main() {
             .as_str();
         let pred_stage = assessment.event.as_ref().map(|e| e.stage.as_str());
         let pred_is_event = pred_kind != "none";
+        let uncertain =
+            assessment.uncertain || assessment.event.as_ref().is_some_and(|e| e.uncertain);
+        if dump_jsonl {
+            let obj = serde_json::json!({
+                "id": row.id,
+                "gold_kind": row.label.kind,
+                "gold_stage": row.label.stage,
+                "has_ics": row.existing_calendar.is_some(),
+                "t1_kind": pred_kind,
+                "t1_stage": pred_stage,
+                "t1_uncertain": uncertain,
+                "t1_signs": assessment.signs,
+            });
+            println!("{obj}");
+            continue;
+        }
 
         match (gold_is_event, pred_is_event) {
             (true, true) => {
@@ -151,6 +168,10 @@ fn main() {
                 );
             }
         }
+    }
+
+    if dump_jsonl {
+        return;
     }
 
     let prec = if tp + fp == 0 {

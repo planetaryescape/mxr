@@ -1,10 +1,10 @@
 [package]
 name = "mail-events"
-version = "0.1.0"
+version.workspace = true
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/planetaryescape/mxr"
-homepage = "https://github.com/planetaryescape/mxr/tree/main/packages/mail-events"
+homepage = "https://github.com/planetaryescape/mxr/tree/main/core/mail-events"
 description = "Detects and classifies calendar events, appointments, travel reservations, and tickets in email. Runs on the device."
 readme = "README.md"
 keywords = ["email", "calendar", "events", "ics", "booking"]

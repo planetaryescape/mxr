@@ -1,0 +1,93 @@
+---
+title: Email To-Dos (Blood)
+description: A compact native macOS, Linux, Windows and WebAssembly client for your email to-dos and important mail, built with Blood on top of mxr.
+---
+
+Email To-Dos is a focused client built with [Blood](https://blood-lang.org/) on top of your local or paired `mxr` mailbox. One shared UI compiles to a ~2.1 MB native GPU desktop app and a zero-import WebAssembly web app (~485 KB gzipped).
+
+It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail, and triaging important emails without opening a full inbox.
+
+## What it includes
+
+- **One codebase for native and web.** Shared UI and state live under `apps/blood-todos/shared/` with thin native and browser hosts.
+- **Floating mini launcher with a custom shortcut.** Open a compact launcher over your work to tick off or snooze items and dismiss with `Esc`. Record your own global shortcut in **Settings** (`⌘,` on macOS, `Ctrl+,` on Linux and Windows).
+- **Payment details with provenance.** Selecting a bill or payment to-do extracts the payee, bank details, reference and amount with source quotes and a verification check before you pay.
+- **Original email and attachments.** Read the source email beside the to-do in Clean, Plain or HTML mode (`F` cycles modes, `⇧F` opens HTML in your browser, `⇧O` opens attachments).
+- **Full Neovim keyboard navigation.** Move with `H`, `J`, `K`, `L`, scroll details or email with `Ctrl+D` and `Ctrl+U`, mark done with `E`, set deadlines with `⇧D` and snooze in one key (`V` evening, `M` tomorrow, `D` in 3 days, `W` next week, `B` custom).
+- **Inline diagnostics.** If `mxr` is stopped or unreachable, the error screen identifies the cause and runs allowlisted recovery commands such as `mxr status` or `mxr daemon start` inline.
+
+## Platform support
+
+| Platform | Binary / Runtime | Global launcher shortcut | Config location |
+| --- | --- | --- | --- |
+| **macOS** (Apple Silicon) | `dist/Email To-Dos.app` (~2.1 MB release binary) | Customisable global shortcut (Carbon), frosted sidebar, trackpad haptics | `~/Library/Application Support/Email To-Dos/` |
+| **Windows** | `dist/email-todos.exe` | Customisable global shortcut (`RegisterHotKey`), native clipboard | `%APPDATA%\Email To-Dos\` |
+| **Linux** | `dist/email-todos` | In-app launcher shortcut (global hotkeys pending in Blood Linux host) | `$XDG_CONFIG_HOME/email-todos/` |
+| **Web** | `dist/web/surface.wasm` (~485 KB gzip, 0 Wasm imports) | In-app launcher shortcut, `localStorage` preferences | Browser `localStorage` |
+
+## Build and run from source
+
+Signed prebuilt downloads are not published yet. Until they are, build from the `mxr` repository with `mxr` already installed and configured.
+
+### Requirements
+
+- [mxr CLI](/getting-started/install/) installed and connected to a local or paired mailbox.
+- [Blood](https://blood-lang.org/) `0.0.19` on your `PATH`.
+- Node.js 24 (for the local web host).
+
+### Build the release native app and WebAssembly bundle
+
+```bash
+cd apps/blood-todos
+./build.sh --release
+```
+
+On macOS this produces `apps/blood-todos/dist/Email To-Dos.app` and `apps/blood-todos/dist/web/surface.wasm`. On Linux or Windows it writes the native executable to `apps/blood-todos/dist/`.
+
+### Launch the native app
+
+On macOS:
+
+```bash
+open "apps/blood-todos/dist/Email To-Dos.app"
+```
+
+On Linux:
+
+```bash
+./apps/blood-todos/dist/email-todos
+```
+
+### Run the WebAssembly build locally
+
+```bash
+node apps/blood-todos/web-host/server.mjs
+```
+
+Open `http://127.0.0.1:4173` in your browser. The local server binds to loopback only and forwards actions to your configured `mxr` binary.
+
+## Configure the mini launcher shortcut
+
+Press `⌘,` on macOS (`Ctrl+,` on Linux and Windows) or select **Settings** in the sidebar footer.
+
+1. Select **Record** under **Mini launcher shortcut** and press your preferred key combination (modifiers plus `A–Z`, `0–9` or `Space`).
+2. Or toggle individual modifiers or pick a preset (`⌃ ⌥ ⇧ ⌘ T`, `⌥ Space`, `⇧ ⌘ Space`, `⇧ ⌘ T`).
+3. On macOS and Windows, the app re-registers the global shortcut immediately and shows whether it succeeded or clashed with another app.
+
+Settings also control light and dark theme, macOS frosted sidebar, subtle completion sounds and Mac trackpad haptics.
+
+## Key shortcuts
+
+| Key | Action |
+| --- | --- |
+| `J` / `K` or `↑` / `↓` | Move to the next or previous item |
+| `H` / `L` or `←` / `→` | Switch between Details and Email panes |
+| `Ctrl+D` / `Ctrl+U` | Scroll the active Details or Email pane |
+| `E` | Mark to-do done (or archive on Important mail) |
+| `⇧D` | Add or edit deadline |
+| `V` / `M` / `D` / `W` / `B` | Snooze: evening, tomorrow, +3 days, next week, custom |
+| `F` / `⇧F` | Cycle Clean, Plain and HTML email views / Open HTML in browser |
+| `⇧O` | Open the email attachment |
+| `⌘,` / `Ctrl+,` | Open Settings |
+| `⌘K` / `Ctrl+K` | Open Command palette |
+| `?` | Show all keyboard shortcuts |

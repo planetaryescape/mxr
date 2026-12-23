@@ -1,0 +1,19 @@
+---
+title: Apps built on mxr
+description: Desktop, iPhone, Raycast, web and Blood apps that share one local mxr mailbox, with direct downloads and store links.
+---
+
+import AppsShowcase from '../../components/AppsShowcase.astro';
+
+Every client below talks to the same local or paired `mxr` runtime. Switch between the Mac app, Raycast, your iPhone, a browser or the Blood Email To-Dos app without duplicating sync engines or search indexes.
+
+<AppsShowcase />
+
+## Build your own client on mxr
+
+Because `mxr` separates mail sync, storage and search from the interface, you can build a focused mail or workflow app in any language without implementing IMAP, OAuth or full-text search.
+
+- **[HTTP bridge API](/reference/bridge/)** and **[interactive API explorer](/reference/api-explorer/)**: JSON endpoints and Server-Sent Events for reading, searching, triage and sending.
+- **[CLI JSON contract](/reference/json-output/)**: call `mxr` subprocesses directly from native apps or scripts (how Email To-Dos connects).
+- **[MCP server](/reference/mcp/)**: expose preview-and-confirm mail tools to AI agents.
+- **TypeScript, Rust, Swift and Blood SDKs**: use `sdks/typescript`, `sdks/rust`, `sdks/swift` or `sdks/blood` in the [mxr repository](https://github.com/planetaryescape/mxr/tree/main/sdks).

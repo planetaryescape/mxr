@@ -370,9 +370,12 @@ main:has(.mail-story) .content-panel > .sl-container {
 @media (min-width: 901px) {
   #tools, #install { grid-template-columns: minmax(0, 1.24fr) minmax(0, .76fr); }
   #tools .story-intro, #install .story-intro { grid-area: 1 / 2; }
-  .mail-story > #film { grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
-  #film .story-intro { grid-template-columns: minmax(0, 1.24fr) minmax(0, .76fr); column-gap: clamp(2rem, 6vw, 6rem); }
-  #film .story-intro h2 { grid-row: 1 / 3; }
+  .mail-story > #film,
+  .mail-story > #apps { grid-template-columns: minmax(0, 1fr); gap: 2.5rem; }
+  #film .story-intro,
+  #apps .story-intro { grid-template-columns: minmax(0, 1.24fr) minmax(0, .76fr); column-gap: clamp(2rem, 6vw, 6rem); }
+  #film .story-intro h2,
+  #apps .story-intro h2 { grid-row: 1 / 3; }
 }
 
 @media (max-width: 900px) {
@@ -1364,4 +1367,153 @@ main:has(.video-gallery) .content-panel > .sl-container {
 
 @media (max-width: 900px) {
   .video-gallery { grid-template-columns: 1fr; }
+}
+
+main:has(.apps-showcase) .content-panel > .sl-container {
+  max-width: 78rem;
+}
+
+.apps-showcase {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.apps-showcase-compact {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin-top: 0;
+}
+
+.apps-showcase-compact .app-card {
+  grid-column: span 2;
+}
+
+.apps-showcase-compact .app-card:nth-child(4),
+.apps-showcase-compact .app-card:nth-child(5) {
+  grid-column: span 3;
+}
+
+@media (min-width: 721px) {
+  .apps-showcase:not(.apps-showcase-compact) .app-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+.app-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+  padding: 1.35rem 1.45rem;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--ink-elev);
+}
+
+.app-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.app-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.35rem 0.75rem;
+  font-family: var(--font-mono);
+  font-variation-settings: var(--rec-meta);
+  font-size: 0.74rem;
+}
+
+.app-card-platforms {
+  color: var(--signal);
+}
+
+.app-card-stack {
+  color: var(--paper-mute);
+}
+
+.app-card h3 {
+  margin: 0 !important;
+  font-family: var(--font-display);
+  font-variation-settings: var(--rec-headline);
+  font-size: 1.2rem;
+  line-height: 1.25;
+  color: var(--paper);
+}
+
+.app-card-summary {
+  margin: 0 !important;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--paper-soft);
+}
+
+.app-card-cmd {
+  padding: 0.55rem 0.75rem;
+  border-radius: 7px;
+  border: 1px solid var(--rule-soft);
+  background: var(--ink-soft);
+  overflow-x: auto;
+}
+
+.app-card-cmd code {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  font-family: var(--font-mono);
+  font-variation-settings: var(--rec-mono);
+  font-size: 0.8rem;
+  color: var(--signal-deep);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.app-card-note {
+  margin: 0 !important;
+  font-family: var(--font-mono);
+  font-variation-settings: var(--rec-meta);
+  font-size: 0.76rem;
+  color: var(--paper-mute);
+}
+
+.app-card-actions {
+  margin-top: auto;
+  padding-top: 0.35rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.app-card-btn {
+  min-height: 2.35rem;
+  padding: 0.45rem 0.92rem;
+  font-size: 0.86rem;
+}
+
+@media (max-width: 1080px) {
+  .apps-showcase-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .apps-showcase-compact .app-card,
+  .apps-showcase-compact .app-card:nth-child(4),
+  .apps-showcase-compact .app-card:nth-child(5) {
+    grid-column: auto;
+  }
+  .apps-showcase-compact .app-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .apps-showcase,
+  .apps-showcase-compact {
+    grid-template-columns: 1fr;
+  }
+  .apps-showcase-compact .app-card:last-child:nth-child(odd) {
+    grid-column: auto;
+  }
 }

@@ -16,6 +16,7 @@ import MailRoutes from '../../components/MailRoutes.astro';
 import SearchTiming from '../../components/SearchTiming.astro';
 import RunDemo from '../../components/RunDemo.astro';
 import TuiPreview from '../../components/previews/TuiPreview.astro';
+import AppsShowcase from '../../components/AppsShowcase.astro';
 
 <div class="mail-story not-content">
 
@@ -51,6 +52,15 @@ import TuiPreview from '../../components/previews/TuiPreview.astro';
     <a href="/reference/mcp/">Explore the MCP tools →</a>
   </div>
   <MailRoutes />
+</section>
+
+<section id="apps" aria-labelledby="apps-title">
+  <div class="story-intro">
+    <h2 id="apps-title">Apps built on mxr.</h2>
+    <p>Download the Mac app, install the Raycast extension, pair your iPhone or try the compact Email To-Dos client built with Blood.</p>
+    <a href="/apps/">Browse all apps &amp; install options →</a>
+  </div>
+  <AppsShowcase compact />
 </section>
 
 <section id="clients" aria-labelledby="clients-title">

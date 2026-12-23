@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.7...mxr-sdk-v0.1.8) (2026-12-23)
+
+
+### Features
+
+* move Rust and TypeScript SDKs under sdks/ as mxr-sdk ([#1389](https://github.com/planetaryescape/mxr/issues/1389)) ([a9d9039](https://github.com/planetaryescape/mxr/commit/a9d903927e3361512cada41e4eea4abeaf4494a2))
+
 ## [0.1.7](https://github.com/planetaryescape/mxr/compare/mxr-client-v0.1.6...mxr-client-v0.1.7) (2026-12-23)
 
 

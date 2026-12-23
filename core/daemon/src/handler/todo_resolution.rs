@@ -30,6 +30,11 @@ struct RuleResolution {
     quote_location: &'static str,
 }
 
+pub(super) fn resolution_body(text_plain: Option<&str>, text_html: Option<&str>) -> String {
+    let cleaned = clean(text_plain, text_html, &ReaderConfig::default()).content;
+    mxr_reader::authored_text(&cleaned, &[])
+}
+
 pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
     if message_ids.is_empty() || !state.config_snapshot().todos_enabled() {
         return;
@@ -43,9 +48,8 @@ pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
         }
     };
     'messages: for row in &initial_rows {
-        if row.outbound
-            || MessageFlags::from_bits_truncate(row.flags)
-                .intersects(MessageFlags::SPAM | MessageFlags::TRASH)
+        if MessageFlags::from_bits_truncate(row.flags)
+            .intersects(MessageFlags::SPAM | MessageFlags::TRASH)
         {
             continue;
         }
@@ -55,6 +59,7 @@ pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
                 &row.account_id,
                 &row.from_email,
                 &row.thread_id,
+                row.outbound,
             )
             .await
         else {
@@ -98,7 +103,7 @@ pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
     };
     for row in rows {
         let flags = MessageFlags::from_bits_truncate(row.flags);
-        if row.outbound || flags.intersects(MessageFlags::SPAM | MessageFlags::TRASH) {
+        if flags.intersects(MessageFlags::SPAM | MessageFlags::TRASH) {
             continue;
         }
         let tasks = match state
@@ -107,6 +112,7 @@ pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
                 &row.account_id,
                 &row.from_email,
                 &row.thread_id,
+                row.outbound,
             )
             .await
         {
@@ -126,12 +132,7 @@ pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
         }) else {
             continue;
         };
-        let text = clean(
-            body.text_plain.as_deref(),
-            body.text_html.as_deref(),
-            &ReaderConfig::default(),
-        )
-        .content;
+        let text = resolution_body(body.text_plain.as_deref(), body.text_html.as_deref());
         for task in tasks {
             if task.source_message_id.as_ref() == Some(&row.id)
                 || task.source_date.is_some_and(|date| {
@@ -146,7 +147,7 @@ pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
                 continue;
             }
             let task_fingerprint = mxr_store::todo_resolution_fingerprint(&task);
-            let contradiction = rule_contradiction(&task, &row.subject, &text);
+            let contradiction = rule_contradiction(&task, &row.subject, &text, row.outbound);
             if contradiction {
                 if let Err(error) = state
                     .store
@@ -163,7 +164,7 @@ pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
                 }
                 continue;
             }
-            let rule = rule_resolution(&task, &row.subject, &text, row.date);
+            let rule = rule_resolution(&task, &row.subject, &text, row.date, row.outbound);
             let candidate = match rule {
                 Some(rule) => Some((
                     rule.action,
@@ -173,9 +174,6 @@ pub(super) async fn scan_messages(state: &AppState, message_ids: &[MessageId]) {
                     "rule",
                 )),
                 None => {
-                    if task.has_stored_asks() {
-                        continue;
-                    }
                     match state.store.todo_resolution_input(&task.id, &row.id).await {
                         Ok(Some(_)) if !arrived_live(state, &row.id).await => {
                             state.llm.record_backfill_hold(
@@ -287,13 +285,25 @@ fn rule_resolution(
     subject: &str,
     body: &str,
     date: DateTime<Utc>,
+    outbound: bool,
 ) -> Option<RuleResolution> {
-    let matches_object = object_matches(task, subject, body);
+    let object_title = title_without_due(&task.title, task.due_words.as_deref());
+    let checked_subject = if outbound { "" } else { subject };
+    let matches_object = object_matches_fields(
+        &object_title,
+        task.counterparty.as_deref(),
+        checked_subject,
+        body,
+    );
     if !matches_object {
         return None;
     }
     if let Some(amount) = task.amount_minor {
-        let evidence = format!("{subject}\n{body}");
+        let evidence = if outbound {
+            body.to_string()
+        } else {
+            format!("{subject}\n{body}")
+        };
         let amounts = mxr_todo::money::find_amounts(&evidence);
         if !amounts.is_empty()
             && !amounts.iter().any(|(_, found)| {
@@ -308,6 +318,26 @@ fn rule_resolution(
         }
     }
     let kind = mxr_todo::TodoKind::parse(&task.kind)?;
+    if outbound {
+        if matches!(kind, mxr_todo::TodoKind::Rsvp | mxr_todo::TodoKind::Verify) {
+            return None;
+        }
+        let outbound_patterns: &[&str] = &[
+            r"(?i)\b(?:i(?:'ve|’ve| have)|we(?:'ve|’ve| have))\s+(?:just\s+|already\s+)?(?:sent|paid|signed|uploaded|provided|submitted|completed|finished|returned|booked|renewed|shared|filed|settled|transferred|attached)\b",
+            r"(?i)\b(?:please\s+find\s+attached|attached\s+(?:is|are|here(?:with)?\s+(?:is|are))|here(?:'s|’s|\s+(?:is|are))\s+the)\b",
+            r"(?i)\b(?:just\s+)?(?:sent|paid|signed|uploaded|submitted|completed|returned|booked|renewed)\s+(?:the|your|this|my|our|over)\b",
+            r"(?i)\b(?:signed|done)\s+and\s+(?:sent|returned|attached|submitted|uploaded|paid)\b",
+        ];
+        return find_safe_quote(outbound_patterns, body, "body")
+            .filter(|(quote, _)| {
+                object_matches_fields(&object_title, task.counterparty.as_deref(), "", quote)
+            })
+            .map(|(quote, quote_location)| RuleResolution {
+                action: TodoResolutionAction::Complete,
+                quote,
+                quote_location,
+            });
+    }
     let patterns: &[&str] = match kind {
         mxr_todo::TodoKind::Bill | mxr_todo::TodoKind::PaymentFailed => &[
             r"(?i)\b(payment (received|confirmation|confirmed|successful|complete)|thank(s| you) for (your )?payment|we('ve| have) received your payment|your receipt|receipt for|has been paid|paid in full)\b",
@@ -327,6 +357,9 @@ fn rule_resolution(
         mxr_todo::TodoKind::Sign => {
             &[r"(?i)\b(completed|signed by all|all parties have signed|has been signed)\b"]
         }
+        mxr_todo::TodoKind::Promise => &[
+            r"(?i)\b(?:thanks for (?:sending|uploading|signing|sharing|providing|paying|returning)|thank you for (?:sending|uploading|signing|sharing|providing|paying|returning)|(?:we|i)(?:'ve|’ve| have) received)\b",
+        ],
         mxr_todo::TodoKind::Other => &[r"(?i)\b(booking|reservation) (is )?confirmed\b"],
         _ => return None,
     };
@@ -334,7 +367,7 @@ fn rule_resolution(
         .into_iter()
         .filter_map(|(location, text)| find_safe_quote(patterns, text, location))
         .find(|(quote, _)| {
-            object_matches_fields(&task.title, task.counterparty.as_deref(), "", quote)
+            object_matches_fields(&object_title, task.counterparty.as_deref(), "", quote)
         });
     if let Some((quote, quote_location)) = affirmative {
         return Some(RuleResolution {
@@ -357,7 +390,7 @@ fn rule_resolution(
         .into_iter()
         .filter_map(|(location, text)| find_safe_quote(&cancellation, text, location))
         .find(|(quote, _)| {
-            object_matches_fields(&task.title, task.counterparty.as_deref(), "", quote)
+            object_matches_fields(&object_title, task.counterparty.as_deref(), "", quote)
         })
         .map(|(quote, quote_location)| RuleResolution {
             action: TodoResolutionAction::Complete,
@@ -398,20 +431,44 @@ fn find_safe_quote(
                 "if ",
                 "unless ",
                 "when ",
+                "once ",
+                "before ",
+                "until ",
                 "will ",
+                "'ll ",
+                "’ll ",
                 "may ",
                 "might ",
                 "could ",
+                "should ",
+                "would ",
+                "going to ",
+                "plan to ",
+                "planning to ",
+                "need to ",
+                "want to ",
+                "trying to ",
+                "about to ",
                 "hasn't ",
+                "hasn’t ",
                 "has not ",
                 "haven't ",
+                "haven’t ",
                 "have not ",
                 "didn't ",
+                "didn’t ",
                 "did not ",
                 "wasn't ",
+                "wasn’t ",
                 "was not ",
                 "weren't ",
+                "weren’t ",
                 "were not ",
+                "won't ",
+                "won’t ",
+                "can't ",
+                "can’t ",
+                "cannot ",
             ]
             .iter()
             .any(|word| context.contains(word))
@@ -461,8 +518,18 @@ fn is_quote_boundary(text: &str, index: usize, character: char) -> bool {
     }
 }
 
-fn object_matches(task: &TodoRecord, subject: &str, body: &str) -> bool {
-    object_matches_fields(&task.title, task.counterparty.as_deref(), subject, body)
+fn title_without_due(title: &str, due_words: Option<&str>) -> String {
+    let Some(due) = due_words.map(str::trim).filter(|due| !due.is_empty()) else {
+        return title.to_string();
+    };
+    let lower_title = title.to_ascii_lowercase();
+    let lower_due = due.to_ascii_lowercase();
+    if let Some(index) = lower_title.rfind(&lower_due) {
+        let before = &title[..index];
+        let after = &title[index + lower_due.len()..];
+        return format!("{before} {after}");
+    }
+    title.to_string()
 }
 
 fn object_matches_fields(
@@ -521,28 +588,37 @@ fn object_matches_fields(
         })
 }
 
-fn rule_contradiction(task: &TodoRecord, subject: &str, body: &str) -> bool {
+fn rule_contradiction(task: &TodoRecord, subject: &str, body: &str, outbound: bool) -> bool {
     let kind = mxr_todo::TodoKind::parse(&task.kind);
     let patterns: &[&str] = match kind {
         Some(mxr_todo::TodoKind::Bill | mxr_todo::TodoKind::PaymentFailed) => &[
-            r"(?i)\b(payment (has not|hasn't|was not|wasn't) received|payment failed|not paid|never paid|hasn't been paid|has not been paid)\b",
+            r"(?i)\b(payment (has not|hasn't|hasn’t|was not|wasn't|wasn’t) received|payment failed|not paid|never paid|(has not|hasn't|hasn’t) been paid|(have not|haven't|haven’t|did not|didn't|didn’t) paid)\b",
         ],
         Some(mxr_todo::TodoKind::Renewal) => &[
-            r"(?i)\b(has not|hasn't|have not|haven't|was not|wasn't) been renewed\b",
+            r"(?i)\b(has not|hasn't|hasn’t|have not|haven't|haven’t|was not|wasn't|wasn’t|did not|didn't|didn’t) (been )?renewed\b",
             r"(?i)\brenewal (failed|was declined|was not completed)\b",
         ],
         Some(
             mxr_todo::TodoKind::Verify | mxr_todo::TodoKind::Sign | mxr_todo::TodoKind::Document,
         ) => &[
-            r"(?i)\b(has not|hasn't|have not|haven't|was not|wasn't) (been )?(verified|signed|completed|processed)\b",
+            r"(?i)\b(has not|hasn't|hasn’t|have not|haven't|haven’t|was not|wasn't|wasn’t|did not|didn't|didn’t) (been )?(verified|signed|completed|processed)\b",
+        ],
+        Some(
+            mxr_todo::TodoKind::Promise
+            | mxr_todo::TodoKind::Other
+            | mxr_todo::TodoKind::Return
+            | mxr_todo::TodoKind::Lease,
+        ) => &[
+            r"(?i)\b(has not|hasn't|hasn’t|have not|haven't|haven’t|did not|didn't|didn’t) (been )?(sent|paid|signed|uploaded|provided|submitted|completed|finished|returned|booked|renewed|done)\b",
         ],
         _ => &[],
     };
+    let object_title = title_without_due(&task.title, task.due_words.as_deref());
     has_object_bound_contradiction(
-        &task.title,
+        &object_title,
         task.counterparty.as_deref(),
         patterns,
-        subject,
+        if outbound { "" } else { subject },
         body,
     )
 }
@@ -643,5 +719,131 @@ mod tests {
             "body",
         )
         .is_none());
+    }
+
+    fn sample_promise(title: &str) -> TodoRecord {
+        let now = Utc::now();
+        TodoRecord {
+            id: "todo_promise".into(),
+            account_id: mxr_core::AccountId::new(),
+            thread_id: Some(mxr_core::ThreadId::new()),
+            source_message_id: Some(MessageId::new()),
+            source_date: Some(now - Duration::days(2)),
+            source_filed_at: None,
+            source_unread: None,
+            kind: "promise".into(),
+            verb: "send".into(),
+            doc_type: None,
+            title: title.into(),
+            counterparty: Some("Priya Shah".into()),
+            sender_domain: None,
+            amount_minor: None,
+            currency: None,
+            due_at: None,
+            due_words: None,
+            act_by_at: None,
+            surface_at: None,
+            scheduled_for: None,
+            action_url: None,
+            action_domain: None,
+            relevant_until: None,
+            window_source: None,
+            state: mxr_store::TodoState::Open,
+            expired_at: None,
+            expired_at_birth: false,
+            catchup: None,
+            looks_done_message_id: None,
+            looks_done_reason: None,
+            origin: "rule".into(),
+            reason: "I'll send the Q4 deck.".into(),
+            field_sources: "{}".into(),
+            user_edited: false,
+            commitment_id: None,
+            rules_version: mxr_todo::RULES_VERSION,
+            dedup_key: "promise-test".into(),
+            surfaced_at: None,
+            created_at: now,
+            updated_at: now,
+            done_at: None,
+            dismissed_at: None,
+        }
+    }
+
+    #[test]
+    fn outbound_rules_require_authored_completion_and_reject_in_progress_or_quoted_text() {
+        let task = sample_promise("Send the Q4 deck");
+        let now = Utc::now();
+
+        let kept = rule_resolution(&task, "Re: Q4 deck", "I've sent the Q4 deck.", now, true)
+            .expect("affirmative outbound completion");
+        assert_eq!(kept.action, TodoResolutionAction::Complete);
+        assert_eq!(kept.quote, "I've sent the Q4 deck.");
+        assert_eq!(kept.quote_location, "body");
+
+        let attached = rule_resolution(
+            &task,
+            "Re: Q4 deck",
+            "Attached is the Q4 deck for review.",
+            now,
+            true,
+        )
+        .expect("attached delivery");
+        assert_eq!(attached.quote, "Attached is the Q4 deck for review.");
+
+        assert!(rule_resolution(
+            &task,
+            "Completed Q4 deck",
+            "Still working on the Q4 deck.",
+            now,
+            true,
+        )
+        .is_none());
+        assert!(rule_resolution(
+            &task,
+            "Re: Q4 deck",
+            "I'll send the Q4 deck tomorrow.",
+            now,
+            true,
+        )
+        .is_none());
+        assert!(rule_resolution(
+            &task,
+            "Re: Q4 deck",
+            "I haven't sent the Q4 deck yet.",
+            now,
+            true,
+        )
+        .is_none());
+        assert!(
+            rule_resolution(&task, "Re: Q4 deck", "I've sent the agenda.", now, true).is_none()
+        );
+
+        let quoted = resolution_body(
+            Some("Still working on it.\n\nOn Mon, Priya wrote:\n> I've sent the Q4 deck."),
+            None,
+        );
+        assert!(rule_resolution(&task, "Re: Q4 deck", &quoted, now, true).is_none());
+
+        assert!(rule_contradiction(
+            &task,
+            "Re: Q4 deck",
+            "I haven't sent the Q4 deck yet.",
+            true,
+        ));
+    }
+
+    #[test]
+    fn inbound_counterparty_receipt_resolves_a_promise() {
+        let task = sample_promise("Send the Q4 deck");
+        let now = Utc::now();
+        let confirmed = rule_resolution(
+            &task,
+            "Re: Q4 deck",
+            "Thanks for sending the Q4 deck.",
+            now,
+            false,
+        )
+        .expect("inbound receipt");
+        assert_eq!(confirmed.quote, "Thanks for sending the Q4 deck.");
     }
 }

@@ -152,15 +152,15 @@ fn next_line(kind: TodoKind, record: &TodoRecord) -> Option<String> {
     }
     match kind {
         TodoKind::Bill | TodoKind::PaymentFailed => {
-            Some("When the receipt arrives, the row says it looks done.".to_string())
+            Some("When the receipt arrives, mxr quotes it here for you to confirm.".to_string())
         }
         TodoKind::Verify => Some("Lets go by itself once the link expires.".to_string()),
         TodoKind::Rsvp if record.origin == "ics" => {
             Some("Ticks itself off when mxr sees your answer to the invite.".to_string())
         }
-        TodoKind::Renewal | TodoKind::Sign => {
-            Some("When the confirmation arrives, the row says it looks done.".to_string())
-        }
+        TodoKind::Renewal | TodoKind::Sign => Some(
+            "When the confirmation arrives, mxr quotes it here for you to confirm.".to_string(),
+        ),
         _ => None,
     }
 }

@@ -353,7 +353,12 @@ async fn changed_pair_enqueued_during_call_survives_old_result_and_becomes_offer
     let todo = fx
         .state
         .store
-        .list_open_todos_for_resolution_context(&fx.account, "bills@example.com", &ThreadId::new())
+        .list_open_todos_for_resolution_context(
+            &fx.account,
+            "bills@example.com",
+            &ThreadId::new(),
+            false,
+        )
         .await
         .unwrap()
         .pop()
@@ -407,7 +412,12 @@ async fn newer_contradiction_fences_inflight_model_and_disabled_model_keeps_queu
     let todo = fx
         .state
         .store
-        .list_open_todos_for_resolution_context(&fx.account, "bills@example.com", &ThreadId::new())
+        .list_open_todos_for_resolution_context(
+            &fx.account,
+            "bills@example.com",
+            &ThreadId::new(),
+            false,
+        )
         .await
         .unwrap()
         .pop()

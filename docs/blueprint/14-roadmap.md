@@ -13,7 +13,7 @@ Each phase should produce something usable. Don't build infrastructure for futur
 ## Phase 0 — Prove the Architecture (weeks 1-3)
 
 > **Historical status:** Shipped. Older names such as `mxr-core` refer to the
-> current workspace crates under `crates/*`, with the repo-root `mxr` package
+> current workspace crates under `core/*`, with the repo-root `mxr` package
 > as the install surface.
 
 ### Goal
@@ -22,13 +22,13 @@ Prove the bones. Daemon runs, TUI connects, data flows through the system end-to
 ### Deliverables
 
 - [x] **Cargo workspace** with all crate scaffolding
-- [x] **`mxr-core` / `crates/core`**: Data-model types, typed IDs, provider traits, and error types
-- [x] **`mxr-store` / `crates/store`**: SQLite setup with sqlx, migrations, and CRUD surfaces for accounts, messages, labels, bodies, drafts, and later tables
-- [x] **`mxr-protocol` / `crates/protocol`**: IPC request/response/event contract
-- [x] **`mxr-provider-fake` / `crates/provider-fake`**: Deterministic fake provider, canonical fixtures, and conformance helpers
+- [x] **`mxr-core` / `core/core`**: Data-model types, typed IDs, provider traits, and error types
+- [x] **`mxr-store` / `core/store`**: SQLite setup with sqlx, migrations, and CRUD surfaces for accounts, messages, labels, bodies, drafts, and later tables
+- [x] **`mxr-protocol` / `core/protocol`**: IPC request/response/event contract
+- [x] **`mxr-provider-fake` / `core/provider-fake`**: Deterministic fake provider, canonical fixtures, and conformance helpers
 - [x] **`mxr-daemon` / root `mxr` package**: Unix-socket daemon, JSON IPC dispatch, sync loop, wake loops, and client-facing handlers
-- [x] **`mxr-search` / `crates/search`**: Tantivy schema, indexing, field queries, and rebuildable index path
-- [x] **`mxr-tui` / `crates/tui`**: Ratatui client connected to daemon IPC; the current TUI supersedes the early two-pane shell
+- [x] **`mxr-search` / `core/search`**: Tantivy schema, indexing, field queries, and rebuildable index path
+- [x] **`mxr-tui` / `core/tui`**: Ratatui client connected to daemon IPC; the current TUI supersedes the early two-pane shell
 - [x] **Architecture docs**: `ARCHITECTURE.md` plus `docs/blueprint/`
 - [x] **CI**: GitHub Actions for fmt/clippy/test/build/docs-adjacent checks
 - [x] **README.md** with project description and setup/install instructions
@@ -58,8 +58,8 @@ Read real email from Gmail. Search actually works.
 
 ### Deliverables
 
-- [x] **`mxr-provider-gmail` / `crates/provider-gmail`**: OAuth2 flow, keychain-backed token storage, message/label listing, delta sync via Gmail history, body fetch, and List-Unsubscribe parsing
-- [x] **`mxr-sync` / `crates/sync`**: Sync engine orchestrating provider, store, and search; initial and delta sync; envelope/body fetch; lexical freshness during sync
+- [x] **`mxr-provider-gmail` / `core/provider-gmail`**: OAuth2 flow, keychain-backed token storage, message/label listing, delta sync via Gmail history, body fetch, and List-Unsubscribe parsing
+- [x] **`mxr-sync` / `core/sync`**: Sync engine orchestrating provider, store, and search; initial and delta sync; envelope/body fetch; lexical freshness during sync
 - [x] **Search query parser**: Text, phrases, field queries, boolean operators, date ranges, Gmail-style filters, and saved-search CRUD via `mxr saved`
 - [x] **TUI enhancements**: Three-pane/current mailbox UI, thread/message views, search input, command palette, saved-search navigation, sync status, and label/sidebar counts
 - [x] **Config file**: TOML parsing for accounts and settings with XDG/runtime paths
@@ -94,11 +94,11 @@ Full read-write email client. You can use mxr as your primary email client.
 
 ### Deliverables
 
-- [x] **`mxr-compose` / `crates/compose`**: `$EDITOR` compose flow, YAML frontmatter, reply context, draft persistence, markdown/multipart rendering, and attachment handling
-- [x] **`mxr-provider-smtp` / `crates/provider-smtp`**: SMTP send via lettre and account config
+- [x] **`mxr-compose` / `core/compose`**: `$EDITOR` compose flow, YAML frontmatter, reply context, draft persistence, markdown/multipart rendering, and attachment handling
+- [x] **`mxr-provider-smtp` / `core/provider-smtp`**: SMTP send via lettre and account config
 - [x] **Gmail send**: Send via Gmail provider path
 - [x] **Gmail mutations**: Archive, trash, star/unstar, mark read/unread, and apply/remove labels through daemon/CLI/TUI surfaces
-- [x] **`mxr-reader` / `crates/reader`**: HTML-to-text reader pipeline, signature stripping, quote collapsing, boilerplate/tracking cleanup, and `ReaderOutput`
+- [x] **`mxr-reader` / `core/reader`**: HTML-to-text reader pipeline, signature stripping, quote collapsing, boilerplate/tracking cleanup, and `ReaderOutput`
 - [x] **Unsubscribe**: List-Unsubscribe parsing plus CLI/daemon/TUI flows. The early `U` keybinding text is superseded; the current Gmail-style TUI map uses `D` for unsubscribe and `U` for mark-unread paths.
 - [x] **Snooze**: Local snooze, archive/inbox restoration flow, wake loop, CLI, and TUI affordances
 - [x] **TUI enhancements**: Reader toggle, unsubscribe indicators/modals, snooze menu, compose/reply/forward flows, draft navigation, and attachment list/download/open
@@ -120,8 +120,8 @@ mxr becomes a productivity platform, not just a client.
 
 ### Deliverables
 
-- [x] **`mxr-export` / `crates/export`**: Thread/search export in Markdown, JSON, Mbox, and LLM-context formats; TUI export and CLI `mxr export`
-- [x] **`mxr-rules` / `crates/rules`**: Declarative rules engine, data conditions/actions, dry-run mode, sync-time execution, and execution history
+- [x] **`mxr-export` / `core/export`**: Thread/search export in Markdown, JSON, Mbox, and LLM-context formats; TUI export and CLI `mxr export`
+- [x] **`mxr-rules` / `core/rules`**: Declarative rules engine, data conditions/actions, dry-run mode, sync-time execution, and execution history
 - [x] **Shell hooks**: ShellHook action type with structured message payloads
 - [x] **Multi-account**: Multiple account configs/providers, default-account/account-management surfaces, and TUI account flows. The original "account switcher in palette" wording is superseded by the current account UX.
 - [x] **Hybrid search baseline**: Local semantic retrieval profiles, optional dense recall, and RRF fusion with Tantivy BM25

@@ -535,7 +535,7 @@ clients, `X` on a conversation offers the same scope.
 
 Today one rule can mix two jobs. `SetTreatment` answers a question about
 the email; label, archive, forward, category and shell actions automate
-something (`crates/rules/src/action.rs:7-35`). The engine already treats
+something (`core/rules/src/action.rs:7-35`). The engine already treats
 them differently: one winning treatment, every other action accumulated
 (`engine.rs:42-97`). This design makes that split the model.
 
@@ -668,7 +668,7 @@ Scenario "bill with due date from a utility" {
 
 As built in R1b, the generated demo keeps its 13 thread slots, thread
 lengths and numbering, and each slot holds a scenario family
-(`crates/provider-fake/src/fixtures/scenarios/bulk/`): a colleague's thread,
+(`core/provider-fake/src/fixtures/scenarios/bulk/`): a colleague's thread,
 a dated request, a hiring thread, a thread you were only copied on, an order
 with its dispatch and delivery, a bill, a booking, a service alert, a
 security notice, a newsletter, a promotion, spam in the Spam folder and a
@@ -886,7 +886,7 @@ R1b does: the to-do question is graded as yes or no today, which hides a
 Step 1's first rung is built: `mxr classify eval --set quick` grades the
 stored mail against labelled scenarios, and a daemon test snapshots the
 result so every later change shows up as a reviewed diff. The labels are in
-`crates/provider-fake/src/fixtures/scenarios/` (147 emails: 99 from the
+`core/provider-fake/src/fixtures/scenarios/` (147 emails: 99 from the
 curated demo fixtures and 48 from 24 near-miss twin pairs). The twins are
 not in the 50,000-email demo, so on a demo `mxr classify eval` grades the 99
 curated emails and the daemon test grades all 147. Labels state what mxr
@@ -894,7 +894,7 @@ should do. The labels that rest on a judgement call say so in `review` on
 their scenario, and the output marks a mismatch on one.
 
 Measured by `scripts/cargo-test -p mxr --lib -- handler::tests::classify_eval`
-(the snapshot in `crates/daemon/src/handler/tests/snapshots/` is the record):
+(the snapshot in `core/daemon/src/handler/tests/snapshots/` is the record):
 
 | Question | Right | Of | Accuracy |
 |---|---|---|---|
@@ -929,7 +929,7 @@ R1b builds the rest of the demo from scenario families and makes
 curated mail plus the generated threads of both demo accounts, 38,747
 labelled emails of the 50,000 (the other 11,253 are mail the accounts sent,
 which is context and is not classified). The snapshot of the in-process run
-(`crates/daemon/src/handler/tests/snapshots/mxr__handler__tests__classify_eval_full__the_full_set_is_graded_on_the_whole_demo.snap`)
+(`core/daemon/src/handler/tests/snapshots/mxr__handler__tests__classify_eval_full__the_full_set_is_graded_on_the_whole_demo.snap`)
 is the record. It is deterministic: two runs gave identical figures.
 
 | Question | Right | Of | Accuracy | Held-out accuracy | Quick set |
@@ -1017,7 +1017,7 @@ What the figures say:
   families plus the curated mail. Generated bills are found 2 times in 46, the
   curated bills and sign requests are all found, and every colleague request
   (24 `send`, 6 `other`) is missed: none of the rules in
-  `crates/todo/src/detect.rs` (bill, failed payment, renewal, sign, verify,
+  `core/todo/src/detect.rs` (bill, failed payment, renewal, sign, verify,
   RSVP) is about a request to send or share something. The quick set's
   recall is 55.6%.
 - Precision is 77.8% on 9 rows. The false alarms are two invoices marked
@@ -1049,7 +1049,7 @@ What the figures say:
   the two held-out families are both missed.
 - Your promises in sent mail are never found. Promise rows are mirrored from
   commitments that the relationship worker extracts with a model
-  (`sync_promises` in `crates/todo/src/pass.rs`), and the eval runs no model.
+  (`sync_promises` in `core/todo/src/pass.rs`), and the eval runs no model.
 
 ## Decisions this rests on
 

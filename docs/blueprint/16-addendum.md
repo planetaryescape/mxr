@@ -133,7 +133,7 @@ Recipients see a normal email. They have no idea it was written in markdown. Thi
 
 **Affects**: 01-architecture.md
 
-**Context**: The question was raised whether the daemon architecture would support a web-based client. The answer was yes, and that client now exists in `crates/web/`.
+**Context**: The question was raised whether the daemon architecture would support a web-based client. The answer was yes, and that client now exists in `core/web/`.
 
 **How it works**:
 
@@ -664,7 +664,7 @@ Shipping an open-source, local-first email client where the only sync backend is
 
 ### Implementation details
 
-New crate: `crates/provider-imap/` — implements `MailSyncProvider` only. Send uses existing SMTP adapter.
+New crate: `core/provider-imap/` — implements `MailSyncProvider` only. Send uses existing SMTP adapter.
 
 **Connection management**: `async-imap` crate. Persistent connections with reconnection logic.
 
@@ -752,7 +752,7 @@ use_tls = true
 
 8. **Label CRUD is dry-runnable and confirmation-gated.** `mxr labels create|delete|rename` accept `--dry-run`; delete and rename require `--yes` (or an interactive `y/N` prompt) so that scripts cannot accidentally erase user labels. (D087)
 
-9. **Provider-fake is selectable from config.** `[accounts.foo.sync] type = "fake"` and `[accounts.foo.send] type = "fake"` route the daemon to `mxr-provider-fake`. This is the seam used by the binary-level CLI smoke test (`crates/daemon/tests/integration/cli_journey.rs`). (D088)
+9. **Provider-fake is selectable from config.** `[accounts.foo.sync] type = "fake"` and `[accounts.foo.send] type = "fake"` route the daemon to `mxr-provider-fake`. This is the seam used by the binary-level CLI smoke test (`core/daemon/tests/integration/cli_journey.rs`). (D088)
 
 10. **Default Cargo features exclude semantic-local; release artifacts opt in.** The root `mxr` crate's default feature set is empty so local `cargo build`/`cargo test` stay fast (~1 min vs ~6 min). CI runs both lanes (`Test (fast / no semantic)` and `Test (semantic-local)`). Release builds in `.github/workflows/release.yml` pass `--features semantic-local,web-ui` for `x86_64-unknown-linux-gnu` and `aarch64-apple-darwin`; the embedding model is still fetched lazily at runtime by `mxr semantic enable`. Since `v0.6.297`, Intel mac (`x86_64-apple-darwin`) release artifacts also ship with `--features web-ui` (without `semantic-local` because `ort-sys` has no prebuilt x86_64 macOS binary). (D089, updated in v0.6.297)
 
@@ -772,9 +772,9 @@ use_tls = true
 ### v1 shipped/deferred status
 
 - Notmuch-style `--format-version=N` exit codes 20/21 for JSON contract versioning remain deferred.
-- IMAP `IDLE` wiring is shipped. `MailSyncProvider::idle_watch` is the provider hook (`crates/core/src/provider.rs:89`), `crates/provider-imap` opens a dedicated RFC 2177 watcher when the server advertises IDLE (`crates/provider-imap/src/lib.rs:1144`, `crates/provider-imap/src/session.rs:469`), and the daemon IDLE loop wakes the account sync loop early (`crates/daemon/src/loops.rs:826`, `crates/daemon/src/loops.rs:990`). Servers without IDLE still poll.
-- `Reply-To:` preference is shipped. `mxr-mail-parse` stores `Reply-To:` in `MessageMetadata.reply_to` (`crates/core/src/types.rs:934`, `crates/mail-parse/src/lib.rs:483`), and `prepare_reply` uses the first Reply-To address before falling back to `From:` (`crates/daemon/src/handler/mutations.rs:2383`). A reply to a message the account sent goes to its original recipients, not back to the account (unless the account was the only recipient); the rules live in `crates/daemon/src/handler/reply_recipients.rs`.
-- Gmail provider-native reply threading is shipped through provider lookup plus draft cache. When a reply draft lacks `ReplyHeaders.thread_id`, the Gmail provider resolves it from the parent `In-Reply-To` with an `rfc822msgid:` lookup (`crates/core/src/provider.rs:157`, `crates/provider-gmail/src/provider.rs:862`), sends/drafts with Gmail's `threadId` (`crates/provider-gmail/src/client.rs:616`), and the daemon caches the accepted thread id on the local draft (`crates/daemon/src/handler/mutations.rs:3195`, `crates/daemon/src/handler/mutations.rs:3222`). Do not add an `Envelope.provider_thread_id` migration unless real off-thread replies, lookup cost, or quota pressure proves this path insufficient.
+- IMAP `IDLE` wiring is shipped. `MailSyncProvider::idle_watch` is the provider hook (`core/core/src/provider.rs:89`), `core/provider-imap` opens a dedicated RFC 2177 watcher when the server advertises IDLE (`core/provider-imap/src/lib.rs:1144`, `core/provider-imap/src/session.rs:469`), and the daemon IDLE loop wakes the account sync loop early (`core/daemon/src/loops.rs:826`, `core/daemon/src/loops.rs:990`). Servers without IDLE still poll.
+- `Reply-To:` preference is shipped. `mxr-mail-parse` stores `Reply-To:` in `MessageMetadata.reply_to` (`core/core/src/types.rs:934`, `core/mail-parse/src/lib.rs:483`), and `prepare_reply` uses the first Reply-To address before falling back to `From:` (`core/daemon/src/handler/mutations.rs:2383`). A reply to a message the account sent goes to its original recipients, not back to the account (unless the account was the only recipient); the rules live in `core/daemon/src/handler/reply_recipients.rs`.
+- Gmail provider-native reply threading is shipped through provider lookup plus draft cache. When a reply draft lacks `ReplyHeaders.thread_id`, the Gmail provider resolves it from the parent `In-Reply-To` with an `rfc822msgid:` lookup (`core/core/src/provider.rs:157`, `core/provider-gmail/src/provider.rs:862`), sends/drafts with Gmail's `threadId` (`core/provider-gmail/src/client.rs:616`), and the daemon caches the accepted thread id on the local draft (`core/daemon/src/handler/mutations.rs:3195`, `core/daemon/src/handler/mutations.rs:3222`). Do not add an `Envelope.provider_thread_id` migration unless real off-thread replies, lookup cost, or quota pressure proves this path insufficient.
 
 ---
 

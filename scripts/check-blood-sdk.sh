@@ -14,6 +14,7 @@ if ! command -v blood >/dev/null 2>&1; then
   exit 1
 fi
 
+blood pkg fetch
 blood check mxr_sdk
 blood check mxr_sdk_live_test
 blood check todos_native

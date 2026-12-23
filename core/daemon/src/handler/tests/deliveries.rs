@@ -287,6 +287,30 @@ Expected delivery: tomorrow
     assert_eq!(found.tracking_number.as_deref(), Some("1Z5R89390357567127"));
     assert_eq!(found.order_number.as_deref(), Some("48210"));
     assert_eq!(found.status, "in_transit");
+
+    let dismissed = request(
+        &fx,
+        Request::DismissDelivery {
+            delivery_id: found.id.clone(),
+        },
+    )
+    .await;
+    assert!(matches!(dismissed, ResponseData::Ack));
+    let profiles = fx
+        .state
+        .store
+        .list_delivery_dismissals_for_sender(&fx.account, SHOP)
+        .await
+        .unwrap();
+    assert_eq!(profiles.len(), 1);
+    assert_ne!(
+        profiles[0].shape_bits & mxr_deliveries::dismissal::BIT_TRACKING,
+        0
+    );
+    assert_ne!(
+        profiles[0].shape_bits & mxr_deliveries::dismissal::BIT_ORDER,
+        0
+    );
 }
 
 #[tokio::test]

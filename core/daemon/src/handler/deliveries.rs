@@ -6,7 +6,8 @@ use chrono::{DateTime, Duration, Utc};
 use mail_signs::page_text;
 use mxr_core::id::{AccountId, AttachmentId, DeliveryId, MessageId};
 use mxr_core::types::{
-    AttachmentDisposition, Envelope, MessageBody, MessageDirection, MessageFlags, UnsubscribeMethod,
+    AttachmentDisposition, AttachmentMeta, Envelope, MessageBody, MessageDirection, MessageFlags,
+    UnsubscribeMethod,
 };
 use mxr_deliveries::dismissal::{matches_dismissal, normalize_subject_template, shape_bits};
 use mxr_deliveries::lifecycle::ApplyOutcome;
@@ -139,18 +140,29 @@ pub(crate) async fn prefetch_and_rescan_attachments(state: &AppState, now: DateT
     }
 }
 
-fn extract_delivery_attachments(body: Option<&MessageBody>) -> Vec<(String, String)> {
+async fn extract_delivery_attachments_async(body: Option<&MessageBody>) -> Vec<(String, String)> {
     let Some(body) = body else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    let mut total_bytes = 0usize;
-    for attachment in body
+    let candidates: Vec<AttachmentMeta> = body
         .attachments
         .iter()
         .filter(|att| att.local_path.is_some() && att.disposition != AttachmentDisposition::Inline)
         .take(MAX_ATTACHMENT_FILES)
-    {
+        .cloned()
+        .collect();
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    tokio::task::spawn_blocking(move || extract_delivery_attachments(&candidates))
+        .await
+        .unwrap_or_default()
+}
+
+fn extract_delivery_attachments(candidates: &[AttachmentMeta]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut total_bytes = 0usize;
+    for attachment in candidates {
         let Some(raw) = mxr_semantic::extract_attachment_text(attachment) else {
             continue;
         };
@@ -165,6 +177,21 @@ fn extract_delivery_attachments(body: Option<&MessageBody>) -> Vec<(String, Stri
         out.push((attachment.filename.clone(), normalized));
     }
     out
+}
+
+fn append_attachment_texts(mut cleaned: String, attachment_texts: &[(String, String)]) -> String {
+    for (name, text) in attachment_texts {
+        if !cleaned.is_empty() {
+            cleaned.push_str("\n\n");
+        }
+        if !name.is_empty() {
+            cleaned.push_str("Attachment (");
+            cleaned.push_str(name);
+            cleaned.push_str("):\n");
+        }
+        cleaned.push_str(text);
+    }
+    cleaned
 }
 
 fn normalize_attachment_text(raw: &str) -> String {
@@ -288,11 +315,16 @@ pub(super) async fn dismiss_delivery(state: &AppState, delivery_id: &DeliveryId)
                 .content;
                 let html = body.as_ref().and_then(|b| b.text_html.as_deref());
                 let page = html.map(|h| page_text(h, PARCEL_TEXT_MAX));
-                let texts: Vec<&str> = page
+                let attachment_texts = extract_delivery_attachments_async(body.as_ref()).await;
+                let cleaned = append_attachment_texts(cleaned, &attachment_texts);
+                let mut texts: Vec<&str> = page
                     .as_deref()
                     .into_iter()
                     .chain(body.as_ref().and_then(|b| b.text_plain.as_deref()))
                     .collect();
+                for (_, text) in &attachment_texts {
+                    texts.push(text.as_str());
+                }
                 let from_domain = domain_of(&env.from.email);
                 let input = DetectInput {
                     from_name: env.from.name.as_deref().unwrap_or(""),
@@ -497,24 +529,8 @@ async fn scan_one(
 
     let html = body.as_ref().and_then(|b| b.text_html.as_deref());
     let page = html.map(|html| page_text(html, PARCEL_TEXT_MAX));
-    let attachment_texts = extract_delivery_attachments(body.as_ref());
-    let cleaned = if attachment_texts.is_empty() {
-        cleaned
-    } else {
-        let mut combined = cleaned;
-        for (name, text) in &attachment_texts {
-            if !combined.is_empty() {
-                combined.push_str("\n\n");
-            }
-            if !name.is_empty() {
-                combined.push_str("Attachment (");
-                combined.push_str(name);
-                combined.push_str("):\n");
-            }
-            combined.push_str(text);
-        }
-        combined
-    };
+    let attachment_texts = extract_delivery_attachments_async(body.as_ref()).await;
+    let cleaned = append_attachment_texts(cleaned, &attachment_texts);
     let mut texts: Vec<&str> = page
         .as_deref()
         .into_iter()

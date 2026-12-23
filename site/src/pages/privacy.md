@@ -37,6 +37,8 @@ set `[transports.tcp] enabled = true`; `MXR_DAEMON_TOKEN_PATH` moves it, and
 
 The Tantivy search index and semantic model cache are local and rebuildable. Attachments opened or saved through mxr are written locally. With `general.auto_download_attachments = true` (off by default), the daemon downloads the attachments of all synced mail from your own mail provider to the same local cache.
 
+The daemon downloads some attachments from your own mail provider before you open them: the PDFs of emails filed as records, files that look like bills or statements (for Todos), and files that look like orders or dispatch notes (for Deliveries). mxr reads them on your machine and stores them in the same attachment cache as files you open. Downloads stop when that cache reaches 512 MB, and skip any file over 15 MB. Set `records.pdf_prefetch = false` to download them only when opened. If you use a cloud model to confirm deliveries, it receives the first 6,000 characters of the email and its attachment text together.
+
 ## Credentials
 
 IMAP and SMTP passwords are stored on disk, in `secrets.toml` in the config directory. On macOS and Linux that file is plain TOML at mode `0600`: your user account can read and write it, other users have no access. Root and anything else running under your own account can still read it. The passwords are not encrypted at rest, so the file mode is the only protection. This is the arrangement `~/.aws/credentials` and `~/.config/gh/hosts.yml` use.

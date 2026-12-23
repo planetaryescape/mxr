@@ -568,7 +568,7 @@ mxr semantic profile use multilingual-e5-small
 
 Use modes via `mxr search --mode hybrid` (RRF: lexical + dense) or `--mode semantic`.
 
-Fielded dense queries respect chunk source kinds: `subject:` → header chunks, `body:` → body chunks, `filename:` → attachment-origin chunks. No OCR.
+Fielded dense queries respect chunk source kinds: `subject:` → header chunks, `body:` → body chunks, `filename:` → attachment-origin chunks. Scanned PDFs need `pdftoppm` and `tesseract`; images are not read.
 
 ---
 

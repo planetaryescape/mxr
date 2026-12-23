@@ -31,13 +31,22 @@ There is no mxr-operated service in that list. Six other things can reach the ne
 - [Marginalia](/guides/marginalia/), once you connect it. `O` on an item, or `mxr newsletters marginalia send`, sends the item's text there. Marginalia may embed its opening text with the embedding provider your library is set up with. Sync then reads highlights back from it. Nothing is sent until you press `O` or run `send`.
 - The site a newsletter links to, when you fetch its article in [Newsletters](/guides/newsletters/#fetch-the-linked-article-only-when-you-ask) (`L`, the reader's Article tab, `b` on a link, `O` on a digest link whose article isn't saved, or `mxr newsletters open ITEM --article`). The client names the site first. The fetch refuses this machine and private networks by name and by every resolved address, checks each redirect, uses no proxy and stops at 5 MB. Nothing fetches an article on its own.
 
-The daemon also downloads one kind of attachment before you open it: the PDFs of
-emails [Records](/guides/records/) filed as records, from your own provider,
-newest first, up to `records.pdf_budget_mb` (512 MB) in total and skipping
-any PDF over `records.pdf_max_file_mb` (15 MB). They go to the same
-attachment cache as the files you open, so they open offline and their text
-is searchable. Set `records.pdf_prefetch = false` to download them only when
-you open them.
+The daemon also downloads some attachments before you open them, from your own
+provider:
+
+- the PDFs of emails that [Records](/guides/records/) filed as records
+- for [Todos](/guides/todos/), files that look like bills or statements
+- for [Deliveries](/guides/deliveries/#attached-dispatch-notes-are-read-too),
+  files that look like orders or dispatch notes
+
+Downloads stop when the attachment cache reaches `records.pdf_budget_mb`
+(512 MB), and skip any file over `records.pdf_max_file_mb` (15 MB). mxr reads
+the files on your machine, so they open offline and their text is searchable.
+Set `records.pdf_prefetch = false` to download all of them only when you open
+them.
+
+When a cloud model confirms deliveries, the text of attachments on disk goes with
+the email. The two together stop at 6,000 characters.
 
 With `general.auto_download_attachments = true`, the daemon downloads the
 attachments of all synced mail, spam included, to the same cache. This is off by

@@ -294,7 +294,7 @@ profile fallbacks may return no citations. See [archive intelligence](/guides/ar
 
 **Whois entity**: `mxr whois <name|email|term>` looks up a person or free-text term using only locally cited mail evidence. Project names currently use the free-text `term` / `ambiguous` path. Query-time only: there is no persisted `entities` table in v1. Ambiguous queries return `candidates`, not a synthesized definition.
 
-**Delivery**: a tracked package distilled from shipping mail. A local heuristic (carrier/merchant senders, shipping subjects, schema.org markup, checksum-valid tracking numbers) shortlists candidates; an optional LLM step confirms and extracts merchant/carrier/items/ETA; a lifecycle layer collapses an order's many emails into one row whose `status` only advances and resolves on "delivered". Browse with `mxr deliveries` or TUI tab `7`. `source` is `schema`, `llm`, or `heuristic`. See the [Deliveries guide](/guides/deliveries/).
+**Delivery**: a tracked package distilled from shipping mail. A local heuristic (carrier/merchant senders, shipping subjects, schema.org markup, checksum-valid tracking numbers) shortlists candidates; an optional LLM step confirms and extracts merchant/carrier/items/ETA; a lifecycle layer collapses an order's many emails into one row that resolves on "delivered". Browse with `mxr deliveries` or TUI tab `7`. `source` is `schema`, `llm`, or `heuristic`. See the [Deliveries guide](/guides/deliveries/).
 
 ## Display
 

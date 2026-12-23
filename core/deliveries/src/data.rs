@@ -400,6 +400,10 @@ pub const SUBSCRIPTION_KEYWORDS: &[&str] = &[
 
 pub const REVIEW_KEYWORDS: &[&str] = &[
     "how was your delivery",
+    "how did your courier do",
+    "how your delivery went",
+    "rate your delivery",
+    "rate your courier",
     "rate your",
     "leave a review",
     "review your purchase",

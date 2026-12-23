@@ -19,7 +19,8 @@ thread in the TUI and act on it through MCP without syncing each client.
 4. [mxr-store](core/store/src/lib.rs) keeps the local source of truth in SQLite.
    [mxr-search](core/search/src/lib.rs) can rebuild its lexical index from
    stored mail. Optional semantic search improves recall with local embeddings.
-   It uses extracted text without OCR. Keep exact lexical matches available
+   It indexes extracted text, and reads scanned PDFs with OCR when the local
+   tools exist. Keep exact lexical matches available
    independently of semantic indexing.
 
 ## Find the handler for a change

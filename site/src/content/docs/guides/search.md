@@ -112,7 +112,9 @@ The default `lexical` mode searches the local text index. With semantic
 search enabled, `semantic` ranks by meaning and `hybrid` combines that
 ranking with text matches. If semantic search cannot run or finds no
 candidates, mxr can fall back to text matches. Use `--explain` to check
-which mode ran. Embeddings stay local. Semantic indexing skips OCR.
+which mode ran. Embeddings stay local. Scanned PDFs are included when
+[Poppler and Tesseract](/guides/semantic-search/#scanned-pdfs-need-poppler-and-tesseract)
+are installed.
 
 ```bash
 mxr search 'release checklist' --mode hybrid --explain --format json

@@ -32,8 +32,8 @@ pub struct Assessment {
     pub body_stage: Option<DeliveryStatus>,
     pub is_promo: bool,
     pub is_subscription: bool,
-    /// Post-delivery review/survey email — must never create or resurrect.
     pub post_delivery_noise: bool,
+    pub subject_is_review_survey: bool,
     pub order_number: Option<String>,
     pub merchant: Option<String>,
     pub eta_until: Option<DateTime<Utc>>,
@@ -185,8 +185,8 @@ pub fn assess(input: &DetectInput) -> Assessment {
         score -= 0.4;
         signals.push("subscription");
     }
-    let post_delivery_noise =
-        contains_any(&subject_l, REVIEW_KEYWORDS) || contains_any(&body_l, REVIEW_KEYWORDS);
+    let subject_is_review_survey = contains_any(&subject_l, REVIEW_KEYWORDS);
+    let post_delivery_noise = subject_is_review_survey || contains_any(&body_l, REVIEW_KEYWORDS);
     if post_delivery_noise {
         score -= 0.5;
         signals.push("review_survey");
@@ -215,6 +215,7 @@ pub fn assess(input: &DetectInput) -> Assessment {
         is_promo,
         is_subscription,
         post_delivery_noise,
+        subject_is_review_survey,
         order_number,
         merchant,
         eta_until,

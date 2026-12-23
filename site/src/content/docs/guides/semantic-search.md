@@ -16,7 +16,7 @@ Semantic search is an `mxr-platform` feature layered on top of the core mail run
 - mail still works without it
 - embeddings stay local
 - hybrid keeps lexical BM25 and adds dense recall with RRF
-- OCR is not used for semantic indexing
+- scanned PDFs are read with OCR when [Poppler and Tesseract](#scanned-pdfs-need-poppler-and-tesseract) are installed; images are not
 - dense retrieval falls back to lexical ranking when unavailable or unhealthy
 
 ## What gets indexed semantically
@@ -42,17 +42,28 @@ renewal", plus the conversation's gist) is defined in code as version 1;
 search keeps today's chunks until a retrieval eval on real mail shows the
 recipe finds more.
 
-mxr does **not** use OCR for:
+### Scanned PDFs need Poppler and Tesseract
 
-- image attachments
-- scanned/image-only PDFs
+When a PDF holds almost no text, mxr runs `pdftoppm` (from Poppler) and
+`tesseract` on your machine and reads the first four pages. Todos, Records,
+Deliveries and this index share that reader. mxr does not install the two
+programs. Check that both are on the `PATH` that the daemon uses:
 
-If PDF text extraction fails, that PDF is skipped for semantic text extraction.
+```bash
+command -v pdftoppm tesseract
+```
 
-Attachments are indexed once they are on disk, which for most mail means
-once you open them. Records is the exception: mxr downloads the PDFs of
-emails filed as [records](/guides/records/) ahead of time, within
-`records.pdf_budget_mb` (512 MB by default), so their text is indexed. With
+Without them, mxr skips the scanned PDF. The Intel Mac build has no other PDF
+reader, so it needs them for every PDF, and it does not read Word or Excel
+files. mxr never reads the text in image
+attachments.
+
+### Attachments are indexed once they are on disk
+
+For most mail that means once you open them. mxr downloads some files ahead of
+time, so their text is indexed too: the PDFs of [records](/guides/records/),
+and files that look like bills or dispatch notes. They stay within
+[`records.pdf_budget_mb`](/reference/config/#records) (512 MB by default). With
 [`general.auto_download_attachments`](/reference/config/#auto_download_attachments)
 on, mxr downloads the attachments of all synced mail and indexes them. Run
 `mxr semantic reindex` to index files that you opened before you turned it on.

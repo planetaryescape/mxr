@@ -111,7 +111,7 @@ use utoipa::{
         compose_session_promises, mail_commitments_record,
         mail_place_list, mail_place_sweep, mail_message_kind, mail_messages_pin,
         mail_sender_kind, mail_todos_runway, mail_todos_create, mail_todos_in_state,
-        mail_todo_get, mail_todos_state, mail_todo_correct, mail_todo_undo_correction, mail_todo_resolve, mail_todo_schedule, mail_todo_edit,
+        mail_todo_get, mail_todo_payment_details, mail_todos_state, mail_todo_correct, mail_todo_undo_correction, mail_todo_resolve, mail_todo_schedule, mail_todo_edit,
         mail_microsoft_todo_status, mail_microsoft_todo_link, mail_microsoft_todo_sync,
         mail_todos_catchup_get, mail_todos_catchup_set, mail_mode_guide, mail_hint_seen, mail_row_seen,
         mail_classify_report, mail_now, mail_now_breakthroughs_dismiss, mail_rail, mail_codes, mail_freshness, mail_mode_membership_get, mail_mode_membership_post, mail_mode_done,
@@ -1987,6 +1987,19 @@ fn mail_todos_in_state() {}
 )]
 #[allow(dead_code)]
 fn mail_todo_get() {}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/mail/todos/{todo_id}/payment-details",
+    summary = "Extract payment details and references from a to-do's email and attachments with provenance",
+    params(("todo_id" = String, Path, description = "A full id or a unique prefix")),
+    responses(
+        (status = 200, description = "The `TodoPaymentDetails` variant", body = ResponseData),
+        (status = 401, description = "Missing or invalid bridge token")
+    )
+)]
+#[allow(dead_code)]
+fn mail_todo_payment_details() {}
 
 #[utoipa::path(get, path = "/api/v1/mail/todos/microsoft", summary = "Whether the optional ms-todo CLI is installed on the daemon", responses((status = 200, description = "The `MicrosoftTodoStatus` variant", body = ResponseData)))]
 #[allow(dead_code)]

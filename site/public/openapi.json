@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.378"
+    "version": "0.6.379"
   },
   "paths": {
     "/api/v1/admin/activity": {
@@ -10806,6 +10806,39 @@
         }
       }
     },
+    "/api/v1/mail/todos/{todo_id}/payment-details": {
+      "get": {
+        "tags": [],
+        "summary": "Extract payment details and references from a to-do's email and attachments with provenance",
+        "operationId": "mail_todo_payment_details",
+        "parameters": [
+          {
+            "name": "todo_id",
+            "in": "path",
+            "description": "A full id or a unique prefix",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The `TodoPaymentDetails` variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BridgeReplyTodoPaymentDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
     "/api/v1/mail/todos/{todo_id}/resolution": {
       "post": {
         "tags": [],
@@ -21244,6 +21277,25 @@
             "type": "string",
             "enum": [
               "TodoChange"
+            ]
+          }
+        }
+      },
+      "BridgeReplyTodoPaymentDetails": {
+        "type": "object",
+        "description": "Returned by `Request::GetTodoPaymentDetails`.",
+        "required": [
+          "details",
+          "kind"
+        ],
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/TodoPaymentDetailsData"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "TodoPaymentDetails"
             ]
           }
         }
@@ -46661,6 +46713,24 @@
           },
           {
             "type": "object",
+            "required": [
+              "todo_id",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "GetTodoPaymentDetails"
+                ]
+              },
+              "todo_id": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Tick off, reopen or mark \"not a to-do\". Returns\n`ResponseData::TodoChange`.",
             "required": [
               "todo_ids",
@@ -51422,6 +51492,9 @@
           },
           {
             "$ref": "#/components/schemas/BridgeReplyTodo"
+          },
+          {
+            "$ref": "#/components/schemas/BridgeReplyTodoPaymentDetails"
           },
           {
             "$ref": "#/components/schemas/BridgeReplyTodoChange"
@@ -57142,6 +57215,155 @@
             "type": "string"
           },
           "todo_id": {
+            "type": "string"
+          }
+        }
+      },
+      "TodoPaymentDetailsData": {
+        "type": "object",
+        "required": [
+          "todo_id",
+          "confirmation_notice",
+          "fields",
+          "has_conflicts",
+          "auto_collected_notice"
+        ],
+        "properties": {
+          "auto_collected_notice": {
+            "type": "boolean"
+          },
+          "confirmation_notice": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodoPaymentFieldData"
+            }
+          },
+          "has_conflicts": {
+            "type": "boolean"
+          },
+          "message_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MessageId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "received_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sources_checked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TodoPaymentSourceData"
+            }
+          },
+          "todo_id": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TodoPaymentFieldData": {
+        "type": "object",
+        "required": [
+          "kind",
+          "label",
+          "value",
+          "source_kind",
+          "source_label",
+          "quote",
+          "verified"
+        ],
+        "properties": {
+          "attachment_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "page": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "quote": {
+            "type": "string"
+          },
+          "source_kind": {
+            "type": "string"
+          },
+          "source_label": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TodoPaymentSourceData": {
+        "type": "object",
+        "required": [
+          "source_kind",
+          "label",
+          "pages_checked",
+          "status"
+        ],
+        "properties": {
+          "attachment_index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string"
+          },
+          "pages_checked": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "source_kind": {
+            "type": "string"
+          },
+          "status": {
             "type": "string"
           }
         }

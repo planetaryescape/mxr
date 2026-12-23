@@ -15,8 +15,9 @@ use chrono::Local;
 use mxr_core::id::AccountId;
 use mxr_protocol::{
     todo_copy, Request, Response, ResponseData, TodoCatchupData, TodoCatchupDecisionData,
-    TodoChangeData, TodoData, TodoEditData, TodoResolutionActionData, TodoRunwayData,
-    TodoStateActionData, TodoStateData,
+    TodoChangeData, TodoData, TodoEditData, TodoPaymentDetailsData, TodoPaymentFieldData,
+    TodoPaymentSourceData, TodoResolutionActionData, TodoRunwayData, TodoStateActionData,
+    TodoStateData,
 };
 use std::fmt::Write as _;
 
@@ -72,6 +73,14 @@ pub async fn run(
             match format {
                 OutputFormat::Json | OutputFormat::Jsonl => print_json(&todo, format)?,
                 _ => print!("{}", terminal_block(&why_text(&todo))),
+            }
+            Ok(())
+        }
+        TodoAction::PaymentDetails { todo_id } => {
+            let details = fetch_payment_details(&mut client, todo_id).await?;
+            match format {
+                OutputFormat::Json | OutputFormat::Jsonl => print_json(&details, format)?,
+                _ => print!("{}", terminal_block(&payment_details_text(&details))),
             }
             Ok(())
         }
@@ -743,6 +752,392 @@ fn change_text(change: &TodoChangeData) -> String {
     }
     if change.dry_run && !change.changed.is_empty() {
         out.push_str("Run it again without --dry-run to do it.\n");
+    }
+    out
+}
+
+fn should_fallback_payment_details(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("unknown variant")
+        || lower.contains("get_todo_payment_details")
+        || lower.contains("connection closed")
+        || lower.contains("protocol mismatch")
+        || lower.contains("unsupported")
+}
+
+async fn fetch_payment_details(
+    client: &mut IpcClient,
+    todo_id: String,
+) -> anyhow::Result<TodoPaymentDetailsData> {
+    match client
+        .request(Request::GetTodoPaymentDetails {
+            todo_id: todo_id.clone(),
+        })
+        .await
+    {
+        Ok(Response::Ok {
+            data: ResponseData::TodoPaymentDetails { details },
+        }) => Ok(details),
+        Ok(Response::Error { message, kind, .. }) => {
+            if should_fallback_payment_details(&message) {
+                extract_payment_details_client_side(client, todo_id, false).await
+            } else {
+                Err(crate::commands::daemon_response_error(message, kind))
+            }
+        }
+        Ok(_) => Err(anyhow::anyhow!("unexpected response from daemon")),
+        Err(err) => {
+            if should_fallback_payment_details(&err.to_string()) {
+                extract_payment_details_client_side(client, todo_id, true).await
+            } else {
+                Err(err)
+            }
+        }
+    }
+}
+
+async fn extract_payment_details_client_side(
+    existing_client: &mut IpcClient,
+    todo_id: String,
+    reconnect: bool,
+) -> anyhow::Result<TodoPaymentDetailsData> {
+    use mxr_todo::payment_details::{
+        extract, PaymentExtractInput, PaymentSourceDoc, PaymentSourceKind, PaymentSourcePage,
+        CONFIRMATION_NOTICE,
+    };
+
+    const MAX_TEXT_ATTACHMENT_BYTES: usize = 1024 * 1024;
+
+    let mut fresh_client = if reconnect {
+        Some(IpcClient::connect().await?)
+    } else {
+        None
+    };
+    let client = fresh_client.as_mut().unwrap_or(existing_client);
+
+    let todo = expect_data!(
+        client
+            .request(Request::GetTodo {
+                todo_id: todo_id.clone(),
+            })
+            .await?,
+        Todo,
+        todo
+    );
+
+    let Some(msg_id) = todo.source_message_id.clone() else {
+        return Ok(TodoPaymentDetailsData {
+            todo_id: todo.id,
+            message_id: None,
+            sender: None,
+            received_at: None,
+            confirmation_notice: CONFIRMATION_NOTICE.to_string(),
+            fields: Vec::new(),
+            warnings: vec![
+                "This to-do is not linked to an email, so there is no email or attachment to inspect."
+                    .to_string(),
+            ],
+            sources_checked: Vec::new(),
+            has_conflicts: false,
+            auto_collected_notice: false,
+        });
+    };
+
+    let envelope = match client
+        .request(Request::GetEnvelope {
+            message_id: msg_id.clone(),
+        })
+        .await
+    {
+        Ok(Response::Ok {
+            data: ResponseData::Envelope { envelope },
+        }) => Some(envelope),
+        _ => None,
+    };
+
+    let sender_display = envelope.as_ref().map(|env| match &env.from.name {
+        Some(name) if !name.trim().is_empty() => format!("{} <{}>", name.trim(), env.from.email),
+        _ => env.from.email.clone(),
+    });
+    let sender_email = envelope.as_ref().map(|env| env.from.email.clone());
+    let subject = envelope.as_ref().map(|env| env.subject.clone());
+    let received_at = envelope.as_ref().map(|env| env.date);
+
+    let body = match client
+        .request(Request::GetBody {
+            message_id: msg_id.clone(),
+        })
+        .await
+    {
+        Ok(Response::Ok {
+            data: ResponseData::Body { body },
+        }) => Some(body),
+        _ => None,
+    };
+
+    let mut sources: Vec<PaymentSourceDoc> = Vec::new();
+    let temp_dir = tempfile::tempdir()?;
+
+    if let Some(body) = body {
+        let email_text = if let Some(plain) = body.text_plain.as_deref() {
+            if !plain.trim().is_empty() {
+                plain.to_string()
+            } else if let Some(html) = body.text_html.as_deref() {
+                let config = mxr_reader::ReaderConfig::default();
+                mxr_reader::clean(None, Some(html), &config).content
+            } else {
+                String::new()
+            }
+        } else if let Some(html) = body.text_html.as_deref() {
+            let config = mxr_reader::ReaderConfig::default();
+            mxr_reader::clean(None, Some(html), &config).content
+        } else {
+            String::new()
+        };
+
+        sources.push(PaymentSourceDoc {
+            kind: PaymentSourceKind::EmailBody,
+            label: "Email body".to_string(),
+            filename: None,
+            attachment_index: None,
+            pages: vec![PaymentSourcePage {
+                page: None,
+                text: email_text,
+            }],
+            unreadable_reason: None,
+        });
+
+        for (idx, att) in body.attachments.iter().enumerate() {
+            let one_based = u32::try_from(idx + 1).unwrap_or(u32::MAX);
+            let mime = att.mime_type.to_ascii_lowercase();
+            let fname_lower = att.filename.to_ascii_lowercase();
+            let is_pdf = mime.contains("pdf") || fname_lower.ends_with(".pdf");
+            let is_text = mime.starts_with("text/plain")
+                || mime.starts_with("text/csv")
+                || fname_lower.ends_with(".txt")
+                || fname_lower.ends_with(".csv");
+            let label = if att.filename.trim().is_empty() {
+                format!("Attachment {one_based}")
+            } else {
+                att.filename.trim().to_string()
+            };
+            if !is_pdf && !is_text {
+                if !matches!(
+                    att.disposition,
+                    mxr_core::types::AttachmentDisposition::Inline
+                ) {
+                    sources.push(PaymentSourceDoc {
+                        kind: PaymentSourceKind::AttachmentUnsupported,
+                        label: label.clone(),
+                        filename: Some(label),
+                        attachment_index: Some(one_based),
+                        pages: Vec::new(),
+                        unreadable_reason: None,
+                    });
+                }
+                continue;
+            }
+
+            let target = temp_dir.path().join(format!(
+                "att_{one_based}_{}",
+                if is_pdf { "doc.pdf" } else { "doc.txt" }
+            ));
+            let downloaded = match client
+                .transfer_attachment_to(&msg_id, &att.id, &target, true)
+                .await
+            {
+                Ok(downloaded) => downloaded,
+                Err(err) => {
+                    sources.push(PaymentSourceDoc {
+                        kind: if is_pdf {
+                            PaymentSourceKind::AttachmentPdf
+                        } else {
+                            PaymentSourceKind::AttachmentText
+                        },
+                        label: label.clone(),
+                        filename: Some(label),
+                        attachment_index: Some(one_based),
+                        pages: Vec::new(),
+                        unreadable_reason: Some(err.to_string()),
+                    });
+                    continue;
+                }
+            };
+
+            if is_pdf {
+                let path = downloaded.path.clone();
+                let parsed = tokio::task::spawn_blocking(move || {
+                    let options = unpdf::ParseOptions::new().lenient().text_only();
+                    let doc = unpdf::parse_file_with_options(&path, options)
+                        .map_err(|err| err.to_string())?;
+                    Ok::<Vec<PaymentSourcePage>, String>(
+                        doc.pages
+                            .into_iter()
+                            .map(|page| PaymentSourcePage {
+                                page: Some(page.number),
+                                text: page.plain_text(),
+                            })
+                            .collect(),
+                    )
+                })
+                .await;
+                match parsed {
+                    Ok(Ok(pages)) => {
+                        sources.push(PaymentSourceDoc {
+                            kind: PaymentSourceKind::AttachmentPdf,
+                            label: label.clone(),
+                            filename: Some(label),
+                            attachment_index: Some(one_based),
+                            pages,
+                            unreadable_reason: None,
+                        });
+                    }
+                    Ok(Err(reason)) => {
+                        sources.push(PaymentSourceDoc {
+                            kind: PaymentSourceKind::AttachmentPdf,
+                            label: label.clone(),
+                            filename: Some(label),
+                            attachment_index: Some(one_based),
+                            pages: Vec::new(),
+                            unreadable_reason: Some(reason),
+                        });
+                    }
+                    Err(join_err) => {
+                        sources.push(PaymentSourceDoc {
+                            kind: PaymentSourceKind::AttachmentPdf,
+                            label: label.clone(),
+                            filename: Some(label),
+                            attachment_index: Some(one_based),
+                            pages: Vec::new(),
+                            unreadable_reason: Some(join_err.to_string()),
+                        });
+                    }
+                }
+            } else {
+                match tokio::fs::read(&downloaded.path).await {
+                    Ok(bytes) => {
+                        let slice = if bytes.len() > MAX_TEXT_ATTACHMENT_BYTES {
+                            &bytes[..MAX_TEXT_ATTACHMENT_BYTES]
+                        } else {
+                            &bytes[..]
+                        };
+                        let text = String::from_utf8_lossy(slice).into_owned();
+                        sources.push(PaymentSourceDoc {
+                            kind: PaymentSourceKind::AttachmentText,
+                            label: label.clone(),
+                            filename: Some(label),
+                            attachment_index: Some(one_based),
+                            pages: vec![PaymentSourcePage { page: None, text }],
+                            unreadable_reason: None,
+                        });
+                    }
+                    Err(err) => {
+                        sources.push(PaymentSourceDoc {
+                            kind: PaymentSourceKind::AttachmentText,
+                            label: label.clone(),
+                            filename: Some(label),
+                            attachment_index: Some(one_based),
+                            pages: Vec::new(),
+                            unreadable_reason: Some(err.to_string()),
+                        });
+                    }
+                }
+            }
+        }
+    } else if let Some(env) = envelope.as_ref() {
+        sources.push(PaymentSourceDoc {
+            kind: PaymentSourceKind::EmailBody,
+            label: "Email snippet".to_string(),
+            filename: None,
+            attachment_index: None,
+            pages: vec![PaymentSourcePage {
+                page: None,
+                text: env.snippet.clone(),
+            }],
+            unreadable_reason: None,
+        });
+    }
+
+    let extracted = extract(&PaymentExtractInput {
+        sender_display: sender_display.clone(),
+        sender_email,
+        subject,
+        todo_amount_display: todo.amount.as_ref().map(|a| a.display.clone()),
+        todo_counterparty: todo.counterparty.clone(),
+        todo_due_label: None,
+        sources,
+    });
+
+    Ok(TodoPaymentDetailsData {
+        todo_id: todo.id,
+        message_id: Some(msg_id),
+        sender: sender_display,
+        received_at,
+        confirmation_notice: extracted.confirmation_notice,
+        fields: extracted
+            .fields
+            .into_iter()
+            .map(|f| TodoPaymentFieldData {
+                kind: f.kind.as_str().to_string(),
+                label: f.label,
+                value: f.value,
+                source_kind: f.source_kind,
+                source_label: f.source_label,
+                attachment_index: f.attachment_index,
+                page: f.page,
+                quote: f.quote,
+                verified: f.verified,
+            })
+            .collect(),
+        warnings: extracted.warnings,
+        sources_checked: extracted
+            .sources_checked
+            .into_iter()
+            .map(|s| TodoPaymentSourceData {
+                source_kind: s.source_kind,
+                label: s.label,
+                attachment_index: s.attachment_index,
+                pages_checked: s.pages_checked,
+                status: s.status,
+            })
+            .collect(),
+        has_conflicts: extracted.has_conflicts,
+        auto_collected_notice: extracted.auto_collected_notice,
+    })
+}
+
+fn payment_details_text(details: &TodoPaymentDetailsData) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Payment details  (todo {})",
+        short_id(&details.todo_id)
+    );
+    if let Some(sender) = &details.sender {
+        let _ = writeln!(out, "From: {sender}");
+    }
+    let _ = writeln!(out, "\nNOTICE: {}\n", details.confirmation_notice);
+    for warning in &details.warnings {
+        let _ = writeln!(out, "WARNING: {warning}");
+    }
+    if !details.warnings.is_empty() {
+        out.push('\n');
+    }
+    if details.fields.is_empty() {
+        out.push_str("No payment details extracted.\n");
+    } else {
+        for field in &details.fields {
+            let check = if field.verified { "" } else { "  [confirm]" };
+            let _ = writeln!(out, "  {:<18} {}{}", field.label, field.value, check);
+            let _ = writeln!(out, "    Source: {}", field.source_label);
+            let _ = writeln!(out, "    Quote:  \"{}\"", field.quote);
+        }
+    }
+    if !details.sources_checked.is_empty() {
+        out.push_str("\nSources checked:\n");
+        for src in &details.sources_checked {
+            let _ = writeln!(out, "  - {} ({})", src.label, src.status);
+        }
     }
     out
 }

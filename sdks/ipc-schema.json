@@ -25234,6 +25234,24 @@
           "type": "object"
         },
         {
+          "properties": {
+            "cmd": {
+              "enum": [
+                "GetTodoPaymentDetails"
+              ],
+              "type": "string"
+            },
+            "todo_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "todo_id",
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Tick off, reopen or mark \"not a to-do\". Returns\n`ResponseData::TodoChange`.",
           "properties": {
             "action": {
@@ -31865,6 +31883,25 @@
           "type": "object"
         },
         {
+          "description": "Returned by `Request::GetTodoPaymentDetails`.",
+          "properties": {
+            "details": {
+              "$ref": "#/$defs/TodoPaymentDetailsData"
+            },
+            "kind": {
+              "enum": [
+                "TodoPaymentDetails"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "details",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Returned by every to-do mutation.",
           "properties": {
             "change": {
@@ -37173,6 +37210,155 @@
         "title",
         "at",
         "label"
+      ],
+      "type": "object"
+    },
+    "TodoPaymentDetailsData": {
+      "properties": {
+        "auto_collected_notice": {
+          "type": "boolean"
+        },
+        "confirmation_notice": {
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/TodoPaymentFieldData"
+          },
+          "type": "array"
+        },
+        "has_conflicts": {
+          "type": "boolean"
+        },
+        "message_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/MessageId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "received_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sender": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sources_checked": {
+          "items": {
+            "$ref": "#/$defs/TodoPaymentSourceData"
+          },
+          "type": "array"
+        },
+        "todo_id": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "todo_id",
+        "confirmation_notice",
+        "fields",
+        "has_conflicts",
+        "auto_collected_notice"
+      ],
+      "type": "object"
+    },
+    "TodoPaymentFieldData": {
+      "properties": {
+        "attachment_index": {
+          "format": "int32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "page": {
+          "format": "int32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "quote": {
+          "type": "string"
+        },
+        "source_kind": {
+          "type": "string"
+        },
+        "source_label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        },
+        "verified": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "label",
+        "value",
+        "source_kind",
+        "source_label",
+        "quote",
+        "verified"
+      ],
+      "type": "object"
+    },
+    "TodoPaymentSourceData": {
+      "properties": {
+        "attachment_index": {
+          "format": "int32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "pages_checked": {
+          "format": "int32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source_kind": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_kind",
+        "label",
+        "pages_checked",
+        "status"
       ],
       "type": "object"
     },

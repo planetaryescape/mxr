@@ -505,6 +505,10 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
         ),
         ("cli_help_todos_list", &["todos", "list", "--help"]),
         ("cli_help_todos_why", &["todos", "why", "--help"]),
+        (
+            "cli_help_todos_payment_details",
+            &["todos", "payment-details", "--help"],
+        ),
         ("cli_help_todos_resolve", &["todos", "resolve", "--help"]),
         ("cli_help_todos_done", &["todos", "done", "--help"]),
         ("cli_help_todos_undo", &["todos", "undo", "--help"]),

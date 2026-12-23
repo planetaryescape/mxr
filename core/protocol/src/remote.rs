@@ -466,6 +466,7 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
             | crate::Request::GetTodoRunway { .. }
             | crate::Request::ListTodos { .. }
             | crate::Request::GetTodo { .. }
+            | crate::Request::GetTodoPaymentDetails { .. }
             | crate::Request::GetTodoCatchup { .. }
             | crate::Request::GetKeymap
             | crate::Request::GetLlmStatus

@@ -7,8 +7,42 @@
 <meta name="description" content="Keyboard-first email to-do list and important mail triage powered by mxr and Blood.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f2430'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' fill='none' stroke='%233dd19a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
-  :root { color-scheme: dark; --page: #0e1015; --ink: #f3f5f8; --faint: #969fb2; --accent: #6fa8ff }
-  :root[data-theme="light"] { color-scheme: light; --page: #ffffff; --ink: #111318; --faint: #525b6c; --accent: #1f5bd8 }
+  :root {
+    color-scheme: dark;
+    --page: #0e1015;
+    --ink: #f3f5f8;
+    --faint: #969fb2;
+    --accent: #6fa8ff;
+    --sheet-bg: #12151c;
+    --sheet-border: #39404f;
+    --bar-border: #222731;
+    --btn-bg: #232934;
+    --btn-hover: #2d3443;
+    --err-bg: #2a1417;
+    --err-border: #c44a4a;
+    --err-ink: #ffd4d4;
+    --warn-bg: #261e10;
+    --warn-border: #a16207;
+    --warn-ink: #fde68a;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --page: #ffffff;
+    --ink: #111318;
+    --faint: #525b6c;
+    --accent: #1f5bd8;
+    --sheet-bg: #fafbfd;
+    --sheet-border: #bcc3d0;
+    --bar-border: #e4e7ee;
+    --btn-bg: #ecedf2;
+    --btn-hover: #dde0e8;
+    --err-bg: #fef2f2;
+    --err-border: #dc2626;
+    --err-ink: #7f1d1d;
+    --warn-bg: #fffbeb;
+    --warn-border: #b45309;
+    --warn-ink: #78350f;
+  }
   * { box-sizing: border-box }
   html, body, main { height: 100%; margin: 0; padding: 0; overflow: hidden; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, sans-serif }
   body, main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0 }
@@ -18,7 +52,22 @@
   :is(#access, #access-overlay) input::placeholder { color: var(--faint); opacity: 1 }
   :is(#access, #access-overlay) :is(button, input):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important } }
-  #error { position: fixed; left: 16px; right: 16px; bottom: 16px; margin: 0; padding: 12px 14px; border-radius: 10px; background: #36181a; border: 1px solid #b54545; color: #ffd4d4; z-index: 9999 }
+  #html-preview { position: fixed; inset: 0; background: rgba(5, 7, 10, 0.72); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 9500 }
+  #html-preview[hidden] { display: none }
+  #html-preview .hp-sheet { width: min(820px, 100%); height: min(86vh, 760px); background: var(--sheet-bg); border: 1px solid var(--sheet-border); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42) }
+  #html-preview .hp-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--bar-border); color: var(--ink); font-weight: 600 }
+  #html-preview .hp-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  #html-preview .hp-close { background: var(--btn-bg); color: var(--ink); border: 1px solid var(--sheet-border); border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 12.5px; cursor: pointer }
+  #html-preview .hp-close:hover { background: var(--btn-hover) }
+  #html-preview .hp-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+  #html-preview .hp-frame { flex: 1 1 auto; width: 100%; border: 0; background: #ffffff }
+  #offline-banner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: calc(100vw - 32px); padding: 9px 14px; border-radius: 10px; background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn-ink); font-size: 13px; font-weight: 500; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25); z-index: 9600 }
+  #offline-banner[hidden] { display: none }
+  #offline-banner button { background: var(--btn-bg); color: var(--ink); border: 1px solid var(--sheet-border); border-radius: 6px; padding: 4px 10px; font: inherit; font-size: 12px; cursor: pointer }
+  #error { position: fixed; left: 16px; right: 16px; bottom: 16px; margin: 0 auto; max-width: 560px; padding: 14px 16px; border-radius: 12px; background: var(--err-bg); border: 1px solid var(--err-border); color: var(--err-ink); display: flex; align-items: center; justify-content: space-between; gap: 12px; z-index: 9999; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35) }
+  #error[hidden] { display: none }
+  #error .err-btn { background: var(--btn-bg); color: var(--ink); border: 1px solid var(--sheet-border); border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; flex-shrink: 0 }
+  #error .err-btn:hover { background: var(--btn-hover) }
 </style>
 </head>
 <body>
@@ -30,7 +79,14 @@
       <div id="access"></div>
     </div>
   </main>
-  <p id="error" role="alert" hidden></p>
+  <div id="offline-banner" role="status" aria-live="polite" hidden>
+    <span>You are offline. Changes will sync once you reconnect.</span>
+    <button type="button" id="offline-retry">Retry now</button>
+  </div>
+  <div id="error" role="alert" hidden>
+    <span class="err-msg"></span>
+    <button type="button" class="err-btn" id="error-reload">Reload</button>
+  </div>
   <script type="module" src="bridge.js"></script>
   <script type="module" src="host.js"></script>
 </body>

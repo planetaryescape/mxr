@@ -2876,6 +2876,10 @@ pub enum TodoAction {
     /// Where each field of a to-do came from: schema.org, a pattern in the
     /// email, the lead-time table, a model, or you.
     Why { todo_id: String },
+    /// Extract payment details and references from the source email and
+    /// attached PDFs with verbatim provenance.
+    #[command(alias = "pay-details")]
+    PaymentDetails { todo_id: String },
     /// Review a later email's resolution offer. Defaults to a read-only preview.
     Resolve {
         todo_id: String,

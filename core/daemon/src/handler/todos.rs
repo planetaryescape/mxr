@@ -53,6 +53,7 @@ pub(crate) async fn prefetch_document_attachments_within(
     max_file: u64,
     limit: u32,
 ) -> Vec<MessageId> {
+    let _prefetch_guard = state.attachment_prefetch.lock().await;
     let used = match state.store.cached_attachments_bytes().await {
         Ok(bytes) => u64::try_from(bytes).unwrap_or(0),
         Err(error) => {

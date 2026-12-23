@@ -141,6 +141,7 @@ pub fn classify_request(req: &Request) -> RequestClass {
         | Request::GetTodoRunway { .. }
         | Request::ListTodos { .. }
         | Request::GetTodo { .. }
+        | Request::GetTodoPaymentDetails { .. }
         | Request::GetTodoCatchup { .. }
         | Request::GetModeGuide { .. }
         | Request::GetKeymap

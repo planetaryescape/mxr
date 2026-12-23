@@ -154,6 +154,7 @@ pub(super) fn required_feature(req: &Request) -> Option<DaemonFeature> {
         Request::GetTodoRunway { .. }
         | Request::ListTodos { .. }
         | Request::GetTodo { .. }
+        | Request::GetTodoPaymentDetails { .. }
         | Request::GetTodoCatchup { .. }
         | Request::SetTodoState { .. }
         | Request::CorrectTodo { .. }

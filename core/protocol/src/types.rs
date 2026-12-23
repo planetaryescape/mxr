@@ -2357,6 +2357,9 @@ pub enum Request {
     GetTodo {
         todo_id: String,
     },
+    GetTodoPaymentDetails {
+        todo_id: String,
+    },
     /// Tick off, reopen or mark "not a to-do". Returns
     /// `ResponseData::TodoChange`.
     SetTodoState {
@@ -3410,6 +3413,7 @@ impl Request {
             | Self::SyncMicrosoftTodos { .. }
             | Self::ListTodos { .. }
             | Self::GetTodo { .. }
+            | Self::GetTodoPaymentDetails { .. }
             | Self::SetTodoState { .. }
             | Self::CorrectTodo { .. }
             | Self::UndoTodoCorrection { .. }
@@ -4822,6 +4826,10 @@ pub enum ResponseData {
     Todo {
         todo: TodoData,
     },
+    /// Returned by `Request::GetTodoPaymentDetails`.
+    TodoPaymentDetails {
+        details: TodoPaymentDetailsData,
+    },
     /// Returned by every to-do mutation.
     TodoChange {
         change: TodoChangeData,
@@ -5304,6 +5312,7 @@ impl ResponseData {
             | Self::MicrosoftTodoSync { .. }
             | Self::Todos { .. }
             | Self::Todo { .. }
+            | Self::TodoPaymentDetails { .. }
             | Self::TodoChange { .. }
             | Self::TodoCatchup { .. }
             | Self::ModeGuides { .. }

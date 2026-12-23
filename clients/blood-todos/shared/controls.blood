@@ -238,33 +238,10 @@ fn draw_check(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, p: P
             }
             let glow = if done { 4.0 * wave * (1.0 - wave) } else { 0.0 }
             if glow > 0.01 {
-                c.arc(center, CHECK_RADIUS + 4.5 * wave, 0.0, TAU_F32, ui.canvas.StrokeStyle {
-                    width: 0.6 + 1.8 * (1.0 - wave)
-                    ink: p.ok.with_alpha(glow * 0.52)
+                c.arc(center, CHECK_RADIUS + 3.5 * wave, 0.0, TAU_F32, ui.canvas.StrokeStyle {
+                    width: 0.6 + 1.4 * (1.0 - wave)
+                    ink: p.ok.with_alpha(glow * 0.42)
                 })
-                let spark_st = ui.canvas.StrokeStyle {
-                    width: 1.3
-                    ink: p.ok.with_alpha(glow * 0.78)
-                    caps: ui.CAP_ROUND
-                }
-                let dirs: [(f32, f32); 6] = [
-                    (1.0, 0.0)
-                    (0.5, 0.866)
-                    (-0.5, 0.866)
-                    (-1.0, 0.0)
-                    (-0.5, -0.866)
-                    (0.5, -0.866)
-                ]
-                let inner = CHECK_RADIUS + 2.5 + 3.0 * wave
-                let outer = inner + 3.2 * (1.0 - 0.4 * wave)
-                for d in dirs {
-                    let (dx, dy) = d
-                    c.line(
-                        ui.canvas.Pt.new(center.x + dx * inner, center.y + dy * inner),
-                        ui.canvas.Pt.new(center.x + dx * outer, center.y + dy * outer),
-                        spark_st,
-                    )
-                }
             }
             if hint > 0.01 && fill < 0.2 {
                 draw_tick(mut c, center, 1.0, 1.0, 1.65, p.ok.with_alpha(hint * 0.75))
@@ -294,33 +271,26 @@ fn draw_check(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, p: P
 
 fn draw_ring(mut v: ui.View<Msg>, s: AppState, p: Palette) {
     let open = s.effective_open_count()
-    let done = s.effective_done_count()
     let loading = s.loading
     let loaded = s.has_loaded
-    let total = open + done
     let clear = loaded && open == 0
-    let level = v.spring("ring_level", if total > 0 { done.to_f32() / total.to_f32() } else if clear { 1.0 } else { 0.0 }, ui.motion.DRIFT)
     let rolled = v.spring("ring_count", open.to_f32(), ui.motion.REFLOW)
     let cleared = v.spring("ring_clear", if clear { 1.0 } else { 0.0 }, ui.motion.MORPH)
-    let ink = ui.Color.mix_srgb(p.accent, p.ok, ui.clamp01(cleared))
+    let ring_ink = if clear { p.ok } else { p.border_strong }
     v.stack("ring", ui.Box { w: .Fixed { pt: RING_PT }, h: .Fixed { pt: RING_PT } }) { mut v =>
         v.canvas("dial", ui.Size { w: RING_PT, h: RING_PT }) { mut c, _time =>
             let center = ui.canvas.Pt.new(RING_PT * 0.5, RING_PT * 0.5)
             let top = -PI_F32 * 0.5
-            c.arc(center, 15.5, 0.0, TAU_F32, ui.canvas.StrokeStyle { width: 2.6, ink: p.track })
-            let shown = ui.clamp01(level)
-            if shown > 0.004 {
-                c.arc(center, 15.5, top, top + TAU_F32 * shown, ui.canvas.StrokeStyle { width: 2.6, ink, caps: ui.CAP_ROUND })
-            }
+            c.arc(center, 15.5, 0.0, TAU_F32, ui.canvas.StrokeStyle { width: 1.6, ink: ring_ink })
             if loading {
                 c.arc(center, 15.5, top, top + 1.5, ui.canvas.StrokeStyle {
-                    width: 2.8
+                    width: 2.2
                     ink: p.accent
-                    tail_feather_px: 18.0
+                    tail_feather_px: 16.0
                     drift: .Spin { rad_per_s: 4.4 }
                 })
             }
-            draw_tick(mut c, center, 1.25, ui.clamp01(cleared), 2.4, p.ok)
+            draw_tick(mut c, center, 1.25, ui.clamp01(cleared), 2.2, p.ok)
         }
         v.decorative()
         if !clear {

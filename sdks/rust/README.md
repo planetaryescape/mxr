@@ -39,6 +39,12 @@ instance, such as `mxr-dev`, or `MXR_SOCKET_PATH` to use another socket.
 
 - It reconnects after a lost connection and bounds each call to 60 seconds.
 - It repeats a read that the connection lost. It never repeats a change.
+- Interactive clients can opt into parallel safe reads with
+  `Mxr::builder().read_concurrency(4).connect().await?` so foreground opens do
+  not wait behind background refreshes. The default is `1`. Mutations stay
+  strictly ordered on the primary connection, `mxr.events()` never emits
+  duplicates from pooled sockets, and `cmd://` stdio transports stay single
+  connection.
 - `mxr.events()` streams new mail, changed mail, sync progress and the state of
   the connection. Changes that happen while you are offline are not repeated,
   so read your views again after `ConnectionState::Connected`.

@@ -71,7 +71,7 @@ mod auto_reminders;
 pub mod backup;
 mod backup_resources;
 mod body;
-pub use body::TodoAttachmentToFetch;
+pub use body::{DeliveryAttachmentToFetch, TodoAttachmentToFetch};
 mod calendar;
 mod calendar_events;
 pub use calendar_events::CalendarEventRecord;

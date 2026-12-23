@@ -1030,6 +1030,17 @@ pub fn Client.get_todo_runway(
     decode_todo_runway_frame(raw.view_of())
 }
 
+pub fn Client.get_todo_payment_details(
+    mut c: Client,
+    todo_id: str,
+) -> Result<TodoPaymentDetails, MxrError> needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
+    if todo_id.trim().is_empty() {
+        return .Err(.InvalidInput { message: "todo_id must not be empty." })
+    }
+    let raw = c.call_raw(encode_get_todo_payment_details_fields(todo_id), true)?
+    decode_todo_payment_details_frame(raw.view_of())
+}
+
 pub fn Client.set_todo_state(
     mut c: Client,
     todo_ids: Vec<str>,

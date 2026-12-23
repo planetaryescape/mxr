@@ -25,6 +25,24 @@ import {
   type WorkspaceOwner,
   type WorkspaceTracker,
 } from "./workspace.js";
+import {
+  checkBridgeProtocol,
+  downloadAttachment,
+  previewArchive,
+  submitArchive,
+  uploadAttachment,
+  waitForArchive,
+  waitForJob,
+  type DownloadAttachmentInput,
+  type DownloadAttachmentOptions,
+  type DownloadedAttachmentData,
+  type PreviewArchiveInput,
+  type UploadAttachmentInput,
+  type UploadAttachmentOptions,
+  type UploadedAttachmentData,
+  type WaitWorkflowOptions,
+  type WorkflowCallOptions,
+} from "./workflows.js";
 
 /** All generated OpenAPI component schemas exposed by the mxr HTTP bridge. */
 export type Schemas = components["schemas"];
@@ -523,6 +541,40 @@ export interface MxrClient<Bound extends boolean = false> {
   subscribeEvents(options: SubscribeOptions): EventSubscription;
   /** Streams live daemon SSE events as an `AsyncIterable`. Breaking out of `for await` closes the stream. */
   events(options?: StreamOptions): AsyncIterable<DaemonEvent>;
+  /** Queries `/api/v1/health` and validates protocol compatibility, throwing {@link ProtocolMismatchError} if incompatible. */
+  checkProtocol(
+    options?: Pick<WorkflowCallOptions, "signal" | "timeoutMs">,
+  ): Promise<Schemas["HealthResponse"]>;
+  /** Downloads an attachment in bounded chunks and verifies its byte length and SHA-256 digest. */
+  downloadAttachment(
+    input: DownloadAttachmentInput,
+    options?: DownloadAttachmentOptions,
+  ): Promise<DownloadedAttachmentData>;
+  /** Uploads attachment bytes to an active compose session in bounded chunks and finalizes the draft revision. */
+  uploadAttachment(
+    input: UploadAttachmentInput,
+    options?: UploadAttachmentOptions,
+  ): Promise<UploadedAttachmentData>;
+  /** Plans a recoverable archive operation without executing it. */
+  previewArchive(
+    input: PreviewArchiveInput,
+    options?: WorkflowCallOptions,
+  ): Promise<Schemas["ArchiveOperationData"]>;
+  /** Submits a previewed archive operation. */
+  submitArchive(
+    operation: Schemas["ArchiveOperationData"],
+    options?: WorkflowCallOptions,
+  ): Promise<Schemas["ArchiveOperationData"]>;
+  /** Polls a submitted archive operation until it finishes running. */
+  waitForArchive(
+    identity: Schemas["ArchiveIdentityData"],
+    options?: WaitWorkflowOptions<Schemas["ArchiveOperationData"]>,
+  ): Promise<Schemas["ArchiveOperationData"]>;
+  /** Polls a background daemon job until its status is no longer `"queued"` or `"running"`. */
+  waitForJob(
+    jobId: string,
+    options?: WaitWorkflowOptions<Schemas["JobData"]>,
+  ): Promise<Schemas["JobData"]>;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -1205,7 +1257,7 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
     getToken: resolveToken,
   };
 
-  return {
+  const client: MxrClient = {
     baseUrl,
     workspaceBound: options.workspace !== undefined,
     get(path, ...args) {
@@ -1252,5 +1304,27 @@ export function createMxrClient(options: MxrClientOptions = {}): MxrClient {
         ...eventStreamDefaults,
       });
     },
+    checkProtocol(checkOptions) {
+      return checkBridgeProtocol(client, checkOptions);
+    },
+    downloadAttachment(input, downloadOptions) {
+      return downloadAttachment(client, input, downloadOptions);
+    },
+    uploadAttachment(input, uploadOptions) {
+      return uploadAttachment(client, input, uploadOptions);
+    },
+    previewArchive(input, previewOptions) {
+      return previewArchive(client, input, previewOptions);
+    },
+    submitArchive(operation, submitOptions) {
+      return submitArchive(client, operation, submitOptions);
+    },
+    waitForArchive(identity, waitOptions) {
+      return waitForArchive(client, identity, waitOptions);
+    },
+    waitForJob(jobId, waitOptions) {
+      return waitForJob(client, jobId, waitOptions);
+    },
   };
+  return client;
 }

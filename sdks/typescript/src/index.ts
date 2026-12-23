@@ -30,6 +30,8 @@ export {
   BridgeUnauthorizedError,
   MxrConnectionError,
   MxrError,
+  MxrIpcError,
+  ProtocolMismatchError,
   WorkspaceConflictError,
   isAbortError,
   isBridgeNetworkError,
@@ -39,6 +41,8 @@ export {
   isBridgeUnavailableError,
   isMxrConnectionError,
   isMxrError,
+  isMxrIpcError,
+  isProtocolMismatchError,
   isWorkspaceConflictError,
   parseBridgeError,
   parseJsonObject,
@@ -63,7 +67,11 @@ export {
   type BridgeCredentials,
   type FetchLocalTokenOptions,
 } from "./localToken.js";
-export { MIN_PROTOCOL_VERSION, PROTOCOL_VERSION } from "./protocol.js";
+export {
+  MIN_PROTOCOL_VERSION,
+  PROTOCOL_VERSION,
+  isProtocolCompatible,
+} from "./protocol.js";
 export {
   SseParser,
   streamBridgeEvents,
@@ -83,3 +91,23 @@ export {
   type WorkspaceOwner,
   type WorkspaceTracker,
 } from "./workspace.js";
+export {
+  MAX_ATTACHMENT_CHUNK_BYTES,
+  MAX_DRAFT_ATTACHMENT_BYTES,
+  checkBridgeProtocol,
+  downloadAttachment,
+  previewArchive,
+  submitArchive,
+  uploadAttachment,
+  waitForArchive,
+  waitForJob,
+  type DownloadAttachmentInput,
+  type DownloadAttachmentOptions,
+  type DownloadedAttachmentData,
+  type PreviewArchiveInput,
+  type UploadAttachmentInput,
+  type UploadAttachmentOptions,
+  type UploadedAttachmentData,
+  type WaitWorkflowOptions,
+  type WorkflowCallOptions,
+} from "./workflows.js";

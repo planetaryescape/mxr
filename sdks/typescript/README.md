@@ -17,13 +17,19 @@ The client exposes typed `get`, `post`, `put`, `patch`, and `del` (for HTTP
 ## Entrypoints
 
 - `mxr-sdk`: runtime-agnostic client, OpenAPI types
-  (`paths`, `components`, `Schemas`, `Reply`, `expectReply`), typed errors,
-  workspace helpers, and SSE event streaming (`events()` and `subscribeEvents()`).
-  Safe for browsers, Bun, Deno, and Node.
-- `mxr-sdk/node`: Node helpers. `connectMxr` opens the mailbox that mxr itself
-  uses, on this machine or on a paired host. `createLocalMxrClient`,
+  (`paths`, `components`, `Schemas`, `Reply`, `expectReply`), high-level
+  workflows (`downloadAttachment`, `uploadAttachment`, `previewArchive`,
+  `submitArchive`, `waitForArchive`, `waitForJob`, `checkBridgeProtocol`),
+  typed errors, workspace helpers, and SSE event streaming (`events()` and
+  `subscribeEvents()`). Safe for browsers, Bun, Deno, and Node.
+- `mxr-sdk/node`: Node helpers. `connectMxr` opens the HTTP bridge for the
+  mailbox that mxr uses, on this machine or on a paired host. `connectMxrIpc`
+  connects directly to the daemon over 4-byte length-prefixed JSON IPC (Unix
+  domain socket, loopback TCP, or paired WSS). `createLocalMxrClient`,
   `discoverLocalBridge` and `resolveLocalBridgeUrlSync` read the local
   `bridge-port` and `bridge-token` files.
+- `mxr-sdk/testing`: runtime-agnostic in-process fake bridge
+  (`createFakeMxrBridge`) for deterministic unit tests without sockets.
 - Focused subpaths for low-level utilities: `mxr-sdk/errors`,
   `mxr-sdk/events`, `mxr-sdk/sse`,
   `mxr-sdk/workspace`, and
@@ -288,6 +294,56 @@ try {
   sent can finish.
 - Pass `mapError` to `createMxrClient()` to turn client errors into your app's own.
   A caller's own abort is never mapped.
+
+## High-level workflows
+
+The client exposes verified helpers for multi-step daemon operations, also exported as standalone functions from `mxr-sdk`:
+
+```ts
+const file = await mxr.downloadAttachment({ messageId: "msg_1", attachmentId: "att_1" });
+const uploaded = await mxr.uploadAttachment({
+  draftId: "draft_1",
+  draftPath: "/path/to/draft.md",
+  accountId: "acc_1",
+  filename: "notes.txt",
+  mimeType: "text/plain",
+  bytes: new TextEncoder().encode("hello"),
+});
+
+const reviewed = await mxr.previewArchive({ messageIds: ["msg_1"] });
+const submitted = await mxr.submitArchive(reviewed);
+const settled = await mxr.waitForArchive(submitted.identity);
+const job = await mxr.waitForJob("job_1");
+```
+
+## Direct daemon IPC (`mxr-sdk/node`)
+
+Node CLI and backend tools can talk directly to the daemon over 4-byte length-prefixed JSON IPC frames (Unix domain socket, loopback TCP, or paired `wss://`) without going through the HTTP bridge:
+
+```ts
+import { connectMxrIpc } from "mxr-sdk/node";
+
+const ipc = await connectMxrIpc({ localReadsOnly: true });
+const status = await ipc.call({ cmd: "GetStatus" });
+console.log(status.kind, ipc.protocolVersion);
+await ipc.close();
+```
+
+## Testing without a daemon (`mxr-sdk/testing`)
+
+Import `createFakeMxrBridge` from `mxr-sdk/testing` to test apps in memory with scripted routes, manual call queues, live SSE event injection, token rotation, and workspace conflicts:
+
+```ts
+import { createFakeMxrBridge } from "mxr-sdk/testing";
+
+const bridge = createFakeMxrBridge();
+bridge.once("GET", "/api/v1/mail/count", () => ({ count: 3 }));
+const reply = await bridge.client.get("/api/v1/mail/count", {
+  params: { query: { query: "is:unread" } },
+});
+console.log(reply.count);
+bridge.close();
+```
 
 ## Browser setup, hooks, and workspace pinning
 

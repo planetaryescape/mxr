@@ -52,8 +52,14 @@ test("browser entrypoints contain zero node:* imports, zero NodeJS types, and ze
     "dist/events.d.ts",
     "dist/localToken.js",
     "dist/localToken.d.ts",
+    "dist/protocol.js",
+    "dist/protocol.d.ts",
     "dist/sse.js",
     "dist/sse.d.ts",
+    "dist/testing.js",
+    "dist/testing.d.ts",
+    "dist/workflows.js",
+    "dist/workflows.d.ts",
     "dist/workspace.js",
     "dist/workspace.d.ts",
   ];
@@ -72,6 +78,7 @@ test("browser entrypoints contain zero node:* imports, zero NodeJS types, and ze
     "dist/discovery.d.ts",
     "dist/local.d.ts",
     "dist/connection.d.ts",
+    "dist/ipc.d.ts",
   ]) {
     const content = readFileSync(join(pkgRoot, nodeDecl), "utf8");
     assert.doesNotMatch(content, /\bNodeJS\./, `${nodeDecl} must not require @types/node`);

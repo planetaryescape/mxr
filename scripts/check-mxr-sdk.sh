@@ -18,7 +18,7 @@ fi
 
 node --test sdks/typescript/test/*.test.mjs
 
-for entry in dist/index.js dist/errors.js dist/events.js dist/sse.js dist/workspace.js; do
+for entry in dist/index.js dist/errors.js dist/events.js dist/sse.js dist/workspace.js dist/workflows.js dist/testing.js; do
   "$esbuild_bin" "sdks/typescript/$entry" --bundle --platform=browser --format=esm --minify >/dev/null
 done
 

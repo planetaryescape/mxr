@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.376](https://github.com/planetaryescape/mxr/compare/v0.6.375...v0.6.376) (2026-12-23)
+
+
+### Refactoring
+
+* move crates to core and apps to clients ([#1419](https://github.com/planetaryescape/mxr/issues/1419)) ([ea1e5d4](https://github.com/planetaryescape/mxr/commit/ea1e5d468c2c24050f8b060db6353d80a37f6d4e))
+
 ## [0.6.375](https://github.com/planetaryescape/mxr/compare/v0.6.374...v0.6.375) (2026-12-23)
 
 

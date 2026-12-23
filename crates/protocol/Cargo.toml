@@ -29,3 +29,7 @@ utoipa = { workspace = true, optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
+
+[[example]]
+name = "dump_ipc_schema"
+required-features = ["openapi"]

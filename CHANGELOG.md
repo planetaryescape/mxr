@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.374](https://github.com/planetaryescape/mxr/compare/v0.6.373...v0.6.374) (2026-12-23)
+
+
+### Features
+
+* **mail-parcels:** add assess_parcel API and improve opening-text cues ([#1412](https://github.com/planetaryescape/mxr/issues/1412)) ([20e813d](https://github.com/planetaryescape/mxr/commit/20e813d7464848d40b4bf694230e56ee1d63809d))
+
 ## [0.6.373](https://github.com/planetaryescape/mxr/compare/v0.6.372...v0.6.373) (2026-12-23)
 
 

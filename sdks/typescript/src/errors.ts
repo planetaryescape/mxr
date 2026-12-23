@@ -116,6 +116,57 @@ export type MxrConnectionErrorCode =
   | "remote_http_unavailable"
   | "request_failed";
 
+/** Error thrown when a daemon or bridge reports a protocol version outside this SDK's compatible range. */
+export class ProtocolMismatchError extends MxrError {
+  declare readonly code: "protocol_mismatch";
+  readonly localVersion: number;
+  readonly localMinVersion: number;
+  readonly remoteVersion: number;
+  readonly remoteMinVersion: number;
+
+  constructor(
+    remoteVersion: number,
+    remoteMinVersion: number,
+    localVersion: number,
+    localMinVersion: number,
+    message?: string,
+    options?: ErrorOptions,
+  ) {
+    super(
+      message ??
+        `Protocol mismatch: client supports ${localMinVersion}..=${localVersion}, server supports ${remoteMinVersion}..=${remoteVersion}.`,
+      "protocol_mismatch",
+      options,
+    );
+    this.localVersion = localVersion;
+    this.localMinVersion = localMinVersion;
+    this.remoteVersion = remoteVersion;
+    this.remoteMinVersion = remoteMinVersion;
+  }
+}
+
+/** Error returned by the daemon over direct framed IPC. */
+export class MxrIpcError extends MxrError {
+  readonly kind?: string;
+  readonly retryable: boolean;
+  readonly details?: unknown;
+
+  constructor(
+    message: string,
+    code = "ipc_error",
+    options?: ErrorOptions & {
+      kind?: string;
+      retryable?: boolean;
+      details?: unknown;
+    },
+  ) {
+    super(message, code, options);
+    this.kind = options?.kind;
+    this.retryable = options?.retryable ?? false;
+    this.details = options?.details;
+  }
+}
+
 /** Error thrown by `connectMxr`. `cause` holds the bridge error behind it, if there is one. */
 export class MxrConnectionError extends MxrError {
   declare readonly code: MxrConnectionErrorCode;
@@ -178,6 +229,16 @@ export function isBridgeTimeoutError(error: unknown): error is BridgeTimeoutErro
 /** Returns true if `error` is a {@link WorkspaceConflictError}. */
 export function isWorkspaceConflictError(error: unknown): error is WorkspaceConflictError {
   return error instanceof WorkspaceConflictError;
+}
+
+/** Returns true if `error` is a {@link ProtocolMismatchError}. */
+export function isProtocolMismatchError(error: unknown): error is ProtocolMismatchError {
+  return error instanceof ProtocolMismatchError;
+}
+
+/** Returns true if `error` is an {@link MxrIpcError}. */
+export function isMxrIpcError(error: unknown): error is MxrIpcError {
+  return error instanceof MxrIpcError;
 }
 
 /** Returns true if `error` represents a caller-initiated `AbortError`. */

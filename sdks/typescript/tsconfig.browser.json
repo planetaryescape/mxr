@@ -21,7 +21,10 @@
     "src/events.ts",
     "src/generated.ts",
     "src/localToken.ts",
+    "src/protocol.ts",
     "src/sse.ts",
+    "src/testing.ts",
+    "src/workflows.ts",
     "src/workspace.ts"
   ]
 }

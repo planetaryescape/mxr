@@ -462,6 +462,30 @@ jobs:
       - name: Build, typecheck, test, bundle, and lint package
         run: bash scripts/check-mxr-sdk.sh
 
+  sdk-conformance:
+    name: SDK Conformance Suite
+    runs-on: ubuntu-24.04
+    needs: changes
+    if: (needs.changes.outputs.rust == 'true' || needs.changes.outputs.web == 'true' || needs.changes.outputs.expensive == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target-cli"
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
+      - name: Install TypeScript tooling
+        working-directory: apps/web
+        run: npm ci --ignore-scripts
+      - name: Run cross-SDK conformance suite (Rust IPC, TypeScript HTTP, TypeScript IPC)
+        run: bash scripts/check-sdk-conformance.sh
+
   raycast:
     name: Raycast Typecheck and Tests
     # ray build compiles the AppKit ReplyComposer Swift package, so this job

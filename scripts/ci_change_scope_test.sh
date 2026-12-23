@@ -159,6 +159,12 @@ commit_all 'TypeScript SDK change'
 assert_scope pull_request "$baseline" HEAD false true false false false
 
 reset_fixture
+mkdir -p sdks/conformance/src
+echo suite >sdks/conformance/src/cases.mjs
+commit_all 'SDK conformance suite change'
+assert_scope pull_request "$baseline" HEAD true true false false false
+
+reset_fixture
 mkdir -p docs/reference
 echo '{}' >docs/reference/tui-keymap.json
 commit_all 'TUI keymap reference change'

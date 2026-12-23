@@ -30,7 +30,7 @@ classify_path() {
     site/scripts/cli-reference-examples.json|site/scripts/demo-search-examples.json)
       rust=true
       ;;
-    Cargo.toml|Cargo.lock|rust-toolchain*|build.rs|crates/*|sdks/rust/*|src/*|.sqlx/*)
+    Cargo.toml|Cargo.lock|rust-toolchain*|build.rs|crates/*|sdks/rust/*|sdks/conformance/*|scripts/check-sdk-conformance.sh|src/*|.sqlx/*)
       rust=true
       ;;
     deny.toml|tests/*|benches/*|examples/*|scripts/test_quality_audit.sh|scripts/test_quality_audit_test.sh|scripts/check_architecture_boundaries.sh|scripts/check_architecture_boundaries_test.sh|scripts/s08c_headless_smoke.py)
@@ -90,7 +90,7 @@ classify_path() {
     # A release-please changelog bump does not change those types.
     sdks/typescript/CHANGELOG.md)
       ;;
-    apps/raycast/*|sdks/typescript/*|scripts/check-mxr-sdk.sh)
+    apps/raycast/*|sdks/typescript/*|sdks/conformance/*|scripts/check-mxr-sdk.sh|scripts/check-sdk-conformance.sh)
       web=true
       ;;
     # Web unit tests check these docs against the web keymap and TUI parity.

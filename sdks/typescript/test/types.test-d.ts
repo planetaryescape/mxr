@@ -8,11 +8,21 @@ import {
   isBridgeTimeoutError,
   isBridgeUnauthorizedError,
   isMxrError,
+  isMxrIpcError,
+  isProtocolMismatchError,
   isWorkspaceConflictError,
+  isProtocolCompatible,
+  downloadAttachment,
+  uploadAttachment,
+  previewArchive,
+  submitArchive,
+  waitForArchive,
+  waitForJob,
   type DaemonEvent,
   type MxrClient,
   type Schemas,
 } from "../dist/index.js";
+import { createFakeMxrBridge } from "../dist/testing.js";
 
 type Assert<T extends true> = T;
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
@@ -190,10 +200,35 @@ async function checkRemoteReady(): Promise<Schemas["RemoteCapability"][]> {
   return (await client.get("/api/v1/remote/ready")).capabilities;
 }
 
+async function checkWorkflowTypes(): Promise<void> {
+  const fake = createFakeMxrBridge();
+  const compatible: boolean = isProtocolCompatible(39, 36);
+  const downloaded = await downloadAttachment(fake.client, {
+    messageId: "m1",
+    attachmentId: "a1",
+  });
+  const _bytes: Uint8Array = downloaded.bytes;
+  const uploaded = await uploadAttachment(fake.client, {
+    draftId: "d1",
+    draftPath: "/tmp/d.md",
+    accountId: "a1",
+    filename: "a.txt",
+    mimeType: "text/plain",
+    bytes: _bytes,
+  });
+  const _rev: number = uploaded.revision;
+  const op = await previewArchive(fake.client, { messageIds: ["m1"] });
+  const submitted = await submitArchive(fake.client, op);
+  const settled = await waitForArchive(fake.client, submitted.identity);
+  const job = await waitForJob(fake.client, "j1");
+  void [compatible, _rev, settled.accepted, job.status, isMxrIpcError, isProtocolMismatchError];
+}
+
 void [
   acceptsAny,
   needsBound,
   checkRemoteReady,
+  checkWorkflowTypes,
   _health,
   _status,
   _search,

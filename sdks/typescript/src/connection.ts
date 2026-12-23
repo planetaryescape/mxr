@@ -20,6 +20,7 @@ import {
   parseJsonObject,
 } from "./errors.js";
 import { createLocalMxrClient } from "./local.js";
+import { isProtocolCompatible } from "./protocol.js";
 import { parseWorkspace, sameWorkspaceOwner, type WorkspaceOwner } from "./workspace.js";
 
 const OWN_HOST_PROBE_TIMEOUT_MS = 1_000;
@@ -293,10 +294,18 @@ async function verifyRemote(
     }
   }
 
-  if (!ready || !Number.isInteger(ready.protocol_version)) {
+  if (
+    !ready ||
+    typeof ready.protocol_version !== "number" ||
+    !Number.isInteger(ready.protocol_version) ||
+    !isProtocolCompatible(
+      ready.protocol_version,
+      ready.min_protocol_version ?? ready.protocol_version,
+    )
+  ) {
     throw new MxrConnectionError(
       "remote_incompatible",
-      `The remote mxr host at ${baseUrl} returned an unknown readiness reply. Update mxr on both machines.`,
+      `The remote mxr host at ${baseUrl} returned an incompatible readiness reply. Update mxr on both machines.`,
       "remote",
       { baseUrl },
     );

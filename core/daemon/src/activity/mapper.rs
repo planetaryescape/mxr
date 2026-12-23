@@ -1003,6 +1003,7 @@ pub fn map_request(
         | Request::SyncMicrosoftTodos { dry_run: true, .. }
         | Request::ListTodos { .. }
         | Request::GetTodo { .. }
+        | Request::GetTodoPaymentDetails { .. }
         | Request::SetTodoState { .. }
         | Request::ResolveTodoSuggestion { .. }
         | Request::ScheduleTodo { .. }

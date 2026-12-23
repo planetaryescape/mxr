@@ -141,8 +141,9 @@ test "opening original email queues LoadEmail, caches document, and emits feedba
     let _ = s.take_actions()
     assert s.apply_host_event_json(std.bytes.of_str(SAMPLE_RUNWAY_JSON))
     let init_actions = s.take_actions()
-    assert init_actions.len() == 2
+    assert init_actions.len() == 3
     assert encode_host_action_json(init_actions[0]) == "{\"action\":\"load_email\",\"todo_id\":\"todo-bill-1\",\"message_id\":\"msg-101\",\"thread_id\":\"thr-101\"}"
+    assert encode_host_action_json(init_actions[1]) == "{\"action\":\"extract_payment_details\",\"todo_id\":\"todo-bill-1\"}"
     let _ = s.take_feedback()
 
     let _ = on(mut s, .OpenEmailSheet, ui.Cmds.new<Msg>())
@@ -321,7 +322,7 @@ test "saved theme and sound settings are restored and saved" {
     send(mut s, .ToggleTheme)
     let actions = s.take_actions()
     assert actions.len() == 1
-    assert encode_host_action_json(actions[0]) == "{\"action\":\"save_prefs\",\"dark\":true,\"sound\":false}"
+    assert encode_host_action_json(actions[0]) == "{\"action\":\"save_prefs\",\"dark\":true,\"sound\":false,\"haptics\":true,\"frosted\":true,\"hotkey\":{\"ch\":116,\"cmd\":true,\"shift\":true,\"opt\":true,\"ctrl\":true}}"
 }
 
 test "email text joins wrapped lines, keeps lists and shortens links" {
@@ -807,4 +808,393 @@ test "optimistic added todo appears in both counts and visible list and cleans c
     assert s.visible_indices().len() == before_vis + 1
     let cleaned = reason_text("Created automatically: verified origin tm.openai.com and receiver handling age")
     assert cleaned == "Detected from a trusted sender you regularly receive mail from."
+}
+
+test "keyboard detail scroll works in launcher, main window and email reader" {
+    let s = loaded_state()
+    s.titlebar_inset = 36.0
+    send(mut s, .ToggleLauncher)
+    let long_lines = "Line 1 of a long invoice breakdown.\\n\\nLine 2 with extra details.\\n\\nLine 3 with meter readings.\\n\\nLine 4 with payment instructions.\\n\\nLine 5 with bank details.\\n\\nLine 6 with account reference.\\n\\nLine 7 with contact email.\\n\\nLine 8 with office hours.\\n\\nLine 9 with support link.\\n\\nLine 10 with legal terms.\\n\\nLine 11 with VAT breakdown.\\n\\nLine 12 with final summary."
+    assert push_json(mut s, "{\"kind\":\"email\",\"todo_id\":\"todo-bill-1\",\"message_id\":\"msg-1\",\"subject\":\"Council tax\",\"from\":\"Camden <tax@camden.example>\",\"to\":\"BK <bk@example.com>\",\"date\":\"2026-10-08T10:15:00Z\",\"body\":\"${long_lines}\",\"plain_body\":\"${long_lines}\",\"html_body\":\"<p>HTML invoice</p>\"}")
+    send(mut s, .SelectInspectorTab { index: 1 })
+    let lw = ui.Scene.open<Msg>(1280, 800.0, 500.0)
+    let sh = ui.FakeShell {}
+    let _ = lw.step_with(s, mut sh, ui.OutlineText {}, draw_launcher)
+    lw.input_with(mut s, .Key { key: .Char { ch: 100u32 }, mods: ui.Mods { ctrl: true } }, draw_launcher, on)
+    assert needs_scroll_sync(s)
+    reveal_selected_row(mut lw, mut s)
+    assert !needs_scroll_sync(s)
+
+    let sc = active_detail_scroll_id(s)
+    assert sc is .Some(_)
+    if sc is .Some(id) {
+        let scrolled = lw.eph.scroll_of(id)
+        assert scrolled > 0.0
+        lw.input_with(mut s, .Key { key: .Char { ch: 117u32 }, mods: ui.Mods { ctrl: true } }, draw_launcher, on)
+        reveal_selected_row(mut lw, mut s)
+        assert lw.eph.scroll_of(id) < scrolled
+    }
+
+    send(mut s, .CloseLauncher)
+    let mw = ui.Scene.open<Msg>(1280, 1160.0, 560.0)
+    let _ = mw.step_with(s, mut sh, ui.OutlineText {}, draw)
+    mw.input_with(mut s, .Key { key: .Char { ch: 74u32 }, mods: ui.Mods { shift: true } }, draw, on)
+    assert needs_scroll_sync(s)
+    reveal_selected_row(mut mw, mut s)
+    if active_detail_scroll_id(s) is .Some(id) {
+        assert mw.eph.scroll_of(id) > 0.0
+    }
+
+    send(mut s, .OpenEmailSheet)
+    let _ = mw.step_with(s, mut sh, ui.OutlineText {}, draw)
+    mw.input_with(mut s, .Key { key: .Char { ch: 106u32 }, mods: ui.Mods {} }, draw, on)
+    assert needs_scroll_sync(s)
+    reveal_selected_row(mut mw, mut s)
+    if active_detail_scroll_id(s) is .Some(id) {
+        assert mw.eph.scroll_of(id) > 0.0
+    }
+}
+
+test "email render mode cycles clean, plain and html and emits html preview action" {
+    let s = loaded_state()
+    let cat_json = "{\"text_plain\":\"Hello\\nLine 2\",\"text_html\":\"<div><h1>Invoice</h1><p>Amount due &amp; reference</p></div>\"}"
+    let parts = parse_cat_parts(std.bytes.of_str(cat_json), "")
+    assert parts.plain == "Hello\nLine 2"
+    assert parts.html == "<div><h1>Invoice</h1><p>Amount due &amp; reference</p></div>"
+    let extracted = html_to_plain_text(parts.html)
+    assert extracted.contains("Invoice")
+    assert extracted.contains("Amount due & reference")
+
+    assert push_json(mut s, "{\"kind\":\"email\",\"todo_id\":\"todo-bill-1\",\"message_id\":\"msg-1\",\"subject\":\"Council tax\",\"from\":\"Camden <tax@camden.example>\",\"to\":\"BK <bk@example.com>\",\"date\":\"2026-10-08T10:15:00Z\",\"body\":\"Hello\\nLine 2\",\"plain_body\":\"Hello\\nLine 2\",\"html_body\":\"<h1>Invoice</h1><p>Pay now</p>\"}")
+    send(mut s, .SelectInspectorTab { index: 1 })
+    assert s.email_render_mode is .Clean
+
+    send(mut s, .CycleEmailRenderMode)
+    assert s.email_render_mode is .Plain
+    assert s.status_message == "Email view: Plain"
+
+    send(mut s, .CycleEmailRenderMode)
+    assert s.email_render_mode is .Html
+    assert s.status_message == "Email view: HTML"
+
+    send(mut s, .OpenEmailHtmlBrowser)
+    let acts = s.take_actions()
+    assert acts.len() == 1
+    assert encode_host_action_json(acts[0]).contains("\"action\":\"open_email_html\"")
+
+    let w = ui.Scene.open<Msg>(1024, 1160.0, 760.0)
+    let sh = ui.FakeShell {}
+    for mode in [EmailRenderMode.Clean, EmailRenderMode.Plain, EmailRenderMode.Html] {
+        send(mut s, .SetEmailRenderMode { mode })
+        w.invalidate()
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+}
+
+test "attachments parse from cat json, render in details and email, and emit open action" {
+    let cat_json = "{\"text_plain\":\"Invoice attached.\",\"text_html\":null,\"attachments\":[{\"id\":\"att-inline\",\"filename\":\"logo.png\",\"mime_type\":\"image/png\",\"disposition\":\"inline\",\"size_bytes\":2048},{\"id\":\"att-pdf\",\"filename\":\"Levy_Invoice_Jan2027.pdf\",\"mime_type\":\"application/pdf\",\"disposition\":\"attachment\",\"size_bytes\":148204}]}"
+    let parts = parse_cat_parts(std.bytes.of_str(cat_json), "")
+    assert parts.attachments.len() == 2
+    assert parts.attachments[0].index == 1
+    assert parts.attachments[0].inline
+    assert parts.attachments[1].index == 2
+    assert !parts.attachments[1].inline
+    assert parts.attachments[1].filename == "Levy_Invoice_Jan2027.pdf"
+    assert format_bytes_short(148204) == "145 KB"
+
+    let s = loaded_state()
+    assert push_json(mut s, "{\"kind\":\"email\",\"todo_id\":\"todo-bill-1\",\"message_id\":\"msg-1\",\"subject\":\"Levy\",\"from\":\"Pretor <billing@pretor.example>\",\"to\":\"BK <bk@example.com>\",\"date\":\"2026-10-08T10:15:00Z\",\"cat\":${cat_json}}")
+    send(mut s, .OpenFirstAttachment)
+    let acts = s.take_actions()
+    assert acts.len() == 1
+    assert encode_host_action_json(acts[0]) == "{\"action\":\"open_attachment\",\"message_id\":\"msg-1\",\"index\":2,\"filename\":\"Levy_Invoice_Jan2027.pdf\"}"
+
+    let w = ui.Scene.open<Msg>(1024, 1160.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    send(mut s, .SelectInspectorTab { index: 1 })
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+test "payment details auto-extract on bill selection, render provenance and copy cleanly" {
+    let s = AppState.new()
+    let _ = s.take_actions()
+    assert push_json(mut s, SAMPLE_RUNWAY_JSON)
+    assert is_payment_todo(s.runway.items[0])
+    assert s.payment_loading_id == "todo-bill-1"
+    let auto_acts = s.take_actions()
+    let saw_auto_extract = false
+    for act in auto_acts {
+        if encode_host_action_json(act) == "{\"action\":\"extract_payment_details\",\"todo_id\":\"todo-bill-1\"}" {
+            saw_auto_extract = true
+        }
+    }
+    assert saw_auto_extract
+
+    let ev_json = "{\"kind\":\"payment_details\",\"details\":{\"todo_id\":\"todo-bill-1\",\"message_id\":\"msg-1\",\"sender\":\"Pretor <billing@pretor.co.za>\",\"confirmation_notice\":\"Check every detail against the original email or attachment before you pay.\",\"fields\":[{\"kind\":\"amount\",\"label\":\"Amount\",\"value\":\"ZAR 1,201.61\",\"source_kind\":\"attachment_pdf\",\"source_label\":\"Levy.pdf · page 1\",\"attachment_index\":1,\"page\":1,\"quote\":\"Total Amount Due: ZAR 1,201.61\",\"verified\":true},{\"kind\":\"reference\",\"label\":\"Payment reference\",\"value\":\"PR-88412\",\"source_kind\":\"attachment_pdf\",\"source_label\":\"Levy.pdf · page 1\",\"attachment_index\":1,\"page\":1,\"quote\":\"Payment Reference: PR-88412\",\"verified\":true}],\"warnings\":[],\"sources_checked\":[{\"source_kind\":\"email_body\",\"label\":\"Email body\",\"pages_checked\":1,\"status\":\"checked\"},{\"source_kind\":\"attachment_pdf\",\"label\":\"Levy.pdf\",\"attachment_index\":1,\"pages_checked\":1,\"status\":\"checked\"}],\"has_conflicts\":false,\"auto_collected_notice\":false}}"
+    assert push_json(mut s, ev_json)
+    assert s.payment_loading_id.is_empty()
+    assert s.status_message.is_empty()
+    assert s.payment_cache.get_view("todo-bill-1") is .Some(_)
+
+    send(mut s, .ExtractSelectedPaymentDetails)
+    assert s.payment_loading_id == "todo-bill-1"
+    let recheck_acts = s.take_actions()
+    assert recheck_acts.len() == 1
+    assert encode_host_action_json(recheck_acts[0]) == "{\"action\":\"extract_payment_details\",\"todo_id\":\"todo-bill-1\"}"
+    assert push_json(mut s, ev_json)
+    assert !s.status_message.is_empty()
+
+    send(mut s, .CopyPaymentValue { label: "Payment reference", value: "PR-88412" })
+    let copy_acts = s.take_actions()
+    assert copy_acts.len() == 1
+    assert encode_host_action_json(copy_acts[0]) == "{\"action\":\"copy_text\",\"label\":\"Payment reference\",\"text\":\"PR-88412\"}"
+
+    send(mut s, .CopyAllPaymentDetails)
+    let copy_all_acts = s.take_actions()
+    assert copy_all_acts.len() == 1
+    let all_json = encode_host_action_json(copy_all_acts[0])
+    assert all_json.contains("\"action\":\"copy_text\"")
+    assert all_json.contains("PR-88412")
+    assert all_json.contains("Levy.pdf")
+
+    let w = ui.Scene.open<Msg>(1024, 1200.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+    let conflict_json = "{\"kind\":\"payment_details\",\"details\":{\"todo_id\":\"todo-bill-1\",\"message_id\":\"msg-1\",\"sender\":\"Billing <billing@pretor.co.za>\",\"confirmation_notice\":\"Check every detail against the original email or attachment before you pay.\",\"fields\":[{\"kind\":\"account_number\",\"label\":\"Account number\",\"value\":\"62019488112\",\"source_kind\":\"email_body\",\"source_label\":\"Email body\",\"attachment_index\":0,\"page\":0,\"quote\":\"Account Number: 62019488112\",\"verified\":false}],\"warnings\":[\"This email claims bank details have changed. Verify through a separate trusted channel before paying.\"],\"sources_checked\":[{\"source_kind\":\"email_body\",\"label\":\"Email body\",\"pages_checked\":1,\"status\":\"checked\"}],\"has_conflicts\":true,\"auto_collected_notice\":false}}"
+    assert push_json(mut s, conflict_json)
+    if s.payment_cache.get_view("todo-bill-1") is .Some(cd) {
+        assert cd.has_conflicts
+        assert cd.warnings.len() == 1
+        assert cd.warnings[0].contains("bank details have changed")
+    } else {
+        assert false
+    }
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+priv fn contrast_ratio(a: ui.Color, b: ui.Color) -> f32 {
+    let l1 = 0.2126 * a.r + 0.7152 * a.g + 0.0722 * a.b
+    let l2 = 0.2126 * b.r + 0.7152 * b.g + 0.0722 * b.b
+    let hi = std.num.max<f32>(l1, l2)
+    let lo = std.num.min<f32>(l1, l2)
+    (hi + 0.05) / (lo + 0.05)
+}
+
+test "every palette text token meets WCAG 2.2 AA contrast in both themes" {
+    for dark in [true, false] {
+        let p = palette(dark)
+        for bg in [p.bg, p.panel, p.card_selected] {
+            assert contrast_ratio(p.text, bg) >= 4.5
+            assert contrast_ratio(p.secondary, bg) >= 4.5
+            assert contrast_ratio(p.muted, bg) >= 4.5
+            assert contrast_ratio(p.accent, bg) >= 4.5
+            assert contrast_ratio(p.danger, bg) >= 4.5
+            assert contrast_ratio(p.warn, bg) >= 4.5
+            assert contrast_ratio(p.ok, bg) >= 4.5
+        }
+        assert contrast_ratio(p.text, p.rail) >= 4.5
+        assert contrast_ratio(p.secondary, p.rail) >= 4.5
+        assert contrast_ratio(p.muted, p.rail) >= 4.5
+        assert contrast_ratio(p.on_accent, p.accent_fill) >= 4.5
+        assert contrast_ratio(p.on_ok, p.ok) >= 4.5
+        assert contrast_ratio(p.toast_text, p.toast_bg) >= 4.5
+        assert contrast_ratio(p.toast_muted, p.toast_bg) >= 4.5
+        assert contrast_ratio(p.toast_accent, p.toast_bg) >= 4.5
+        assert contrast_ratio(p.accent, p.soft(p.accent)) >= 4.5
+        assert contrast_ratio(p.warn, p.soft(p.warn)) >= 4.5
+        assert contrast_ratio(p.danger, p.soft(p.danger)) >= 4.5
+        assert contrast_ratio(p.ok, p.soft(p.ok)) >= 4.5
+    }
+}
+
+test "HostError clears stuck spinners and pending to-dos while NoticeError keeps undo" {
+    let s = loaded_state()
+    assert push_json(mut s, SAMPLE_IMPORTANT_EVENT_JSON)
+    let _ = s.take_actions()
+
+    send(mut s, .ToggleSelectedDone)
+    assert s.can_undo()
+    assert push_json(mut s, "{\"kind\":\"notice_error\",\"message\":\"Could not copy to clipboard.\"}")
+    assert s.can_undo()
+    assert s.status_tone is .Danger
+    assert s.status_message.contains("clipboard")
+
+    send(mut s, .ExtractSelectedPaymentDetails)
+    assert !s.payment_loading_id.is_empty()
+    s.email_loading_id = "todo-bill-1"
+    send(mut s, .SelectView { index: 1 })
+    send(mut s, .OpenAddTodoSheet)
+    send(mut s, .AddTitleChanged { text: "Temporary pending task" })
+    send(mut s, .SubmitAddTodo)
+    s.apply_host_event(.HostError { message: "Server failed." })
+    assert s.payment_loading_id.is_empty()
+    assert s.email_loading_id.is_empty()
+    for item in s.runway.items {
+        assert !item.id.starts_with("pending-")
+    }
+
+    s.apply_host_event(.ImportantFailed { message: "Network offline." })
+    assert s.status_tone is .Danger
+    assert s.status_message.contains("important emails")
+
+    assert push_json(mut s, SAMPLE_RUNWAY_JSON)
+    assert s.status_message.is_empty()
+}
+
+test "phone drill-down opens detail on select and returns on back or Escape" {
+    let s = loaded_state()
+    assert !s.phone_detail_open
+    send(mut s, .SelectItem { index: 0 })
+    assert s.phone_detail_open
+    let w = ui.Scene.open<Msg>(1024, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    send(mut s, .PhoneBackToList)
+    assert !s.phone_detail_open
+    send(mut s, .ExtractSelectedPaymentDetails)
+    assert s.phone_detail_open
+    send(mut s, .PhoneBackToList)
+    assert !s.phone_detail_open
+    send(mut s, .InspectorRight)
+    assert s.phone_detail_open
+    send(mut s, .CancelDismiss)
+    assert !s.phone_detail_open
+}
+
+test "error screen classifies causes, parses mxr status probes, and renders diagnosed errors cleanly" {
+    assert classify_load_error("mxr timed out after 45 seconds.").eyebrow == "TIMED OUT"
+    assert classify_load_error("Could not find mxr at /usr/local/bin/mxr.").eyebrow == "MXR NOT INSTALLED"
+    assert classify_load_error("Permission denied when starting mxr.").eyebrow == "PERMISSION DENIED"
+    assert classify_load_error("MXR_DAEMON_AUTOSTART=off and no compatible daemon is available").eyebrow == "MXR DAEMON STOPPED"
+
+    let ok_probe = parse_mxr_status_probe(std.bytes.of_str("{\"daemon_target\":{\"display\":\"https://mxr.justlivin.life\",\"kind\":\"paired_remote\"},\"daemon_version\":\"0.6.368\",\"health_class\":\"healthy\",\"repair_required\":false,\"restart_required\":false,\"client_local\":{\"runtime_instance\":\"mxr\"}}"))
+    assert ok_probe.ok
+    assert ok_probe.target_display == "https://mxr.justlivin.life"
+    assert ok_probe.version == "0.6.368"
+    assert ok_probe.health_class == "healthy"
+
+    let err_probe = parse_mxr_status_probe(std.bytes.of_str("{\"error\":{\"exit_code\":3,\"kind\":\"daemon_unavailable\",\"message\":\"no daemon\"}}"))
+    assert !err_probe.ok
+    assert err_probe.error_kind == "daemon_unavailable"
+
+    let s = AppState.new()
+    let _ = s.take_actions()
+    let diag_json = "{\"kind\":\"error\",\"message\":\"mxr timed out after 45 seconds.\",\"diagnosis\":{\"eyebrow\":\"SLOW RESPONSE\",\"cause\":\"Connected to https://mxr.justlivin.life (v0.6.368, healthy), so the server is online, but mxr todos --format json did not finish within 45 seconds.\",\"next_step\":\"The server is likely busy syncing mail. Wait a few seconds and press R to retry.\",\"fix_command\":\"mxr status\",\"technical\":\"command: mxr todos --format json\\nerror:   timed out after 45s\\nstatus:  reachable (https://mxr.justlivin.life, paired_remote, v0.6.368, healthy)\\nbinary:  /opt/homebrew/bin/mxr\"}}"
+    assert push_json(mut s, diag_json)
+    assert s.load_diagnosis.eyebrow == "SLOW RESPONSE"
+    assert s.load_diagnosis.fix_command == "mxr status"
+    let w = ui.Scene.open<Msg>(1024, 1160.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    s.dark_mode = false
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+test "completing a to-do animates briefly then leaves the open list optimistically before sync finishes" {
+    let s = loaded_state()
+    assert s.visible_indices().len() == 3
+    send(mut s, .ToggleSelectedDone)
+    assert s.completing_todo_id == "todo-bill-1"
+    assert s.visible_indices().len() == 3
+    assert s.effective_open_count() == 2
+
+    let gen = s.completing_gen
+    send(mut s, .FinishCompleteAnimation { todo_id: "todo-bill-1", generation: gen })
+    assert s.completing_todo_id.is_empty()
+    assert s.visible_indices().len() == 2
+    assert s.selected_id == "todo-renew-2"
+
+    send(mut s, .SelectTab { index: 5 })
+    assert s.visible_indices().len() == 2
+
+    send(mut s, .SelectTab { index: 0 })
+    send(mut s, .UndoLast)
+    assert s.visible_indices().len() == 3
+    assert s.selected_id == "todo-bill-1"
+}
+
+test "inline fix command runner enforces allowlist, displays output, and auto-retries on success" {
+    assert is_runnable_fix_command("mxr status")
+    assert is_runnable_fix_command("mxr daemon start")
+    assert !is_runnable_fix_command("rm -rf /")
+    assert !is_runnable_fix_command("which mxr")
+    assert classify_load_error("cannot connect to daemon at https://mxr.justlivin.life: daemon_unavailable").eyebrow == "CANNOT REACH REMOTE MXR"
+
+    let s = AppState.new()
+    let _ = s.take_actions()
+    let diag_json = "{\"kind\":\"error\",\"message\":\"cannot connect to daemon at https://mxr.justlivin.life\",\"diagnosis\":{\"eyebrow\":\"CANNOT REACH REMOTE MXR\",\"cause\":\"Could not connect to your remote mxr server.\",\"next_step\":\"Check your connection and run mxr status.\",\"fix_command\":\"mxr status\",\"technical\":\"command: mxr now --format json\\nerror:   exit 3\"}}"
+    assert push_json(mut s, diag_json)
+
+    send(mut s, .RunFixCommand { command: "rm -rf /" })
+    assert !s.fix_running
+    assert s.take_actions().is_empty()
+
+    send(mut s, .RunFixCommand { command: "mxr status" })
+    assert s.fix_running
+    let run_acts = s.take_actions()
+    assert run_acts.len() == 1
+    assert encode_host_action_json(run_acts[0]) == "{\"action\":\"run_fix_command\",\"command\":\"mxr status\"}"
+
+    assert push_json(mut s, "{\"kind\":\"fix_command_result\",\"command\":\"mxr status\",\"ok\":false,\"exit_code\":3,\"output\":\"cannot connect to daemon at https://mxr.justlivin.life\"}")
+    assert !s.fix_running
+    assert !s.fix_ok
+    assert s.fix_exit_code == 3
+    assert s.fix_output.contains("mxr.justlivin.life")
+    assert s.take_actions().is_empty()
+
+    let w = ui.Scene.open<Msg>(1024, 1160.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+
+    send(mut s, .RunFixCommand { command: "mxr status" })
+    let _ = s.take_actions()
+    assert push_json(mut s, "{\"kind\":\"fix_command_result\",\"command\":\"mxr status\",\"ok\":true,\"exit_code\":0,\"output\":\"daemon_version: 0.6.368\"}")
+    assert !s.fix_running
+    assert s.fix_ok
+    let retry_acts = s.take_actions()
+    assert retry_acts.len() == 2
+}
+
+test "settings sheet opens, updates custom launcher hotkey, and formats shortcuts per OS" {
+    let mac_hk = HotkeySpec.default_for_os(true)
+    assert mac_hk.format_display(true) == "⌃ ⌥ ⇧ ⌘ T"
+    assert mac_hk.mac_vk() == 17u32
+    let win_hk = HotkeySpec.default_for_os(false)
+    assert win_hk.format_display(false) == "Ctrl+Alt+Shift+T"
+    assert win_hk.win_vk() == 84u32
+
+    let opt_space = HotkeySpec { ch: 32u32, cmd: false, shift: false, opt: true, ctrl: false }
+    assert opt_space.format_display(true) == "⌥ Space"
+    assert opt_space.format_display(false) == "Alt+Space"
+    assert opt_space.mac_vk() == 49u32
+    assert opt_space.win_vk() == 32u32
+
+    let s = loaded_state()
+    send(mut s, .OpenSettings)
+    assert s.overlay is .Settings
+    send(mut s, .StartRecordHotkey)
+    assert s.recording_hotkey
+    send(mut s, .SetLauncherHotkey { spec: opt_space })
+    assert !s.recording_hotkey
+    assert s.launcher_hotkey == opt_space
+    assert s.hotkey_dirty
+    let acts = s.take_actions()
+    assert acts.len() == 1
+    let pref_json = encode_host_action_json(acts[0])
+    assert pref_json.contains("\"action\":\"save_prefs\"")
+    assert pref_json.contains("\"ch\":32")
+
+    let w = ui.Scene.open<Msg>(1024, 1160.0, 760.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    s.is_macos = false
+    s.platform_name = "Linux"
+    s.hotkey_status = "unsupported"
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
 }

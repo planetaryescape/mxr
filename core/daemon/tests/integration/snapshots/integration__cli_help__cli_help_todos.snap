@@ -14,6 +14,7 @@ Commands:
   microsoft        Link tasks with the optional ms-todo CLI and keep shared fields in sync
   list             The runway (the default), or every row in one state
   why              Where each field of a to-do came from: schema.org, a pattern in the email, the lead-time table, a model, or you
+  payment-details  Extract payment details and references from the source email and attached PDFs with verbatim provenance
   resolve          Review a later email's resolution offer. Defaults to a read-only preview
   done             Tick off to-dos
   undo             Reopen to-dos you ticked off, marked not a to-do, or that expired. A reopened row is yours: it never expires again

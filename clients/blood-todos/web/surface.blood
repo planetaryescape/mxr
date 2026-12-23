@@ -29,7 +29,7 @@ pub fn step_surface(
         ui.dispatch_with(mut s.surface.win, mut s.model, .ArmStatusExpiry, todos_shared.draw, todos_shared.on)
         h = s.surface.step_with(mut s.model, now_ns, ui.engine.EV_TICK, 0u32, 0, 0, todos_shared.draw, todos_shared.on)
     }
-    if s.model.reveal_selection || s.model.cmd_reveal {
+    if todos_shared.needs_scroll_sync(s.model) {
         todos_shared.reveal_selected_row(mut s.surface.win, mut s.model)
         h = s.surface.step_with(mut s.model, now_ns, ui.engine.EV_TICK, 0u32, 0, 0, todos_shared.draw, todos_shared.on)
     }

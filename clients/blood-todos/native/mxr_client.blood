@@ -1,5 +1,38 @@
 namespace todos_native
 
+pub fn resolve_mxr_bin() -> str needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("MXR_BIN") is .Some(bin) && !bin.trim().is_empty() {
+        return bin.trim()
+    }
+    match std.os.target() {
+        .MacOs => {
+            if (std.sys.Fs.exists("/opt/homebrew/bin/mxr") ?? false) { return "/opt/homebrew/bin/mxr" }
+            if (std.sys.Fs.exists("/usr/local/bin/mxr") ?? false) { return "/usr/local/bin/mxr" }
+            "mxr"
+        }
+        .Linux => {
+            if std.sys.Env.var("HOME") is .Some(home) && !home.trim().is_empty() {
+                let local_bin = std.path.join(home.trim(), ".local/bin/mxr")
+                if (std.sys.Fs.exists(local_bin) ?? false) { return move local_bin }
+            }
+            if (std.sys.Fs.exists("/usr/local/bin/mxr") ?? false) { return "/usr/local/bin/mxr" }
+            if (std.sys.Fs.exists("/usr/bin/mxr") ?? false) { return "/usr/bin/mxr" }
+            "mxr"
+        }
+        .Windows => "mxr.exe"
+        .Wasm => "mxr"
+    }
+}
+
+priv fn platform_label() -> str {
+    match std.os.target() {
+        .MacOs => "macOS"
+        .Linux => "Linux"
+        .Windows => "Windows"
+        .Wasm => "Web"
+    }
+}
+
 priv fn map_band(band: mxr_sdk.TodoBand) -> todos_shared.Band {
     match band {
         .Now => .Now
@@ -101,6 +134,62 @@ priv fn map_important(move src: mxr_sdk.NowSummary) -> todos_shared.ImportantFee
     }
 }
 
+priv fn map_attachments(move src: Vec<mxr_sdk.AttachmentMeta>) -> Vec<todos_shared.EmailAttachment> {
+    let out: Vec<todos_shared.EmailAttachment> = []
+    let idx: u64 = 1
+    for a in move src {
+        out.push(todos_shared.EmailAttachment {
+            id: move a.id
+            index: idx
+            filename: move a.filename
+            mime_type: move a.mime_type
+            size_bytes: a.size_bytes
+            inline: a.inline
+        })
+        idx += 1
+    }
+    move out
+}
+
+priv fn map_payment_details(move src: mxr_sdk.TodoPaymentDetails) -> todos_shared.PaymentDetails {
+    let fields: Vec<todos_shared.PaymentField> = []
+    for f in move src.fields {
+        fields.push(todos_shared.PaymentField {
+            kind: move f.kind
+            label: move f.label
+            value: move f.value
+            source_kind: move f.source_kind
+            source_label: move f.source_label
+            attachment_index: f.attachment_index
+            page: f.page
+            quote: move f.quote
+            verified: f.verified
+        })
+    }
+    let sources: Vec<todos_shared.PaymentSourceInfo> = []
+    for s in move src.sources_checked {
+        sources.push(todos_shared.PaymentSourceInfo {
+            source_kind: move s.source_kind
+            label: move s.label
+            attachment_index: s.attachment_index
+            pages_checked: s.pages_checked
+            status: move s.status
+        })
+    }
+    todos_shared.PaymentDetails {
+        todo_id: move src.todo_id
+        message_id: move src.message_id
+        sender: move src.sender
+        received_at: move src.received_at
+        confirmation_notice: move src.confirmation_notice
+        fields: move fields
+        warnings: move src.warnings
+        sources_checked: move sources
+        has_conflicts: src.has_conflicts
+        auto_collected_notice: src.auto_collected_notice
+    }
+}
+
 priv fn join_addresses(addrs: Vec<mxr_sdk.EmailAddress>) -> str {
     let parts: Vec<str> = []
     let i: u64 = 0
@@ -112,6 +201,293 @@ priv fn join_addresses(addrs: Vec<mxr_sdk.EmailAddress>) -> str {
         i += 1
     }
     std.text.join(parts, ", ")
+}
+
+priv fn drop_prefix_bytes(s: str, start: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = start
+    while i < s.len() {
+        out.push_byte(s.byte(i))
+        i += 1
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn cap_output_lines(s: str, max_lines: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let count: u64 = 0
+    for part in s.split("\n") {
+        if count >= max_lines {
+            out.push_str("\n…")
+            break
+        }
+        if count > 0 { out.push_byte(10u8) }
+        out.push_str(part)
+        count += 1
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn clean_mxr_stderr(raw: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    for part in raw.split("\n") {
+        let line = part.trim()
+        if line.is_empty() || line.starts_with("{\"error\":") { continue }
+        let cleaned = if line.starts_with("Error: ") {
+            drop_prefix_bytes(line, 7)
+        } else {
+            line
+        }
+        if buf.len() > 0 { buf.push_str(" · ") }
+        buf.push_str(cleaned)
+    }
+    let out = buf.to_str() ?? ""
+    if out.is_empty() { raw.trim() } else { move out }
+}
+
+priv fn open_path_in_os(path: str) -> bool needs { std.sys.Process } {
+    let cmd = match std.os.target() {
+        .MacOs => {
+            let c = std.sys.command("/usr/bin/open")
+            c.args = [path.clone()]
+            move c
+        }
+        .Windows => {
+            let c = std.sys.command("cmd")
+            c.args = ["/c", "start", "", path.clone()]
+            move c
+        }
+        _ => {
+            let c = std.sys.command("xdg-open")
+            c.args = [path.clone()]
+            move c
+        }
+    }
+    try {
+        let out = std.sys.run_bytes(cmd, 4096u64)?
+        match out.status {
+            .Code { code } => code == 0u8
+            _ => false
+        }
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn safe_preview_filename(raw: str, index: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        let ok = (b >= 48u8 && b <= 57u8)
+            || (b >= 65u8 && b <= 90u8)
+            || (b >= 97u8 && b <= 122u8)
+            || b == 45u8
+            || b == 95u8
+            || b == 46u8
+            || b == 32u8
+        if ok {
+            out.push_byte(b)
+        } else {
+            out.push_byte(95u8)
+        }
+        i += 1
+    }
+    let cleaned = (out.to_str() ?? "").trim()
+    while cleaned.starts_with(".") {
+        cleaned = drop_prefix_bytes(cleaned, 1).trim()
+    }
+    cleaned = cleaned.replace("..", "_")
+    if cleaned.is_empty() { "attachment-${index}" } else { move cleaned }
+}
+
+priv fn target_is_remote(target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>) -> bool {
+    match target_res {
+        .Ok(t) => match t.addr {
+            .PairedRemote { .. } | .WsLoopback { .. } => true
+            _ => false
+        }
+        .Err(_) => false
+    }
+}
+
+priv fn target_label(target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>) -> str {
+    match target_res {
+        .Ok(t) => t.describe()
+        .Err(_) => "mxr"
+    }
+}
+
+priv fn diagnose_sdk_error(
+    target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>,
+    err: mxr_sdk.MxrError,
+    action_label: str,
+    important: bool,
+) -> todos_shared.HostEvent {
+    let msg = err.message()
+    let target = target_label(target_res)
+    let is_remote = target_is_remote(target_res)
+    let tech = "action: ${action_label}\ntarget: ${target}\nerror:  ${msg}"
+    let detail = match err {
+        .Unauthorized { .. } => todos_shared.ErrorDetail {
+            eyebrow: "SIGN-IN REQUIRED"
+            cause: "The mxr server rejected this machine's credentials."
+            next_step: "Check your pairing or re-authenticate, then press R."
+            fix_command: "mxr status"
+            technical: move tech
+        }
+        .IncompatibleProtocol { .. } => todos_shared.ErrorDetail {
+            eyebrow: "VERSION MISMATCH"
+            cause: "The running mxr daemon speaks an incompatible protocol version."
+            next_step: "Restart or update the mxr daemon, then press R."
+            fix_command: "mxr daemon restart"
+            technical: move tech
+        }
+        .WorkspaceConflict { .. } | .SelectionChanged { .. } => todos_shared.ErrorDetail {
+            eyebrow: "WORKSPACE CHANGED"
+            cause: "The active mxr workspace or saved daemon selection changed."
+            next_step: "Check mxr status and press R to reconnect."
+            fix_command: "mxr status"
+            technical: move tech
+        }
+        .Timeout { .. } => todos_shared.ErrorDetail {
+            eyebrow: "SLOW RESPONSE"
+            cause: "Timed out waiting for ${target} to respond to ${action_label}."
+            next_step: "The server may be busy syncing mail. Wait a few seconds and press R."
+            fix_command: "mxr status"
+            technical: move tech
+        }
+        .Daemon { .. } => todos_shared.ErrorDetail {
+            eyebrow: "QUERY FAILED"
+            cause: "Connected to ${target}, but ${action_label} returned an error."
+            next_step: "Check mxr status or inspect the details below, then press R."
+            fix_command: "mxr status"
+            technical: move tech
+        }
+        .Connect { .. } | .Transport { .. } | .Closed { .. } => {
+            if is_remote {
+                todos_shared.ErrorDetail {
+                    eyebrow: "CANNOT REACH REMOTE MXR"
+                    cause: "Could not connect to your remote mxr server at ${target}."
+                    next_step: "Check your internet or Tailscale connection and confirm the server is up, then press R."
+                    fix_command: "mxr status"
+                    technical: move tech
+                }
+            } else {
+                todos_shared.ErrorDetail {
+                    eyebrow: "MXR DAEMON STOPPED"
+                    cause: "No local mxr daemon is listening at ${target}."
+                    next_step: "Start the local mxr daemon, then press R to retry."
+                    fix_command: "mxr daemon start"
+                    technical: move tech
+                }
+            }
+        }
+        _ => todos_shared.ErrorDetail {
+            eyebrow: "CANNOT REACH MXR SERVER"
+            cause: "Could not complete ${action_label} against ${target}."
+            next_step: "Check mxr status and press R to retry."
+            fix_command: "mxr status"
+            technical: move tech
+        }
+    }
+    .DiagnosedError {
+        message: move msg
+        detail: move detail
+        important
+    }
+}
+
+priv fn run_fix_command(bin: str, move command: str) -> todos_shared.HostEvent needs { std.sys.Process } {
+    let args: Vec<str> = if command == "mxr status" {
+        ["status"]
+    } else if command == "mxr daemon start" {
+        ["daemon", "start"]
+    } else if command == "mxr daemon restart" {
+        ["daemon", "restart"]
+    } else if command == "mxr doctor" {
+        ["doctor"]
+    } else if command == "mxr todos --format json" {
+        ["todos", "--format", "json"]
+    } else if command == "mxr now --format json" {
+        ["now", "--format", "json"]
+    } else {
+        return .FixCommandDone {
+            command: move command
+            ok: false
+            exit_code: -1
+            output: "That command is not in the allowed recovery list."
+        }
+    }
+    let cmd = std.sys.command(bin)
+    cmd.args = move args
+    cmd.timeout_ns = 15_000_000_000u64
+    let out = try { std.sys.run_bytes(cmd, 65_536u64)? } catch {
+        std.sys.IoError { kind, path } => {
+            let target = if path.is_empty() { bin } else { path }
+            let msg = match kind {
+                .NotFound => "Could not find mxr at ${target}."
+                .Denied => "Permission denied running ${target}."
+                .TimedOut => "Command timed out after 15 seconds."
+                _ => "Could not start ${target}."
+            }
+            return .FixCommandDone {
+                command: move command
+                ok: false
+                exit_code: -1
+                output: move msg
+            }
+        }
+    }
+    let stdout_txt = (std.text.from_utf8(out.stdout) ?? "").trim()
+    let stderr_txt = clean_mxr_stderr(std.text.from_utf8(out.stderr) ?? "")
+    let combined = if !stdout_txt.is_empty() && !stderr_txt.is_empty() {
+        "${stdout_txt}\n${stderr_txt}"
+    } else if !stdout_txt.is_empty() {
+        move stdout_txt
+    } else {
+        move stderr_txt
+    }
+    let shown = cap_output_lines(combined, 24)
+    let (ok, code) = match out.status {
+        .Code { code } => (code == 0u8, code.to_i64())
+        .Signal { number } => (false, 0i64 - number.to_i64())
+        .Unknown => (false, -1i64)
+    }
+    .FixCommandDone {
+        command: move command
+        ok
+        exit_code: code
+        output: move shown
+    }
+}
+
+priv fn open_email_html(preview_dir: str, subject: str, html: str) -> todos_shared.HostEvent needs { std.sys.Fs, std.sys.Process } {
+    let dir_ok = try {
+        std.sys.Fs.make_dir_all(preview_dir)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !dir_ok {
+        return .NoticeError { message: "Could not create HTML preview folder." }
+    }
+    let path = std.path.join(preview_dir, "email.html")
+    let safe_title = subject.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    let safe_doc = "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:;\"><title>${safe_title}</title></head><body>${html}</body></html>"
+    let wrote = try {
+        std.sys.Fs.write(path, std.bytes.of_str(safe_doc))?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+    if !wrote {
+        return .NoticeError { message: "Could not write HTML email preview file." }
+    }
+    if !open_path_in_os(path) {
+        return .NoticeError { message: "Could not open HTML preview in browser." }
+    }
+    .MutationDone { summary: "Opened HTML preview in browser.", mutation_id: "", scope: "none" }
 }
 
 priv fn todo_change_event(res: Result<mxr_sdk.TodoChange, mxr_sdk.MxrError>, fallback: str, scope: str) -> todos_shared.HostEvent {
@@ -156,18 +532,49 @@ priv fn ack_event(res: Result<(), mxr_sdk.MxrError>, summary: str, scope: str) -
     }
 }
 
+priv fn try_cli_payment_details(bin: str, todo_id: str) -> Option<todos_shared.PaymentDetails> needs { std.sys.Process } {
+    let cmd = std.sys.command(bin)
+    cmd.args = ["todos", "payment-details", "--format", "json", todo_id.clone()]
+    cmd.timeout_ns = 25_000_000_000u64
+    let out = try { std.sys.run_bytes(cmd, 16_777_216u64)? } catch {
+        std.sys.IoError { .. } => return .None
+    }
+    if out.timed_out || out.truncated {
+        return .None
+    }
+    if !(out.status is .Code { code: 0u8 }) {
+        return .None
+    }
+    try {
+        .Some(todos_shared.parse_payment_details_json(out.stdout.view_of())?)
+    } catch {
+        std.json.Bad { .. } => .None
+    }
+}
+
+priv fn is_unsupported_payment_err(err: mxr_sdk.MxrError) -> bool {
+    match err {
+        .Closed { .. } | .Transport { .. } | .Decode { .. } => true
+        .Daemon { kind: .Unsupported | .InvalidRequest, .. } => true
+        _ => false
+    }
+}
+
 pub fn execute_with_client(
     mut client: mxr_sdk.Client,
+    target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>,
+    bin: str,
+    preview_dir: str,
     move action: todos_shared.HostAction,
-) -> todos_shared.HostEvent needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, mxr_sdk.Tls } {
+) -> todos_shared.HostEvent needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, mxr_sdk.Tls } {
     match move action {
         .FetchRunway => match client.get_todo_runway(.None, false) {
             .Ok(runway) => .RunwayLoaded { runway: map_runway(move runway) }
-            .Err(err) => .HostError { message: err.message() }
+            .Err(err) => diagnose_sdk_error(target_res, err, "GetTodoRunway", false)
         }
         .FetchImportant => match client.get_now(.None) {
             .Ok(now) => .ImportantLoaded { feed: map_important(move now) }
-            .Err(err) => .ImportantFailed { message: err.message() }
+            .Err(err) => diagnose_sdk_error(target_res, err, "GetNow", true)
         }
         .MarkDone { todo_id } => todo_change_event(
             client.set_todo_state([move todo_id], .Done, false),
@@ -301,7 +708,77 @@ pub fn execute_with_client(
             "Undid email action.",
             "important",
         )
-        .SavePrefs { dark, sound } => .PrefsLoaded { dark, sound }
+        .ExtractPaymentDetails { todo_id } => match client.get_todo_payment_details(todo_id) {
+            .Ok(details) => .PaymentDetailsLoaded { details: map_payment_details(move details) }
+            .Err(err) => {
+                if is_unsupported_payment_err(err) && client.ping() is .Ok(_) {
+                    if try_cli_payment_details(bin, todo_id) is .Some(details) {
+                        return .PaymentDetailsLoaded { details: move details }
+                    }
+                    return .PaymentDetailsFailed {
+                        todo_id: move todo_id
+                        message: "Payment details need a newer mxr daemon on your server. Update mxr on your host, then select Re-check."
+                    }
+                }
+                .PaymentDetailsFailed { todo_id: move todo_id, message: err.message() }
+            }
+        }
+        .OpenAttachment { message_id, index, filename } => {
+            let body = match client.get_message_body(message_id) {
+                .Ok(b) => move b
+                .Err(err) => return .NoticeError { message: err.message() }
+            }
+            if index == 0 || index > body.attachments.len() {
+                return .NoticeError { message: "Attachment ${index} was not found on this email." }
+            }
+            let att_id = body.attachments[index - 1].id.clone()
+            let dl = match client.download_attachment(message_id, att_id) {
+                .Ok(d) => move d
+                .Err(err) => return .NoticeError { message: err.message() }
+            }
+            let dir_ok = try {
+                std.sys.Fs.make_dir_all(preview_dir)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+            if !dir_ok {
+                return .NoticeError { message: "Could not create attachment folder." }
+            }
+            let preferred_name = if filename.trim().is_empty() { dl.filename.clone() } else { filename.clone() }
+            let safe_name = safe_preview_filename(preferred_name, index)
+            let path = std.path.join(preview_dir, safe_name)
+            let wrote = try {
+                std.sys.Fs.write(path, dl.bytes)?
+                true
+            } catch {
+                std.sys.IoError { .. } => false
+            }
+            if !wrote {
+                return .NoticeError { message: "Could not save ${safe_name} to disk." }
+            }
+            if !open_path_in_os(path) {
+                return .NoticeError { message: "Could not open ${safe_name}." }
+            }
+            .MutationDone { summary: "Opened ${safe_name}.", mutation_id: "", scope: "none" }
+        }
+        .OpenEmailHtml { subject, html } => open_email_html(preview_dir, subject, html)
+        .CopyText { label, .. } => .MutationDone { summary: "Copied ${label}.", mutation_id: "", scope: "none" }
+        .SavePrefs { dark, sound, haptics, frosted, hotkey } => .PrefsLoaded {
+            dark
+            sound
+            haptics
+            frosted
+            hotkey
+            is_macos: std.os.target() is .MacOs
+            platform_name: platform_label()
+        }
+        .RunFixCommand { command } => .FixCommandDone {
+            command: move command
+            ok: false
+            exit_code: -1
+            output: "Recovery commands run outside the daemon connection."
+        }
         .LoadEmail { todo_id, message_id, thread_id } => {
             let subject = ""
             let from = ""
@@ -334,18 +811,27 @@ pub fn execute_with_client(
                     }
                 }
             }
-            let body = match client.get_message_body(message_id) {
+            let plain = ""
+            let html = ""
+            let body = ""
+            let attachments: Vec<todos_shared.EmailAttachment> = []
+            match client.get_message_body(message_id) {
                 .Ok(b) => {
                     let readable = b.readable_text()
-                    if readable.is_empty() { snippet.clone() } else { move readable }
+                    plain = b.text_plain.trim()
+                    html = b.text_html.trim()
+                    body = if readable.is_empty() { snippet.clone() } else { move readable }
+                    attachments = map_attachments(move b.attachments)
                 }
                 .Err(err) => {
                     if snippet.is_empty() {
                         return .EmailFailed { todo_id: move todo_id, message: err.message() }
                     }
-                    snippet.clone()
+                    plain = snippet.clone()
+                    body = snippet.clone()
                 }
             }
+            let html_text = if html.is_empty() { "" } else { todos_shared.html_to_plain_text(html) }
             .EmailLoaded {
                 doc: todos_shared.EmailDocument {
                     todo_id: move todo_id
@@ -356,6 +842,10 @@ pub fn execute_with_client(
                     cc: move cc
                     date: move date
                     body: move body
+                    plain_body: move plain
+                    html_body: move html
+                    html_text: move html_text
+                    attachments: move attachments
                 }
             }
         }
@@ -365,17 +855,42 @@ pub fn execute_with_client(
 pub fn execute_action(
     target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>,
     mut client_slot: Option<mxr_sdk.Client>,
+    bin: str,
+    preview_dir: str,
     move action: todos_shared.HostAction,
-) -> todos_shared.HostEvent needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, mxr_sdk.Tls } {
+) -> todos_shared.HostEvent needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, mxr_sdk.Tls } {
+    if action is .RunFixCommand { command } {
+        let prev = std.mem.replace(mut client_slot, .None)
+        if move prev is .Some(old) { old.close() }
+        return run_fix_command(bin, command.clone())
+    }
+    if action is .OpenEmailHtml { subject, html } {
+        return open_email_html(preview_dir, subject, html)
+    }
+    if action is .CopyText { label, .. } {
+        return .MutationDone { summary: "Copied ${label}.", mutation_id: "", scope: "none" }
+    }
+    if action is .SavePrefs { dark, sound, haptics, frosted, hotkey } {
+        return .PrefsLoaded {
+            dark
+            sound
+            haptics
+            frosted
+            hotkey
+            is_macos: std.os.target() is .MacOs
+            platform_name: platform_label()
+        }
+    }
     if client_slot is .None {
         let target = match target_res {
             .Ok(t) => t.clone()
             .Err(err) => {
-                let msg = err.message()
                 return match action {
-                    .FetchImportant => .ImportantFailed { message: move msg }
-                    .LoadEmail { todo_id, .. } => .EmailFailed { todo_id: move todo_id, message: move msg }
-                    _ => .HostError { message: move msg }
+                    .FetchRunway => diagnose_sdk_error(target_res, err, "DiscoverDaemon", false)
+                    .FetchImportant => diagnose_sdk_error(target_res, err, "DiscoverDaemon", true)
+                    .LoadEmail { todo_id, .. } => .EmailFailed { todo_id: move todo_id, message: err.message() }
+                    .ExtractPaymentDetails { todo_id } => .PaymentDetailsFailed { todo_id: move todo_id, message: err.message() }
+                    _ => .HostError { message: err.message() }
                 }
             }
         }
@@ -385,11 +900,12 @@ pub fn execute_action(
                 if move prev is .Some(old) { old.close() }
             }
             .Err(err) => {
-                let msg = err.message()
                 return match action {
-                    .FetchImportant => .ImportantFailed { message: move msg }
-                    .LoadEmail { todo_id, .. } => .EmailFailed { todo_id: move todo_id, message: move msg }
-                    _ => .HostError { message: move msg }
+                    .FetchRunway => diagnose_sdk_error(target_res, err, "Connect", false)
+                    .FetchImportant => diagnose_sdk_error(target_res, err, "Connect", true)
+                    .LoadEmail { todo_id, .. } => .EmailFailed { todo_id: move todo_id, message: err.message() }
+                    .ExtractPaymentDetails { todo_id } => .PaymentDetailsFailed { todo_id: move todo_id, message: err.message() }
+                    _ => .HostError { message: err.message() }
                 }
             }
         }
@@ -398,7 +914,7 @@ pub fn execute_action(
     let .Some(client) = move taken else {
         return .HostError { message: "Could not connect to the mxr daemon." }
     }
-    let ev = execute_with_client(mut client, move action)
+    let ev = execute_with_client(mut client, target_res, bin, preview_dir, move action)
     let prev = std.mem.replace(mut client_slot, .Some(move client))
     if move prev is .Some(old) { old.close() }
     move ev

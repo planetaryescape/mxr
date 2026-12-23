@@ -230,6 +230,7 @@ pub(super) fn request_kind(req: &Request) -> &'static str {
         Request::SyncMicrosoftTodos { .. } => "sync_microsoft_todos",
         Request::ListTodos { .. } => "list_todos",
         Request::GetTodo { .. } => "get_todo",
+        Request::GetTodoPaymentDetails { .. } => "get_todo_payment_details",
         Request::SetTodoState { .. } => "set_todo_state",
         Request::CorrectTodo { .. } => "correct_todo",
         Request::UndoTodoCorrection { .. } => "undo_todo_correction",

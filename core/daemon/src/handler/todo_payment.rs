@@ -87,7 +87,10 @@ pub(super) async fn get_payment_details(state: &AppState, raw_id: &str) -> Handl
                 att.filename.trim().to_string()
             };
             if !is_pdf && !is_text {
-                if !matches!(att.disposition, mxr_core::types::AttachmentDisposition::Inline) {
+                if !matches!(
+                    att.disposition,
+                    mxr_core::types::AttachmentDisposition::Inline
+                ) {
                     sources.push(PaymentSourceDoc {
                         kind: PaymentSourceKind::AttachmentUnsupported,
                         label: label.clone(),
@@ -316,7 +319,9 @@ mod tests {
             pdf.extend_from_slice(obj.as_bytes());
         }
         let xref_offset = pdf.len();
-        pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes());
+        pdf.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes(),
+        );
         for off in &offsets[1..] {
             pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
         }
@@ -382,7 +387,9 @@ mod tests {
             pdf.extend_from_slice(obj.as_bytes());
         }
         let xref_offset = pdf.len();
-        pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes());
+        pdf.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes(),
+        );
         for off in &offsets[1..] {
             pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
         }
@@ -468,7 +475,10 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(result.sources_checked[0].status, "scanned_or_empty");
-        assert!(result.warnings.iter().any(|w| w.contains("scanned or image-only")));
+        assert!(result
+            .warnings
+            .iter()
+            .any(|w| w.contains("scanned or image-only")));
     }
 
     #[test]

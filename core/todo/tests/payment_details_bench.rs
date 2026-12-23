@@ -1327,7 +1327,10 @@ fn payment_details_extraction_benchmark() {
         std::collections::BTreeMap::new();
     let mut failures: Vec<String> = Vec::new();
 
-    println!("\n{:<42} {:<26} {:>7} {:>7} {:>8}", "SCENARIO", "CATEGORY", "MATCHED", "EXTRA", "STATUS");
+    println!(
+        "\n{:<42} {:<26} {:>7} {:>7} {:>8}",
+        "SCENARIO", "CATEGORY", "MATCHED", "EXTRA", "STATUS"
+    );
     println!("{}", "-".repeat(96));
 
     for case in &cases {
@@ -1341,9 +1344,7 @@ fn payment_details_extraction_benchmark() {
             total_expected += 1;
             per_kind.entry(exp.kind.as_str().to_string()).or_default().1 += 1;
             let found = res.fields.iter().enumerate().find(|(i, f)| {
-                !matched_indices.contains(i)
-                    && f.kind == exp.kind
-                    && f.value == exp.value
+                !matched_indices.contains(i) && f.kind == exp.kind && f.value == exp.value
             });
             match found {
                 Some((idx, f)) => {
@@ -1363,7 +1364,10 @@ fn payment_details_extraction_benchmark() {
                         quote_nonempty_hits += 1;
                     } else {
                         case_ok = false;
-                        failures.push(format!("[{}] empty quote for {:?}={}", case.id, exp.kind, exp.value));
+                        failures.push(format!(
+                            "[{}] empty quote for {:?}={}",
+                            case.id, exp.kind, exp.value
+                        ));
                     }
                 }
                 None => {
@@ -1373,7 +1377,10 @@ fn payment_details_extraction_benchmark() {
                         case.id,
                         exp.kind,
                         exp.value,
-                        res.fields.iter().map(|f| (f.kind, &f.value)).collect::<Vec<_>>()
+                        res.fields
+                            .iter()
+                            .map(|f| (f.kind, &f.value))
+                            .collect::<Vec<_>>()
                     ));
                 }
             }
@@ -1455,11 +1462,25 @@ fn payment_details_extraction_benchmark() {
 
     println!("{}", "-".repeat(96));
     println!("\nPER-FIELD SCORECARD:");
-    println!("{:<18} {:>6} {:>6} {:>6} {:>10} {:>10}", "FIELD", "TP", "EXP", "EXT", "PRECISION", "RECALL");
+    println!(
+        "{:<18} {:>6} {:>6} {:>6} {:>10} {:>10}",
+        "FIELD", "TP", "EXP", "EXT", "PRECISION", "RECALL"
+    );
     for (k, (tp, exp, ext)) in &per_kind {
-        let p = if *ext == 0 { 100.0 } else { *tp as f64 / *ext as f64 * 100.0 };
-        let r = if *exp == 0 { 100.0 } else { *tp as f64 / *exp as f64 * 100.0 };
-        println!("{:<18} {:>6} {:>6} {:>6} {:>9.1}% {:>9.1}%", k, tp, exp, ext, p, r);
+        let p = if *ext == 0 {
+            100.0
+        } else {
+            *tp as f64 / *ext as f64 * 100.0
+        };
+        let r = if *exp == 0 {
+            100.0
+        } else {
+            *tp as f64 / *exp as f64 * 100.0
+        };
+        println!(
+            "{:<18} {:>6} {:>6} {:>6} {:>9.1}% {:>9.1}%",
+            k, tp, exp, ext, p, r
+        );
     }
     println!("{}", "-".repeat(96));
     println!(
@@ -1482,5 +1503,8 @@ fn payment_details_extraction_benchmark() {
         failures.len(),
         failures.join("\n")
     );
-    assert_eq!(total_extracted, true_positives, "Unexpected extra false-positive fields extracted");
+    assert_eq!(
+        total_extracted, true_positives,
+        "Unexpected extra false-positive fields extracted"
+    );
 }

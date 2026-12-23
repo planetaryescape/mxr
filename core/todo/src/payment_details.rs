@@ -283,9 +283,8 @@ static RE_DUE_DATE: Lazy<Regex> = Lazy::new(|| {
         .expect("valid due date regex")
 });
 
-static RE_URL: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"https?://[^\s<>()"'\]]+"#).expect("valid url regex")
-});
+static RE_URL: Lazy<Regex> =
+    Lazy::new(|| Regex::new(r#"https?://[^\s<>()"'\]]+"#).expect("valid url regex"));
 
 static RE_AUTO_COLLECT: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?i)\b(?:collected\s+automatically(?:\s+by\s+direct\s+debit)?|taken\s+automatically\s+by\s+direct\s+debit|will\s+be\s+debited\s+automatically|automatically\s+charged\s+to\s+your|do\s+not\s+(?:make\s+a\s+)?(?:manual\s+)?pay|no\s+action\s+(?:is\s+)?(?:needed|required).*direct\s+debit|direct\s+debit.*no\s+action\s+(?:is\s+)?(?:needed|required)|auto[\s\-]?pay\s+is\s+(?:enabled|active|scheduled)|paid\s+in\s+full|payment\s+has\s+already\s+been\s+received)\b")
@@ -303,8 +302,10 @@ static RE_INLINE_STOP: Lazy<Regex> = Lazy::new(|| {
 });
 
 static RE_PAYMENT_URL_CONTEXT: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"(?i)\b(?:pay|payment|invoice|billing|statement|checkout|portal|settle|remit|online)\b")
-        .expect("valid payment url context regex")
+    Regex::new(
+        r"(?i)\b(?:pay|payment|invoice|billing|statement|checkout|portal|settle|remit|online)\b",
+    )
+    .expect("valid payment url context regex")
 });
 
 static RE_NON_PAYMENT_URL: Lazy<Regex> = Lazy::new(|| {
@@ -714,7 +715,16 @@ fn extract_from_line(
         if let Some(m) = cap.get(1) {
             let raw_iban = m.as_str();
             if let Some((formatted, norm)) = validate_and_format_iban(raw_iban) {
-                push_candidate(out, PaymentFieldKind::Iban, formatted, norm, 3, ctx, &quote, true);
+                push_candidate(
+                    out,
+                    PaymentFieldKind::Iban,
+                    formatted,
+                    norm,
+                    3,
+                    ctx,
+                    &quote,
+                    true,
+                );
             }
         }
     }
@@ -723,7 +733,16 @@ fn extract_from_line(
         if let Some(m) = cap.get(1) {
             let code = m.as_str().trim().to_ascii_uppercase();
             if valid_bic(&code) {
-                push_candidate(out, PaymentFieldKind::BicSwift, code.clone(), code, 3, ctx, &quote, true);
+                push_candidate(
+                    out,
+                    PaymentFieldKind::BicSwift,
+                    code.clone(),
+                    code,
+                    3,
+                    ctx,
+                    &quote,
+                    true,
+                );
             }
         }
     }
@@ -733,7 +752,16 @@ fn extract_from_line(
             let digits = only_digits(m.as_str());
             if digits.len() == 6 {
                 let formatted = format!("{}-{}-{}", &digits[0..2], &digits[2..4], &digits[4..6]);
-                push_candidate(out, PaymentFieldKind::SortCode, formatted, digits, 3, ctx, &quote, true);
+                push_candidate(
+                    out,
+                    PaymentFieldKind::SortCode,
+                    formatted,
+                    digits,
+                    3,
+                    ctx,
+                    &quote,
+                    true,
+                );
             }
         }
     }
@@ -743,7 +771,16 @@ fn extract_from_line(
             let digits = only_digits(m.as_str());
             if digits.len() == 6 {
                 let formatted = format!("{}-{}", &digits[0..3], &digits[3..6]);
-                push_candidate(out, PaymentFieldKind::Bsb, formatted, digits, 3, ctx, &quote, true);
+                push_candidate(
+                    out,
+                    PaymentFieldKind::Bsb,
+                    formatted,
+                    digits,
+                    3,
+                    ctx,
+                    &quote,
+                    true,
+                );
             }
         }
     }
@@ -771,7 +808,16 @@ fn extract_from_line(
         if let Some(m) = cap.get(1) {
             let digits = only_digits(m.as_str());
             if (5..=8).contains(&digits.len()) {
-                push_candidate(out, PaymentFieldKind::BranchCode, digits.clone(), digits, 3, ctx, &quote, true);
+                push_candidate(
+                    out,
+                    PaymentFieldKind::BranchCode,
+                    digits.clone(),
+                    digits,
+                    3,
+                    ctx,
+                    &quote,
+                    true,
+                );
             }
         }
     }
@@ -782,7 +828,16 @@ fn extract_from_line(
                 let raw_val = m.as_str().trim();
                 let digits = only_digits(raw_val);
                 if (6..=18).contains(&digits.len()) && !looks_like_date_or_phone(raw_val, line) {
-                    push_candidate(out, PaymentFieldKind::AccountNumber, digits.clone(), digits, 3, ctx, &quote, true);
+                    push_candidate(
+                        out,
+                        PaymentFieldKind::AccountNumber,
+                        digits.clone(),
+                        digits,
+                        3,
+                        ctx,
+                        &quote,
+                        true,
+                    );
                 }
             }
         }
@@ -799,7 +854,16 @@ fn extract_from_line(
                     && !lower.starts_with("account")
                     && val.chars().any(char::is_alphabetic)
                 {
-                    push_candidate(out, PaymentFieldKind::BankName, val.clone(), lower, 2, ctx, &quote, true);
+                    push_candidate(
+                        out,
+                        PaymentFieldKind::BankName,
+                        val.clone(),
+                        lower,
+                        2,
+                        ctx,
+                        &quote,
+                        true,
+                    );
                     matched_bank_name = true;
                 }
             }
@@ -815,14 +879,32 @@ fn extract_from_line(
             if let Some(m) = cap.get(1) {
                 let bank_val = collapse_ws(m.as_str());
                 let lower = bank_val.to_ascii_lowercase();
-                push_candidate(out, PaymentFieldKind::BankName, bank_val, lower, 2, ctx, &quote, true);
+                push_candidate(
+                    out,
+                    PaymentFieldKind::BankName,
+                    bank_val,
+                    lower,
+                    2,
+                    ctx,
+                    &quote,
+                    true,
+                );
             }
         }
         if let Some(cap) = RE_ENTITY_BEFORE_BANK.captures(line) {
             if let Some(m) = cap.get(1) {
                 if let Some(payee_val) = clean_text_value(m.as_str(), 80) {
                     let lower = payee_val.to_ascii_lowercase();
-                    push_candidate(out, PaymentFieldKind::Payee, payee_val, lower, 1, ctx, &quote, true);
+                    push_candidate(
+                        out,
+                        PaymentFieldKind::Payee,
+                        payee_val,
+                        lower,
+                        1,
+                        ctx,
+                        &quote,
+                        true,
+                    );
                 }
             }
         }
@@ -837,7 +919,16 @@ fn extract_from_line(
                     && !lower.starts_with("details")
                     && !lower.starts_with("type")
                 {
-                    push_candidate(out, PaymentFieldKind::Payee, val.clone(), lower, 2, ctx, &quote, true);
+                    push_candidate(
+                        out,
+                        PaymentFieldKind::Payee,
+                        val.clone(),
+                        lower,
+                        2,
+                        ctx,
+                        &quote,
+                        true,
+                    );
                 }
             }
         }
@@ -848,7 +939,16 @@ fn extract_from_line(
         if let Some(m) = cap.get(1) {
             if let Some(val) = clean_reference_value(m.as_str()) {
                 let norm = norm_ref(&val);
-                push_candidate(out, PaymentFieldKind::Reference, val, norm, 4, ctx, &quote, true);
+                push_candidate(
+                    out,
+                    PaymentFieldKind::Reference,
+                    val,
+                    norm,
+                    4,
+                    ctx,
+                    &quote,
+                    true,
+                );
                 matched_explicit_ref = true;
             }
         }
@@ -858,7 +958,16 @@ fn extract_from_line(
             if let Some(m) = cap.get(1).or_else(|| cap.get(2)).or_else(|| cap.get(3)) {
                 if let Some(val) = clean_reference_value(m.as_str()) {
                     let norm = norm_ref(&val);
-                    push_candidate(out, PaymentFieldKind::Reference, val, norm, 3, ctx, &quote, true);
+                    push_candidate(
+                        out,
+                        PaymentFieldKind::Reference,
+                        val,
+                        norm,
+                        3,
+                        ctx,
+                        &quote,
+                        true,
+                    );
                     matched_explicit_ref = true;
                 }
             }
@@ -869,7 +978,16 @@ fn extract_from_line(
             if let Some(m) = cap.get(1) {
                 if let Some(val) = clean_reference_value(m.as_str()) {
                     let norm = norm_ref(&val);
-                    push_candidate(out, PaymentFieldKind::Reference, val, norm, 2, ctx, &quote, true);
+                    push_candidate(
+                        out,
+                        PaymentFieldKind::Reference,
+                        val,
+                        norm,
+                        2,
+                        ctx,
+                        &quote,
+                        true,
+                    );
                     matched_explicit_ref = true;
                 }
             }
@@ -880,7 +998,16 @@ fn extract_from_line(
             if let Some(m) = cap.get(1) {
                 if let Some(val) = clean_reference_value(m.as_str()) {
                     let norm = norm_ref(&val);
-                    push_candidate(out, PaymentFieldKind::Reference, val, norm, 1, ctx, &quote, false);
+                    push_candidate(
+                        out,
+                        PaymentFieldKind::Reference,
+                        val,
+                        norm,
+                        1,
+                        ctx,
+                        &quote,
+                        false,
+                    );
                 }
             }
         }
@@ -925,7 +1052,16 @@ fn extract_from_line(
         if let Some(m) = cap.get(1) {
             let val = m.as_str().trim().trim_end_matches('.').to_string();
             let norm = val.to_ascii_lowercase();
-            push_candidate(out, PaymentFieldKind::DueDate, val, norm, 2, ctx, &quote, true);
+            push_candidate(
+                out,
+                PaymentFieldKind::DueDate,
+                val,
+                norm,
+                2,
+                ctx,
+                &quote,
+                true,
+            );
         }
     }
 
@@ -942,8 +1078,8 @@ fn extract_from_line(
         };
         let host_domain = registrable_domain(host);
         let is_known_processor = KNOWN_PAYMENT_HOSTS.iter().any(|h| *h == host_domain);
-        let has_pay_context = RE_PAYMENT_URL_CONTEXT.is_match(line)
-            || RE_PAYMENT_URL_CONTEXT.is_match(parsed.path());
+        let has_pay_context =
+            RE_PAYMENT_URL_CONTEXT.is_match(line) || RE_PAYMENT_URL_CONTEXT.is_match(parsed.path());
         if !has_pay_context && !is_known_processor {
             continue;
         }
@@ -967,7 +1103,11 @@ fn extract_from_line(
             PaymentFieldKind::PaymentUrl,
             raw_url.to_string(),
             raw_url.to_ascii_lowercase(),
-            if sender_match || is_known_processor { 3 } else { 2 },
+            if sender_match || is_known_processor {
+                3
+            } else {
+                2
+            },
             ctx,
             &quote,
             sender_match,
@@ -1020,7 +1160,11 @@ fn reconcile_candidates(
     for (kind, mut list) in by_kind {
         let max_prio = list.iter().map(|c| c.priority).max().unwrap_or(0);
         if kind == PaymentFieldKind::Reference || kind == PaymentFieldKind::Amount {
-            let high: Vec<Candidate> = list.iter().filter(|c| c.priority == max_prio).cloned().collect();
+            let high: Vec<Candidate> = list
+                .iter()
+                .filter(|c| c.priority == max_prio)
+                .cloned()
+                .collect();
             if !high.is_empty() {
                 list = high;
             }
@@ -1087,7 +1231,11 @@ fn is_markdown_separator(line: &str) -> bool {
 }
 
 fn is_standalone_label(line: &str) -> bool {
-    let clean = line.trim().trim_end_matches(':').trim().to_ascii_lowercase();
+    let clean = line
+        .trim()
+        .trim_end_matches(':')
+        .trim()
+        .to_ascii_lowercase();
     matches!(
         clean.as_str(),
         "bank"
@@ -1177,9 +1325,11 @@ fn clean_text_value(raw: &str, max_len: usize) -> Option<String> {
         .trim()
         .trim_matches(['*', '_', '"', '\'', ',', ';'])
         .trim();
-    let keep_dot = ["inc.", "ltd.", "co.", "pty.", "corp.", "llc.", "llp.", "b.v.", "n.v.", "s.a.", "a.g."]
-        .iter()
-        .any(|sfx| cleaned.to_ascii_lowercase().ends_with(sfx));
+    let keep_dot = [
+        "inc.", "ltd.", "co.", "pty.", "corp.", "llc.", "llp.", "b.v.", "n.v.", "s.a.", "a.g.",
+    ]
+    .iter()
+    .any(|sfx| cleaned.to_ascii_lowercase().ends_with(sfx));
     if !keep_dot {
         cleaned = cleaned.trim_end_matches('.').trim();
     }
@@ -1195,16 +1345,7 @@ fn clean_reference_value(raw: &str) -> Option<String> {
         slice = &slice[..m.start()];
     }
     for stop in [
-        " when ",
-        " to ",
-        " before ",
-        " by ",
-        " for ",
-        " on ",
-        " so ",
-        " and ",
-        " in ",
-        " please",
+        " when ", " to ", " before ", " by ", " for ", " on ", " so ", " and ", " in ", " please",
         " (",
     ] {
         if let Some(pos) = slice.to_ascii_lowercase().find(stop) {
@@ -1371,10 +1512,7 @@ fn normalise_currency_amount(currency_raw: &str, number_raw: &str) -> Option<(St
         "NZD" => "NZD",
         _ => return None,
     };
-    let clean_num: String = number_raw
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect();
+    let clean_num: String = number_raw.chars().filter(|c| !c.is_whitespace()).collect();
     let minor = parse_amount_minor(&clean_num)?;
     if minor <= 0 {
         return None;
@@ -1397,10 +1535,16 @@ fn parse_display_amount(raw: &str) -> Option<(String, String)> {
     if trimmed.is_empty() {
         return None;
     }
-    for prefix in ["ZAR", "GBP", "EUR", "USD", "AUD", "CAD", "CHF", "NZD", "R", "£", "€", "$"] {
+    for prefix in [
+        "ZAR", "GBP", "EUR", "USD", "AUD", "CAD", "CHF", "NZD", "R", "£", "€", "$",
+    ] {
         if let Some(rest) = trimmed.strip_prefix(prefix) {
             let rest_trimmed = rest.trim();
-            if rest_trimmed.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+            if rest_trimmed
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit())
+            {
                 return normalise_currency_amount(prefix, rest_trimmed);
             }
         }
@@ -1454,9 +1598,7 @@ fn format_thousands(mut n: i64) -> String {
 
 fn registrable_domain(host: &str) -> String {
     let lower = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    psl::domain_str(&lower)
-        .map(str::to_string)
-        .unwrap_or(lower)
+    psl::domain_str(&lower).map(str::to_string).unwrap_or(lower)
 }
 
 fn registrable_domain_from_email(email: &str) -> Option<String> {

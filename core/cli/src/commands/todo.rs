@@ -938,9 +938,10 @@ async fn extract_payment_details_client_side(
                 continue;
             }
 
-            let target = temp_dir
-                .path()
-                .join(format!("att_{one_based}_{}", if is_pdf { "doc.pdf" } else { "doc.txt" }));
+            let target = temp_dir.path().join(format!(
+                "att_{one_based}_{}",
+                if is_pdf { "doc.pdf" } else { "doc.txt" }
+            ));
             let downloaded = match client
                 .transfer_attachment_to(&msg_id, &att.id, &target, true)
                 .await
@@ -1107,7 +1108,11 @@ async fn extract_payment_details_client_side(
 
 fn payment_details_text(details: &TodoPaymentDetailsData) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "Payment details  (todo {})", short_id(&details.todo_id));
+    let _ = writeln!(
+        out,
+        "Payment details  (todo {})",
+        short_id(&details.todo_id)
+    );
     if let Some(sender) = &details.sender {
         let _ = writeln!(out, "From: {sender}");
     }

@@ -125,8 +125,25 @@ public final class MxrURLSessionSSETransport: MxrSSELineTransport, @unchecked Se
         let stream = AsyncThrowingStream<String, Error> { continuation in
             let readerTask = Task {
                 do {
-                    for try await line in bytes.lines {
-                        continuation.yield(line)
+                    var lineBytes: [UInt8] = []
+                    lineBytes.reserveCapacity(256)
+                    for try await byte in bytes {
+                        if byte == 0x0A {
+                            if lineBytes.last == 0x0D {
+                                lineBytes.removeLast()
+                            }
+                            let line = String(decoding: lineBytes, as: UTF8.self)
+                            lineBytes.removeAll(keepingCapacity: true)
+                            continuation.yield(line)
+                        } else {
+                            lineBytes.append(byte)
+                        }
+                    }
+                    if !lineBytes.isEmpty {
+                        if lineBytes.last == 0x0D {
+                            lineBytes.removeLast()
+                        }
+                        continuation.yield(String(decoding: lineBytes, as: UTF8.self))
                     }
                     continuation.finish()
                 } catch is CancellationError {
@@ -285,8 +302,17 @@ public actor MxrSSEStream {
             lastCursor = nil
             lastWorkspaceGeneration = currentGen
         }
-        let request = try await client.buildSSERequest(since: lastCursor)
-        let (statusCode, headers, lines) = try await transport.openStream(for: request)
+        var request = try await client.buildSSERequest(since: lastCursor)
+        var (statusCode, headers, lines) = try await transport.openStream(for: request)
+        if statusCode == 401,
+           client.configuration.autoLocalToken,
+           try await client.refreshLocalTokenForSSE(
+               failingAuthorizationHeader: request.value(forHTTPHeaderField: "Authorization"),
+               timeout: configuration.requestTimeoutSeconds
+           ) {
+            request = try await client.buildSSERequest(since: lastCursor)
+            (statusCode, headers, lines) = try await transport.openStream(for: request)
+        }
         guard (200...299).contains(statusCode) else {
             switch statusCode {
             case 401:

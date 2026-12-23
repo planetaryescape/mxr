@@ -109,7 +109,7 @@ classify_path() {
   esac
 
   case "$path" in
-    sdks/swift/*|apps/ios/*|scripts/check-swift-sdk.sh|sdks/ipc-schema.json)
+    sdks/swift/*|sdks/conformance/*|apps/ios/*|scripts/check-swift-sdk.sh|sdks/ipc-schema.json)
       swift=true
       ;;
   esac

@@ -129,4 +129,139 @@ diff -u "$wrapper_fail/expected-calls" "$wrapper_fail/calls"
 diff -u "$wrapper_fail/expected-delays" "$wrapper_fail/delays"
 echo "codesign_retry_test: wrapper-other ok"
 
+wait_for_file() {
+    local path="$1" i
+    for i in $(seq 1 50); do
+        [[ -e "$path" ]] && return 0
+        sleep 0.1
+    done
+    echo "timed out waiting for $path" >&2
+    return 1
+}
+
+pid_alive() {
+    local pid="$1"
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null
+}
+
+assert_dead() {
+    local name="$1" pid="$2" i
+    for i in $(seq 1 20); do
+        if ! pid_alive "$pid"; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    echo "$name: pid $pid still running after wrapper cancellation" >&2
+    return 1
+}
+
+# Deliver INT/TERM to the wrapper PID only. Background jobs ignore INT unless
+# job control is enabled, so start the wrapper in its own process group.
+run_wrapper_signal_case() {
+    local name="$1" sig="$2" expected_status="$3"
+    shift 3
+    local case_dir="$fixture/$name"
+    local wrapper_pid=0 status=0 start_ms end_ms elapsed_ms
+    mkdir "$case_dir"
+    export CODESIGN_CASE="$case_dir"
+    : > "$case_dir/output"
+    set -m
+    "$@" > "$case_dir/output" 2>&1 &
+    wrapper_pid=$!
+    set +m
+    wait_for_file "$case_dir/started"
+    start_ms="$(python3 -c 'import time; print(int(time.time()*1000))')"
+    kill -"$sig" "$wrapper_pid"
+    if wait "$wrapper_pid"; then
+        status=0
+    else
+        status=$?
+    fi
+    end_ms="$(python3 -c 'import time; print(int(time.time()*1000))')"
+    elapsed_ms=$((end_ms - start_ms))
+    if [[ "$status" -ne "$expected_status" ]]; then
+        cat "$case_dir/output" >&2
+        echo "$name: expected exit $expected_status, got $status" >&2
+        exit 1
+    fi
+    if [[ "$elapsed_ms" -gt 4000 ]]; then
+        cat "$case_dir/output" >&2
+        echo "$name: wrapper took ${elapsed_ms}ms to exit after $sig" >&2
+        exit 1
+    fi
+    assert_dead "$name child" "$(cat "$case_dir/child.pid")"
+    if [[ -f "$case_dir/grandchild.pid" ]]; then
+        assert_dead "$name grandchild" "$(cat "$case_dir/grandchild.pid")"
+    fi
+    echo "codesign_retry_test: $name ok"
+}
+
+cat > "$fixture/bin/long-codesign" <<'FAKE'
+#!/usr/bin/env bash
+set -euo pipefail
+echo $$ > "$CODESIGN_CASE/child.pid"
+sleep 30 &
+echo $! > "$CODESIGN_CASE/grandchild.pid"
+: > "$CODESIGN_CASE/started"
+wait
+FAKE
+cat > "$fixture/long-build" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+echo $$ > "$CODESIGN_CASE/child.pid"
+sleep 30 &
+echo $! > "$CODESIGN_CASE/grandchild.pid"
+: > "$CODESIGN_CASE/started"
+wait
+EOF
+chmod +x "$fixture/bin/long-codesign" "$fixture/long-build"
+
+export CODESIGN_BIN="$fixture/bin/long-codesign"
+run_wrapper_signal_case retry-term TERM 143 \
+    bash "$repo/scripts/codesign_retry.sh" --force -s DeveloperID mxr-engine
+run_wrapper_signal_case retry-int INT 130 \
+    bash "$repo/scripts/codesign_retry.sh" --force -s DeveloperID mxr-engine
+run_wrapper_signal_case wrapper-term TERM 143 \
+    bash "$repo/scripts/with_codesign_retry.sh" "$fixture/long-build"
+run_wrapper_signal_case wrapper-int INT 130 \
+    bash "$repo/scripts/with_codesign_retry.sh" "$fixture/long-build"
+
+sleep_case="$fixture/retry-sleep-term"
+mkdir "$sleep_case"
+echo 0 > "$sleep_case/count"
+: > "$sleep_case/calls"
+: > "$sleep_case/delays"
+export CODESIGN_CASE="$sleep_case" CODESIGN_CODES='1' CODESIGN_BIN="$fixture/bin/codesign"
+printf '%s\n' "$timestamp_msg" > "$sleep_case/messages"
+# Keep the fake codesign, but use a real sleep so cancellation lands in backoff.
+set -m
+CODESIGN_BIN="$fixture/bin/codesign" bash "$repo/scripts/codesign_retry.sh" --force -s DeveloperID mxr-engine \
+    > "$sleep_case/output" 2>&1 &
+sleep_wrapper=$!
+set +m
+wait_for_file "$sleep_case/calls"
+# The retry helper prints the backoff line before sleeping.
+for _ in $(seq 1 50); do
+    grep -Fq 'retrying after 10s' "$sleep_case/output" && break
+    sleep 0.1
+done
+grep -Fq 'retrying after 10s' "$sleep_case/output"
+start_ms="$(python3 -c 'import time; print(int(time.time()*1000))')"
+kill -TERM "$sleep_wrapper"
+status=0
+wait "$sleep_wrapper" || status=$?
+end_ms="$(python3 -c 'import time; print(int(time.time()*1000))')"
+if [[ "$status" -ne 143 ]]; then
+    cat "$sleep_case/output" >&2
+    echo "retry-sleep-term: expected exit 143, got $status" >&2
+    exit 1
+fi
+if [[ $((end_ms - start_ms)) -gt 4000 ]]; then
+    cat "$sleep_case/output" >&2
+    echo "retry-sleep-term: wrapper waited out the backoff sleep" >&2
+    exit 1
+fi
+echo "codesign_retry_test: retry-sleep-term ok"
+
 echo 'codesign_retry_test: ok (fake codesign/sleep only)'

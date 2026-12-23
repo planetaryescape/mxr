@@ -103,6 +103,9 @@ identity are valid. `scripts/codesign_retry.sh` retries a signing command at
 most three times, after 10 then 20 seconds, and only for that timestamp-server
 error or `timestamp service is not available`. Verify/display invocations,
 other signing errors, and cancellation exits 130/143 fail immediately.
+Both helpers wait on the active command and forward INT/TERM to that
+process group, then reap it, so wrapper-only cancellation does not leave
+`codesign`, backoff `sleep`, or `tauri build` running.
 `scripts/with_codesign_retry.sh` puts a `codesign` shim on `PATH` so Tauri's
 `Command::new("codesign")` during `tauri build` gets the same retry. Retrying
 the sign in place is enough: `--force` replaces a partial signature, and the

@@ -158,7 +158,7 @@ test "decodes HTML-only message bodies into readable plain text" {
 }
 
 test "completes UDS DeclareClient handshake and typed RPCs over Unix domain socket" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
         let sock = make_temp_sock_path("uds-rpc")
         defer cleanup_sock(sock)
         let listener = std.sys.Unix.listen(sock, 8i32)?
@@ -288,7 +288,7 @@ test "completes UDS DeclareClient handshake and typed RPCs over Unix domain sock
 }
 
 test "authenticates over loopback TCP and rejects bad tokens as Unauthorized" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
         let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
         defer std.sys.Net.close_quiet(move listener)
         let port = std.sys.Net.local_port(listener)?
@@ -354,7 +354,7 @@ test "authenticates over loopback TCP and rejects bad tokens as Unauthorized" {
 }
 
 test "rejects incompatible protocol version during handshake" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
         let sock = make_temp_sock_path("bad-proto")
         defer cleanup_sock(sock)
         let listener = std.sys.Unix.listen(sock, 4i32)?
@@ -394,7 +394,7 @@ test "rejects incompatible protocol version during handshake" {
 }
 
 test "detects workspace mismatch on connect and on pinned requests" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
         let sock = make_temp_sock_path("ws-conflict")
         defer cleanup_sock(sock)
         let listener = std.sys.Unix.listen(sock, 4i32)?
@@ -459,7 +459,7 @@ test "detects workspace mismatch on connect and on pinned requests" {
 }
 
 test "retries safe reads after disconnect but never retries mutations" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
         let sock = make_temp_sock_path("retry-policy")
         defer cleanup_sock(sock)
         let listener = std.sys.Unix.listen(sock, 8i32)?
@@ -529,7 +529,7 @@ test "retries safe reads after disconnect but never retries mutations" {
 }
 
 test "buffers unsolicited daemon events during RPCs and streams live events via poll_event" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
         let sock = make_temp_sock_path("events")
         defer cleanup_sock(sock)
         let listener = std.sys.Unix.listen(sock, 4i32)?
@@ -584,6 +584,485 @@ test "buffers unsolicited daemon events during RPCs and streams live events via 
 
                 client.disconnect()
             }
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+priv fn mock_ws_read_http_headers(fd: std.os.Fd) -> Option<str> needs { std.sys.Net, std.sys.Poll } {
+    let buf = std.bytes.Bytes.with_capacity(1024u64)
+    loop {
+        let view = buf.view_of()
+        let i: u64 = 0
+        while i + 3 < view.len() {
+            if view[i] == 13u8 && view[i + 1] == 10u8 && view[i + 2] == 13u8 && view[i + 3] == 10u8 {
+                return try { .Some(std.text.from_utf8_slice(view[0u64..i])?) } catch {
+                    std.Malformed { .. } => .None
+                }
+            }
+            i += 1
+        }
+        let ready = match poll_fd_ready(fd, std.sys.Interest.of(.Readable), 5000u64) {
+            .Ok(r) => r
+            .Err(_) => return .None
+        }
+        if !ready { return .None }
+        let got = try { std.sys.Net.recv_upto(fd, mut buf, 4096u64)? } catch {
+            std.sys.IoError { .. } => return .None
+        }
+        if got == 0 { return .None }
+    }
+}
+
+priv fn mock_ws_header_value(headers: str, wanted_lower: str) -> Option<str> {
+    let lines = headers.lines()
+    let i: u64 = 1
+    while i < lines.len() {
+        let line = lines[i].trim()
+        let colon = try { line.find(":")? } catch { NotFound { .. } => line.len() }
+        if colon < line.len() {
+            let k = line[0u64..colon].trim()
+            if ascii_lower_str(k) == wanted_lower {
+                return .Some(line[colon + 1..line.len()].trim())
+            }
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn mock_ws_read_exact(fd: std.os.Fd, count: u64) -> Option<Vec<u8>> needs { std.sys.Net, std.sys.Poll } {
+    let out = std.bytes.Bytes.with_capacity(count)
+    while out.len() < count {
+        let ready = match poll_fd_ready(fd, std.sys.Interest.of(.Readable), 5000u64) {
+            .Ok(r) => r
+            .Err(_) => return .None
+        }
+        if !ready { return .None }
+        let remain = count - out.len()
+        let got = try { std.sys.Net.recv_upto(fd, mut out, remain)? } catch {
+            std.sys.IoError { .. } => return .None
+        }
+        if got == 0 { return .None }
+    }
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+priv fn mock_ws_read_client_frame(fd: std.os.Fd) -> Option<(u8, Vec<u8>)> needs { std.sys.Net, std.sys.Poll } {
+    let .Some(hdr) = mock_ws_read_exact(fd, 2u64) else { return .None }
+    let opcode = hdr[0] & 0x0Fu8
+    let masked = (hdr[1] & 0x80u8) != 0u8
+    if !masked { return .None }
+    let len7 = hdr[1] & 0x7Fu8
+    let payload_len: u64 = if len7 < 126u8 {
+        len7.to_u64()
+    } else if len7 == 126u8 {
+        let .Some(ext) = mock_ws_read_exact(fd, 2u64) else { return .None }
+        (ext[0].to_u64() << 8) | ext[1].to_u64()
+    } else {
+        let .Some(ext) = mock_ws_read_exact(fd, 8u64) else { return .None }
+        (ext[0].to_u64() << 56) | (ext[1].to_u64() << 48) | (ext[2].to_u64() << 40) | (ext[3].to_u64() << 32)
+            | (ext[4].to_u64() << 24) | (ext[5].to_u64() << 16) | (ext[6].to_u64() << 8) | ext[7].to_u64()
+    }
+    let .Some(mask) = mock_ws_read_exact(fd, 4u64) else { return .None }
+    let .Some(body) = mock_ws_read_exact(fd, payload_len) else { return .None }
+    let unmasked = std.bytes.Bytes.with_capacity(payload_len)
+    let i: u64 = 0
+    while i < payload_len {
+        unmasked.push_byte(body[i] ^ mask[i & 3u64])
+        i += 1
+    }
+    .Some((opcode, std.bytes.Bytes.into_vec(move unmasked)))
+}
+
+priv fn mock_ws_send_server_frame(fd: std.os.Fd, fin: bool, opcode: u8, payload: [u8]) -> bool needs { std.sys.Net } {
+    let out = std.bytes.Bytes.with_capacity(10u64 + payload.len())
+    let b0 = (if fin { 0x80u8 } else { 0x00u8 }) | (opcode & 0x0Fu8)
+    out.push_byte(b0)
+    let n = payload.len()
+    if n < 126u64 {
+        out.push_byte(n.to_u8())
+    } else if n <= 65535u64 {
+        out.push_byte(126u8)
+        out.push_u16_be(n.to_u16())
+    } else {
+        out.push_byte(127u8)
+        out.push_u64_be(n)
+    }
+    out.push_bytes(payload)
+    try {
+        std.sys.Net.send(fd, out.view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+priv fn mock_ws_accept_upgrade(fd: std.os.Fd, expected_bearer: str) -> bool needs { std.sys.Net, std.sys.Poll, Tls } {
+    let .Some(headers) = mock_ws_read_http_headers(fd) else { return false }
+    if !headers.starts_with("GET /api/v1/remote/ipc HTTP/1.1") { return false }
+    let .Some(auth) = mock_ws_header_value(headers, "authorization") else { return false }
+    if auth != "Bearer ${expected_bearer}" { return false }
+    let .Some(key) = mock_ws_header_value(headers, "sec-websocket-key") else { return false }
+    let .Ok(accept) = compute_ws_accept(key) else { return false }
+    let resp = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n"
+    try {
+        std.sys.Net.send(fd, std.bytes.of_str(resp).view_of())?
+        true
+    } catch {
+        std.sys.IoError { .. } => false
+    }
+}
+
+test "validates HTTPS origins for paired remotes and rejects unsafe URLs" {
+    let ok_default = validate_https_origin("https://Mail.Example.com/")
+    assert ok_default.is_ok()
+    if ok_default is .Ok(p) {
+        assert p.normalized == "https://mail.example.com"
+        assert p.host == "mail.example.com"
+        assert p.port == 443u16
+        assert p.host_header == "mail.example.com"
+    }
+
+    let ok_port = validate_https_origin("https://mail.example.com:8443")
+    assert ok_port.is_ok()
+    if ok_port is .Ok(p) {
+        assert p.port == 8443u16
+        assert p.host_header == "mail.example.com:8443"
+    }
+
+    let ok_v6 = validate_https_origin("https://[::1]:9443")
+    assert ok_v6.is_ok()
+    if ok_v6 is .Ok(p) {
+        assert p.host == "::1"
+        assert p.port == 9443u16
+        assert p.host_header == "[::1]:9443"
+    }
+
+    assert validate_https_origin("http://mail.example.com") is .Err(.InvalidInput { .. })
+    assert validate_https_origin("https://user:pass@mail.example.com") is .Err(.InvalidInput { .. })
+    assert validate_https_origin("https://mail.example.com/api") is .Err(.InvalidInput { .. })
+    assert validate_https_origin("https://mail.example.com?a=1") is .Err(.InvalidInput { .. })
+    assert validate_https_origin("https://mail.example.com#frag") is .Err(.InvalidInput { .. })
+    assert validate_https_origin("https://mail.example.com:0") is .Err(.InvalidInput { .. })
+    assert validate_https_origin("https://mail.example.com:70000") is .Err(.InvalidInput { .. })
+}
+
+test "computes RFC 6455 Sec-WebSocket-Accept digest" {
+    provide { Tls } {
+        let accept = compute_ws_accept("dGhlIHNhbXBsZSBub25jZQ==")
+        assert accept == .Ok("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    }
+}
+
+test "discovers full saved paired remote registration from client-connection.json" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/cfg/mxr")?
+        std.sys.write_text(
+            "/cfg/mxr/client-connection.json",
+            "{\"generation\":2,\"selected\":{\"origin\":\"https://mail.example.com:8443\",\"client_id\":\"cli-1\",\"host_id\":\"host-9\",\"workspace_id\":\"ws-7\",\"recovery_generation\":\"gen-2\",\"mail_secret\":\"sec-xyz\"}}",
+        )?
+        let reg = read_saved_remote_registration("/cfg/mxr")
+        assert reg == .Some(PairedRemoteRegistration {
+            origin: "https://mail.example.com:8443"
+            client_id: "cli-1"
+            host_id: "host-9"
+            workspace_id: "ws-7"
+            recovery_generation: "gen-2"
+            mail_secret: "sec-xyz"
+        })
+    }
+}
+
+test "completes WebSocket upgrade, Bearer auth, Ping/Pong, fragmented frames, GetRemoteReady, and live events" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+
+        let pong_ch = std.sync.Channel.new<bool>(2u64)
+        defer std.sync.Channel.release(move pong_ch)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host, Tls } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Net.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    if move accepted is .Some(conn) {
+                        defer std.sys.Net.close_quiet(move conn)
+                        let pong_ok = false
+                        if mock_ws_accept_upgrade(conn, "client-1:secret-xyz") {
+                            loop {
+                                let .Some((op, raw_ws)) = mock_ws_read_client_frame(conn) else { break }
+                                if op != 0x02u8 { break }
+                                let .Ok((ipc_payload, _)) = decode_frame_from_bytes(raw_ws.view_of()) else { break }
+                                let (id, cmd) = extract_req_id_and_cmd(ipc_payload.view_of())
+                                if cmd == "DeclareClient" {
+                                    let .Ok(framed) = encode_frame(make_ok_frame(id, "{\"kind\":\"Ack\"}").view_of()) else { break }
+                                    let _ = mock_ws_send_server_frame(conn, true, 0x02u8, framed.view_of())
+                                } else if cmd == "GetRemoteReady" {
+                                    let _ = mock_ws_send_server_frame(conn, true, 0x09u8, std.bytes.of_str("ping-1").view_of())
+                                    if mock_ws_read_client_frame(conn) is .Some((pong_op, pong_body)) {
+                                        pong_ok = pong_op == 0x0Au8 && (std.text.from_utf8(pong_body) ?? "") == "ping-1"
+                                    }
+                                    let ready_json = "{\"kind\":\"RemoteReady\",\"protocol_version\":39,\"min_protocol_version\":36,\"host_id\":\"host-1\",\"workspace\":{\"workspace_id\":\"ws-remote\",\"recovery_generation\":\"gen-9\"},\"client_id\":\"client-1\",\"accepting_mail\":true,\"boot_id\":\"boot-7\"}"
+                                    let .Ok(framed) = encode_frame(make_ok_frame(id, ready_json).view_of()) else { break }
+                                    let mid = framed.len() / 2u64
+                                    let _ = mock_ws_send_server_frame(conn, false, 0x02u8, framed.view_of()[0u64..mid])
+                                    let _ = mock_ws_send_server_frame(conn, true, 0x00u8, framed.view_of()[mid..framed.len()])
+                                } else if cmd == "GetStatus" {
+                                    let .Ok(ev_framed) = encode_frame(make_event_frame("\"event\":\"MailChanged\"").view_of()) else { break }
+                                    let _ = mock_ws_send_server_frame(conn, true, 0x02u8, ev_framed.view_of())
+                                    let st_json = "{\"kind\":\"Status\",\"uptime_secs\":42,\"total_messages\":88,\"protocol_version\":39,\"daemon_version\":\"0.6.368\",\"daemon_build_id\":\"remote\",\"daemon_pid\":10,\"workspace_owner_supported\":true,\"degraded\":false,\"accounts\":[\"work\"],\"sync_statuses\":[]}"
+                                    let .Ok(st_framed) = encode_frame(make_ok_frame(id, st_json).view_of()) else { break }
+                                    let _ = mock_ws_send_server_frame(conn, true, 0x02u8, st_framed.view_of())
+                                } else {
+                                    let .Ok(framed) = encode_frame(make_ok_frame(id, "{\"kind\":\"Ack\"}").view_of()) else { break }
+                                    let _ = mock_ws_send_server_frame(conn, true, 0x02u8, framed.view_of())
+                                }
+                            }
+                        }
+                        let _ = pong_ch.try_send(pong_ok)
+                    }
+                }
+            }
+
+            let reg = PairedRemoteRegistration {
+                origin: "https://mail.example.com"
+                client_id: "client-1"
+                host_id: "host-1"
+                workspace_id: "ws-remote"
+                recovery_generation: "gen-9"
+                mail_secret: "secret-xyz"
+            }
+            let target = DaemonTarget.ws_loopback(std.sys.SocketAddr.localhost(port), move reg)
+            let conn_res = connect_with(ConnectOptions.for_target(move target))
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+                assert client.identity.protocol_version == 39u32
+                assert client.identity.daemon_build_id == "boot-7"
+                assert client.expected_workspace == .Some(WorkspacePin {
+                    workspace_id: "ws-remote"
+                    recovery_generation: "gen-9"
+                })
+                let st = client.status()
+                assert st.is_ok()
+                if st is .Ok(s) {
+                    assert s.total_messages == 88u64
+                }
+                let ev = client.poll_event(1000u64)
+                assert ev == .Ok(.Some(.MailChanged))
+                client.disconnect()
+            }
+
+            std.tasks.Task.join_ok(move server)
+        }
+        assert pong_ch.try_recv() == .Ok(true)
+    }
+}
+
+test "rejects WebSocket 302 redirects and 401 unauthorized without following redirects" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let i: u64 = 0
+                    while i < 2 {
+                        let conn = try { std.sys.Net.accept(listener)? } catch {
+                            std.sys.IoError { .. } => break
+                        }
+                        let _ = mock_ws_read_http_headers(conn)
+                        let resp = if i == 0 {
+                            "HTTP/1.1 302 Found\r\nLocation: https://evil.example/ipc\r\nContent-Length: 0\r\n\r\n"
+                        } else {
+                            "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n"
+                        }
+                        let _ = try {
+                            std.sys.Net.send(conn, std.bytes.of_str(resp).view_of())?
+                            true
+                        } catch {
+                            std.sys.IoError { .. } => false
+                        }
+                        std.sys.Net.close_quiet(move conn)
+                        i += 1
+                    }
+                }
+            }
+
+            let reg1 = PairedRemoteRegistration {
+                origin: "https://mail.example.com"
+                client_id: "c1"
+                host_id: "h1"
+                workspace_id: "ws1"
+                recovery_generation: "g1"
+                mail_secret: "s1"
+            }
+            let r1 = connect_with(ConnectOptions.for_target(DaemonTarget.ws_loopback(std.sys.SocketAddr.localhost(port), reg1.clone())))
+            assert r1 is .Err(.Connect { .. })
+            if move r1 is .Ok(c) { c.close() }
+
+            let r2 = connect_with(ConnectOptions.for_target(DaemonTarget.ws_loopback(std.sys.SocketAddr.localhost(port), move reg1)))
+            assert r2 is .Err(.Unauthorized { .. })
+            if move r2 is .Ok(c) { c.close() }
+
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+test "rejects GetRemoteReady host_id and workspace mismatches" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host, Tls } {
+                    let i: u64 = 0
+                    while i < 2 {
+                        let conn = try { std.sys.Net.accept(listener)? } catch {
+                            std.sys.IoError { .. } => break
+                        }
+                        if mock_ws_accept_upgrade(conn, "c1:s1") {
+                            loop {
+                                let .Some((op, raw_ws)) = mock_ws_read_client_frame(conn) else { break }
+                                if op != 0x02u8 { break }
+                                let .Ok((ipc_payload, _)) = decode_frame_from_bytes(raw_ws.view_of()) else { break }
+                                let (id, cmd) = extract_req_id_and_cmd(ipc_payload.view_of())
+                                let reply_json = if cmd == "DeclareClient" {
+                                    "{\"kind\":\"Ack\"}"
+                                } else if i == 0 {
+                                    "{\"kind\":\"RemoteReady\",\"protocol_version\":39,\"min_protocol_version\":36,\"host_id\":\"wrong-host\",\"workspace\":{\"workspace_id\":\"ws-1\",\"recovery_generation\":\"g1\"},\"client_id\":\"c1\",\"accepting_mail\":true,\"boot_id\":\"b1\"}"
+                                } else {
+                                    "{\"kind\":\"RemoteReady\",\"protocol_version\":39,\"min_protocol_version\":36,\"host_id\":\"host-1\",\"workspace\":{\"workspace_id\":\"wrong-ws\",\"recovery_generation\":\"g1\"},\"client_id\":\"c1\",\"accepting_mail\":true,\"boot_id\":\"b1\"}"
+                                }
+                                let .Ok(framed) = encode_frame(make_ok_frame(id, reply_json).view_of()) else { break }
+                                let _ = mock_ws_send_server_frame(conn, true, 0x02u8, framed.view_of())
+                            }
+                        }
+                        std.sys.Net.close_quiet(move conn)
+                        i += 1
+                    }
+                }
+            }
+
+            let reg = PairedRemoteRegistration {
+                origin: "https://mail.example.com"
+                client_id: "c1"
+                host_id: "host-1"
+                workspace_id: "ws-1"
+                recovery_generation: "g1"
+                mail_secret: "s1"
+            }
+            let r1 = connect_with(ConnectOptions.for_target(DaemonTarget.ws_loopback(std.sys.SocketAddr.localhost(port), reg.clone())))
+            assert r1 is .Err(.WorkspaceConflict { .. })
+            if move r1 is .Ok(c) { c.close() }
+
+            let r2 = connect_with(ConnectOptions.for_target(DaemonTarget.ws_loopback(std.sys.SocketAddr.localhost(port), move reg)))
+            assert r2 is .Err(.WorkspaceConflict { .. })
+            if move r2 is .Ok(c) { c.close() }
+
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+test "prefers local UDS own-host fast path when paired remote workspace matches" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
+        let sock = make_temp_sock_path("own-host")
+        defer cleanup_sock(sock)
+        let listener = std.sys.Unix.listen(sock, 4i32)?
+        defer std.sys.Net.close_quiet(move listener)
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Unix.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    if move accepted is .Some(conn) {
+                        defer std.sys.Net.close_quiet(move conn)
+                        loop {
+                            let frame = match read_frame_fd(conn, 5000u64) {
+                                .Ok(f) => move f
+                                .Err(_) => break
+                            }
+                            let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
+                            let reply = if cmd == "DeclareClient" {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            } else if cmd == "GetDaemonIdentity" {
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6.368\",\"daemon_build_id\":\"local-uds\",\"daemon_pid\":77}")
+                            } else if cmd == "GetArchiveWorkspace" {
+                                make_ok_frame(id, "{\"kind\":\"ArchiveWorkspace\",\"workspace\":{\"workspace_id\":\"ws-local\",\"recovery_generation\":\"gen-3\"}}")
+                            } else {
+                                make_ok_frame(id, "{\"kind\":\"Ack\"}")
+                            }
+                            let _ = write_frame_fd(conn, reply.view_of(), 5000u64)
+                        }
+                    }
+                }
+            }
+
+            let reg = PairedRemoteRegistration {
+                origin: "https://127.0.0.1:1"
+                client_id: "c1"
+                host_id: "host-local"
+                workspace_id: "ws-local"
+                recovery_generation: "gen-3"
+                mail_secret: "s1"
+            }
+            let target = DaemonTarget.paired_remote(move reg, .Some(sock.clone()))
+            let conn_res = connect_with(ConnectOptions.for_target(move target))
+            assert conn_res.is_ok()
+            if move conn_res is .Ok(client) {
+                defer client.close()
+                assert client.identity.daemon_build_id == "local-uds"
+                assert client.ping().is_ok()
+                client.disconnect()
+            }
+
+            std.tasks.Task.join_ok(move server)
+        }
+    }
+}
+
+test "reports Connect error when OS TLS handshake fails against non-TLS peer" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Tls } {
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), std.sys.ListenOptions {})?
+        defer std.sys.Net.close_quiet(move listener)
+        let port = std.sys.Net.local_port(listener)?
+
+        scope {
+            let server = fork {
+                provide { std.sys.Host } {
+                    let accepted: Option<std.os.Fd> = try { .Some(std.sys.Net.accept(listener)?) } catch {
+                        std.sys.IoError { .. } => .None
+                    }
+                    if move accepted is .Some(conn) {
+                        let _ = try {
+                            std.sys.Net.send(conn, std.bytes.of_str("HTTP/1.1 400 Bad Request\r\n\r\n").view_of())?
+                            true
+                        } catch {
+                            std.sys.IoError { .. } => false
+                        }
+                        std.sys.Net.close_quiet(move conn)
+                    }
+                }
+            }
+
+            let tls_res = tls_dial("127.0.0.1", port, 3000u64)
+            assert tls_res is .Err(.Connect { .. })
+            if tls_res is .Ok(handle) {
+                tls_close_handle(handle)
+            }
+
             std.tasks.Task.join_ok(move server)
         }
     }

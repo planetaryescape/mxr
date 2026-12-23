@@ -3,7 +3,7 @@ Package {
     entry: "todos_native.main"
     deps: [
         Dep { name: "todos_shared", source: .Path { path: "../shared" } }
-        Dep { name: "mxr_sdk", source: .Path { path: "../../../sdks/blood" } }
+        Dep { name: "mxr_sdk", source: .Path { path: "../../../sdks/blood" }, allow_ffi: true }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]

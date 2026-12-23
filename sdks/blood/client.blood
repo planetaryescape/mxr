@@ -1,5 +1,7 @@
 namespace mxr_sdk
 
+priv const OWN_HOST_TIMEOUT_MS: u64 = 2000u64
+
 pub struct ConnectOptions {
     pub target: DaemonTarget
     pub client_kind: ClientKind = .Human
@@ -10,7 +12,11 @@ pub struct ConnectOptions {
 }
 
 pub fn ConnectOptions.for_target(move target: DaemonTarget) -> ConnectOptions {
-    ConnectOptions { target: move target }
+    let ws = target.workspace.clone()
+    ConnectOptions {
+        target: move target
+        expected_workspace: move ws
+    }
 }
 
 pub linear struct Client {
@@ -20,14 +26,14 @@ pub linear struct Client {
     pub local_reads_only: bool
     pub expected_workspace: Option<WorkspacePin>
     pub identity: DaemonIdentity
-    priv fd: Option<std.os.Fd>
+    priv stream: Option<TransportStream>
     priv next_id: u64
     priv buffered_events: Vec<DaemonEvent>
 }
 
-priv fn close_opt_fd(move opt: Option<std.os.Fd>) needs { std.sys.Net } {
-    if move opt is .Some(fd) {
-        std.sys.Net.close_quiet(move fd)
+priv fn close_opt_stream(move opt: Option<TransportStream>) needs { std.sys.Net, Tls } {
+    if move opt is .Some(s) {
+        s.close()
     }
 }
 
@@ -61,18 +67,18 @@ priv fn map_daemon_error(
 }
 
 priv fn exchange_once(
-    fd: std.os.Fd,
+    mut stream: TransportStream,
     id: u64,
     source: ClientKind,
     expected_workspace: Option<WorkspacePin>,
     request_fields: str,
     timeout_ms: u64,
     mut buffered_events: Vec<DaemonEvent>,
-) -> Result<Vec<u8>, MxrError> needs { std.sys.Net, std.sys.Poll } {
+) -> Result<Vec<u8>, MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
     let payload = encode_ipc_request(id, source, expected_workspace, request_fields)
-    write_frame_fd(fd, payload.view_of(), timeout_ms)?
+    write_stream_frame(mut stream, payload.view_of(), timeout_ms)?
     loop {
-        let raw = read_frame_fd(fd, timeout_ms)?
+        let raw = read_stream_frame(mut stream, timeout_ms)?
         match decode_ipc_frame(move raw)? {
             .Event { event } => {
                 buffered_events.push(move event)
@@ -108,8 +114,8 @@ priv fn exchange_once(
     }
 }
 
-priv fn handshake_connection(
-    fd: std.os.Fd,
+priv fn handshake_local_stream(
+    mut stream: TransportStream,
     target: DaemonTarget,
     client_kind: ClientKind,
     timeout_ms: u64,
@@ -118,13 +124,13 @@ priv fn handshake_connection(
     verify_workspace: bool,
     mut next_id: u64,
     mut buffered_events: Vec<DaemonEvent>,
-) -> Result<DaemonIdentity, MxrError> needs { std.sys.Net, std.sys.Poll } {
+) -> Result<DaemonIdentity, MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
     if target.addr is .Tcp { .. } {
         if target.token is .Some(tok) && !tok.is_empty() {
             let auth_id = next_id
             next_id += 1
-            let auth_raw = exchange_once(
-                fd,
+            let _ = exchange_once(
+                mut stream,
                 auth_id,
                 client_kind,
                 .None,
@@ -132,14 +138,13 @@ priv fn handshake_connection(
                 timeout_ms,
                 mut buffered_events,
             )?
-            let _ = auth_raw
         }
     }
 
     let decl_id = next_id
     next_id += 1
     match exchange_once(
-        fd,
+        mut stream,
         decl_id,
         client_kind,
         .None,
@@ -162,7 +167,7 @@ priv fn handshake_connection(
     let ident_id = next_id
     next_id += 1
     let ident_res: Result<DaemonIdentity, MxrError> = match exchange_once(
-        fd,
+        mut stream,
         ident_id,
         client_kind,
         .None,
@@ -175,7 +180,7 @@ priv fn handshake_connection(
             let st_id = next_id
             next_id += 1
             let st_raw = exchange_once(
-                fd,
+                mut stream,
                 st_id,
                 client_kind,
                 .None,
@@ -207,7 +212,7 @@ priv fn handshake_connection(
             let ws_id = next_id
             next_id += 1
             let ws_raw = exchange_once(
-                fd,
+                mut stream,
                 ws_id,
                 client_kind,
                 .None,
@@ -230,7 +235,7 @@ priv fn handshake_connection(
         let lr_id = next_id
         next_id += 1
         let _ = exchange_once(
-            fd,
+            mut stream,
             lr_id,
             client_kind,
             .None,
@@ -243,13 +248,250 @@ priv fn handshake_connection(
     .Ok(move identity)
 }
 
-pub fn connect_with(move opts: ConnectOptions) -> Result<Client, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
-    let fd = dial_target(opts.target, opts.timeout_ms)?
+priv fn handshake_remote_stream(
+    mut stream: TransportStream,
+    registration: PairedRemoteRegistration,
+    client_kind: ClientKind,
+    timeout_ms: u64,
+    local_reads_only: bool,
+    expected_workspace: Option<WorkspacePin>,
+    mut next_id: u64,
+    mut buffered_events: Vec<DaemonEvent>,
+) -> Result<(DaemonIdentity, WorkspacePin), MxrError> needs { std.sys.Net, std.sys.Poll, Tls } {
+    let decl_id = next_id
+    next_id += 1
+    match exchange_once(
+        mut stream,
+        decl_id,
+        client_kind,
+        .None,
+        encode_declare_client_fields(client_kind, IPC_PROTOCOL_VERSION),
+        timeout_ms,
+        mut buffered_events,
+    ) {
+        .Ok(_) => {}
+        .Err(.Daemon { kind: .Unsupported, message, .. }) => {
+            return .Err(.IncompatibleProtocol {
+                local_min: MIN_COMPATIBLE_IPC_PROTOCOL_VERSION
+                local_current: IPC_PROTOCOL_VERSION
+                remote: 0u32
+                message: move message
+            })
+        }
+        .Err(err) => return .Err(move err)
+    }
+
+    let ready_id = next_id
+    next_id += 1
+    let ready_raw = exchange_once(
+        mut stream,
+        ready_id,
+        client_kind,
+        .None,
+        "\"cmd\":\"GetRemoteReady\"",
+        timeout_ms,
+        mut buffered_events,
+    )?
+    let ready = decode_remote_ready_frame(ready_raw.view_of())?
+    let remote_min = ready.min_protocol_version ?? ready.protocol_version
+    if !is_protocol_compatible(
+        IPC_PROTOCOL_VERSION,
+        MIN_COMPATIBLE_IPC_PROTOCOL_VERSION,
+        ready.protocol_version,
+        remote_min,
+    ) {
+        return .Err(.IncompatibleProtocol {
+            local_min: MIN_COMPATIBLE_IPC_PROTOCOL_VERSION
+            local_current: IPC_PROTOCOL_VERSION
+            remote: ready.protocol_version
+            message: "Remote daemon protocol ${ready.protocol_version} is incompatible with mxr_sdk (${MIN_COMPATIBLE_IPC_PROTOCOL_VERSION}..=${IPC_PROTOCOL_VERSION})."
+        })
+    }
+
+    if !registration.host_id.is_empty() && !ready.host_id.is_empty() && ready.host_id != registration.host_id {
+        return .Err(.WorkspaceConflict {
+            message: "Remote host '${ready.host_id}' does not match paired host '${registration.host_id}'."
+            expected: WorkspacePin {
+                workspace_id: registration.workspace_id.clone()
+                recovery_generation: registration.recovery_generation.clone()
+            }
+            actual: .Some(ready.workspace.clone())
+        })
+    }
+
+    let expected_ws: Option<WorkspacePin> = match expected_workspace {
+        .Some(ws) => if ws.workspace_id.is_empty() { .None } else { .Some(ws.clone()) }
+        .None => if registration.workspace_id.is_empty() {
+            .None
+        } else {
+            .Some(WorkspacePin {
+                workspace_id: registration.workspace_id.clone()
+                recovery_generation: registration.recovery_generation.clone()
+            })
+        }
+    }
+    if expected_ws is .Some(exp) && ready.workspace != exp {
+        return .Err(.WorkspaceConflict {
+            message: "Remote workspace '${ready.workspace.workspace_id}' does not match expected '${exp.workspace_id}'."
+            expected: move exp
+            actual: .Some(ready.workspace.clone())
+        })
+    }
+
+    if local_reads_only {
+        let lr_id = next_id
+        next_id += 1
+        let _ = exchange_once(
+            mut stream,
+            lr_id,
+            client_kind,
+            .None,
+            "\"cmd\":\"RestrictToLocalReads\"",
+            timeout_ms,
+            mut buffered_events,
+        )?
+    }
+
+    let identity = DaemonIdentity {
+        protocol_version: ready.protocol_version
+        daemon_version: ""
+        daemon_build_id: move ready.boot_id
+        daemon_pid: 0u32
+    }
+    .Ok((move identity, move ready.workspace))
+}
+
+priv fn try_own_host_unix(
+    unix_path: str,
+    registration: PairedRemoteRegistration,
+    client_kind: ClientKind,
+    local_reads_only: bool,
+    mut next_id: u64,
+    mut buffered_events: Vec<DaemonEvent>,
+) -> Option<(TransportStream, DaemonIdentity, WorkspacePin)> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
+    if registration.host_id.is_empty() || registration.workspace_id.is_empty() {
+        return .None
+    }
+    let .Ok(stream) = dial_unix_stream(unix_path) else {
+        return .None
+    }
+    let expected = WorkspacePin {
+        workspace_id: registration.workspace_id.clone()
+        recovery_generation: registration.recovery_generation.clone()
+    }
+    let target = DaemonTarget.unix(unix_path.clone())
+    match handshake_local_stream(
+        mut stream,
+        target,
+        client_kind,
+        OWN_HOST_TIMEOUT_MS,
+        local_reads_only,
+        .Some(expected.clone()),
+        true,
+        mut next_id,
+        mut buffered_events,
+    ) {
+        .Ok(identity) => .Some((move stream, move identity, move expected))
+        .Err(_) => {
+            stream.close()
+            .None
+        }
+    }
+}
+
+priv fn open_connected_stream(
+    target: DaemonTarget,
+    client_kind: ClientKind,
+    timeout_ms: u64,
+    local_reads_only: bool,
+    expected_workspace: Option<WorkspacePin>,
+    verify_workspace: bool,
+    mut next_id: u64,
+    mut buffered_events: Vec<DaemonEvent>,
+) -> Result<(TransportStream, DaemonIdentity, Option<WorkspacePin>), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
+    match target.addr {
+        .PairedRemote { registration, local_unix_fallback } => {
+            if local_unix_fallback is .Some(unix_path) && !unix_path.is_empty() {
+                let own_opt = try_own_host_unix(
+                    unix_path,
+                    registration,
+                    client_kind,
+                    local_reads_only,
+                    mut next_id,
+                    mut buffered_events,
+                )
+                match move own_opt {
+                    .Some((own_stream, own_ident, own_ws)) => {
+                        return .Ok((move own_stream, move own_ident, .Some(move own_ws)))
+                    }
+                    .None => {}
+                }
+            }
+            let stream = dial_stream(target, timeout_ms)?
+            match handshake_remote_stream(
+                mut stream,
+                registration,
+                client_kind,
+                timeout_ms,
+                local_reads_only,
+                expected_workspace,
+                mut next_id,
+                mut buffered_events,
+            ) {
+                .Ok(pair) => .Ok((move stream, move pair.0, .Some(move pair.1)))
+                .Err(err) => {
+                    stream.close()
+                    .Err(move err)
+                }
+            }
+        }
+        .WsLoopback { registration, .. } => {
+            let stream = dial_stream(target, timeout_ms)?
+            match handshake_remote_stream(
+                mut stream,
+                registration,
+                client_kind,
+                timeout_ms,
+                local_reads_only,
+                expected_workspace,
+                mut next_id,
+                mut buffered_events,
+            ) {
+                .Ok(pair) => .Ok((move stream, move pair.0, .Some(move pair.1)))
+                .Err(err) => {
+                    stream.close()
+                    .Err(move err)
+                }
+            }
+        }
+        _ => {
+            let stream = dial_stream(target, timeout_ms)?
+            match handshake_local_stream(
+                mut stream,
+                target,
+                client_kind,
+                timeout_ms,
+                local_reads_only,
+                expected_workspace,
+                verify_workspace,
+                mut next_id,
+                mut buffered_events,
+            ) {
+                .Ok(identity) => .Ok((move stream, move identity, expected_workspace.clone()))
+                .Err(err) => {
+                    stream.close()
+                    .Err(move err)
+                }
+            }
+        }
+    }
+}
+
+pub fn connect_with(move opts: ConnectOptions) -> Result<Client, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let next_id: u64 = 1
     let buffered: Vec<DaemonEvent> = []
     let verify_ws = opts.verify_workspace_on_connect || opts.expected_workspace is .Some(_)
-    let handshake = handshake_connection(
-        fd,
+    let opened = open_connected_stream(
         opts.target,
         opts.client_kind,
         opts.timeout_ms,
@@ -258,38 +500,32 @@ pub fn connect_with(move opts: ConnectOptions) -> Result<Client, MxrError> needs
         verify_ws,
         mut next_id,
         mut buffered,
-    )
-    match move handshake {
-        .Ok(identity) => .Ok(Client {
-            target: move opts.target
-            client_kind: opts.client_kind
-            timeout_ms: opts.timeout_ms
-            local_reads_only: opts.local_reads_only
-            expected_workspace: move opts.expected_workspace
-            identity: move identity
-            fd: .Some(move fd)
-            next_id: next_id
-            buffered_events: move buffered
-        })
-        .Err(err) => {
-            std.sys.Net.close_quiet(move fd)
-            .Err(move err)
-        }
-    }
+    )?
+    .Ok(Client {
+        target: move opts.target
+        client_kind: opts.client_kind
+        timeout_ms: opts.timeout_ms
+        local_reads_only: opts.local_reads_only
+        expected_workspace: move opened.2
+        identity: move opened.1
+        stream: .Some(move opened.0)
+        next_id: next_id
+        buffered_events: move buffered
+    })
 }
 
-pub fn connect(instance_override: Option<str>) -> Result<Client, MxrError> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn connect(instance_override: Option<str>) -> Result<Client, MxrError> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let target = discover_target(instance_override)?
     connect_with(ConnectOptions.for_target(move target))
 }
 
-pub fn connect_unix(move socket_path: str) -> Result<Client, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn connect_unix(move socket_path: str) -> Result<Client, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     connect_with(ConnectOptions.for_target(DaemonTarget.unix(move socket_path)))
 }
 
-pub fn Client.close(move c: Client) needs { std.sys.Net } {
-    let Client { fd, .. } = move c
-    close_opt_fd(move fd)
+pub fn Client.close(move c: Client) needs { std.sys.Net, Tls } {
+    let Client { stream, .. } = move c
+    close_opt_stream(move stream)
 }
 
 priv fn pop_front_event(mut events: Vec<DaemonEvent>) -> Option<DaemonEvent> {
@@ -302,13 +538,13 @@ priv fn pop_front_event(mut events: Vec<DaemonEvent>) -> Option<DaemonEvent> {
     move ev
 }
 
-pub fn Client.disconnect(mut c: Client) needs { std.sys.Net } {
-    let old = std.mem.replace(mut c.fd, .None)
-    close_opt_fd(move old)
+pub fn Client.disconnect(mut c: Client) needs { std.sys.Net, Tls } {
+    let old = std.mem.replace(mut c.stream, .None)
+    close_opt_stream(move old)
 }
 
 pub fn Client.is_connected(c: Client) -> bool {
-    c.fd is .Some(_)
+    c.stream is .Some(_)
 }
 
 pub fn Client.set_expected_workspace(mut c: Client, move workspace: Option<WorkspacePin>) {
@@ -319,7 +555,7 @@ pub fn Client.drain_events(mut c: Client) -> Vec<DaemonEvent> {
     std.mem.take(mut c.buffered_events)
 }
 
-pub fn Client.open_event_stream(c: Client) -> Result<Client, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.open_event_stream(c: Client) -> Result<Client, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     connect_with(ConnectOptions {
         target: c.target.clone()
         client_kind: c.client_kind
@@ -330,12 +566,10 @@ pub fn Client.open_event_stream(c: Client) -> Result<Client, MxrError> needs { s
     })
 }
 
-pub fn Client.reconnect(mut c: Client) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.reconnect(mut c: Client) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     c.disconnect()
-    let fd = dial_target(c.target, c.timeout_ms)?
     let verify_ws = c.expected_workspace is .Some(_)
-    match handshake_connection(
-        fd,
+    let opened = open_connected_stream(
         c.target,
         c.client_kind,
         c.timeout_ms,
@@ -344,30 +578,26 @@ pub fn Client.reconnect(mut c: Client) -> Result<(), MxrError> needs { std.sys.N
         verify_ws,
         mut c.next_id,
         mut c.buffered_events,
-    ) {
-        .Ok(identity) => {
-            c.identity = move identity
-            let prev = std.mem.replace(mut c.fd, .Some(move fd))
-            close_opt_fd(move prev)
-            .Ok(())
-        }
-        .Err(err) => {
-            std.sys.Net.close_quiet(move fd)
-            .Err(move err)
-        }
+    )?
+    c.identity = move opened.1
+    if opened.2 is .Some(ws) {
+        c.expected_workspace = .Some(move ws)
     }
+    let prev = std.mem.replace(mut c.stream, .Some(move opened.0))
+    close_opt_stream(move prev)
+    .Ok(())
 }
 
 priv fn Client.call_raw(
     mut c: Client,
     request_fields: str,
     safe_read: bool,
-) -> Result<Vec<u8>, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+) -> Result<Vec<u8>, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let max_attempts: u64 = if safe_read { 2u64 } else { 1u64 }
     let attempt: u64 = 0
     loop {
         attempt += 1
-        if c.fd is .None {
+        if c.stream is .None {
             match c.reconnect() {
                 .Ok(_) => {}
                 .Err(err) => {
@@ -380,12 +610,12 @@ priv fn Client.call_raw(
         }
         let req_id = c.next_id
         c.next_id += 1
-        let taken = std.mem.replace(mut c.fd, .None)
-        let .Some(fd) = move taken else {
-            return .Err(.Closed { message: "Client socket is not open." })
+        let taken = std.mem.replace(mut c.stream, .None)
+        let .Some(stream) = move taken else {
+            return .Err(.Closed { message: "Client connection is not open." })
         }
         let res = exchange_once(
-            fd,
+            mut stream,
             req_id,
             c.client_kind,
             c.expected_workspace,
@@ -395,8 +625,8 @@ priv fn Client.call_raw(
         )
         match move res {
             .Ok(raw) => {
-                let prev = std.mem.replace(mut c.fd, .Some(move fd))
-                close_opt_fd(move prev)
+                let prev = std.mem.replace(mut c.stream, .Some(move stream))
+                close_opt_stream(move prev)
                 return .Ok(move raw)
             }
             .Err(err) => {
@@ -410,10 +640,10 @@ priv fn Client.call_raw(
                     _ => false
                 }
                 if drop_conn {
-                    std.sys.Net.close_quiet(move fd)
+                    stream.close()
                 } else {
-                    let prev = std.mem.replace(mut c.fd, .Some(move fd))
-                    close_opt_fd(move prev)
+                    let prev = std.mem.replace(mut c.stream, .Some(move stream))
+                    close_opt_stream(move prev)
                 }
                 if safe_read && attempt < max_attempts && err.is_retryable() {
                     continue
@@ -424,27 +654,27 @@ priv fn Client.call_raw(
     }
 }
 
-pub fn Client.poll_event(mut c: Client, timeout_ms: u64) -> Result<Option<DaemonEvent>, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.poll_event(mut c: Client, timeout_ms: u64) -> Result<Option<DaemonEvent>, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if pop_front_event(mut c.buffered_events) is .Some(ev) {
         return .Ok(.Some(move ev))
     }
-    if c.fd is .None {
+    if c.stream is .None {
         c.reconnect()?
     }
-    let taken = std.mem.replace(mut c.fd, .None)
-    let .Some(fd) = move taken else {
-        return .Err(.Closed { message: "Client socket is not open." })
+    let taken = std.mem.replace(mut c.stream, .None)
+    let .Some(stream) = move taken else {
+        return .Err(.Closed { message: "Client connection is not open." })
     }
-    let read_res = try_read_frame_fd(fd, timeout_ms)
+    let read_res = try_read_stream_frame(mut stream, timeout_ms)
     match move read_res {
         .Ok(.None) => {
-            let prev = std.mem.replace(mut c.fd, .Some(move fd))
-            close_opt_fd(move prev)
+            let prev = std.mem.replace(mut c.stream, .Some(move stream))
+            close_opt_stream(move prev)
             .Ok(.None)
         }
         .Ok(.Some(raw)) => {
-            let prev = std.mem.replace(mut c.fd, .Some(move fd))
-            close_opt_fd(move prev)
+            let prev = std.mem.replace(mut c.stream, .Some(move stream))
+            close_opt_stream(move prev)
             match decode_ipc_frame(move raw)? {
                 .Event { event } => .Ok(.Some(move event))
                 .ResponseOk { id, .. } => .Err(.UnexpectedFrame { frame_id: id, expected_id: 0, is_response: true })
@@ -453,27 +683,27 @@ pub fn Client.poll_event(mut c: Client, timeout_ms: u64) -> Result<Option<Daemon
             }
         }
         .Err(err) => {
-            std.sys.Net.close_quiet(move fd)
+            stream.close()
             .Err(move err)
         }
     }
 }
 
-pub fn Client.next_event(mut c: Client) -> Result<DaemonEvent, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.next_event(mut c: Client) -> Result<DaemonEvent, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if pop_front_event(mut c.buffered_events) is .Some(ev) {
         return .Ok(move ev)
     }
-    if c.fd is .None {
+    if c.stream is .None {
         c.reconnect()?
     }
-    let taken = std.mem.replace(mut c.fd, .None)
-    let .Some(fd) = move taken else {
-        return .Err(.Closed { message: "Client socket is not open." })
+    let taken = std.mem.replace(mut c.stream, .None)
+    let .Some(stream) = move taken else {
+        return .Err(.Closed { message: "Client connection is not open." })
     }
-    match read_frame_fd(fd, c.timeout_ms) {
+    match read_stream_frame(mut stream, c.timeout_ms) {
         .Ok(raw) => {
-            let prev = std.mem.replace(mut c.fd, .Some(move fd))
-            close_opt_fd(move prev)
+            let prev = std.mem.replace(mut c.stream, .Some(move stream))
+            close_opt_stream(move prev)
             match decode_ipc_frame(move raw)? {
                 .Event { event } => .Ok(move event)
                 .ResponseOk { id, .. } => .Err(.UnexpectedFrame { frame_id: id, expected_id: 0, is_response: true })
@@ -482,39 +712,39 @@ pub fn Client.next_event(mut c: Client) -> Result<DaemonEvent, MxrError> needs {
             }
         }
         .Err(err) => {
-            std.sys.Net.close_quiet(move fd)
+            stream.close()
             .Err(move err)
         }
     }
 }
 
-pub fn Client.ping(mut c: Client) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.ping(mut c: Client) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let _ = c.call_raw("\"cmd\":\"Ping\"", true)?
     .Ok(())
 }
 
-pub fn Client.daemon_identity(mut c: Client) -> Result<DaemonIdentity, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.daemon_identity(mut c: Client) -> Result<DaemonIdentity, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let raw = c.call_raw("\"cmd\":\"GetDaemonIdentity\"", true)?
     decode_daemon_identity_frame(raw.view_of())
 }
 
-pub fn Client.status(mut c: Client) -> Result<DaemonStatus, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.status(mut c: Client) -> Result<DaemonStatus, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let raw = c.call_raw("\"cmd\":\"GetStatus\"", true)?
     decode_status_frame(raw.view_of())
 }
 
-pub fn Client.workspace(mut c: Client) -> Result<WorkspacePin, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.workspace(mut c: Client) -> Result<WorkspacePin, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let raw = c.call_raw("\"cmd\":\"GetArchiveWorkspace\"", true)?
     decode_workspace_frame(raw.view_of())
 }
 
-pub fn Client.pin_workspace(mut c: Client) -> Result<WorkspacePin, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.pin_workspace(mut c: Client) -> Result<WorkspacePin, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let ws = c.workspace()?
     c.expected_workspace = .Some(ws.clone())
     .Ok(move ws)
 }
 
-pub fn Client.verify_workspace(mut c: Client, expected: WorkspacePin) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.verify_workspace(mut c: Client, expected: WorkspacePin) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let actual = c.workspace()?
     if actual != expected {
         return .Err(.WorkspaceConflict {
@@ -526,7 +756,7 @@ pub fn Client.verify_workspace(mut c: Client, expected: WorkspacePin) -> Result<
     .Ok(())
 }
 
-pub fn Client.list_accounts(mut c: Client) -> Result<Vec<AccountSummary>, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.list_accounts(mut c: Client) -> Result<Vec<AccountSummary>, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let raw = c.call_raw("\"cmd\":\"ListAccounts\"", true)?
     decode_accounts_frame(raw.view_of())
 }
@@ -537,12 +767,12 @@ pub fn Client.search(
     limit: u32,
     offset: u32,
     account_id: Option<str>,
-) -> Result<SearchPage, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+) -> Result<SearchPage, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let raw = c.call_raw(encode_search_fields(query, limit, offset, account_id), true)?
     decode_search_frame(raw.view_of())
 }
 
-pub fn Client.get_thread(mut c: Client, thread_id: str) -> Result<ThreadDetail, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.get_thread(mut c: Client, thread_id: str) -> Result<ThreadDetail, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if thread_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "thread_id must not be empty." })
     }
@@ -550,7 +780,7 @@ pub fn Client.get_thread(mut c: Client, thread_id: str) -> Result<ThreadDetail, 
     decode_thread_frame(raw.view_of())
 }
 
-pub fn Client.get_message_body(mut c: Client, message_id: str) -> Result<MessageBody, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.get_message_body(mut c: Client, message_id: str) -> Result<MessageBody, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "message_id must not be empty." })
     }
@@ -558,7 +788,7 @@ pub fn Client.get_message_body(mut c: Client, message_id: str) -> Result<Message
     decode_body_frame(raw.view_of())
 }
 
-pub fn Client.list_drafts(mut c: Client) -> Result<Vec<DraftSummary>, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.list_drafts(mut c: Client) -> Result<Vec<DraftSummary>, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let raw = c.call_raw("\"cmd\":\"ListDrafts\"", true)?
     decode_drafts_frame(raw.view_of())
 }
@@ -567,7 +797,7 @@ pub fn Client.get_todo_runway(
     mut c: Client,
     account_id: Option<str>,
     mark_seen: bool,
-) -> Result<TodoRunway, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+) -> Result<TodoRunway, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let raw = c.call_raw(encode_get_todo_runway_fields(account_id, mark_seen), !mark_seen)?
     decode_todo_runway_frame(raw.view_of())
 }
@@ -577,7 +807,7 @@ pub fn Client.set_todo_state(
     todo_ids: Vec<str>,
     action: TodoStateAction,
     dry_run: bool,
-) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if todo_ids.is_empty() {
         return .Err(.InvalidInput { message: "todo_ids must not be empty." })
     }
@@ -590,7 +820,7 @@ pub fn Client.schedule_todo(
     todo_id: str,
     when: Option<str>,
     dry_run: bool,
-) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if todo_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "todo_id must not be empty." })
     }
@@ -603,7 +833,7 @@ pub fn Client.update_todo(
     todo_id: str,
     edits: Vec<TodoEdit>,
     dry_run: bool,
-) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if todo_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "todo_id must not be empty." })
     }
@@ -620,7 +850,7 @@ pub fn Client.correct_todo(
     reason: TodoCorrectionReason,
     edits: Vec<TodoEdit>,
     dry_run: bool,
-) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if todo_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "todo_id must not be empty." })
     }
@@ -635,7 +865,7 @@ pub fn Client.create_todo(
     kind: Option<str>,
     due: Option<str>,
     dry_run: bool,
-) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+) -> Result<TodoChange, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "message_id must not be empty." })
     }
@@ -646,12 +876,12 @@ pub fn Client.create_todo(
     decode_todo_change_frame(raw.view_of())
 }
 
-pub fn Client.get_now(mut c: Client, account_id: Option<str>) -> Result<NowSummary, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.get_now(mut c: Client, account_id: Option<str>) -> Result<NowSummary, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let raw = c.call_raw(encode_get_now_fields(account_id), true)?
     decode_now_frame(raw.view_of())
 }
 
-pub fn Client.archive_messages(mut c: Client, message_ids: Vec<str>) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.archive_messages(mut c: Client, message_ids: Vec<str>) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_ids.is_empty() {
         return .Err(.InvalidInput { message: "message_ids must not be empty." })
     }
@@ -659,7 +889,7 @@ pub fn Client.archive_messages(mut c: Client, message_ids: Vec<str>) -> Result<M
     decode_mutation_result_frame(raw.view_of())
 }
 
-pub fn Client.read_and_archive_messages(mut c: Client, message_ids: Vec<str>) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.read_and_archive_messages(mut c: Client, message_ids: Vec<str>) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_ids.is_empty() {
         return .Err(.InvalidInput { message: "message_ids must not be empty." })
     }
@@ -667,7 +897,7 @@ pub fn Client.read_and_archive_messages(mut c: Client, message_ids: Vec<str>) ->
     decode_mutation_result_frame(raw.view_of())
 }
 
-pub fn Client.trash_messages(mut c: Client, message_ids: Vec<str>) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.trash_messages(mut c: Client, message_ids: Vec<str>) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_ids.is_empty() {
         return .Err(.InvalidInput { message: "message_ids must not be empty." })
     }
@@ -675,7 +905,7 @@ pub fn Client.trash_messages(mut c: Client, message_ids: Vec<str>) -> Result<Mut
     decode_mutation_result_frame(raw.view_of())
 }
 
-pub fn Client.set_messages_read(mut c: Client, message_ids: Vec<str>, read: bool) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.set_messages_read(mut c: Client, message_ids: Vec<str>, read: bool) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_ids.is_empty() {
         return .Err(.InvalidInput { message: "message_ids must not be empty." })
     }
@@ -683,7 +913,7 @@ pub fn Client.set_messages_read(mut c: Client, message_ids: Vec<str>, read: bool
     decode_mutation_result_frame(raw.view_of())
 }
 
-pub fn Client.set_messages_starred(mut c: Client, message_ids: Vec<str>, starred: bool) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.set_messages_starred(mut c: Client, message_ids: Vec<str>, starred: bool) -> Result<MutationResult, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_ids.is_empty() {
         return .Err(.InvalidInput { message: "message_ids must not be empty." })
     }
@@ -691,7 +921,7 @@ pub fn Client.set_messages_starred(mut c: Client, message_ids: Vec<str>, starred
     decode_mutation_result_frame(raw.view_of())
 }
 
-pub fn Client.undo_mutation(mut c: Client, mutation_id: str) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.undo_mutation(mut c: Client, mutation_id: str) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if mutation_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "mutation_id must not be empty." })
     }
@@ -699,7 +929,7 @@ pub fn Client.undo_mutation(mut c: Client, mutation_id: str) -> Result<(), MxrEr
     .Ok(())
 }
 
-pub fn Client.resolve_time(mut c: Client, input: str) -> Result<ResolvedTime, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.resolve_time(mut c: Client, input: str) -> Result<ResolvedTime, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if input.trim().is_empty() {
         return .Err(.InvalidInput { message: "input must not be empty." })
     }
@@ -707,7 +937,7 @@ pub fn Client.resolve_time(mut c: Client, input: str) -> Result<ResolvedTime, Mx
     decode_resolved_time_frame(raw.view_of())
 }
 
-pub fn Client.snooze_message(mut c: Client, message_id: str, wake_at: str) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.snooze_message(mut c: Client, message_id: str, wake_at: str) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "message_id must not be empty." })
     }
@@ -718,13 +948,13 @@ pub fn Client.snooze_message(mut c: Client, message_id: str, wake_at: str) -> Re
     .Ok(())
 }
 
-pub fn Client.snooze_message_phrase(mut c: Client, message_id: str, phrase: str) -> Result<ResolvedTime, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.snooze_message_phrase(mut c: Client, message_id: str, phrase: str) -> Result<ResolvedTime, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     let resolved = c.resolve_time(phrase)?
     c.snooze_message(message_id, resolved.at)?
     .Ok(move resolved)
 }
 
-pub fn Client.unsnooze_message(mut c: Client, message_id: str) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub fn Client.unsnooze_message(mut c: Client, message_id: str) -> Result<(), MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "message_id must not be empty." })
     }
@@ -737,7 +967,7 @@ pub fn Client.move_message(
     message_id: str,
     mode: MailMode,
     options: MoveMessageOptions,
-) -> Result<MoveOutcome, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix } {
+) -> Result<MoveOutcome, MxrError> needs { std.sys.Net, std.sys.Poll, std.sys.Unix, Tls } {
     if message_id.trim().is_empty() {
         return .Err(.InvalidInput { message: "message_id must not be empty." })
     }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.371](https://github.com/planetaryescape/mxr/compare/v0.6.370...v0.6.371) (2026-12-23)
+
+
+### Bug Fixes
+
+* **homebrew:** remove redundant version and use SPDX any_of license ([#1401](https://github.com/planetaryescape/mxr/issues/1401)) ([14c816c](https://github.com/planetaryescape/mxr/commit/14c816ce23b842987e366e24321e1bce17fe73ea))
+
 ## [0.6.370](https://github.com/planetaryescape/mxr/compare/v0.6.369...v0.6.370) (2026-12-23)
 
 

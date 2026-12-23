@@ -2,6 +2,6 @@ Package {
     name: "mxr_sdk_live_test"
     entry: "mxr_sdk_live_test.main"
     deps: [
-        Dep { name: "mxr_sdk", source: .Path { path: ".." } }
+        Dep { name: "mxr_sdk", source: .Path { path: ".." }, allow_ffi: true }
     ]
 }

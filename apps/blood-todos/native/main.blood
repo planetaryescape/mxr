@@ -99,8 +99,8 @@ priv fn send_actions(
     }
 }
 
-priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks, ui.WindowHost } {
-    let mxr_bin = resolve_mxr_bin()
+priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks, ui.WindowHost } {
+    let daemon_target = mxr_sdk.discover_target(.None)
     let sound_dir = prepare_sound_bank()
     let req_ch = std.sync.Channel.new<todos_shared.HostAction>(64u64)
     let resp_ch = std.sync.Channel.new<todos_shared.HostEvent>(64u64)
@@ -109,13 +109,17 @@ priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process,
     let exit_code: u8 = 0u8
     scope {
         let worker = fork {
-            let worker_bin = mxr_bin.clone()
+            let worker_target = daemon_target.clone()
+            let client_slot: Option<mxr_sdk.Client> = .None
             loop {
                 let act = try { req_ch.recv()? } catch {
                     std.sync.ChannelClosed { .. } => break
                 }
-                let ev = execute_action(worker_bin, move act)
+                let ev = execute_action(worker_target, mut client_slot, move act)
                 let _ = resp_ch.try_send(move ev)
+            }
+            if move client_slot is .Some(c) {
+                c.close()
             }
         }
 

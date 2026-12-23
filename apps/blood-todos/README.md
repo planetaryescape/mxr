@@ -5,7 +5,7 @@ Email To-Dos builds a native macOS app and a browser app from one shared Blood U
 ## One shared Blood module powers both platforms
 
 - [shared/](shared/) defines the to-do and important email state, JSON parsers, filtering, two-step dismiss confirmation, and `ui.View` layout.
-- [native/](native/) wraps the shared UI with `ui.app.Runner` for a Metal macOS window and calls the paired `mxr` CLI on a background task.
+- [native/](native/) wraps the shared UI with `ui.app.Runner` for a Metal macOS window and speaks direct daemon IPC through [mxr_sdk](../../sdks/blood/README.md) on a background task.
 - [web/](web/) wraps the same shared UI with `ui.web.Surface` and compiles to WebAssembly with zero Wasm imports.
 - [web-host/](web-host/) serves the compiled `surface.wasm` bundle with Blood's browser host and proxies to-do actions to the local `mxr` CLI over `127.0.0.1`.
 
@@ -14,7 +14,7 @@ Email To-Dos builds a native macOS app and a browser app from one shared Blood U
 - macOS 15 or newer on Apple Silicon with Xcode Command Line Tools 16.3 or newer.
 - Blood `0.0.19` in `PATH` (`$HOME/.blood/bin`).
 - LLD 23 (`wasm-ld` from `brew install lld`) for WebAssembly linking.
-- A configured `mxr` CLI in `PATH` or at `/opt/homebrew/bin/mxr`.
+- A running local `mxr` daemon for the native macOS app, and an `mxr` CLI in `PATH` or at `/opt/homebrew/bin/mxr` for `web-host`.
 
 ## Build and run
 

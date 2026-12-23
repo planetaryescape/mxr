@@ -1,0 +1,4 @@
+Package {
+    name: "mxr_sdk"
+    version: "0.1.0"
+}

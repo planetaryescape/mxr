@@ -13,7 +13,7 @@ Every SDK uses the same package name in the convention of its language.
 | [rust/](rust/README.md) | `mxr-sdk` | Active | IPC (UDS, TCP, stdio, paired WSS) | crates.io |
 | [typescript/](typescript/README.md) | `mxr-sdk` | Active | HTTP + SSE (WebSocket fallback) | npm |
 | `swift/` | `MxrSDK` | Planned | HTTP + SSE, paired remote gateway | SwiftPM |
-| `blood/` | `mxr_sdk` | Planned | IPC and HTTP | Blood |
+| [blood/](blood/README.md) | `mxr_sdk` | Active | IPC (UDS, loopback TCP) | Blood |
 | `conformance/` | Shared fixtures | Planned | Cross-SDK verification | In-repo |
 
 ## Wire transport architecture
@@ -27,15 +27,15 @@ Each SDK selects its transport at compile time or entrypoint time, so callers ca
 
 ## Capability matrix
 
-| Capability | Rust (`sdks/rust`) | TypeScript (`sdks/typescript`) |
-| --- | --- | --- |
-| Typed request and reply API | Yes (`ops` + `Mxr::call`) | Yes (OpenAPI-generated routes) |
-| Live event stream | Yes (`Mxr::events`) | Yes (`events`, `subscribeEvents`) |
-| Reconnect and read retry | Yes (mutations never retry) | Yes (read methods only by default) |
-| Workspace pinning | Yes | Yes (`workspace`, `createWorkspaceTracker`) |
-| Local profile and paired host selection | Yes (`Mxr::connect`) | Yes (`connectMxr` in `mxr-sdk/node`) |
-| In-process test double | Yes (`test-util` feature) | Yes (custom `fetch` or loopback server) |
-| First-party proof apps | TUI, CLI, MCP, web bridge | Web app, desktop app, Raycast extension |
+| Capability | Rust (`sdks/rust`) | TypeScript (`sdks/typescript`) | Blood (`sdks/blood`) |
+| --- | --- | --- | --- |
+| Typed request and reply API | Yes (`ops` + `Mxr::call`) | Yes (OpenAPI-generated routes) | Yes (`mxr_sdk.Client`) |
+| Live event stream | Yes (`Mxr::events`) | Yes (`events`, `subscribeEvents`) | Yes (`poll_event`, `next_event`, `open_event_stream`) |
+| Reconnect and read retry | Yes (mutations never retry) | Yes (read methods only by default) | Yes (safe reads retry once; mutations never retry) |
+| Workspace pinning | Yes | Yes (`workspace`, `createWorkspaceTracker`) | Yes (`pin_workspace`, `expected_workspace`) |
+| Local profile and paired host selection | Yes (`Mxr::connect`) | Yes (`connectMxr` in `mxr-sdk/node`) | Local UDS and TCP discovery (paired remote rejected until audited TLS) |
+| In-process test double | Yes (`test-util` feature) | Yes (custom `fetch` or loopback server) | Mock UDS and loopback TCP servers in `sdk_tests.blood` |
+| First-party proof apps | TUI, CLI, MCP, web bridge | Web app, desktop app, Raycast extension | Native macOS `apps/blood-todos` |
 
 ## Prove a new SDK
 
@@ -55,4 +55,5 @@ scripts/cargo-test --locked -p mxr-sdk
 cargo test -p mxr-sdk --locked --doc --features test-util
 npm --prefix apps/web ci --ignore-scripts
 bash scripts/check-mxr-sdk.sh
+bash scripts/check-blood-sdk.sh
 ```

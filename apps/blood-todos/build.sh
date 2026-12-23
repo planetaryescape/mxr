@@ -2,6 +2,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
+repo_root="$(cd "$here/../.." && pwd)"
 cd "$here"
 
 export PATH="$HOME/.blood/bin:/opt/homebrew/opt/lld/bin:$PATH"
@@ -11,7 +12,7 @@ fi
 
 mkdir -p dist/web
 
-blood pkg lock
+blood pkg lock --offline 2>/dev/null || blood pkg lock
 blood check
 blood test
 
@@ -52,10 +53,14 @@ EOF
 
 blood build todos_web --cdylib --target wasm32-unknown-unknown -o dist/web/surface.wasm
 
-ui_web_js="$(dirname "$(find .blood/pkgs -path '*/js/host.js' -print -quit)")"
-ui_wgsl="$(find .blood/pkgs -path '*/linux/shaders.wgsl.inc' -print -quit)"
+pkgs_dir="$repo_root/.blood/pkgs"
+if [[ ! -d "$pkgs_dir" ]]; then
+    pkgs_dir="$here/.blood/pkgs"
+fi
+ui_web_js="$(dirname "$(find "$pkgs_dir" -path '*/js/host.js' -print -quit)")"
+ui_wgsl="$(find "$pkgs_dir" -path '*/linux/shaders.wgsl.inc' -print -quit)"
 if [[ -z "$ui_web_js" || ! -d "$ui_web_js" || -z "$ui_wgsl" || ! -f "$ui_wgsl" ]]; then
-    printf 'Could not find cached ui.web JS host files under .blood/pkgs\n' >&2
+    printf 'Could not find cached ui.web JS host files under %s\n' "$pkgs_dir" >&2
     exit 1
 fi
 

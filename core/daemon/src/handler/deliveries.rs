@@ -2,10 +2,12 @@ use super::arrival_placement::modes_changed;
 use super::desk::self_matcher;
 use super::HandlerResult;
 use crate::state::AppState;
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Duration, Utc};
 use mail_signs::page_text;
-use mxr_core::id::{AccountId, DeliveryId, MessageId};
-use mxr_core::types::{Envelope, MessageDirection, MessageFlags, UnsubscribeMethod};
+use mxr_core::id::{AccountId, AttachmentId, DeliveryId, MessageId};
+use mxr_core::types::{
+    AttachmentDisposition, Envelope, MessageBody, MessageDirection, MessageFlags, UnsubscribeMethod,
+};
 use mxr_deliveries::dismissal::{matches_dismissal, normalize_subject_template, shape_bits};
 use mxr_deliveries::lifecycle::ApplyOutcome;
 use mxr_deliveries::{detect, extract, lifecycle, Decision, DetectInput, DetectionSource};
@@ -16,6 +18,205 @@ use mxr_store::{Delivery, DeliveryDismissalProfile, DeliveryListFilter};
 use std::collections::HashSet;
 
 const PARCEL_TEXT_MAX: usize = 32_000;
+const SYNC_ATTACHMENT_PREFETCH_LIMIT: u32 = 4;
+const TICK_ATTACHMENT_PREFETCH_LIMIT: u32 = 6;
+const ATTACHMENT_PREFETCH_WINDOW_DAYS: i64 = 90;
+const MAX_ATTACHMENT_FILES: usize = 4;
+const MAX_ATTACHMENT_TEXT_BYTES: usize = 32 * 1024;
+
+pub(crate) async fn prefetch_delivery_attachments(
+    state: &AppState,
+    message_ids: Option<&[MessageId]>,
+    now: DateTime<Utc>,
+) -> Vec<MessageId> {
+    let config = state.config_snapshot();
+    if !config.deliveries_enabled() || !config.records.pdf_prefetch {
+        return Vec::new();
+    }
+    let budget = config.records.pdf_budget_mb.saturating_mul(1024 * 1024);
+    let max_file = config.records.pdf_max_file_mb.saturating_mul(1024 * 1024);
+    let limit = if message_ids.is_some() {
+        SYNC_ATTACHMENT_PREFETCH_LIMIT
+    } else {
+        TICK_ATTACHMENT_PREFETCH_LIMIT
+    };
+    prefetch_delivery_attachments_within(state, message_ids, now, budget, max_file, limit).await
+}
+
+pub(crate) async fn prefetch_delivery_attachments_within(
+    state: &AppState,
+    message_ids: Option<&[MessageId]>,
+    now: DateTime<Utc>,
+    budget: u64,
+    max_file: u64,
+    limit: u32,
+) -> Vec<MessageId> {
+    let used = match state.store.cached_attachments_bytes().await {
+        Ok(bytes) => u64::try_from(bytes).unwrap_or(0),
+        Err(error) => {
+            tracing::warn!(%error, "delivery attachment budget check failed");
+            return Vec::new();
+        }
+    };
+    let mut remaining = budget.saturating_sub(used);
+    if remaining == 0 {
+        return Vec::new();
+    }
+    let since = now - Duration::days(ATTACHMENT_PREFETCH_WINDOW_DAYS);
+    let wanted = match state
+        .store
+        .delivery_attachments_to_fetch(
+            message_ids,
+            since,
+            i64::try_from(max_file).unwrap_or(i64::MAX),
+            limit,
+        )
+        .await
+    {
+        Ok(wanted) => wanted,
+        Err(error) => {
+            tracing::warn!(%error, "delivery attachment prefetch lookup failed");
+            return Vec::new();
+        }
+    };
+    let mut fetched = Vec::new();
+    for item in wanted {
+        let declared = u64::try_from(item.size_bytes).unwrap_or(0);
+        if remaining == 0 || declared > remaining {
+            break;
+        }
+        let Ok(attachment_id) = item.attachment_id.parse::<AttachmentId>() else {
+            continue;
+        };
+        let cap = remaining.min(max_file);
+        match super::materialize_attachment_capped(
+            state,
+            &item.message_id,
+            &attachment_id,
+            Some(cap),
+        )
+        .await
+        {
+            Ok(super::Materialized::Written { bytes, .. }) => {
+                remaining = remaining.saturating_sub(bytes);
+                if !fetched.contains(&item.message_id) {
+                    fetched.push(item.message_id);
+                }
+            }
+            Ok(super::Materialized::TooLarge { bytes }) => {
+                if let Err(error) = state
+                    .store
+                    .set_attachment_size(
+                        &item.attachment_id,
+                        i64::try_from(bytes).unwrap_or(i64::MAX),
+                    )
+                    .await
+                {
+                    tracing::warn!(%error, "recording a delivery attachment's real size failed");
+                }
+            }
+            Err(error) => {
+                tracing::debug!(message = %item.message_id, %error, "delivery attachment prefetch skipped");
+            }
+        }
+    }
+    if !fetched.is_empty() {
+        if let Err(error) = state.semantic.enqueue_ingest_messages(&fetched).await {
+            tracing::warn!(%error, "semantic reindex of prefetched delivery attachments failed to enqueue");
+        }
+        tracing::info!(
+            attachments = fetched.len(),
+            "prefetched candidate delivery attachments"
+        );
+    }
+    fetched
+}
+
+pub(crate) async fn prefetch_and_rescan_attachments(state: &AppState, now: DateTime<Utc>) {
+    let fetched = prefetch_delivery_attachments(state, None, now).await;
+    if !fetched.is_empty() {
+        let _ = scan_messages(state, &fetched).await;
+    }
+}
+
+fn extract_delivery_attachments(body: Option<&MessageBody>) -> Vec<(String, String)> {
+    let Some(body) = body else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut total_bytes = 0usize;
+    for attachment in body
+        .attachments
+        .iter()
+        .filter(|att| att.local_path.is_some() && att.disposition != AttachmentDisposition::Inline)
+        .take(MAX_ATTACHMENT_FILES)
+    {
+        let Some(raw) = mxr_semantic::extract_attachment_text(attachment) else {
+            continue;
+        };
+        let normalized = normalize_attachment_text(&raw);
+        if normalized.is_empty() {
+            continue;
+        }
+        if total_bytes + normalized.len() > MAX_ATTACHMENT_TEXT_BYTES {
+            break;
+        }
+        total_bytes += normalized.len();
+        out.push((attachment.filename.clone(), normalized));
+    }
+    out
+}
+
+fn normalize_attachment_text(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for raw_line in raw.lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty() {
+            if !out.is_empty() && !out.ends_with("\n\n") {
+                out.push('\n');
+            }
+            continue;
+        }
+        let normalized = if trimmed.starts_with('|') && trimmed.ends_with('|') && trimmed.len() >= 2
+        {
+            let inner = &trimmed[1..trimmed.len() - 1];
+            if inner
+                .chars()
+                .all(|ch| matches!(ch, '-' | ':' | '|' | ' ' | '\t'))
+            {
+                continue;
+            }
+            let cells: Vec<String> = inner
+                .split('|')
+                .map(|cell| cell.replace("**", "").replace("__", "").trim().to_string())
+                .filter(|cell| !cell.is_empty())
+                .collect();
+            if cells.is_empty() {
+                continue;
+            }
+            if cells.len() == 2 {
+                format!("{}: {}", cells[0].trim_end_matches(':'), cells[1])
+            } else {
+                cells.join(" | ")
+            }
+        } else {
+            trimmed
+                .trim_start_matches('#')
+                .replace("**", "")
+                .replace("__", "")
+                .trim()
+                .to_string()
+        };
+        if normalized.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&normalized);
+    }
+    out.trim().to_string()
+}
 
 pub(super) async fn list_deliveries(
     state: &AppState,
@@ -296,11 +497,32 @@ async fn scan_one(
 
     let html = body.as_ref().and_then(|b| b.text_html.as_deref());
     let page = html.map(|html| page_text(html, PARCEL_TEXT_MAX));
-    let texts: Vec<&str> = page
+    let attachment_texts = extract_delivery_attachments(body.as_ref());
+    let cleaned = if attachment_texts.is_empty() {
+        cleaned
+    } else {
+        let mut combined = cleaned;
+        for (name, text) in &attachment_texts {
+            if !combined.is_empty() {
+                combined.push_str("\n\n");
+            }
+            if !name.is_empty() {
+                combined.push_str("Attachment (");
+                combined.push_str(name);
+                combined.push_str("):\n");
+            }
+            combined.push_str(text);
+        }
+        combined
+    };
+    let mut texts: Vec<&str> = page
         .as_deref()
         .into_iter()
         .chain(body.as_ref().and_then(|b| b.text_plain.as_deref()))
         .collect();
+    for (_, text) in &attachment_texts {
+        texts.push(text.as_str());
+    }
     let detect_input = DetectInput {
         from_name,
         from_domain: &from_domain,

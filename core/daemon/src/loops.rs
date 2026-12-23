@@ -1112,6 +1112,14 @@ pub(crate) async fn post_sync_classification(
     }
 
     if config.deliveries_enabled() {
+        if !initial_backfill_in_progress {
+            crate::handler::deliveries::prefetch_delivery_attachments(
+                state,
+                Some(upserted_message_ids),
+                now,
+            )
+            .await;
+        }
         let delivery_summary =
             crate::handler::deliveries::scan_messages(state, upserted_message_ids).await;
         if delivery_summary.created > 0 || delivery_summary.updated > 0 {
@@ -2803,7 +2811,8 @@ pub async fn records_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver
         if state.is_restore_pending() {
             continue;
         }
-        wait = match crate::handler::records::tick(&state, chrono::Utc::now()).await {
+        let tick_now = chrono::Utc::now();
+        wait = match crate::handler::records::tick(&state, tick_now).await {
             Ok(true) => Duration::from_secs(30),
             Ok(false) => Duration::from_secs(300),
             Err(error) => {
@@ -2811,6 +2820,7 @@ pub async fn records_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver
                 Duration::from_secs(300)
             }
         };
+        crate::handler::deliveries::prefetch_and_rescan_attachments(&state, tick_now).await;
     }
 }
 

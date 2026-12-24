@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.13](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.12...mxr-sdk-v0.1.13) (2026-12-24)
+
+
+### Features
+
+* add dedicated [llm.overrides.asks] feature key with commitments fallback ([#1457](https://github.com/planetaryescape/mxr/issues/1457)) ([3fa6916](https://github.com/planetaryescape/mxr/commit/3fa69164ab06d46d0fd3b7992fbd830cf9f5c454))
+
 ## [0.1.12](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.11...mxr-sdk-v0.1.12) (2026-12-24)
 
 

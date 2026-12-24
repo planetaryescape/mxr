@@ -9,11 +9,12 @@ use mxr_core::asks::{
 use mxr_core::AccountId;
 use mxr_llm::{
     guarded_system_prompt, wrap_untrusted_mail, ChatMessage, CompletionRequest, LlmError,
-    LlmFeature,
+    LlmFeature, LogprobCompletion,
 };
 use mxr_reader::{clean, ReaderConfig};
 use mxr_store::AsksLlmCandidate;
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use std::time::Duration as StdDuration;
 use tokio::time::Instant;
 
@@ -23,9 +24,36 @@ const WORK_PAGE: u32 = 24;
 const MAX_WORK_PAGES: usize = 8;
 const MAX_UNIT_CHARS: usize = 600;
 const MAX_AUTHORED_MESSAGE_CHARS: usize = 2000;
+const MAX_ATTACHMENT_TEXT_CHARS: usize = 950;
 const MAX_PREDECESSOR_CHARS: usize = 600;
 const MAX_UNITS_SHOWN: usize = 40;
 const LLM_VOTE_RULE: &str = "llm:asks:v4";
+const VERBALIZER_TOP_LOGPROBS: u8 = 10;
+
+const VERBALIZER_PROMPT: &str = "Classify this email into one word: none, thanks, reply, action, promise, asked, or waiting.\n\
+Inbound: action (concrete task: unpaid bill/invoice/levy, sign, verify, upload, pay, fix payment, provide, book, attend), \
+reply (expects direct reply/decision/follow-up), waiting (sender commits to act), thanks (pure thanks/wrap-up), \
+none (newsletters, receipts, auto-paid invoices, cold sales/recruiting outreach, optional invites, CC-only threads).\n\
+Outbound: asked (owner asks recipient to act/reply), promise (owner commits to act), none (informational/self-sent digests).\n";
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct VerbalizerCalibration {
+    pub(crate) temperature: f32,
+    pub(crate) owner_actionable: f32,
+    pub(crate) you_promised: f32,
+    pub(crate) you_asked_them: f32,
+    pub(crate) they_promised_you: f32,
+    pub(crate) closing_acknowledgement: f32,
+}
+
+pub(crate) const VERBALIZER_CALIBRATION: VerbalizerCalibration = VerbalizerCalibration {
+    temperature: 1.1819,
+    owner_actionable: 0.50,
+    you_promised: 0.45,
+    you_asked_them: 0.55,
+    they_promised_you: 0.35,
+    closing_acknowledgement: 0.50,
+};
 
 const SYSTEM_PROMPT: &str = "You judge whether a direct person email contains an ask, follow-up, promise, or closing acknowledgement. \
 Output STRICT JSON only with this exact schema:\n\
@@ -173,65 +201,141 @@ pub(crate) async fn enrich_account_with_budget(
                 break;
             }
 
-            let predecessor_context = load_predecessor_context(state, &candidate.assessment).await;
-            let prompt = build_user_prompt(candidate, &selectable, predecessor_context.as_deref());
-            let req = CompletionRequest {
-                max_tokens: Some(250),
-                temperature: Some(0.0),
-                messages: vec![
-                    ChatMessage::system(guarded_system_prompt(SYSTEM_PROMPT)),
-                    ChatMessage::user(format!(
-                        "{}\n\nReturn JSON only.",
-                        wrap_untrusted_mail(&prompt)
-                    )),
-                ],
-            };
-
+            let use_verbalizer = is_asks_verbalizer_model(pinned.model_name());
             calls += 1;
-            let resp = match runtime.complete_background(req).await {
-                Ok(resp) => resp,
-                Err(LlmError::Disabled | LlmError::PrivacyBlocked(_)) => {
-                    stop_paging = true;
-                    break;
+            let parsed = if use_verbalizer {
+                let attachment_names = load_attachment_names(state, &candidate.message_id).await;
+                let prompt = build_verbalizer_prompt(candidate, &attachment_names);
+                let req = CompletionRequest {
+                    max_tokens: Some(4),
+                    temperature: Some(0.0),
+                    messages: vec![ChatMessage::user(prompt)],
+                };
+                let completion = match pinned
+                    .complete_background_with_logprobs(req, VERBALIZER_TOP_LOGPROBS)
+                    .await
+                {
+                    Ok(completion) => completion,
+                    Err(LlmError::Disabled | LlmError::PrivacyBlocked(_)) => {
+                        stop_paging = true;
+                        break;
+                    }
+                    Err(error @ LlmError::CircuitOpen { .. }) => {
+                        runtime.record_background_failure(
+                            &attempt_key,
+                            &candidate.assessment.input_fingerprint,
+                            &error,
+                        );
+                        stop_paging = true;
+                        break;
+                    }
+                    Err(error) => {
+                        runtime.record_background_failure(
+                            &attempt_key,
+                            &candidate.assessment.input_fingerprint,
+                            &error,
+                        );
+                        tracing::warn!(
+                            message = %candidate.message_id,
+                            %error,
+                            "asks verbalizer judge failed; keeping deterministic assessment"
+                        );
+                        continue;
+                    }
+                };
+                match decode_verbalizer_completion(
+                    &completion,
+                    candidate.assessment.facts.owner_authored,
+                    candidate.assessment.facts.recipient_role,
+                    &VERBALIZER_CALIBRATION,
+                ) {
+                    Some(verdict) => {
+                        let action = infer_verbalizer_action(
+                            &candidate.assessment,
+                            verdict,
+                            &attachment_names,
+                            &candidate.subject,
+                        );
+                        let unit = preferred_fallback_unit(&candidate.assessment, action);
+                        LlmAskResponse {
+                            verdict: verdict_wire_name(verdict).to_string(),
+                            unit,
+                            action: action.map(action_wire_name).map(str::to_string),
+                        }
+                    }
+                    None => {
+                        runtime.record_background_attempt(
+                            &attempt_key,
+                            &candidate.assessment.input_fingerprint,
+                            false,
+                        );
+                        tracing::warn!(
+                            message = %candidate.message_id,
+                            "asks verbalizer judge returned unrecognized label"
+                        );
+                        continue;
+                    }
                 }
-                Err(error @ LlmError::CircuitOpen { .. }) => {
-                    runtime.record_background_failure(
-                        &attempt_key,
-                        &candidate.assessment.input_fingerprint,
-                        &error,
-                    );
-                    stop_paging = true;
-                    break;
-                }
-                Err(error) => {
-                    runtime.record_background_failure(
-                        &attempt_key,
-                        &candidate.assessment.input_fingerprint,
-                        &error,
-                    );
-                    tracing::warn!(
-                        message = %candidate.message_id,
-                        %error,
-                        "asks LLM judge failed; keeping deterministic assessment"
-                    );
-                    continue;
-                }
-            };
-
-            let parsed: LlmAskResponse = match serde_json::from_str(extract_json(&resp.content)) {
-                Ok(parsed) => parsed,
-                Err(error) => {
-                    runtime.record_background_attempt(
-                        &attempt_key,
-                        &candidate.assessment.input_fingerprint,
-                        false,
-                    );
-                    tracing::warn!(
-                        message = %candidate.message_id,
-                        %error,
-                        "asks LLM judge returned invalid JSON"
-                    );
-                    continue;
+            } else {
+                let predecessor_context =
+                    load_predecessor_context(state, &candidate.assessment).await;
+                let prompt =
+                    build_user_prompt(candidate, &selectable, predecessor_context.as_deref());
+                let req = CompletionRequest {
+                    max_tokens: Some(250),
+                    temperature: Some(0.0),
+                    messages: vec![
+                        ChatMessage::system(guarded_system_prompt(SYSTEM_PROMPT)),
+                        ChatMessage::user(format!(
+                            "{}\n\nReturn JSON only.",
+                            wrap_untrusted_mail(&prompt)
+                        )),
+                    ],
+                };
+                let resp = match pinned.complete_background(req).await {
+                    Ok(resp) => resp,
+                    Err(LlmError::Disabled | LlmError::PrivacyBlocked(_)) => {
+                        stop_paging = true;
+                        break;
+                    }
+                    Err(error @ LlmError::CircuitOpen { .. }) => {
+                        runtime.record_background_failure(
+                            &attempt_key,
+                            &candidate.assessment.input_fingerprint,
+                            &error,
+                        );
+                        stop_paging = true;
+                        break;
+                    }
+                    Err(error) => {
+                        runtime.record_background_failure(
+                            &attempt_key,
+                            &candidate.assessment.input_fingerprint,
+                            &error,
+                        );
+                        tracing::warn!(
+                            message = %candidate.message_id,
+                            %error,
+                            "asks LLM judge failed; keeping deterministic assessment"
+                        );
+                        continue;
+                    }
+                };
+                match serde_json::from_str(extract_json(&resp.content)) {
+                    Ok(parsed) => parsed,
+                    Err(error) => {
+                        runtime.record_background_attempt(
+                            &attempt_key,
+                            &candidate.assessment.input_fingerprint,
+                            false,
+                        );
+                        tracing::warn!(
+                            message = %candidate.message_id,
+                            %error,
+                            "asks LLM judge returned invalid JSON"
+                        );
+                        continue;
+                    }
                 }
             };
 
@@ -286,7 +390,10 @@ fn selectable_units(assessment: &AskAssessment) -> Vec<(usize, ZoneKind, String)
         .enumerate()
         .filter_map(|(index, unit)| {
             let zone = assessment.facts.zones.get(unit.zone)?;
-            if !matches!(zone.kind, ZoneKind::Authored | ZoneKind::Subject) {
+            if !matches!(
+                zone.kind,
+                ZoneKind::Authored | ZoneKind::Subject | ZoneKind::Attachment
+            ) {
                 return None;
             }
             let quote = assessment.quote(unit)?.trim();
@@ -300,6 +407,18 @@ fn selectable_units(assessment: &AskAssessment) -> Vec<(usize, ZoneKind, String)
             ))
         })
         .take(MAX_UNITS_SHOWN)
+        .collect()
+}
+
+async fn load_attachment_names(state: &AppState, message_id: &mxr_core::MessageId) -> Vec<String> {
+    let Ok(Some(body)) = state.store.get_body(message_id).await else {
+        return Vec::new();
+    };
+    body.attachments
+        .into_iter()
+        .map(|att| att.filename.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .take(6)
         .collect()
 }
 
@@ -393,10 +512,17 @@ fn build_user_prompt(
         out.push_str(&truncate(&full_authored, MAX_AUTHORED_MESSAGE_CHARS));
         out.push('\n');
     }
+    let att_text = attachment_message_text(&candidate.assessment);
+    if !att_text.is_empty() {
+        out.push_str("\nATTACHMENT TEXT (extracted from attached documents):\n");
+        out.push_str(&truncate(&att_text, MAX_ATTACHMENT_TEXT_CHARS));
+        out.push('\n');
+    }
     out.push_str("\nAUTHORED UNITS (select an index from this list only):\n");
     for (index, kind, text) in units {
         let label = match kind {
             ZoneKind::Subject => "subject",
+            ZoneKind::Attachment => "attachment",
             _ => "authored",
         };
         out.push_str(&format!("[{index}] ({label}) {text}\n"));
@@ -410,6 +536,18 @@ fn authored_message_text(assessment: &AskAssessment) -> String {
         .zones
         .iter()
         .filter(|zone| zone.kind == ZoneKind::Authored)
+        .map(|zone| unwrap_paragraphs(&zone.text))
+        .filter(|text| !text.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+fn attachment_message_text(assessment: &AskAssessment) -> String {
+    assessment
+        .facts
+        .zones
+        .iter()
+        .filter(|zone| zone.kind == ZoneKind::Attachment)
         .map(|zone| unwrap_paragraphs(&zone.text))
         .filter(|text| !text.is_empty())
         .collect::<Vec<_>>()
@@ -469,8 +607,10 @@ fn valid_authored_unit(assessment: &AskAssessment, idx: usize) -> bool {
     let Some(zone) = assessment.facts.zones.get(unit.zone) else {
         return false;
     };
-    matches!(zone.kind, ZoneKind::Authored | ZoneKind::Subject)
-        && assessment.quote(unit).is_some_and(|q| !q.trim().is_empty())
+    matches!(
+        zone.kind,
+        ZoneKind::Authored | ZoneKind::Subject | ZoneKind::Attachment
+    ) && assessment.quote(unit).is_some_and(|q| !q.trim().is_empty())
 }
 
 fn single_authored_body_unit(assessment: &AskAssessment) -> Option<usize> {
@@ -479,11 +619,462 @@ fn single_authored_body_unit(assessment: &AskAssessment) -> Option<usize> {
             .facts
             .zones
             .get(unit.zone)
-            .is_some_and(|zone| zone.kind == ZoneKind::Authored)
+            .is_some_and(|zone| matches!(zone.kind, ZoneKind::Authored | ZoneKind::Attachment))
             && assessment.quote(unit).is_some_and(|q| !q.trim().is_empty())
     });
     let (first, _) = authored.next()?;
     authored.next().is_none().then_some(first)
+}
+
+pub(crate) fn is_asks_verbalizer_model(model: &str) -> bool {
+    let lower = model.trim().to_ascii_lowercase();
+    let tail = lower.rsplit('/').next().unwrap_or(lower.as_str());
+    tail == "mxr-asks"
+        || tail.starts_with("mxr-asks:")
+        || tail.starts_with("mxr-asks-")
+        || tail.starts_with("mxr-asks_")
+}
+
+pub(crate) fn classify_sender_archetype(from_email: &str, from_name: Option<&str>) -> &'static str {
+    let em = from_email.trim().to_ascii_lowercase();
+    let mut parts = em.splitn(2, '@');
+    let local = parts.next().unwrap_or("");
+    let domain = parts.next().unwrap_or("");
+    let name = from_name.unwrap_or("").trim().to_ascii_lowercase();
+
+    if [
+        "noreply",
+        "no-reply",
+        "donotreply",
+        "do-not-reply",
+        "mailer-daemon",
+        "bounce",
+    ]
+    .iter()
+    .any(|k| local.contains(k))
+    {
+        return "automated_noreply";
+    }
+    if [
+        "billing",
+        "invoice",
+        "invoices",
+        "accounts",
+        "finance",
+        "payments",
+        "receipts",
+        "levy",
+        "statements",
+    ]
+    .iter()
+    .any(|k| local.contains(k))
+    {
+        return "billing_or_finance";
+    }
+    if ["calendar", "invite", "booking", "reservations"]
+        .iter()
+        .any(|k| local.contains(k))
+    {
+        return "calendar_or_booking";
+    }
+    if [
+        "security",
+        "auth",
+        "verify",
+        "login",
+        "account-security",
+        "alerts",
+        "alert",
+    ]
+    .iter()
+    .any(|k| local.contains(k))
+    {
+        return "security_or_alert";
+    }
+    if [
+        "support",
+        "help",
+        "care",
+        "service",
+        "concierge",
+        "tickets",
+        "desk",
+    ]
+    .iter()
+    .any(|k| local.contains(k))
+    {
+        return "support_or_service";
+    }
+    if [
+        "newsletter",
+        "digest",
+        "news",
+        "updates",
+        "notifications",
+        "notify",
+        "marketing",
+        "promo",
+        "hello",
+        "info",
+        "team",
+        "community",
+        "events",
+    ]
+    .iter()
+    .any(|k| local.contains(k))
+    {
+        return "automated_or_list";
+    }
+    if ["recruit", "talent", "careers", "jobs", "hr"]
+        .iter()
+        .any(|k| local.contains(k))
+        || name.contains("recruit")
+    {
+        return "recruiting";
+    }
+    if matches!(
+        domain,
+        "gmail.com"
+            | "googlemail.com"
+            | "icloud.com"
+            | "me.com"
+            | "mac.com"
+            | "outlook.com"
+            | "hotmail.com"
+            | "live.com"
+            | "yahoo.com"
+            | "proton.me"
+            | "protonmail.com"
+            | "fastmail.com"
+            | "hey.com"
+    ) {
+        return "personal_freemail";
+    }
+    if name.contains(' ')
+        && ![
+            "team",
+            "support",
+            "billing",
+            "notifications",
+            "noreply",
+            "no-reply",
+        ]
+        .iter()
+        .any(|k| name.contains(k))
+    {
+        return "named_person_org";
+    }
+    "organization_sender"
+}
+
+fn recipient_role_label(role: RecipientRole) -> &'static str {
+    match role {
+        RecipientRole::AloneTo => "alone_to",
+        RecipientRole::SharedTo => "shared_to",
+        RecipientRole::Cc => "cc",
+        RecipientRole::Bcc => "bcc",
+        RecipientRole::List => "list",
+        RecipientRole::Unknown => "unknown",
+    }
+}
+
+fn answer_rule_label(answer: AskAnswer) -> Option<&'static str> {
+    match answer {
+        AskAnswer::Nothing => None,
+        AskAnswer::NotSure => Some("not_sure"),
+        AskAnswer::AsksYou => Some("asks_you"),
+        AskAnswer::AsksYouToReply => Some("asks_you_to_reply"),
+        AskAnswer::YouPromised => Some("you_promised"),
+        AskAnswer::YouAskedThem => Some("you_asked_them"),
+        AskAnswer::TheyPromisedYou => Some("they_promised_you"),
+    }
+}
+
+pub(crate) fn build_verbalizer_prompt(
+    candidate: &AsksLlmCandidate,
+    attachment_names: &[String],
+) -> String {
+    let direction = if candidate.assessment.facts.owner_authored {
+        "outbound"
+    } else {
+        "inbound"
+    };
+    let home = if candidate.assessment.facts.owner_authored {
+        "outbound"
+    } else {
+        "messages"
+    };
+    let role = recipient_role_label(candidate.assessment.facts.recipient_role);
+    let prior_rules: BTreeSet<&'static str> = candidate
+        .assessment
+        .units
+        .iter()
+        .filter_map(|u| answer_rule_label(u.answer))
+        .collect();
+    let rules = if prior_rules.is_empty() {
+        "none".to_string()
+    } else {
+        prior_rules.into_iter().collect::<Vec<_>>().join(", ")
+    };
+    let atts = if attachment_names.is_empty() {
+        "none".to_string()
+    } else {
+        attachment_names.join(", ")
+    };
+    let archetype =
+        classify_sender_archetype(&candidate.from_email, candidate.from_name.as_deref());
+    let sender_line = match candidate
+        .from_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(name) => format!("{name} [{archetype}]"),
+        None => format!("[{archetype}]"),
+    };
+    let authored = truncate(
+        &authored_message_text(&candidate.assessment),
+        MAX_AUTHORED_MESSAGE_CHARS,
+    );
+    format!(
+        "{VERBALIZER_PROMPT}Direction: {direction} | Role: {role} | Home: {home} | Rules: {rules}\nAttachments: {atts}\nFrom: {sender_line}\nSubject: {}\nMessage:\n{authored}\nLabel:",
+        truncate(&candidate.subject, 240),
+    )
+}
+
+fn verbalizer_index(token: &str) -> Option<usize> {
+    match token.trim().to_ascii_lowercase().as_str() {
+        "none" => Some(0),
+        "thanks" => Some(1),
+        "reply" => Some(2),
+        "action" => Some(3),
+        "promise" => Some(4),
+        "asked" => Some(5),
+        "waiting" => Some(6),
+        _ => None,
+    }
+}
+
+pub(crate) fn decode_verbalizer_completion(
+    completion: &LogprobCompletion,
+    owner_authored: bool,
+    recipient_role: RecipientRole,
+    cal: &VerbalizerCalibration,
+) -> Option<AskLlmVerdict> {
+    let mut logits = [f32::NEG_INFINITY; 7];
+    let mut seen_any = false;
+    for entry in &completion.top_logprobs {
+        if let Some(idx) = verbalizer_index(&entry.token) {
+            if entry.logprob.is_finite() && entry.logprob > logits[idx] {
+                logits[idx] = entry.logprob;
+                seen_any = true;
+            }
+        }
+    }
+    if !seen_any {
+        let first_word = completion
+            .response
+            .content
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .find(|s| !s.is_empty())?;
+        return match verbalizer_index(first_word)? {
+            0 => Some(AskLlmVerdict::NoAction),
+            1 => Some(AskLlmVerdict::ClosingAcknowledgement),
+            2 => Some(AskLlmVerdict::AsksYouToReply),
+            3 => Some(AskLlmVerdict::AsksYou),
+            4 => Some(AskLlmVerdict::YouPromised),
+            5 => Some(AskLlmVerdict::YouAskedThem),
+            6 => Some(AskLlmVerdict::TheyPromisedYou),
+            _ => None,
+        };
+    }
+
+    let allowed: &[usize] = if owner_authored {
+        &[0, 4, 5]
+    } else {
+        &[0, 1, 2, 3, 6]
+    };
+    let floor_lp = logits
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite())
+        .fold(0.0_f32, f32::min)
+        - 4.0;
+    let temp = cal.temperature.max(0.1);
+    let mut scaled = [f32::NEG_INFINITY; 7];
+    let mut max_s = f32::NEG_INFINITY;
+    for &idx in allowed {
+        let raw = if logits[idx].is_finite() {
+            logits[idx]
+        } else {
+            floor_lp
+        };
+        let s = raw / temp;
+        scaled[idx] = s;
+        if s > max_s {
+            max_s = s;
+        }
+    }
+    let mut probs = [0.0_f32; 7];
+    let mut denom = 0.0_f32;
+    for &idx in allowed {
+        let e = (scaled[idx] - max_s).exp();
+        probs[idx] = e;
+        denom += e;
+    }
+    if denom > 0.0 {
+        for &idx in allowed {
+            probs[idx] /= denom;
+        }
+    }
+
+    if owner_authored {
+        if recipient_role == RecipientRole::AloneTo {
+            return Some(AskLlmVerdict::NoAction);
+        }
+        if probs[4] >= cal.you_promised && probs[4] >= probs[5] {
+            return Some(AskLlmVerdict::YouPromised);
+        }
+        if probs[5] >= cal.you_asked_them {
+            return Some(AskLlmVerdict::YouAskedThem);
+        }
+        return Some(AskLlmVerdict::NoAction);
+    }
+
+    let p_owner = probs[2] + probs[3];
+    if p_owner >= cal.owner_actionable {
+        return Some(if probs[3] >= probs[2] {
+            AskLlmVerdict::AsksYou
+        } else {
+            AskLlmVerdict::AsksYouToReply
+        });
+    }
+    if probs[6] >= cal.they_promised_you {
+        return Some(AskLlmVerdict::TheyPromisedYou);
+    }
+    if probs[1] >= cal.closing_acknowledgement {
+        return Some(AskLlmVerdict::ClosingAcknowledgement);
+    }
+    Some(AskLlmVerdict::NoAction)
+}
+
+fn verdict_wire_name(verdict: AskLlmVerdict) -> &'static str {
+    match verdict {
+        AskLlmVerdict::AsksYouToReply => "asks_you_to_reply",
+        AskLlmVerdict::AsksYou => "asks_you",
+        AskLlmVerdict::YouPromised => "you_promised",
+        AskLlmVerdict::YouAskedThem => "you_asked_them",
+        AskLlmVerdict::TheyPromisedYou => "they_promised_you",
+        AskLlmVerdict::ClosingAcknowledgement => "closing_acknowledgement",
+        AskLlmVerdict::NoAction => "none",
+    }
+}
+
+fn action_wire_name(action: ActionKind) -> &'static str {
+    match action {
+        ActionKind::Pay => "pay",
+        ActionKind::FixPayment => "fix_payment",
+        ActionKind::Sign => "sign",
+        ActionKind::Verify => "verify",
+        ActionKind::Reply => "reply",
+        ActionKind::Send => "send",
+        ActionKind::Provide => "provide",
+        ActionKind::Upload => "upload",
+        ActionKind::Book => "book",
+        ActionKind::Attend => "attend",
+        ActionKind::RenewOrCancel => "renew_or_cancel",
+        ActionKind::Register => "register",
+        ActionKind::Contact => "contact",
+        ActionKind::Other => "other",
+    }
+}
+
+fn infer_verbalizer_action(
+    assessment: &AskAssessment,
+    verdict: AskLlmVerdict,
+    attachment_names: &[String],
+    subject: &str,
+) -> Option<ActionKind> {
+    match verdict {
+        AskLlmVerdict::NoAction | AskLlmVerdict::ClosingAcknowledgement => None,
+        AskLlmVerdict::AsksYouToReply => Some(ActionKind::Reply),
+        _ => {
+            if let Some(existing) = assessment
+                .units
+                .iter()
+                .filter_map(|u| u.tags.as_ref().map(|t| t.action))
+                .find(|a| *a != ActionKind::Other)
+            {
+                return Some(existing);
+            }
+            let lower_subj = subject.to_ascii_lowercase();
+            let lower_atts = attachment_names.join(" ").to_ascii_lowercase();
+            if [
+                "invoice",
+                "levy",
+                "statement",
+                "bill",
+                "payment due",
+                "amount due",
+            ]
+            .iter()
+            .any(|k| lower_subj.contains(k) || lower_atts.contains(k))
+            {
+                return Some(ActionKind::Pay);
+            }
+            if ["sign", "signature", "docusign", "agreement", "contract"]
+                .iter()
+                .any(|k| lower_subj.contains(k) || lower_atts.contains(k))
+            {
+                return Some(ActionKind::Sign);
+            }
+            if ["verify", "confirm your email", "verification"]
+                .iter()
+                .any(|k| lower_subj.contains(k))
+            {
+                return Some(ActionKind::Verify);
+            }
+            Some(ActionKind::Other)
+        }
+    }
+}
+
+fn preferred_fallback_unit(
+    assessment: &AskAssessment,
+    action: Option<ActionKind>,
+) -> Option<usize> {
+    if let Some((idx, _)) = assessment.units.iter().enumerate().find(|(_, u)| {
+        u.answer != AskAnswer::Nothing && assessment.quote(u).is_some_and(|q| !q.trim().is_empty())
+    }) {
+        return Some(idx);
+    }
+    if action == Some(ActionKind::Pay) {
+        if let Some((idx, _)) = assessment.units.iter().enumerate().find(|(_, u)| {
+            assessment
+                .facts
+                .zones
+                .get(u.zone)
+                .is_some_and(|z| z.kind == ZoneKind::Attachment)
+                && assessment.quote(u).is_some_and(|q| !q.trim().is_empty())
+        }) {
+            return Some(idx);
+        }
+    }
+    if let Some((idx, _)) = assessment.units.iter().enumerate().find(|(_, u)| {
+        assessment
+            .facts
+            .zones
+            .get(u.zone)
+            .is_some_and(|z| z.kind == ZoneKind::Authored)
+            && assessment.quote(u).is_some_and(|q| !q.trim().is_empty())
+    }) {
+        return Some(idx);
+    }
+    assessment
+        .units
+        .iter()
+        .enumerate()
+        .find_map(|(idx, _u)| valid_authored_unit(assessment, idx).then_some(idx))
 }
 
 fn apply_llm_response(assessment: &mut AskAssessment, response: LlmAskResponse) -> bool {

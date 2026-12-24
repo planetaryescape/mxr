@@ -130,7 +130,7 @@ pub(crate) async fn enrich_account_with_budget(
     if !state.config_snapshot().modes_enabled() || max_calls == 0 {
         return Ok(EnrichOutcome::default());
     }
-    let runtime = state.llm.for_feature(LlmFeature::Commitments);
+    let runtime = state.llm.for_feature(LlmFeature::Asks);
     let pinned = runtime.pin();
     if !pinned.is_configured() || pinned.blocked_reason().is_some() {
         return Ok(EnrichOutcome::default());

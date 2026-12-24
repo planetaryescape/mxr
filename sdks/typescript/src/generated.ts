@@ -9666,6 +9666,8 @@ export interface components {
             /** @default null */
             archive_ask?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
+            asks?: components["schemas"]["LlmOverrideData"] | null;
+            /** @default null */
             assistant?: components["schemas"]["LlmOverrideData"] | null;
             /** @default null */
             briefing?: components["schemas"]["LlmOverrideData"] | null;

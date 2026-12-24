@@ -484,7 +484,7 @@ An override takes `enabled`, `base_url`, `model`, `api_key_env`,
 feature names mxr doesn't know, are ignored and named once in the daemon log.
 
 The keys are `summarize` (which also covers gists and `mxr triage`),
-`relationship_summary`, `commitments`, `draft_assist`, `draft_new`,
+`relationship_summary`, `commitments`, `asks` (asks enrichment for to-dos; falls back to `commitments` when unset), `draft_assist`, `draft_new`,
 `draft_refine`, `humanize_rewrite`, `answer_coverage`, `archive_ask`,
 `decision_log`, `briefing`, `delivery_extraction` and `assistant` (which needs
 a model that can call tools). Voice matching and expert lookup run locally, so

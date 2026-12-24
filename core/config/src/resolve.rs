@@ -508,6 +508,7 @@ pub const LLM_OVERRIDE_FEATURES: &[&str] = &[
     "summarize",
     "relationship_summary",
     "commitments",
+    "asks",
     "draft_assist",
     "draft_new",
     "draft_refine",

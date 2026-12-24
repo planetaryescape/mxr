@@ -30648,6 +30648,17 @@
             ],
             "default": null
           },
+          "asks": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LlmOverrideData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "assistant": {
             "oneOf": [
               {

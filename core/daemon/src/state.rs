@@ -638,6 +638,10 @@ fn llm_override_entries(
             overrides.relationship_summary.as_ref(),
         ),
         (LlmFeature::Commitments, overrides.commitments.as_ref()),
+        (
+            LlmFeature::Asks,
+            overrides.asks.as_ref().or(overrides.commitments.as_ref()),
+        ),
         (LlmFeature::DraftAssist, overrides.draft_assist.as_ref()),
         (LlmFeature::DraftNew, overrides.draft_new.as_ref()),
         (LlmFeature::DraftRefine, overrides.draft_refine.as_ref()),
@@ -668,6 +672,7 @@ fn relationship_data_feature(feature: mxr_llm::LlmFeature) -> bool {
         feature,
         mxr_llm::LlmFeature::RelationshipSummary
             | mxr_llm::LlmFeature::Commitments
+            | mxr_llm::LlmFeature::Asks
             | mxr_llm::LlmFeature::AnswerCoverage
             | mxr_llm::LlmFeature::ArchiveAsk
             | mxr_llm::LlmFeature::DecisionLog
@@ -676,10 +681,11 @@ fn relationship_data_feature(feature: mxr_llm::LlmFeature) -> bool {
     )
 }
 
-fn relationship_data_features() -> [mxr_llm::LlmFeature; 7] {
+fn relationship_data_features() -> [mxr_llm::LlmFeature; 8] {
     [
         mxr_llm::LlmFeature::RelationshipSummary,
         mxr_llm::LlmFeature::Commitments,
+        mxr_llm::LlmFeature::Asks,
         mxr_llm::LlmFeature::AnswerCoverage,
         mxr_llm::LlmFeature::ArchiveAsk,
         mxr_llm::LlmFeature::DecisionLog,
@@ -4138,6 +4144,9 @@ use_tls = true
             .feature_block_reason(mxr_llm::LlmFeature::Commitments)
             .is_some());
         assert!(runtime
+            .feature_block_reason(mxr_llm::LlmFeature::Asks)
+            .is_some());
+        assert!(runtime
             .feature_block_reason(mxr_llm::LlmFeature::Briefing)
             .is_some());
         assert!(runtime
@@ -4153,6 +4162,69 @@ use_tls = true
         assert!(runtime
             .feature_block_reason(mxr_llm::LlmFeature::RelationshipSummary)
             .is_none());
+    }
+
+    #[test]
+    fn asks_override_isolates_asks_from_commitments_and_falls_back_when_unset() {
+        let mut llm = mxr_config::LlmConfig {
+            enabled: true,
+            base_url: "https://api.openai.com/v1".to_string(),
+            model: "gpt-6-luna".to_string(),
+            allow_cloud_relationship_data: false,
+            ..mxr_config::LlmConfig::default()
+        };
+        llm.overrides.commitments = Some(mxr_config::LlmOverrideConfig {
+            base_url: Some("http://127.0.0.1:11435/v1".to_string()),
+            model: Some("commitments-model".to_string()),
+            ..Default::default()
+        });
+
+        let inherited = build_llm_runtime(&llm);
+        assert_eq!(
+            inherited
+                .for_feature(mxr_llm::LlmFeature::Asks)
+                .pin()
+                .model_name(),
+            "commitments-model"
+        );
+        assert_eq!(
+            inherited
+                .for_feature(mxr_llm::LlmFeature::Commitments)
+                .pin()
+                .model_name(),
+            "commitments-model"
+        );
+
+        llm.overrides.asks = Some(mxr_config::LlmOverrideConfig {
+            base_url: Some("http://127.0.0.1:11434/v1".to_string()),
+            model: Some("mxr-asks".to_string()),
+            api_key_env: Some(String::new()),
+            context_window: Some(1024),
+            ..Default::default()
+        });
+        llm.overrides.commitments = None;
+
+        let isolated = build_llm_runtime(&llm);
+        assert_eq!(
+            isolated
+                .for_feature(mxr_llm::LlmFeature::Asks)
+                .pin()
+                .model_name(),
+            "mxr-asks"
+        );
+        assert_eq!(
+            isolated
+                .for_feature(mxr_llm::LlmFeature::Commitments)
+                .pin()
+                .model_name(),
+            "gpt-6-luna"
+        );
+        assert!(isolated
+            .feature_block_reason(mxr_llm::LlmFeature::Asks)
+            .is_none());
+        assert!(isolated
+            .feature_block_reason(mxr_llm::LlmFeature::Commitments)
+            .is_some());
     }
 
     async fn sync_in_progress(state: &AppState, account_id: &AccountId) -> bool {

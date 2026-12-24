@@ -10491,6 +10491,17 @@
             }
           ]
         },
+        "asks": {
+          "default": null,
+          "oneOf": [
+            {
+              "$ref": "#/$defs/LlmOverrideData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "assistant": {
           "default": null,
           "oneOf": [

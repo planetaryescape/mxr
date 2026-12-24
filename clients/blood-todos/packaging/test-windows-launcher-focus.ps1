@@ -18,6 +18,8 @@ public static class FocusProbe {
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [StructLayout(LayoutKind.Sequential)] struct Point { public int x, y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string title);
@@ -40,7 +42,10 @@ public static class FocusProbe {
         for (int n = keys.Length - 1; n >= 0; n--) Key((ushort)keys[n], true);
     }
 
-    public static void Click(int x, int y) {
+    public static void Click(IntPtr target, int x, int y) {
+        var hit = WindowFromPoint(new Point { x = x, y = y });
+        if (hit != target)
+            throw new InvalidOperationException("Window " + hit + " covers the point to click on window " + target);
         SetCursorPos(x, y);
         foreach (var f in new uint[] { 2, 4 }) {
             var i = new Input { type = 0 };
@@ -105,7 +110,7 @@ function Show-Other {
     $other.TopMost = $true
     $other.Activate()
     [Windows.Forms.Application]::DoEvents()
-    [FocusProbe]::Click($other.Left + 60, $other.Top + 12)
+    [FocusProbe]::Click($other.Handle, $other.Left + 60, $other.Top + 12)
     $null = Wait-State 'other app, launcher hidden'
     $other.TopMost = $false
 }
@@ -158,7 +163,9 @@ try {
 
     Send-Shortcut
     $null = Wait-State 'launcher, launcher shown'
-    [FocusProbe]::Click($other.Left + 60, $other.Top + 12)
+    $other.TopMost = $true
+    Assert-State 'uncovering another app leaves the launcher in front' 'launcher, launcher shown'
+    [FocusProbe]::Click($other.Handle, $other.Left + 60, $other.Top + 12)
     Assert-State 'clicking another app leaves the launcher open' 'other app, launcher shown'
     Send-Shortcut
     Assert-State 'closing the launcher does not take focus from that app' 'other app, launcher hidden'

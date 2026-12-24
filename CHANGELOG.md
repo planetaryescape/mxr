@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.389](https://github.com/planetaryescape/mxr/compare/v0.6.388...v0.6.389) (2026-12-24)
+
+
+### Features
+
+* add dedicated [llm.overrides.asks] feature key with commitments fallback ([#1457](https://github.com/planetaryescape/mxr/issues/1457)) ([3fa6916](https://github.com/planetaryescape/mxr/commit/3fa69164ab06d46d0fd3b7992fbd830cf9f5c454))
+
+
+### Bug Fixes
+
+* **raycast:** keep an empty data directory on the Application Support profile ([#1452](https://github.com/planetaryescape/mxr/issues/1452)) ([eb87bc9](https://github.com/planetaryescape/mxr/commit/eb87bc9e79001be47c790dfebc543153c8c82e06))
+
 ## [0.6.388](https://github.com/planetaryescape/mxr/compare/v0.6.387...v0.6.388) (2026-12-24)
 
 

@@ -101,7 +101,7 @@
   "core/keychain/src/lib.rs": 2,
   "core/llm/src/endpoint.rs": 2,
   "core/llm/src/failure.rs": 1,
-  "core/llm/src/lib.rs": 9,
+  "core/llm/src/lib.rs": 3,
   "core/mail-parse/src/lib.rs": 5,
   "core/mailmerge/src/main.rs": 2,
   "core/outbound/src/attachments.rs": 4,

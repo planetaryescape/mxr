@@ -1,0 +1,13 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Connect a CalDAV calendar collection URL (prompts for password or reads stdin)
+
+Usage: mxr invites caldav connect [OPTIONS] --url <URL> --username <USERNAME>
+
+Options:
+      --url <URL>
+      --username <USERNAME>
+      --format <FORMAT>      [possible values: table, json, jsonl, csv, ids]
+  -h, --help                 Print help

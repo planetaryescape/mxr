@@ -776,6 +776,10 @@ pub fn map_request(
         | Request::ListInvites { .. }
         | Request::ListCalendarEvents { .. }
         | Request::ExportCalendarIcs { .. }
+        | Request::GetCalDavStatus
+        | Request::SetCalDavConnection { .. }
+        | Request::PushCalendarEventCalDav { .. }
+        | Request::DeleteCalendarEventCalDav { .. }
         | Request::GetHtmlImageAssets { .. }
         | Request::ReadInlineImage { .. }
         | Request::ListBodies { .. }

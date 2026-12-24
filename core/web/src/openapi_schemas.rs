@@ -6,11 +6,11 @@ use mxr_core::{
 };
 use mxr_protocol::{
     AccountOperationResult, AccountSummaryData, AccountSyncStatus, AttachmentFile, AuthSessionData,
-    CalendarEventData, CalendarInviteData, CalendarInviteResponsePreview,
-    CalendarInviteResponseResult, DeliveryData, DeliveryScanSummary, DoctorReport,
-    FeatureHealthReport, JobData, LlmConfigData, LlmStatusSnapshot, MutationResultData,
-    RuleFormData, ScheduledSendData, SearchAggregationRow, SuggestedRecipientData,
-    SyncAccountResult, SyncTarget, UnsubscribePurgeResultData,
+    CalDavConnectionData, CalDavStatusData, CalDavWriteData, CalendarEventData, CalendarInviteData,
+    CalendarInviteResponsePreview, CalendarInviteResponseResult, DeliveryData, DeliveryScanSummary,
+    DoctorReport, FeatureHealthReport, JobData, LlmConfigData, LlmStatusSnapshot,
+    MutationResultData, RuleFormData, ScheduledSendData, SearchAggregationRow,
+    SuggestedRecipientData, SyncAccountResult, SyncTarget, UnsubscribePurgeResultData,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -283,6 +283,32 @@ pub(crate) struct CalendarEventsResponse {
 pub(crate) struct CalendarIcsResponse {
     pub ics: String,
     pub filename: String,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub(crate) struct CalDavConnectionBody {
+    #[serde(default)]
+    pub connection: Option<CalDavConnectionData>,
+}
+
+#[derive(Debug, Default, Deserialize, ToSchema)]
+pub(crate) struct CalDavWriteBody {
+    #[serde(default)]
+    pub dry_run: bool,
+    #[serde(default)]
+    pub force: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct CalDavStatusResponse {
+    pub status: CalDavStatusData,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct CalDavWriteResponse {
+    pub result: CalDavWriteData,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

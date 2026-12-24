@@ -11,6 +11,7 @@ Commands:
   backfill  Backfill invite rows from already stored message bodies
   events    List unified detected calendar events across all sources
   ics       Export an RFC 5545 .ics calendar payload for a message event
+  caldav    Opt-in CalDAV calendar write-back (status, connect, disconnect, push, delete)
   help      Print this message or the help of the given subcommand(s)
 
 Options:

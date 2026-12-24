@@ -2128,6 +2128,43 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
                 } => {
                     commands::invites::export_ics(message_id, out, account, format).await?;
                 }
+                cli::InvitesAction::Caldav { action } => match action {
+                    cli::CalDavAction::Status { format } => {
+                        commands::invites::caldav_status(format).await?;
+                    }
+                    cli::CalDavAction::Connect {
+                        url,
+                        username,
+                        format,
+                    } => {
+                        commands::invites::caldav_connect(url, username, format).await?;
+                    }
+                    cli::CalDavAction::Disconnect { format } => {
+                        commands::invites::caldav_disconnect(format).await?;
+                    }
+                    cli::CalDavAction::Push {
+                        message_id,
+                        dry_run,
+                        force,
+                        account,
+                        format,
+                    } => {
+                        commands::invites::caldav_push(message_id, dry_run, force, account, format)
+                            .await?;
+                    }
+                    cli::CalDavAction::Delete {
+                        message_id,
+                        dry_run,
+                        force,
+                        account,
+                        format,
+                    } => {
+                        commands::invites::caldav_delete(
+                            message_id, dry_run, force, account, format,
+                        )
+                        .await?;
+                    }
+                },
             }
             anyhow::Ok(())
         }),

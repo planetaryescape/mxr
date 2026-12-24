@@ -508,29 +508,6 @@ pub struct ConversationMessageData {
     pub ask_quote: Option<String>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn conversation_message_without_source_deserializes_as_unknown() {
-        let value = serde_json::json!({
-            "message_id": MessageId::new(),
-            "from": {"email": "alex@example.test", "name": null},
-            "from_me": false,
-            "date": "2026-10-11T12:00:00Z",
-            "text": "A short message.",
-            "trimmed": {"quote": false, "signature": false, "footer": false},
-            "layout": "compact",
-            "paragraphs": 1
-        });
-        let message: ConversationMessageData = serde_json::from_value(value)
-            .expect("message payload from an older daemon should deserialize");
-        assert_eq!(message.source, None);
-        assert!(!message.has_preserved_context);
-    }
-}
-
 /// The box at the bottom, already addressed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -640,4 +617,27 @@ pub struct PersonMergeData {
     pub dry_run: bool,
     /// "Samir Patel is now one person with 2 addresses."
     pub summary: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conversation_message_without_source_deserializes_as_unknown() {
+        let value = serde_json::json!({
+            "message_id": MessageId::new(),
+            "from": {"email": "alex@example.test", "name": null},
+            "from_me": false,
+            "date": "2026-10-11T12:00:00Z",
+            "text": "A short message.",
+            "trimmed": {"quote": false, "signature": false, "footer": false},
+            "layout": "compact",
+            "paragraphs": 1
+        });
+        let message: ConversationMessageData = serde_json::from_value(value)
+            .expect("message payload from an older daemon should deserialize");
+        assert_eq!(message.source, None);
+        assert!(!message.has_preserved_context);
+    }
 }

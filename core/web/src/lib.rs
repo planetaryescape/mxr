@@ -1136,12 +1136,17 @@ async fn update_compose_session(
             ));
         }
     };
+    let fallback_account_id;
+    let account_id = match request.account_id.as_deref() {
+        Some(id) => id,
+        None => {
+            fallback_account_id = metadata.account_id.to_string();
+            fallback_account_id.as_str()
+        }
+    };
     let mut candidate = compose_draft_from_snapshot(
         &request.draft_path,
-        request
-            .account_id
-            .as_deref()
-            .unwrap_or(&metadata.account_id.to_string()),
+        account_id,
         Some(metadata.id.clone()),
         ComposeDraftValidation::Incomplete,
         &rendered,
@@ -2853,7 +2858,10 @@ fn map_bridge_error(error: ClientError) -> BridgeError {
         ClientError::Daemon { message, code, .. }
             if matches!(
                 code.as_str(),
-                "remote_target_not_found" | "remote_request_expired" | "remote_request_conflict"
+                "remote_target_not_found"
+                    | "remote_request_expired"
+                    | "remote_request_conflict"
+                    | "conflict"
             ) =>
         {
             let status = match code.as_str() {
@@ -5057,6 +5065,83 @@ async fn export_calendar_ics(
         ResponseData::CalendarIcs { ics, filename } => {
             Ok(Json(json!({ "ics": ics, "filename": filename })))
         }
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
+async fn caldav_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
+    match ipc_request(&state.config.socket_path, Request::GetCalDavStatus).await? {
+        ResponseData::CalDavStatus { status } => Ok(Json(json!({ "status": status }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
+async fn caldav_connection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<openapi_schemas::CalDavConnectionBody>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, None, &state.config.auth_token)?;
+    match ipc_request(
+        &state.config.socket_path,
+        Request::SetCalDavConnection {
+            connection: body.connection,
+        },
+    )
+    .await?
+    {
+        ResponseData::CalDavStatus { status } => Ok(Json(json!({ "status": status }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
+async fn caldav_push_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(message_id): AxumPath<String>,
+    body: Option<Json<openapi_schemas::CalDavWriteBody>>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, None, &state.config.auth_token)?;
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    match ipc_request(
+        &state.config.socket_path,
+        Request::PushCalendarEventCalDav {
+            message_id: parse_message_id(&message_id)?,
+            dry_run: body.dry_run,
+            force: body.force,
+        },
+    )
+    .await?
+    {
+        ResponseData::CalDavWrite { result } => Ok(Json(json!({ "result": result }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
+async fn caldav_delete_event(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    AxumPath(message_id): AxumPath<String>,
+    body: Option<Json<openapi_schemas::CalDavWriteBody>>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, None, &state.config.auth_token)?;
+    let body = body.map(|Json(b)| b).unwrap_or_default();
+    match ipc_request(
+        &state.config.socket_path,
+        Request::DeleteCalendarEventCalDav {
+            message_id: parse_message_id(&message_id)?,
+            dry_run: body.dry_run,
+            force: body.force,
+        },
+    )
+    .await?
+    {
+        ResponseData::CalDavWrite { result } => Ok(Json(json!({ "result": result }))),
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }

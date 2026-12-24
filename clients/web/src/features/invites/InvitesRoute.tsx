@@ -1,11 +1,23 @@
-import { useQuery } from "@tanstack/react-query";
-import { Calendar, Check, Download, HelpCircle, MoreHorizontal, X } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Calendar,
+  CalendarPlus,
+  Check,
+  Download,
+  HelpCircle,
+  MoreHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import {
+  deleteCalendarEventCalDav,
   downloadCalendarIcs,
+  fetchCalDavStatus,
   fetchCalendarEvents,
   fetchInvites,
+  pushCalendarEventCalDav,
   type CalendarEventData,
   type CalendarInviteData,
 } from "./api";
@@ -83,6 +95,49 @@ function handleDownloadIcs(messageId: string): void {
   });
 }
 
+async function runCalDavPush(
+  messageId: string,
+  invalidate: () => Promise<void>,
+): Promise<void> {
+  try {
+    const preview = await pushCalendarEventCalDav(messageId, { dryRun: true });
+    const lines = [
+      `${preview.action === "update" ? "Update" : "Push"} "${preview.title}" on CalDAV?`,
+      `Target: ${preview.target_url}`,
+    ];
+    const warnings = preview.warnings ?? [];
+    if (warnings.length > 0) {
+      lines.push("", "Warnings:", ...warnings.map((w) => `- ${w}`));
+    }
+    if (!window.confirm(lines.join("\n"))) return;
+    const result = await pushCalendarEventCalDav(messageId, { dryRun: false });
+    await invalidate();
+    toast.success(result.created ? "Pushed event to CalDAV" : "Updated event in CalDAV", {
+      description: result.title,
+    });
+  } catch (error: unknown) {
+    const description = error instanceof Error ? error.message : String(error);
+    toast.error("CalDAV push failed", { description });
+  }
+}
+
+async function runCalDavDelete(
+  messageId: string,
+  invalidate: () => Promise<void>,
+): Promise<void> {
+  try {
+    const preview = await deleteCalendarEventCalDav(messageId, { dryRun: true });
+    const message = `Remove "${preview.title}" from CalDAV?\nTarget: ${preview.target_url}`;
+    if (!window.confirm(message)) return;
+    const result = await deleteCalendarEventCalDav(messageId, { dryRun: false });
+    await invalidate();
+    toast.success("Removed event from CalDAV", { description: result.title });
+  } catch (error: unknown) {
+    const description = error instanceof Error ? error.message : String(error);
+    toast.error("CalDAV remove failed", { description });
+  }
+}
+
 function whenText(metadata: CalendarMetadataView): string {
   const startRaw = metadata.starts_at_utc || metadata.starts_at;
   if (!startRaw) return "";
@@ -110,7 +165,19 @@ function organizerText(metadata: CalendarMetadataView): string {
   return org.name ? `${org.name} <${org.email}>` : org.email;
 }
 
-function InviteRow({ invite, rowProps }: { invite: CalendarInviteData; rowProps: LitRowProps }) {
+function InviteRow({
+  invite,
+  rowProps,
+  caldavConnected,
+  syncedToCalDav,
+  onCalDavChanged,
+}: {
+  invite: CalendarInviteData;
+  rowProps: LitRowProps;
+  caldavConnected: boolean;
+  syncedToCalDav: boolean;
+  onCalDavChanged: () => Promise<void>;
+}) {
   const { metadata, message_id } = invite;
   const { begin, pendingAction } = useInviteResponse({ messageId: message_id });
 
@@ -139,13 +206,18 @@ function InviteRow({ invite, rowProps }: { invite: CalendarInviteData; rowProps:
       }
       secondary={secondary || undefined}
       trail={
-        cancelled ? (
-          <span className="text-danger">Cancelled</span>
-        ) : metadata.is_update ? (
-          <span className="text-cue">Updated</span>
-        ) : viewerPartstat && !showActions ? (
-          <span className={PARTSTAT_TONE[viewerPartstat]}>{PARTSTAT_LABELS[viewerPartstat]}</span>
-        ) : null
+        <span className="flex items-center gap-2">
+          {syncedToCalDav ? <span className="text-success">CalDAV</span> : null}
+          {cancelled ? (
+            <span className="text-danger">Cancelled</span>
+          ) : metadata.is_update ? (
+            <span className="text-cue">Updated</span>
+          ) : viewerPartstat && !showActions ? (
+            <span className={PARTSTAT_TONE[viewerPartstat]}>
+              {PARTSTAT_LABELS[viewerPartstat]}
+            </span>
+          ) : null}
+        </span>
       }
       verbs={
         showActions ? (
@@ -192,15 +264,45 @@ function InviteRow({ invite, rowProps }: { invite: CalendarInviteData; rowProps:
                 <DropdownMenuItem onSelect={() => handleDownloadIcs(message_id)}>
                   Download .ics
                 </DropdownMenuItem>
+                {caldavConnected ? (
+                  <DropdownMenuItem
+                    onSelect={() => void runCalDavPush(message_id, onCalDavChanged)}
+                  >
+                    {syncedToCalDav ? "Update in CalDAV" : "Push to CalDAV"}
+                  </DropdownMenuItem>
+                ) : null}
+                {caldavConnected && syncedToCalDav ? (
+                  <DropdownMenuItem
+                    onSelect={() => void runCalDavDelete(message_id, onCalDavChanged)}
+                  >
+                    Remove from CalDAV
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         ) : (
-          <RowVerb
-            label="Download .ics"
-            Icon={Download}
-            onClick={() => handleDownloadIcs(message_id)}
-          />
+          <div className="flex items-center gap-1">
+            {caldavConnected ? (
+              <RowVerb
+                label={syncedToCalDav ? "Update in CalDAV" : "Push to CalDAV"}
+                Icon={CalendarPlus}
+                onClick={() => void runCalDavPush(message_id, onCalDavChanged)}
+              />
+            ) : null}
+            {caldavConnected && syncedToCalDav ? (
+              <RowVerb
+                label="Remove from CalDAV"
+                Icon={Trash2}
+                onClick={() => void runCalDavDelete(message_id, onCalDavChanged)}
+              />
+            ) : null}
+            <RowVerb
+              label="Download .ics"
+              Icon={Download}
+              onClick={() => handleDownloadIcs(message_id)}
+            />
+          </div>
         )
       }
     />
@@ -250,10 +352,22 @@ function eventWhenText(event: CalendarEventData): string {
   return event.starts_at_text || "";
 }
 
-function EventRow({ event, rowProps }: { event: CalendarEventData; rowProps: LitRowProps }) {
+function EventRow({
+  event,
+  rowProps,
+  caldavConnected,
+  onCalDavChanged,
+}: {
+  event: CalendarEventData;
+  rowProps: LitRowProps;
+  caldavConnected: boolean;
+  onCalDavChanged: () => Promise<void>;
+}) {
   const cancelled = event.stage === "cancelled";
   const kindLabel = EVENT_KIND_LABELS[event.event_kind] ?? event.event_kind;
   const stageLabel = EVENT_STAGE_LABELS[event.stage] ?? event.stage;
+  const syncedToCalDav = Boolean(event.caldav_href);
+  const canExport = typeof event.starts_at_utc === "number";
   const secondary = [
     kindLabel,
     eventWhenText(event),
@@ -276,17 +390,46 @@ function EventRow({ event, rowProps }: { event: CalendarEventData; rowProps: Lit
       }
       secondary={secondary || undefined}
       trail={
-        <span className={cancelled ? "text-danger" : event.stage === "updated" ? "text-cue" : "text-muted-foreground"}>
-          {stageLabel}
+        <span className="flex items-center gap-2">
+          {syncedToCalDav ? <span className="text-success">CalDAV</span> : null}
+          <span
+            className={
+              cancelled
+                ? "text-danger"
+                : event.stage === "updated"
+                  ? "text-cue"
+                  : "text-muted-foreground"
+            }
+          >
+            {stageLabel}
+          </span>
         </span>
       }
       verbs={
-        typeof event.starts_at_utc === "number" ? (
-          <RowVerb
-            label="Download .ics"
-            Icon={Download}
-            onClick={() => handleDownloadIcs(event.message_id)}
-          />
+        canExport || syncedToCalDav ? (
+          <div className="flex items-center gap-1">
+            {caldavConnected && canExport ? (
+              <RowVerb
+                label={syncedToCalDav ? "Update in CalDAV" : "Push to CalDAV"}
+                Icon={CalendarPlus}
+                onClick={() => void runCalDavPush(event.message_id, onCalDavChanged)}
+              />
+            ) : null}
+            {caldavConnected && syncedToCalDav ? (
+              <RowVerb
+                label="Remove from CalDAV"
+                Icon={Trash2}
+                onClick={() => void runCalDavDelete(event.message_id, onCalDavChanged)}
+              />
+            ) : null}
+            {canExport ? (
+              <RowVerb
+                label="Download .ics"
+                Icon={Download}
+                onClick={() => handleDownloadIcs(event.message_id)}
+              />
+            ) : null}
+          </div>
         ) : undefined
       }
     />
@@ -294,6 +437,7 @@ function EventRow({ event, rowProps }: { event: CalendarEventData; rowProps: Lit
 }
 
 export function InvitesRoute() {
+  const queryClient = useQueryClient();
   const account = useUiPrefs((s) => s.accountScope) ?? undefined;
   const invites = useQuery({
     queryKey: ["invites", account ?? "all"],
@@ -303,8 +447,20 @@ export function InvitesRoute() {
     queryKey: ["calendar-events", account ?? "all"],
     queryFn: () => fetchCalendarEvents(account),
   });
+  const caldav = useQuery({
+    queryKey: ["caldav-status"],
+    queryFn: fetchCalDavStatus,
+  });
+  const caldavConnected = Boolean(caldav.data?.connected);
+  const onCalDavChanged = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["calendar-events"] }),
+      queryClient.invalidateQueries({ queryKey: ["caldav-status"] }),
+    ]);
+  };
   const invitesHeld = useHeldPending(invites.isPending);
   const inviteRows = invites.data?.invites ?? [];
+  const eventsByMessageId = new Map((events.data ?? []).map((ev) => [ev.message_id, ev]));
   const inviteMessageIds = new Set(inviteRows.map((invite) => invite.message_id));
   const extraEvents = (events.data ?? []).filter((ev) => !inviteMessageIds.has(ev.message_id));
   const { rowProps } = useLitRow([
@@ -343,7 +499,14 @@ export function InvitesRoute() {
           {inviteRows.length > 0 ? (
             <ul aria-label="Calendar invites">
               {inviteRows.map((invite) => (
-                <InviteRow key={invite.id} invite={invite} rowProps={rowProps(invite.id)} />
+                <InviteRow
+                  key={invite.id}
+                  invite={invite}
+                  rowProps={rowProps(invite.id)}
+                  caldavConnected={caldavConnected}
+                  syncedToCalDav={Boolean(eventsByMessageId.get(invite.message_id)?.caldav_href)}
+                  onCalDavChanged={onCalDavChanged}
+                />
               ))}
             </ul>
           ) : null}
@@ -363,7 +526,13 @@ export function InvitesRoute() {
               ) : (
                 <ul aria-label="Detected calendar events">
                   {extraEvents.map((event) => (
-                    <EventRow key={event.id} event={event} rowProps={rowProps(event.id)} />
+                    <EventRow
+                      key={event.id}
+                      event={event}
+                      rowProps={rowProps(event.id)}
+                      caldavConnected={caldavConnected}
+                      onCalDavChanged={onCalDavChanged}
+                    />
                   ))}
                 </ul>
               )}

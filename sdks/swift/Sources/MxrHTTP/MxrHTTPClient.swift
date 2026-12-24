@@ -257,6 +257,64 @@ public actor MxrHTTPClient {
         try await get(segments: ["api", "v1", "mail", "events", messageID, "ics"], timeout: timeout)
     }
 
+    public func fetchCalDavStatus(
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavStatus {
+        let env: MxrCalDavStatusResponse = try await get("/api/v1/mail/caldav", timeout: timeout)
+        return env.status
+    }
+
+    public func setCalDavConnection(
+        _ connection: MxrCalDavConnection?,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavStatus {
+        struct Body: Encodable, Sendable {
+            let connection: MxrCalDavConnection?
+        }
+        let env: MxrCalDavStatusResponse = try await post(
+            "/api/v1/mail/caldav",
+            body: Body(connection: connection),
+            timeout: timeout
+        )
+        return env.status
+    }
+
+    public func pushCalendarEventToCalDav(
+        messageID: String,
+        dryRun: Bool = false,
+        force: Bool = false,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavWriteResult {
+        struct Body: Encodable, Sendable {
+            let dry_run: Bool
+            let force: Bool
+        }
+        let env: MxrCalDavWriteResponse = try await post(
+            segments: ["api", "v1", "mail", "events", messageID, "caldav", "push"],
+            body: Body(dry_run: dryRun, force: force),
+            timeout: timeout
+        )
+        return env.result
+    }
+
+    public func deleteCalendarEventFromCalDav(
+        messageID: String,
+        dryRun: Bool = false,
+        force: Bool = false,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavWriteResult {
+        struct Body: Encodable, Sendable {
+            let dry_run: Bool
+            let force: Bool
+        }
+        let env: MxrCalDavWriteResponse = try await post(
+            segments: ["api", "v1", "mail", "events", messageID, "caldav", "delete"],
+            body: Body(dry_run: dryRun, force: force),
+            timeout: timeout
+        )
+        return env.result
+    }
+
     public func fetchChanges(since cursor: String? = nil, timeout: TimeInterval? = nil) async throws -> MxrLiveChangesResponse {
         var query: [URLQueryItem] = []
         if let cursor, !cursor.isEmpty {

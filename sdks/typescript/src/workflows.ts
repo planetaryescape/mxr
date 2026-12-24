@@ -570,3 +570,83 @@ export async function exportCalendarIcs(
     workspace: options.workspace,
   });
 }
+
+/** Options for pushing or deleting a calendar event on a configured CalDAV calendar. */
+export interface CalDavWriteOptions extends WorkflowCallOptions {
+  dryRun?: boolean;
+  force?: boolean;
+}
+
+/** Checks whether opt-in CalDAV calendar write-back is connected. */
+export async function getCalDavStatus(
+  client: MxrClient<boolean>,
+  options: WorkflowCallOptions = {},
+): Promise<Schemas["CalDavStatusData"]> {
+  const response = await client.get("/api/v1/mail/caldav", {
+    signal: options.signal,
+    timeoutMs: options.timeoutMs,
+    workspace: options.workspace,
+  });
+  return response.status;
+}
+
+/** Connects an opt-in CalDAV calendar collection (verified first) or disconnects with null. */
+export async function setCalDavConnection(
+  client: MxrClient<boolean>,
+  connection: Schemas["CalDavConnectionData"] | null,
+  options: WorkflowCallOptions = {},
+): Promise<Schemas["CalDavStatusData"]> {
+  const response = await client.post("/api/v1/mail/caldav", {
+    body: { connection },
+    signal: options.signal,
+    timeoutMs: options.timeoutMs,
+    workspace: options.workspace,
+  });
+  return response.status;
+}
+
+/** Previews or pushes a detected calendar event to the configured CalDAV calendar. */
+export async function pushCalendarEventToCalDav(
+  client: MxrClient<boolean>,
+  messageId: string,
+  options: CalDavWriteOptions = {},
+): Promise<Schemas["CalDavWriteData"]> {
+  const response = await client.post("/api/v1/mail/events/{message_id}/caldav/push", {
+    params: {
+      path: {
+        message_id: messageId,
+      },
+    },
+    body: {
+      dry_run: options.dryRun ?? false,
+      force: options.force ?? false,
+    },
+    signal: options.signal,
+    timeoutMs: options.timeoutMs,
+    workspace: options.workspace,
+  });
+  return response.result;
+}
+
+/** Previews or removes a previously pushed calendar event from the configured CalDAV calendar. */
+export async function deleteCalendarEventFromCalDav(
+  client: MxrClient<boolean>,
+  messageId: string,
+  options: CalDavWriteOptions = {},
+): Promise<Schemas["CalDavWriteData"]> {
+  const response = await client.post("/api/v1/mail/events/{message_id}/caldav/delete", {
+    params: {
+      path: {
+        message_id: messageId,
+      },
+    },
+    body: {
+      dry_run: options.dryRun ?? false,
+      force: options.force ?? false,
+    },
+    signal: options.signal,
+    timeoutMs: options.timeoutMs,
+    workspace: options.workspace,
+  });
+  return response.result;
+}

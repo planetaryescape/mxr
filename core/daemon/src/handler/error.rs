@@ -122,6 +122,13 @@ impl HandlerError {
             Self::Core(error @ MxrError::Unsupported(_)) => {
                 Response::error_kinded(error.to_string(), IpcErrorKind::Unsupported)
             }
+            Self::Core(error @ MxrError::Conflict(_)) => Response::Error {
+                message: error.to_string(),
+                kind: IpcErrorKind::InvalidRequest,
+                code: "conflict".into(),
+                retryable: false,
+                details: None,
+            },
             other => Response::error(other),
         }
     }

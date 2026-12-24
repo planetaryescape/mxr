@@ -156,6 +156,7 @@ if ! grep -Fq 'timeout-minutes: 20' <<<"$spec_lint_block" \
     exit 1
 fi
 bash scripts/staple_dmg_test.sh
+bash scripts/blood_todos_build_test.sh
 
 build_cross_block="$(sed -n '/name: Build (cross)/,/name: Build (native)/p' "$workflow")"
 build_native_block="$(sed -n '/name: Build (native)/,/name: Verify macOS dynamic libraries/p' "$workflow")"

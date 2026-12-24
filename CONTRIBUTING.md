@@ -52,6 +52,8 @@ bash scripts/ci_workflow_test.sh
 bash scripts/release_workflow_test.sh
 ```
 
+`scripts/release_workflow_test.sh` also runs `scripts/blood_todos_build_test.sh`, which checks that `clients/blood-todos/build.sh --no-web` skips the wasm32 bundle and that `.github/workflows/blood-todos-dmg.yml` passes that flag.
+
 `.cargo/config.toml` sets `target-dir = "target-cli"`, so every root-workspace
 `Swatinem/rust-cache@v2` step must set `workspaces: ". -> target-cli"` (or
 `". -> target-cli/llvm-cov-target"` for `coverage`) and restrict writes with

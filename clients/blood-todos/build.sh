@@ -8,12 +8,14 @@ cd "$here"
 release_flags=()
 build_dmg=0
 no_dmg=0
+no_web=0
 app_version="0.1.0"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --release) release_flags=(--release --opt z --lto thin); build_dmg=1; shift ;;
         --dmg) build_dmg=1; shift ;;
         --no-dmg) no_dmg=1; shift ;;
+        --no-web) no_web=1; shift ;;
         --version) app_version="${2#v}"; shift 2 ;;
         *) shift ;;
     esac
@@ -30,8 +32,6 @@ export PATH="$HOME/.blood/bin:/opt/homebrew/opt/lld/bin:$PATH"
 if [[ -x "/opt/homebrew/opt/lld/bin/wasm-ld" && -z "${BLOOD_WASM_LD:-}" ]]; then
     export BLOOD_WASM_LD="/opt/homebrew/opt/lld/bin/wasm-ld"
 fi
-
-mkdir -p dist/web
 
 blood pkg lock --offline 2>/dev/null || blood pkg lock
 blood check
@@ -91,23 +91,26 @@ else
     printf 'Built native binary: %s\n' "$here/dist/email-todos"
 fi
 
-blood build todos_web --cdylib --target wasm32-unknown-unknown "${release_flags[@]}" -o dist/web/surface.wasm
+if [[ "$no_web" != "1" ]]; then
+    mkdir -p dist/web
+    blood build todos_web --cdylib --target wasm32-unknown-unknown "${release_flags[@]}" -o dist/web/surface.wasm
 
-pkgs_dir="$repo_root/.blood/pkgs"
-if [[ ! -d "$pkgs_dir" ]]; then
-    pkgs_dir="$here/.blood/pkgs"
+    pkgs_dir="$repo_root/.blood/pkgs"
+    if [[ ! -d "$pkgs_dir" ]]; then
+        pkgs_dir="$here/.blood/pkgs"
+    fi
+    ui_web_js="$(dirname "$(find "$pkgs_dir" -path '*/js/host.js' -print -quit)")"
+    ui_wgsl="$(find "$pkgs_dir" -path '*/linux/shaders.wgsl.inc' -print -quit)"
+    if [[ -z "$ui_web_js" || ! -d "$ui_web_js" || -z "$ui_wgsl" || ! -f "$ui_wgsl" ]]; then
+        printf 'Could not find cached ui.web JS host files under %s\n' "$pkgs_dir" >&2
+        exit 1
+    fi
+
+    cp -f "$ui_web_js"/{abi.js,trap.js,host.js,window.js,render.js,editor.js} dist/web/
+    cp -f "$ui_wgsl" dist/web/ui.wgsl
+    cp -f web-host/{index.html,bridge.js,sound.js,strokes.js} dist/web/
+    chmod u+w dist/web/*.js dist/web/*.wgsl dist/web/*.html
+    node web-host/patch-host.mjs dist/web
+
+    printf 'Built web Wasm bundle: %s\n' "$here/dist/web"
 fi
-ui_web_js="$(dirname "$(find "$pkgs_dir" -path '*/js/host.js' -print -quit)")"
-ui_wgsl="$(find "$pkgs_dir" -path '*/linux/shaders.wgsl.inc' -print -quit)"
-if [[ -z "$ui_web_js" || ! -d "$ui_web_js" || -z "$ui_wgsl" || ! -f "$ui_wgsl" ]]; then
-    printf 'Could not find cached ui.web JS host files under %s\n' "$pkgs_dir" >&2
-    exit 1
-fi
-
-cp -f "$ui_web_js"/{abi.js,trap.js,host.js,window.js,render.js,editor.js} dist/web/
-cp -f "$ui_wgsl" dist/web/ui.wgsl
-cp -f web-host/{index.html,bridge.js,sound.js,strokes.js} dist/web/
-chmod u+w dist/web/*.js dist/web/*.wgsl dist/web/*.html
-node web-host/patch-host.mjs dist/web
-
-printf 'Built web Wasm bundle: %s\n' "$here/dist/web"

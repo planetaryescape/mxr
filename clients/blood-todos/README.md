@@ -24,6 +24,8 @@ Run the build script from this directory:
 ./build.sh
 ```
 
+`./build.sh` builds the native app and the WebAssembly bundle. Pass `--no-web` to skip the wasm32 `todos_web` build when you only need the native app. `--no-dmg` skips packaging a macOS DMG.
+
 Run the native macOS app:
 
 ```sh

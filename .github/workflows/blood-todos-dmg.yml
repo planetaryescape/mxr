@@ -110,7 +110,7 @@ jobs:
         run: |
           blood --version
           blood pkg fetch
-          (cd clients/blood-todos && ./build.sh --release --no-dmg --version "$VERSION")
+          (cd clients/blood-todos && ./build.sh --release --no-dmg --no-web --version "$VERSION")
           bash scripts/verify_macos_dylibs.sh "clients/blood-todos/dist/Email To-Dos.app/Contents/MacOS/email-todos-macos"
           mkdir -p out
           if [ "$SIGNED" = "true" ]; then

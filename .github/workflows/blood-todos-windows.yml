@@ -111,6 +111,14 @@ jobs:
           blood test todos_shared
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          $clangResourceDir = (clang -print-resource-dir).Trim()
+          $clangWinLibDir = Join-Path $clangResourceDir "lib\windows"
+          if (-not (Test-Path (Join-Path $clangWinLibDir "clang_rt.builtins-x86_64.lib"))) {
+            Write-Error "clang_rt.builtins-x86_64.lib not found under $clangWinLibDir"
+            exit 1
+          }
+          $env:LIB = "$($env:LIB);$clangWinLibDir"
+          $env:LINK = "/DEFAULTLIB:clang_rt.builtins-x86_64.lib"
           $env:BLOOD_CPU = "generic"
           New-Item -ItemType Directory -Force -Path "clients/blood-todos/dist" | Out-Null
           $bin = "clients/blood-todos/dist/email-todos.exe"

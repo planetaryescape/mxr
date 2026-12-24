@@ -12,7 +12,7 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 ## What it includes
 
 - **One codebase for native and web.** Shared UI and state live under `clients/blood-todos/shared/` with thin native and browser hosts.
-- **Floating mini launcher with a custom shortcut.** Open a compact launcher over your work to tick off or snooze items and dismiss with `Esc`. Record your own global shortcut in **Settings** (`⌘,` on macOS, `Ctrl+,` on Linux and Windows).
+- **Floating Quick Launcher with a custom shortcut.** Open a compact Liquid Glass launcher over your work to tick off or snooze items and dismiss with `Esc`. Record your own global shortcut in **Settings** (`⌘,` on macOS, `Ctrl+,` on Linux and Windows).
 - **Payment details with provenance.** Selecting a bill or payment to-do extracts the payee, bank details, reference and amount with source quotes and a verification check before you pay.
 - **Original email and attachments.** Read the source email beside the to-do in Clean, Plain or HTML mode (`F` cycles modes, `⇧F` opens HTML in your browser, `⇧O` opens attachments).
 - **Full Neovim keyboard navigation.** Move with `H`, `J`, `K`, `L`, scroll details or email with `Ctrl+D` and `Ctrl+U`, mark done with `E`, set deadlines with `⇧D` and snooze in one key (`V` evening, `M` tomorrow, `D` in 3 days, `W` next week, `B` custom).
@@ -78,15 +78,15 @@ node clients/blood-todos/web-host/server.mjs
 
 Open `http://127.0.0.1:4173` in your browser. The local server binds to loopback only and forwards actions to your configured `mxr` binary.
 
-## Configure the mini launcher shortcut
+## Configure Settings and Quick Launcher
 
-Press `⌘,` on macOS (`Ctrl+,` on Linux and Windows) or select **Settings** in the sidebar footer.
+Press `⌘,` on macOS (`Ctrl+,` on Linux and Windows) or select **Settings** in the sidebar footer to open the two-pane Settings Studio.
 
-1. Select **Record** under **Mini launcher shortcut** and press your preferred key combination (modifiers plus `A–Z`, `0–9` or `Space`).
-2. Or toggle individual modifiers or pick a preset (`⌃ ⌥ ⇧ ⌘ T`, `⌥ Space`, `⇧ ⌘ Space`, `⇧ ⌘ T`).
-3. On macOS and Windows, the app re-registers the global shortcut immediately and shows whether it succeeded or clashed with another app.
+![Email To-Dos Liquid Glass Settings Studio showing Dark and Light theme previews and the Liquid Glass toggle](/apps/email-todos-settings.webp)
 
-Settings also control light and dark theme, macOS frosted sidebar, subtle completion sounds and Mac trackpad haptics.
+1. Under **Appearance**, switch between Dark and Light themes or toggle **Liquid Glass** chrome and macOS vibrancy.
+2. Under **Quick Launcher**, select **Record shortcut** and press a combination with `Cmd`, `Opt`, or `Ctrl` plus `A–Z`, `0–9`, or `Space`, or choose a preset (`Hyper + T`, `⌥ Space`, `⇧ ⌘ Space`, `⇧ ⌘ T`).
+3. Under **Sound & Haptics** and **Connection**, preview completion chimes, toggle Mac trackpad haptics, or refresh directly from `mxr`.
 
 ## Key shortcuts
 

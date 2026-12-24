@@ -15,7 +15,7 @@ use anyhow::{anyhow, Result};
 #[cfg(feature = "local")]
 use cpu::CpuExecutor;
 #[cfg(feature = "local")]
-use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
+use fastembed::{AutoDevicePolicy, EmbeddingModel, TextEmbedding, TextInitOptions};
 #[cfg(feature = "local")]
 use hnsw_rs::prelude::{DistCosine, Hnsw};
 use mxr_config::SemanticConfig;
@@ -1489,8 +1489,8 @@ impl SemanticEngine {
         allow_download: bool,
         context_label: &'static str,
     ) -> Result<Vec<Vec<f32>>> {
-        if let Some(embedder) = &self.test_embedder {
-            return embedder(profile, &texts);
+        if let Some(embedder) = self.test_embedder.clone() {
+            return tokio::task::spawn_blocking(move || embedder(profile, &texts)).await?;
         }
 
         let model = self.ensure_model(profile, allow_download).await?;
@@ -1532,6 +1532,7 @@ impl SemanticEngine {
                 TextInitOptions::new(embedding_model(profile))
                     .with_cache_dir(cache_dir)
                     .with_intra_threads(intra_threads)
+                    .with_auto_device(AutoDevicePolicy::PreferCPU)
                     .with_session_config("session.intra_op.allow_spinning", "0")
                     .with_session_config("session.inter_op.allow_spinning", "0")
                     .with_show_download_progress(false),
@@ -2783,6 +2784,54 @@ mod tests {
             "expected the concurrent backfill to be refused"
         );
 
+        handle.request_shutdown().await.unwrap();
+        worker.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn config_and_new_mail_are_accepted_while_a_batch_is_embedding() {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let ids = seed_messages(&store, &account.id, 2).await;
+
+        let data_dir = tempdir().unwrap();
+        let engine = SemanticEngine::new(store.clone(), data_dir.path(), SemanticConfig::default());
+        let (handle, worker) =
+            SemanticServiceHandle::start(engine, Arc::new(tokio::sync::Semaphore::new(4)));
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        handle
+            .set_test_embedder(move |_profile, texts: &[String]| {
+                let _ = started_tx.send(());
+                let _ = release_rx.lock().unwrap().recv();
+                Ok(texts.iter().map(|text| fingerprint_vector(text)).collect())
+            })
+            .await
+            .unwrap();
+        handle.enqueue_ingest_messages(&ids[..1]).await.unwrap();
+        tokio::task::spawn_blocking(move || started_rx.recv_timeout(Duration::from_secs(10)))
+            .await
+            .unwrap()
+            .unwrap();
+
+        let disabled = SemanticConfig {
+            enabled: false,
+            ..SemanticConfig::default()
+        };
+        let accepted = tokio::time::timeout(Duration::from_secs(5), async {
+            handle.enqueue_ingest_messages(&ids[1..]).await.unwrap();
+            handle.apply_config(disabled).await.unwrap();
+        })
+        .await;
+        drop(release_tx);
+
+        assert!(
+            accepted.is_ok(),
+            "new mail and settings waited for the embedding batch"
+        );
+        assert!(!handle.status_snapshot().await.unwrap().enabled);
         handle.request_shutdown().await.unwrap();
         worker.await.unwrap();
     }

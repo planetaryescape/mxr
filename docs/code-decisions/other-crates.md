@@ -155,6 +155,11 @@ Small sets and relevance scoring use Tantivy’s `TermSetQuery`. The [comparison
 **Rejected**: rebuilding per ingest (quadratic), unbounded retries, serving stale indexes silently, OCR of images.
 **Where**: core/semantic/src/lib.rs (`SemanticEngine`, `start_index_build`, `begin_reindex`), service.rs.
 
+### Settings and new mail do not wait for an embedding batch
+**Chosen**: While the worker embeds a batch, it keeps receiving commands. `ApplyConfig` and `EnqueueIngest` cannot fail, so it answers them at once and runs them in order after the batch. Every other command still waits for its result. Saving an account applies the semantic settings, so it no longer waits for a batch. Embedding also runs on the CPU only.
+**Rejected**: The embedding library's automatic device choice. On an M3 Max with 200 messages and 600 chunks it took 225 s and left the process at 7,873 MB; the CPU took 222 s and left it at 655 MB (24 December 2026, one run each on a busy Mac).
+**Where**: `core/semantic/src/service.rs`, `run_while_accepting`, `acknowledge_infallible`; `core/semantic/src/lib.rs`, `ensure_model`.
+
 ### Large cold searches score stored vectors one page at a time
 **Chosen**: If the first page fills all 4,096 slots and no graph is loaded, score the stored vectors by cosine similarity. Filter by source before choosing the best chunk per message. The scan carries at most `min(limit, 2048)` distinct messages between pages. Graph search retrieves `limit * SOURCE_KIND_COUNT` chunks before filtering, with a minimum of 64 and a maximum of 2,048. Both paths break score ties by choosing the lower chunk ID. A discarded message can qualify again if a later chunk scores higher. A loaded graph still answers repeated searches.
 **Rejected**: Building a full graph for the first query can exceed the CLI deadline and retain the mailbox vectors until eviction. Scanning pages again costs more than querying a warm graph. For a small profile the graph fits in a single page of input, so the first search still builds it.

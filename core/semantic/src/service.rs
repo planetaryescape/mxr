@@ -7,6 +7,7 @@ use mxr_core::types::{
     SemanticStatusSnapshot,
 };
 use std::collections::{HashSet, VecDeque};
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::sync::{mpsc, oneshot, Semaphore};
@@ -175,9 +176,10 @@ impl SemanticServiceHandle {
             let mut pending = VecDeque::<PendingIngest>::new();
             let mut pending_ids = HashSet::<MessageId>::new();
             let mut pass: Option<ActivePass> = None;
+            let mut deferred = VecDeque::<SemanticCommand>::new();
 
             loop {
-                while let Ok(command) = rx.try_recv() {
+                while let Some(command) = deferred.pop_front().or_else(|| rx.try_recv().ok()) {
                     if handle_command(
                         &mut engine,
                         &mut pending,
@@ -195,8 +197,11 @@ impl SemanticServiceHandle {
                 }
 
                 let step = if let Some(active) = pass.as_mut() {
-                    let _bg_permit = background_db.acquire().await;
-                    let step = engine.index_job_step(&mut active.job).await;
+                    let work = async {
+                        let _bg_permit = background_db.acquire().await;
+                        engine.index_job_step(&mut active.job).await
+                    };
+                    let step = run_while_accepting(work, &mut rx, &mut deferred).await;
                     publish_runtime_metrics(&engine, &worker_metrics);
                     Some(step)
                 } else {
@@ -244,8 +249,11 @@ impl SemanticServiceHandle {
                         metrics.last_queue_wait_ms = Some(queue_wait.as_millis() as u64);
                     }
                     let started_at = Instant::now();
-                    let _bg_permit = background_db.acquire().await;
-                    let result = engine.ingest_messages(&message_ids).await;
+                    let work = async {
+                        let _bg_permit = background_db.acquire().await;
+                        engine.ingest_messages(&message_ids).await
+                    };
+                    let result = run_while_accepting(work, &mut rx, &mut deferred).await;
                     publish_runtime_metrics(&engine, &worker_metrics);
                     if let Ok(mut metrics) = worker_metrics.lock() {
                         metrics.queue_depth = pending.len() as u32;
@@ -515,6 +523,41 @@ impl SemanticServiceHandle {
             .await
             .map_err(closed_error)?;
         resp_rx.await.map_err(|_| worker_stopped())?
+    }
+}
+
+async fn run_while_accepting<F: Future>(
+    work: F,
+    rx: &mut mpsc::Receiver<SemanticCommand>,
+    deferred: &mut VecDeque<SemanticCommand>,
+) -> F::Output {
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            biased;
+            output = &mut work => return output,
+            Some(command) = rx.recv() => deferred.push_back(acknowledge_infallible(command)),
+        }
+    }
+}
+
+fn acknowledge_infallible(command: SemanticCommand) -> SemanticCommand {
+    match command {
+        SemanticCommand::ApplyConfig { config, resp } => {
+            let _ = resp.send(Ok(()));
+            SemanticCommand::ApplyConfig {
+                config,
+                resp: oneshot::channel().0,
+            }
+        }
+        SemanticCommand::EnqueueIngest { message_ids, resp } => {
+            let _ = resp.send(Ok(()));
+            SemanticCommand::EnqueueIngest {
+                message_ids,
+                resp: oneshot::channel().0,
+            }
+        }
+        other => other,
     }
 }
 

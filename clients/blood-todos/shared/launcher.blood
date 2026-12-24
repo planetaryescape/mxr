@@ -99,29 +99,21 @@ priv fn bind_launcher_keys(mut v: ui.View<Msg>, s: AppState) {
 
 priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height: f32, is_overlay: bool, p: Palette) {
     let shadow_st = v.style(ui.Style {
-        bg: .Some(if p.glass_enabled { p.bg.with_alpha(0.01) } else { p.glass_sheet })
-        radius: 20.0
+        bg: .Some(p.sheet)
+        radius: 16.0
         corners: .Squircle
         overlay: is_overlay
         blocks_input: is_overlay
-        shadow_blur: 44.0
-        shadow_dy: 18.0
+        shadow_blur: 40.0
+        shadow_dy: 16.0
         shadow_alpha: p.shadow_alpha
     })
-    let frame_bg = if !is_overlay && s.is_macos && p.glass_enabled {
-        p.glass_sheet.with_alpha(if p.is_dark { 0.86 } else { 0.92 })
-    } else {
-        p.glass_sheet
-    }
     let frame_st = v.style(ui.Style {
-        bg: .Some(frame_bg)
-        border: .Some(if p.is_dark { p.glass_rim } else { p.border_strong })
+        bg: .Some(p.sheet)
+        border: .Some(p.border_strong)
         border_w: 1.0
-        radius: 20.0
+        radius: 16.0
         corners: .Squircle
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
-        frost: if p.glass_enabled { 0.85 } else { 0.0 }
         overlay: is_overlay
         blocks_input: is_overlay
         clip_children: true
@@ -141,7 +133,7 @@ priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height:
     let list_w = (width - 1.0) * 0.5
     let detail_w = std.num.max<f32>(280.0, width - list_w - 1.0)
     let list_surface_st = v.style(ui.Style { bg: .Some(p.panel) })
-    let foot_st = v.style(ui.Style { bg: .Some(if p.glass_enabled { p.glass_well } else { p.rail }) })
+    let foot_st = v.style(ui.Style { bg: .Some(p.rail) })
     let sub_st = text_style(mut v, p.muted, 11.5, ui.FACE_TABULAR_MONO)
 
     v.stack("frame_wrap", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: shadow_st }) { mut v =>
@@ -251,7 +243,7 @@ priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height:
 }
 
 pub fn draw_launcher(s: AppState, mut v: ui.View<Msg>) {
-    let p = palette_for(s.dark_mode, if s.frosted_sidebar { .LiquidGlass } else { .Solid })
+    let p = palette(s.dark_mode)
     let vp = ui.Size { w: std.num.max<f32>(620.0, v.width()), h: std.num.max<f32>(400.0, v.height()) }
     bind_launcher_keys(mut v, s)
     v.stack("window_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>

@@ -53,8 +53,7 @@ fn draw_divider(mut v: ui.View<Msg>, key: str, p: Palette) {
 }
 
 fn draw_sheet_divider(mut v: ui.View<Msg>, key: str, p: Palette) {
-    let col = if p.is_dark && p.glass_enabled { p.glass_rim_subtle } else { p.border }
-    let st = v.style(ui.Style { bg: .Some(col) })
+    let st = v.style(ui.Style { bg: .Some(p.sheet_divider) })
     v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
 }
 
@@ -124,15 +123,15 @@ fn draw_button(
         .Primary => (p.on_accent, p.accent_fill, p.accent_fill_hover, p.accent_fill_pressed)
         .Tinted => (
             p.accent,
-            p.glass_accent_fill,
-            ui.Color.over_srgb(p.glass_accent_fill, p.accent, 0.10),
-            ui.Color.over_srgb(p.glass_accent_fill, p.accent, 0.18),
+            p.accent_soft,
+            ui.Color.over_srgb(p.accent_soft, p.accent, 0.10),
+            ui.Color.over_srgb(p.accent_soft, p.accent, 0.18),
         )
         .Plain => (
             p.text,
-            if p.glass_enabled && p.is_dark { p.glass_pill } else if p.is_dark { p.well } else { ui.Color.from_rgb(0xF8FAFDu32, 1.0) },
-            if p.is_dark { ui.Color.over_srgb(p.glass_pill, p.text, 0.06) } else { ui.Color.from_rgb(0xEEF2F9u32, 1.0) },
-            if p.is_dark { ui.Color.over_srgb(p.glass_pill, p.text, 0.11) } else { p.well },
+            p.pill,
+            if p.is_dark { ui.Color.over_srgb(p.pill, p.text, 0.06) } else { ui.Color.from_rgb(0xEEF2F9u32, 1.0) },
+            if p.is_dark { ui.Color.over_srgb(p.pill, p.text, 0.11) } else { p.well },
         )
         .Quiet => (
             p.secondary,
@@ -142,21 +141,11 @@ fn draw_button(
         )
         .Danger => (p.danger, clear, p.soft(p.danger), p.soft(p.danger))
     }
-    let use_glass = p.glass_enabled && (tone is .Primary || tone is .Tinted || (tone is .Plain && p.is_dark))
     let border_col: Option<ui.Color> = match tone {
-        .Primary => if use_glass { .Some(if p.is_dark { p.glass_rim } else { ui.Color.from_rgb(0x94A3B8u32, 0.28) }) } else if p.is_dark { .Some(p.border_strong) } else { .None }
-        .Tinted => .Some(p.glass_accent_rim)
-        .Plain => .Some(if p.is_dark { p.glass_rim_subtle } else { ui.Color.from_rgb(0xBCC6D8u32, 1.0) })
+        .Primary => if p.is_dark { .Some(p.border_strong) } else { .None }
+        .Tinted => .Some(p.accent_border)
+        .Plain => .Some(p.pill_border)
         _ => .None
-    }
-    let rim: Option<ui.GlassRim> = if use_glass {
-        if tone is .Primary {
-            .Some(p.primary_rim())
-        } else {
-            .Some(p.well_rim())
-        }
-    } else {
-        .None
     }
     let has_border = !(border_col is .None)
     let st = v.style(ui.Style {
@@ -167,10 +156,8 @@ fn draw_button(
         hover_bg: .Some(hover)
         pressed_bg: .Some(pressed)
         pressed_opacity: .Some(if tone is .Quiet { 0.94 } else { 0.86 })
-        radius: if tone is .Primary || tone is .Tinted { 9.0 } else { 8.0 }
+        radius: 8.0
         corners: .Squircle
-        glass: if use_glass { .Pill } else { .Flat }
-        glass_rim: rim
         pad: ui.Insets.xy(if tone is .Primary { 14.0 } else if tone is .Tinted || tone is .Plain { 11.0 } else { 9.0 }, 7.0)
         font: ui.Font.aligned(12.5, if tone is .Primary || tone is .Tinted { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
         opacity: if enabled { 1.0 } else { 0.45 }
@@ -193,15 +180,13 @@ fn draw_switch(
 ) {
     let id = v.scope_id().child(key).child("hit")
     let t = v.spring("sw_${key}", if active { 1.0 } else { 0.0 }, ui.motion.POP)
-    let track_bg = ui.Color.mix_srgb(p.glass_well, if p.is_dark { p.ok.with_alpha(0.88) } else { p.ok }, ui.clamp01(t))
-    let track_border = if active { p.ok.with_alpha(0.55) } else { p.glass_rim_subtle }
+    let track_bg = ui.Color.mix_srgb(p.track, p.ok, ui.clamp01(t))
+    let track_border = if active { p.ok } else { p.border_strong }
     let track_st = v.style(ui.Style {
         bg: .Some(track_bg)
         border: .Some(track_border)
         border_w: 1.0
         corners: .Capsule
-        glass: if p.glass_enabled { .Pill } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
         focus_for: id
         transition: .Curve(ui.motion.SWIFT.enter)
     })
@@ -249,20 +234,19 @@ fn draw_switcher(
     for item in items { total += item.width }
     let pad_pt: f32 = 3.0
     let track_st = v.style(ui.Style {
-        bg: .Some(p.glass_well)
-        border: .Some(if p.is_dark { p.glass_rim_subtle } else { p.border })
+        bg: .Some(p.well)
+        border: .Some(p.border)
         border_w: 1.0
         corners: .Capsule
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
     })
     let thumb_st = v.style(ui.Style {
-        bg: .Some(p.glass_pill)
-        border: .Some(if p.is_dark { p.glass_rim } else { ui.Color.from_rgb(0x1A2338u32, 0.12) })
+        bg: .Some(p.plate)
+        border: .Some(if p.is_dark { p.pill_border } else { p.border })
         border_w: 1.0
         corners: .Capsule
-        glass: if p.glass_enabled { .Pill } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.pill_rim()) } else { .None }
+        shadow_blur: 4.0
+        shadow_dy: 1.0
+        shadow_alpha: if p.is_dark { 0.25 } else { 0.08 }
         transition: .Curve(ui.motion.MORPH.enter)
     })
     v.stack(key, ui.Box { w: .Fixed { pt: total + pad_pt * 2.0 }, h: .Fixed { pt: height }, style: track_st }) { mut v =>

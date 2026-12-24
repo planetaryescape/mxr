@@ -12,7 +12,7 @@ priv fn app_shell(s: todos_shared.AppState, mut sh: ui.app.Shell<WinId, todos_sh
     let theme = if s.dark_mode { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
     let base = ui.app.WindowSpec.standard(1160.0, 780.0)
     let tb: ui.app.Toolbar = if s.is_macos {
-        .Unified { sidebar_w: if s.frosted_sidebar && s.sidebar_open { 224.0 } else { 0.0 } }
+        .Unified { sidebar_w: 0.0 }
     } else {
         .None
     }
@@ -128,27 +128,6 @@ priv fn send_actions(
     }
 }
 
-priv fn sync_native_glass(mut r: ui.app.Runner<WinId, todos_shared.Msg>, s: todos_shared.AppState) needs { ui.WindowHost } {
-    if !s.is_macos { return }
-    let app_appearance = if s.dark_mode { ui.GlassAppearance.Dark } else { ui.GlassAppearance.Light }
-    let launcher_knobs = if s.frosted_sidebar {
-        ui.GlassKnobs {
-            glass_opacity: 1.0
-            frost_opacity: 0.90
-            tint_alpha: if s.dark_mode { 0.28 } else { 0.34 }
-            corner_radius: 20.0
-            tint_rgb: if s.dark_mode { 0x141924u32 } else { 0xF8FAFFu32 }
-            style: ui.GlassStyle.Regular
-            appearance: app_appearance
-        }
-    } else {
-        ui.GlassKnobs.off()
-    }
-    let _ = r.with_window(.Launcher) { mut sh =>
-        let _ = sh.set_glass(launcher_knobs)
-    }
-}
-
 priv fn sync_launcher_hotkey(mut r: ui.app.Runner<WinId, todos_shared.Msg>, mut state: todos_shared.AppState) needs { ui.WindowHost } {
     if !state.hotkey_dirty { return }
     if std.os.target() is .Linux {
@@ -232,16 +211,9 @@ priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std
         defer r.close()
         r.set_idle_wait_ms(40u64)
         let prev_launcher_open = state.launcher_open
-        let prev_dark = !state.dark_mode
-        let prev_glass = !state.frosted_sidebar
 
         while r.next(mut state, app_shell, app_draw, app_on) {
             sync_launcher_hotkey(mut r, mut state)
-            if state.dark_mode != prev_dark || state.frosted_sidebar != prev_glass || (state.launcher_open && !prev_launcher_open) {
-                sync_native_glass(mut r, state)
-                prev_dark = state.dark_mode
-                prev_glass = state.frosted_sidebar
-            }
             let changed = state.launcher_open != prev_launcher_open
             prev_launcher_open = state.launcher_open
             loop {

@@ -4,17 +4,23 @@ pub struct Palette {
     pub bg: ui.Color
     pub rail: ui.Color
     pub panel: ui.Color
+    pub sheet: ui.Color
     pub card: ui.Color
     pub card_hover: ui.Color
     pub card_selected: ui.Color
     pub well: ui.Color
     pub plate: ui.Color
+    pub pill: ui.Color
+    pub pill_border: ui.Color
     pub border: ui.Color
     pub border_strong: ui.Color
+    pub sheet_divider: ui.Color
     pub text: ui.Color
     pub secondary: ui.Color
     pub muted: ui.Color
     pub accent: ui.Color
+    pub accent_soft: ui.Color
+    pub accent_border: ui.Color
     pub accent_fill: ui.Color
     pub accent_fill_hover: ui.Color
     pub accent_fill_pressed: ui.Color
@@ -31,17 +37,9 @@ pub struct Palette {
     pub toast_text: ui.Color
     pub toast_muted: ui.Color
     pub toast_accent: ui.Color
-    pub glass_sheet: ui.Color
-    pub glass_pill: ui.Color
-    pub glass_well: ui.Color
-    pub glass_rim: ui.Color
-    pub glass_rim_subtle: ui.Color
-    pub glass_accent_fill: ui.Color
-    pub glass_accent_rim: ui.Color
     pub shadow_alpha: f32
     pub soft_alpha: f32
     pub is_dark: bool
-    pub glass_enabled: bool
 }
 
 pub fn Palette.soft(p: Palette, ink: ui.Color) -> ui.Color {
@@ -58,102 +56,7 @@ pub fn Palette.band_ink(p: Palette, band: Band) -> ui.Color {
     }
 }
 
-pub fn Palette.sheet_rim(p: Palette) -> ui.GlassRim {
-    if p.is_dark {
-        ui.GlassRim {
-            width: 1.0
-            glow_spread: 14.0
-            glow: 0.045
-            prism: 0.10
-            sheen: 0.24
-            corner: 0.42
-            wash: 0.018
-        }
-    } else {
-        ui.GlassRim {
-            width: 1.0
-            glow_spread: 14.0
-            glow: 0.08
-            prism: 0.08
-            sheen: 0.40
-            corner: 0.45
-            wash: 0.03
-        }
-    }
-}
-
-pub fn Palette.pill_rim(p: Palette) -> ui.GlassRim {
-    if p.is_dark {
-        ui.GlassRim {
-            width: 1.0
-            glow_spread: 10.0
-            glow: 0.07
-            prism: 0.08
-            sheen: 0.52
-            corner: 0.45
-            wash: 0.04
-        }
-    } else {
-        ui.GlassRim {
-            width: 1.0
-            glow_spread: 10.0
-            glow: 0.10
-            prism: 0.06
-            sheen: 0.55
-            corner: 0.45
-            wash: 0.05
-        }
-    }
-}
-
-pub fn Palette.primary_rim(p: Palette) -> ui.GlassRim {
-    if p.is_dark {
-        ui.GlassRim {
-            width: 1.0
-            glow_spread: 8.0
-            glow: 0.055
-            prism: 0.07
-            sheen: 0.44
-            corner: 0.36
-            wash: 0.035
-        }
-    } else {
-        ui.GlassRim {
-            width: 1.0
-            glow_spread: 4.0
-            glow: 0.02
-            prism: 0.02
-            sheen: 0.24
-            corner: 0.28
-            wash: 0.02
-        }
-    }
-}
-
-pub fn Palette.well_rim(p: Palette) -> ui.GlassRim {
-    ui.GlassRim {
-        width: 1.0
-        glow_spread: 6.0
-        glow: if p.is_dark { 0.03 } else { 0.04 }
-        prism: 0.0
-        sheen: 0.25
-        corner: 0.25
-        wash: 0.015
-    }
-}
-
-@derive(Copy, Eq)
-pub enum SurfaceMaterial {
-    LiquidGlass
-    Solid
-}
-
 pub fn palette(dark: bool) -> Palette {
-    palette_for(dark, .LiquidGlass)
-}
-
-pub fn palette_for(dark: bool, material: SurfaceMaterial) -> Palette {
-    let glass = material is .LiquidGlass
     let white = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
     if dark {
         let card = ui.Color.from_rgb(0x141821u32, 1.0)
@@ -162,17 +65,23 @@ pub fn palette_for(dark: bool, material: SurfaceMaterial) -> Palette {
             bg: ui.Color.from_rgb(0x0C0F14u32, 1.0)
             rail: ui.Color.from_rgb(0x0A0D12u32, 1.0)
             panel: ui.Color.from_rgb(0x11151Du32, 1.0)
+            sheet: ui.Color.from_rgb(0x141923u32, 1.0)
             card: card
             card_hover: ui.Color.from_rgb(0x1A1F2Au32, 1.0)
             card_selected: ui.Color.over_srgb(card, accent, 0.14)
-            well: ui.Color.from_rgb(0x171C26u32, 1.0)
-            plate: ui.Color.from_rgb(0x252C3Au32, 1.0)
+            well: ui.Color.from_rgb(0x181D28u32, 1.0)
+            plate: ui.Color.from_rgb(0x232A38u32, 1.0)
+            pill: ui.Color.from_rgb(0x1E2432u32, 1.0)
+            pill_border: ui.Color.from_rgb(0x313A4Du32, 1.0)
             border: ui.Color.from_rgb(0x212733u32, 1.0)
-            border_strong: ui.Color.from_rgb(0x384152u32, 1.0)
+            border_strong: ui.Color.from_rgb(0x353E50u32, 1.0)
+            sheet_divider: ui.Color.from_rgb(0x262E3Du32, 1.0)
             text: ui.Color.from_rgb(0xF3F6FAu32, 1.0)
             secondary: ui.Color.from_rgb(0xB8C1CFu32, 1.0)
             muted: ui.Color.from_rgb(0xA4AEC2u32, 1.0)
             accent: accent
+            accent_soft: ui.Color.over_srgb(ui.Color.from_rgb(0x161C28u32, 1.0), accent, 0.18)
+            accent_border: accent.with_alpha(0.45)
             accent_fill: ui.Color.from_rgb(0x242C3Bu32, 1.0)
             accent_fill_hover: ui.Color.from_rgb(0x2E3749u32, 1.0)
             accent_fill_pressed: ui.Color.from_rgb(0x1C222Eu32, 1.0)
@@ -185,21 +94,13 @@ pub fn palette_for(dark: bool, material: SurfaceMaterial) -> Palette {
             calm: ui.Color.from_rgb(0xA4AEC2u32, 1.0)
             track: ui.Color.from_rgb(0x222834u32, 1.0)
             scrim: ui.Color.from_rgb(0x04060Au32, 0.68)
-            toast_bg: if glass { ui.Color.from_rgb(0x1C2230u32, 0.90) } else { ui.Color.from_rgb(0x222836u32, 1.0) }
+            toast_bg: ui.Color.from_rgb(0x1E2432u32, 1.0)
             toast_text: ui.Color.from_rgb(0xF3F6FAu32, 1.0)
             toast_muted: ui.Color.from_rgb(0xB8C1CFu32, 1.0)
             toast_accent: accent
-            glass_sheet: if glass { ui.Color.from_rgb(0x151A24u32, 0.91) } else { ui.Color.from_rgb(0x131720u32, 1.0) }
-            glass_pill: if glass { ui.Color.from_rgb(0x242C3Cu32, 0.82) } else { ui.Color.from_rgb(0x232A38u32, 1.0) }
-            glass_well: if glass { ui.Color.from_rgb(0x151A24u32, 0.78) } else { ui.Color.from_rgb(0x171C26u32, 1.0) }
-            glass_rim: ui.Color.from_rgb(0xFFFFFFu32, 0.22)
-            glass_rim_subtle: ui.Color.from_rgb(0xFFFFFFu32, 0.13)
-            glass_accent_fill: ui.Color.over_srgb(ui.Color.from_rgb(0x161C28u32, 1.0), accent, 0.20)
-            glass_accent_rim: accent.with_alpha(0.46)
-            shadow_alpha: 0.42
+            shadow_alpha: 0.44
             soft_alpha: 0.15
             is_dark: true
-            glass_enabled: glass
         }
     } else {
         let accent = ui.Color.from_rgb(0x1D58D4u32, 1.0)
@@ -208,17 +109,23 @@ pub fn palette_for(dark: bool, material: SurfaceMaterial) -> Palette {
             bg: bg
             rail: ui.Color.from_rgb(0xEFF2F7u32, 1.0)
             panel: white
+            sheet: white
             card: white
             card_hover: ui.Color.from_rgb(0xF1F4FAu32, 1.0)
             card_selected: ui.Color.over_srgb(white, accent, 0.08)
-            well: ui.Color.from_rgb(0xE9EDF5u32, 1.0)
+            well: ui.Color.from_rgb(0xEDF0F6u32, 1.0)
             plate: white
+            pill: ui.Color.from_rgb(0xF8FAFDu32, 1.0)
+            pill_border: ui.Color.from_rgb(0xBCC6D8u32, 1.0)
             border: ui.Color.from_rgb(0xE1E5EEu32, 1.0)
             border_strong: ui.Color.from_rgb(0xB8C0CFu32, 1.0)
+            sheet_divider: ui.Color.from_rgb(0xE1E5EEu32, 1.0)
             text: ui.Color.from_rgb(0x10131Au32, 1.0)
             secondary: ui.Color.from_rgb(0x3E4656u32, 1.0)
             muted: ui.Color.from_rgb(0x50596Bu32, 1.0)
             accent: accent
+            accent_soft: ui.Color.over_srgb(white, accent, 0.10)
+            accent_border: accent.with_alpha(0.32)
             accent_fill: ui.Color.from_rgb(0x1F2533u32, 1.0)
             accent_fill_hover: ui.Color.from_rgb(0x2D3548u32, 1.0)
             accent_fill_pressed: ui.Color.from_rgb(0x151923u32, 1.0)
@@ -230,22 +137,14 @@ pub fn palette_for(dark: bool, material: SurfaceMaterial) -> Palette {
             later: ui.Color.from_rgb(0x5C4CC6u32, 1.0)
             calm: ui.Color.from_rgb(0x545E70u32, 1.0)
             track: ui.Color.from_rgb(0xDFE3ECu32, 1.0)
-            scrim: ui.Color.from_rgb(0x0F172Au32, 0.42)
-            toast_bg: if glass { ui.Color.from_rgb(0x181E2Au32, 0.92) } else { ui.Color.from_rgb(0x1A1F28u32, 1.0) }
+            scrim: ui.Color.from_rgb(0x0F172Au32, 0.44)
+            toast_bg: ui.Color.from_rgb(0x1A1F28u32, 1.0)
             toast_text: ui.Color.from_rgb(0xF3F6FAu32, 1.0)
             toast_muted: ui.Color.from_rgb(0xB8C1CFu32, 1.0)
             toast_accent: ui.Color.from_rgb(0x8AB8FFu32, 1.0)
-            glass_sheet: if glass { ui.Color.from_rgb(0xFBFCFFu32, 0.94) } else { white }
-            glass_pill: if glass { ui.Color.from_rgb(0xFFFFFFu32, 0.94) } else { white }
-            glass_well: if glass { ui.Color.from_rgb(0xE7ECF5u32, 0.80) } else { ui.Color.from_rgb(0xE9EDF5u32, 1.0) }
-            glass_rim: ui.Color.from_rgb(0xFFFFFFu32, 0.88)
-            glass_rim_subtle: ui.Color.from_rgb(0x1A2338u32, 0.11)
-            glass_accent_fill: ui.Color.over_srgb(white, accent, 0.11)
-            glass_accent_rim: accent.with_alpha(0.34)
-            shadow_alpha: 0.14
+            shadow_alpha: 0.16
             soft_alpha: 0.10
             is_dark: false
-            glass_enabled: glass
         }
     }
 }

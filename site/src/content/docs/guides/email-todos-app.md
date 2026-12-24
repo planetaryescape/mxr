@@ -12,7 +12,7 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 ## What it includes
 
 - **One codebase for native and web.** Shared UI and state live under `clients/blood-todos/shared/` with thin native and browser hosts.
-- **Floating Quick Launcher with a custom shortcut.** Open a compact Liquid Glass launcher over your work to tick off or snooze items and dismiss with `Esc`. Record your own global shortcut in **Settings** (`⌘,` on macOS, `Ctrl+,` on Linux and Windows).
+- **Floating Quick Launcher with a custom shortcut.** Open a compact floating launcher over your work to tick off or snooze items and dismiss with `Esc`. Record your own global shortcut in **Settings** (`⌘,` on macOS, `Ctrl+,` on Linux and Windows).
 - **Payment details with provenance.** Selecting a bill or payment to-do extracts the payee, bank details, reference and amount with source quotes and a verification check before you pay.
 - **Original email and attachments.** Read the source email beside the to-do in Clean, Plain or HTML mode (`F` cycles modes, `⇧F` opens HTML in your browser, `⇧O` opens attachments).
 - **Full Neovim keyboard navigation.** Move with `H`, `J`, `K`, `L`, scroll details or email with `Ctrl+D` and `Ctrl+U`, mark done with `E`, set deadlines with `⇧D` and snooze in one key (`V` evening, `M` tomorrow, `D` in 3 days, `W` next week, `B` custom).
@@ -22,7 +22,7 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 
 | Platform | Binary / Runtime | Global launcher shortcut | Config location |
 | --- | --- | --- | --- |
-| **macOS** (Apple Silicon) | `dist/Email To-Dos.app` (~2.1 MB release binary) | Customisable global shortcut (Carbon), frosted sidebar, trackpad haptics | `~/Library/Application Support/Email To-Dos/` |
+| **macOS** (Apple Silicon) | `dist/Email To-Dos.app` (~2.1 MB release binary) | Customisable global shortcut (Carbon), native unified titlebar, trackpad haptics | `~/Library/Application Support/Email To-Dos/` |
 | **Windows** | `dist/email-todos.exe` | Customisable global shortcut (`RegisterHotKey`), native clipboard | `%APPDATA%\Email To-Dos\` |
 | **Linux** | `dist/email-todos` | In-app launcher shortcut (global hotkeys pending in Blood Linux host) | `$XDG_CONFIG_HOME/email-todos/` |
 | **Web** | `dist/web/surface.wasm` (~485 KB gzip, 0 Wasm imports) | In-app launcher shortcut, `localStorage` preferences | Browser `localStorage` |
@@ -82,9 +82,9 @@ Open `http://127.0.0.1:4173` in your browser. The local server binds to loopback
 
 Press `⌘,` on macOS (`Ctrl+,` on Linux and Windows) or select **Settings** in the sidebar footer to open the two-pane Settings Studio.
 
-![Email To-Dos Liquid Glass Settings Studio showing Dark and Light theme previews and the Liquid Glass toggle](/apps/email-todos-settings.webp)
+![Email To-Dos Settings Studio showing Dark and Light theme previews and layout options](/apps/email-todos-settings.webp)
 
-1. Under **Appearance**, switch between Dark and Light themes or toggle **Liquid Glass** chrome and macOS vibrancy.
+1. Under **Appearance**, switch between Dark and Light themes or toggle the left navigation sidebar.
 2. Under **Quick Launcher**, select **Record shortcut** and press a combination with `Cmd`, `Opt`, or `Ctrl` plus `A–Z`, `0–9`, or `Space`, or choose a preset (`Hyper + T`, `⌥ Space`, `⇧ ⌘ Space`, `⇧ ⌘ T`).
 3. Under **Sound & Haptics** and **Connection**, preview completion chimes, toggle Mac trackpad haptics, or refresh directly from `mxr`.
 

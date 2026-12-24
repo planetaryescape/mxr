@@ -151,15 +151,12 @@ pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
 
 fn draw_keycap(mut v: ui.View<Msg>, key: str, cap: str, p: Palette) {
     if cap.is_empty() { return }
-    let dark_glass = p.glass_enabled && p.is_dark
     let st = v.style(ui.Style {
-        bg: .Some(if p.is_dark { p.glass_pill } else { p.well })
-        border: .Some(if p.is_dark { p.glass_rim_subtle } else { ui.Color.from_rgb(0xBCC6D8u32, 1.0) })
+        bg: .Some(if p.is_dark { p.pill } else { p.well })
+        border: .Some(p.pill_border)
         border_w: 1.0
         radius: 6.0
         corners: .Squircle
-        glass: if dark_glass { .Pill } else { .Flat }
-        glass_rim: if dark_glass { .Some(p.well_rim()) } else { .None }
         pad: ui.Insets.xy(6.0, 2.0)
     })
     let txt_st = text_style(mut v, p.secondary, 10.5, ui.FACE_TABULAR_MONO)
@@ -691,13 +688,11 @@ priv fn draw_settings_icon(mut v: ui.View<Msg>, tab: u64, ink: ui.Color) {
 
 priv fn setting_group_style(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
     v.style(ui.Style {
-        bg: .Some(p.glass_well)
-        border: .Some(if p.is_dark { p.glass_rim_subtle } else { p.border })
+        bg: .Some(p.well)
+        border: .Some(p.border)
         border_w: 1.0
-        radius: 13.0
+        radius: 12.0
         corners: .Squircle
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
         pad: ui.Insets.xy(16.0, 14.0)
     })
 }
@@ -727,23 +722,21 @@ priv fn draw_setting_switch_row(
 priv fn draw_theme_card(mut v: ui.View<Msg>, key: str, label: str, sub: str, dark_preview: bool, selected: bool, p: Palette, move msg: Msg) {
     let id = v.scope_id().child(key).child("hit")
     let hovered = v.is_hovered(id)
-    let preview = palette_for(dark_preview, if p.glass_enabled { .LiquidGlass } else { .Solid })
+    let preview = palette(dark_preview)
     let card_bg = if selected {
-        p.glass_accent_fill
+        p.accent_soft
     } else if hovered {
-        ui.Color.over_srgb(p.glass_well, p.text, 0.04)
+        ui.Color.over_srgb(p.well, p.text, 0.04)
     } else {
-        p.glass_well
+        p.well
     }
-    let card_border = if selected { p.glass_accent_rim } else if p.is_dark { p.glass_rim_subtle } else { p.border }
+    let card_border = if selected { p.accent_border } else { p.border }
     let card_st = v.style(ui.Style {
         bg: .Some(card_bg)
         border: .Some(card_border)
         border_w: if selected { 1.5 } else { 1.0 }
-        radius: 14.0
+        radius: 12.0
         corners: .Squircle
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(if selected { p.pill_rim() } else { p.well_rim() }) } else { .None }
         focus_for: id
         transition: .Curve(ui.motion.SWIFT.enter)
     })
@@ -752,19 +745,19 @@ priv fn draw_theme_card(mut v: ui.View<Msg>, key: str, label: str, sub: str, dar
         bg: .Some(ui.Color.clear())
         hover_bg: .Some(ui.Color.clear())
         pressed_bg: .Some(p.text.with_alpha(0.04))
-        radius: 14.0
+        radius: 12.0
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
     let frame_st = v.style(ui.Style {
         bg: .Some(preview.bg)
         border: .Some(preview.border_strong)
         border_w: 1.0
-        radius: 9.0
+        radius: 8.0
         corners: .Squircle
         clip_children: true
     })
     let rail_st = v.style(ui.Style { bg: .Some(preview.rail) })
-    let pill_st = v.style(ui.Style { bg: .Some(preview.glass_pill), border: .Some(preview.glass_rim_subtle), border_w: 1.0, radius: 4.0, corners: .Squircle })
+    let pill_st = v.style(ui.Style { bg: .Some(preview.plate), border: .Some(preview.border), border_w: 1.0, radius: 4.0, corners: .Squircle })
     let line_hi = v.style(ui.Style { bg: .Some(preview.text.with_alpha(0.75)), corners: .Capsule })
     let line_lo = v.style(ui.Style { bg: .Some(preview.muted.with_alpha(0.45)), corners: .Capsule })
     let dot_ok = v.style(ui.Style { bg: .Some(preview.ok), corners: .Circle })
@@ -828,13 +821,11 @@ priv fn draw_hotkey_tiles(mut v: ui.View<Msg>, key: str, hk: HotkeySpec, is_mac:
     }
     tiles.push(hk.key_label())
     let tile_st = v.style(ui.Style {
-        bg: .Some(if recording { p.glass_accent_fill } else { p.glass_pill })
-        border: .Some(if recording { p.glass_accent_rim } else if p.is_dark { p.glass_rim } else { p.border_strong })
+        bg: .Some(if recording { p.accent_soft } else { p.pill })
+        border: .Some(if recording { p.accent_border } else { p.pill_border })
         border_w: 1.0
         radius: 8.0
         corners: .Squircle
-        glass: if p.glass_enabled { .Pill } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.pill_rim()) } else { .None }
         pad: ui.Insets.xy(10.0, 5.0)
     })
     let txt_st = text_style(mut v, if recording { p.accent } else { p.text }, 13.5, ui.FACE_TABULAR_MONO)
@@ -851,20 +842,18 @@ priv fn draw_settings_nav_item(mut v: ui.View<Msg>, key: str, tab: u64, label: s
     let id = v.scope_id().child(key).child("hit")
     let hovered = v.is_hovered(id)
     let bg = if active {
-        p.glass_pill
+        if p.is_dark { p.plate } else { p.accent_soft }
     } else if hovered {
-        ui.Color.over_srgb(p.glass_well, p.text, 0.045)
+        p.text.with_alpha(0.04)
     } else {
         ui.Color.clear()
     }
     let row_st = v.style(ui.Style {
         bg: .Some(bg)
-        border: if active { .Some(if p.is_dark { p.glass_rim } else { p.border }) } else { .None }
+        border: if active { .Some(if p.is_dark { p.pill_border } else { p.accent_border }) } else { .None }
         border_w: if active { 1.0 } else { 0.0 }
-        radius: 10.0
+        radius: 8.0
         corners: .Squircle
-        glass: if active && p.glass_enabled { .Pill } else { .Flat }
-        glass_rim: if active && p.glass_enabled { .Some(p.pill_rim()) } else { .None }
         focus_for: id
         transition: .Curve(ui.motion.SWIFT.enter)
     })
@@ -873,10 +862,10 @@ priv fn draw_settings_nav_item(mut v: ui.View<Msg>, key: str, tab: u64, label: s
         bg: .Some(ui.Color.clear())
         hover_bg: .Some(ui.Color.clear())
         pressed_bg: .Some(p.text.with_alpha(0.06))
-        radius: 10.0
+        radius: 8.0
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
-    let ink = if active { p.text } else { p.secondary }
+    let ink = if active { if p.is_dark { p.text } else { p.accent } } else { p.secondary }
     let lbl_st = text_style(mut v, ink, 13.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
     let num_st = text_style(mut v, p.muted, 10.5, ui.FACE_TABULAR_MONO)
     v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, style: row_st }) { mut v =>
@@ -902,35 +891,27 @@ priv fn draw_settings_pane(mut v: ui.View<Msg>, s: AppState, narrow: bool, p: Pa
     let lbl_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
 
     if s.settings_tab == 0 {
-        let is_native_mac = s.is_macos && s.platform_name == "macOS"
-        let dark_sub = if s.frosted_sidebar { "Obsidian glass" } else { "Obsidian solid" }
-        let light_sub = if s.frosted_sidebar { "Glacier glass" } else { "Glacier solid" }
-        let material_desc = if is_native_mac {
-            "Translucent glass chrome, specular rims, and macOS vibrancy. Turn off for solid opaque surfaces."
-        } else {
-            "Translucent glass chrome, specular rims, and frosted backdrops. Turn off for solid opaque surfaces."
-        }
         v.col("sec_theme", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
             draw_heading(mut v, "h", "THEME", p)
             v.row("cards", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
-                draw_theme_card(mut v, "dark", "Dark", dark_sub, true, s.dark_mode, p, .SelectTheme { dark: true })
-                draw_theme_card(mut v, "light", "Light", light_sub, false, !s.dark_mode, p, .SelectTheme { dark: false })
+                draw_theme_card(mut v, "dark", "Dark", "Deep dark", true, s.dark_mode, p, .SelectTheme { dark: true })
+                draw_theme_card(mut v, "light", "Light", "Crisp light", false, !s.dark_mode, p, .SelectTheme { dark: false })
             }
         }
-        v.col("sec_material", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-            draw_heading(mut v, "h", "MATERIAL", p)
+        v.col("sec_layout", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            draw_heading(mut v, "h", "LAYOUT", p)
             let grp_st = setting_group_style(mut v, p)
-            v.col("glass_grp", ui.Box { w: .Fill, gap: 12.0, style: grp_st }) { mut v =>
+            v.col("layout_grp", ui.Box { w: .Fill, gap: 12.0, style: grp_st }) { mut v =>
                 draw_setting_switch_row(
                     mut v,
-                    "glass",
-                    "Liquid Glass",
-                    material_desc,
-                    s.frosted_sidebar,
-                    "On",
-                    "Off",
+                    "sidebar",
+                    "Navigation sidebar",
+                    "Show the left folder rail in the main window. Press [ to toggle anytime.",
+                    s.sidebar_open,
+                    "Shown",
+                    "Hidden",
                     p,
-                    .ToggleFrostedSidebar,
+                    .ToggleSidebar,
                 )
             }
         }
@@ -940,13 +921,11 @@ priv fn draw_settings_pane(mut v: ui.View<Msg>, s: AppState, narrow: bool, p: Pa
     if s.settings_tab == 1 {
         let hk = s.launcher_hotkey
         let stage_st = v.style(ui.Style {
-            bg: .Some(if s.recording_hotkey { p.glass_accent_fill } else { p.glass_well })
-            border: .Some(if s.recording_hotkey { p.glass_accent_rim } else if p.is_dark { p.glass_rim_subtle } else { p.border })
+            bg: .Some(if s.recording_hotkey { p.accent_soft } else { p.well })
+            border: .Some(if s.recording_hotkey { p.accent_border } else { p.border })
             border_w: if s.recording_hotkey { 1.5 } else { 1.0 }
-            radius: 14.0
+            radius: 12.0
             corners: .Squircle
-            glass: if p.glass_enabled { .Surface } else { .Flat }
-            glass_rim: if p.glass_enabled { .Some(if s.recording_hotkey { p.pill_rim() } else { p.well_rim() }) } else { .None }
             pad: ui.Insets.xy(16.0, 14.0)
         })
         v.col("sec_shortcut", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
@@ -1168,7 +1147,7 @@ priv fn draw_settings_body(mut v: ui.View<Msg>, s: AppState, sheet_w: f32, p: Pa
         return
     }
 
-    let nav_bg = if p.is_dark { ui.Color.from_rgb(0x0E121Au32, 0.55) } else { ui.Color.from_rgb(0xEDF1F8u32, 0.65) }
+    let nav_bg = if p.is_dark { ui.Color.from_rgb(0x0F131Bu32, 1.0) } else { ui.Color.from_rgb(0xF3F5FAu32, 1.0) }
     let nav_st = v.style(ui.Style {
         bg: .Some(nav_bg)
         pad: ui.Insets { left: 12.0, top: 18.0, right: 12.0, bottom: 14.0, specified: true }
@@ -1232,13 +1211,13 @@ fn draw_active_overlay(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette
         .Hug
     }
     let shadow_st = v.style(ui.Style {
-        bg: .Some(if p.glass_enabled { p.bg.with_alpha(0.01) } else { p.glass_sheet })
-        radius: 20.0
+        bg: .Some(p.sheet)
+        radius: 16.0
         corners: .Squircle
         overlay: true
         blocks_input: true
-        shadow_blur: 44.0
-        shadow_dy: 18.0
+        shadow_blur: 40.0
+        shadow_dy: 16.0
         shadow_alpha: p.shadow_alpha
         fade_enter: true
         fade_exit: true
@@ -1246,14 +1225,11 @@ fn draw_active_overlay(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette
         transition: .Curve(ui.motion.POP.enter)
     })
     let sheet_st = v.style(ui.Style {
-        bg: .Some(p.glass_sheet)
-        border: .Some(if p.is_dark { p.glass_rim } else { p.border_strong })
+        bg: .Some(p.sheet)
+        border: .Some(p.border_strong)
         border_w: 1.0
-        radius: 20.0
+        radius: 16.0
         corners: .Squircle
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
-        frost: if p.glass_enabled { 0.85 } else { 0.0 }
         clip_children: true
         overlay: true
         blocks_input: true

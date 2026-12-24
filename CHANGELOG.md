@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.387](https://github.com/planetaryescape/mxr/compare/v0.6.386...v0.6.387) (2026-12-24)
+
+
+### Features
+
+* wire calibrated verbalizer Stage 2 asks classifier and attachment zones ([#1451](https://github.com/planetaryescape/mxr/issues/1451)) ([790fcfd](https://github.com/planetaryescape/mxr/commit/790fcfd7bfe9a1460580b3b546b6171087db534e))
+
 ## [0.6.386](https://github.com/planetaryescape/mxr/compare/v0.6.385...v0.6.386) (2026-12-24)
 
 

@@ -1005,7 +1005,7 @@ An override takes `enabled`, `base_url`, `model`, `api_key_env`,
 `context_window` and `request_timeout_secs`. Any field you leave out comes
 from `[llm]`. Any other key in an override table, or a feature name not
 listed here, is ignored and named once in the daemon log. Feature keys: `summarize` (also row gists and `mxr triage`),
-`relationship_summary`, `commitments`, `draft_assist`, `draft_new`,
+`relationship_summary`, `commitments`, `asks` (asks enrichment for to-dos; falls back to `commitments` when unset), `draft_assist`, `draft_new`,
 `draft_refine`, `humanize_rewrite`, `answer_coverage`,
 `archive_ask`, `decision_log`, `briefing`,
 `delivery_extraction` (confirm/enrich for [delivery tracking](/guides/deliveries/)),
@@ -1017,7 +1017,7 @@ logs their names once. With `[llm.compose] model` set, drafts
 use that model and the `draft_assist`, `draft_new`, `draft_refine` and
 `humanize_rewrite` overrides are ignored.
 
-`relationship_summary`, `commitments`, `answer_coverage`, `archive_ask`,
+`relationship_summary`, `commitments`, `asks`, `answer_coverage`, `archive_ask`,
 `decision_log`, `briefing` and `assistant` carry
 relationship data, so the daemon refuses them on a non-local endpoint unless
 `allow_cloud_relationship_data = true`. The `answer_coverage` example above

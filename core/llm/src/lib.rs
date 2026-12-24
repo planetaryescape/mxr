@@ -104,6 +104,7 @@ pub enum LlmFeature {
     Summarize,
     RelationshipSummary,
     Commitments,
+    Asks,
     DraftAssist,
     DraftNew,
     DraftRefine,
@@ -118,10 +119,11 @@ pub enum LlmFeature {
 
 impl LlmFeature {
     /// Every feature, in the order status lists them.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Summarize,
         Self::RelationshipSummary,
         Self::Commitments,
+        Self::Asks,
         Self::DraftAssist,
         Self::DraftNew,
         Self::DraftRefine,
@@ -139,6 +141,7 @@ impl LlmFeature {
             Self::Summarize => "summarize",
             Self::RelationshipSummary => "relationship_summary",
             Self::Commitments => "commitments",
+            Self::Asks => "asks",
             Self::DraftAssist => "draft_assist",
             Self::DraftNew => "draft_new",
             Self::DraftRefine => "draft_refine",

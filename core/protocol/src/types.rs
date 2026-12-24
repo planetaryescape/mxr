@@ -355,6 +355,8 @@ pub struct LlmOverridesData {
     pub summarize: Option<LlmOverrideData>,
     pub relationship_summary: Option<LlmOverrideData>,
     pub commitments: Option<LlmOverrideData>,
+    #[serde(default)]
+    pub asks: Option<LlmOverrideData>,
     pub draft_assist: Option<LlmOverrideData>,
     pub draft_new: Option<LlmOverrideData>,
     pub draft_refine: Option<LlmOverrideData>,

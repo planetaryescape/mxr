@@ -644,6 +644,7 @@ pub struct LlmOverrides {
     pub summarize: Option<LlmOverrideConfig>,
     pub relationship_summary: Option<LlmOverrideConfig>,
     pub commitments: Option<LlmOverrideConfig>,
+    pub asks: Option<LlmOverrideConfig>,
     pub draft_assist: Option<LlmOverrideConfig>,
     pub draft_new: Option<LlmOverrideConfig>,
     pub draft_refine: Option<LlmOverrideConfig>,

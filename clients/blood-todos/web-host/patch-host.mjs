@@ -335,37 +335,6 @@ fs.writeFileSync(hostPath, `import { paintStrokes } from './strokes.js'\n${fs.re
 const renderPath = path.join(outDir, 'render.js')
 replaceOnce(
   renderPath,
-  `      if (strokeStyle) {
-        ctx.clip()
-        ctx.lineWidth = 2 * border`,
-  `      if (kind === QUAD_KIND.glass || kind === QUAD_KIND.glassPill) {
-        ctx.save()
-        try {
-          ctx.clip()
-          const wash = Math.min(0.22, Math.max(0.03, finiteNonNeg(half(p + QUAD.shadow + 4))))
-          const sheenG = ctx.createLinearGradient(x, y, x, y + Math.max(12, h * 0.55))
-          sheenG.addColorStop(0, \`rgba(255,255,255,\${(wash * 2.4).toFixed(3)})\`)
-          sheenG.addColorStop(0.45, \`rgba(255,255,255,\${(wash * 0.65).toFixed(3)})\`)
-          sheenG.addColorStop(1, 'rgba(255,255,255,0)')
-          ctx.fillStyle = sheenG
-          ctx.fillRect(x, y, w, h)
-        } finally {
-          ctx.restore()
-        }
-      }
-      if (strokeStyle) {
-        ctx.clip()
-        if (kind === QUAD_KIND.glass || kind === QUAD_KIND.glassPill) {
-          const rimG = ctx.createLinearGradient(x, y, x, y + h)
-          rimG.addColorStop(0, strokeStyle)
-          rimG.addColorStop(0.35, strokeStyle)
-          rimG.addColorStop(1, 'rgba(128,140,164,0.42)')
-          strokeStyle = rimG
-        }
-        ctx.lineWidth = 2 * border`
-)
-replaceOnce(
-  renderPath,
   'function paintRun(ink, r, scale) {',
   `const LINE_PER_PT = 16 / 13
 

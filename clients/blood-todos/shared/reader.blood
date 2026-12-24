@@ -299,13 +299,13 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
     let sheet_w = std.num.min<f32>(700.0, vp.w - margin * 2.0)
     let sheet_h = std.num.max<f32>(260.0, vp.h - margin * 2.0)
     let shadow_st = v.style(ui.Style {
-        bg: .Some(if p.glass_enabled { p.bg.with_alpha(0.01) } else { p.glass_sheet })
-        radius: 20.0
+        bg: .Some(p.sheet)
+        radius: 16.0
         corners: .Squircle
         overlay: true
         blocks_input: true
-        shadow_blur: 44.0
-        shadow_dy: 18.0
+        shadow_blur: 40.0
+        shadow_dy: 16.0
         shadow_alpha: p.shadow_alpha
         fade_enter: true
         fade_exit: true
@@ -313,14 +313,11 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
         transition: .Curve(ui.motion.MORPH.enter)
     })
     let sheet_st = v.style(ui.Style {
-        bg: .Some(p.glass_sheet)
-        border: .Some(if p.is_dark { p.glass_rim } else { p.border_strong })
+        bg: .Some(p.sheet)
+        border: .Some(p.border_strong)
         border_w: 1.0
-        radius: 20.0
+        radius: 16.0
         corners: .Squircle
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
-        frost: if p.glass_enabled { 0.85 } else { 0.0 }
         clip_children: true
         overlay: true
         blocks_input: true
@@ -414,13 +411,13 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
     let sheet_w = std.num.min<f32>(700.0, vp.w - margin * 2.0)
     let sheet_h = std.num.max<f32>(260.0, vp.h - margin * 2.0)
     let shadow_st = v.style(ui.Style {
-        bg: .Some(if p.glass_enabled { p.bg.with_alpha(0.01) } else { p.glass_sheet })
-        radius: 20.0
+        bg: .Some(p.sheet)
+        radius: 16.0
         corners: .Squircle
         overlay: true
         blocks_input: true
-        shadow_blur: 44.0
-        shadow_dy: 18.0
+        shadow_blur: 40.0
+        shadow_dy: 16.0
         shadow_alpha: p.shadow_alpha
         fade_enter: true
         fade_exit: true
@@ -428,14 +425,11 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
         transition: .Curve(ui.motion.MORPH.enter)
     })
     let sheet_st = v.style(ui.Style {
-        bg: .Some(p.glass_sheet)
-        border: .Some(if p.is_dark { p.glass_rim } else { p.border_strong })
+        bg: .Some(p.sheet)
+        border: .Some(p.border_strong)
         border_w: 1.0
-        radius: 20.0
+        radius: 16.0
         corners: .Squircle
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
-        frost: if p.glass_enabled { 0.85 } else { 0.0 }
         clip_children: true
         overlay: true
         blocks_input: true

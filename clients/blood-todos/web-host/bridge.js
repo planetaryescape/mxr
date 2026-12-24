@@ -36,20 +36,19 @@ const readPrefs = () => {
   }
 }
 
-const applyTheme = (dark, frosted = true) => {
+const applyTheme = (dark) => {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-  document.documentElement.dataset.glass = frosted ? 'on' : 'off'
 }
 
 const savePrefs = ({ dark, sound, haptics, frosted, hotkey }) => {
-  applyTheme(dark, frosted)
+  applyTheme(dark)
   try {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify({ dark, sound, haptics, frosted, hotkey }))
   } catch {}
 }
 
 const prefs = readPrefs()
-applyTheme(prefs.dark, prefs.frosted)
+applyTheme(prefs.dark)
 
 const dispatchEventToWasm = (payload) => {
   const detail = typeof payload === 'string' ? payload : JSON.stringify(payload)

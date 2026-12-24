@@ -1199,40 +1199,31 @@ test "settings sheet opens, updates custom launcher hotkey, and formats shortcut
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
 }
 
-test "settings tabs, explicit theme cards, sound preview, Liquid Glass contrast, and path shortening work" {
-    let white = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+test "settings tabs, explicit theme cards, sound preview, solid surface contrast, and path shortening work" {
     for dark in [true, false] {
-        for mat in [SurfaceMaterial.LiquidGlass, SurfaceMaterial.Solid] {
-            let p = palette_for(dark, mat)
-            let sheet_solid = ui.Color.over_srgb(p.bg, p.glass_sheet, p.glass_sheet.a)
-            let sheen_peak = if dark {
-                ui.Color.over_srgb(sheet_solid, white, 0.08)
-            } else {
-                ui.Color.over_srgb(sheet_solid, white, 0.10)
+        let p = palette(dark)
+        assert contrast_ratio(p.text, p.sheet) >= 4.5
+        assert contrast_ratio(p.secondary, p.sheet) >= 4.5
+        assert contrast_ratio(p.muted, p.sheet) >= 4.5
+        assert contrast_ratio(p.text, p.well) >= 4.5
+        assert contrast_ratio(p.secondary, p.well) >= 4.5
+        assert contrast_ratio(p.muted, p.well) >= 4.5
+        assert contrast_ratio(p.accent, p.accent_soft) >= 4.5
+        if dark {
+            let quiet_hover_lin = ui.Color {
+                r: p.sheet.r * 0.975 + p.text.r * 0.025
+                g: p.sheet.g * 0.975 + p.text.g * 0.025
+                b: p.sheet.b * 0.975 + p.text.b * 0.025
+                a: 1.0
             }
-            assert contrast_ratio(p.text, sheet_solid) >= 4.5
-            assert contrast_ratio(p.secondary, sheet_solid) >= 4.5
-            assert contrast_ratio(p.muted, sheet_solid) >= 4.5
-            assert contrast_ratio(p.text, sheen_peak) >= 4.5
-            assert contrast_ratio(p.secondary, sheen_peak) >= 4.5
-            assert contrast_ratio(p.muted, sheen_peak) >= 4.5
-            assert contrast_ratio(p.accent, p.glass_accent_fill) >= 4.5
-            if dark {
-                let quiet_hover_lin = ui.Color {
-                    r: sheet_solid.r * 0.975 + p.text.r * 0.025
-                    g: sheet_solid.g * 0.975 + p.text.g * 0.025
-                    b: sheet_solid.b * 0.975 + p.text.b * 0.025
-                    a: 1.0
-                }
-                let quiet_press_lin = ui.Color {
-                    r: sheet_solid.r * 0.955 + p.text.r * 0.045
-                    g: sheet_solid.g * 0.955 + p.text.g * 0.045
-                    b: sheet_solid.b * 0.955 + p.text.b * 0.045
-                    a: 1.0
-                }
-                assert contrast_ratio(p.secondary, quiet_hover_lin) >= 4.5
-                assert contrast_ratio(p.secondary, quiet_press_lin) >= 4.5
+            let quiet_press_lin = ui.Color {
+                r: p.sheet.r * 0.955 + p.text.r * 0.045
+                g: p.sheet.g * 0.955 + p.text.g * 0.045
+                b: p.sheet.b * 0.955 + p.text.b * 0.045
+                a: 1.0
             }
+            assert contrast_ratio(p.secondary, quiet_hover_lin) >= 4.5
+            assert contrast_ratio(p.secondary, quiet_press_lin) >= 4.5
         }
     }
 

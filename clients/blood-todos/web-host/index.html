@@ -9,13 +9,13 @@
 <style>
   :root {
     color-scheme: dark;
-    --page: #0e1015;
+    --page: #0c0f14;
     --ink: #f3f5f8;
     --faint: #a4aec2;
     --accent: #6fa8ff;
-    --sheet-bg: #12151c;
-    --sheet-border: #39404f;
-    --bar-border: #222731;
+    --sheet-bg: #141923;
+    --sheet-border: #353e50;
+    --bar-border: #262e3d;
     --btn-bg: #232934;
     --btn-hover: #2d3443;
     --err-bg: #2a1417;
@@ -27,13 +27,13 @@
   }
   :root[data-theme="light"] {
     color-scheme: light;
-    --page: #ffffff;
+    --page: #f7f8fb;
     --ink: #111318;
     --faint: #525b6c;
     --accent: #1f5bd8;
-    --sheet-bg: #fafbfd;
-    --sheet-border: #bcc3d0;
-    --bar-border: #e4e7ee;
+    --sheet-bg: #ffffff;
+    --sheet-border: #b8c0cf;
+    --bar-border: #e1e5ee;
     --btn-bg: #ecedf2;
     --btn-hover: #dde0e8;
     --err-bg: #fef2f2;
@@ -48,17 +48,15 @@
   body, main { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0 }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0 }
   #surface { position: relative; flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; overflow: hidden; user-select: none; touch-action: pan-y; background: var(--page) }
-  #surface > :is(#back, #labels, #access) { transition: filter 180ms ease-out, transform 180ms ease-out }
-  :root:not([data-glass="off"]) #surface:has(#access-overlay[role="dialog"]) > :is(#back, #labels, #access) { filter: blur(9px) saturate(1.14); transform: scale(1.008) }
   :is(#access, #access-overlay) input { color: var(--ink); caret-color: var(--accent); padding: 0 10px; border-radius: 9px }
   :is(#access, #access-overlay) input::placeholder { color: var(--faint); opacity: 1 }
   #access-overlay:focus { outline: none }
   :is(#access, #access-overlay):not(.pointer-focus):not(.blood-focus) button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 78%, transparent); outline-offset: -2px; border-radius: 9px }
   :is(#access, #access-overlay):not(.pointer-focus) input:focus-visible { outline: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 0 }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important } }
-  #html-preview { position: fixed; inset: 0; background: rgba(5, 7, 10, 0.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 9500 }
+  #html-preview { position: fixed; inset: 0; background: rgba(5, 7, 10, 0.58); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 9500 }
   #html-preview[hidden] { display: none }
-  #html-preview .hp-sheet { width: min(820px, 100%); height: min(86vh, 760px); background: color-mix(in srgb, var(--sheet-bg) 90%, transparent); backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); border: 1px solid var(--sheet-border); border-radius: 20px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 28px 68px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16) }
+  #html-preview .hp-sheet { width: min(820px, 100%); height: min(86vh, 760px); background: var(--sheet-bg); border: 1px solid var(--sheet-border); border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.42) }
   #html-preview .hp-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--bar-border); color: var(--ink); font-weight: 600 }
   #html-preview .hp-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   #html-preview .hp-close { background: var(--btn-bg); color: var(--ink); border: 1px solid var(--sheet-border); border-radius: 6px; padding: 6px 12px; font: inherit; font-size: 12.5px; cursor: pointer }

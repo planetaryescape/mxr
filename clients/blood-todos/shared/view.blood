@@ -140,20 +140,14 @@ priv fn draw_rail_item(
     let id = v.scope_id().child(row.key).child("hit")
     let hovered = v.is_hovered(id)
     let bg = if row.active {
-        if !p.is_dark {
-            p.glass_accent_fill
-        } else if p.glass_enabled {
-            p.glass_pill
-        } else {
-            p.card_selected
-        }
+        if !p.is_dark { p.accent_soft } else { p.plate }
     } else if hovered {
         ui.Color.over_srgb(p.rail, p.text, 0.045)
     } else {
         ui.Color.clear()
     }
     let active_border: Option<ui.Color> = if row.active {
-        if !p.is_dark { .Some(p.glass_accent_rim) } else { .Some(p.glass_rim) }
+        if !p.is_dark { .Some(p.accent_border) } else { .Some(p.pill_border) }
     } else {
         .None
     }
@@ -161,10 +155,8 @@ priv fn draw_rail_item(
         bg: .Some(bg)
         border: active_border
         border_w: if row.active { 1.0 } else { 0.0 }
-        radius: 10.0
+        radius: 9.0
         corners: .Squircle
-        glass: if row.active && p.glass_enabled { .Pill } else { .Flat }
-        glass_rim: if row.active && p.glass_enabled { .Some(if p.is_dark { p.pill_rim() } else { p.well_rim() }) } else { .None }
         focus_for: id
         transition: .Curve(ui.motion.SWIFT.enter)
     })
@@ -232,25 +224,18 @@ priv fn draw_rail_utility_row(mut v: ui.View<Msg>, key: str, label: str, hint: s
 }
 
 priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
-    let rail_bg = if s.is_macos && s.frosted_sidebar && s.titlebar_inset > 0.0 {
-        p.rail.with_alpha(if p.is_dark { 0.42 } else { 0.58 })
-    } else {
-        p.rail
-    }
     let rail_st = v.style(ui.Style {
-        bg: .Some(rail_bg)
+        bg: .Some(p.rail)
         pad: ui.Insets { left: 12.0, top: 14.0 + s.titlebar_inset, right: 12.0, bottom: 12.0, specified: true }
     })
     let title_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
     let sub_st = text_style(mut v, p.muted, 11.5, ui.FACE_REGULAR)
     let cmd_st = v.style(ui.Style {
-        bg: .Some(p.glass_well)
-        border: .Some(if p.is_dark { p.glass_rim_subtle } else { p.border })
+        bg: .Some(p.well)
+        border: .Some(p.border)
         border_w: 1.0
-        radius: 10.0
+        radius: 9.0
         corners: .Squircle
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
     })
     let cmd_hit_st = v.style(ui.Style {
         color: .Some(ui.Color.clear())
@@ -452,12 +437,10 @@ priv fn draw_header(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
     }
     let search_w: ui.Sizing = if roomy { .Fixed { pt: search_w_pt } } else { .Fill }
     let search_well_st = v.style(ui.Style {
-        bg: .Some(p.glass_well)
-        border: .Some(if p.is_dark { p.glass_rim_subtle } else { p.border })
+        bg: .Some(p.well)
+        border: .Some(p.border)
         border_w: 1.0
         corners: .Capsule
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
         pad: ui.Insets.xy(11.0, 0.0)
     })
     v.row("search_box", ui.Box { w: search_w, h: .Fixed { pt: 32.0 }, align: .Center, gap: 6.0, style: search_well_st }) { mut v =>
@@ -629,12 +612,12 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
     let toast_shadow_st = v.style(ui.Style {
         overlay: true
         blocks_input: false
-        bg: .Some(if p.glass_enabled { p.toast_bg.with_alpha(0.01) } else { p.toast_bg })
-        radius: 16.0
+        bg: .Some(p.toast_bg)
+        radius: 12.0
         corners: .Squircle
-        shadow_blur: 32.0
-        shadow_dy: 12.0
-        shadow_alpha: 0.38
+        shadow_blur: 28.0
+        shadow_dy: 10.0
+        shadow_alpha: 0.36
         fade_enter: true
         fade_exit: true
         enter_dy: 12.0
@@ -644,13 +627,10 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
         overlay: true
         blocks_input: false
         bg: .Some(p.toast_bg)
-        border: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.22))
+        border: .Some(ui.Color.from_rgb(0x353E50u32, 1.0))
         border_w: 1.0
-        radius: 16.0
+        radius: 12.0
         corners: .Squircle
-        glass: if p.glass_enabled { .Surface } else { .Flat }
-        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
-        frost: if p.glass_enabled { 0.80 } else { 0.0 }
         clip_children: true
     })
     let dot_st = v.style(ui.Style {
@@ -721,13 +701,12 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
 }
 
 pub fn draw(s: AppState, mut v: ui.View<Msg>) {
-    let p = palette_for(s.dark_mode, if s.frosted_sidebar { .LiquidGlass } else { .Solid })
+    let p = palette(s.dark_mode)
     let vp = ui.Size { w: v.width(), h: v.height() }
     let width = std.num.max<f32>(320.0, vp.w)
     let show_rail = width >= SIDEBAR_BREAK_PT && s.sidebar_open
     let main_w = if show_rail { width - SIDEBAR_PT - 1.0 } else { width }
-    let native_vibrant_rail = show_rail && s.is_macos && s.frosted_sidebar && s.titlebar_inset > 0.0
-    let root_st = v.style(ui.Style { bg: .Some(if native_vibrant_rail { ui.Color.clear() } else { p.bg }) })
+    let root_st = v.style(ui.Style { bg: .Some(p.bg) })
     let main_st = v.style(ui.Style { bg: .Some(p.bg) })
     bind_keys(mut v, s)
     v.stack("window_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>

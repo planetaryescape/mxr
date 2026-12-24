@@ -28,6 +28,7 @@ use window_lifecycle::{
 const MAIN: &str = "main";
 const DESK: tauri::window::Color = tauri::window::Color(0x0d, 0x16, 0x1f, 0xff);
 const SHORTCUT_ENV: &str = "MXR_DESKTOP_SHORTCUT";
+const _RECOMPILE_WHEN_RELEASE_CONFIG_CHANGES: Option<&str> = option_env!("TAURI_CONFIG");
 
 #[derive(Default)]
 struct UpdateCheckState {
@@ -571,6 +572,11 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn run() {
+    let context: tauri::Context = tauri::generate_context!();
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("{}", context.package_info().version);
+        return;
+    }
     let shortcut = configured_shortcut();
 
     let app = tauri::Builder::default()
@@ -615,7 +621,7 @@ pub fn run() {
                 }
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to build the mxr desktop app");
 
     app.run(|app, event| match event {

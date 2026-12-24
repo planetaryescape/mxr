@@ -10,6 +10,7 @@ Install the CLI and terminal interface with Homebrew, the install script or a re
 ### CLI and TUI requirements
 
 - macOS on Apple silicon or Intel (`x86_64`), or Linux `x86_64` (Unix domain sockets required)
+- On Linux, the D-Bus library `libdbus-1.so.3` ([how to install it](#linux-d-bus-library))
 - A truecolor terminal (recommended for the TUI)
 - `$EDITOR` set to your preferred editor (optional, for composing mail in the TUI)
 
@@ -53,6 +54,27 @@ directory, set `MXR_INSTALL_DIR` for the script.
 
 ```bash
 mxr --version
+```
+
+### Linux: D-Bus library
+
+mxr needs `libdbus-1.so.3` on Linux. Homebrew installs it for you. Most desktop
+systems already have it, but servers and containers often do not. Without it, mxr
+stops with `error while loading shared libraries: libdbus-1.so.3`. The install
+script tells you when it is missing.
+
+```bash
+# Debian and Ubuntu
+sudo apt-get update && sudo apt-get install -y libdbus-1-3
+
+# Fedora and RHEL
+sudo dnf install -y dbus-libs
+
+# openSUSE
+sudo zypper install -y libdbus-1-3
+
+# Arch Linux
+sudo pacman -S --needed dbus
 ```
 
 ### Pre-built binaries

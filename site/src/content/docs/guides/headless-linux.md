@@ -7,6 +7,10 @@ Run the daemon in the foreground under a user service. The service manager owns
 startup and replacement; clients use the same profile paths and set
 `MXR_DAEMON_AUTOSTART=off` so an outage never creates a second daemon.
 
+Servers often do not have the library that mxr needs to start. Install
+[the D-Bus library](/getting-started/install/#linux-d-bus-library) first, even
+if you set `MXR_KEYCHAIN=off`.
+
 Create `~/.config/systemd/user/mxr.service`:
 
 ```ini

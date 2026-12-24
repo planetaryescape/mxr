@@ -15,7 +15,7 @@ It needs no setup and no download, and it uses no part of mxr.
 Add this line under `[dependencies]` in your Rust project's `Cargo.toml`.
 
 ```toml
-mail-parcels = "0.1"
+mail-parcels = "0.1.5"
 ```
 
 ```rust

@@ -1,5 +1,5 @@
 {
-  ".": "0.6.390",
+  ".": "0.6.391",
   "packages/list-unsubscribe": "0.1.6",
   "packages/mail-codes": "0.1.3",
   "packages/mail-conformance": "0.1.3",
@@ -9,5 +9,5 @@
   "packages/mail-signs": "0.1.4",
   "packages/mail-threading": "0.1.5",
   "packages/mailbox-formats": "0.1.5",
-  "sdks/typescript": "0.1.13"
+  "sdks/typescript": "0.1.14"
 }

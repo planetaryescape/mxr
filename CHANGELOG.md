@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.391](https://github.com/planetaryescape/mxr/compare/v0.6.390...v0.6.391) (2026-12-24)
+
+
+### Features
+
+* set up mail from an email address and encrypt saved Gmail sign-ins ([#1460](https://github.com/planetaryescape/mxr/issues/1460)) ([000a13c](https://github.com/planetaryescape/mxr/commit/000a13cf5f0ca7f9b2029a7eca7867f81fa6b335))
+
 ## [0.6.390](https://github.com/planetaryescape/mxr/compare/v0.6.389...v0.6.390) (2026-12-24)
 
 

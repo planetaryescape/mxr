@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.383](https://github.com/planetaryescape/mxr/compare/v0.6.382...v0.6.383) (2026-12-24)
+
+
+### Features
+
+* **blood-todos:** adopt Liquid Glass material and 2-pane Settings studio ([#1442](https://github.com/planetaryescape/mxr/issues/1442)) ([0f84de1](https://github.com/planetaryescape/mxr/commit/0f84de1fb3b1af30b5c13e7498ed7cafba9efc2f))
+
+
+### Documentation
+
+* describe calendar events, .ics export and normalized invite times ([#1441](https://github.com/planetaryescape/mxr/issues/1441)) ([521a944](https://github.com/planetaryescape/mxr/commit/521a9446255d6e793afde1084527914b9de26fb7))
+* **site:** refresh Email To-Dos Liquid Glass showcase screenshots ([#1444](https://github.com/planetaryescape/mxr/issues/1444)) ([7d0ea29](https://github.com/planetaryescape/mxr/commit/7d0ea299cbb9b1cf4d7ca96344c48f7bd8740cb7))
+
 ## [0.6.382](https://github.com/planetaryescape/mxr/compare/v0.6.381...v0.6.382) (2026-12-24)
 
 

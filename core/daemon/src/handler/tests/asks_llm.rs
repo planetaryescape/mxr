@@ -998,6 +998,33 @@ fn verbalizer_decoder_applies_direction_mask_thresholds_and_text_fallback() {
         ),
         Some(AskLlmVerdict::TheyPromisedYou)
     );
+
+    let outbound_self_text = LogprobCompletion {
+        response: CompletionResponse {
+            content: " asked".into(),
+            model: "mxr-asks-qwen2.5-3b".into(),
+            finish_reason: Some("stop".into()),
+        },
+        top_logprobs: Vec::new(),
+    };
+    assert_eq!(
+        decode_verbalizer_completion(
+            &outbound_self_text,
+            true,
+            RecipientRole::AloneTo,
+            &VERBALIZER_CALIBRATION,
+        ),
+        Some(AskLlmVerdict::NoAction)
+    );
+    assert_eq!(
+        decode_verbalizer_completion(
+            &outbound_self_text,
+            false,
+            RecipientRole::AloneTo,
+            &VERBALIZER_CALIBRATION,
+        ),
+        Some(AskLlmVerdict::NoAction)
+    );
 }
 
 struct ScriptedVerbalizerLlm {

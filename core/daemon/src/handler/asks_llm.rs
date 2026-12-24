@@ -250,13 +250,22 @@ pub(crate) async fn enrich_account_with_budget(
                     &VERBALIZER_CALIBRATION,
                 ) {
                     Some(verdict) => {
-                        let action = infer_verbalizer_action(
+                        let preliminary_action = infer_verbalizer_action(
                             &candidate.assessment,
+                            None,
                             verdict,
                             &attachment_names,
                             &candidate.subject,
                         );
-                        let unit = preferred_fallback_unit(&candidate.assessment, action);
+                        let unit =
+                            preferred_fallback_unit(&candidate.assessment, preliminary_action);
+                        let action = infer_verbalizer_action(
+                            &candidate.assessment,
+                            unit,
+                            verdict,
+                            &attachment_names,
+                            &candidate.subject,
+                        );
                         LlmAskResponse {
                             verdict: verdict_wire_name(verdict).to_string(),
                             unit,
@@ -861,6 +870,16 @@ pub(crate) fn decode_verbalizer_completion(
     recipient_role: RecipientRole,
     cal: &VerbalizerCalibration,
 ) -> Option<AskLlmVerdict> {
+    if owner_authored && recipient_role == RecipientRole::AloneTo {
+        return Some(AskLlmVerdict::NoAction);
+    }
+
+    let allowed: &[usize] = if owner_authored {
+        &[0, 4, 5]
+    } else {
+        &[0, 1, 2, 3, 6]
+    };
+
     let mut logits = [f32::NEG_INFINITY; 7];
     let mut seen_any = false;
     for entry in &completion.top_logprobs {
@@ -877,7 +896,11 @@ pub(crate) fn decode_verbalizer_completion(
             .content
             .split(|c: char| !c.is_ascii_alphabetic())
             .find(|s| !s.is_empty())?;
-        return match verbalizer_index(first_word)? {
+        let idx = verbalizer_index(first_word)?;
+        if !allowed.contains(&idx) {
+            return Some(AskLlmVerdict::NoAction);
+        }
+        return match idx {
             0 => Some(AskLlmVerdict::NoAction),
             1 => Some(AskLlmVerdict::ClosingAcknowledgement),
             2 => Some(AskLlmVerdict::AsksYouToReply),
@@ -889,11 +912,6 @@ pub(crate) fn decode_verbalizer_completion(
         };
     }
 
-    let allowed: &[usize] = if owner_authored {
-        &[0, 4, 5]
-    } else {
-        &[0, 1, 2, 3, 6]
-    };
     let floor_lp = logits
         .iter()
         .copied()
@@ -929,9 +947,6 @@ pub(crate) fn decode_verbalizer_completion(
     }
 
     if owner_authored {
-        if recipient_role == RecipientRole::AloneTo {
-            return Some(AskLlmVerdict::NoAction);
-        }
         if probs[4] >= cal.you_promised && probs[4] >= probs[5] {
             return Some(AskLlmVerdict::YouPromised);
         }
@@ -991,6 +1006,7 @@ fn action_wire_name(action: ActionKind) -> &'static str {
 
 fn infer_verbalizer_action(
     assessment: &AskAssessment,
+    chosen_unit: Option<usize>,
     verdict: AskLlmVerdict,
     attachment_names: &[String],
     subject: &str,
@@ -999,13 +1015,16 @@ fn infer_verbalizer_action(
         AskLlmVerdict::NoAction | AskLlmVerdict::ClosingAcknowledgement => None,
         AskLlmVerdict::AsksYouToReply => Some(ActionKind::Reply),
         _ => {
-            if let Some(existing) = assessment
-                .units
-                .iter()
-                .filter_map(|u| u.tags.as_ref().map(|t| t.action))
-                .find(|a| *a != ActionKind::Other)
-            {
-                return Some(existing);
+            if let Some(unit) = chosen_unit.and_then(|idx| assessment.units.get(idx)) {
+                if unit.answer != AskAnswer::Nothing {
+                    if let Some(tags) = unit.tags.as_ref() {
+                        if matches!(tags.state, AskState::Pending | AskState::Failed)
+                            && tags.action != ActionKind::Other
+                        {
+                            return Some(tags.action);
+                        }
+                    }
+                }
             }
             let lower_subj = subject.to_ascii_lowercase();
             let lower_atts = attachment_names.join(" ").to_ascii_lowercase();

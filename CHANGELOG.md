@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.393](https://github.com/planetaryescape/mxr/compare/v0.6.392...v0.6.393) (2026-12-24)
+
+
+### Bug Fixes
+
+* give the Windows Quick Launcher keyboard focus and return it on close ([#1463](https://github.com/planetaryescape/mxr/issues/1463)) ([dc63c08](https://github.com/planetaryescape/mxr/commit/dc63c0851f82c23f385a80baa920df8fc232e746))
+
 ## [0.6.392](https://github.com/planetaryescape/mxr/compare/v0.6.391...v0.6.392) (2026-12-24)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.390](https://github.com/planetaryescape/mxr/compare/v0.6.389...v0.6.390) (2026-12-24)
+
+
+### Features
+
+* add Windows support and release build for Email To-Dos ([#1456](https://github.com/planetaryescape/mxr/issues/1456)) ([ed1e135](https://github.com/planetaryescape/mxr/commit/ed1e135b0908cdee5cf6b2e8ddb53916ec0d65be))
+
 ## [0.6.389](https://github.com/planetaryescape/mxr/compare/v0.6.388...v0.6.389) (2026-12-24)
 
 

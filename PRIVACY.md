@@ -49,18 +49,35 @@ Released mxr binaries contain no tracing code. A developer can build mxr with th
 
 ## Network Requests
 
-mxr makes network requests only for configured user workflows:
+mxr makes network requests for the following:
 
 - Gmail API calls to sync messages, send mail, and manage labels.
 - Google OAuth calls to authorize and refresh Gmail access.
-- IMAP connections to configured mail servers.
+- IMAP, POP3 and JMAP connections to configured mail servers.
 - SMTP connections to configured mail servers.
 - Microsoft identity/OAuth calls for Outlook-style OAuth accounts.
 - Mail settings lookups when you enter an email address in account setup. mxr
   recognizes common providers without a request. For other addresses it asks
   DNS, the mail domain itself and Mozilla's Thunderbird settings database
   (`autoconfig.thunderbird.net`). It sends only the part after the `@`.
-- Optional model downloads or external LLM calls only when the user explicitly configures those features.
+- Remote images in HTML messages, and unsubscribe requests to the address a
+  message supplies.
+- Embedding model downloads from Hugging Face for semantic search, which is on
+  by default.
+- External LLM calls, when you configure a nonlocal provider.
+- Reading: the linked article's site when you ask to fetch it, and your
+  Marginalia server when you connect one.
+- Your CalDAV server, to check your sign-in when you connect one, and when you
+  choose to add or delete an event.
+- GitHub, where the Mac app looks for a new version each time it starts and
+  downloads it when there is one. The request carries no mail.
+- Apple's push notification service. The iPhone app registers with Apple when you
+  allow notifications. mxr sends alerts through Apple only if you add your own
+  Apple push key. See [phone notifications](https://mxr.sh/privacy/#phone-notifications).
+
+The [website policy](https://mxr.sh/privacy/#network-requests) explains these
+requests and the settings that control them. The Mac app has no setting that turns
+off its update check.
 
 mxr does not contact an mxr-operated server.
 
@@ -93,7 +110,7 @@ The assistant (the web sidebar and `mxr assistant`) sends your messages, and the
 
 ## Third-Party Services
 
-mxr does not integrate with third-party analytics, advertising, or tracking services. The third-party services involved are the mail providers and optional AI/model providers you explicitly configure, plus the mail settings lookup described under Network Requests.
+mxr does not integrate with third-party analytics, advertising, or tracking services. The third-party services involved are the mail providers and optional AI/model providers you explicitly configure, plus the services listed under Network Requests.
 
 ---
 

@@ -10,6 +10,11 @@ surfaces invites through CLI/IPC/TUI/web, supports `has:calendar` search,
 and sends standards-shaped accept/tentative/decline replies through the
 existing outbound mail path.
 
+Since v0.6.382, a second table, `calendar_events`, also holds bookings,
+appointments and tickets found in mail with no invite. The
+[current state](./blueprint/02-current-state.md#events-beyond-invites) covers
+it. CalDAV write-back is [planned](../issues/calendar-caldav-writeback.md), not built.
+
 The docs in `blueprint/` now describe both the original research and the
 current code truth. The files in `implementation/` are historical pickup
 files for the shipped slice, not the active backlog.

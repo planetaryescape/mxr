@@ -89,7 +89,7 @@ does not lose track of files and index entries that still need removing.
 
 | Data | What deletion does |
 |---|---|
-| Body, headers, labels, flags, snooze, reply-later state, pins, invites and reply timing pairs | Removed with the message |
+| Body, headers, labels, flags, snooze, reply-later state, pins, invites, calendar events and reply timing pairs | Removed with the message |
 | Thread summaries, row gists, recipient briefings and affected relationship summaries | Invalidated; later requests can rebuild them from remaining mail |
 | Extracted promises | Removed when their source message is deleted |
 | Decisions and deliveries | Lose the deleted evidence; removed when no evidence remains |

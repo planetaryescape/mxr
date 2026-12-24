@@ -779,8 +779,15 @@ organizer, with:
   in-thread invite card.
 - Your response (Accepted, Tentative, Declined) once you have answered.
 - Cancelled invites struck through and updated invites flagged.
+- **Download .ics** to save the invite for your calendar app. It is in the
+  row menu while an invite still needs a response.
 
-It reads `GET /mail/invites?limit=...` and reuses the invite-reply action
+**Detected events** below the invites lists bookings, appointments and tickets
+found in other mail. Each row shows the kind, time, place, organizer, booking
+reference and stage. Rows with a known start time have **Download .ics**.
+
+It reads `GET /mail/invites?limit=...` and `GET /mail/events?limit=...`, exports
+through `GET /mail/events/{message_id}/ics`, and reuses the invite-reply action
 (`POST /mail/actions/invite/reply`). See the
 [bridge reference](/reference/bridge/).
 

@@ -139,6 +139,8 @@ SMTP send failures are not yet aggregated into doctor diagnostics.
 | `GET` | `/mail/messages/{message_id}/html-images` | HTML-linked image asset list |
 | `GET` | `/mail/messages/{message_id}/headers` | Raw RFC 5322 headers |
 | `GET` | `/mail/invites` | List detected calendar invites (`?limit=200`) |
+| `GET` | `/mail/events` | List invites, bookings, appointments and tickets (`?limit=200`, 500 at most; `account`; `since_utc` in Unix seconds) |
+| `GET` | `/mail/events/{message_id}/ics` | One event as `{ "ics", "filename" }` JSON |
 | `GET` | `/mail/snoozed` | List snoozed messages |
 | `GET` | `/mail/deliveries` | List tracked deliveries (`?filter=active\|delivered\|all\|dismissed`) |
 | `GET` | `/mail/deliveries/{id}` | One delivery + its source message ids |
@@ -240,6 +242,15 @@ List detected calendar invites:
 curl -G -H "Authorization: Bearer $MXR_TOKEN" \
   "$MXR_BASE/api/v1/mail/invites" \
   --data-urlencode 'limit=50'
+```
+
+Export one event as an `.ics` file. The response is JSON, so take the `ics`
+field:
+
+```bash
+curl -H "Authorization: Bearer $MXR_TOKEN" \
+  "$MXR_BASE/api/v1/mail/events/MESSAGE_ID/ics" \
+  | jq -j '.ics' > event.ics
 ```
 
 Dry-run calendar replies before sending the iMIP `METHOD:REPLY` email:

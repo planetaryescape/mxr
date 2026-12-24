@@ -15,12 +15,12 @@ use mxr_core::{
 };
 use tracing::{debug, warn};
 
-use crate::client::{GmailApi, GmailClient, MessageFormat};
+use crate::client::{decode_attachment_data, GmailApi, GmailClient, MessageFormat};
 use crate::cursor::GmailCursor;
 use crate::error::GmailError;
 use crate::parse::{
-    apply_answered_flags_in_batch, calendar_metadata_from_attachment_bytes,
-    extract_message_body_for_account, gmail_arrival, gmail_message_to_envelope,
+    apply_answered_flags_in_batch, attachment_part, calendar_metadata_from_attachment_bytes,
+    extract_message_body_for_account, gmail_arrival, gmail_message_to_envelope, is_part_position,
 };
 use crate::send;
 use mxr_core::types::SyncedMessage;
@@ -281,6 +281,38 @@ impl GmailProvider {
             .await;
     }
 
+    async fn attachment_bytes(
+        &self,
+        provider_message_id: &str,
+        provider_attachment_id: &str,
+    ) -> Result<Vec<u8>, GmailError> {
+        if !is_part_position(provider_attachment_id) {
+            return self
+                .client
+                .get_attachment(provider_message_id, provider_attachment_id)
+                .await;
+        }
+        let message = self
+            .client
+            .get_message(provider_message_id, MessageFormat::Full)
+            .await?;
+        let body = attachment_part(&message, provider_attachment_id)
+            .and_then(|part| part.body.as_ref())
+            .ok_or_else(|| {
+                GmailError::NotFound(format!(
+                    "attachment part {provider_attachment_id:?} of message {provider_message_id}"
+                ))
+            })?;
+        if let Some(token) = body.attachment_id.as_deref().filter(|id| !id.is_empty()) {
+            return self.client.get_attachment(provider_message_id, token).await;
+        }
+        match body.data.as_deref() {
+            Some(data) => decode_attachment_data(data),
+            None if body.size.unwrap_or(0) == 0 => Ok(Vec::new()),
+            None => Err(GmailError::Parse("Missing attachment data field".into())),
+        }
+    }
+
     /// A no-op for the common case (no calendar attachment, or calendar already
     /// parsed from an inline part), so it costs a network round-trip only for
     /// attachment-delivered invites.
@@ -303,8 +335,7 @@ impl GmailProvider {
         };
 
         match self
-            .client
-            .get_attachment(provider_message_id, &provider_attachment_id)
+            .attachment_bytes(provider_message_id, &provider_attachment_id)
             .await
         {
             Ok(bytes) => {
@@ -781,8 +812,7 @@ impl MailSyncProvider for GmailProvider {
         provider_message_id: &str,
         provider_attachment_id: &str,
     ) -> mxr_core::provider::Result<Vec<u8>> {
-        self.client
-            .get_attachment(provider_message_id, provider_attachment_id)
+        self.attachment_bytes(provider_message_id, provider_attachment_id)
             .await
             .map_err(MxrError::from)
     }
@@ -1411,6 +1441,119 @@ mod tests {
                 assert_eq!(receipt.rfc2822_message_id, "<approved@example.test>");
             }
         }
+    }
+
+    async fn provider_for_message_with_parts(
+        parts: serde_json::Value,
+    ) -> (wiremock::MockServer, GmailProvider) {
+        use wiremock::{
+            matchers::{method, path, path_regex, query_param},
+            Mock, MockServer, ResponseTemplate,
+        };
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/messages/msg-1"))
+            .and(query_param("format", "full"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "id": "msg-1",
+                "threadId": "thread-1",
+                "payload": {"mimeType": "multipart/mixed", "parts": parts}
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/messages/msg-1/attachments/token-large"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data": "bGFyZ2U"})))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex(r"^/messages/msg-1/attachments/[0-9.]*$"))
+            .respond_with(ResponseTemplate::new(400).set_body_json(
+                json!({"error": {"code": 400, "message": "Invalid attachment token"}}),
+            ))
+            .mount(&server)
+            .await;
+        let client = GmailClient::new(crate::auth::GmailAuth::for_test_token("synthetic-token"))
+            .with_base_url(server.uri());
+        (server, GmailProvider::new(AccountId::new(), client))
+    }
+
+    fn mixed_attachment_parts() -> serde_json::Value {
+        json!([
+            {"mimeType": "text/plain", "filename": "", "body": {"size": 2, "data": "aGk"}},
+            {"mimeType": "multipart/related", "body": {"size": 0}, "parts": [
+                {"mimeType": "image/png", "filename": "dot.png", "body": {"size": 3, "data": "ZG90"}}
+            ]},
+            {"mimeType": "application/pdf", "filename": "large.pdf",
+             "body": {"size": 5, "attachmentId": "token-large"}},
+            {"mimeType": "application/xml", "filename": "empty.xml", "body": {"size": 0}}
+        ])
+    }
+
+    #[tokio::test]
+    async fn every_attachment_found_in_a_message_can_be_downloaded() {
+        let (_server, provider) = provider_for_message_with_parts(mixed_attachment_parts()).await;
+        let synced = provider.fetch_message("msg-1").await.unwrap().unwrap();
+
+        let mut downloaded = Vec::new();
+        for attachment in &synced.body.attachments {
+            let bytes = provider
+                .fetch_attachment("msg-1", &attachment.provider_id)
+                .await
+                .unwrap();
+            downloaded.push((attachment.filename.as_str(), bytes));
+        }
+
+        assert_eq!(
+            downloaded,
+            vec![
+                ("dot.png", b"dot".to_vec()),
+                ("large.pdf", b"large".to_vec()),
+                ("empty.xml", Vec::new()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_attachment_stored_without_a_position_downloads_when_only_one_part_fits() {
+        let (_server, provider) = provider_for_message_with_parts(json!([
+            {"mimeType": "text/plain", "filename": "", "body": {"size": 2, "data": "aGk"}},
+            {"mimeType": "image/png", "filename": "dot.png", "body": {"size": 3, "data": "ZG90"}},
+            {"mimeType": "application/pdf", "filename": "large.pdf",
+             "body": {"size": 5, "attachmentId": "token-large"}}
+        ]))
+        .await;
+
+        assert_eq!(
+            provider.fetch_attachment("msg-1", "").await.unwrap(),
+            b"dot"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_attachment_that_cannot_be_identified_is_not_found() {
+        let (_server, provider) = provider_for_message_with_parts(mixed_attachment_parts()).await;
+
+        for stored in ["", "0.9", "0.1.0.4", "1"] {
+            let error = provider
+                .fetch_attachment("msg-1", stored)
+                .await
+                .unwrap_err();
+            assert!(matches!(error, MxrError::NotFound(_)), "{stored}: {error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_part_with_a_size_but_no_content_is_an_error() {
+        let (_server, provider) = provider_for_message_with_parts(json!([
+            {"mimeType": "image/png", "filename": "dot.png", "body": {"size": 3}}
+        ]))
+        .await;
+
+        assert!(matches!(
+            provider.fetch_attachment("msg-1", "0.0").await,
+            Err(MxrError::Provider(_))
+        ));
     }
 
     #[tokio::test]

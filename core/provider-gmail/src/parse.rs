@@ -588,6 +588,55 @@ pub fn extract_message_body(msg: &GmailMessage) -> MessageBody {
     extract_message_body_for_account(msg, &account_id)
 }
 
+pub(crate) fn is_part_position(provider_attachment_id: &str) -> bool {
+    provider_attachment_id
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || byte == b'.')
+}
+
+pub(crate) fn attachment_part<'a>(
+    message: &'a GmailMessage,
+    position: &str,
+) -> Option<&'a GmailPayload> {
+    let root = message.payload.as_ref()?;
+    if position.is_empty() {
+        return only_attachment_without_token(root);
+    }
+    let mut steps = position.split('.');
+    if steps.next() != Some("0") {
+        return None;
+    }
+    steps
+        .try_fold(root, |part, step| {
+            part.parts.as_ref()?.get(step.parse::<usize>().ok()?)
+        })
+        .filter(|part| is_attachment(part))
+}
+
+fn only_attachment_without_token(root: &GmailPayload) -> Option<&GmailPayload> {
+    let mut found = None;
+    let mut pending = vec![root];
+    while let Some(part) = pending.pop() {
+        let has_token = part
+            .body
+            .as_ref()
+            .is_some_and(|body| body.attachment_id.is_some());
+        if !has_token && is_attachment(part) && found.replace(part).is_some() {
+            return None;
+        }
+        pending.extend(part.parts.iter().flatten());
+    }
+    found
+}
+
+fn is_attachment(payload: &GmailPayload) -> bool {
+    let mime = payload
+        .mime_type
+        .as_deref()
+        .unwrap_or("application/octet-stream");
+    is_attachment_part(payload, mime, payload_disposition(payload))
+}
+
 fn is_attachment_part(
     payload: &GmailPayload,
     mime: &str,

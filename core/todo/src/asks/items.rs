@@ -210,10 +210,7 @@ pub fn detections(answer: &AskAssessment, envelope: &Envelope) -> Vec<(usize, De
                     calendar.summary.as_deref(),
                     organizer,
                     &envelope.from.email,
-                    calendar
-                        .starts_at
-                        .as_deref()
-                        .and_then(crate::pass::parse_ics_time),
+                    mxr_core::calendar_time::calendar_start_utc(calendar),
                 );
                 detection.object_key = format!(
                     "{}|calendar|{}|{}",

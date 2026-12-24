@@ -26,6 +26,7 @@ mod assistant;
 mod auth_sessions;
 mod briefing;
 mod cadence;
+pub(crate) mod calendar_events;
 pub(crate) mod categories;
 pub(crate) mod category_rules;
 mod classifier_report;
@@ -85,6 +86,7 @@ mod llm_routes;
 pub(crate) mod local_read;
 mod mail_kind;
 mod mailbox;
+pub(crate) use mailbox::{normalise_missing_utc_invites, rehydrate_attachment_only_invites};
 mod mailbox_accounts;
 pub(crate) mod messages;
 mod messages_ack;
@@ -525,6 +527,14 @@ async fn dispatch(
         Request::GetInvite { message_id } => mailbox::get_invite(state, message_id).await,
         Request::ListInvites { account_id, limit } => {
             mailbox::list_invites(state, account_id.as_ref(), *limit).await
+        }
+        Request::ListCalendarEvents {
+            account_id,
+            limit,
+            since_utc,
+        } => calendar_events::list_events(state, account_id.as_ref(), *limit, *since_utc).await,
+        Request::ExportCalendarIcs { message_id } => {
+            calendar_events::export_ics(state, message_id).await
         }
         Request::BackfillCalendarInvites { account_id } => {
             mailbox::backfill_invites(state, account_id.as_ref()).await

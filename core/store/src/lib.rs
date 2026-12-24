@@ -73,6 +73,8 @@ mod backup_resources;
 mod body;
 pub use body::{DeliveryAttachmentToFetch, TodoAttachmentToFetch};
 mod calendar;
+mod calendar_events;
+pub use calendar_events::CalendarEventRecord;
 mod categories;
 mod category_rules;
 mod change_feed;

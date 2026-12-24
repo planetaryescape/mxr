@@ -3997,6 +3997,27 @@ pub enum InvitesAction {
         #[arg(long)]
         format: Option<OutputFormat>,
     },
+    /// List unified detected calendar events across all sources
+    Events {
+        #[arg(long, default_value_t = 50)]
+        limit: u32,
+        #[arg(long)]
+        since_utc: Option<i64>,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        format: Option<OutputFormat>,
+    },
+    /// Export an RFC 5545 .ics calendar payload for a message event
+    Ics {
+        message_id: String,
+        #[arg(long)]
+        out: Option<std::path::PathBuf>,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        format: Option<OutputFormat>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

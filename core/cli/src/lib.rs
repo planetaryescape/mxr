@@ -2112,6 +2112,22 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
                 cli::InvitesAction::Backfill { account, format } => {
                     commands::invites::backfill(account, format).await?;
                 }
+                cli::InvitesAction::Events {
+                    limit,
+                    since_utc,
+                    account,
+                    format,
+                } => {
+                    commands::invites::list_events(limit, since_utc, account, format).await?;
+                }
+                cli::InvitesAction::Ics {
+                    message_id,
+                    out,
+                    account,
+                    format,
+                } => {
+                    commands::invites::export_ics(message_id, out, account, format).await?;
+                }
             }
             anyhow::Ok(())
         }),

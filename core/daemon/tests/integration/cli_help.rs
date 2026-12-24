@@ -448,6 +448,8 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
             "cli_help_invites_backfill",
             &["invites", "backfill", "--help"],
         ),
+        ("cli_help_invites_events", &["invites", "events", "--help"]),
+        ("cli_help_invites_ics", &["invites", "ics", "--help"]),
         ("cli_help_archive", &["archive", "--help"]),
         (
             "cli_help_archive_operation",

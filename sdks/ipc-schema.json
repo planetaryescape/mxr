@@ -3743,6 +3743,132 @@
       ],
       "type": "object"
     },
+    "CalendarEventData": {
+      "properties": {
+        "account_id": {
+          "$ref": "#/$defs/AccountId"
+        },
+        "all_day": {
+          "type": "boolean"
+        },
+        "caldav_etag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "caldav_href": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "confidence": {
+          "format": "double",
+          "type": "number"
+        },
+        "confirmation_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "ends_at_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ends_at_utc": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "event_kind": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "location_or_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message_id": {
+          "$ref": "#/$defs/MessageId"
+        },
+        "needs_rsvp": {
+          "type": "boolean"
+        },
+        "organizer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_kind": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "starts_at_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "starts_at_utc": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "thread_id": {
+          "$ref": "#/$defs/ThreadId"
+        },
+        "title": {
+          "type": "string"
+        },
+        "tzid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uid": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "account_id",
+        "message_id",
+        "thread_id",
+        "source_kind",
+        "event_kind",
+        "stage",
+        "title",
+        "confidence",
+        "uid",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
     "CalendarInviteActionData": {
       "enum": [
         "accept",
@@ -3857,6 +3983,9 @@
     },
     "CalendarMetadata": {
       "properties": {
+        "all_day": {
+          "type": "boolean"
+        },
         "attendees": {
           "items": {
             "$ref": "#/$defs/CalendarAttendee"
@@ -3882,6 +4011,13 @@
           ]
         },
         "ends_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ends_at_utc": {
+          "format": "date-time",
           "type": [
             "string",
             "null"
@@ -3947,6 +4083,13 @@
             "null"
           ]
         },
+        "starts_at_utc": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "status": {
           "type": [
             "string",
@@ -3954,6 +4097,12 @@
           ]
         },
         "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tzid": {
           "type": [
             "string",
             "null"
@@ -18345,6 +18494,61 @@
             },
             "cmd": {
               "enum": [
+                "ListCalendarEvents"
+              ],
+              "type": "string"
+            },
+            "limit": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "since_utc": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "limit",
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "enum": [
+                "ExportCalendarIcs"
+              ],
+              "type": "string"
+            },
+            "message_id": {
+              "$ref": "#/$defs/MessageId"
+            }
+          },
+          "required": [
+            "message_id",
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "account_id": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/AccountId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "cmd": {
+              "enum": [
                 "BackfillCalendarInvites"
               ],
               "type": "string"
@@ -27699,6 +27903,49 @@
           },
           "required": [
             "invites",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "events": {
+              "items": {
+                "$ref": "#/$defs/CalendarEventData"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "CalendarEvents"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "events",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "filename": {
+              "type": "string"
+            },
+            "ics": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "CalendarIcs"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "ics",
+            "filename",
             "kind"
           ],
           "type": "object"

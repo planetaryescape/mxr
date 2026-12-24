@@ -430,6 +430,8 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
             | crate::Request::ReadInlineImage { .. }
             | crate::Request::GetInvite { .. }
             | crate::Request::ListInvites { .. }
+            | crate::Request::ListCalendarEvents { .. }
+            | crate::Request::ExportCalendarIcs { .. }
             | crate::Request::ListCategories { .. }
             | crate::Request::ListCategoryMessages { .. }
             | crate::Request::GetCategoryMemberships { .. }

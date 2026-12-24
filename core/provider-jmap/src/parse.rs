@@ -148,6 +148,7 @@ pub fn parse_email(
     label_provider_ids.sort();
 
     let (text_plain, text_html) = extract_body_parts(value);
+    let calendar = extract_inline_calendar(value);
     let text_plain_source = text_plain.as_ref().map(|_| BodyPartSource::Exact);
     let text_html_source = text_html.as_ref().map(|_| BodyPartSource::Exact);
 
@@ -224,6 +225,7 @@ pub fn parse_email(
             text_plain_source,
             text_html_source,
             reply_to,
+            calendar,
             ..MessageMetadata::default()
         },
     };
@@ -359,6 +361,44 @@ fn extract_body_parts(value: &Value) -> (Option<String>, Option<String>) {
     });
 
     (text_plain, text_html)
+}
+
+fn extract_inline_calendar(value: &Value) -> Option<mxr_core::CalendarMetadata> {
+    let body_values = value.get("bodyValues").and_then(Value::as_object)?;
+    for key in ["textBody", "htmlBody", "attachments"] {
+        let Some(parts) = value.get(key).and_then(Value::as_array) else {
+            continue;
+        };
+        for part in parts {
+            let mime = part
+                .get("type")
+                .and_then(Value::as_str)
+                .map(|t| t.split(';').next().unwrap_or(t).trim().to_ascii_lowercase())
+                .unwrap_or_default();
+            let name = part
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_ascii_lowercase)
+                .unwrap_or_default();
+            if mime != "text/calendar" && mime != "application/ics" && !name.ends_with(".ics") {
+                continue;
+            }
+            let Some(part_id) = part.get("partId").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(text) = body_values
+                .get(part_id)
+                .and_then(|entry| entry.get("value"))
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            if let Some(parsed) = mxr_mail_parse::calendar_metadata_from_text(text) {
+                return Some(parsed);
+            }
+        }
+    }
+    None
 }
 
 fn collect_parts_text(
@@ -625,5 +665,41 @@ mod tests {
             Some(BodyPartSource::Exact)
         );
         assert_eq!(synced.envelope.snippet, "First part Second part");
+    }
+
+    #[test]
+    fn parse_jmap_email_extracts_inline_text_calendar() {
+        let account_id = AccountId::new();
+        let raw = json!({
+            "id": "M-cal-1",
+            "threadId": "T-cal-1",
+            "mailboxIds": { "INBOX": true },
+            "keywords": {},
+            "subject": "Quarterly Planning",
+            "from": [{ "name": "Alice", "email": "alice@example.test" }],
+            "textBody": [
+                { "partId": "p1", "type": "text/plain" },
+                { "partId": "p2", "type": "text/calendar; method=REQUEST" }
+            ],
+            "bodyValues": {
+                "p1": { "value": "Invite attached." },
+                "p2": {
+                    "value": "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:jmap-cal-1@example.test\r\nSUMMARY:Quarterly Planning\r\nDTSTART:20260512T090000Z\r\nDTEND:20260512T100000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+                }
+            }
+        });
+
+        let synced = parse_email(&account_id, &raw, &HashMap::new()).unwrap();
+        let cal = synced.body.metadata.calendar.expect("inline calendar");
+        assert_eq!(cal.uid.as_deref(), Some("jmap-cal-1@example.test"));
+        assert_eq!(cal.summary.as_deref(), Some("Quarterly Planning"));
+        assert_eq!(
+            cal.starts_at_utc.map(|dt| dt.timestamp()),
+            Some(1_778_576_400)
+        );
+        assert_eq!(
+            cal.ends_at_utc.map(|dt| dt.timestamp()),
+            Some(1_778_580_000)
+        );
     }
 }

@@ -524,3 +524,49 @@ export async function waitForJob(
     await sleepAbortable(waitMs, options.signal);
   }
 }
+
+/** Query parameters for listing unified calendar events across all sources. */
+export interface ListCalendarEventsInput {
+  account?: string;
+  limit?: number;
+  sinceUtc?: number;
+}
+
+/** Lists detected calendar events (invites, schema.org bookings, and classified event mail). */
+export async function listCalendarEvents(
+  client: MxrClient<boolean>,
+  input: ListCalendarEventsInput = {},
+  options: WorkflowCallOptions = {},
+): Promise<Schemas["CalendarEventData"][]> {
+  const response = await client.get("/api/v1/mail/events", {
+    params: {
+      query: {
+        limit: input.limit ?? 200,
+        account: input.account || undefined,
+        since_utc: input.sinceUtc,
+      },
+    },
+    signal: options.signal,
+    timeoutMs: options.timeoutMs,
+    workspace: options.workspace,
+  });
+  return response.events;
+}
+
+/** Exports an RFC 5545 iCalendar payload and filename for a message calendar event. */
+export async function exportCalendarIcs(
+  client: MxrClient<boolean>,
+  messageId: string,
+  options: WorkflowCallOptions = {},
+): Promise<Schemas["CalendarIcsResponse"]> {
+  return client.get("/api/v1/mail/events/{message_id}/ics", {
+    params: {
+      path: {
+        message_id: messageId,
+      },
+    },
+    signal: options.signal,
+    timeoutMs: options.timeoutMs,
+    workspace: options.workspace,
+  });
+}

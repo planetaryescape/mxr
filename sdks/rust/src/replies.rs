@@ -46,6 +46,12 @@ pub struct CalendarInviteBackfill {
 }
 
 #[derive(Debug, Clone)]
+pub struct CalendarIcs {
+    pub ics: String,
+    pub filename: String,
+}
+
+#[derive(Debug, Clone)]
 pub struct HtmlImageAssets {
     pub message_id: types::MessageId,
     pub assets: Vec<types::HtmlImageAsset>,

@@ -461,6 +461,40 @@ public actor MxrIPCClient {
         return results
     }
 
+    public func listCalendarEvents(
+        accountID: String? = nil,
+        limit: UInt32 = 50,
+        sinceUTC: Int64? = nil,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> [MxrCalendarEvent] {
+        let data = try await call(
+            .listCalendarEvents(accountID: accountID, limit: limit, sinceUTC: sinceUTC),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
+        guard case .calendarEvents(let events) = data else {
+            throw MxrError.decoding(message: "Unexpected response to ListCalendarEvents.")
+        }
+        return events
+    }
+
+    public func exportCalendarIcs(
+        messageID: String,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalendarIcsResponse {
+        let data = try await call(
+            .exportCalendarIcs(messageID: messageID),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
+        guard case .calendarIcs(let payload) = data else {
+            throw MxrError.decoding(message: "Unexpected response to ExportCalendarIcs.")
+        }
+        return payload
+    }
+
     public func getEventChanges(
         since cursor: String? = nil,
         limit: UInt32? = nil,

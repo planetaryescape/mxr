@@ -240,7 +240,9 @@ impl JmapProvider {
             .to_string();
 
         let mailbox_roles = self.cached_mailbox_roles().await;
-        let upserted = parse_email_list(&self.account_id, get_resp.1.get("list"), &mailbox_roles);
+        let mut upserted =
+            parse_email_list(&self.account_id, get_resp.1.get("list"), &mailbox_roles);
+        self.enrich_calendar_attachments(&mut upserted).await;
 
         let has_more = match total {
             Some(total_count) => {
@@ -367,7 +369,10 @@ impl JmapProvider {
             let get_resp = find_response(&get_responses, "g0")?;
             check_method_error(get_resp)?;
             let mailbox_roles = self.cached_mailbox_roles().await;
-            parse_email_list(&self.account_id, get_resp.1.get("list"), &mailbox_roles)
+            let mut parsed =
+                parse_email_list(&self.account_id, get_resp.1.get("list"), &mailbox_roles);
+            self.enrich_calendar_attachments(&mut parsed).await;
+            parsed
         };
 
         Ok(SyncBatch {
@@ -621,7 +626,11 @@ impl MailSyncProvider for JmapProvider {
             .and_then(Value::as_array)
             .and_then(|list| list.first());
         match first {
-            Some(item) => Ok(Some(parse_email(&self.account_id, item, &mailbox_roles)?)),
+            Some(item) => {
+                let mut synced = parse_email(&self.account_id, item, &mailbox_roles)?;
+                self.enrich_calendar_attachment(&mut synced).await;
+                Ok(Some(synced))
+            }
             None => Ok(None),
         }
     }
@@ -1141,6 +1150,131 @@ impl MailSendProvider for JmapProvider {
         })
     }
 
+    async fn send_calendar_reply(
+        &self,
+        reply: &mxr_core::CalendarReplyMessage,
+        from: &Address,
+        rfc2822_message_id: &str,
+    ) -> mxr_core::provider::Result<SendReceipt> {
+        mxr_outbound::email::build_calendar_reply_message_with_id(reply, from, rfc2822_message_id)
+            .map_err(|err| MxrError::Provider(format!("Failed to build calendar reply: {err}")))?;
+
+        let session = self.client.ensure_session().await.map_err(MxrError::from)?;
+        self.ensure_mailbox_cache_best_effort().await;
+        let drafts_id = self.find_mailbox_id_by_role(Role::Drafts).await;
+        let sent_id = self.find_mailbox_id_by_role(Role::Sent).await;
+        let identity_id = self.resolve_identity_id(&session, &from.email).await;
+
+        let email_create = build_jmap_calendar_reply_create(
+            reply,
+            from,
+            rfc2822_message_id,
+            drafts_id.as_deref(),
+            sent_id.as_deref(),
+        );
+        let create_responses = self
+            .client
+            .call(
+                &[JMAP_CORE, JMAP_MAIL],
+                vec![json!([
+                    "Email/set",
+                    {
+                        "accountId": session.mail_account_id,
+                        "create": { "e1": email_create }
+                    },
+                    "e0"
+                ])],
+            )
+            .await
+            .map_err(MxrError::from)?;
+        let create_resp = find_response(&create_responses, "e0")?;
+        check_method_error(create_resp)?;
+        if let Some(err) = create_resp
+            .1
+            .get("notCreated")
+            .and_then(Value::as_object)
+            .and_then(|map| map.get("e1"))
+        {
+            return Err(MxrError::Provider(format_set_error(
+                "Email/set create",
+                "e1",
+                err,
+            )));
+        }
+        let created_email_id = create_resp
+            .1
+            .get("created")
+            .and_then(|map| map.get("e1"))
+            .and_then(|obj| obj.get("id"))
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .unwrap_or("e1")
+            .to_string();
+
+        let mut submission_obj = Map::new();
+        submission_obj.insert(
+            "emailId".to_string(),
+            Value::String(created_email_id.clone()),
+        );
+        if let Some(id) = identity_id {
+            submission_obj.insert("identityId".to_string(), Value::String(id));
+        }
+        submission_obj.insert(
+            "envelope".to_string(),
+            json!({
+                "mailFrom": { "email": from.email },
+                "rcptTo": [{ "email": reply.to.email }]
+            }),
+        );
+        let mut submission_args = Map::new();
+        submission_args.insert(
+            "accountId".to_string(),
+            Value::String(session.submission_account_id.clone()),
+        );
+        submission_args.insert(
+            "create".to_string(),
+            json!({ "sub1": Value::Object(submission_obj) }),
+        );
+        if let Some(on_success) =
+            build_on_success_update_email(drafts_id.as_deref(), sent_id.as_deref())
+        {
+            submission_args.insert("onSuccessUpdateEmail".to_string(), on_success);
+        }
+
+        let sub_responses = self
+            .client
+            .call(
+                &[JMAP_CORE, JMAP_MAIL, JMAP_SUBMISSION],
+                vec![json!([
+                    "EmailSubmission/set",
+                    Value::Object(submission_args),
+                    "s0"
+                ])],
+            )
+            .await
+            .map_err(MxrError::from)?;
+        let sub_resp = find_response(&sub_responses, "s0")?;
+        check_method_error(sub_resp)?;
+        if let Some(err) = sub_resp
+            .1
+            .get("notCreated")
+            .and_then(Value::as_object)
+            .and_then(|map| map.get("sub1"))
+        {
+            return Err(MxrError::Provider(format_set_error(
+                "EmailSubmission/set create",
+                "sub1",
+                err,
+            )));
+        }
+
+        Ok(SendReceipt {
+            provider_message_id: Some(created_email_id),
+            sent_at: Utc::now(),
+            rfc2822_message_id: rfc2822_message_id.to_string(),
+        })
+    }
+
     async fn reconcile_send(
         &self,
         rfc2822_message_id: &str,
@@ -1238,6 +1372,103 @@ impl MailSendProvider for JmapProvider {
         }
         Ok(None)
     }
+}
+
+impl JmapProvider {
+    async fn enrich_calendar_attachments(&self, messages: &mut [SyncedMessage]) {
+        for synced in messages {
+            self.enrich_calendar_attachment(synced).await;
+        }
+    }
+
+    async fn enrich_calendar_attachment(&self, synced: &mut SyncedMessage) {
+        if synced.body.metadata.calendar.is_some() {
+            return;
+        }
+        let candidates: Vec<_> = synced
+            .body
+            .attachments
+            .iter()
+            .filter(|attachment| attachment.is_calendar())
+            .cloned()
+            .collect();
+        for att in candidates {
+            match self
+                .client
+                .download_blob(&att.provider_id, &att.filename, &att.mime_type)
+                .await
+            {
+                Ok(bytes) => {
+                    if let Some(cal) = mxr_mail_parse::calendar_metadata_from_bytes(&bytes) {
+                        synced.body.metadata.calendar = Some(cal);
+                        return;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        message_id = %synced.envelope.id,
+                        blob_id = %att.provider_id,
+                        error = %error,
+                        "failed to download JMAP calendar attachment"
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn build_jmap_calendar_reply_create(
+    reply: &mxr_core::CalendarReplyMessage,
+    from: &Address,
+    rfc2822_message_id: &str,
+    drafts_id: Option<&str>,
+    sent_id: Option<&str>,
+) -> Value {
+    let mut obj = Map::new();
+    obj.insert("from".to_string(), json!([jmap_address(from)]));
+    obj.insert("to".to_string(), json!([jmap_address(&reply.to)]));
+    obj.insert("subject".to_string(), Value::String(reply.subject.clone()));
+
+    let bare_message_id = mxr_outbound::email::normalize_message_id_bare(rfc2822_message_id);
+    if !bare_message_id.is_empty() {
+        obj.insert("messageId".to_string(), json!([bare_message_id]));
+    }
+
+    obj.insert(
+        "bodyStructure".to_string(),
+        json!({
+            "type": "multipart/alternative",
+            "subParts": [
+                { "partId": "t1", "type": "text/plain" },
+                {
+                    "partId": "c1",
+                    "header:Content-Type:asText": "text/calendar; charset=utf-8; method=REPLY"
+                }
+            ]
+        }),
+    );
+    obj.insert(
+        "bodyValues".to_string(),
+        json!({
+            "t1": { "value": reply.body_text },
+            "c1": { "value": reply.ics }
+        }),
+    );
+
+    let mut mailbox_ids = Map::new();
+    if let Some(id) = drafts_id.or(sent_id) {
+        mailbox_ids.insert(id.to_string(), Value::Bool(true));
+    }
+    obj.insert("mailboxIds".to_string(), Value::Object(mailbox_ids));
+
+    let mut keywords = Map::new();
+    keywords.insert("$seen".to_string(), Value::Bool(true));
+    if drafts_id.is_some() {
+        keywords.insert("$draft".to_string(), Value::Bool(true));
+    }
+    obj.insert("keywords".to_string(), Value::Object(keywords));
+
+    Value::Object(obj)
 }
 
 fn build_jmap_email_create(

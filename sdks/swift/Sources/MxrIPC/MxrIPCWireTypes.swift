@@ -134,6 +134,8 @@ public enum MxrIPCRequest: Sendable, Equatable {
     case getAttachmentTransferMetadata(messageID: String, attachmentID: String)
     case readAttachmentChunk(messageID: String, attachmentID: String, offset: UInt64, length: UInt32)
     case getEventChanges(since: String? = nil, limit: UInt32? = nil)
+    case listCalendarEvents(accountID: String? = nil, limit: UInt32 = 50, sinceUTC: Int64? = nil)
+    case exportCalendarIcs(messageID: String)
     case raw(cmd: String, fields: [String: MxrJSONValue], isSafeRead: Bool = false)
 
     public var isSafeRead: Bool {
@@ -158,7 +160,9 @@ public enum MxrIPCRequest: Sendable, Equatable {
             .getJob,
             .getAttachmentTransferMetadata,
             .readAttachmentChunk,
-            .getEventChanges:
+            .getEventChanges,
+            .listCalendarEvents,
+            .exportCalendarIcs:
             return true
         case .raw(_, _, let isSafeRead):
             return isSafeRead
@@ -195,6 +199,8 @@ public enum MxrIPCRequest: Sendable, Equatable {
         case .getAttachmentTransferMetadata: return "GetAttachmentTransferMetadata"
         case .readAttachmentChunk: return "ReadAttachmentChunk"
         case .getEventChanges: return "GetEventChanges"
+        case .listCalendarEvents: return "ListCalendarEvents"
+        case .exportCalendarIcs: return "ExportCalendarIcs"
         case .raw(let cmd, _, _): return cmd
         }
     }
@@ -306,6 +312,14 @@ public enum MxrIPCRequest: Sendable, Equatable {
             if let limit {
                 object["limit"] = .integer(Int64(limit))
             }
+        case .listCalendarEvents(let accountID, let limit, let sinceUTC):
+            object["account_id"] = accountID.map { .string($0) } ?? .null
+            object["limit"] = .integer(Int64(limit))
+            if let sinceUTC {
+                object["since_utc"] = .integer(sinceUTC)
+            }
+        case .exportCalendarIcs(let messageID):
+            object["message_id"] = .string(messageID)
         case .raw(_, let fields, _):
             for (key, value) in fields where key != "type" && key != "cmd" {
                 object[key] = value
@@ -877,11 +891,13 @@ public enum MxrIPCResponseData: Codable, Sendable, Equatable {
     case attachmentTransferMetadata(MxrAttachmentTransferMeta)
     case attachmentChunk(MxrAttachmentChunk)
     case eventChanges(MxrLiveChangesResponse)
+    case calendarEvents([MxrCalendarEvent])
+    case calendarIcs(MxrCalendarIcsResponse)
     case raw(kind: String, fields: [String: MxrJSONValue])
 
     private enum KindKey: String, CodingKey {
         case kind, workspace, accounts, envelopes, threads, body, labels, label, mailboxes
-        case count, operation, jobs, job, metadata, chunk
+        case count, operation, jobs, job, metadata, chunk, events, ics, filename
     }
 
     public init(from decoder: Decoder) throws {
@@ -932,6 +948,10 @@ public enum MxrIPCResponseData: Codable, Sendable, Equatable {
             self = .attachmentChunk(try container.decode(MxrAttachmentChunk.self, forKey: .chunk))
         case "EventChanges":
             self = .eventChanges(try MxrLiveChangesResponse(from: decoder))
+        case "CalendarEvents":
+            self = .calendarEvents(try container.decode([MxrCalendarEvent].self, forKey: .events))
+        case "CalendarIcs":
+            self = .calendarIcs(try MxrCalendarIcsResponse(from: decoder))
         default:
             let object = (try? MxrJSONValue(from: decoder).objectValue) ?? ["kind": .string(kind)]
             self = .raw(kind: kind, fields: object)
@@ -1015,6 +1035,12 @@ public enum MxrIPCResponseData: Codable, Sendable, Equatable {
             try container.encode(chunk, forKey: .chunk)
         case .eventChanges(let changes):
             try encodeTagged(kind: "EventChanges", value: changes, to: encoder)
+        case .calendarEvents(let events):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("CalendarEvents", forKey: .kind)
+            try container.encode(events, forKey: .events)
+        case .calendarIcs(let payload):
+            try encodeTagged(kind: "CalendarIcs", value: payload, to: encoder)
         case .raw(let kind, var fields):
             fields["kind"] = .string(kind)
             var single = encoder.singleValueContainer()

@@ -69,6 +69,8 @@ pub fn classify_request(req: &Request) -> RequestClass {
         | Request::GetBody { .. }
         | Request::GetInvite { .. }
         | Request::ListInvites { .. }
+        | Request::ListCalendarEvents { .. }
+        | Request::ExportCalendarIcs { .. }
         | Request::PrepareInviteResponse { .. }
         | Request::ListBodies { .. }
         | Request::GetThread { .. }

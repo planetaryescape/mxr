@@ -1212,6 +1212,14 @@ pub struct CalendarMetadata {
     pub starts_at: Option<String>,
     #[serde(default)]
     pub ends_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starts_at_utc: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ends_at_utc: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tzid: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub all_day: bool,
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]

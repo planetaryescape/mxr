@@ -54,7 +54,7 @@ use utoipa::{
         admin_activity_redact, admin_activity_prune, admin_activity_pause, admin_activity_resume,
         admin_activity_saved_list, admin_activity_saved_upsert, admin_activity_saved_get, admin_activity_saved_delete,
         mail_mailbox, mail_search, mail_triage, mail_search_groups, mail_thread, mail_thread_export,
-        mail_invites, mail_deliveries, mail_delivery_get, mail_deliveries_scan,
+        mail_invites, mail_calendar_events, mail_calendar_event_ics, mail_deliveries, mail_delivery_get, mail_deliveries_scan,
         mail_delivery_resolve, mail_delivery_dismiss, mail_delivery_reopen,
         archive_workspace, archive_preview, archive_submit, archive_query,
         crate::selection_routes::preview_selection, crate::selection_routes::start_selection,
@@ -228,6 +228,9 @@ use utoipa::{
         DeliveriesResponse,
         DeliveryResponse,
         InvitesResponse,
+        CalendarEventsResponse,
+        CalendarIcsResponse,
+        mxr_protocol::CalendarEventData,
         DeliveryScanResponse,
         SearchGroupsResponse,
         DraftsListResponse,
@@ -858,6 +861,25 @@ fn mail_thread_export() {}
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn mail_invites() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/events", summary = "List detected calendar events across all sources",
+    params(
+        ("limit" = Option<u32>, Query),
+        ("account" = Option<String>, Query),
+        ("since_utc" = Option<i64>, Query)
+    ),
+    responses((status = 200, description = "Detected calendar events", body = CalendarEventsResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_calendar_events() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/events/{message_id}/ics", summary = "Export RFC 5545 iCalendar payload for a message event",
+    params(("message_id" = String, Path)),
+    responses((status = 200, description = "RFC 5545 iCalendar payload and filename", body = CalendarIcsResponse),
+              (status = 401, description = "Missing or invalid bridge token"),
+              (status = 404, description = "Calendar event not found")))]
+#[allow(dead_code)]
+fn mail_calendar_event_ics() {}
 
 #[utoipa::path(get, path = "/api/v1/mail/deliveries", summary = "List tracked deliveries",
     params(

@@ -774,6 +774,8 @@ pub fn map_request(
         | Request::GetBody { .. }
         | Request::GetInvite { .. }
         | Request::ListInvites { .. }
+        | Request::ListCalendarEvents { .. }
+        | Request::ExportCalendarIcs { .. }
         | Request::GetHtmlImageAssets { .. }
         | Request::ReadInlineImage { .. }
         | Request::ListBodies { .. }

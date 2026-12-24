@@ -591,11 +591,8 @@ async fn count_pending_invites(
                     .status
                     .as_deref()
                     .is_some_and(|status| status.eq_ignore_ascii_case("CANCELLED"));
-            let upcoming = metadata
-                .starts_at
-                .as_deref()
-                .and_then(|start| DateTime::parse_from_rfc3339(start).ok())
-                .is_none_or(|start| start.with_timezone(&Utc) >= now);
+            let upcoming = mxr_core::calendar_time::calendar_start_utc(metadata)
+                .is_none_or(|start| start >= now);
             (method.is_empty() || method == "REQUEST")
                 && !cancelled
                 && upcoming

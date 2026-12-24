@@ -271,6 +271,8 @@ const SAFE_READ_COMMANDS: ReadonlySet<string> = new Set([
   "GetRecoveryStatus",
   "ListInvites",
   "GetInvite",
+  "ListCalendarEvents",
+  "ExportCalendarIcs",
   "ListScreenerQueue",
   "ListScreenerDecisions",
   "PreviewSelection",

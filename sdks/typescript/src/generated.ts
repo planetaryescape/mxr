@@ -1929,6 +1929,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List detected calendar events across all sources */
+        get: operations["mail_calendar_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/events/{message_id}/ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export RFC 5545 iCalendar payload for a message event */
+        get: operations["mail_calendar_event_ics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/export-search": {
         parameters: {
             query?: never;
@@ -7375,6 +7409,44 @@ export interface components {
             rsvp?: boolean | null;
             uri?: string | null;
         };
+        CalendarEventData: {
+            account_id: components["schemas"]["AccountId"];
+            all_day?: boolean;
+            caldav_etag?: string | null;
+            caldav_href?: string | null;
+            /** Format: double */
+            confidence: number;
+            confirmation_ref?: string | null;
+            /** Format: int64 */
+            created_at: number;
+            ends_at_text?: string | null;
+            /** Format: int64 */
+            ends_at_utc?: number | null;
+            event_kind: string;
+            id: string;
+            location_or_url?: string | null;
+            message_id: components["schemas"]["MessageId"];
+            needs_rsvp?: boolean;
+            organizer?: string | null;
+            source_kind: string;
+            stage: string;
+            starts_at_text?: string | null;
+            /** Format: int64 */
+            starts_at_utc?: number | null;
+            thread_id: components["schemas"]["ThreadId"];
+            title: string;
+            tzid?: string | null;
+            uid: string;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        CalendarEventsResponse: {
+            events: components["schemas"]["CalendarEventData"][];
+        };
+        CalendarIcsResponse: {
+            filename: string;
+            ics: string;
+        };
         /** @enum {string} */
         CalendarInviteActionData: "accept" | "tentative" | "decline";
         CalendarInviteData: {
@@ -7406,11 +7478,14 @@ export interface components {
             rfc2822_message_id: string;
         };
         CalendarMetadata: {
+            all_day?: boolean;
             attendees?: components["schemas"]["CalendarAttendee"][];
             component_kind?: string | null;
             description?: string | null;
             dtstamp?: string | null;
             ends_at?: string | null;
+            /** Format: date-time */
+            ends_at_utc?: string | null;
             is_update?: boolean;
             location?: string | null;
             method?: string | null;
@@ -7422,8 +7497,11 @@ export interface components {
             /** Format: int64 */
             sequence?: number | null;
             starts_at?: string | null;
+            /** Format: date-time */
+            starts_at_utc?: string | null;
             status?: string | null;
             summary?: string | null;
+            tzid?: string | null;
             uid?: string | null;
             viewer_attendee_email?: string | null;
             viewer_partstat?: components["schemas"]["CalendarPartstat"] | null;
@@ -11530,6 +11608,17 @@ export interface components {
                   invites: components["schemas"]["CalendarInviteData"][];
                   /** @enum {string} */
                   kind: "Invites";
+              }
+            | {
+                  events: components["schemas"]["CalendarEventData"][];
+                  /** @enum {string} */
+                  kind: "CalendarEvents";
+              }
+            | {
+                  filename: string;
+                  ics: string;
+                  /** @enum {string} */
+                  kind: "CalendarIcs";
               }
             | {
                   /** Format: int64 */
@@ -18261,6 +18350,68 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_calendar_events: {
+        parameters: {
+            query?: {
+                limit?: number;
+                account?: string;
+                since_utc?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarEventsResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_calendar_event_ics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarIcsResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

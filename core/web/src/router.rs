@@ -140,6 +140,8 @@ fn mail_router() -> Router<AppState> {
         .route("/drafts", get(list_drafts))
         .route("/snoozed", get(list_snoozed))
         .route("/invites", get(list_invites))
+        .route("/events", get(list_calendar_events))
+        .route("/events/{message_id}/ics", get(export_calendar_ics))
         .route("/deliveries", get(list_deliveries))
         .route("/deliveries/scan", post(scan_deliveries))
         .route("/deliveries/{delivery_id}", get(get_delivery))

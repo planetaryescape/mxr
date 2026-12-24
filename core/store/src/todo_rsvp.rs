@@ -42,6 +42,24 @@ const ANSWERED: &str = "
           AND json_extract(reply.metadata_json, '$.attendees[0].email') = sent.from_email COLLATE NOCASE
           AND UPPER(json_extract(reply.metadata_json, '$.attendees[0].partstat'))
               IN ('ACCEPTED', 'DECLINED', 'TENTATIVE')
+    )
+    OR EXISTS (
+        SELECT 1
+        FROM calendar_invites newer
+        JOIN messages newer_msg ON newer_msg.id = newer.message_id
+        WHERE NULLIF(request.uid, '') IS NOT NULL
+          AND NULLIF(request.organizer_email, '') IS NOT NULL
+          AND newer.account_id = request.account_id
+          AND newer.uid = request.uid
+          AND COALESCE(newer.recurrence_id, '') = COALESCE(request.recurrence_id, '')
+          AND newer.organizer_email = request.organizer_email COLLATE NOCASE
+          AND (newer_msg.flags & ?3) = 0
+          AND (
+              (UPPER(COALESCE(newer.method, '')) = 'CANCEL'
+               AND COALESCE(newer.sequence, 0) >= COALESCE(request.sequence, 0))
+              OR (UPPER(COALESCE(newer.method, '')) = 'REQUEST'
+                  AND COALESCE(newer.sequence, 0) > COALESCE(request.sequence, 0))
+          )
     )";
 
 pub(crate) async fn request_order(

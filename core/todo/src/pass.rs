@@ -571,20 +571,7 @@ pub(crate) fn record_outcome(
 /// An ICS date or date-time: `20261015T180000Z`, `20261015T180000` (read
 /// as UTC: no zone is carried here) or `20261015`.
 pub fn parse_ics_time(value: &str) -> Option<DateTime<Utc>> {
-    let value = value.trim();
-    let naive = chrono::NaiveDateTime::parse_from_str(value.trim_end_matches('Z'), "%Y%m%dT%H%M%S")
-        .ok()
-        .or_else(|| {
-            chrono::NaiveDate::parse_from_str(value, "%Y%m%d")
-                .ok()
-                .and_then(|day| day.and_hms_opt(0, 0, 0))
-        })
-        .or_else(|| {
-            DateTime::parse_from_rfc3339(value)
-                .ok()
-                .map(|at| at.naive_utc())
-        })?;
-    Some(Utc.from_utc_datetime(&naive))
+    mxr_core::calendar_time::parse_ics_datetime(value, None, None).map(|(at, _)| at)
 }
 
 pub(crate) fn build_record<Tz>(

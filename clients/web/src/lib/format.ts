@@ -35,10 +35,29 @@ const longFormat = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
-function parse(value: string | Date | null | undefined): Date | null {
+export function parseCalendarDate(value: string | Date | null | undefined): Date | null {
   if (!value) return null;
-  const date = value instanceof Date ? value : new Date(value);
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  const trimmed = value.trim();
+  const icalDateTime = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z?)$/i.exec(trimmed);
+  if (icalDateTime) {
+    const [, y, m, d, hh, mm, ss, z] = icalDateTime;
+    const iso = `${y}-${m}-${d}T${hh}:${mm}:${ss}${z ? "Z" : ""}`;
+    const parsed = new Date(iso);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const icalDate = /^(\d{4})(\d{2})(\d{2})$/.exec(trimmed);
+  if (icalDate) {
+    const [, y, m, d] = icalDate;
+    const parsed = new Date(`${y}-${m}-${d}T00:00:00`);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  const date = new Date(trimmed);
   return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function parse(value: string | Date | null | undefined): Date | null {
+  return parseCalendarDate(value);
 }
 
 export function startOfDay(date: Date): number {

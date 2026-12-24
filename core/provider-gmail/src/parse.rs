@@ -699,8 +699,7 @@ fn find_header_value<'a>(headers: Option<&'a [GmailHeader]>, name: &str) -> Opti
 }
 
 pub(crate) fn calendar_metadata_from_attachment_bytes(bytes: &[u8]) -> Option<CalendarMetadata> {
-    let text = std::str::from_utf8(bytes).ok()?;
-    calendar_metadata_from_text(text)
+    mxr_mail_parse::calendar_metadata_from_bytes(bytes)
 }
 
 fn parse_text_plain_format_from_payload(payload: &GmailPayload) -> Option<TextPlainFormat> {

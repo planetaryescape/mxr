@@ -9,6 +9,8 @@ pub(super) fn request_kind(req: &Request) -> &'static str {
         Request::GetBody { .. } => "get_body",
         Request::GetInvite { .. } => "get_invite",
         Request::ListInvites { .. } => "list_invites",
+        Request::ListCalendarEvents { .. } => "list_calendar_events",
+        Request::ExportCalendarIcs { .. } => "export_calendar_ics",
         Request::BackfillCalendarInvites { .. } => "backfill_calendar_invites",
         Request::RespondInvite { .. } => "respond_invite",
         Request::PrepareInviteResponse { .. } => "prepare_invite_response",
@@ -401,6 +403,7 @@ pub(super) fn request_account_id(req: &Request) -> Option<&mxr_core::AccountId> 
         | Request::ListPlace { account_id, .. }
         | Request::SweepPlace { account_id, .. }
         | Request::ListInvites { account_id, .. }
+        | Request::ListCalendarEvents { account_id, .. }
         | Request::BackfillCalendarInvites { account_id }
         | Request::ListDeliveries { account_id, .. }
         | Request::ScanDeliveries { account_id, .. }

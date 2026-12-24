@@ -4603,6 +4603,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "mail-events"
+version = "0.6.381"
+dependencies = [
+ "aho-corasick",
+ "chrono",
+ "mail-signs",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mail-judge"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4968,6 +4980,7 @@ dependencies = [
  "keyring",
  "lettre",
  "libc",
+ "mail-events",
  "mail-judge",
  "mail-parser 1.0.4",
  "mail-signs",

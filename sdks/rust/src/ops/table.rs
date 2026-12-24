@@ -59,6 +59,19 @@ operations! {
         types::Reply::Invites { invites } => invites,
     }
 
+    ListCalendarEvents {
+        optional { account_id: types::AccountId, since_utc: i64 }
+        default { limit: u32 = 50 }
+    } -> Vec<types::CalendarEventData> {
+        types::Reply::CalendarEvents { events } => events,
+    }
+
+    ExportCalendarIcs {
+        required { message_id: types::MessageId }
+    } -> replies::CalendarIcs {
+        types::Reply::CalendarIcs { ics, filename } => replies::CalendarIcs { ics, filename },
+    }
+
     BackfillCalendarInvites {
         optional { account_id: types::AccountId }
     } -> replies::CalendarInviteBackfill {

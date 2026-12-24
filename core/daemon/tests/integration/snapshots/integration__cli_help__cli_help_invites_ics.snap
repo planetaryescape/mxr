@@ -1,0 +1,16 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Export an RFC 5545 .ics calendar payload for a message event
+
+Usage: mxr invites ics [OPTIONS] <MESSAGE_ID>
+
+Arguments:
+  <MESSAGE_ID>
+
+Options:
+      --out <OUT>
+      --account <ACCOUNT>
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

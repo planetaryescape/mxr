@@ -292,6 +292,8 @@ pub(super) fn required_feature(req: &Request) -> Option<DaemonFeature> {
         | Request::GetBody { .. }
         | Request::GetInvite { .. }
         | Request::ListInvites { .. }
+        | Request::ListCalendarEvents { .. }
+        | Request::ExportCalendarIcs { .. }
         | Request::PrepareInviteResponse { .. }
         | Request::BackfillCalendarInvites { .. }
         | Request::MarkInviteAnswered { .. }

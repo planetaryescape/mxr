@@ -117,6 +117,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
             ]),
         },
         Request::ListInvites { account_id, .. }
+        | Request::ListCalendarEvents { account_id, .. }
         | Request::BackfillCalendarInvites { account_id }
         | Request::ListLabels { account_id, .. }
         | Request::SystemMailboxCounts { account_id }
@@ -248,6 +249,7 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         Request::GetEnvelope { message_id }
         | Request::GetBody { message_id }
         | Request::GetInvite { message_id }
+        | Request::ExportCalendarIcs { message_id }
         | Request::RespondInvite { message_id, .. }
         | Request::PrepareInviteResponse { message_id, .. }
         | Request::MarkInviteAnswered { message_id, .. }

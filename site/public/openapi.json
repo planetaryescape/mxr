@@ -5379,6 +5379,92 @@
         }
       }
     },
+    "/api/v1/mail/events": {
+      "get": {
+        "tags": [],
+        "summary": "List detected calendar events across all sources",
+        "operationId": "mail_calendar_events",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "account",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since_utc",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Detected calendar events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarEventsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
+    "/api/v1/mail/events/{message_id}/ics": {
+      "get": {
+        "tags": [],
+        "summary": "Export RFC 5545 iCalendar payload for a message event",
+        "operationId": "mail_calendar_event_ics",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "RFC 5545 iCalendar payload and filename",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarIcsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          },
+          "404": {
+            "description": "Calendar event not found"
+          }
+        }
+      }
+    },
     "/api/v1/mail/export-search": {
       "post": {
         "tags": [],
@@ -21435,6 +21521,161 @@
           }
         }
       },
+      "CalendarEventData": {
+        "type": "object",
+        "required": [
+          "id",
+          "account_id",
+          "message_id",
+          "thread_id",
+          "source_kind",
+          "event_kind",
+          "stage",
+          "title",
+          "confidence",
+          "uid",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "account_id": {
+            "$ref": "#/components/schemas/AccountId"
+          },
+          "all_day": {
+            "type": "boolean"
+          },
+          "caldav_etag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caldav_href": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "type": "number",
+            "format": "double"
+          },
+          "confirmation_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "ends_at_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ends_at_utc": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "event_kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "location_or_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "needs_rsvp": {
+            "type": "boolean"
+          },
+          "organizer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_kind": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "starts_at_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "starts_at_utc": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "thread_id": {
+            "$ref": "#/components/schemas/ThreadId"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tzid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "uid": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "CalendarEventsResponse": {
+        "type": "object",
+        "required": [
+          "events"
+        ],
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarEventData"
+            }
+          }
+        }
+      },
+      "CalendarIcsResponse": {
+        "type": "object",
+        "required": [
+          "ics",
+          "filename"
+        ],
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "ics": {
+            "type": "string"
+          }
+        }
+      },
       "CalendarInviteActionData": {
         "type": "string",
         "enum": [
@@ -21550,6 +21791,9 @@
       "CalendarMetadata": {
         "type": "object",
         "properties": {
+          "all_day": {
+            "type": "boolean"
+          },
           "attendees": {
             "type": "array",
             "items": {
@@ -21579,6 +21823,13 @@
               "string",
               "null"
             ]
+          },
+          "ends_at_utc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           },
           "is_update": {
             "type": "boolean",
@@ -21640,6 +21891,13 @@
               "null"
             ]
           },
+          "starts_at_utc": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
           "status": {
             "type": [
               "string",
@@ -21647,6 +21905,12 @@
             ]
           },
           "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tzid": {
             "type": [
               "string",
               "null"
@@ -39697,6 +39961,61 @@
           {
             "type": "object",
             "required": [
+              "limit",
+              "cmd"
+            ],
+            "properties": {
+              "account_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/AccountId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "ListCalendarEvents"
+                ]
+              },
+              "limit": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "since_utc": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "message_id",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "ExportCalendarIcs"
+                ]
+              },
+              "message_id": {
+                "$ref": "#/components/schemas/MessageId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "cmd"
             ],
             "properties": {
@@ -49095,6 +49414,49 @@
                 "type": "string",
                 "enum": [
                   "Invites"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "events",
+              "kind"
+            ],
+            "properties": {
+              "events": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CalendarEventData"
+                }
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "CalendarEvents"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ics",
+              "filename",
+              "kind"
+            ],
+            "properties": {
+              "filename": {
+                "type": "string"
+              },
+              "ics": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "CalendarIcs"
                 ]
               }
             }

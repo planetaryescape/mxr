@@ -6,10 +6,11 @@ use mxr_core::{
 };
 use mxr_protocol::{
     AccountOperationResult, AccountSummaryData, AccountSyncStatus, AttachmentFile, AuthSessionData,
-    CalendarInviteData, CalendarInviteResponsePreview, CalendarInviteResponseResult, DeliveryData,
-    DeliveryScanSummary, DoctorReport, FeatureHealthReport, JobData, LlmConfigData,
-    LlmStatusSnapshot, MutationResultData, RuleFormData, ScheduledSendData, SearchAggregationRow,
-    SuggestedRecipientData, SyncAccountResult, SyncTarget, UnsubscribePurgeResultData,
+    CalendarEventData, CalendarInviteData, CalendarInviteResponsePreview,
+    CalendarInviteResponseResult, DeliveryData, DeliveryScanSummary, DoctorReport,
+    FeatureHealthReport, JobData, LlmConfigData, LlmStatusSnapshot, MutationResultData,
+    RuleFormData, ScheduledSendData, SearchAggregationRow, SuggestedRecipientData,
+    SyncAccountResult, SyncTarget, UnsubscribePurgeResultData,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -269,6 +270,19 @@ pub(crate) struct DeliveryResponse {
 #[allow(dead_code)]
 pub(crate) struct InvitesResponse {
     pub invites: Vec<CalendarInviteData>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct CalendarEventsResponse {
+    pub events: Vec<CalendarEventData>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct CalendarIcsResponse {
+    pub ics: String,
+    pub filename: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

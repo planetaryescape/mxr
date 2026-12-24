@@ -343,7 +343,7 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
                         Some(raw) => mxr_core::text::sanitize_attachment_filename(raw, &fallback),
                         None => fallback,
                     };
-                    attachments.push(AttachmentMeta {
+                    let attachment = AttachmentMeta {
                         id: AttachmentId::from_provider_id("imap", &format!("{message_id}:{idx}")),
                         message_id: message_id.clone(),
                         filename,
@@ -354,7 +354,11 @@ pub fn parse_message_body(raw: &[u8], message_id: &MessageId) -> MessageBody {
                         size_bytes: part.decoded_len() as u64,
                         local_path: None,
                         provider_id: format!("{idx}"),
-                    });
+                    };
+                    if calendar.is_none() && attachment.is_calendar() {
+                        calendar = mxr_mail_parse::calendar_metadata_from_bytes(&part.decoded());
+                    }
+                    attachments.push(attachment);
                     continue;
                 }
 
@@ -1294,5 +1298,45 @@ mod tests {
             empty_body.metadata.text_plain_source,
             Some(BodyPartSource::Exact)
         );
+    }
+
+    #[test]
+    fn parses_application_ics_attachment_into_calendar_metadata() {
+        let raw = concat!(
+            "From: alice@example.org\r\n",
+            "To: user@example.com\r\n",
+            "Subject: Invite\r\n",
+            "MIME-Version: 1.0\r\n",
+            "Content-Type: multipart/mixed; boundary=\"mix\"\r\n\r\n",
+            "--mix\r\n",
+            "Content-Type: text/plain; charset=utf-8\r\n\r\n",
+            "See attached invite.\r\n",
+            "--mix\r\n",
+            "Content-Type: application/ics; name=\"invite.ics\"\r\n",
+            "Content-Disposition: attachment; filename=\"invite.ics\"\r\n\r\n",
+            "BEGIN:VCALENDAR\r\n",
+            "METHOD:REQUEST\r\n",
+            "BEGIN:VEVENT\r\n",
+            "UID:imap-ics-1@example.org\r\n",
+            "SUMMARY:Design Review\r\n",
+            "DTSTART;TZID=Europe/London:20260512T100000\r\n",
+            "DURATION:PT45M\r\n",
+            "END:VEVENT\r\n",
+            "END:VCALENDAR\r\n",
+            "--mix--\r\n",
+        );
+        let body = parse_message_body(raw.as_bytes(), &MessageId::new());
+        let cal = body.metadata.calendar.expect("parsed ics attachment");
+        assert_eq!(cal.uid.as_deref(), Some("imap-ics-1@example.org"));
+        assert_eq!(cal.summary.as_deref(), Some("Design Review"));
+        assert_eq!(
+            cal.starts_at_utc.map(|dt| dt.timestamp()),
+            Some(1_778_576_400)
+        );
+        assert_eq!(
+            cal.ends_at_utc.map(|dt| dt.timestamp()),
+            Some(1_778_579_100)
+        );
+        assert_eq!(cal.tzid.as_deref(), Some("Europe/London"));
     }
 }

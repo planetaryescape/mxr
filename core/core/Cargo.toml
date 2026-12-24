@@ -23,6 +23,7 @@ openapi = ["dep:utoipa"]
 async-trait = { workspace = true }
 bitflags = { workspace = true }
 chrono = { workspace = true }
+chrono-tz = { workspace = true }
 mail-judge = { workspace = true, features = ["serde"] }
 serde = { workspace = true }
 serde_bytes = { workspace = true }
@@ -30,6 +31,3 @@ serde_json = { workspace = true }
 thiserror = { workspace = true }
 utoipa = { workspace = true, optional = true }
 uuid = { workspace = true }
-
-[dev-dependencies]
-chrono-tz = { workspace = true }

@@ -1136,12 +1136,17 @@ async fn update_compose_session(
             ));
         }
     };
+    let fallback_account_id;
+    let account_id = match request.account_id.as_deref() {
+        Some(id) => id,
+        None => {
+            fallback_account_id = metadata.account_id.to_string();
+            fallback_account_id.as_str()
+        }
+    };
     let mut candidate = compose_draft_from_snapshot(
         &request.draft_path,
-        request
-            .account_id
-            .as_deref()
-            .unwrap_or(&metadata.account_id.to_string()),
+        account_id,
         Some(metadata.id.clone()),
         ComposeDraftValidation::Incomplete,
         &rendered,

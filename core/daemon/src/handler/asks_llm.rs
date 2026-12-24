@@ -1076,9 +1076,11 @@ fn preferred_fallback_unit(
     assessment: &AskAssessment,
     action: Option<ActionKind>,
 ) -> Option<usize> {
-    if let Some((idx, _)) = assessment.units.iter().enumerate().find(|(_, u)| {
-        u.answer != AskAnswer::Nothing && assessment.quote(u).is_some_and(|q| !q.trim().is_empty())
-    }) {
+    if let Some((idx, _)) =
+        assessment.units.iter().enumerate().find(|(idx, u)| {
+            u.answer != AskAnswer::Nothing && valid_authored_unit(assessment, *idx)
+        })
+    {
         return Some(idx);
     }
     if action == Some(ActionKind::Pay) {

@@ -304,18 +304,20 @@ impl RoutedProvider {
     ) -> Result<LogprobCompletion, AttemptError> {
         let (route, key) = match target {
             Target::Endpoint(endpoint, _) => {
+                let scoped = logprob_options_for_model(options, endpoint.client.model_name());
                 return endpoint
                     .client
                     .attempt_with_logprobs(
                         endpoint_req,
                         endpoint.client.api_key.as_deref(),
                         timeout,
-                        Some(options),
+                        Some(&scoped),
                     )
-                    .await
+                    .await;
             }
             Target::Hosted(route, key) => (route, key),
         };
+        let scoped = logprob_options_for_model(options, &route.model);
         match route.provider {
             RouteProvider::Anthropic => self
                 .anthropic
@@ -328,7 +330,7 @@ impl RoutedProvider {
             RouteProvider::OpenAI => match &self.openai {
                 Some(openai) => {
                     openai
-                        .attempt_with_logprobs(req, Some(key.expose()), timeout, Some(options))
+                        .attempt_with_logprobs(req, Some(key.expose()), timeout, Some(&scoped))
                         .await
                 }
                 None => Err(no_route(RouteProvider::OpenAI)),
@@ -336,7 +338,7 @@ impl RoutedProvider {
             RouteProvider::OpenRouter => match &self.openrouter {
                 Some(openrouter) => {
                     openrouter
-                        .attempt_with_logprobs(req, Some(key.expose()), timeout, Some(options))
+                        .attempt_with_logprobs(req, Some(key.expose()), timeout, Some(&scoped))
                         .await
                 }
                 None => Err(no_route(RouteProvider::OpenRouter)),
@@ -1012,4 +1014,51 @@ fn statuses_after(
             }
         })
         .collect()
+}
+
+fn logprob_options_for_model(
+    options: &crate::LogprobOptions,
+    model: &str,
+) -> crate::LogprobOptions {
+    let lower = model.trim().to_ascii_lowercase();
+    let tail = lower.rsplit('/').next().unwrap_or(&lower);
+    let matches_asks = tail == "mxr-asks"
+        || tail.starts_with("mxr-asks:")
+        || tail.starts_with("mxr-asks-")
+        || tail.starts_with("mxr-asks_");
+    if matches_asks {
+        options.clone()
+    } else {
+        crate::LogprobOptions {
+            top_logprobs: options.top_logprobs,
+            logit_bias: std::collections::BTreeMap::new(),
+            post_sampling_probs: false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod logprob_scope_tests {
+    use super::logprob_options_for_model;
+    use crate::LogprobOptions;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn tokenizer_bias_applies_only_to_mxr_asks_models() {
+        let mut logit_bias = BTreeMap::new();
+        logit_bias.insert("1917".into(), 20.0);
+        let opts = LogprobOptions {
+            top_logprobs: 10,
+            logit_bias,
+            post_sampling_probs: true,
+        };
+        let matching = logprob_options_for_model(&opts, "mxr-asks");
+        assert!(matching.post_sampling_probs);
+        assert_eq!(matching.logit_bias.len(), 1);
+
+        let fallback = logprob_options_for_model(&opts, "openai/gpt-6-luna");
+        assert_eq!(fallback.top_logprobs, 10);
+        assert!(!fallback.post_sampling_probs);
+        assert!(fallback.logit_bias.is_empty());
+    }
 }

@@ -81,11 +81,13 @@ mxr makes network requests for the following:
 - Unsubscribe requests to the endpoint or link a message supplies.
 - Embedding model downloads from Hugging Face for semantic search.
 - External LLM calls, when you configure a nonlocal provider.
-- Your CalDAV server, when you connect one and choose to add or delete an event.
+- Your CalDAV server, to check your sign-in when you connect one, and when you
+  choose to add or delete an event.
 - GitHub, where the Mac app looks for a new version each time it starts and
   downloads it when there is one. The request carries no mail.
-- Apple's push notification service, only if you add your own Apple push key for
-  the iPhone app. See [phone notifications](#phone-notifications).
+- Apple's push notification service. The iPhone app registers with Apple when you
+  allow notifications. mxr sends alerts through Apple only if you add your own
+  Apple push key. See [phone notifications](#phone-notifications).
 
 mxr does not contact an mxr-operated server. Remote-image fetching and semantic
 model downloads are on by default in shipped release builds. Each has its own
@@ -127,8 +129,12 @@ with your own Apple push key on the computer that runs mxr. After that, mxr send
 each alert to your phone through Apple's push service. An alert can contain the
 sender's name or address, the subject, a short preview when there is no subject,
 and the reason that mail is important. If you turn on sign-in code alerts, it
-contains the code. Apple can process that text to deliver it. Without a push key,
-the app checks your own mxr host for new mail and nothing goes through Apple.
+contains the code. A code can also appear in other alerts when the sender puts it
+in the subject or preview. Apple can process that text to deliver it.
+
+When you allow notifications, iOS registers the app with Apple to get a device
+token, even without a push key. That registration carries no mail. Without a push
+key, the app checks your own mxr host for new mail and no alert goes through Apple.
 
 ### Unsubscribing
 
@@ -202,7 +208,7 @@ Local search, reading, and core mailbox operations do not require a hosted AI se
 
 ## Third-Party Services
 
-mxr does not integrate with third-party analytics, advertising, or tracking services. The services it contacts are the mail providers and optional AI or model providers you configure, plus Hugging Face for embedding model downloads, the mail settings lookup described above, GitHub for Mac app updates, and Apple if you turn on phone notifications. Remote images and unsubscribe requests also go to whatever hosts a message names; those destinations come from the sender, and mxr does not integrate with them.
+mxr does not integrate with third-party analytics, advertising, or tracking services. The services it contacts are the mail providers and optional AI or model providers you configure, plus Hugging Face for embedding model downloads, the mail settings lookup described above, GitHub for Mac app updates, and Apple if you allow notifications in the iPhone app. Remote images and unsubscribe requests also go to whatever hosts a message names; those destinations come from the sender, and mxr does not integrate with them.
 
 ## Data Deletion
 

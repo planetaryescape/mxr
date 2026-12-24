@@ -67,14 +67,17 @@ mxr makes network requests for the following:
 - External LLM calls, when you configure a nonlocal provider.
 - Reading: the linked article's site when you ask to fetch it, and your
   Marginalia server when you connect one.
-- Your CalDAV server, when you connect one and choose to add or delete an event.
+- Your CalDAV server, to check your sign-in when you connect one, and when you
+  choose to add or delete an event.
 - GitHub, where the Mac app looks for a new version each time it starts and
   downloads it when there is one. The request carries no mail.
-- Apple's push notification service, only if you add your own Apple push key for
-  the iPhone app. See [phone notifications](https://mxr.sh/privacy/#phone-notifications).
+- Apple's push notification service. The iPhone app registers with Apple when you
+  allow notifications. mxr sends alerts through Apple only if you add your own
+  Apple push key. See [phone notifications](https://mxr.sh/privacy/#phone-notifications).
 
-The [website policy](https://mxr.sh/privacy/#network-requests) explains each one
-and how to turn it off.
+The [website policy](https://mxr.sh/privacy/#network-requests) explains these
+requests and the settings that control them. The Mac app has no setting that turns
+off its update check.
 
 mxr does not contact an mxr-operated server.
 

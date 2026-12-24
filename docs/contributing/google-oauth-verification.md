@@ -90,9 +90,9 @@ allow users to compose, send, read, and process email" as an approved use.
 > files. mxr encrypts the OAuth tokens and keeps the key in the operating system's
 > secret store. On a server without a secret store, file permissions protect them.
 > The developer cannot access any user's mail or tokens. mxr collects no telemetry.
-> Two optional features send mail text elsewhere, and both are off until the user
-> sets them up with their own key: an AI model that the user chooses, and iPhone
-> alerts through Apple's push service. The source code is public at
+> Two optional features can send mail text elsewhere. Both are off until the user
+> sets them up: an AI model on another computer that the user chooses, and iPhone
+> alerts through Apple's push service, which need the user's own Apple push key. The source code is public at
 > https://github.com/planetaryescape/mxr.
 
 ### Security assessment
@@ -107,15 +107,17 @@ price with the value of one-click sign-in before you agree.
 ## Answers to likely questions
 
 **Does mxr send mail to an AI service?** Only when the user configures a model
-on another machine. The user chooses the provider and supplies the key. mxr then
+on another machine. The user chooses the provider and supplies a key if that provider needs one. mxr then
 sends the text that the feature needs to that provider. The developer receives
 nothing and trains no model. Features that read across the mailbox need a
 second setting, `llm.allow_cloud_relationship_data`.
 
 **Do phone alerts share mail with Apple?** Only when the user adds their own Apple
 push key. An alert can then contain the sender, the subject or a short preview,
-and a sign-in code if the user turns on code alerts. The developer receives
-nothing. Without that key, the phone checks the user's own host.
+and a sign-in code if the user turns on code alerts. A code can also appear in
+another alert when the sender puts it in the subject or preview. The developer
+receives nothing. The iPhone app registers with Apple for a device token when the
+user allows notifications, but that carries no mail. Without the push key, the phone checks the user's own host.
 
 **Can other devices read the mail?** A user can choose to serve their own copy of
 mxr to their own devices. They run that host and approve each device. The
@@ -145,7 +147,7 @@ or add them as captions.
 | Archive a message, star one and apply a label. Show each change in Gmail. | "I organize mail in mxr, and Gmail shows the same change." |
 | Write a draft and show it in Gmail. Send it and show it in Sent. | "I can write drafts and send mail. This needs the same permission." |
 | Move a message to trash and show it in Gmail's trash. | "mxr can move mail to trash. It cannot delete mail permanently." |
-| Open the AI settings and show that no hosted model is set. | "Nothing goes to an AI service unless I add a provider and my own key." |
+| Open the AI settings and show that no hosted model is set. | "Nothing goes to an AI service unless I set one up." |
 
 ## After approval
 

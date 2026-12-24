@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.381](https://github.com/planetaryescape/mxr/compare/v0.6.380...v0.6.381) (2026-12-24)
+
+
+### Bug Fixes
+
+* download Gmail attachments that have no attachment ID ([#1427](https://github.com/planetaryescape/mxr/issues/1427)) ([869ef8e](https://github.com/planetaryescape/mxr/commit/869ef8e7f1f1141105bf9f59d027bcd091343f27))
+
 ## [0.6.380](https://github.com/planetaryescape/mxr/compare/v0.6.379...v0.6.380) (2026-12-23)
 
 

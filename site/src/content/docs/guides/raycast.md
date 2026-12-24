@@ -1,6 +1,6 @@
 ---
 title: Raycast
-description: Check mail with three Raycast widgets and use nine commands to read, reply and sync through a local or paired remote mxr daemon.
+description: Check mail with three Raycast widgets and use ten commands to read, reply, browse calendar events and sync through a local or paired remote mxr daemon.
 ---
 
 Open Raycast to see which conversations need you and which tasks are due. Use the
@@ -109,6 +109,7 @@ permission for this, and the daemon cannot see window titles or your keys.
 | Notices | Needs a Look, Changed, Routine, Arriving for Next Cut | Copy Code, Read, Done Here, Let Go of This Digest, Open Link, Open in mxr, Sync Now |
 | Newsletters | The edition's bands, then Later | Read, Read in mxr, Open Original, Save for Later, Let Go, Sync Now |
 | Records | Records | Read Source Email, Open in mxr, Copy Reference, Sync Now |
+| Calendar | Calendar Invites, Detected Events | Read Source Email, Save .ics to Downloads, Copy .ics, Open Event Link, Copy Reference, Open Invites in mxr, Sync Now |
 
 Shortcuts are Cmd plus the letter the same action has in the TUI and the
 web app, so Done Here is ⌘E, Save for Later ⌘B, Mark as Unread ⌘⇧U and Let

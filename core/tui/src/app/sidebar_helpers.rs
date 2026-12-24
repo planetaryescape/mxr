@@ -218,7 +218,7 @@ impl App {
                     people.write_with as usize
                 }),
             calendar_invites_active: self.mailbox.mailbox_view == MailboxView::CalendarInvites,
-            calendar_invites_count: self.mailbox.calendar_invites_page.entries.len(),
+            calendar_invites_count: self.mailbox.calendar_invites_page.total_count(),
             accounts,
             accounts_expanded: self.mailbox.sidebar_accounts_expanded,
             account_marks: self.account_marks(),

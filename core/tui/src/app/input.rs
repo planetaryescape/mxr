@@ -1821,6 +1821,7 @@ impl App {
             (KeyCode::Enter | KeyCode::Char('o') | KeyCode::Right, _) => {
                 Some(Action::OpenMessageView)
             }
+            (KeyCode::Char('x'), KeyModifiers::NONE) => Some(Action::ExportCalendarIcs),
             (KeyCode::Char('u'), KeyModifiers::NONE) => Some(Action::UndoLastMutation),
             _ => self.contextual_input_action(key),
         }

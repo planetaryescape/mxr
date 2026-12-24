@@ -106,6 +106,22 @@
       "description": "Find receipts, bookings and documents in your mail.",
       "mode": "view",
       "icon": "command-archive.png"
+    },
+    {
+      "name": "calendar",
+      "title": "Calendar",
+      "subtitle": "mxr",
+      "description": "Browse calendar invites and detected events from your mail and export .ics files.",
+      "mode": "view",
+      "keywords": [
+        "calendar",
+        "invites",
+        "events",
+        "meetings",
+        "bookings",
+        "ics"
+      ],
+      "icon": "command-todo.png"
     }
   ],
   "widgets": [

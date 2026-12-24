@@ -317,6 +317,40 @@ pub struct SenderKindMenu {
 #[derive(Debug, Clone, Default)]
 pub struct CalendarInvitesPageState {
     pub entries: Vec<mxr_sdk::types::CalendarInviteData>,
+    pub events: Vec<mxr_sdk::types::CalendarEventData>,
+}
+
+impl CalendarInvitesPageState {
+    pub fn extra_events(&self) -> Vec<&mxr_sdk::types::CalendarEventData> {
+        let invite_ids: HashSet<&MessageId> = self.entries.iter().map(|i| &i.message_id).collect();
+        self.events
+            .iter()
+            .filter(|ev| !invite_ids.contains(&ev.message_id))
+            .collect()
+    }
+
+    pub fn total_count(&self) -> usize {
+        self.entries.len() + self.extra_events().len()
+    }
+
+    pub fn selected_message_id(&self, index: usize) -> Option<&MessageId> {
+        if let Some(invite) = self.entries.get(index) {
+            return Some(&invite.message_id);
+        }
+        let extra_idx = index.checked_sub(self.entries.len())?;
+        self.extra_events().get(extra_idx).map(|ev| &ev.message_id)
+    }
+
+    pub fn selected_exportable_message_id(&self, index: usize) -> Option<&MessageId> {
+        if let Some(invite) = self.entries.get(index) {
+            return Some(&invite.message_id);
+        }
+        let extra_idx = index.checked_sub(self.entries.len())?;
+        self.extra_events()
+            .get(extra_idx)
+            .filter(|ev| ev.starts_at_utc.is_some())
+            .map(|ev| &ev.message_id)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -436,6 +470,7 @@ pub struct MailboxState {
     pub sweep_confirm: Option<PendingSweepConfirm>,
     pub sender_kind_menu: Option<SenderKindMenu>,
     pub pending_calendar_invites_refresh: bool,
+    pub pending_calendar_ics_export: Option<MessageId>,
     pub pending_invite_open: Option<MessageId>,
     pub todo_link: Option<(MessageId, String)>,
     pub pending_commitment_counts_refresh: bool,
@@ -551,6 +586,7 @@ impl MailboxState {
             sweep_confirm: None,
             sender_kind_menu: None,
             pending_calendar_invites_refresh: false,
+            pending_calendar_ics_export: None,
             pending_invite_open: None,
             todo_link: None,
             pending_commitment_counts_refresh: false,

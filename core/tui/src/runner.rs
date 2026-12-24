@@ -2075,10 +2075,10 @@ pub async fn run() -> anyhow::Result<()> {
 
         if app.mailbox.pending_calendar_invites_refresh {
             app.mailbox.pending_calendar_invites_refresh = false;
-            let bg = bg.clone();
+            let bg_invites = bg.clone();
             let _ = submit_task(&queued, async move {
                 let result = ipc_call(
-                    &bg,
+                    &bg_invites,
                     ops::ListInvites {
                         account_id: None,
                         limit: 200,
@@ -2086,6 +2086,44 @@ pub async fn run() -> anyhow::Result<()> {
                 )
                 .await;
                 AsyncResult::CalendarInvites(result)
+            });
+            let bg_events = bg.clone();
+            let _ = submit_task(&queued, async move {
+                let result = ipc_call(
+                    &bg_events,
+                    ops::ListCalendarEvents {
+                        account_id: None,
+                        limit: 200,
+                        since_utc: None,
+                    },
+                )
+                .await;
+                AsyncResult::CalendarEvents(result)
+            });
+        }
+
+        if let Some(message_id) = app.mailbox.pending_calendar_ics_export.take() {
+            let bg = bg.clone();
+            spawn_interactive(&result_tx, async move {
+                let result = match ipc_call(&bg, ops::ExportCalendarIcs { message_id }).await {
+                    Ok(exported) => {
+                        let base = std::path::Path::new(&exported.filename)
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+                            .unwrap_or("event.ics");
+                        let dir = dirs::download_dir()
+                            .or_else(dirs::home_dir)
+                            .unwrap_or_else(|| std::path::PathBuf::from("."));
+                        let target = dir.join(base);
+                        match tokio::fs::write(&target, exported.ics.as_bytes()).await {
+                            Ok(()) => Ok(target.display().to_string()),
+                            Err(err) => Err(format!("Could not write {}: {err}", target.display())),
+                        }
+                    }
+                    Err(err) => Err(err.to_string()),
+                };
+                AsyncResult::CalendarIcsExported(result)
             });
         }
 
@@ -4151,13 +4189,30 @@ pub async fn run() -> anyhow::Result<()> {
                             app.mailbox.selected_index = app.mailbox.selected_index.min(
                                 app.mailbox
                                     .calendar_invites_page
-                                    .entries
-                                    .len()
+                                    .total_count()
                                     .saturating_sub(1),
                             );
                         }
                         AsyncResult::CalendarInvites(Err(e)) => {
                             app.status_message = Some(format!("Calendar invites error: {e}"));
+                        }
+                        AsyncResult::CalendarEvents(Ok(events)) => {
+                            app.mailbox.calendar_invites_page.events = events;
+                            app.mailbox.selected_index = app.mailbox.selected_index.min(
+                                app.mailbox
+                                    .calendar_invites_page
+                                    .total_count()
+                                    .saturating_sub(1),
+                            );
+                        }
+                        AsyncResult::CalendarEvents(Err(e)) => {
+                            app.status_message = Some(format!("Calendar events error: {e}"));
+                        }
+                        AsyncResult::CalendarIcsExported(Ok(path)) => {
+                            app.status_message = Some(format!("Exported .ics to {path}"));
+                        }
+                        AsyncResult::CalendarIcsExported(Err(e)) => {
+                            app.status_message = Some(format!("Calendar export failed: {e}"));
                         }
                         AsyncResult::RecordsLedger(Ok(loaded)) => {
                             let (ledger, guide) = *loaded;

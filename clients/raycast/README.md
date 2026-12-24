@@ -74,6 +74,7 @@ When you open Raycast, mxr starts a sync. You do not need a widget or a command 
 | Notices | Review alerts, delivery updates and automated mail. |
 | Newsletters | Read newsletters or save them for later. |
 | Records | Find receipts, bookings and documents. |
+| Calendar | Browse calendar invites and detected events and export `.ics` files. |
 | Copy Latest Code | Copy the latest valid sign-in code to the clipboard. |
 | Sync Now | Fetch new mail for all enabled accounts. |
 

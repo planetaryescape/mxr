@@ -3,12 +3,12 @@ title: Handle calendar invites and events
 description: Find invites, bookings and appointments in mail, RSVP safely, and export .ics files.
 ---
 
-Handle meeting invites without leaving mxr. mxr parses `text/calendar`
-parts and `.ics` attachments from stored mail, shows the invite in the
-message view, collects every detected invite into a dedicated **Calendar
-invites** page in the TUI and web app, lets you find invite-bearing
-messages with search, and sends standards-based iMIP replies after a
-dry-run preview.
+Handle meeting invites and dated events without leaving mxr. mxr parses
+`text/calendar` parts and `.ics` attachments from stored mail, classifies
+bookings, appointments and tickets from ordinary mail, shows them in the
+TUI, web, desktop, iOS and Raycast clients, lets you find invite-bearing
+messages with search, exports `.ics` files, and sends standards-based iMIP
+replies after a dry-run preview.
 
 ## See what mxr found
 
@@ -88,6 +88,16 @@ output is JSON, so `> event.ics` would save JSON.
 `Calendar event has no resolved start timestamp` means mxr found the event
 but not when it starts. Add that one to your calendar by hand. mxr never
 writes to your calendar itself.
+
+You can also export `.ics` files from the other clients:
+
+- TUI: open Calendar & Events (`g v`) and press `x` on a row to save the
+  `.ics` file to your Downloads folder.
+- Web and Desktop apps: open **Invites** and click **Download .ics**.
+- iOS app: open **Invites** and tap **Export .ics** to open the system
+  share sheet.
+- Raycast: run **Calendar** and choose **Save .ics to Downloads** or
+  **Copy .ics**.
 
 ## Inspect one invite
 

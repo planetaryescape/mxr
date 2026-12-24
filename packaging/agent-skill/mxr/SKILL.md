@@ -99,6 +99,8 @@ mxr newsletters later --add <item_key> --dry-run
 mxr newsletters let-go --all --dry-run
 mxr newsletters export --markdown
 mxr newsletters marginalia send <item_key> --dry-run
+mxr invites events --limit 20 --format json      # invites, bookings, appointments and tickets
+mxr invites ics <message_id> --out event.ics     # export one event as an .ics file
 ```
 
 Records are built from mail: a record's issuer, title and

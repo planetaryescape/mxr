@@ -129,6 +129,7 @@ pub enum Action {
     OpenSenderKindMenu,
     SetSenderKind(Option<mxr_sdk::types::SenderKindData>),
     OpenCalendarInvites,
+    ExportCalendarIcs,
     OpenTodo,
     TodoPrimary,
     TodoDone,

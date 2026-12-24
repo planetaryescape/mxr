@@ -324,8 +324,7 @@ impl super::Store {
                        OR LOWER(a.mime_type) LIKE 'text/calendar%'
                        OR LOWER(a.mime_type) = 'application/ics'
                    )
-                 GROUP BY m.id
-                 ORDER BY m.date DESC
+                 ORDER BY m.date DESC, a.id ASC
                  LIMIT ? OFFSET ?",
             )
             .bind(account_id.as_str())
@@ -346,8 +345,7 @@ impl super::Store {
                        OR LOWER(a.mime_type) LIKE 'text/calendar%'
                        OR LOWER(a.mime_type) = 'application/ics'
                    )
-                 GROUP BY m.id
-                 ORDER BY m.date DESC
+                 ORDER BY m.date DESC, a.id ASC
                  LIMIT ? OFFSET ?",
             )
             .bind(limit as i64)
@@ -371,19 +369,36 @@ impl super::Store {
 
     pub async fn list_calendar_invites_missing_utc(
         &self,
+        account_id: Option<&AccountId>,
         limit: u32,
     ) -> Result<Vec<CalendarInviteRecord>, sqlx::Error> {
-        let rows = sqlx::query(
-            "SELECT id, account_id, message_id, metadata_json, created_at, updated_at
-             FROM calendar_invites
-             WHERE starts_at_utc IS NULL
-               AND (starts_at IS NOT NULL OR raw_ics IS NOT NULL)
-             ORDER BY updated_at DESC
-             LIMIT ?",
-        )
-        .bind(limit as i64)
-        .fetch_all(self.reader())
-        .await?;
+        let rows = if let Some(account_id) = account_id {
+            sqlx::query(
+                "SELECT id, account_id, message_id, metadata_json, created_at, updated_at
+                 FROM calendar_invites
+                 WHERE account_id = ?
+                   AND starts_at_utc IS NULL
+                   AND (starts_at IS NOT NULL OR raw_ics IS NOT NULL)
+                 ORDER BY updated_at DESC
+                 LIMIT ?",
+            )
+            .bind(account_id.as_str())
+            .bind(limit as i64)
+            .fetch_all(self.reader())
+            .await?
+        } else {
+            sqlx::query(
+                "SELECT id, account_id, message_id, metadata_json, created_at, updated_at
+                 FROM calendar_invites
+                 WHERE starts_at_utc IS NULL
+                   AND (starts_at IS NOT NULL OR raw_ics IS NOT NULL)
+                 ORDER BY updated_at DESC
+                 LIMIT ?",
+            )
+            .bind(limit as i64)
+            .fetch_all(self.reader())
+            .await?
+        };
         rows.into_iter()
             .map(row_to_calendar_invite_record)
             .collect()

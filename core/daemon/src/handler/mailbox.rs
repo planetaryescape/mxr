@@ -284,15 +284,23 @@ pub(super) async fn backfill_invites(
         .store
         .backfill_calendar_invites_from_bodies(account_id)
         .await?;
-    let normalised = normalise_missing_utc_invites(state, 500).await;
+    let normalised = normalise_missing_utc_invites(state, account_id, 500).await;
     Ok(ResponseData::CalendarInviteBackfill {
         backfilled: backfilled + normalised,
         rehydrated,
     })
 }
 
-pub(crate) async fn normalise_missing_utc_invites(state: &AppState, limit: u32) -> u64 {
-    let rows = match state.store.list_calendar_invites_missing_utc(limit).await {
+pub(crate) async fn normalise_missing_utc_invites(
+    state: &AppState,
+    account_id: Option<&AccountId>,
+    limit: u32,
+) -> u64 {
+    let rows = match state
+        .store
+        .list_calendar_invites_missing_utc(account_id, limit)
+        .await
+    {
         Ok(rows) => rows,
         Err(error) => {
             tracing::warn!("normalise_missing_utc_invites: query failed: {error}");
@@ -353,13 +361,13 @@ pub(crate) async fn normalise_missing_utc_invites(state: &AppState, limit: u32) 
     updated
 }
 
-static UNREHYDRATABLE_CALENDAR_MESSAGES: std::sync::OnceLock<
-    std::sync::Mutex<std::collections::HashSet<MessageId>>,
+static UNREHYDRATABLE_CALENDAR_ATTACHMENTS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashSet<(MessageId, String)>>,
 > = std::sync::OnceLock::new();
 
-fn unrehydratable_calendar_cache() -> &'static std::sync::Mutex<std::collections::HashSet<MessageId>>
-{
-    UNREHYDRATABLE_CALENDAR_MESSAGES
+fn unrehydratable_calendar_cache(
+) -> &'static std::sync::Mutex<std::collections::HashSet<(MessageId, String)>> {
+    UNREHYDRATABLE_CALENDAR_ATTACHMENTS
         .get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
 }
 
@@ -373,6 +381,8 @@ pub(crate) async fn rehydrate_attachment_only_invites(
     let mut attempted = 0u32;
     let mut rehydrated: u64 = 0;
     let mut rate_limited_accounts: std::collections::HashSet<AccountId> =
+        std::collections::HashSet::new();
+    let mut rehydrated_msgs: std::collections::HashSet<MessageId> =
         std::collections::HashSet::new();
 
     loop {
@@ -399,10 +409,14 @@ pub(crate) async fn rehydrate_attachment_only_invites(
             if attempted >= limit {
                 break;
             }
+            if rehydrated_msgs.contains(&message_id) {
+                continue;
+            }
+            let att_key = (message_id.clone(), att_provider_id.clone());
             let already_failed = unrehydratable_calendar_cache()
                 .lock()
                 .ok()
-                .is_some_and(|set| set.contains(&message_id));
+                .is_some_and(|set| set.contains(&att_key));
             if already_failed {
                 remaining_in_page += 1;
                 continue;
@@ -423,6 +437,7 @@ pub(crate) async fn rehydrate_attachment_only_invites(
                     .await
                     .is_ok()
                 {
+                    rehydrated_msgs.insert(message_id);
                     rehydrated += 1;
                     continue;
                 }
@@ -450,6 +465,7 @@ pub(crate) async fn rehydrate_attachment_only_invites(
                             tracing::warn!(message_id = %message_id, "backfill_invites: persist failed: {error}");
                             hit_transient_error = true;
                         } else {
+                            rehydrated_msgs.insert(message_id);
                             rehydrated += 1;
                             continue;
                         }
@@ -475,6 +491,7 @@ pub(crate) async fn rehydrate_attachment_only_invites(
                         remaining_in_page += 1;
                         continue;
                     }
+                    rehydrated_msgs.insert(message_id);
                     rehydrated += 1;
                 }
                 Ok(_) => {
@@ -484,7 +501,7 @@ pub(crate) async fn rehydrate_attachment_only_invites(
                             if set.len() >= 4_096 {
                                 set.clear();
                             }
-                            set.insert(message_id);
+                            set.insert(att_key);
                         }
                     }
                 }

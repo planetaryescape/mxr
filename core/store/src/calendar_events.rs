@@ -107,6 +107,19 @@ impl super::Store {
         Ok(())
     }
 
+    pub async fn delete_calendar_event(
+        &self,
+        account_id: &AccountId,
+        message_id: &MessageId,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query("DELETE FROM calendar_events WHERE account_id = ? AND message_id = ?")
+            .bind(account_id.as_str())
+            .bind(message_id.as_str())
+            .execute(self.writer())
+            .await?;
+        Ok(())
+    }
+
     pub async fn get_calendar_event_for_message(
         &self,
         message_id: &MessageId,
@@ -262,6 +275,12 @@ impl super::Store {
                AND (
                    ce.message_id IS NULL
                    OR (ce.source_kind = 'classified' AND ce.starts_at_utc IS NULL AND ce.model IS NULL)
+                   OR EXISTS (
+                       SELECT 1 FROM calendar_invites ci
+                       WHERE ci.account_id = m.account_id
+                         AND ci.message_id = m.id
+                         AND ci.updated_at > ce.updated_at
+                   )
                )
              ORDER BY m.date DESC
              LIMIT ? OFFSET ?",

@@ -93,7 +93,7 @@ impl Downloader {
             return Ok(Next::Idle);
         }
         let mut next = Next::Idle;
-        if crate::handler::normalise_missing_utc_invites(state, 50).await > 0 {
+        if crate::handler::normalise_missing_utc_invites(state, None, 50).await > 0 {
             next = Next::More;
         }
         if !state.config_snapshot().general.auto_download_attachments {

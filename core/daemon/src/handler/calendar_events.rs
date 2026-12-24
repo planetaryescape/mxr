@@ -17,7 +17,7 @@ use std::sync::{Mutex, OnceLock};
 pub(crate) const CALENDAR_EVENTS_POLICY_VERSION: &str = "cal-ev-v1";
 const SCAN_WINDOW_DAYS: i64 = 30;
 const SCAN_BATCH: u32 = 32;
-const MAX_SCANNED_CACHE: usize = 8_192;
+const MAX_SCANNED_CACHE: usize = 65_536;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct CalendarEnrichOutcome {
@@ -26,10 +26,11 @@ pub(crate) struct CalendarEnrichOutcome {
     pub has_more_due: bool,
 }
 
-static SCANNED_NON_EVENTS: OnceLock<Mutex<HashMap<AccountId, HashMap<MessageId, i64>>>> =
-    OnceLock::new();
+type ScannedNonEvents = HashMap<AccountId, HashMap<MessageId, (i64, i64)>>;
 
-fn scanned_cache() -> &'static Mutex<HashMap<AccountId, HashMap<MessageId, i64>>> {
+static SCANNED_NON_EVENTS: OnceLock<Mutex<ScannedNonEvents>> = OnceLock::new();
+
+fn scanned_cache() -> &'static Mutex<ScannedNonEvents> {
     SCANNED_NON_EVENTS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -70,7 +71,7 @@ pub(crate) async fn enrich_account(
                     map.get(account)
                         .and_then(|entries| entries.get(&message_id).copied())
                 })
-                .is_some_and(|cached_rev| cached_rev == invite_rev);
+                .is_some_and(|(cached_rev, _)| cached_rev == invite_rev);
             if already_checked {
                 remaining_in_page += 1;
                 continue;
@@ -102,7 +103,13 @@ pub(crate) async fn enrich_account(
             if let Some(existing_fp) = existing_provisional_fp.as_deref() {
                 if !is_live {
                     remaining_in_page += 1;
-                    remember_skipped(account, message_id, invite_rev);
+                    remember_skipped(
+                        account,
+                        message_id,
+                        invite_rev,
+                        envelope.date.timestamp(),
+                        since.timestamp(),
+                    );
                     continue;
                 }
                 let runtime = state.llm.for_feature(LlmFeature::Commitments);
@@ -130,7 +137,13 @@ pub(crate) async fn enrich_account(
                 }
                 None => {
                     remaining_in_page += 1;
-                    remember_skipped(account, message_id, invite_rev);
+                    remember_skipped(
+                        account,
+                        message_id,
+                        invite_rev,
+                        envelope.date.timestamp(),
+                        since.timestamp(),
+                    );
                 }
             }
             if processed >= SCAN_BATCH as usize && idx + 1 < page_len {
@@ -154,13 +167,19 @@ pub(crate) async fn enrich_account(
     })
 }
 
-fn remember_skipped(account: &AccountId, message_id: MessageId, invite_rev: i64) {
+fn remember_skipped(
+    account: &AccountId,
+    message_id: MessageId,
+    invite_rev: i64,
+    message_ts: i64,
+    since_ts: i64,
+) {
     if let Ok(mut map) = scanned_cache().lock() {
         let entries = map.entry(account.clone()).or_default();
         if entries.len() >= MAX_SCANNED_CACHE {
-            entries.clear();
+            entries.retain(|_, (_, ts)| *ts >= since_ts);
         }
-        entries.insert(message_id, invite_rev);
+        entries.insert(message_id, (invite_rev, message_ts));
     }
 }
 
@@ -292,6 +311,10 @@ pub(crate) async fn classify_and_persist_message(
         {
             model_used = Some(llm_model);
             if !llm_fields.is_event || EventKind::parse(&llm_fields.kind) == Some(EventKind::None) {
+                let _ = state
+                    .store
+                    .delete_calendar_event(&envelope.account_id, &envelope.id)
+                    .await;
                 return Ok(None);
             }
             if let Some(kind) = EventKind::parse(&llm_fields.kind) {

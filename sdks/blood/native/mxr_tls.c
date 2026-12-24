@@ -498,6 +498,25 @@ int32_t mxr_tls_poll_read(int64_t handle, uint64_t timeout_ms) {
     if (c->dec_len > c->dec_off || c->enc_len > 0 || c->eof) {
         return 1;
     }
+    if (timeout_ms == 0) {
+        for (;;) {
+            WSAPOLLFD pfd;
+            pfd.fd = c->sock;
+            pfd.events = POLLRDNORM;
+            pfd.revents = 0;
+            int rc = WSAPoll(&pfd, 1, 0);
+            if (rc == SOCKET_ERROR) {
+                if (WSAGetLastError() == WSAEINTR) {
+                    continue;
+                }
+                return -1;
+            }
+            if (rc > 0 && (pfd.revents & POLLNVAL)) {
+                return -1;
+            }
+            return rc > 0 ? 1 : 0;
+        }
+    }
     uint64_t deadline = mxr_now_ms() + timeout_ms;
     int pr = mxr_win_poll_sock(c->sock, POLLRDNORM, deadline, 1);
     if (pr > 0) {

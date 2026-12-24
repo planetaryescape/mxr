@@ -697,7 +697,7 @@ pub fn AppState.new() -> AppState {
 }
 
 pub fn AppState.uses_web_launcher_overlay(s: AppState) -> bool {
-    s.platform_name == "Web"
+    s.platform_name == "Web" || s.platform_name.starts_with("Web ")
 }
 
 pub fn AppState.emit_feedback(mut s: AppState, cue: FeedbackCue) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.386](https://github.com/planetaryescape/mxr/compare/v0.6.385...v0.6.386) (2026-12-24)
+
+
+### Features
+
+* **blood-todos:** ship Linux x86_64 release artifacts and fix Linux key glyphs ([#1449](https://github.com/planetaryescape/mxr/issues/1449)) ([d72b133](https://github.com/planetaryescape/mxr/commit/d72b13347a80c3afa89ce0405c242feaef30f56c))
+
 ## [0.6.385](https://github.com/planetaryescape/mxr/compare/v0.6.384...v0.6.385) (2026-12-24)
 
 

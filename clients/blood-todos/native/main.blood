@@ -7,6 +7,8 @@ priv enum WinId {
 }
 
 priv const HOTKEY_LAUNCHER_ID: u32 = 1u32
+priv const MAIN_TITLE: str = "Email To-Dos"
+priv const LAUNCHER_TITLE: str = "Email To-Dos Quick Launcher"
 
 priv fn app_shell(s: todos_shared.AppState, mut sh: ui.app.Shell<WinId, todos_shared.Msg>) {
     let theme = if s.dark_mode { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
@@ -46,8 +48,8 @@ priv fn app_shell(s: todos_shared.AppState, mut sh: ui.app.Shell<WinId, todos_sh
         capacity: 1280u64
         ..base
     }
-    sh.window_with(.Main, "Email To-Dos", main_spec)
-    sh.window_with(.Launcher, "Email To-Dos Quick Launcher", launcher_spec)
+    sh.window_with(.Main, MAIN_TITLE, main_spec)
+    sh.window_with(.Launcher, LAUNCHER_TITLE, launcher_spec)
 }
 
 priv fn app_draw(w: WinId, s: todos_shared.AppState, mut v: ui.View<todos_shared.Msg>) {
@@ -176,7 +178,7 @@ priv fn sync_launcher_hotkey(mut r: ui.app.Runner<WinId, todos_shared.Msg>, mut 
     state.hotkey_dirty = false
 }
 
-priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks, ui.WindowHost, mxr_sdk.Tls } {
+priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks, ui.WindowHost, mxr_sdk.Tls, WindowFocusSys } {
     let daemon_target = mxr_sdk.discover_target(.None)
     let mxr_bin = resolve_mxr_bin()
     let mxr_info_str = match daemon_target {
@@ -242,6 +244,7 @@ priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std
         defer r.close()
         r.set_idle_wait_ms(40u64)
         let prev_launcher_open = state.launcher_open
+        let launcher_focus_track = LauncherFocusTrack {}
 
         while r.next(mut state, app_shell, app_draw, app_on) {
             sync_launcher_hotkey(mut r, mut state)
@@ -249,6 +252,7 @@ priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std
                 center_launcher_on_display(mut r, mut state)
             }
             let changed = state.launcher_open != prev_launcher_open
+            launcher_focus_track.sync(mut state)
             prev_launcher_open = state.launcher_open
             loop {
                 match resp_ch.try_recv() {
@@ -307,7 +311,7 @@ priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, mxr_sdk.Tls } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost, mxr_sdk.Tls, WindowFocusSys } {
         run_native_app()
     }
 }

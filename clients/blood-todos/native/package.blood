@@ -1,6 +1,19 @@
 Package {
     name: "todos_native"
     entry: "todos_native.main"
+    ffi: Ffi {
+        symbols: [
+            "GetForegroundWindow",
+            "SetForegroundWindow",
+            "IsWindowVisible",
+            "FindWindowExW",
+            "GetWindowThreadProcessId",
+            "GetCurrentProcessId",
+        ]
+        windows: Link {
+            libs: ["user32"]
+        }
+    }
     deps: [
         Dep { name: "todos_shared", source: .Path { path: "../shared" } }
         Dep { name: "mxr_sdk", source: .Path { path: "../../../sdks/blood" }, allow_ffi: true }

@@ -1,0 +1,83 @@
+namespace todos_native
+
+pub shareable extern service WindowFocusSys {
+    @target(os = "windows")
+    priv fn get_foreground_window() -> u64 = "GetForegroundWindow"
+    @target(os = "windows")
+    priv fn set_foreground_window(hwnd: u64) -> i32 = "SetForegroundWindow"
+    @target(os = "windows")
+    priv fn is_window_visible(hwnd: u64) -> i32 = "IsWindowVisible"
+    @target(os = "windows")
+    priv fn find_window_ex_w(parent: u64, after: u64, @ptr class_name: [u16], @ptr title: [u16]) -> u64 = "FindWindowExW"
+    @target(os = "windows")
+    priv fn get_window_thread_process_id(hwnd: u64, mut pid: u32) -> u32 = "GetWindowThreadProcessId"
+    @target(os = "windows")
+    priv fn get_current_process_id() -> u32 = "GetCurrentProcessId"
+}
+
+priv fn wide_z(s: str) -> Vec<u16> {
+    let out = std.utf16.utf8_to_utf16(s)
+    out.push(0u16)
+    out
+}
+
+priv fn own_window(title: str) -> u64 needs { WindowFocusSys } {
+    match std.os.target() {
+        .Windows => {
+            let class_z = wide_z("BloodUiWindowClass")
+            let title_z = wide_z(title)
+            let me = WindowFocusSys.get_current_process_id()
+            let hwnd: u64 = 0u64
+            loop {
+                hwnd = WindowFocusSys.find_window_ex_w(0u64, hwnd, class_z.view_of(), title_z.view_of())
+                if hwnd == 0u64 { return 0u64 }
+                let pid: u32 = 0u32
+                let _ = WindowFocusSys.get_window_thread_process_id(hwnd, mut pid)
+                if pid == me { return hwnd }
+            }
+        }
+        _ => 0u64
+    }
+}
+
+priv fn launcher_focus() -> todos_shared.LauncherFocus needs { WindowFocusSys } {
+    let foreground = match std.os.target() {
+        .Windows => WindowFocusSys.get_foreground_window()
+        _ => 0u64
+    }
+    todos_shared.LauncherFocus { main: own_window(MAIN_TITLE), launcher: own_window(LAUNCHER_TITLE), foreground }
+}
+
+priv fn raise_window(hwnd: u64) -> bool needs { WindowFocusSys } {
+    match std.os.target() {
+        .Windows => {
+            if hwnd == 0u64 || WindowFocusSys.is_window_visible(hwnd) == 0i32 { return false }
+            let _ = WindowFocusSys.set_foreground_window(hwnd)
+            true
+        }
+        _ => false
+    }
+}
+
+@derive(Copy)
+pub struct LauncherFocusTrack {
+    was_open: bool = false
+    raise_pending: bool = false
+    opened_over: u64 = 0u64
+}
+
+pub fn LauncherFocusTrack.sync(mut t: LauncherFocusTrack, mut state: todos_shared.AppState) needs { WindowFocusSys } {
+    if !(std.os.target() is .Windows) { return }
+    if state.launcher_open != t.was_open {
+        t.was_open = state.launcher_open
+        t.raise_pending = state.launcher_open
+        let f = launcher_focus()
+        if state.launcher_open {
+            t.opened_over = f.opened_over()
+        } else {
+            let _ = raise_window(f.close_target(t.opened_over, state.raise_main_pending))
+            state.raise_main_pending = false
+        }
+    }
+    if t.raise_pending && raise_window(own_window(LAUNCHER_TITLE)) { t.raise_pending = false }
+}

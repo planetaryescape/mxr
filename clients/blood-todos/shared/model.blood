@@ -604,6 +604,7 @@ pub struct AppState {
     pub launcher_origin_y: f32 = 0.0
     pub phone_detail_open: bool = false
     pub launcher_focus_pending: bool = false
+    pub raise_main_pending: bool = false
     pub runway: TodoRunway = TodoRunway {}
     pub important: ImportantFeed = ImportantFeed {}
     pub important_loaded: bool = false

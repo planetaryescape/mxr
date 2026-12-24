@@ -771,6 +771,40 @@ test "mini launcher toggles, switches views, renders and closes on escape" {
     assert !s.launcher_open
 }
 
+test "quick launcher returns focus to the window it opened over" {
+    let main: u64 = 10u64
+    let launcher: u64 = 20u64
+    let other: u64 = 30u64
+
+    assert (LauncherFocus { main, launcher, foreground: main }).opened_over() == main
+    assert (LauncherFocus { main, launcher, foreground: other }).opened_over() == other
+    assert (LauncherFocus { main, launcher, foreground: 0u64 }).opened_over() == main
+
+    let closing = LauncherFocus { main, launcher, foreground: launcher }
+    assert closing.close_target(main, false) == main
+    assert closing.close_target(other, false) == other
+    assert closing.close_target(0u64, false) == main
+}
+
+test "quick launcher does not take focus back from a window the user moved to" {
+    let f = LauncherFocus { main: 10u64, launcher: 20u64, foreground: 40u64 }
+    assert f.close_target(10u64, false) == 0u64
+    assert f.close_target(30u64, false) == 0u64
+}
+
+test "full app raises the main window instead of the window behind the launcher" {
+    let s = loaded_state()
+    send(mut s, .ToggleLauncher)
+    assert !s.raise_main_pending
+    send(mut s, .OpenMainWindow)
+    assert !s.launcher_open
+    assert s.raise_main_pending
+    let f = LauncherFocus { main: 10u64, launcher: 20u64, foreground: 40u64 }
+    assert f.close_target(30u64, s.raise_main_pending) == 10u64
+    send(mut s, .ToggleLauncher)
+    assert !s.raise_main_pending
+}
+
 test "important emails view renders at wide and narrow sizes in both themes" {
     for dark in [true, false] {
         for size in [ui.Size { w: 1160.0, h: 780.0 }, ui.Size { w: 390.0, h: 700.0 }] {

@@ -13,7 +13,8 @@ existing outbound mail path.
 Since v0.6.382, a second table, `calendar_events`, also holds bookings,
 appointments and tickets found in mail with no invite. The
 [current state](./blueprint/02-current-state.md#events-beyond-invites) covers
-it. CalDAV write-back is [planned](../issues/calendar-caldav-writeback.md), not built.
+it. Opt-in CalDAV write-back is supported via `mxr invites caldav` and the HTTP,
+IPC, Rust, TypeScript, and Swift SDKs.
 
 The docs in `blueprint/` now describe both the original research and the
 current code truth. The files in `implementation/` are historical pickup

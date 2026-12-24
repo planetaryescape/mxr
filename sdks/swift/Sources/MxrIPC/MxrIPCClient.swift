@@ -495,6 +495,73 @@ public actor MxrIPCClient {
         return payload
     }
 
+    public func fetchCalDavStatus(
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavStatus {
+        let data = try await call(
+            .getCalDavStatus,
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
+        guard case .calDavStatus(let status) = data else {
+            throw MxrError.decoding(message: "Unexpected response to GetCalDavStatus.")
+        }
+        return status
+    }
+
+    public func setCalDavConnection(
+        _ connection: MxrCalDavConnection?,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavStatus {
+        let data = try await call(
+            .setCalDavConnection(connection: connection),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
+        guard case .calDavStatus(let status) = data else {
+            throw MxrError.decoding(message: "Unexpected response to SetCalDavConnection.")
+        }
+        return status
+    }
+
+    public func pushCalendarEventToCalDav(
+        messageID: String,
+        dryRun: Bool = false,
+        force: Bool = false,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavWriteResult {
+        let data = try await call(
+            .pushCalendarEventCalDav(messageID: messageID, dryRun: dryRun, force: force),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
+        guard case .calDavWrite(let result) = data else {
+            throw MxrError.decoding(message: "Unexpected response to PushCalendarEventCalDav.")
+        }
+        return result
+    }
+
+    public func deleteCalendarEventFromCalDav(
+        messageID: String,
+        dryRun: Bool = false,
+        force: Bool = false,
+        expectedWorkspace: MxrWorkspaceIdentity? = nil,
+        timeout: TimeInterval? = nil
+    ) async throws -> MxrCalDavWriteResult {
+        let data = try await call(
+            .deleteCalendarEventCalDav(messageID: messageID, dryRun: dryRun, force: force),
+            expectedWorkspace: expectedWorkspace,
+            timeout: timeout
+        )
+        guard case .calDavWrite(let result) = data else {
+            throw MxrError.decoding(message: "Unexpected response to DeleteCalendarEventCalDav.")
+        }
+        return result
+    }
+
     public func getEventChanges(
         since cursor: String? = nil,
         limit: UInt32? = nil,

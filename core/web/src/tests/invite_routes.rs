@@ -205,3 +205,176 @@ async fn calendar_events_list_and_ics_export_routes_round_trip() {
         .unwrap()
         .contains("SUMMARY:Flight BA287"));
 }
+
+#[tokio::test]
+async fn caldav_routes_round_trip_and_map_conflict_to_409() {
+    let temp = TempDir::new().unwrap();
+    let socket_path = temp.path().join("mxr.sock");
+    let envelope = sample_envelope();
+    let expected_msg = envelope.id.clone();
+    let expected_msg_delete = envelope.id.clone();
+    let _ipc = spawn_fake_ipc_server(
+        &socket_path,
+        move |request| match request {
+            Request::GetCalDavStatus => Some(Response::Ok {
+                data: ResponseData::CalDavStatus {
+                    status: mxr_protocol::CalDavStatusData {
+                        connected: true,
+                        url: Some("https://cal.example.com/dav/work/".into()),
+                        host: Some("cal.example.com".into()),
+                        username: Some("bk@example.com".into()),
+                        synced_events: 2,
+                    },
+                },
+            }),
+            Request::SetCalDavConnection { connection } => Some(Response::Ok {
+                data: ResponseData::CalDavStatus {
+                    status: mxr_protocol::CalDavStatusData {
+                        connected: connection.is_some(),
+                        url: connection.as_ref().map(|c| c.url.clone()),
+                        host: connection.as_ref().map(|_| "cal.example.com".into()),
+                        username: connection.as_ref().map(|c| c.username.clone()),
+                        synced_events: 2,
+                    },
+                },
+            }),
+            Request::PushCalendarEventCalDav {
+                message_id,
+                dry_run,
+                force,
+            } if message_id == expected_msg => {
+                if !dry_run && !force {
+                    return Some(Response::Error {
+                        message: "CalDAV event changed on the server".into(),
+                        kind: mxr_protocol::IpcErrorKind::InvalidRequest,
+                        code: "conflict".into(),
+                        retryable: false,
+                        details: None,
+                    });
+                }
+                Some(Response::Ok {
+                    data: ResponseData::CalDavWrite {
+                        result: mxr_protocol::CalDavWriteData {
+                            message_id,
+                            action: "create".into(),
+                            dry_run,
+                            uid: "uid-1@mxr.local".into(),
+                            title: "Design review".into(),
+                            stage: "confirmed".into(),
+                            source_kind: "ics".into(),
+                            target_url: "https://cal.example.com/dav/work/uid-1%40mxr.local.ics"
+                                .into(),
+                            href: (!dry_run).then(|| {
+                                "https://cal.example.com/dav/work/uid-1%40mxr.local.ics".into()
+                            }),
+                            etag: (!dry_run).then(|| "\"etag-1\"".into()),
+                            created: !dry_run,
+                            ics_bytes: 180,
+                            warnings: Vec::new(),
+                        },
+                    },
+                })
+            }
+            Request::DeleteCalendarEventCalDav {
+                message_id,
+                dry_run,
+                ..
+            } if message_id == expected_msg_delete => Some(Response::Ok {
+                data: ResponseData::CalDavWrite {
+                    result: mxr_protocol::CalDavWriteData {
+                        message_id,
+                        action: "delete".into(),
+                        dry_run,
+                        uid: "uid-1@mxr.local".into(),
+                        title: "Design review".into(),
+                        stage: "confirmed".into(),
+                        source_kind: "ics".into(),
+                        target_url: "https://cal.example.com/dav/work/uid-1%40mxr.local.ics".into(),
+                        href: None,
+                        etag: None,
+                        created: false,
+                        ics_bytes: 0,
+                        warnings: Vec::new(),
+                    },
+                },
+            }),
+            _ => None,
+        },
+        None,
+    )
+    .await;
+    let addr = bind_and_serve(
+        std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        0,
+        WebServerConfig::new(socket_path, TEST_AUTH_TOKEN.into()),
+    )
+    .await
+    .unwrap();
+
+    let status_json: serde_json::Value = test_http_client()
+        .get(format!("http://{addr}/api/v1/mail/caldav"))
+        .bearer_auth(TEST_AUTH_TOKEN)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(status_json["status"]["connected"], true);
+    assert_eq!(status_json["status"]["synced_events"], 2);
+
+    let disconnect_json: serde_json::Value = test_http_client()
+        .post(format!("http://{addr}/api/v1/mail/caldav"))
+        .bearer_auth(TEST_AUTH_TOKEN)
+        .json(&serde_json::json!({ "connection": null }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(disconnect_json["status"]["connected"], false);
+
+    let preview_json: serde_json::Value = test_http_client()
+        .post(format!(
+            "http://{addr}/api/v1/mail/events/{}/caldav/push",
+            envelope.id
+        ))
+        .bearer_auth(TEST_AUTH_TOKEN)
+        .json(&serde_json::json!({ "dry_run": true }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(preview_json["result"]["dry_run"], true);
+    assert_eq!(preview_json["result"]["action"], "create");
+
+    let conflict = test_http_client()
+        .post(format!(
+            "http://{addr}/api/v1/mail/events/{}/caldav/push",
+            envelope.id
+        ))
+        .bearer_auth(TEST_AUTH_TOKEN)
+        .json(&serde_json::json!({ "dry_run": false, "force": false }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+
+    let delete_json: serde_json::Value = test_http_client()
+        .post(format!(
+            "http://{addr}/api/v1/mail/events/{}/caldav/delete",
+            envelope.id
+        ))
+        .bearer_auth(TEST_AUTH_TOKEN)
+        .json(&serde_json::json!({ "dry_run": false }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(delete_json["result"]["action"], "delete");
+}

@@ -1,0 +1,17 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Push a detected calendar event to the configured CalDAV calendar
+
+Usage: mxr invites caldav push [OPTIONS] <MESSAGE_ID>
+
+Arguments:
+  <MESSAGE_ID>
+
+Options:
+      --dry-run
+      --force
+      --account <ACCOUNT>
+      --format <FORMAT>    [possible values: table, json, jsonl, csv, ids]
+  -h, --help               Print help

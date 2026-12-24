@@ -1,0 +1,11 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Show whether opt-in CalDAV calendar write-back is connected
+
+Usage: mxr invites caldav status [OPTIONS]
+
+Options:
+      --format <FORMAT>  [possible values: table, json, jsonl, csv, ids]
+  -h, --help             Print help

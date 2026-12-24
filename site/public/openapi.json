@@ -2573,6 +2573,61 @@
         }
       }
     },
+    "/api/v1/mail/caldav": {
+      "get": {
+        "tags": [],
+        "summary": "Check whether opt-in CalDAV calendar write-back is connected",
+        "operationId": "mail_caldav_status",
+        "responses": {
+          "200": {
+            "description": "CalDAV connection status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalDavStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      },
+      "post": {
+        "tags": [],
+        "summary": "Connect an opt-in CalDAV calendar collection (verified first) or disconnect with null",
+        "operationId": "mail_caldav_connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CalDavConnectionBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated CalDAV connection status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalDavStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          },
+          "422": {
+            "description": "Invalid CalDAV URL or credentials"
+          }
+        }
+      }
+    },
     "/api/v1/mail/categories": {
       "get": {
         "tags": [],
@@ -5426,6 +5481,116 @@
           },
           "401": {
             "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
+    "/api/v1/mail/events/{message_id}/caldav/delete": {
+      "post": {
+        "tags": [],
+        "summary": "Preview or delete a previously pushed calendar event from the configured CalDAV calendar",
+        "operationId": "mail_calendar_event_caldav_delete",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional dry_run and force flags",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CalDavWriteBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CalDAV delete preview or receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalDavWriteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          },
+          "404": {
+            "description": "Calendar event not found"
+          },
+          "409": {
+            "description": "CalDAV ETag conflict; retry with force to delete"
+          }
+        }
+      }
+    },
+    "/api/v1/mail/events/{message_id}/caldav/push": {
+      "post": {
+        "tags": [],
+        "summary": "Preview or push a detected calendar event to the configured CalDAV calendar",
+        "operationId": "mail_calendar_event_caldav_push",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Optional dry_run and force flags",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CalDavWriteBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "CalDAV push preview or write receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalDavWriteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          },
+          "404": {
+            "description": "Calendar event not found"
+          },
+          "409": {
+            "description": "CalDAV ETag conflict; retry with force to overwrite"
           }
         }
       }
@@ -21477,6 +21642,175 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "CalDavConnectionBody": {
+        "type": "object",
+        "properties": {
+          "connection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CalDavConnectionData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CalDavConnectionData": {
+        "type": "object",
+        "required": [
+          "url",
+          "username",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "CalDavStatusData": {
+        "type": "object",
+        "required": [
+          "connected",
+          "synced_events"
+        ],
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "synced_events": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CalDavStatusResponse": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/CalDavStatusData"
+          }
+        }
+      },
+      "CalDavWriteBody": {
+        "type": "object",
+        "properties": {
+          "dry_run": {
+            "type": "boolean"
+          },
+          "force": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CalDavWriteData": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "action",
+          "dry_run",
+          "uid",
+          "title",
+          "stage",
+          "source_kind",
+          "target_url",
+          "created",
+          "ics_bytes"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "etag": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ics_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/MessageId"
+          },
+          "source_kind": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "target_url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "uid": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CalDavWriteResponse": {
+        "type": "object",
+        "required": [
+          "result"
+        ],
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/CalDavWriteData"
           }
         }
       },
@@ -40019,6 +40353,92 @@
               "cmd"
             ],
             "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "GetCalDavStatus"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "SetCalDavConnection"
+                ]
+              },
+              "connection": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/CalDavConnectionData"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "message_id",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "PushCalendarEventCalDav"
+                ]
+              },
+              "dry_run": {
+                "type": "boolean"
+              },
+              "force": {
+                "type": "boolean"
+              },
+              "message_id": {
+                "$ref": "#/components/schemas/MessageId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "message_id",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "DeleteCalendarEventCalDav"
+                ]
+              },
+              "dry_run": {
+                "type": "boolean"
+              },
+              "force": {
+                "type": "boolean"
+              },
+              "message_id": {
+                "$ref": "#/components/schemas/MessageId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "cmd"
+            ],
+            "properties": {
               "account_id": {
                 "oneOf": [
                   {
@@ -49458,6 +49878,42 @@
                 "enum": [
                   "CalendarIcs"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "CalDavStatus"
+                ]
+              },
+              "status": {
+                "$ref": "#/components/schemas/CalDavStatusData"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "result",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "CalDavWrite"
+                ]
+              },
+              "result": {
+                "$ref": "#/components/schemas/CalDavWriteData"
               }
             }
           },

@@ -101,6 +101,7 @@ mxr newsletters export --markdown
 mxr newsletters marginalia send <item_key> --dry-run
 mxr invites events --limit 20 --format json      # invites, bookings, appointments and tickets
 mxr invites ics <message_id> --out event.ics     # export one event as an .ics file
+mxr invites caldav push <message_id> --dry-run   # preview opt-in CalDAV calendar write-back
 ```
 
 Records are built from mail: a record's issuer, title and

@@ -250,6 +250,8 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::GetBody { message_id }
         | Request::GetInvite { message_id }
         | Request::ExportCalendarIcs { message_id }
+        | Request::PushCalendarEventCalDav { message_id, .. }
+        | Request::DeleteCalendarEventCalDav { message_id, .. }
         | Request::RespondInvite { message_id, .. }
         | Request::PrepareInviteResponse { message_id, .. }
         | Request::MarkInviteAnswered { message_id, .. }
@@ -524,6 +526,8 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         | Request::RemoveLlmKey { .. }
         | Request::GetMarginaliaStatus
         | Request::SetMarginaliaConnection { .. }
+        | Request::GetCalDavStatus
+        | Request::SetCalDavConnection { .. }
         | Request::SyncMarginaliaHighlights { item_key: None }
         | Request::EnableSemantic { .. }
         | Request::InstallSemanticProfile { .. }

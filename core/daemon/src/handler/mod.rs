@@ -26,6 +26,7 @@ mod assistant;
 mod auth_sessions;
 mod briefing;
 mod cadence;
+mod caldav;
 pub(crate) mod calendar_events;
 pub(crate) mod categories;
 pub(crate) mod category_rules;
@@ -536,6 +537,20 @@ async fn dispatch(
         Request::ExportCalendarIcs { message_id } => {
             calendar_events::export_ics(state, message_id).await
         }
+        Request::GetCalDavStatus => caldav::status(state).await,
+        Request::SetCalDavConnection { connection } => {
+            caldav::set_connection(state, connection.as_ref()).await
+        }
+        Request::PushCalendarEventCalDav {
+            message_id,
+            dry_run,
+            force,
+        } => caldav::push_event(state, message_id, *dry_run, *force).await,
+        Request::DeleteCalendarEventCalDav {
+            message_id,
+            dry_run,
+            force,
+        } => caldav::delete_event(state, message_id, *dry_run, *force).await,
         Request::BackfillCalendarInvites { account_id } => {
             mailbox::backfill_invites(state, account_id.as_ref()).await
         }

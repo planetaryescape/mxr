@@ -136,6 +136,10 @@ public enum MxrIPCRequest: Sendable, Equatable {
     case getEventChanges(since: String? = nil, limit: UInt32? = nil)
     case listCalendarEvents(accountID: String? = nil, limit: UInt32 = 50, sinceUTC: Int64? = nil)
     case exportCalendarIcs(messageID: String)
+    case getCalDavStatus
+    case setCalDavConnection(connection: MxrCalDavConnection?)
+    case pushCalendarEventCalDav(messageID: String, dryRun: Bool = false, force: Bool = false)
+    case deleteCalendarEventCalDav(messageID: String, dryRun: Bool = false, force: Bool = false)
     case raw(cmd: String, fields: [String: MxrJSONValue], isSafeRead: Bool = false)
 
     public var isSafeRead: Bool {
@@ -162,11 +166,15 @@ public enum MxrIPCRequest: Sendable, Equatable {
             .readAttachmentChunk,
             .getEventChanges,
             .listCalendarEvents,
-            .exportCalendarIcs:
+            .exportCalendarIcs,
+            .getCalDavStatus:
             return true
+        case .pushCalendarEventCalDav(_, let dryRun, _),
+            .deleteCalendarEventCalDav(_, let dryRun, _):
+            return dryRun
         case .raw(_, _, let isSafeRead):
             return isSafeRead
-        case .declareClient, .restrictToLocalReads, .authenticate, .createLabel, .submitArchive:
+        case .declareClient, .restrictToLocalReads, .authenticate, .createLabel, .submitArchive, .setCalDavConnection:
             return false
         }
     }
@@ -201,6 +209,10 @@ public enum MxrIPCRequest: Sendable, Equatable {
         case .getEventChanges: return "GetEventChanges"
         case .listCalendarEvents: return "ListCalendarEvents"
         case .exportCalendarIcs: return "ExportCalendarIcs"
+        case .getCalDavStatus: return "GetCalDavStatus"
+        case .setCalDavConnection: return "SetCalDavConnection"
+        case .pushCalendarEventCalDav: return "PushCalendarEventCalDav"
+        case .deleteCalendarEventCalDav: return "DeleteCalendarEventCalDav"
         case .raw(let cmd, _, _): return cmd
         }
     }
@@ -320,6 +332,22 @@ public enum MxrIPCRequest: Sendable, Equatable {
             }
         case .exportCalendarIcs(let messageID):
             object["message_id"] = .string(messageID)
+        case .getCalDavStatus:
+            break
+        case .setCalDavConnection(let connection):
+            if let connection {
+                object["connection"] = try Self.toJSONValue(connection)
+            } else {
+                object["connection"] = .null
+            }
+        case .pushCalendarEventCalDav(let messageID, let dryRun, let force):
+            object["message_id"] = .string(messageID)
+            object["dry_run"] = .bool(dryRun)
+            object["force"] = .bool(force)
+        case .deleteCalendarEventCalDav(let messageID, let dryRun, let force):
+            object["message_id"] = .string(messageID)
+            object["dry_run"] = .bool(dryRun)
+            object["force"] = .bool(force)
         case .raw(_, let fields, _):
             for (key, value) in fields where key != "type" && key != "cmd" {
                 object[key] = value
@@ -893,11 +921,13 @@ public enum MxrIPCResponseData: Codable, Sendable, Equatable {
     case eventChanges(MxrLiveChangesResponse)
     case calendarEvents([MxrCalendarEvent])
     case calendarIcs(MxrCalendarIcsResponse)
+    case calDavStatus(MxrCalDavStatus)
+    case calDavWrite(MxrCalDavWriteResult)
     case raw(kind: String, fields: [String: MxrJSONValue])
 
     private enum KindKey: String, CodingKey {
         case kind, workspace, accounts, envelopes, threads, body, labels, label, mailboxes
-        case count, operation, jobs, job, metadata, chunk, events, ics, filename
+        case count, operation, jobs, job, metadata, chunk, events, ics, filename, status, result
     }
 
     public init(from decoder: Decoder) throws {
@@ -952,6 +982,10 @@ public enum MxrIPCResponseData: Codable, Sendable, Equatable {
             self = .calendarEvents(try container.decode([MxrCalendarEvent].self, forKey: .events))
         case "CalendarIcs":
             self = .calendarIcs(try MxrCalendarIcsResponse(from: decoder))
+        case "CalDavStatus":
+            self = .calDavStatus(try container.decode(MxrCalDavStatus.self, forKey: .status))
+        case "CalDavWrite":
+            self = .calDavWrite(try container.decode(MxrCalDavWriteResult.self, forKey: .result))
         default:
             let object = (try? MxrJSONValue(from: decoder).objectValue) ?? ["kind": .string(kind)]
             self = .raw(kind: kind, fields: object)
@@ -1041,6 +1075,14 @@ public enum MxrIPCResponseData: Codable, Sendable, Equatable {
             try container.encode(events, forKey: .events)
         case .calendarIcs(let payload):
             try encodeTagged(kind: "CalendarIcs", value: payload, to: encoder)
+        case .calDavStatus(let status):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("CalDavStatus", forKey: .kind)
+            try container.encode(status, forKey: .status)
+        case .calDavWrite(let result):
+            var container = encoder.container(keyedBy: KindKey.self)
+            try container.encode("CalDavWrite", forKey: .kind)
+            try container.encode(result, forKey: .result)
         case .raw(let kind, var fields):
             fields["kind"] = .string(kind)
             var single = encoder.singleValueContainer()

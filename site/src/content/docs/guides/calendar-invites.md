@@ -86,8 +86,39 @@ Use `--out` instead of a shell redirect. Without a terminal, the default
 output is JSON, so `> event.ics` would save JSON.
 
 `Calendar event has no resolved start timestamp` means mxr found the event
-but not when it starts. Add that one to your calendar by hand. mxr never
-writes to your calendar itself.
+but not when it starts. Add that one to your calendar by hand. By default mxr
+never writes to your calendar itself.
+
+## Optional CalDAV write-back
+
+If you want to push or remove detected events directly in a CalDAV calendar
+(Fastmail, iCloud, Radicale, Nextcloud, Baikal), opt in by connecting one
+calendar collection URL:
+
+```bash
+mxr invites caldav connect --url https://caldav.example.com/dav/calendars/user/default/ --username you@example.com
+```
+
+mxr prompts for your password or app password (or reads it from stdin when
+piped), verifies the endpoint with `OPTIONS`/`PROPFIND`, stores the URL and
+username in `[calendar]` in `config.toml`, and stores the password only in
+your local secrets store.
+
+Always preview with `--dry-run` before pushing or removing an event. mxr
+never mutates your CalDAV calendar in the background.
+
+```bash
+mxr invites caldav push MESSAGE_ID --dry-run
+mxr invites caldav push MESSAGE_ID
+mxr invites caldav delete MESSAGE_ID --dry-run
+mxr invites caldav delete MESSAGE_ID
+mxr invites caldav status
+mxr invites caldav disconnect
+```
+
+Pushes use `If-None-Match: *` on create and `If-Match: <etag>` on update or
+delete so concurrent edits on your calendar server are not silently
+overwritten. Pass `--force` only when you intend to overwrite a remote edit.
 
 You can also export `.ics` files from the other clients:
 
@@ -240,9 +271,9 @@ The same invites are a dedicated, scrollable surface in both UIs — one
 place to see every detected invite and RSVP without opening each message.
 Rows are event-centric (when, summary, organizer, your RSVP status), built
 from the local invite table rather than plain message rows. All surfaces
-read the same `Request::ListInvites`, so the invite list is identical whether
-you use the CLI, TUI, or web. Bookings and appointments appear in the CLI and
-web app, but not in the TUI.
+read the same `Request::ListInvites` and `Request::ListCalendarEvents`, so
+invites and detected events match across the CLI, TUI, web, desktop, iOS and
+Raycast clients.
 
 - **TUI:** open **Calendar invites** from the sidebar (below Owed). Then
   `j`/`k` to move, `i a` accept · `i m` tentative · `i d` decline (the same

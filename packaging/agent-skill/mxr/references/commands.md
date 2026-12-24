@@ -683,9 +683,14 @@ mxr invite show MESSAGE_ID --format json
 mxr invite reply MESSAGE_ID accept --dry-run --format json
 mxr invites events --limit 20 --format json
 mxr invites ics MESSAGE_ID --out event.ics
+mxr invites caldav status --format json
+mxr invites caldav connect --url URL --username USER
+mxr invites caldav push MESSAGE_ID --dry-run --format json
+mxr invites caldav delete MESSAGE_ID --dry-run --format json
+mxr invites caldav disconnect
 ```
 
-`invites events` and `invites ics` need v0.6.382 or later. `events` also lists bookings, appointments and tickets found in ordinary mail. `--since-utc UNIX_SECONDS` drops past events and sorts the soonest first. Entries with `source_kind: "classified"` come from wording and can be wrong; read the message before relying on one.
+`invites events` and `invites ics` need v0.6.382 or later. `invites caldav` adds opt-in CalDAV write-back (password is read via hidden prompt or stdin, never stored in `config.toml`). Always run `caldav push` and `caldav delete` with `--dry-run` first and confirm before writing. `events` also lists bookings, appointments and tickets found in ordinary mail. `--since-utc UNIX_SECONDS` drops past events and sorts the soonest first. Entries with `source_kind: "classified"` come from wording and can be wrong; read the message before relying on one.
 
 An RSVP sends email to the organizer. Show the `--dry-run` preview and get approval before you run `invite reply` without it. Use `--out` for `.ics` files: piped output is JSON by default. `--out` overwrites an existing file.
 

@@ -1,0 +1,11 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Disconnect CalDAV write-back and remove the stored password
+
+Usage: mxr invites caldav disconnect [OPTIONS]
+
+Options:
+      --format <FORMAT>  [possible values: table, json, jsonl, csv, ids]
+  -h, --help             Print help

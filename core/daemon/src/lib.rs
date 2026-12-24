@@ -15,6 +15,7 @@ pub(crate) mod attachment_downloads;
 pub mod backup;
 pub(crate) mod bridge;
 pub mod bug_report;
+pub(crate) mod caldav;
 pub(crate) mod chimes;
 pub(crate) mod event_changes;
 #[doc(hidden)]

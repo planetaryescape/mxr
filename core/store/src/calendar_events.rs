@@ -120,6 +120,38 @@ impl super::Store {
         Ok(())
     }
 
+    pub async fn update_calendar_event_caldav(
+        &self,
+        account_id: &AccountId,
+        message_id: &MessageId,
+        href: Option<&str>,
+        etag: Option<&str>,
+    ) -> Result<(), sqlx::Error> {
+        let now = Utc::now().timestamp();
+        sqlx::query(
+            "UPDATE calendar_events
+             SET caldav_href = ?, caldav_etag = ?, updated_at = ?
+             WHERE account_id = ? AND message_id = ?",
+        )
+        .bind(href)
+        .bind(etag)
+        .bind(now)
+        .bind(account_id.as_str())
+        .bind(message_id.as_str())
+        .execute(self.writer())
+        .await?;
+        Ok(())
+    }
+
+    pub async fn count_caldav_synced_events(&self) -> Result<u32, sqlx::Error> {
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM calendar_events WHERE NULLIF(caldav_href, '') IS NOT NULL",
+        )
+        .fetch_one(self.reader())
+        .await?;
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+
     pub async fn get_calendar_event_for_message(
         &self,
         message_id: &MessageId,

@@ -294,6 +294,10 @@ pub(super) fn required_feature(req: &Request) -> Option<DaemonFeature> {
         | Request::ListInvites { .. }
         | Request::ListCalendarEvents { .. }
         | Request::ExportCalendarIcs { .. }
+        | Request::GetCalDavStatus
+        | Request::SetCalDavConnection { .. }
+        | Request::PushCalendarEventCalDav { .. }
+        | Request::DeleteCalendarEventCalDav { .. }
         | Request::PrepareInviteResponse { .. }
         | Request::BackfillCalendarInvites { .. }
         | Request::MarkInviteAnswered { .. }

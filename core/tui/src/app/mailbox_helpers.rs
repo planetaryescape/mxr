@@ -25,7 +25,7 @@ impl App {
             return self.mailbox.subscriptions_page.entries.len();
         }
         if self.mailbox.mailbox_view == MailboxView::CalendarInvites {
-            return self.mailbox.calendar_invites_page.entries.len();
+            return self.mailbox.calendar_invites_page.total_count();
         }
         if self.mailbox.mailbox_view == MailboxView::Desk {
             return self.mailbox.desk_page.row_count();
@@ -392,9 +392,14 @@ impl App {
     }
 
     pub(super) fn open_selected_invite_message(&mut self) {
-        if let Some(invite) = self.selected_invite() {
-            self.mailbox.pending_invite_open = Some(invite.message_id.clone());
-            self.status_message = Some("Opening invite…".into());
+        if let Some(message_id) = self
+            .mailbox
+            .calendar_invites_page
+            .selected_message_id(self.mailbox.selected_index)
+            .cloned()
+        {
+            self.mailbox.pending_invite_open = Some(message_id);
+            self.status_message = Some("Opening event…".into());
         }
     }
 

@@ -1,5 +1,8 @@
+import { exportCalendarIcs, listCalendarEvents } from "mxr-sdk";
 import { bridge } from "./client";
 import type {
+  CalendarEvent,
+  CalendarInvite,
   MessagesData,
   ModeKind,
   NowData,
@@ -71,6 +74,45 @@ export async function getRecords(account?: string): Promise<RecordLedger> {
     mxr.get("/api/v1/mail/records", { params: { query: { limit: 100, account } } }),
   );
   return ledger;
+}
+
+export interface CalendarFeed {
+  invites: CalendarInvite[];
+  events: CalendarEvent[];
+  invitesError?: string;
+  eventsError?: string;
+}
+
+export async function getCalendarFeed(account?: string): Promise<CalendarFeed> {
+  const [invitesResult, eventsResult] = await Promise.allSettled([
+    bridge((mxr) =>
+      mxr.get("/api/v1/mail/invites", { params: { query: { limit: 200, account } } }),
+    ),
+    bridge((mxr) => listCalendarEvents(mxr, { limit: 200, account })),
+  ]);
+  if (invitesResult.status === "rejected" && eventsResult.status === "rejected") {
+    throw invitesResult.reason;
+  }
+  return {
+    invites: invitesResult.status === "fulfilled" ? invitesResult.value.invites : [],
+    events: eventsResult.status === "fulfilled" ? eventsResult.value : [],
+    invitesError:
+      invitesResult.status === "rejected"
+        ? invitesResult.reason instanceof Error
+          ? invitesResult.reason.message
+          : String(invitesResult.reason)
+        : undefined,
+    eventsError:
+      eventsResult.status === "rejected"
+        ? eventsResult.reason instanceof Error
+          ? eventsResult.reason.message
+          : String(eventsResult.reason)
+        : undefined,
+  };
+}
+
+export function getCalendarIcs(messageId: string): Promise<{ ics: string; filename: string }> {
+  return bridge((mxr) => exportCalendarIcs(mxr, messageId));
 }
 
 export type DoneMode = Exclude<ModeKind, "archive">;

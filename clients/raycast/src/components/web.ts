@@ -2,7 +2,9 @@ import { usePromise } from "@raycast/utils";
 import { webBase } from "../bridge/client";
 
 export const web = {
-  mode: (mode: "now" | "messages" | "todo" | "updates" | "reading" | "archive") => `/${mode}`,
+  mode: (mode: "now" | "messages" | "todo" | "updates" | "reading" | "archive" | "invites") =>
+    `/${mode}`,
+  invites: () => "/invites",
   thread: (mode: "messages" | "todo" | "updates" | "reading" | "archive", threadId: string) =>
     `/${mode}/${encodeURIComponent(threadId)}`,
   sourceMessage: (source: { from_me: boolean; thread_id: string; message_id: string }) =>

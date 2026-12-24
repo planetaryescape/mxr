@@ -11587,6 +11587,26 @@
       ]
     },
     {
+      "id": "tui.invites.export_ics",
+      "label": "Export event as .ics",
+      "group": "Mail",
+      "hide_in_palette": true,
+      "clients": [
+        "tui"
+      ],
+      "tui": [
+        {
+          "name": "ExportCalendarIcs",
+          "keys": [
+            "x"
+          ],
+          "contexts": [
+            "invites"
+          ]
+        }
+      ]
+    },
+    {
       "id": "overlay.close",
       "label": "Close",
       "group": "Navigate",

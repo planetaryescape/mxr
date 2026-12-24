@@ -1,16 +1,24 @@
+use mxr_core::id::MessageId;
 use mxr_core::types::CalendarPartstat;
-use mxr_sdk::types::CalendarInviteData;
+use mxr_sdk::types::{CalendarEventData, CalendarInviteData};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
+use std::collections::HashSet;
 
 use crate::app::ActivePane;
 
 pub struct CalendarInvitesView<'a> {
     pub entries: &'a [CalendarInviteData],
+    pub events: &'a [CalendarEventData],
     pub selected_index: usize,
     pub scroll_offset: usize,
     pub active_pane: &'a ActivePane,
     pub account_marks: crate::ui::account_mark::AccountMarks,
+}
+
+enum CalendarRow<'a> {
+    Invite(&'a CalendarInviteData),
+    Event(&'a CalendarEventData),
 }
 
 pub fn draw(
@@ -19,24 +27,32 @@ pub fn draw(
     view: &CalendarInvitesView<'_>,
     theme: &crate::theme::Theme,
 ) {
+    let invite_ids: HashSet<&MessageId> = view.entries.iter().map(|i| &i.message_id).collect();
+    let mut rows: Vec<CalendarRow<'_>> = view.entries.iter().map(CalendarRow::Invite).collect();
+    for event in view.events {
+        if !invite_ids.contains(&event.message_id) {
+            rows.push(CalendarRow::Event(event));
+        }
+    }
+
     let is_focused = *view.active_pane == ActivePane::MailList;
     let block = Block::bordered()
-        .title(format!(" Calendar Invites ({}) ", view.entries.len()))
+        .title(format!(" Calendar & Events ({}) ", rows.len()))
         .border_type(BorderType::Rounded)
         .border_style(theme.border_style(is_focused));
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    if view.entries.is_empty() {
+    if rows.is_empty() {
         let msg = Paragraph::new(vec![
             Line::from(""),
             Line::from(Span::styled(
-                "  No calendar invites yet.",
+                "  No calendar invites or detected events yet.",
                 Style::default().fg(theme.text_muted),
             )),
             Line::from(""),
             Line::from(Span::styled(
-                "  Invites detected in synced mail will appear here.",
+                "  Invites and dated bookings in synced mail will appear here.",
                 Style::default().fg(theme.text_muted),
             )),
         ]);
@@ -59,42 +75,80 @@ pub fn draw(
             "Organizer            ",
             Style::default().fg(theme.text_muted),
         ),
-        Span::styled("RSVP", Style::default().fg(theme.text_muted)),
+        Span::styled("Status", Style::default().fg(theme.text_muted)),
     ])];
 
     let visible_rows = list_height.saturating_sub(1).max(1);
-    let start = view.scroll_offset.min(view.entries.len().saturating_sub(1));
-    let end = (start + visible_rows).min(view.entries.len());
+    let start = view.scroll_offset.min(rows.len().saturating_sub(1));
+    let end = (start + visible_rows).min(rows.len());
 
-    for (idx, invite) in view.entries.iter().enumerate().take(end).skip(start) {
+    for (idx, row) in rows.iter().enumerate().take(end).skip(start) {
         let selected = idx == view.selected_index;
-        let cancelled = is_cancelled(invite);
-        let meta = &invite.metadata;
-
-        let when = meta.starts_at_utc.map_or_else(
-            || format_when(meta.starts_at.as_deref()),
-            |at| {
-                if meta.all_day {
-                    at.format("%a %b %-d").to_string()
-                } else {
-                    at.with_timezone(&chrono::Local)
-                        .format("%a %b %-d %H:%M")
-                        .to_string()
-                }
-            },
-        );
-        let summary = meta
-            .summary
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("(no title)");
-        let organizer = meta.organizer.as_ref().map_or_else(
-            || "—".to_string(),
-            |p| p.name.clone().unwrap_or_else(|| p.email.clone()),
-        );
-        let (rsvp, rsvp_color) = rsvp_label(invite, theme);
-
         let marker = if selected { "▌ " } else { "  " };
+        let (account_id, when, summary, organizer, status, status_color, cancelled) = match row {
+            CalendarRow::Invite(invite) => {
+                let cancelled = is_cancelled(invite);
+                let meta = &invite.metadata;
+                let when = meta.starts_at_utc.map_or_else(
+                    || format_when(meta.starts_at.as_deref()),
+                    |at| {
+                        if meta.all_day {
+                            at.format("%a %b %-d").to_string()
+                        } else {
+                            at.with_timezone(&chrono::Local)
+                                .format("%a %b %-d %H:%M")
+                                .to_string()
+                        }
+                    },
+                );
+                let summary = meta
+                    .summary
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("(no title)")
+                    .to_string();
+                let organizer = meta.organizer.as_ref().map_or_else(
+                    || "—".to_string(),
+                    |p| p.name.clone().unwrap_or_else(|| p.email.clone()),
+                );
+                let (status, status_color) = rsvp_label(invite, theme);
+                (
+                    &invite.account_id,
+                    when,
+                    summary,
+                    organizer,
+                    status,
+                    status_color,
+                    cancelled,
+                )
+            }
+            CalendarRow::Event(event) => {
+                let cancelled = event.stage == "cancelled";
+                let when = format_event_when(event);
+                let summary = if event.title.trim().is_empty() {
+                    "(no title)".to_string()
+                } else {
+                    event.title.clone()
+                };
+                let organizer = event
+                    .organizer
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("—")
+                    .to_string();
+                let (status, status_color) = event_status_label(event, theme);
+                (
+                    &event.account_id,
+                    when,
+                    summary,
+                    organizer,
+                    status,
+                    status_color,
+                    cancelled,
+                )
+            }
+        };
+
         let summary_style = if cancelled {
             Style::default()
                 .fg(theme.text_muted)
@@ -105,7 +159,7 @@ pub fn draw(
         let mut spans = vec![Span::raw(marker)];
         spans.extend(
             view.account_marks
-                .row_cell(&invite.account_id, theme)
+                .row_cell(account_id, theme)
                 .unwrap_or_default(),
         );
         spans.extend([
@@ -113,12 +167,12 @@ pub fn draw(
                 format!("{:<16} ", truncate(&when, 16)),
                 Style::default().fg(theme.accent),
             ),
-            Span::styled(format!("{:<30} ", truncate(summary, 30)), summary_style),
+            Span::styled(format!("{:<30} ", truncate(&summary, 30)), summary_style),
             Span::styled(
                 format!("{:<20} ", truncate(&organizer, 20)),
                 Style::default().fg(theme.text_muted),
             ),
-            Span::styled(rsvp, Style::default().fg(rsvp_color)),
+            Span::styled(status, Style::default().fg(status_color)),
         ]);
         if selected {
             for span in &mut spans {
@@ -129,7 +183,7 @@ pub fn draw(
     }
 
     let footer = Line::from(Span::styled(
-        "  i a accept · i m maybe · i d decline · i A/M/D with a comment · enter open",
+        "  i a accept · i m maybe · i d decline · x export .ics · enter open",
         Style::default().fg(theme.text_muted),
     ));
 
@@ -191,6 +245,42 @@ fn format_when(starts_at: Option<&str>) -> String {
     truncate(raw, 16)
 }
 
+fn format_event_when(event: &CalendarEventData) -> String {
+    if let Some(ts) = event.starts_at_utc {
+        if let Some(at) = chrono::DateTime::from_timestamp(ts, 0) {
+            if event.all_day {
+                return at.format("%a %b %-d").to_string();
+            }
+            return at
+                .with_timezone(&chrono::Local)
+                .format("%a %b %-d %H:%M")
+                .to_string();
+        }
+    }
+    format_when(event.starts_at_text.as_deref())
+}
+
+fn event_status_label(event: &CalendarEventData, theme: &crate::theme::Theme) -> (String, Color) {
+    let kind = match event.event_kind.as_str() {
+        "meeting" => "Meeting",
+        "appointment" => "Appointment",
+        "reservation" => "Reservation",
+        "ticket_or_social" => "Event",
+        other => other,
+    };
+    let (stage, color) = match event.stage.as_str() {
+        "cancelled" => ("Cancelled", theme.error),
+        "updated" => ("Updated", theme.warning),
+        "confirmed" => ("Confirmed", theme.success),
+        "proposed" => ("Proposed", theme.warning),
+        "invited" => ("Invited", theme.warning),
+        "reminder" => ("Reminder", theme.accent),
+        "rsvp_reply" => ("RSVP", theme.text_muted),
+        other => (other, theme.text_muted),
+    };
+    (format!("{kind} · {stage}"), color)
+}
+
 fn truncate(s: &str, max: usize) -> String {
     let count = s.chars().count();
     if count <= max {
@@ -250,6 +340,7 @@ mod tests {
                 Rect::new(0, 0, 100, 12),
                 &CalendarInvitesView {
                     entries: &entries,
+                    events: &[],
                     selected_index: 0,
                     scroll_offset: 0,
                     active_pane: &ActivePane::MailList,
@@ -263,5 +354,86 @@ mod tests {
         assert!(rendered.contains("Accepted"));
         assert!(rendered.contains("Alice"));
         assert!(rendered.contains("14:00"));
+    }
+
+    #[test]
+    fn renders_detected_events_alongside_invites_without_duplicates() {
+        let inv = invite(
+            "Sprint planning",
+            Some("20260526T140000Z"),
+            Some(CalendarPartstat::Accepted),
+        );
+        let duplicate_event = CalendarEventData {
+            id: "ev-dup".into(),
+            account_id: inv.account_id.clone(),
+            message_id: inv.message_id.clone(),
+            thread_id: mxr_core::id::ThreadId::new(),
+            source_kind: "ics".into(),
+            event_kind: "meeting".into(),
+            stage: "invited".into(),
+            title: "Duplicate should hide".into(),
+            starts_at_utc: Some(1_779_804_000),
+            ends_at_utc: None,
+            starts_at_text: None,
+            ends_at_text: None,
+            tzid: None,
+            all_day: false,
+            location_or_url: None,
+            organizer: None,
+            confirmation_ref: None,
+            needs_rsvp: false,
+            confidence: 1.0,
+            uid: "dup@example.com".into(),
+            caldav_href: None,
+            caldav_etag: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let extra_event = CalendarEventData {
+            id: "ev-flight".into(),
+            account_id: inv.account_id.clone(),
+            message_id: MessageId::new(),
+            thread_id: mxr_core::id::ThreadId::new(),
+            source_kind: "schema_org".into(),
+            event_kind: "reservation".into(),
+            stage: "confirmed".into(),
+            title: "Flight BA287 LHR to LIS".into(),
+            starts_at_utc: Some(1_781_222_400),
+            ends_at_utc: None,
+            starts_at_text: None,
+            ends_at_text: None,
+            tzid: None,
+            all_day: true,
+            location_or_url: None,
+            organizer: Some("British Airways".into()),
+            confirmation_ref: Some("K7QX2M".into()),
+            needs_rsvp: false,
+            confidence: 0.96,
+            uid: "ba287@mxr.local".into(),
+            caldav_href: None,
+            caldav_etag: None,
+            created_at: 0,
+            updated_at: 0,
+        };
+        let rendered = render_to_string(110, 12, |frame| {
+            draw(
+                frame,
+                Rect::new(0, 0, 110, 12),
+                &CalendarInvitesView {
+                    entries: &[inv],
+                    events: &[duplicate_event, extra_event],
+                    selected_index: 1,
+                    scroll_offset: 0,
+                    active_pane: &ActivePane::MailList,
+                    account_marks: crate::ui::account_mark::AccountMarks::default(),
+                },
+                &crate::theme::Theme::default(),
+            );
+        });
+        assert!(rendered.contains("Sprint planning"));
+        assert!(rendered.contains("Flight BA287 LHR to LIS"));
+        assert!(rendered.contains("Reservation · Confirmed"));
+        assert!(rendered.contains("x export .ics"));
+        assert!(!rendered.contains("Duplicate should hide"));
     }
 }

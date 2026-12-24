@@ -300,6 +300,7 @@ impl App {
             | Action::OpenOwedReplies
             | Action::OpenDesk
             | Action::OpenCalendarInvites
+            | Action::ExportCalendarIcs
             | Action::GoToLabel
             | Action::SelectLabel(_)
             | Action::SelectSavedSearch(_, _)

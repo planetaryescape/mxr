@@ -192,6 +192,8 @@ pub(crate) enum AsyncResult {
     SweepPreview(Result<crate::app::PendingSweepConfirm, MxrError>),
     PlaceSwept(Result<(u32, Vec<String>), MxrError>),
     CalendarInvites(Result<Vec<mxr_sdk::types::CalendarInviteData>, MxrError>),
+    CalendarEvents(Result<Vec<mxr_sdk::types::CalendarEventData>, MxrError>),
+    CalendarIcsExported(Result<String, String>),
     VoiceSourceOpened(u64, Result<(Envelope, Option<MessageBody>), MxrError>),
     InviteEnvelopeOpened(Result<(Envelope, Option<MessageBody>), MxrError>),
     EmailPrefetched {

@@ -393,6 +393,7 @@ impl App {
                                 chunks[1],
                                 &ui::calendar_invites_lens::CalendarInvitesView {
                                     entries: &self.mailbox.calendar_invites_page.entries,
+                                    events: &self.mailbox.calendar_invites_page.events,
                                     selected_index: self.mailbox.selected_index,
                                     scroll_offset: self.mailbox.scroll_offset,
                                     active_pane: &self.mailbox.active_pane,
@@ -568,6 +569,7 @@ impl App {
                                 chunks[1],
                                 &ui::calendar_invites_lens::CalendarInvitesView {
                                     entries: &self.mailbox.calendar_invites_page.entries,
+                                    events: &self.mailbox.calendar_invites_page.events,
                                     selected_index: self.mailbox.selected_index,
                                     scroll_offset: self.mailbox.scroll_offset,
                                     active_pane: &self.mailbox.active_pane,

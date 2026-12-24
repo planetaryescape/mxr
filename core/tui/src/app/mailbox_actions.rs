@@ -345,12 +345,25 @@ impl App {
                 self.mailbox.selected_index = self.mailbox.selected_index.min(
                     self.mailbox
                         .calendar_invites_page
-                        .entries
-                        .len()
+                        .total_count()
                         .saturating_sub(1),
                 );
                 self.mailbox.scroll_offset = 0;
                 self.mailbox.pending_calendar_invites_refresh = true;
+            }
+            Action::ExportCalendarIcs => {
+                if let Some(message_id) = self
+                    .mailbox
+                    .calendar_invites_page
+                    .selected_exportable_message_id(self.mailbox.selected_index)
+                    .cloned()
+                {
+                    self.mailbox.pending_calendar_ics_export = Some(message_id);
+                    self.status_message = Some("Exporting .ics…".into());
+                } else {
+                    self.status_message =
+                        Some("Selected event has no resolved start timestamp to export".into());
+                }
             }
             Action::GoToLabel => {
                 self.mailbox.mailbox_view = MailboxView::Messages;

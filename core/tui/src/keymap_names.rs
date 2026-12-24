@@ -19,6 +19,7 @@ pub(crate) fn action_named(name: &str) -> Option<Action> {
         "CreateTodoFromMessage" => Action::CreateTodoFromMessage,
         "DismissHint" => Action::DismissHint,
         "EditConfig" => Action::EditConfig,
+        "ExportCalendarIcs" => Action::ExportCalendarIcs,
         "ExportThread" => Action::ExportThread,
         "FocusDone" => Action::FocusDone,
         "FocusDraft" => Action::FocusDraft,

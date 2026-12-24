@@ -6508,6 +6508,18 @@ name = "inline:focus_sidebar"
 keys = ["h", "ArrowLeft"]
 contexts = ["invites"]
 
+[[action]]
+id = "tui.invites.export_ics"
+label = "Export event as .ics"
+group = "Mail"
+clients = ["tui"]
+hide_in_palette = true
+
+[[action.tui]]
+name = "ExportCalendarIcs"
+keys = ["x"]
+contexts = ["invites"]
+
 # Overlays: pickers, confirms, previews, prompts and sheets (blueprint 35,
 # "Overlays share one grammar"). An open overlay owns every key, so the
 # overlay reads these itself in both clients; no dispatcher, palette or

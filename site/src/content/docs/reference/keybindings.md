@@ -671,6 +671,7 @@ The calendar invites list, from the sidebar. The `i` keys above answer an invite
 | `/` | Search mail |
 | `u` | Undo the RSVP while it can still be stopped |
 | `h`, `←` | Go to sidebar |
+| `x` | Export event as .ics |
 
 ### Search results
 

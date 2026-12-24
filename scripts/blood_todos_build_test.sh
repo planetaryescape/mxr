@@ -4,6 +4,7 @@ set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 build_sh="$repo/clients/blood-todos/build.sh"
 dmg_workflow="$repo/.github/workflows/blood-todos-dmg.yml"
+linux_workflow="$repo/.github/workflows/blood-todos-linux.yml"
 
 if ! grep -Fq -- '--no-web) no_web=1; shift ;;' "$build_sh"; then
     echo "clients/blood-todos/build.sh must accept --no-web." >&2
@@ -30,10 +31,18 @@ if grep -Fq 'dist/web' "$dmg_workflow"; then
     echo "blood-todos-dmg.yml must not consume the Email To-Dos web bundle." >&2
     exit 1
 fi
+if ! grep -Fq './build.sh --release --no-dmg --no-web --version "$VERSION"' "$linux_workflow"; then
+    echo "blood-todos-linux.yml must pass --no-web so the Linux job does not need wasm-ld." >&2
+    exit 1
+fi
+if grep -Fq 'dist/web' "$linux_workflow"; then
+    echo "blood-todos-linux.yml must not consume the Email To-Dos web bundle." >&2
+    exit 1
+fi
 
 if grep -R --include='*.yml' -n 'clients/blood-todos/build.sh\|(cd clients/blood-todos && ./build.sh' "$repo/.github/workflows" \
-    | grep -v 'blood-todos-dmg.yml'; then
-    echo "Only blood-todos-dmg.yml should invoke clients/blood-todos/build.sh." >&2
+    | grep -vE 'blood-todos-(dmg|linux)\.yml'; then
+    echo "Only blood-todos-dmg.yml and blood-todos-linux.yml should invoke clients/blood-todos/build.sh." >&2
     exit 1
 fi
 
@@ -145,6 +154,11 @@ if [[ -e "$client/dist/web/surface.wasm" ]]; then
 fi
 if [[ ! -f "$(native_output)" ]]; then
     echo "build.sh --no-web must still produce the native binary." >&2
+    exit 1
+fi
+
+if ! cmp -s "$repo/site/public/install-email-todos.sh" "$repo/clients/blood-todos/install.sh"; then
+    echo "clients/blood-todos/install.sh and site/public/install-email-todos.sh must stay identical." >&2
     exit 1
 fi
 

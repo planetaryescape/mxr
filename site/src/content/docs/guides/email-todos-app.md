@@ -24,7 +24,7 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 | --- | --- | --- | --- |
 | **macOS** (Apple Silicon) | `dist/Email To-Dos.app` (~2.1 MB release binary) | Customisable global shortcut (Carbon), native unified titlebar, trackpad haptics | `~/Library/Application Support/Email To-Dos/` |
 | **Windows** | `dist/email-todos.exe` | Customisable global shortcut (`RegisterHotKey`), native clipboard | `%APPDATA%\Email To-Dos\` |
-| **Linux** | `dist/email-todos` | In-app launcher shortcut (global hotkeys pending in Blood Linux host) | `$XDG_CONFIG_HOME/email-todos/` |
+| **Linux** (x86_64) | Prebuilt `email-todos-linux-x86_64.tar.gz` (bundles `libwgpu_native.so`) | In-app launcher shortcut (global hotkeys pending in Blood Linux host) | `$XDG_CONFIG_HOME/email-todos/` |
 | **Web** | `dist/web/surface.wasm` (~485 KB gzip, 0 Wasm imports) | In-app launcher shortcut, `localStorage` preferences | Browser `localStorage` |
 
 ## Install
@@ -39,7 +39,11 @@ Download [email-todos-macos-arm64.dmg](https://github.com/planetaryescape/mxr/re
 curl -fsSL https://mxr.sh/install-email-todos.sh | bash
 ```
 
-The script checks GitHub Releases for a prebuilt `.dmg` or archive first. When no prebuilt build exists for your platform, it fetches the Blood client source, runs `./build.sh --release` with your local `blood` binary, and installs `Email To-Dos.app` into `/Applications` (or `~/.local/bin/email-todos` on Linux).
+The script downloads the prebuilt `.dmg` on Apple Silicon macOS or the prebuilt `email-todos-v<version>-linux-x86_64.tar.gz` archive on Linux x86_64 and verifies its SHA-256 checksum. On macOS it installs `Email To-Dos.app` into `/Applications`; on Linux it installs `email-todos` and its bundled `libwgpu_native.so` under `~/.local/lib/email-todos/` with a symlink at `~/.local/bin/email-todos`. When no prebuilt archive exists for your architecture, it falls back to building locally with Blood `0.0.19`.
+
+### Linux archive (x86_64)
+
+Download [email-todos-linux-x86_64.tar.gz](https://github.com/planetaryescape/mxr/releases/latest/download/email-todos-linux-x86_64.tar.gz), unpack `email-todos` and `libwgpu_native.so` into the same directory, and run `./email-todos`. It requires Wayland or X11 with Vulkan plus standard system libraries (`wayland-client`, `xkbcommon`, `harfbuzz`, `fontconfig`, `freetype`, `libssl`).
 
 ### Requirements
 

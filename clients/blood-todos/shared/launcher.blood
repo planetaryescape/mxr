@@ -217,21 +217,23 @@ priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height:
             }
             v.text("stat", status_txt, sub_st)
             v.space()
+            let scroll_k = if s.is_macos { "⌃D/⌃U" } else { "Ctrl+D/U" }
+            let shift_d = if s.is_macos { "⇧D" } else { "Shift+D" }
             if s.view is .Important {
                 draw_key_hint(mut v, "J/K", "Move", p)
-                draw_key_hint(mut v, "⌃D/⌃U", "Scroll", p)
+                draw_key_hint(mut v, scroll_k, "Scroll", p)
                 draw_key_hint(mut v, "F", "Format", p)
                 draw_key_hint(mut v, "E", "Archive", p)
                 draw_key_hint(mut v, "A", "To-do", p)
                 draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
             } else {
                 draw_key_hint(mut v, "H/J/K/L", "Nav", p)
-                draw_key_hint(mut v, "⌃D/⌃U", "Scroll", p)
+                draw_key_hint(mut v, scroll_k, "Scroll", p)
                 if s.inspector_tab == 1 {
                     draw_key_hint(mut v, "F", "Format", p)
                 }
                 draw_key_hint(mut v, "E", "Done", p)
-                draw_key_hint(mut v, "⇧D", "Deadline", p)
+                draw_key_hint(mut v, shift_d, "Deadline", p)
                 draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
             }
             draw_key_hint(mut v, "/", "Search", p)

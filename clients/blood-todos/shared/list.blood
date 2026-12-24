@@ -376,7 +376,7 @@ fn draw_error_state(mut v: ui.View<Msg>, s: AppState, title: str, raw_error: str
                                     draw_paragraph(mut v, "cmd", "$ ${info.fix_command}", cmd_st)
                                 }
                                 if can_run {
-                                    let run_lbl = if s.fix_running { "Running…" } else { "▶ Run" }
+                                    let run_lbl = if s.fix_running { "Running…" } else if s.is_macos { "▶ Run" } else { "Run" }
                                     draw_button(mut v, "run_cmd", run_lbl, .Plain, .Hug, !s.fix_running, p, .RunFixCommand {
                                         command: info.fix_command.clone()
                                     })

@@ -98,7 +98,14 @@ priv fn draw_render_mode_bar(mut v: ui.View<Msg>, s: AppState, doc: EmailDocumen
         draw_keycap(mut v, "fmt_key", "F", p)
         v.space()
         if !doc.html_body.is_empty() {
-            draw_button(mut v, "open_html", if narrow { "HTML ⇧F" } else { "Open HTML  ⇧F" }, .Plain, .Hug, true, p, .OpenEmailHtmlBrowser)
+            let html_lbl = if narrow {
+                if s.is_macos { "HTML ⇧F" } else { "HTML" }
+            } else if s.is_macos {
+                "Open HTML  ⇧F"
+            } else {
+                "Open HTML  Shift+F"
+            }
+            draw_button(mut v, "open_html", html_lbl, .Plain, .Hug, true, p, .OpenEmailHtmlBrowser)
         }
     }
 }
@@ -142,7 +149,7 @@ fn visible_email_attachments(doc: EmailDocument) -> Vec<EmailAttachment> {
     move out
 }
 
-fn draw_attachments_section(mut v: ui.View<Msg>, doc: EmailDocument, width: f32, p: Palette) {
+fn draw_attachments_section(mut v: ui.View<Msg>, doc: EmailDocument, width: f32, is_macos: bool, p: Palette) {
     let list = visible_email_attachments(doc)
     if list.is_empty() { return }
     let name_st = text_style(mut v, p.text, 12.5, ui.FACE_MEDIUM)
@@ -156,7 +163,11 @@ fn draw_attachments_section(mut v: ui.View<Msg>, doc: EmailDocument, width: f32,
             let tag = attachment_kind_tag(att.mime_type, att.filename)
             let sz = format_bytes_short(att.size_bytes)
             let meta = if sz.is_empty() { tag } else { "${tag} · ${sz}" }
-            let open_lbl = if i == 0 && !narrow { "Open  ⇧O" } else { "Open" }
+            let open_lbl = if i == 0 && !narrow {
+                if is_macos { "Open  ⇧O" } else { "Open  Shift+O" }
+            } else {
+                "Open"
+            }
             let row_st = v.style(ui.Style {
                 bg: .Some(p.well)
                 border: .Some(p.border)
@@ -246,7 +257,7 @@ fn draw_email_by_key(mut v: ui.View<Msg>, s: AppState, cache_key: str, fallback_
             draw_measured(mut v, "subject", if doc.subject.is_empty() { fallback_title } else { doc.subject }, subject_st, width, ui.Font.sized(if large { 20.0 } else { 16.0 }, ui.FACE_SEMIBOLD))
             draw_sender(mut v, doc, width, p)
             draw_render_mode_bar(mut v, s, doc, narrow, p)
-            draw_attachments_section(mut v, doc, width, p)
+            draw_attachments_section(mut v, doc, width, s.is_macos, p)
             draw_divider(mut v, "rule", p)
             let body_size: f32 = if large { 14.0 } else { 13.0 }
             match s.email_render_mode {
@@ -382,11 +393,13 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
                 if vp.w > 760.0 {
                     draw_sheet_divider(mut v, "foot_rule", p)
                     v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
+                        let half_k = if s.is_macos { "⌃D / ⌃U" } else { "Ctrl+D/U" }
+                        let sh = if s.is_macos { "⇧" } else { "Shift+" }
                         draw_key_hint(mut v, "J / K", "Scroll", p)
-                        draw_key_hint(mut v, "⌃D / ⌃U", "Half page", p)
+                        draw_key_hint(mut v, half_k, "Half page", p)
                         draw_key_hint(mut v, "F", "Format", p)
-                        draw_key_hint(mut v, "⇧F", "HTML", p)
-                        draw_key_hint(mut v, "⇧O", "Attachment", p)
+                        draw_key_hint(mut v, "${sh}F", "HTML", p)
+                        draw_key_hint(mut v, "${sh}O", "Attachment", p)
                         draw_key_hint(mut v, "[ / ]", "Prev, next", p)
                         draw_key_hint(mut v, "E", if done { "Reopen" } else { "Done" }, p)
                         draw_key_hint(mut v, "Esc", "Close", p)
@@ -497,11 +510,13 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
                 if vp.w > 760.0 {
                     draw_sheet_divider(mut v, "foot_rule", p)
                     v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
+                        let half_k = if s.is_macos { "⌃D / ⌃U" } else { "Ctrl+D/U" }
+                        let sh = if s.is_macos { "⇧" } else { "Shift+" }
                         draw_key_hint(mut v, "J / K", "Scroll", p)
-                        draw_key_hint(mut v, "⌃D / ⌃U", "Half page", p)
+                        draw_key_hint(mut v, half_k, "Half page", p)
                         draw_key_hint(mut v, "F", "Format", p)
-                        draw_key_hint(mut v, "⇧F", "HTML", p)
-                        draw_key_hint(mut v, "⇧O", "Attachment", p)
+                        draw_key_hint(mut v, "${sh}F", "HTML", p)
+                        draw_key_hint(mut v, "${sh}O", "Attachment", p)
                         draw_key_hint(mut v, "[ / ]", "Prev, next", p)
                         draw_key_hint(mut v, "Esc", "Close", p)
                     }

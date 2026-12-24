@@ -1,0 +1,109 @@
+name: Email To-Dos Linux (x86_64)
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version, with or without a leading v."
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Email To-Dos Linux x86_64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION_INPUT: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve version and artifact names
+        run: |
+          VERSION="${VERSION_INPUT#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error ::Version must look like 1.2.3; got '$VERSION_INPUT'."
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "ARCHIVE_NAME=email-todos-v${VERSION}-linux-x86_64.tar.gz" >> "$GITHUB_ENV"
+          echo "STABLE_ARCHIVE_NAME=email-todos-linux-x86_64.tar.gz" >> "$GITHUB_ENV"
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            ca-certificates curl gnupg patchelf pkg-config unzip \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev \
+            libharfbuzz-dev libfontconfig1-dev libfreetype-dev libdbus-1-dev \
+            libvulkan-dev libssl-dev
+          if ! sudo apt-get install -y -qq --no-install-recommends clang-19 lld-19; then
+            curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+            echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list >/dev/null
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends clang-19 lld-19
+          fi
+          sudo ln -sf /usr/bin/clang-19 /usr/local/bin/clang
+          sudo ln -sf /usr/bin/lld-19 /usr/local/bin/lld
+          sudo ln -sf /usr/bin/ld.lld-19 /usr/local/bin/ld.lld
+          clang --version
+
+      - name: Install Blood 0.0.19 (Linux x86_64)
+        run: |
+          BLOOD_ROOT="$RUNNER_TEMP/blood-v0.0.19"
+          mkdir -p "$BLOOD_ROOT"
+          curl -fsSL -o "$BLOOD_ROOT/blood.tar.gz" \
+            "https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz"
+          echo "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  $BLOOD_ROOT/blood.tar.gz" | sha256sum -c -
+          tar -xzf "$BLOOD_ROOT/blood.tar.gz" -C "$BLOOD_ROOT"
+          rm -f "$BLOOD_ROOT/blood.tar.gz"
+          echo "$BLOOD_ROOT" >> "$GITHUB_PATH"
+
+      - name: Install wgpu-native v29.0.1.1 (Linux x86_64)
+        run: |
+          WGPU_ROOT="$RUNNER_TEMP/wgpu-v29.0.1.1"
+          mkdir -p "$WGPU_ROOT"
+          curl -fsSL -o "$WGPU_ROOT/wgpu.zip" \
+            "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip"
+          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  $WGPU_ROOT/wgpu.zip" | sha256sum -c -
+          unzip -qo "$WGPU_ROOT/wgpu.zip" -d "$WGPU_ROOT"
+          rm -f "$WGPU_ROOT/wgpu.zip"
+          sudo cp -r "$WGPU_ROOT/include/webgpu" /usr/local/include/
+          sudo cp "$WGPU_ROOT/lib/libwgpu_native.so" /usr/local/lib/
+          sudo ldconfig
+          echo "WGPU_LIB_DIR=$WGPU_ROOT/lib" >> "$GITHUB_ENV"
+
+      - name: Build and verify Email To-Dos Linux binary
+        run: |
+          blood --version
+          blood pkg fetch
+          (cd clients/blood-todos && ./build.sh --release --no-dmg --no-web --version "$VERSION")
+          BIN="clients/blood-todos/dist/email-todos"
+          LIB="clients/blood-todos/dist/libwgpu_native.so"
+          test -x "$BIN"
+          test -f "$LIB"
+          readelf -d "$BIN" | grep -F '[$ORIGIN]'
+          if ldd "$BIN" | grep -F "not found"; then
+            echo "::error ::Unresolved shared library in $BIN"
+            exit 1
+          fi
+          mkdir -p out stage
+          cp "$BIN" "$LIB" LICENSE-MIT LICENSE-APACHE stage/
+          tar -czf "out/$ARCHIVE_NAME" -C stage ./email-todos ./libwgpu_native.so ./LICENSE-MIT ./LICENSE-APACHE
+          cp "out/$ARCHIVE_NAME" "out/$STABLE_ARCHIVE_NAME"
+          (cd out && sha256sum "$ARCHIVE_NAME" > "${ARCHIVE_NAME}.sha256")
+          (cd out && sha256sum "$STABLE_ARCHIVE_NAME" > "${STABLE_ARCHIVE_NAME}.sha256")
+          ls -lh out/
+
+      - name: Upload Linux archive artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: blood-todos-linux-x86_64
+          path: |
+            out/*.tar.gz
+            out/*.tar.gz.sha256

@@ -111,14 +111,69 @@ jobs:
           blood test todos_shared
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-          $clangResourceDir = (clang -print-resource-dir).Trim()
-          $clangWinLibDir = Join-Path $clangResourceDir "lib\windows"
-          if (-not (Test-Path (Join-Path $clangWinLibDir "clang_rt.builtins-x86_64.lib"))) {
-            Write-Error "clang_rt.builtins-x86_64.lib not found under $clangWinLibDir"
+          $clangExe = (Get-Command clang.exe).Source
+          $clangResourceDir = (& $clangExe -print-resource-dir).Trim()
+          $builtinsLib = Join-Path $clangResourceDir "lib\windows\clang_rt.builtins-x86_64.lib"
+          if (-not (Test-Path $builtinsLib)) {
+            Write-Error "clang_rt.builtins-x86_64.lib not found at $builtinsLib"
             exit 1
           }
-          $env:LIB = "$($env:LIB);$clangWinLibDir"
-          $env:LINK = "/DEFAULTLIB:clang_rt.builtins-x86_64.lib"
+          $clangEsc = $clangExe.Replace('\', '\\')
+          $builtinsEsc = $builtinsLib.Replace('\', '\\')
+          $wrapperC = Join-Path $env:RUNNER_TEMP "blood-cc-win.c"
+          $wrapperExe = Join-Path $env:RUNNER_TEMP "blood-cc-win.exe"
+          @"
+          #include <process.h>
+          #include <stdlib.h>
+          #include <string.h>
+          static char *quote_arg(const char *s) {
+              size_t len = strlen(s);
+              int need = (len == 0);
+              for (size_t i = 0; i < len; i++) {
+                  if (s[i] == ' ' || s[i] == '\t' || s[i] == '"') { need = 1; break; }
+              }
+              if (!need) return _strdup(s);
+              char *buf = malloc(len * 2 + 3);
+              char *p = buf;
+              *p++ = '"';
+              for (size_t i = 0; i < len; i++) {
+                  size_t bs = 0;
+                  while (i < len && s[i] == '\\') { bs++; i++; }
+                  if (i == len) { while (bs--) { *p++ = '\\'; *p++ = '\\'; } break; }
+                  if (s[i] == '"') { while (bs--) { *p++ = '\\'; *p++ = '\\'; } *p++ = '\\'; *p++ = '"'; }
+                  else { while (bs--) *p++ = '\\'; *p++ = s[i]; }
+              }
+              *p++ = '"';
+              *p = '\0';
+              return buf;
+          }
+          int main(int argc, char **argv) {
+              int is_link = 1;
+              for (int i = 1; i < argc; i++) {
+                  if (strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "-E") == 0 || strcmp(argv[i], "-S") == 0 ||
+                      strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-v") == 0 || strncmp(argv[i], "-print-", 7) == 0) {
+                      is_link = 0;
+                      break;
+                  }
+              }
+              const char *clang = "$clangEsc";
+              const char *builtins = "$builtinsEsc";
+              char **out = calloc((size_t)(argc + 5), sizeof(char *));
+              out[0] = quote_arg(clang);
+              for (int i = 1; i < argc; i++) out[i] = quote_arg(argv[i]);
+              int n = argc;
+              if (is_link) {
+                  out[n++] = quote_arg(builtins);
+                  out[n++] = "-Wl,/INCLUDE:__truncsfhf2";
+                  out[n++] = "-Wl,/INCLUDE:__extendhfsf2";
+              }
+              out[n] = NULL;
+              return (int)_spawnv(_P_WAIT, clang, (const char *const *)out);
+          }
+          "@ | Set-Content -Path $wrapperC -Encoding ascii
+          & $clangExe -O2 $wrapperC -o $wrapperExe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:BLOOD_CC = $wrapperExe
           $env:BLOOD_CPU = "generic"
           New-Item -ItemType Directory -Force -Path "clients/blood-todos/dist" | Out-Null
           $bin = "clients/blood-todos/dist/email-todos.exe"

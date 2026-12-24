@@ -96,7 +96,7 @@ describe("finding the provider", () => {
 
     expect(await screen.findByRole("button", { name: /^sign in with google$/i })).toBeVisible();
     expect(api.discoverAccountSettings.mock.calls[0]?.[0]).toBe("jane@gmail.com");
-    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "Provider" })).toBeNull();
     expect(api.startAuthSession).not.toHaveBeenCalled();
   });
 
@@ -171,16 +171,31 @@ describe("browser sign-in", () => {
     expect(api.cancelAuthSession.mock.calls[0]?.[0]).toBe("sess-1");
   });
 
+  test("mxr's Google app and the user's own are offered side by side", async () => {
+    enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+
+    const own = await screen.findByRole("radio", { name: /use your own google app/i });
+    expect(own).toBeVisible();
+    expect(screen.getByRole("radio", { name: /use mxr.s google app/i })).toBeChecked();
+    expect(screen.queryByLabelText(/google client id/i)).not.toBeInTheDocument();
+
+    fireEvent.click(own);
+    expect(own).toBeChecked();
+    expect(screen.getByLabelText(/google client id/i)).toBeVisible();
+    expect(screen.getByLabelText(/google client secret/i)).toBeVisible();
+  });
+
   test("own Google keys are sent and survive a rejected sign-in", async () => {
     serveSession(session({ state: "failed", error: "invalid_client: Unauthorized" }));
     enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
-    fireEvent.change(await screen.findByLabelText(/google client id/i), {
+    fireEvent.click(await screen.findByRole("radio", { name: /use your own google app/i }));
+    fireEvent.change(screen.getByLabelText(/google client id/i), {
       target: { value: "id.apps.googleusercontent.com" },
     });
     fireEvent.change(screen.getByLabelText(/google client secret/i), {
       target: { value: "secret" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /sign in with these keys/i }));
+    fireEvent.click(screen.getByRole("button", { name: /sign in with google/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/did not accept the app keys/i);
     expect(api.startAuthSession).toHaveBeenCalledWith(

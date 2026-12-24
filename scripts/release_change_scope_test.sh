@@ -128,4 +128,12 @@ assert_output "${output}" "cli_changed=true"
 assert_output "${output}" "has_artifacts=true"
 assert_output "${output}" "packages_changed=false"
 
+reset_fixture
+echo "name: linux" > .github/workflows/blood-todos-linux.yml
+commit_all "ci: touch blood-todos Linux release workflow"
+output="$(bash scripts/release_change_scope.sh "${baseline}" HEAD)"
+assert_output "${output}" "cli_changed=true"
+assert_output "${output}" "has_artifacts=true"
+assert_output "${output}" "packages_changed=false"
+
 echo "release_change_scope_test: ok"

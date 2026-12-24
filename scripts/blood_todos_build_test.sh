@@ -157,4 +157,9 @@ if [[ ! -f "$(native_output)" ]]; then
     exit 1
 fi
 
+if ! cmp -s "$repo/site/public/install-email-todos.sh" "$repo/clients/blood-todos/install.sh"; then
+    echo "clients/blood-todos/install.sh and site/public/install-email-todos.sh must stay identical." >&2
+    exit 1
+fi
+
 echo "blood_todos_build_test: ok"

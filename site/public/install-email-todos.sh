@@ -54,9 +54,12 @@ install_macos_bundle() {
   fi
   mkdir -p "$app_dir"
   local dest="$app_dir/Email To-Dos.app"
+  local stage="$app_dir/.Email To-Dos.app.new.$$"
+  rm -rf "$stage"
+  cp -R "$bundle_src" "$stage"
+  xattr -dr com.apple.quarantine "$stage" 2>/dev/null || true
   rm -rf "$dest"
-  cp -R "$bundle_src" "$dest"
-  xattr -dr com.apple.quarantine "$dest" 2>/dev/null || true
+  mv "$stage" "$dest"
   echo "Installed Email To-Dos to $dest"
   echo "Launch: open \"$dest\""
 }
@@ -69,19 +72,29 @@ install_linux_binary() {
   mkdir -p "$install_dir"
   if [[ -n "$wgpu_src" && -f "$wgpu_src" ]]; then
     mkdir -p "$lib_dir"
-    install -m 755 "$bin_src" "$lib_dir/email-todos"
-    install -m 644 "$wgpu_src" "$lib_dir/libwgpu_native.so"
-    ln -sf "$lib_dir/email-todos" "$install_dir/email-todos"
+    local stage_bin="$lib_dir/.email-todos.new.$$"
+    local stage_lib="$lib_dir/.libwgpu_native.so.new.$$"
+    local stage_link="$install_dir/.email-todos.link.$$"
+    install -m 755 "$bin_src" "$stage_bin"
+    install -m 644 "$wgpu_src" "$stage_lib"
+    mv -f "$stage_lib" "$lib_dir/libwgpu_native.so"
+    mv -f "$stage_bin" "$lib_dir/email-todos"
+    ln -sfn "$lib_dir/email-todos" "$stage_link"
+    mv -f "$stage_link" "$install_dir/email-todos"
   else
-    install -m 755 "$bin_src" "$install_dir/email-todos"
+    local stage_bin="$install_dir/.email-todos.new.$$"
+    install -m 755 "$bin_src" "$stage_bin"
+    mv -f "$stage_bin" "$install_dir/email-todos"
   fi
   echo "Installed email-todos to $install_dir/email-todos"
   echo "Launch: $install_dir/email-todos"
 }
 
+prebuilt_installed=0
+
 try_prebuilt_release() {
-  [[ "${EMAIL_TODOS_FROM_SOURCE:-0}" == "1" ]] && return 1
-  [[ -n "${EMAIL_TODOS_SRC_DIR:-}" ]] && return 1
+  [[ "${EMAIL_TODOS_FROM_SOURCE:-0}" == "1" ]] && return 0
+  [[ -n "${EMAIL_TODOS_SRC_DIR:-}" ]] && return 0
 
   local tag
   if [[ "$VERSION" == "latest" ]]; then
@@ -91,7 +104,7 @@ try_prebuilt_release() {
   else
     tag="v${VERSION#v}"
   fi
-  [[ -z "$tag" || "$tag" == "latest" ]] && return 1
+  [[ -z "$tag" || "$tag" == "latest" ]] && return 0
 
   if [[ "$platform" == "macos" && "$target_arch" == "aarch64" ]]; then
     local dmg_ver="${tag#v}"
@@ -107,12 +120,15 @@ try_prebuilt_release() {
       local mount_dir="$tmp_dir/dmg-mount"
       mkdir -p "$mount_dir"
       hdiutil attach -nobrowse -readonly -mountpoint "$mount_dir" "$tmp_dir/$dmg_name" >/dev/null
-      if [[ -d "$mount_dir/Email To-Dos.app" ]]; then
-        install_macos_bundle "$mount_dir/Email To-Dos.app"
+      if [[ ! -d "$mount_dir/Email To-Dos.app" ]]; then
         hdiutil detach "$mount_dir" -quiet || true
-        return 0
+        echo "Downloaded DMG does not contain Email To-Dos.app" >&2
+        exit 1
       fi
+      install_macos_bundle "$mount_dir/Email To-Dos.app"
       hdiutil detach "$mount_dir" -quiet || true
+      prebuilt_installed=1
+      return 0
     fi
   fi
 
@@ -120,7 +136,7 @@ try_prebuilt_release() {
   local url="https://github.com/${REPO}/releases/download/${tag}/${archive}"
 
   if ! curl -fsSLI "$url" >/dev/null 2>&1; then
-    return 1
+    return 0
   fi
 
   echo "Downloading $url"
@@ -129,14 +145,24 @@ try_prebuilt_release() {
   verify_checksum "$archive"
   tar -xzf "$tmp_dir/$archive" -C "$tmp_dir"
 
-  if [[ "$platform" == "macos" && -d "$tmp_dir/Email To-Dos.app" ]]; then
+  if [[ "$platform" == "macos" ]]; then
+    if [[ ! -d "$tmp_dir/Email To-Dos.app" ]]; then
+      echo "Downloaded archive does not contain Email To-Dos.app" >&2
+      exit 1
+    fi
     install_macos_bundle "$tmp_dir/Email To-Dos.app"
+    prebuilt_installed=1
     return 0
-  elif [[ "$platform" == "linux" && -f "$tmp_dir/email-todos" ]]; then
+  elif [[ "$platform" == "linux" ]]; then
+    if [[ ! -f "$tmp_dir/email-todos" ]]; then
+      echo "Downloaded archive does not contain email-todos" >&2
+      exit 1
+    fi
     install_linux_binary "$tmp_dir/email-todos" "$tmp_dir/libwgpu_native.so"
+    prebuilt_installed=1
     return 0
   fi
-  return 1
+  return 0
 }
 
 find_blood() {
@@ -170,7 +196,8 @@ check_mxr_note() {
   fi
 }
 
-if try_prebuilt_release; then
+try_prebuilt_release
+if [[ "$prebuilt_installed" == "1" ]]; then
   check_mxr_note
   exit 0
 fi

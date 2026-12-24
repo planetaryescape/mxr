@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.392](https://github.com/planetaryescape/mxr/compare/v0.6.391...v0.6.392) (2026-12-24)
+
+
+### Bug Fixes
+
+* **release:** retry macOS DMG codesign on Apple timestamp errors ([#1390](https://github.com/planetaryescape/mxr/issues/1390)) ([1dccbe3](https://github.com/planetaryescape/mxr/commit/1dccbe3d198345c8c4a785e0678798c420047133))
+
+
+### Documentation
+
+* align mail-parcels 0.1.5 and delivery rules with code truth ([#1440](https://github.com/planetaryescape/mxr/issues/1440)) ([084d666](https://github.com/planetaryescape/mxr/commit/084d66605691fef5736b8a12a655ec79551dbca6))
+
 ## [0.6.391](https://github.com/planetaryescape/mxr/compare/v0.6.390...v0.6.391) (2026-12-24)
 
 

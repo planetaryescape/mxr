@@ -1,4 +1,11 @@
-const { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } = require("node:fs");
+const {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { after, beforeEach, test } = require("node:test");
@@ -12,6 +19,7 @@ let prefDataDirectory = activeDataDirectory;
 const tempDirs = [activeDataDirectory];
 const originalFetch = global.fetch;
 const originalConfigDir = process.env.MXR_CONFIG_DIR;
+const originalHome = process.env.HOME;
 
 function freshDir() {
   const dir = mkdtempSync(join(tmpdir(), "mxr-bridge-client-tests-"));
@@ -51,6 +59,8 @@ after(() => {
   global.fetch = originalFetch;
   if (originalConfigDir === undefined) delete process.env.MXR_CONFIG_DIR;
   else process.env.MXR_CONFIG_DIR = originalConfigDir;
+  if (originalHome === undefined) delete process.env.HOME;
+  else process.env.HOME = originalHome;
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -58,6 +68,7 @@ beforeEach(() => {
   activeDataDirectory = freshDir();
   prefDataDirectory = activeDataDirectory;
   delete process.env.MXR_CONFIG_DIR;
+  process.env.HOME = freshDir();
   client.resetSessionTarget();
 });
 
@@ -595,6 +606,69 @@ test("MXR_CONFIG_DIR without bridge-port or saved remote fails instead of fallin
     return true;
   });
   assert.equal(fetched, false);
+});
+
+function writeProfile(dir, port) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "bridge-port"), String(port));
+  writeFileSync(join(dir, "bridge-token"), `token-${port}`);
+}
+
+test("an empty data directory uses Application Support", async () => {
+  prefDataDirectory = "";
+  writeProfile(join(process.env.HOME, "Library", "Application Support", "mxr"), 42910);
+  writeProfile(join(process.env.HOME, ".config", "mxr"), 42911);
+  global.fetch = async () => workspaceReply();
+
+  assert.equal(await bridgeBase(), "http://127.0.0.1:42910");
+});
+
+test("an empty data directory never reaches the ~/.config profile when Application Support has no daemon", async () => {
+  prefDataDirectory = "";
+  writeProfile(join(process.env.HOME, ".config", "mxr"), 42911);
+  const urls = [];
+  global.fetch = async (input) => {
+    urls.push(String(input));
+    return workspaceReply();
+  };
+
+  await assert.rejects(bridgeBase(), (error) => {
+    assert.equal(error.name, "BridgeError");
+    assert.equal(error.code, "local_unreachable");
+    assert.match(error.message, /mxr is not running/);
+    return true;
+  });
+  assert.deepEqual(urls, []);
+});
+
+test("requests waiting on a connection stop when the data directory changes", async () => {
+  writeProfile(activeDataDirectory, 42912);
+  const other = freshDir();
+  writeProfile(other, 42913);
+  const gate = Promise.withResolvers();
+  const connecting = Promise.withResolvers();
+  const urls = [];
+  global.fetch = async (input) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.endsWith(WORKSPACE_PATH)) {
+      connecting.resolve();
+      await gate.promise;
+      return workspaceReply();
+    }
+    return Response.json({ ok: true });
+  };
+
+  const before = request("/api/v1/mail/sync/all", { method: "POST" });
+  await connecting.promise;
+  prefDataDirectory = other;
+  const after = request("/api/v1/mail/sync/all", { method: "POST" });
+  const rejections = Promise.all(
+    [before, after].map((pending) => assert.rejects(pending, { code: "selection_changed" })),
+  );
+  gate.resolve();
+  await rejections;
+  assert.deepEqual(urls, [`http://127.0.0.1:42912${WORKSPACE_PATH}`]);
 });
 
 test("a local daemon that changes mailbox under an open command asks for a restart", async () => {

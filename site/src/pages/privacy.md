@@ -4,7 +4,7 @@ layout: ../layouts/legal.astro
 ---
 
 **Effective date**: 2026-03-18
-**Last updated**: 2026-10-23
+**Last updated**: 2026-12-24
 
 mxr is a local mail runtime for you and your agents. Synced mail and search indexes are stored on your machine. mxr does not run a hosted relay, analytics service, or remote database.
 
@@ -50,7 +50,9 @@ The OS-native secret store is an optional fallback for those passwords:
 
 When a password is missing from `secrets.toml`, mxr looks in the secret store, copies what it finds back to `secrets.toml`, and reads it from disk after that. Set `MXR_KEYCHAIN=off` to keep IMAP and SMTP password handling away from the secret store entirely.
 
-Gmail and Outlook OAuth tokens are JSON files at mode `0600` under the active token directory. Older builds also wrote Gmail tokens to the OS-native secret store. When a Gmail token file is missing, mxr reads that old item once and copies it to the file. Set `MXR_KEYCHAIN=off` to stop that read.
+mxr encrypts Gmail OAuth tokens with AES-256-GCM and saves them in files at mode `0600` under the active token directory. The key is in the OS-native secret store. If that store is missing, or you set `MXR_KEYCHAIN=off`, the files stay plain text and only the file mode protects them. Other programs that run as you can ask for the key, so encryption protects a copied file or a lost disk, not a computer someone already controls.
+
+Outlook OAuth tokens are plain JSON files at mode `0600` in the same directory. Older builds kept Gmail tokens in the OS-native secret store. When a Gmail token file is missing, mxr reads that old item once and copies it to the file. `MXR_KEYCHAIN=off` stops that read.
 
 `config.toml` refers to credentials by reference name. It never holds an IMAP or SMTP password.
 
@@ -67,6 +69,10 @@ mxr makes network requests for the following:
 - IMAP connections to configured mail servers.
 - SMTP connections to configured mail servers.
 - Microsoft identity/OAuth calls for Outlook-style OAuth accounts.
+- Mail settings lookups when you enter an email address in account setup. mxr
+  recognizes common providers without a request. For other addresses it asks
+  DNS, the mail domain itself and Mozilla's Thunderbird settings database
+  (`autoconfig.thunderbird.net`). It sends only the part after the `@`.
 - The linked article's site, when you ask Reading to fetch it or send an
   unsaved digest link to Marginalia.
 - Your configured Marginalia server, when you connect it, send a Reading
@@ -160,21 +166,20 @@ A model you already have keeps working; a missing one becomes an error instead
 of a download. `mxr config set` does not expose that key, so this one has to be
 edited by hand.
 
-## Gmail API Scopes
+## Gmail API Scope
 
-mxr may request these Gmail API scopes:
+mxr requests this Gmail API scope:
 
 | Scope | Purpose |
 |---|---|
-| `gmail.readonly` | Read messages and metadata |
-| `gmail.labels` | Read and manage labels |
-| `gmail.modify` | Mark read/unread, archive, trash, and apply labels |
+| `gmail.modify` | Read messages, send mail, sync drafts, manage labels, mark read or unread, archive and trash |
 
-Gmail API sending currently uses the authorized Gmail client under the
-`gmail.modify` grant. mxr does not request `gmail.send` as a separate scope
-today.
+This one scope covers every Gmail feature in mxr. It does not let mxr delete
+mail permanently. Accounts connected before this change keep their earlier
+grant, which also included `gmail.readonly` and `gmail.labels`, until you sign
+in again.
 
-mxr uses Google user data only to provide local mail sync, search, display, drafting, sending, and user-requested mailbox actions. mxr does not sell Google user data, use it for advertising, or transfer it to third parties except as necessary to provide user-directed email functionality. mxr's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
+mxr uses Google user data only to provide local mail sync, search, display, drafting, sending, and user-requested mailbox actions. mxr does not sell Google user data, use it for advertising, use it to train AI models, or transfer it to third parties except as necessary to provide user-directed email functionality. mxr's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
 ## Optional AI Features
 
@@ -182,7 +187,7 @@ Local search, reading, and core mailbox operations do not require a hosted AI se
 
 ## Third-Party Services
 
-mxr does not integrate with third-party analytics, advertising, or tracking services. The services it contacts are the mail providers and optional AI or model providers you configure, plus Hugging Face for embedding model downloads. Remote images and unsubscribe requests also go to whatever hosts a message names; those destinations come from the sender, and mxr does not integrate with them.
+mxr does not integrate with third-party analytics, advertising, or tracking services. The services it contacts are the mail providers and optional AI or model providers you configure, plus Hugging Face for embedding model downloads and the mail settings lookup described above. Remote images and unsubscribe requests also go to whatever hosts a message names; those destinations come from the sender, and mxr does not integrate with them.
 
 ## Data Deletion
 
@@ -194,7 +199,7 @@ mxr status --format json
 
 `config_path` in that output is the `config.toml` file, not a directory; the config directory is its parent. `data_dir` is the data directory itself. At the default paths, deleting the config directory removes `config.toml`, `secrets.toml`, and the `bridge-token` and `daemon-token` files together, and deleting the data directory removes the OAuth token files in `tokens/`, the downloaded embedding models in `models/`, and the cached remote images under `attachments/_html_assets/` along with the rest of your local mail data. Deleting `config.toml` on its own leaves your IMAP and SMTP passwords sitting in `secrets.toml`. `MXR_SECRETS_PATH`, `MXR_TOKEN_DIR`, `MXR_BRIDGE_TOKEN_PATH`, `MXR_DAEMON_TOKEN_PATH`, and `bridge.token_path` move those files outside the two directories, and status does not report where they went, so delete whatever paths you set as well. `general.attachment_dir` moves the attachment cache, `_html_assets/` included, out of the data directory, and `MXR_ATTACHMENT_DIR` overrides that setting for any process that reads it. Neither shows up in status, so run `mxr config get general.attachment_dir` in the same environment the daemon runs under and delete the path it prints.
 
-Any IMAP or SMTP password copied to the OS-native secret store, and any Gmail OAuth token held there, has to be deleted separately with Keychain Access on macOS or your Secret Service tool on Linux.
+Any IMAP or SMTP password copied to the OS-native secret store, any Gmail OAuth token held there, and the `mxr-gmail-oauth-key` item that holds the Gmail token key have to be deleted separately with Keychain Access on macOS or your Secret Service tool on Linux.
 
 To revoke Gmail access, visit [Google Account Permissions](https://myaccount.google.com/permissions) and remove mxr or your custom OAuth app.
 

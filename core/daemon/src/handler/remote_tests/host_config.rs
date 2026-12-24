@@ -61,6 +61,9 @@ fn host_configuration(account_id: mxr_core::AccountId) -> Vec<Request> {
         Request::TestAccountConfig {
             account: gmail_account(),
         },
+        Request::DiscoverAccountSettings {
+            email: "person@gmail.com".into(),
+        },
         Request::RepairAccountConfig {
             account: gmail_account(),
         },

@@ -137,10 +137,18 @@ Paths are relative to the repository root.
 **Rejected**: parallel refreshes of one grant; a per-call client (loses its connection pool); equal bounds (non-deterministic error).
 **Where**: `core/provider-gmail/src/auth_refresh.rs`; `auth.rs` `with_refresh_token_at`.
 
-### Gmail OAuth token caches live on disk; the keychain is only a migration source
+### Gmail OAuth token caches live on disk; the keychain holds their key
 **Chosen**: `DiskTokenStorage` reads and writes the 0600 token file under the token dir. Only when that file does not exist does it read the `mxr-gmail-oauth` keychain item, and on a hit it copies the cache to disk. An unreadable or malformed file loads as an empty cache and is never replaced from the keychain. `load_existing` reads the keychain through the storage, not in a separate check. `MXR_KEYCHAIN=off` skips that read. This extends the IMAP/SMTP secrets decision in `other-crates.md` to OAuth caches.
 **Rejected**: keychain first with a disk fallback. The Homebrew binary is ad-hoc signed, so each upgrade gives it a new identity, and macOS then refuses a non-interactive read of an item an older build created (`errSecAuthFailed`). Every daemon start logged a WARN for each Gmail account and wrote the disk copy back to an item the next build still could not read.
 **Where**: `core/provider-gmail/src/auth_storage.rs`, `load_initial`; `auth.rs`, `load_existing`.
+
+### Gmail token files are encrypted with a key that Apple's `security` tool reads
+**Chosen**: `DiskTokenStorage` seals the token file with AES-256-GCM. One random key per runtime instance is in the OS secret store, under the `mxr-gmail-oauth-key` service. On macOS mxr creates and reads that item through `/usr/bin/security`, because its code signature stays the same when mxr is upgraded; a test with two differently signed builds read the item without a prompt. The key goes in on standard input, since other users can read process arguments. A new key never replaces an existing one, and mxr reads it back before it encrypts anything. Store calls stop after 15 seconds. A plain file is sealed when it loads.
+A store that cannot be read is not a lost sign-in: `load_existing` succeeds, `access_token` returns a retryable error and tries the key again on each call, and an encrypted file is never overwritten. A key that is gone, or does not match, loads as an empty cache, so the daemon starts and the account asks for a sign-in. The sign-in and account-test paths use `load_usable`, which does not count such a file as signed in.
+Without a secret store, or with `MXR_KEYCHAIN=off`, the file stays plain, so headless hosts keep working.
+**Rejected**: calling the Security framework from mxr, which ties the item to one ad-hoc signature and fails after each upgrade; a key file beside the token file, which protects nothing; refusing to run without a secret store, which would break servers.
+**Limit**: any program that runs as the same user can ask `security` for the key. This protects a copied file, a backup or a lost disk.
+**Where**: `core/provider-gmail/src/token_encryption.rs`; `core/provider-gmail/src/token_cipher.rs`; `core/provider-gmail/src/auth_storage.rs`, `write_token_cache` and `open_sealed`; `core/provider-gmail/src/auth.rs`, `load_saved`.
 
 ### Receiver verdicts need one aligned signature and the earlier of two signed clocks
 **Chosen**: a sender signature must be exactly one aligned signature, failed ones included, so adding bogus signatures cannot pick a new identity for an intact replay. Both signed clocks must be non-future and the earlier is used, so old evidence is never freshened. The pin is checked before DNS and again against the validated chain.
@@ -231,3 +239,13 @@ Paths are relative to the repository root.
 **Chosen**: Gmail API batches and `Store::sync_answered_flags_for_batch` set `MessageFlags::ANSWERED` on parent messages matched by outbound or `SENT` non-draft replies using one precedence order: normalized `In-Reply-To` when present, else reverse `References` when present, else same-thread fallback when reply headers are absent and native threading is enabled. Newly answered rows enqueue `search_reindex_pending` inside the same transaction and clear the pending marker only after lexical indexing succeeds. `upsert_envelope_tx` preserves stored `ANSWERED` across re-syncs for non-IMAP accounts and for non-draft `i_replied` reply pairs, so `is:answered` matches identically on Gmail API and IMAP.
 **Rejected**: Leaving `MessageFlags::ANSWERED` unset on Gmail API (breaks `is:answered` parity), falling back to `References` or thread order when an explicit `In-Reply-To` parent is simply not yet synced, or clearing `search_reindex_pending` before search commit succeeds.
 **Where**: `core/provider-gmail/src/parse.rs` `apply_answered_flags_in_batch`; `core/provider-gmail/src/provider.rs` `sync_messages`; `core/store/src/reply_pairs.rs` `sync_answered_flags_for_batch`; `core/store/src/message.rs` `upsert_envelope_tx`; `core/sync/src/engine.rs`; `core/daemon/src/handler/mutations.rs` `ingest_sent_message`.
+
+### Gmail asks for `gmail.modify` only, and a wider saved grant still counts
+**Chosen**: `GMAIL_SCOPES` holds one scope. It covers every Gmail call mxr makes, including send and drafts. `DiskTokenStorage::get` returns a saved token when its scopes include all the requested ones, so accounts that granted the earlier three scopes keep working without a new sign-in.
+**Rejected**: keeping `gmail.readonly` and `gmail.labels`, which `gmail.modify` already includes and which Google's verification would ask us to justify; an exact match on scopes, which would sign out every existing Gmail account.
+**Where**: `core/provider-gmail/src/auth.rs`, `GMAIL_SCOPES`; `core/provider-gmail/src/auth_storage.rs`, `get`.
+
+### Mail settings discovery sends the domain, never the address, and trusts only TLS servers
+**Chosen**: the order is known domains, the MX host, settings the domain publishes over HTTPS, then Mozilla's Thunderbird database and SRV records, then the Thunderbird entry for the MX host's domain. Requests go through the guarded fetcher and carry only the domain. Results without TLS, with OAuth-only login, or with an IP, localhost or private host name are ignored. A lookup that finds nothing returns `unknown`, and the user enters the servers.
+**Rejected**: guessing `imap.<domain>` and testing it, which would send a password to a host nobody named; plain HTTP autoconfig, which lets a network attacker choose the server; sending the address to the domain, which some autoconfig servers accept.
+**Where**: `core/daemon/src/account_discovery.rs`, `discover`; `core/reading/src/fetch.rs`, `Accept::MailSettings`.

@@ -893,6 +893,7 @@ pub fn map_request(
         | Request::GetAuthSession { .. }
         | Request::CancelAuthSession { .. }
         | Request::TestAccountConfig { .. }
+        | Request::DiscoverAccountSettings { .. }
         | Request::DisableAccountConfig { .. }
         | Request::RepairAccountConfig { .. }
         | Request::AddAccountAddress { .. }

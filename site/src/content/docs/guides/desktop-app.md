@@ -34,12 +34,11 @@ brew install --cask planetaryescape/mxr/mxr-desktop
 If you already use mxr on this Mac, the app opens your selected mailbox.
 If you have no accounts, mxr opens **Set up your email**.
 
-1. Select **Connect first account**.
-2. Choose a provider, enter your email address and select **Continue**.
-3. For Gmail, Microsoft 365 or Outlook.com, open the sign-in link. If a code appears, use **Copy code**. After you authorise access, return to mxr and select **Complete**.
-   For iCloud Mail or Fastmail, enter an app password and select **Test and save**.
-   For another IMAP provider, choose **Other email** and enter the server details before you select **Test and save**.
-4. On **First sync**, select **Open Now** to read mail while mxr syncs. To add another mailbox, select **Manage accounts** and then **Add account**.
+1. Enter your email address and select **Continue**. mxr finds your provider. If it cannot, choose the provider yourself.
+2. For Gmail, select **Sign in with Google** and allow access in your browser. [Google shows a warning first](/getting-started/gmail-setup/#sign-in-with-google).
+   For Microsoft 365 or Outlook.com, select **Copy code and open**, then paste the code in your browser.
+   For other mail, enter your password and select **Connect**. iCloud Mail, Fastmail and some others need an app password.
+3. On **First sync**, select **Open Now** to read mail while mxr syncs. To add another mailbox, select **Manage accounts** and then **Add account**.
 
 ## Find mail and check sync
 

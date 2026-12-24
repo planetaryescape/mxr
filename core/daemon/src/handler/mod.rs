@@ -285,6 +285,7 @@ pub fn request_lane(req: &Request) -> IpcLane {
         | Request::StartAuthSession { .. }
         | Request::CompleteAuthSession { .. }
         | Request::TestAccountConfig { .. }
+        | Request::DiscoverAccountSettings { .. }
         | Request::UnsubscribePurge { .. }
         | Request::CommitUnsubscribePreview { .. } => IpcLane::Bulk,
 
@@ -797,6 +798,7 @@ async fn dispatch(
         Request::TestAccountConfig { account } => {
             accounts::test_account(state, account.clone()).await
         }
+        Request::DiscoverAccountSettings { email } => accounts::discover_settings(email).await,
         Request::DisableAccountConfig { key } => accounts::disable_account(state, key).await,
         Request::RemoveAccountConfig {
             key,

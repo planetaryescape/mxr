@@ -256,6 +256,10 @@ pub(crate) enum AsyncResult {
     Expert(Result<Vec<mxr_sdk::types::ExpertSuggestionData>, MxrError>),
     CommitmentCounts(std::collections::HashMap<(mxr_core::AccountId, mxr_core::ThreadId), u32>),
     AccountOperation(Result<AccountOperationResult, MxrError>),
+    AccountDiscovery {
+        email: String,
+        result: Result<mxr_sdk::types::AccountDiscoveryData, MxrError>,
+    },
     AuthSession(AuthSessionData),
     BugReport(Result<String, MxrError>),
     BugReportSaved(Result<std::path::PathBuf, String>),

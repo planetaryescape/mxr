@@ -346,6 +346,7 @@ pub fn classify_request(req: &Request) -> RequestClass {
         | Request::SetAccountIdentity { .. }
         | Request::SetDefaultAccount { .. }
         | Request::TestAccountConfig { .. }
+        | Request::DiscoverAccountSettings { .. }
         | Request::DisableAccountConfig { .. }
         | Request::RepairAccountConfig { .. }
         | Request::RuleTreatment {

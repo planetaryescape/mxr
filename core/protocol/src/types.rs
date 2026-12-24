@@ -1025,6 +1025,9 @@ pub enum Request {
     TestAccountConfig {
         account: AccountConfigData,
     },
+    DiscoverAccountSettings {
+        email: String,
+    },
     DisableAccountConfig {
         key: String,
     },
@@ -3535,6 +3538,7 @@ impl Request {
             | Self::SetAccountIdentity { .. }
             | Self::SetDefaultAccount { .. }
             | Self::TestAccountConfig { .. }
+            | Self::DiscoverAccountSettings { .. }
             | Self::DisableAccountConfig { .. }
             | Self::RemoveAccountConfig { .. }
             | Self::RepairAccountConfig { .. }
@@ -4483,6 +4487,9 @@ pub enum ResponseData {
     AccountOperation {
         result: AccountOperationResult,
     },
+    AccountDiscovery {
+        discovery: AccountDiscoveryData,
+    },
     AuthSession {
         session: AuthSessionData,
     },
@@ -5407,6 +5414,7 @@ impl ResponseData {
             | Self::Accounts { .. }
             | Self::AccountsConfig { .. }
             | Self::AccountOperation { .. }
+            | Self::AccountDiscovery { .. }
             | Self::AuthSession { .. }
             | Self::RuleFormData { .. }
             | Self::RuleDryRun { .. }
@@ -6612,6 +6620,50 @@ pub enum TlsMode {
     Implicit,
     Starttls,
     None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum DiscoveredProviderData {
+    Gmail,
+    OutlookPersonal,
+    OutlookWork,
+    Icloud,
+    Fastmail,
+    Imap,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum AccountDiscoverySourceData {
+    KnownDomain,
+    MailServer,
+    Domain,
+    ProviderDatabase,
+    NotFound,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DiscoveredServerData {
+    pub host: String,
+    pub port: u16,
+    pub tls_mode: TlsMode,
+    pub username: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AccountDiscoveryData {
+    pub provider: DiscoveredProviderData,
+    pub source: AccountDiscoverySourceData,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub imap: Option<DiscoveredServerData>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smtp: Option<DiscoveredServerData>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

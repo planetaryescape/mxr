@@ -136,10 +136,10 @@ test "discovers saved paired remote host and daemon token from filesystem" {
 }
 
 test "checks IPC protocol compatibility boundaries" {
-    assert is_protocol_compatible(39u32, 36u32, 39u32, 39u32)
-    assert is_protocol_compatible(39u32, 36u32, 36u32, 36u32)
-    assert !is_protocol_compatible(39u32, 36u32, 35u32, 35u32)
-    assert !is_protocol_compatible(39u32, 36u32, 40u32, 40u32)
+    assert is_protocol_compatible(40u32, 36u32, 40u32, 40u32)
+    assert is_protocol_compatible(40u32, 36u32, 36u32, 36u32)
+    assert !is_protocol_compatible(40u32, 36u32, 35u32, 35u32)
+    assert !is_protocol_compatible(40u32, 36u32, 41u32, 41u32)
 }
 
 test "decodes HTML-only message bodies into readable plain text" {
@@ -186,9 +186,9 @@ test "completes UDS DeclareClient handshake and typed RPCs over Unix domain sock
                             } else if !declared {
                                 make_err_frame(id, "unsupported", "unsupported", "declare first", false)
                             } else if cmd == "GetDaemonIdentity" {
-                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":39,\"daemon_version\":\"0.6.368\",\"daemon_build_id\":\"test-build\",\"daemon_pid\":4242}")
+                                make_ok_frame(id, "{\"kind\":\"DaemonIdentity\",\"protocol_version\":40,\"daemon_version\":\"0.6.368\",\"daemon_build_id\":\"test-build\",\"daemon_pid\":4242}")
                             } else if cmd == "GetStatus" {
-                                make_ok_frame(id, "{\"kind\":\"Status\",\"uptime_secs\":120,\"total_messages\":55,\"protocol_version\":39,\"daemon_version\":\"0.6.368\",\"daemon_build_id\":\"test-build\",\"daemon_pid\":4242,\"workspace_owner_supported\":true,\"degraded\":false,\"accounts\":[\"work\"],\"sync_statuses\":[{\"account_id\":\"work\",\"account_name\":\"Work\",\"healthy\":true,\"sync_in_progress\":false,\"last_synced_count\":12}]}")
+                                make_ok_frame(id, "{\"kind\":\"Status\",\"uptime_secs\":120,\"total_messages\":55,\"protocol_version\":40,\"daemon_version\":\"0.6.368\",\"daemon_build_id\":\"test-build\",\"daemon_pid\":4242,\"workspace_owner_supported\":true,\"degraded\":false,\"accounts\":[\"work\"],\"sync_statuses\":[{\"account_id\":\"work\",\"account_name\":\"Work\",\"healthy\":true,\"sync_in_progress\":false,\"last_synced_count\":12}]}")
                             } else if cmd == "GetArchiveWorkspace" {
                                 make_ok_frame(id, "{\"kind\":\"ArchiveWorkspace\",\"workspace\":{\"workspace_id\":\"ws-1\",\"recovery_generation\":\"gen-1\"}}")
                             } else if cmd == "GetTodoRunway" {
@@ -219,7 +219,7 @@ test "completes UDS DeclareClient handshake and typed RPCs over Unix domain sock
             if move conn_res is .Ok(client) {
                 defer client.close()
 
-                assert client.identity.protocol_version == 39u32
+                assert client.identity.protocol_version == 40u32
                 assert client.identity.daemon_pid == 4242u32
 
                 let st = client.status()

@@ -340,6 +340,7 @@ unicode-width = "0.2"
 
 # Reader
 html2text = "0.17"
+quick-xml = "0.42"
 htmlescape = "0.3"
 regex = "1"
 psl = "2"
@@ -429,6 +430,7 @@ constant_time_eq = { workspace = true }
 csv = { workspace = true }
 dirs = { workspace = true }
 futures = { workspace = true }
+hickory-resolver = { workspace = true }
 htmlescape = { workspace = true }
 keyring = { workspace = true }
 lettre = { workspace = true }
@@ -457,6 +459,8 @@ unicode-normalization = "0.1"
 unpdf = "0.7"
 url = { workspace = true }
 percent-encoding = { workspace = true }
+psl = { workspace = true }
+quick-xml = { workspace = true }
 open = { workspace = true }
 uuid = { workspace = true }
 scraper = { workspace = true }

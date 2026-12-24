@@ -11,6 +11,18 @@ For Gmail-over-IMAP, mxr detects Gmail's All Mail folder (`\\All`, `[Gmail]/All 
 
 Later delta syncs stay bounded too. On non-Gmail IMAP accounts, a newly discovered non-empty folder hands off to the same newest-first 500-message backfill instead of loading the whole folder in one delta. Across all folders, each delta sync shares a 500-message page budget and fetches message bodies in 100-UID chunks. `CONDSTORE` (`CHANGEDSINCE`) walks and known-`UIDNEXT` new-mail bursts discover UIDs in windows of up to 32,000 UIDs, while `QRESYNC` paginates the changed UID set returned by `SELECT (QRESYNC)` across ticks. Folders whose `SELECT` reply omits `UIDNEXT` use `UID SEARCH ALL` to discover existing UIDs and then fetch only unsynced message bodies in bounded pages instead of fetching the entire folder at once.
 
+## Find the server settings
+
+You usually need only your email address and password. The web, desktop and terminal setup look up the servers when you enter the address. To see what mxr finds without adding an account:
+
+```bash
+mxr accounts discover you@example.com
+```
+
+mxr knows the common providers. For other domains it checks DNS, settings published by the domain, and Mozilla's Thunderbird settings database. It sends only the domain, never your address. If it finds nothing, use the servers your provider lists.
+
+`mxr accounts add imap` uses the same lookup when you leave out `--imap-host`.
+
 ## Add an IMAP/SMTP account
 
 The shortest path is `mxr accounts add`. It writes the config entry, stores the password on disk in `secrets.toml`, and runs an authentication round-trip before saving anything:

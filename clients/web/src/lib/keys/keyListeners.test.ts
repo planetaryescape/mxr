@@ -205,7 +205,7 @@ const ALLOWED = {
     rule: "arrow-key widget",
     why: "the wrapped dashboard's arrows step the cards",
   },
-  "features/onboarding/OnboardingRoute.tsx": {
+  "features/onboarding/ProviderPicker.tsx": {
     rule: "arrow-key widget",
     why: "the provider tiles' arrows, Home and End",
   },

@@ -243,6 +243,7 @@ fn platform_router() -> Router<AppState> {
         .route("/rules/delete", post(delete_rule))
         .route("/accounts", get(accounts))
         .route("/accounts/test", post(test_account))
+        .route("/accounts/discover", post(discover_account_settings))
         .route("/accounts/upsert", post(upsert_account))
         .route("/accounts/default", post(set_default_account))
         .route("/auth/sessions/start", post(start_auth_session))

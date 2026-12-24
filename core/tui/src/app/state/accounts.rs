@@ -156,6 +156,7 @@ pub struct AccountsState {
     pub pending_set_default: Option<String>,
     pub pending_auth_session_account: Option<mxr_sdk::types::AccountConfigData>,
     pub pending_repair: Option<mxr_sdk::types::AccountConfigData>,
+    pub pending_discovery: Option<String>,
     pub pending_switch: bool,
     pub pending_identity: Option<(String, mxr_core::AccountColor, String, bool)>,
 }

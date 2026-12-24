@@ -74,9 +74,11 @@ service, the service daemon stops that client-started daemon and takes over.
 With `MXR_KEYCHAIN=off`, IMAP/SMTP passwords must be in the active config
 directory's `secrets.toml` file, protected with mode `0600`. Gmail and Outlook
 OAuth store their token caches in private `0600` files in the active token
-directory (default `$MXR_DATA_DIR/tokens`, or `MXR_TOKEN_DIR` when set), and
-`MXR_KEYCHAIN=off` also skips Gmail's one-time keychain migration read. After a
-sync attempt, run
+directory (default `$MXR_DATA_DIR/tokens`, or `MXR_TOKEN_DIR` when set).
+`MXR_KEYCHAIN=off` keeps the Gmail files as plain text, because the encryption
+key needs a secret store, and it skips Gmail's one-time keychain migration read.
+Use full-disk encryption on such a host. If you copy encrypted Gmail token files
+from a desktop, sign in again on the server. After a sync attempt, run
 `mxr doctor --format json`; an observed missing IMAP sync credential identifies
 the account and gives disk-secret or keychain remediation without printing a
 secret or endpoint URL. Doctor does not aggregate SMTP send failures yet.

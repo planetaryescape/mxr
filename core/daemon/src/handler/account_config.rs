@@ -901,7 +901,7 @@ pub(super) async fn authorize_account_config(
     let auth_result = if reauthorize {
         auth.interactive_auth().await
     } else {
-        match auth.load_existing().await {
+        match auth.load_usable().await {
             Ok(()) => Ok(()),
             Err(_) => auth.interactive_auth().await,
         }
@@ -975,7 +975,7 @@ pub(super) async fn test_account_config(account: AccountConfigData) -> AccountOp
                             client_secret,
                             token_ref,
                         );
-                        let auth_result = match gmail_auth.load_existing().await {
+                        let auth_result = match gmail_auth.load_usable().await {
                             Ok(()) => Ok("Existing OAuth token loaded.".to_string()),
                             Err(_) => gmail_auth.interactive_auth().await.map(|_| {
                                 "Browser authorization completed and token stored.".to_string()
@@ -1545,7 +1545,7 @@ pub(super) fn friendly_gmail_auth_error(raw: &str) -> String {
     }
     if lower.contains("invalid_scope") {
         return format!(
-            "{raw}\n\nGoogle rejected the requested scopes. Make sure the Gmail API is enabled for the project in https://console.cloud.google.com/apis/library/gmail.googleapis.com and the OAuth consent screen lists the gmail.readonly, gmail.modify, and gmail.labels scopes."
+            "{raw}\n\nGoogle rejected the requested scopes. Make sure the Gmail API is enabled for the project in https://console.cloud.google.com/apis/library/gmail.googleapis.com and the OAuth consent screen lists the gmail.modify scope."
         );
     }
     raw.to_string()

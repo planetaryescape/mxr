@@ -886,6 +886,9 @@ mod workflow_policy_tests {
             crate::Request::TestAccountConfig {
                 account: account.clone(),
             },
+            crate::Request::DiscoverAccountSettings {
+                email: "person@example.com".into(),
+            },
             crate::Request::RepairAccountConfig { account },
             crate::Request::DisableAccountConfig { key: "work".into() },
             crate::Request::RemoveAccountConfig {

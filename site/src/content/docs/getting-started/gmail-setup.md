@@ -5,55 +5,45 @@ description: Connect a Gmail account to mxr.
 
 mxr connects to Gmail through the Gmail API using OAuth.
 
-**Recommended path: bring your own Google OAuth client.** Create a free Google Cloud project once (about 3 minutes) and paste its Desktop-app Client ID and Client Secret into mxr. That keeps your quota and app access under your own Google Cloud project. While your Google Cloud app stays in External Testing mode, Google shows a testing warning and expires refresh tokens after 7 days; publish the app (or choose Internal in Google Workspace) for long-lived tokens.
+There are two ways to sign in:
 
-**Quick fallback: bundled client.** Official release builds may include mxr's bundled Google OAuth client when configured, so you can test Gmail without creating a Google Cloud project. If a build does not include bundled credentials, use your own Google OAuth client below. Because mxr does not pay for Google's annual third-party CASA audit, Google displays a **"Google hasn't verified this app"** warning when you use the bundled client. To proceed with the bundled client:
+- **Sign in with Google.** Official release builds include mxr's own Google keys. This is the quickest way. Google shows a warning because it has not verified mxr yet.
+- **Use your own Google keys.** This takes a few minutes. It avoids the warning, and the quota and app access stay in your own Google project. Use it if Google blocks the first option.
 
-1. Click **Advanced** at the bottom-left of Google's warning screen.
-2. Click **Go to mxr (unsafe)**.
-3. Review the requested mail permissions and click **Continue**.
+## Sign in with Google
 
-Follow the steps below to set up your own Google OAuth client.
+1. In the web or desktop app, open **Set up your email**, enter your address and select **Sign in with Google**.
+2. When Google says it hasn't verified this app, select **Advanced**, then **Go to mxr (unsafe)**.
+3. Allow access to your mail and select **Continue**. mxr saves the account and starts the first sync.
 
-## Create your Google Cloud project
+From the CLI, run `mxr accounts add gmail` and keep the bundled credential source.
 
-### 1. Create the project
+## Create your own Google keys
 
-1. Open [Google Cloud Console](https://console.cloud.google.com).
-2. Create a new project (e.g., "mxr-email").
+Google's **personal** app mode makes a project and keys in one step. These apps need no verification, show no warning and keep you signed in. Only the Google account that creates the keys can use them, so sign in with the mailbox you want to connect.
 
-### 2. Enable the Gmail API
+1. Open [Google's personal app page](https://console.cloud.google.com/auth/overview/personal).
+2. Choose **Desktop app**, accept the terms and select **Continue**.
+3. Copy the **Client ID** and **Client Secret**. Google shows the secret only once.
+4. Open the [Gmail API page](https://console.cloud.google.com/apis/library/gmail.googleapis.com), check that your new project is selected, and select **Enable**.
 
 :::caution
-This step is required. If you skip it, mxr will show a sync error when it tries to fetch your email.
+If you skip step 4, sign-in works but mxr shows a sync error when it tries to fetch your mail.
 :::
 
-1. In your new project, go to **APIs & Services > Library**.
-2. Search for **Gmail API**.
-3. Click **Enable**.
+In the app, open **Google blocks the sign-in? Use your own Google keys**, paste both keys and select **Sign in with these keys**.
 
-### 3. Configure the OAuth consent screen
+### Share one set of keys between several accounts
 
-1. Go to **APIs & Services > OAuth consent screen**.
-2. Select **External** user type (unless you have a Google Workspace org).
-3. Fill in the required fields (app name, user support email, developer contact).
-4. On the **Scopes** page, add:
-   - `https://www.googleapis.com/auth/gmail.readonly`
-   - `https://www.googleapis.com/auth/gmail.modify`
-   - `https://www.googleapis.com/auth/gmail.labels`
+A personal app works for one Google account. To connect several mailboxes with the same keys, create a standard project:
 
-mxr does not request `gmail.send` as a separate scope today; Gmail API sends use the authorized Gmail client under the `gmail.modify` grant.
-5. On the **Test users** page, add your own Gmail address.
-6. Click **Save and Continue** through to the end.
+1. Create a project in [Google Cloud Console](https://console.cloud.google.com) and enable the Gmail API.
+2. Configure the OAuth consent screen. Choose **Internal** for a Google Workspace organization, or **External** for other accounts.
+3. Add the scope `https://www.googleapis.com/auth/gmail.modify`. mxr requests no other Gmail scope, and it covers sending.
+4. For an External app, add each mailbox as a test user.
+5. Create an OAuth client ID with the application type **Desktop app**, then copy the Client ID and Client Secret.
 
-Your app will be in "Testing" mode. This is fine — it means only the test users you added can authorize. You don't need to publish or verify the app for personal use.
-
-### 4. Create OAuth credentials
-
-1. Go to **APIs & Services > Credentials**.
-2. Click **Create Credentials > OAuth client ID**.
-3. Select **Desktop app** as the application type.
-4. Copy the **Client ID** and **Client Secret**. You'll need both in the next step.
+An External app in Testing mode shows a warning and signs you out every 7 days. Publish the app to stop the 7-day limit.
 
 ## Connect your Gmail account
 
@@ -85,19 +75,6 @@ mxr sync
 6. Press `t` to test the connection.
 7. Press `s` to save.
 
-## Bundled credentials fallback
-
-If you explicitly accept Google's unverified-app warning, you can try the bundled client in a release build:
-
-```bash
-mxr accounts add gmail
-# Select "bundled" when prompted for credential source, or omit --gmail-bundled=false.
-# Browser opens — Google may require Advanced > Go to mxr (unsafe).
-# Complete authorization.
-```
-
-Use this for small-scale testing only. To switch later, re-run `mxr accounts add gmail` with `--gmail-bundled=false`; mxr replaces the account config after authorization succeeds.
-
 ## Archived mail and Gmail over IMAP
 
 The Gmail API path syncs Gmail labels directly. If you connect Gmail through the generic IMAP adapter instead, mxr detects Gmail's IMAP extension and syncs canonical `[Gmail]/All Mail` / `\\All` when available. Gmail archives messages by removing `INBOX`, so syncing All Mail keeps archived messages visible in mxr search and All Mail views.
@@ -126,7 +103,7 @@ mxr accounts add gmail --account-name personal --email you@gmail.com
 
 The bundled Gmail OAuth client may be configured as a Desktop-app type, which Google does **not** allow for device flow. If you see `invalid_request: device_id` from Google, drop down to one of:
 
-- **Bring your own credentials** of OAuth client type *TV and Limited Input devices* (see [Create your Google Cloud project](#create-your-google-cloud-project)) — this gives you a stable custom client that supports device flow.
+- **Bring your own credentials** of OAuth client type *TV and Limited Input devices* (see [Share one set of keys](#share-one-set-of-keys-between-several-accounts)) — this gives you a stable custom client that supports device flow.
 - **IMAP + app password** — the simplest SSH-friendly path:
 
   ```bash
@@ -152,11 +129,11 @@ Your Client ID or Client Secret is wrong. Double-check you copied them correctly
 
 ### "Access blocked: mxr has not completed the Google verification process"
 
-This is Google's unverified-app warning, usually from the bundled fallback client. Use your own OAuth client (`--gmail-bundled=false`) for the official v1 path.
+Google blocked mxr's own keys for your account. [Create your own Google keys](#create-your-own-google-keys) and use those.
 
 ### "This app is blocked" (no Advanced option)
 
-Your OAuth consent screen may not have your email as a test user. Go to **OAuth consent screen > Test users** and add your Gmail address.
+If you use a standard External project, add your address under **Test users** on the OAuth consent screen. If you use a personal app, sign in with the Google account that created it. A Google Workspace administrator can also block apps; ask them to allow mxr.
 
 ### Test passes but sync doesn't start
 

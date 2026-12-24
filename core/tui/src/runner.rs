@@ -2253,6 +2253,20 @@ pub async fn run() -> anyhow::Result<()> {
             }
         }
 
+        if let Some(email) = app.accounts.pending_discovery.take() {
+            let bg = bg.clone();
+            let _ = submit_task(&queued, async move {
+                let result = ipc_call(
+                    &bg,
+                    ops::DiscoverAccountSettings {
+                        email: email.clone(),
+                    },
+                )
+                .await;
+                AsyncResult::AccountDiscovery { email, result }
+            });
+        }
+
         if let Some(account) = app.accounts.pending_test.take() {
             let bg = bg.clone();
             let _ = submit_task(&queued, async move {
@@ -3692,6 +3706,9 @@ pub async fn run() -> anyhow::Result<()> {
                                 "Account Operation Failed",
                                 format!("The account test or save request failed.\n\n{e}"),
                             ));
+                        }
+                        AsyncResult::AccountDiscovery { email, result } => {
+                            app.apply_account_discovery(&email, result);
                         }
                         AsyncResult::AuthSession(session) => {
                             use mxr_sdk::types::AuthSessionStateData;

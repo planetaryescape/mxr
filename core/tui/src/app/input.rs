@@ -2701,10 +2701,12 @@ impl App {
             return match (key.code, key.modifiers) {
                 (KeyCode::Esc | KeyCode::Enter, _) => {
                     self.accounts.page.form.editing_field = false;
+                    self.queue_account_discovery();
                     None
                 }
                 (KeyCode::Tab, _) => {
                     self.accounts.page.form.editing_field = false;
+                    self.queue_account_discovery();
                     self.accounts.page.form.active_field = (self.accounts.page.form.active_field
                         + 1)
                         % self.account_form_field_count();
@@ -2715,6 +2717,7 @@ impl App {
                 }
                 (KeyCode::BackTab, _) => {
                     self.accounts.page.form.editing_field = false;
+                    self.queue_account_discovery();
                     self.accounts.page.form.active_field =
                         self.accounts.page.form.active_field.saturating_sub(1);
                     self.accounts.page.form.field_cursor =

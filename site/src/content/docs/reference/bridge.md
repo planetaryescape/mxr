@@ -712,6 +712,7 @@ without an active inbox.
 |--------|------|---------|
 | `GET` | `/platform/accounts` | Runtime inventory (with health) |
 | `GET` | `/platform/accounts/config` | Config-backed account list |
+| `POST` | `/platform/accounts/discover` | `{email}` find the provider and mail servers for an address |
 | `POST` | `/platform/accounts/test` | Test credentials |
 | `POST` | `/platform/accounts/upsert` | Add / update an account |
 | `POST` | `/platform/accounts/authorize` | `{account, reauthorize}` — `AuthorizeAccountConfig` (OAuth / credential handoff) |

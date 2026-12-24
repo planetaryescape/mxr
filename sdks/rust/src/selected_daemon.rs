@@ -346,6 +346,7 @@ pub(crate) fn requires_local_account_setup(request: &Request) -> bool {
             | Request::SetAccountIdentity { .. }
             | Request::SetDefaultAccount { .. }
             | Request::TestAccountConfig { .. }
+            | Request::DiscoverAccountSettings { .. }
             | Request::DisableAccountConfig { .. }
             | Request::RemoveAccountConfig { .. }
             | Request::RepairAccountConfig { .. }

@@ -1,11 +1,14 @@
-//! `TokenStorage` impl that persists yup-oauth2 token caches in a private
-//! file on disk. The OS keychain (Keychain Access on macOS, Secret Service on
-//! Linux) is read only when that file is missing, to migrate a cache an older
-//! build kept there. `MXR_KEYCHAIN=off` skips that read.
+//! `TokenStorage` impl that persists yup-oauth2 token caches in a private,
+//! encrypted file on disk. The key is in the OS secret store (see
+//! `token_encryption`). Without a secret store, or with `MXR_KEYCHAIN=off`, the file
+//! stays plain text and only its `0600` mode protects it.
 //!
-//! Format: `[ { "scopes": [...], "token": <TokenInfo> }, ... ]` — same JSON
-//! shape as yup-oauth2's `DiskStorage` so a cache migrated from the keychain
-//! or the legacy disk path is a straight read-write.
+//! When the file is missing, a cache that an older build kept in the OS
+//! keychain is copied to it.
+//!
+//! The encrypted text is `[ { "scopes": [...], "token": <TokenInfo> }, ... ]`,
+//! the JSON shape of yup-oauth2's `DiskStorage`. A plain file in that shape is
+//! encrypted when it is loaded.
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -14,6 +17,8 @@ use std::sync::{Arc, Mutex};
 use yup_oauth2::storage::{TokenInfo, TokenStorage, TokenStorageError};
 
 use crate::token_cache_file;
+use crate::token_cipher::{seal, SealedTokens};
+use crate::token_encryption::{read_or_create, SystemTokenKeyStore, TokenKeyError, TokenKeyStore};
 
 pub(crate) const KEYCHAIN_SERVICE: &str = "mxr-gmail-oauth";
 
@@ -74,17 +79,48 @@ struct StoredToken {
 #[derive(Clone)]
 pub(crate) struct DiskTokenStorage {
     path: PathBuf,
+    token_ref: String,
     cache: Arc<Mutex<Vec<StoredToken>>>,
+    locked: Arc<Mutex<Option<String>>>,
+    keys: Arc<dyn TokenKeyStore>,
+}
+
+#[derive(Default)]
+struct LoadedTokens {
+    tokens: Vec<StoredToken>,
+    locked: Option<String>,
+}
+
+impl LoadedTokens {
+    fn ready(tokens: Vec<StoredToken>) -> Self {
+        Self {
+            tokens,
+            locked: None,
+        }
+    }
 }
 
 impl DiskTokenStorage {
     pub(crate) fn new_with_service(token_ref: &str, path: PathBuf, keychain_service: &str) -> Self {
-        let cache = load_initial(token_ref, &path, || {
+        let keys = Arc::new(SystemTokenKeyStore::new(keychain_service));
+        Self::open(token_ref, path, keys, || {
             read_keychain_token_cache(keychain_service, token_ref)
-        });
+        })
+    }
+
+    fn open(
+        token_ref: &str,
+        path: PathBuf,
+        keys: Arc<dyn TokenKeyStore>,
+        read_keychain: impl FnOnce() -> Result<String, KeychainTokenCacheError>,
+    ) -> Self {
+        let loaded = load_initial(token_ref, &path, keys.as_ref(), read_keychain);
         Self {
             path,
-            cache: Arc::new(Mutex::new(cache)),
+            token_ref: token_ref.to_string(),
+            cache: Arc::new(Mutex::new(loaded.tokens)),
+            locked: Arc::new(Mutex::new(loaded.locked)),
+            keys,
         }
     }
 
@@ -92,12 +128,64 @@ impl DiskTokenStorage {
         self.cache.lock().map_or(true, |cache| cache.is_empty())
     }
 
+    pub(crate) fn is_locked(&self) -> bool {
+        self.locked.lock().is_ok_and(|locked| locked.is_some())
+    }
+
+    pub(crate) fn unlock(&self) -> Result<(), String> {
+        let mut cache = self
+            .cache
+            .lock()
+            .map_err(|_| "token cache mutex poisoned".to_string())?;
+        let mut locked = self
+            .locked
+            .lock()
+            .map_err(|_| "token lock state poisoned".to_string())?;
+        if locked.is_none() {
+            return Ok(());
+        }
+        let loaded = read_disk_token_cache(&self.token_ref, &self.path, self.keys.as_ref())
+            .unwrap_or_default();
+        *locked = loaded.locked;
+        if let Some(reason) = locked.as_ref() {
+            return Err(reason.clone());
+        }
+        *cache = loaded.tokens;
+        Ok(())
+    }
+
     fn persist(&self, json: &str) -> std::io::Result<()> {
-        token_cache_file::write(&self.path, json)
+        write_token_cache(&self.path, json, self.keys.as_ref())?;
+        if let Ok(mut locked) = self.locked.lock() {
+            *locked = None;
+        }
+        Ok(())
     }
 }
 
-fn keychain_disabled() -> bool {
+fn write_token_cache(
+    path: &std::path::Path,
+    json: &str,
+    keys: &dyn TokenKeyStore,
+) -> std::io::Result<()> {
+    match read_or_create(keys) {
+        Ok(key) => token_cache_file::write(path, &seal(&key, json)?),
+        Err(TokenKeyError::Disabled) => token_cache_file::write(path, json),
+        Err(error) => {
+            let encrypted =
+                std::fs::read(path).is_ok_and(|bytes| SealedTokens::parse(&bytes).is_some());
+            if encrypted {
+                return Err(std::io::Error::other(format!(
+                    "{error}. Unlock it and try again"
+                )));
+            }
+            tracing::warn!(%error, "saving the OAuth token cache without encryption");
+            token_cache_file::write(path, json)
+        }
+    }
+}
+
+pub(crate) fn keychain_disabled() -> bool {
     std::env::var("MXR_KEYCHAIN").is_ok_and(|value| value.eq_ignore_ascii_case("off"))
 }
 
@@ -186,23 +274,24 @@ fn log_keychain_read_error(token_ref: &str, error: &KeychainTokenCacheError) {
 fn load_initial(
     token_ref: &str,
     path: &std::path::Path,
+    keys: &dyn TokenKeyStore,
     read_keychain: impl FnOnce() -> Result<String, KeychainTokenCacheError>,
-) -> Vec<StoredToken> {
-    if let Some(cached) = read_disk_token_cache(token_ref, path) {
-        return cached;
+) -> LoadedTokens {
+    if let Some(loaded) = read_disk_token_cache(token_ref, path, keys) {
+        return loaded;
     }
     let payload = match read_keychain() {
         Ok(payload) => payload,
         Err(error) => {
             log_keychain_read_error(token_ref, &error);
-            return Vec::new();
+            return LoadedTokens::default();
         }
     };
     let Ok(parsed) = serde_json::from_str::<Vec<StoredToken>>(&payload) else {
         tracing::warn!(token_ref = %token_ref, "keychain OAuth token cache is not valid JSON; ignoring it");
-        return Vec::new();
+        return LoadedTokens::default();
     };
-    match token_cache_file::write(path, &payload) {
+    match write_token_cache(path, &payload, keys) {
         Ok(()) => tracing::info!(
             token_ref = %token_ref,
             "copied OAuth token cache from keychain to disk"
@@ -213,25 +302,84 @@ fn load_initial(
             "could not copy OAuth token cache from keychain to disk"
         ),
     }
-    parsed
+    LoadedTokens::ready(parsed)
 }
 
 /// `None` only when the file does not exist. An unreadable or malformed file
-/// loads as an empty cache, so the keychain never replaces it.
-fn read_disk_token_cache(token_ref: &str, path: &std::path::Path) -> Option<Vec<StoredToken>> {
+/// loads as an empty cache, so the keychain never replaces it. A file whose key
+/// is gone also loads as empty, and the account asks for a new sign-in.
+fn read_disk_token_cache(
+    token_ref: &str,
+    path: &std::path::Path,
+    keys: &dyn TokenKeyStore,
+) -> Option<LoadedTokens> {
     let bytes = match std::fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
         Err(error) => {
             tracing::warn!(token_ref = %token_ref, error = %error, "could not read OAuth token cache file");
-            return Some(Vec::new());
+            return Some(LoadedTokens::default());
         }
     };
+    if let Some(sealed) = SealedTokens::parse(&bytes) {
+        return Some(open_sealed(token_ref, &sealed, keys));
+    }
     match serde_json::from_slice::<Vec<StoredToken>>(&bytes) {
-        Ok(cached) => Some(cached),
+        Ok(tokens) => {
+            encrypt_plain_file(token_ref, path, &bytes, keys);
+            Some(LoadedTokens::ready(tokens))
+        }
         Err(error) => {
             tracing::warn!(token_ref = %token_ref, error = %error, "OAuth token cache file is not valid JSON");
-            Some(Vec::new())
+            Some(LoadedTokens::default())
+        }
+    }
+}
+
+fn open_sealed(token_ref: &str, sealed: &SealedTokens, keys: &dyn TokenKeyStore) -> LoadedTokens {
+    let key = match keys.read() {
+        Ok(key) => key,
+        Err(TokenKeyError::Unavailable(reason)) => {
+            let error = TokenKeyError::Unavailable(reason).to_string();
+            tracing::warn!(token_ref = %token_ref, %error, "cannot open the saved sign-in yet");
+            return LoadedTokens {
+                tokens: Vec::new(),
+                locked: Some(error),
+            };
+        }
+        Err(error) => {
+            tracing::warn!(token_ref = %token_ref, %error, "cannot open the saved sign-in; sign in again");
+            return LoadedTokens::default();
+        }
+    };
+    let tokens = sealed
+        .open(&key)
+        .and_then(|plain| serde_json::from_slice(&plain).ok());
+    if tokens.is_none() {
+        tracing::warn!(token_ref = %token_ref, "the saved sign-in does not match its key; sign in again");
+    }
+    LoadedTokens::ready(tokens.unwrap_or_default())
+}
+
+fn encrypt_plain_file(
+    token_ref: &str,
+    path: &std::path::Path,
+    bytes: &[u8],
+    keys: &dyn TokenKeyStore,
+) {
+    let result = match read_or_create(keys) {
+        Ok(key) => String::from_utf8(bytes.to_vec())
+            .map_err(std::io::Error::other)
+            .and_then(|json| seal(&key, &json))
+            .and_then(|sealed| token_cache_file::write(path, &sealed))
+            .map_err(|error| error.to_string()),
+        Err(TokenKeyError::Disabled) => return,
+        Err(error) => Err(error.to_string()),
+    };
+    match result {
+        Ok(()) => tracing::info!(token_ref = %token_ref, "encrypted the OAuth token cache file"),
+        Err(error) => {
+            tracing::warn!(token_ref = %token_ref, %error, "the OAuth token cache file stays unencrypted");
         }
     }
 }
@@ -248,9 +396,15 @@ impl TokenStorage for DiskTokenStorage {
     async fn get(&self, scopes: &[&str]) -> Option<TokenInfo> {
         let target = normalize_scopes(scopes);
         let cache = self.cache.lock().ok()?;
+        let covers = |stored: &&StoredToken| {
+            target
+                .iter()
+                .all(|scope| stored.scopes.iter().any(|granted| granted == scope))
+        };
         cache
             .iter()
             .find(|stored| normalize_scopes_owned(&stored.scopes) == target)
+            .or_else(|| cache.iter().find(covers))
             .map(|stored| stored.token.clone())
     }
 }
@@ -299,7 +453,40 @@ mod tests {
     )]
 
     use super::*;
+    use crate::token_encryption::test_store::FakeKeyStore;
     use tempfile::tempdir;
+
+    fn no_store() -> Arc<FakeKeyStore> {
+        FakeKeyStore::failing(TokenKeyError::Disabled)
+    }
+
+    fn new_store() -> Arc<FakeKeyStore> {
+        FakeKeyStore::failing(TokenKeyError::Missing)
+    }
+
+    fn locked_store() -> TokenKeyError {
+        TokenKeyError::Unavailable("synthetic lock".into())
+    }
+
+    fn open_file(path: &std::path::Path, keys: &Arc<FakeKeyStore>) -> DiskTokenStorage {
+        DiskTokenStorage::open("synthetic", path.to_path_buf(), keys.clone(), || {
+            Err(KeychainTokenCacheError::not_found("none"))
+        })
+    }
+
+    fn with_tokens(tokens: Vec<StoredToken>) -> DiskTokenStorage {
+        DiskTokenStorage {
+            path: PathBuf::from("unused.json"),
+            token_ref: "synthetic".into(),
+            cache: Arc::new(Mutex::new(tokens)),
+            locked: Arc::default(),
+            keys: no_store(),
+        }
+    }
+
+    async fn saved_access(storage: &DiskTokenStorage) -> Option<String> {
+        storage.get(&["synthetic-scope"]).await?.access_token
+    }
 
     fn fake_token(value: &str) -> TokenInfo {
         TokenInfo {
@@ -316,11 +503,14 @@ mod tests {
         let path = temp.path().join("tokens.json");
         std::fs::write(&path, token_cache_json("disk-access")).unwrap();
 
-        let loaded = load_initial("synthetic", &path, || {
+        let loaded = load_initial("synthetic", &path, no_store().as_ref(), || {
             panic!("the keychain must not be read when the disk cache exists")
         });
 
-        assert_eq!(loaded[0].token.access_token.as_deref(), Some("disk-access"));
+        assert_eq!(
+            loaded.tokens[0].token.access_token.as_deref(),
+            Some("disk-access")
+        );
     }
 
     #[test]
@@ -328,17 +518,17 @@ mod tests {
         let temp = tempdir().unwrap();
         let path = temp.path().join("tokens.json");
 
-        let loaded = load_initial("synthetic", &path, || {
+        let loaded = load_initial("synthetic", &path, no_store().as_ref(), || {
             Ok(token_cache_json("keychain-access"))
         });
 
         assert_eq!(
-            loaded[0].token.access_token.as_deref(),
+            loaded.tokens[0].token.access_token.as_deref(),
             Some("keychain-access")
         );
-        let on_disk = read_disk_token_cache("synthetic", &path).unwrap();
+        let on_disk = read_disk_token_cache("synthetic", &path, no_store().as_ref()).unwrap();
         assert_eq!(
-            on_disk[0].token.access_token.as_deref(),
+            on_disk.tokens[0].token.access_token.as_deref(),
             Some("keychain-access")
         );
     }
@@ -348,11 +538,11 @@ mod tests {
         let temp = tempdir().unwrap();
         let path = temp.path().join("tokens.json");
 
-        let loaded = load_initial("synthetic", &path, || {
+        let loaded = load_initial("synthetic", &path, no_store().as_ref(), || {
             Err(KeychainTokenCacheError::access("errSecAuthFailed"))
         });
 
-        assert!(loaded.is_empty());
+        assert!(loaded.tokens.is_empty());
         assert!(!path.exists());
     }
 
@@ -362,11 +552,11 @@ mod tests {
         let path = temp.path().join("tokens.json");
         std::fs::write(&path, "not json").unwrap();
 
-        let loaded = load_initial("synthetic", &path, || {
+        let loaded = load_initial("synthetic", &path, no_store().as_ref(), || {
             panic!("the keychain must not be read when a disk cache file exists")
         });
 
-        assert!(loaded.is_empty());
+        assert!(loaded.tokens.is_empty());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "not json");
     }
 
@@ -388,8 +578,11 @@ mod tests {
             });
 
         assert!(result.is_err());
-        let loaded = read_disk_token_cache("synthetic", &path).unwrap();
-        assert_eq!(loaded[0].token.access_token.as_deref(), Some("old-access"));
+        let loaded = read_disk_token_cache("synthetic", &path, no_store().as_ref()).unwrap();
+        assert_eq!(
+            loaded.tokens[0].token.access_token.as_deref(),
+            Some("old-access")
+        );
         assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 1);
     }
 
@@ -401,6 +594,128 @@ mod tests {
         .unwrap()
     }
 
+    #[tokio::test]
+    async fn a_new_sign_in_is_encrypted_and_opens_again() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("tokens.json");
+        let keys = new_store();
+
+        let storage = open_file(&path, &keys);
+        storage
+            .set(&["synthetic-scope"], fake_token("new-access"))
+            .await
+            .unwrap();
+
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert!(!on_disk.contains("new-access"));
+        assert_eq!(
+            saved_access(&open_file(&path, &keys)).await.as_deref(),
+            Some("new-access")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_plain_file_is_encrypted_when_it_is_loaded() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("tokens.json");
+        std::fs::write(&path, token_cache_json("old-access")).unwrap();
+        let keys = new_store();
+
+        let storage = open_file(&path, &keys);
+
+        assert_eq!(saved_access(&storage).await.as_deref(), Some("old-access"));
+        assert!(!std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("old-access"));
+        assert_eq!(
+            saved_access(&open_file(&path, &keys)).await.as_deref(),
+            Some("old-access")
+        );
+    }
+
+    #[test]
+    fn a_keychain_cache_is_copied_to_an_encrypted_file() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("tokens.json");
+        let loaded = load_initial("synthetic", &path, new_store().as_ref(), || {
+            Ok(token_cache_json("keychain-access"))
+        });
+        assert_eq!(loaded.tokens.len(), 1);
+        assert!(SealedTokens::parse(&std::fs::read(&path).unwrap()).is_some());
+    }
+
+    #[tokio::test]
+    async fn a_locked_store_keeps_the_sign_in_and_recovers_without_a_restart() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("tokens.json");
+        let keys = new_store();
+        open_file(&path, &keys)
+            .set(&["synthetic-scope"], fake_token("kept"))
+            .await
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let key = keys.read();
+
+        keys.replace(Err(locked_store()));
+        let storage = open_file(&path, &keys);
+        assert!(storage.is_locked());
+        assert!(storage.unlock().unwrap_err().contains("synthetic lock"));
+        assert!(storage
+            .set(&["synthetic-scope"], fake_token("other"))
+            .await
+            .is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        keys.replace(key);
+        storage.unlock().unwrap();
+        assert!(!storage.is_locked());
+        assert_eq!(saved_access(&storage).await.as_deref(), Some("kept"));
+    }
+
+    #[tokio::test]
+    async fn a_lost_key_asks_for_a_new_sign_in_and_then_works() {
+        let temp = tempdir().unwrap();
+        let path = temp.path().join("tokens.json");
+        open_file(&path, &new_store())
+            .set(&["synthetic-scope"], fake_token("lost"))
+            .await
+            .unwrap();
+
+        let keys = new_store();
+        let storage = open_file(&path, &keys);
+        assert!(storage.is_empty());
+        assert!(!storage.is_locked());
+
+        storage
+            .set(&["synthetic-scope"], fake_token("again"))
+            .await
+            .unwrap();
+        assert_eq!(
+            saved_access(&open_file(&path, &keys)).await.as_deref(),
+            Some("again")
+        );
+    }
+
+    #[tokio::test]
+    async fn without_a_secret_store_the_file_stays_plain_and_usable() {
+        for error in [TokenKeyError::Disabled, locked_store()] {
+            let temp = tempdir().unwrap();
+            let path = temp.path().join("tokens.json");
+            let keys = FakeKeyStore::failing(error);
+            open_file(&path, &keys)
+                .set(&["synthetic-scope"], fake_token("plain-access"))
+                .await
+                .unwrap();
+            assert!(std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("plain-access"));
+            assert_eq!(
+                saved_access(&open_file(&path, &keys)).await.as_deref(),
+                Some("plain-access")
+            );
+        }
+    }
+
     /// Regression: yup-oauth2's storage layer always passes scopes
     /// sorted+deduped, but the legacy on-disk DiskStorage wrote them in their
     /// original order (typically the order the SDK declared them, which is
@@ -410,19 +725,14 @@ mod tests {
     /// interactive-auth flow on the next access — hanging the daemon.
     #[tokio::test]
     async fn get_matches_when_stored_scopes_are_in_a_different_order() {
-        let temp = tempdir().unwrap();
-        let path = temp.path().join("missing.json");
-        let storage = DiskTokenStorage {
-            path,
-            cache: Arc::new(Mutex::new(vec![StoredToken {
-                scopes: vec![
-                    "https://www.googleapis.com/auth/gmail.readonly".to_string(),
-                    "https://www.googleapis.com/auth/gmail.modify".to_string(),
-                    "https://www.googleapis.com/auth/gmail.labels".to_string(),
-                ],
-                token: fake_token("legacy-token"),
-            }])),
-        };
+        let storage = with_tokens(vec![StoredToken {
+            scopes: vec![
+                "https://www.googleapis.com/auth/gmail.readonly".to_string(),
+                "https://www.googleapis.com/auth/gmail.modify".to_string(),
+                "https://www.googleapis.com/auth/gmail.labels".to_string(),
+            ],
+            token: fake_token("legacy-token"),
+        }]);
 
         // yup-oauth2 always passes scopes sorted+deduped to TokenStorage::get.
         let sorted_scopes = [
@@ -437,6 +747,26 @@ mod tests {
             "stored unsorted scopes must still match a sorted lookup"
         );
         assert_eq!(token.unwrap().access_token.as_deref(), Some("legacy-token"));
+    }
+
+    #[tokio::test]
+    async fn a_wider_saved_grant_satisfies_the_single_scope() {
+        let storage = |scopes: &[&str]| {
+            with_tokens(vec![StoredToken {
+                scopes: scopes.iter().map(|scope| (*scope).to_string()).collect(),
+                token: fake_token("wide-token"),
+            }])
+        };
+        let wide = storage(&[
+            "https://www.googleapis.com/auth/gmail.readonly",
+            "https://www.googleapis.com/auth/gmail.modify",
+            "https://www.googleapis.com/auth/gmail.labels",
+        ]);
+        let found = wide.get(crate::auth::GMAIL_SCOPES).await.unwrap();
+        assert_eq!(found.access_token.as_deref(), Some("wide-token"));
+
+        let narrow = storage(&["https://www.googleapis.com/auth/gmail.readonly"]);
+        assert!(narrow.get(crate::auth::GMAIL_SCOPES).await.is_none());
     }
 
     #[test]

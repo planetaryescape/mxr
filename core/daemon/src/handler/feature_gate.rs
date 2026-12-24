@@ -341,6 +341,7 @@ pub(super) fn required_feature(req: &Request) -> Option<DaemonFeature> {
         | Request::UpsertAccountConfig { .. }
         | Request::SetDefaultAccount { .. }
         | Request::TestAccountConfig { .. }
+        | Request::DiscoverAccountSettings { .. }
         | Request::DisableAccountConfig { .. }
         | Request::RepairAccountConfig { .. }
         | Request::ListEvents { .. }

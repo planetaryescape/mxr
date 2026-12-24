@@ -3,10 +3,16 @@ import type { components } from "@/api/generated";
 
 export type AccountConfig = components["schemas"]["AccountConfigData"];
 
+export type AccountDiscovery = components["schemas"]["AccountDiscoveryData"];
+
 export type AuthSession = components["schemas"]["AuthSessionData"];
 
 export function fetchAccounts() {
   return mxr().get("/api/v1/platform/accounts");
+}
+
+export function discoverAccountSettings(email: string) {
+  return mxr().post("/api/v1/platform/accounts/discover", { body: { email } });
 }
 
 export function testAccount(account: AccountConfig) {
@@ -156,20 +162,24 @@ export function outlookWorkAccountConfig(email: string): AccountConfig {
   };
 }
 
-export function imapAccountConfig(input: {
+export interface ImapAccountInput {
   name: string;
   email: string;
   imapHost: string;
   imapPort: number;
+  imapTlsMode?: components["schemas"]["TlsMode"];
   imapMaxConnections: number;
   smtpHost: string;
   smtpPort: number;
+  smtpTlsMode?: components["schemas"]["TlsMode"];
   username: string;
-  imapUsername?: string;
-  smtpUsername?: string;
+  imapUsername: string;
+  smtpUsername: string;
   password: string;
-  smtpPassword?: string;
-}): AccountConfig {
+  smtpPassword: string;
+}
+
+export function imapAccountConfig(input: ImapAccountInput): AccountConfig {
   const imapUsername = input.imapUsername?.trim() || input.username;
   const smtpUsername = input.smtpUsername?.trim() || input.username;
   const separateSmtpPassword = Boolean(input.smtpPassword && input.smtpPassword.length > 0);
@@ -193,6 +203,7 @@ export function imapAccountConfig(input: {
       password: input.password,
       auth_required: true,
       use_tls: true,
+      tls_mode: input.imapTlsMode,
       max_connections: input.imapMaxConnections,
     },
     send: {
@@ -204,6 +215,7 @@ export function imapAccountConfig(input: {
       password: smtpPassword,
       auth_required: true,
       use_tls: true,
+      tls_mode: input.smtpTlsMode,
     },
   };
 }

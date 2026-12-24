@@ -10,6 +10,7 @@ Commands:
   add        Add an account
   show       Show account details
   test       Test account connectivity
+  discover   Find the provider and mail servers for an email address
   reauth     Re-authorize an OAuth account and keep cached mail
   repair     Re-save account passwords into mxr's local credential stores
   disable    Disable an account without deleting local cached mail

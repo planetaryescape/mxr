@@ -158,12 +158,12 @@ fn draw_attachments_section(mut v: ui.View<Msg>, doc: EmailDocument, width: f32,
             let meta = if sz.is_empty() { tag } else { "${tag} · ${sz}" }
             let open_lbl = if i == 0 && !narrow { "Open  ⇧O" } else { "Open" }
             let row_st = v.style(ui.Style {
-                bg: .Some(ui.Color.over_srgb(p.panel, p.text, 0.03))
+                bg: .Some(p.well)
                 border: .Some(p.border)
                 border_w: 1.0
-                radius: 8.0
+                radius: 9.0
                 corners: .Squircle
-                pad: ui.Insets.xy(10.0, 7.0)
+                pad: ui.Insets.xy(12.0, 8.0)
             })
             v.row_at("att", i, ui.Box { w: .Fill, align: .Center, gap: 9.0, style: row_st }) { mut v =>
                 v.canvas("clip", ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
@@ -298,24 +298,36 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
     let margin: f32 = if vp.w > 760.0 { 48.0 } else { 14.0 }
     let sheet_w = std.num.min<f32>(700.0, vp.w - margin * 2.0)
     let sheet_h = std.num.max<f32>(260.0, vp.h - margin * 2.0)
-    let sheet_st = v.style(ui.Style {
-        bg: .Some(p.panel)
-        border: .Some(p.border_strong)
-        border_w: 1.0
-        radius: 18.0
+    let shadow_st = v.style(ui.Style {
+        bg: .Some(if p.glass_enabled { p.bg.with_alpha(0.01) } else { p.glass_sheet })
+        radius: 20.0
         corners: .Squircle
         overlay: true
         blocks_input: true
-        shadow_blur: 40.0
-        shadow_dy: 16.0
-        shadow_alpha: 0.42
+        shadow_blur: 44.0
+        shadow_dy: 18.0
+        shadow_alpha: p.shadow_alpha
         fade_enter: true
         fade_exit: true
-        enter_dy: 18.0
+        enter_dy: 14.0
         transition: .Curve(ui.motion.MORPH.enter)
     })
-    let label_st = text_style(mut v, p.muted, 11.5, ui.FACE_SEMIBOLD)
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(p.glass_sheet)
+        border: .Some(if p.is_dark { p.glass_rim } else { p.border_strong })
+        border_w: 1.0
+        radius: 20.0
+        corners: .Squircle
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
+        frost: if p.glass_enabled { 0.85 } else { 0.0 }
+        clip_children: true
+        overlay: true
+        blocks_input: true
+    })
+    let label_st = text_style(mut v, p.secondary, 11.5, ui.FACE_SEMIBOLD)
     let title_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
+    let body_surface_st = v.style(ui.Style { bg: .Some(p.panel) })
     let done = s.is_item_done(item)
     let title_chars = (std.num.max<f32>(80.0, sheet_w - 260.0) / 7.4).to_u64()
     v.stack("reader", ui.Box { w: .Fill, h: .Fill, style: scrim_st }) { mut v =>
@@ -324,7 +336,8 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
         v.on_click(.CloseEmailSheet)
         v.decorative()
         v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.col("sheet", ui.Box { w: .Fixed { pt: sheet_w }, h: .Fixed { pt: sheet_h }, style: sheet_st }) { mut v =>
+            v.stack("sheet_wrap", ui.Box { w: .Fixed { pt: sheet_w }, h: .Fixed { pt: sheet_h }, style: shadow_st }) { mut v =>
+                v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
                 v.describe_dialog()
                 v.key(.Escape, ui.Mods {}, .CloseEmailSheet)
                 v.key(.Char { ch: 111u32 }, ui.Mods {}, .CloseEmailSheet)
@@ -363,14 +376,14 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
                     draw_button(mut v, "done", if done { "Reopen" } else { "Mark done" }, .Primary, .Fixed { pt: 104.0 }, true, p, .ToggleDone { index })
                     draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CloseEmailSheet)
                 }
-                draw_divider(mut v, "rule", p)
-                v.scroll("scroll_${item.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                draw_sheet_divider(mut v, "rule", p)
+                v.scroll("scroll_${item.id}", ui.Box { w: .Fill, h: .Fill, style: body_surface_st }) { mut v =>
                     v.col("page", ui.Box { w: .Fill, pad: ui.Insets.xy(28.0, 22.0) }) { mut v =>
                         draw_email(mut v, s, item, sheet_w - 56.0, true, p)
                     }
                 }
                 if vp.w > 760.0 {
-                    draw_divider(mut v, "foot_rule", p)
+                    draw_sheet_divider(mut v, "foot_rule", p)
                     v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
                         draw_key_hint(mut v, "J / K", "Scroll", p)
                         draw_key_hint(mut v, "⌃D / ⌃U", "Half page", p)
@@ -381,6 +394,7 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
                         draw_key_hint(mut v, "E", if done { "Reopen" } else { "Done" }, p)
                         draw_key_hint(mut v, "Esc", "Close", p)
                     }
+                }
                 }
             }
         }
@@ -399,24 +413,36 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
     let margin: f32 = if vp.w > 760.0 { 48.0 } else { 14.0 }
     let sheet_w = std.num.min<f32>(700.0, vp.w - margin * 2.0)
     let sheet_h = std.num.max<f32>(260.0, vp.h - margin * 2.0)
-    let sheet_st = v.style(ui.Style {
-        bg: .Some(p.panel)
-        border: .Some(p.border_strong)
-        border_w: 1.0
-        radius: 16.0
+    let shadow_st = v.style(ui.Style {
+        bg: .Some(if p.glass_enabled { p.bg.with_alpha(0.01) } else { p.glass_sheet })
+        radius: 20.0
         corners: .Squircle
         overlay: true
         blocks_input: true
-        shadow_blur: 40.0
-        shadow_dy: 16.0
-        shadow_alpha: 0.42
+        shadow_blur: 44.0
+        shadow_dy: 18.0
+        shadow_alpha: p.shadow_alpha
         fade_enter: true
         fade_exit: true
-        enter_dy: 18.0
+        enter_dy: 14.0
         transition: .Curve(ui.motion.MORPH.enter)
     })
-    let label_st = text_style(mut v, p.muted, 11.5, ui.FACE_SEMIBOLD)
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(p.glass_sheet)
+        border: .Some(if p.is_dark { p.glass_rim } else { p.border_strong })
+        border_w: 1.0
+        radius: 20.0
+        corners: .Squircle
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
+        frost: if p.glass_enabled { 0.85 } else { 0.0 }
+        clip_children: true
+        overlay: true
+        blocks_input: true
+    })
+    let label_st = text_style(mut v, p.secondary, 11.5, ui.FACE_SEMIBOLD)
     let title_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
+    let body_surface_st = v.style(ui.Style { bg: .Some(p.panel) })
     let title_chars = (std.num.max<f32>(80.0, sheet_w - 280.0) / 7.4).to_u64()
     v.stack("reader", ui.Box { w: .Fill, h: .Fill, style: scrim_st }) { mut v =>
         let clear_st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
@@ -424,7 +450,8 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
         v.on_click(.CloseEmailSheet)
         v.decorative()
         v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.col("sheet", ui.Box { w: .Fixed { pt: sheet_w }, h: .Fixed { pt: sheet_h }, style: sheet_st }) { mut v =>
+            v.stack("sheet_wrap", ui.Box { w: .Fixed { pt: sheet_w }, h: .Fixed { pt: sheet_h }, style: shadow_st }) { mut v =>
+                v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
                 v.describe_dialog()
                 v.key(.Escape, ui.Mods {}, .CloseEmailSheet)
                 v.key(.Char { ch: 111u32 }, ui.Mods {}, .CloseEmailSheet)
@@ -467,14 +494,14 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
                     draw_button(mut v, "add_todo", "Add to-do", .Plain, .Hug, true, p, .OpenAddTodoSheet)
                     draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CloseEmailSheet)
                 }
-                draw_divider(mut v, "rule", p)
-                v.scroll("scroll_${item.message_id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                draw_sheet_divider(mut v, "rule", p)
+                v.scroll("scroll_${item.message_id}", ui.Box { w: .Fill, h: .Fill, style: body_surface_st }) { mut v =>
                     v.col("page", ui.Box { w: .Fill, pad: ui.Insets.xy(28.0, 22.0) }) { mut v =>
                         draw_email_by_key(mut v, s, item.message_id, item.subject, sheet_w - 56.0, true, p)
                     }
                 }
                 if vp.w > 760.0 {
-                    draw_divider(mut v, "foot_rule", p)
+                    draw_sheet_divider(mut v, "foot_rule", p)
                     v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
                         draw_key_hint(mut v, "J / K", "Scroll", p)
                         draw_key_hint(mut v, "⌃D / ⌃U", "Half page", p)
@@ -484,6 +511,7 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
                         draw_key_hint(mut v, "[ / ]", "Prev, next", p)
                         draw_key_hint(mut v, "Esc", "Close", p)
                     }
+                }
                 }
             }
         }

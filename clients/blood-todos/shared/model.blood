@@ -52,7 +52,7 @@ pub fn HotkeySpec.default_for_os(is_mac: bool) -> HotkeySpec {
 }
 
 pub fn HotkeySpec.has_modifier(hk: HotkeySpec) -> bool {
-    hk.cmd || hk.shift || hk.opt || hk.ctrl
+    hk.cmd || hk.opt || hk.ctrl
 }
 
 pub fn HotkeySpec.to_mods(hk: HotkeySpec) -> ui.Mods {
@@ -571,6 +571,9 @@ pub enum Msg {
     CommandRunIndex { index: u64 }
     ToggleShortcuts
     OpenSettings
+    SelectSettingsTab { index: u64 }
+    SelectTheme { dark: bool }
+    PreviewSound
     ToggleHaptics
     ToggleFrostedSidebar
     StartRecordHotkey
@@ -657,6 +660,7 @@ pub struct AppState {
     pub hotkey_dirty: bool = true
     pub hotkey_status: str = ""
     pub recording_hotkey: bool = false
+    pub settings_tab: u64 = 0
     pub loading: bool = true
     pub in_flight: u64 = 0
     pub busy: bool = false

@@ -2,9 +2,9 @@ namespace todos_shared
 
 fn launcher_search_id(is_overlay: bool) -> ui.Id {
     if is_overlay {
-        ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame").child("top").child("search")
+        ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame_wrap").child("frame").child("top").child("search")
     } else {
-        ui.key("window_root").child("frame").child("top").child("search")
+        ui.key("window_root").child("frame_wrap").child("frame").child("top").child("search")
     }
 }
 
@@ -98,18 +98,33 @@ priv fn bind_launcher_keys(mut v: ui.View<Msg>, s: AppState) {
 }
 
 priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height: f32, is_overlay: bool, p: Palette) {
-    let frame_st = v.style(ui.Style {
-        bg: .Some(p.bg)
-        border: .Some(p.border_strong)
-        border_w: 1.0
-        radius: 14.0
+    let shadow_st = v.style(ui.Style {
+        bg: .Some(if p.glass_enabled { p.bg.with_alpha(0.01) } else { p.glass_sheet })
+        radius: 20.0
         corners: .Squircle
         overlay: is_overlay
         blocks_input: is_overlay
+        shadow_blur: 44.0
+        shadow_dy: 18.0
+        shadow_alpha: p.shadow_alpha
+    })
+    let frame_bg = if !is_overlay && s.is_macos && p.glass_enabled {
+        p.glass_sheet.with_alpha(if p.is_dark { 0.86 } else { 0.92 })
+    } else {
+        p.glass_sheet
+    }
+    let frame_st = v.style(ui.Style {
+        bg: .Some(frame_bg)
+        border: .Some(if p.is_dark { p.glass_rim } else { p.border_strong })
+        border_w: 1.0
+        radius: 20.0
+        corners: .Squircle
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
+        frost: if p.glass_enabled { 0.85 } else { 0.0 }
+        overlay: is_overlay
+        blocks_input: is_overlay
         clip_children: true
-        shadow_blur: 38.0
-        shadow_dy: 16.0
-        shadow_alpha: 0.48
     })
     let views: [SwitchItem; 2] = [
         SwitchItem {
@@ -125,10 +140,12 @@ priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height:
     ]
     let list_w = (width - 1.0) * 0.5
     let detail_w = std.num.max<f32>(280.0, width - list_w - 1.0)
-    let foot_st = v.style(ui.Style { bg: .Some(p.rail) })
+    let list_surface_st = v.style(ui.Style { bg: .Some(p.panel) })
+    let foot_st = v.style(ui.Style { bg: .Some(if p.glass_enabled { p.glass_well } else { p.rail }) })
     let sub_st = text_style(mut v, p.muted, 11.5, ui.FACE_TABULAR_MONO)
 
-    v.col("frame", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: frame_st }) { mut v =>
+    v.stack("frame_wrap", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, style: shadow_st }) { mut v =>
+        v.col("frame", ui.Box { w: .Fill, h: .Fill, style: frame_st }) { mut v =>
         v.row("top", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 }, align: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
             v.canvas("search_ic", ui.Size { w: 15.0, h: 15.0 }) { mut c, _time =>
                 let st = ui.canvas.StrokeStyle { width: 1.5, ink: p.muted, caps: ui.CAP_ROUND }
@@ -162,7 +179,7 @@ priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height:
             let visible = s.visible_important_indices()
             let selected = s.selected_important_index()
             v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                v.scroll("launcher_imp_scroll", ui.Box { w: .Fixed { pt: list_w }, h: .Fill }) { mut v =>
+                v.scroll("launcher_imp_scroll", ui.Box { w: .Fixed { pt: list_w }, h: .Fill, style: list_surface_st }) { mut v =>
                     draw_important_list(mut v, s, visible, selected, list_w, p)
                 }
                 if selected is .Some(index) {
@@ -176,7 +193,7 @@ priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height:
             let visible = s.visible_indices()
             let selected = s.selected_item_index()
             v.row("split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                v.scroll("launcher_todo_scroll", ui.Box { w: .Fixed { pt: list_w }, h: .Fill }) { mut v =>
+                v.scroll("launcher_todo_scroll", ui.Box { w: .Fixed { pt: list_w }, h: .Fill, style: list_surface_st }) { mut v =>
                     draw_list(mut v, s, visible, selected, list_w, p)
                 }
                 if selected is .Some(index) {
@@ -187,12 +204,22 @@ priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height:
                 }
             }
         }
-        draw_divider(mut v, "foot_rule", p)
+        draw_sheet_divider(mut v, "foot_rule", p)
         v.row("foot", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, align: .Center, gap: 12.0, pad: ui.Insets.xy(14.0, 0.0), style: foot_st }) { mut v =>
             let status_txt = if s.in_flight > 0 {
                 "Saving…"
             } else if s.view is .Important {
-                "${s.effective_important_total()} important"
+                if !s.important_loaded && !s.important_error.is_empty() {
+                    "Unable to sync"
+                } else if !s.important_loaded {
+                    "Loading…"
+                } else {
+                    "${s.effective_important_total()} important"
+                }
+            } else if !s.has_loaded && !s.load_error.is_empty() {
+                "Unable to sync"
+            } else if !s.has_loaded {
+                "Loading…"
             } else {
                 "${s.effective_open_count()} open · ${s.effective_done_count()} done"
             }
@@ -219,11 +246,12 @@ priv fn draw_launcher_body(mut v: ui.View<Msg>, s: AppState, width: f32, height:
             draw_key_hint(mut v, "Tab", if s.view is .Important { "To-Dos" } else { "Mail" }, p)
             draw_key_hint(mut v, "Esc", "Hide", p)
         }
+        }
     }
 }
 
 pub fn draw_launcher(s: AppState, mut v: ui.View<Msg>) {
-    let p = palette(s.dark_mode)
+    let p = palette_for(s.dark_mode, if s.frosted_sidebar { .LiquidGlass } else { .Solid })
     let vp = ui.Size { w: std.num.max<f32>(620.0, v.width()), h: std.num.max<f32>(400.0, v.height()) }
     bind_launcher_keys(mut v, s)
     v.stack("window_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>

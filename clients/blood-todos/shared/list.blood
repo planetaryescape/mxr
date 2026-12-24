@@ -278,6 +278,43 @@ priv fn draw_error_emblem(mut v: ui.View<Msg>, p: Palette) {
     v.decorative()
 }
 
+fn shorten_path_line(line: str, max_chars: u64) -> str {
+    if line.len() <= max_chars || max_chars < 18 { return line.clone() }
+    let head = max_chars / 2 - 2
+    let tail = max_chars - head - 3
+    let start_byte: u64 = 0
+    let count: u64 = 0
+    let pos: u64 = 0
+    let total_chars: u64 = 0
+    while pos < line.len() {
+        let dec = std.text.decode_char(line, pos)
+        if dec.len == 0 { break }
+        if count == head { start_byte = pos }
+        count += 1
+        total_chars += 1
+        pos += dec.len
+    }
+    if total_chars <= max_chars { return line.clone() }
+    let keep_from = total_chars - tail
+    let end_byte: u64 = 0
+    let idx: u64 = 0
+    pos = 0
+    while pos < line.len() {
+        let dec = std.text.decode_char(line, pos)
+        if dec.len == 0 { break }
+        if idx == keep_from {
+            end_byte = pos
+            break
+        }
+        idx += 1
+        pos += dec.len
+    }
+    let out = line[0u64..start_byte].clone()
+    out.push("…")
+    out.push(line[end_byte..line.len()])
+    move out
+}
+
 fn draw_error_state(mut v: ui.View<Msg>, s: AppState, title: str, raw_error: str, diagnosed: ErrorDetail, width: f32, p: Palette) {
     let info = if !diagnosed.eyebrow.is_empty() && !diagnosed.cause.is_empty() {
         diagnosed
@@ -399,8 +436,13 @@ fn draw_error_state(mut v: ui.View<Msg>, s: AppState, title: str, raw_error: str
                         if !t.is_empty() { lines.push(move t) }
                     }
                     for ix in 0..lines.len() {
+                        let shown_line = if lines[ix].starts_with("binary:") {
+                            shorten_path_line(lines[ix], 68)
+                        } else {
+                            lines[ix].clone()
+                        }
                         v.col_at("dl", ix, ui.Box { w: .Fill }) { mut v =>
-                            draw_paragraph(mut v, "raw", lines[ix], tech_st)
+                            draw_paragraph(mut v, "raw", shown_line, tech_st)
                         }
                     }
                 }

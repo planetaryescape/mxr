@@ -31,9 +31,17 @@ pub struct Palette {
     pub toast_text: ui.Color
     pub toast_muted: ui.Color
     pub toast_accent: ui.Color
+    pub glass_sheet: ui.Color
+    pub glass_pill: ui.Color
+    pub glass_well: ui.Color
+    pub glass_rim: ui.Color
+    pub glass_rim_subtle: ui.Color
+    pub glass_accent_fill: ui.Color
+    pub glass_accent_rim: ui.Color
     pub shadow_alpha: f32
     pub soft_alpha: f32
     pub is_dark: bool
+    pub glass_enabled: bool
 }
 
 pub fn Palette.soft(p: Palette, ink: ui.Color) -> ui.Color {
@@ -50,82 +58,194 @@ pub fn Palette.band_ink(p: Palette, band: Band) -> ui.Color {
     }
 }
 
-pub fn palette(dark: bool) -> Palette {
-    let white = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
-    if dark {
-        let card = ui.Color.from_rgb(0x161920u32, 1.0)
-        let accent = ui.Color.from_rgb(0x6FA8FFu32, 1.0)
-        Palette {
-            bg: ui.Color.from_rgb(0x0E1015u32, 1.0)
-            rail: ui.Color.from_rgb(0x0A0C10u32, 1.0)
-            panel: ui.Color.from_rgb(0x12151Cu32, 1.0)
-            card: card
-            card_hover: ui.Color.from_rgb(0x1C2029u32, 1.0)
-            card_selected: ui.Color.over_srgb(card, accent, 0.13)
-            well: ui.Color.from_rgb(0x191D25u32, 1.0)
-            plate: ui.Color.from_rgb(0x282E3Au32, 1.0)
-            border: ui.Color.from_rgb(0x222731u32, 1.0)
-            border_strong: ui.Color.from_rgb(0x39404Fu32, 1.0)
-            text: ui.Color.from_rgb(0xF3F5F8u32, 1.0)
-            secondary: ui.Color.from_rgb(0xB6BDC9u32, 1.0)
-            muted: ui.Color.from_rgb(0x969FB2u32, 1.0)
-            accent: accent
-            accent_fill: ui.Color.from_rgb(0x232934u32, 1.0)
-            accent_fill_hover: ui.Color.from_rgb(0x2D3443u32, 1.0)
-            accent_fill_pressed: ui.Color.from_rgb(0x1C212Bu32, 1.0)
-            on_accent: ui.Color.from_rgb(0xF3F5F8u32, 1.0)
-            danger: ui.Color.from_rgb(0xFF7B7Bu32, 1.0)
-            warn: ui.Color.from_rgb(0xF5B041u32, 1.0)
-            ok: ui.Color.from_rgb(0x3DD19Au32, 1.0)
-            on_ok: ui.Color.from_rgb(0x06231Au32, 1.0)
-            later: ui.Color.from_rgb(0xA79BF5u32, 1.0)
-            calm: ui.Color.from_rgb(0x969FB2u32, 1.0)
-            track: ui.Color.from_rgb(0x222731u32, 1.0)
-            scrim: ui.Color.from_rgb(0x05070Au32, 0.76)
-            toast_bg: ui.Color.from_rgb(0x252B36u32, 1.0)
-            toast_text: ui.Color.from_rgb(0xF3F5F8u32, 1.0)
-            toast_muted: ui.Color.from_rgb(0xB8C0CEu32, 1.0)
-            toast_accent: accent
-            shadow_alpha: 0.36
-            soft_alpha: 0.15
-            is_dark: true
+pub fn Palette.sheet_rim(p: Palette) -> ui.GlassRim {
+    if p.is_dark {
+        ui.GlassRim {
+            width: 1.0
+            glow_spread: 14.0
+            glow: 0.045
+            prism: 0.10
+            sheen: 0.24
+            corner: 0.42
+            wash: 0.018
         }
     } else {
-        let accent = ui.Color.from_rgb(0x1F5BD8u32, 1.0)
+        ui.GlassRim {
+            width: 1.0
+            glow_spread: 14.0
+            glow: 0.08
+            prism: 0.08
+            sheen: 0.40
+            corner: 0.45
+            wash: 0.03
+        }
+    }
+}
+
+pub fn Palette.pill_rim(p: Palette) -> ui.GlassRim {
+    if p.is_dark {
+        ui.GlassRim {
+            width: 1.0
+            glow_spread: 10.0
+            glow: 0.07
+            prism: 0.08
+            sheen: 0.52
+            corner: 0.45
+            wash: 0.04
+        }
+    } else {
+        ui.GlassRim {
+            width: 1.0
+            glow_spread: 10.0
+            glow: 0.10
+            prism: 0.06
+            sheen: 0.55
+            corner: 0.45
+            wash: 0.05
+        }
+    }
+}
+
+pub fn Palette.primary_rim(p: Palette) -> ui.GlassRim {
+    if p.is_dark {
+        ui.GlassRim {
+            width: 1.0
+            glow_spread: 8.0
+            glow: 0.055
+            prism: 0.07
+            sheen: 0.44
+            corner: 0.36
+            wash: 0.035
+        }
+    } else {
+        ui.GlassRim {
+            width: 1.0
+            glow_spread: 4.0
+            glow: 0.02
+            prism: 0.02
+            sheen: 0.24
+            corner: 0.28
+            wash: 0.02
+        }
+    }
+}
+
+pub fn Palette.well_rim(p: Palette) -> ui.GlassRim {
+    ui.GlassRim {
+        width: 1.0
+        glow_spread: 6.0
+        glow: if p.is_dark { 0.03 } else { 0.04 }
+        prism: 0.0
+        sheen: 0.25
+        corner: 0.25
+        wash: 0.015
+    }
+}
+
+@derive(Copy, Eq)
+pub enum SurfaceMaterial {
+    LiquidGlass
+    Solid
+}
+
+pub fn palette(dark: bool) -> Palette {
+    palette_for(dark, .LiquidGlass)
+}
+
+pub fn palette_for(dark: bool, material: SurfaceMaterial) -> Palette {
+    let glass = material is .LiquidGlass
+    let white = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+    if dark {
+        let card = ui.Color.from_rgb(0x141821u32, 1.0)
+        let accent = ui.Color.from_rgb(0x74ADFFu32, 1.0)
         Palette {
-            bg: white
-            rail: ui.Color.from_rgb(0xF5F6F9u32, 1.0)
-            panel: ui.Color.from_rgb(0xFAFBFDu32, 1.0)
-            card: white
-            card_hover: ui.Color.from_rgb(0xF5F7FBu32, 1.0)
-            card_selected: ui.Color.over_srgb(white, accent, 0.08)
-            well: ui.Color.from_rgb(0xECEDF2u32, 1.0)
-            plate: white
-            border: ui.Color.from_rgb(0xE4E7EEu32, 1.0)
-            border_strong: ui.Color.from_rgb(0xBCC3D0u32, 1.0)
-            text: ui.Color.from_rgb(0x111318u32, 1.0)
-            secondary: ui.Color.from_rgb(0x414958u32, 1.0)
-            muted: ui.Color.from_rgb(0x525B6Cu32, 1.0)
+            bg: ui.Color.from_rgb(0x0C0F14u32, 1.0)
+            rail: ui.Color.from_rgb(0x0A0D12u32, 1.0)
+            panel: ui.Color.from_rgb(0x11151Du32, 1.0)
+            card: card
+            card_hover: ui.Color.from_rgb(0x1A1F2Au32, 1.0)
+            card_selected: ui.Color.over_srgb(card, accent, 0.14)
+            well: ui.Color.from_rgb(0x171C26u32, 1.0)
+            plate: ui.Color.from_rgb(0x252C3Au32, 1.0)
+            border: ui.Color.from_rgb(0x212733u32, 1.0)
+            border_strong: ui.Color.from_rgb(0x384152u32, 1.0)
+            text: ui.Color.from_rgb(0xF3F6FAu32, 1.0)
+            secondary: ui.Color.from_rgb(0xB8C1CFu32, 1.0)
+            muted: ui.Color.from_rgb(0xA4AEC2u32, 1.0)
             accent: accent
-            accent_fill: ui.Color.from_rgb(0x222631u32, 1.0)
-            accent_fill_hover: ui.Color.from_rgb(0x303645u32, 1.0)
-            accent_fill_pressed: ui.Color.from_rgb(0x161922u32, 1.0)
+            accent_fill: ui.Color.from_rgb(0x242C3Bu32, 1.0)
+            accent_fill_hover: ui.Color.from_rgb(0x2E3749u32, 1.0)
+            accent_fill_pressed: ui.Color.from_rgb(0x1C222Eu32, 1.0)
+            on_accent: ui.Color.from_rgb(0xF5F8FCu32, 1.0)
+            danger: ui.Color.from_rgb(0xFF7B7Bu32, 1.0)
+            warn: ui.Color.from_rgb(0xF5B349u32, 1.0)
+            ok: ui.Color.from_rgb(0x3ED49Cu32, 1.0)
+            on_ok: ui.Color.from_rgb(0x06231Au32, 1.0)
+            later: ui.Color.from_rgb(0xA99EF7u32, 1.0)
+            calm: ui.Color.from_rgb(0xA4AEC2u32, 1.0)
+            track: ui.Color.from_rgb(0x222834u32, 1.0)
+            scrim: ui.Color.from_rgb(0x04060Au32, 0.68)
+            toast_bg: if glass { ui.Color.from_rgb(0x1C2230u32, 0.90) } else { ui.Color.from_rgb(0x222836u32, 1.0) }
+            toast_text: ui.Color.from_rgb(0xF3F6FAu32, 1.0)
+            toast_muted: ui.Color.from_rgb(0xB8C1CFu32, 1.0)
+            toast_accent: accent
+            glass_sheet: if glass { ui.Color.from_rgb(0x151A24u32, 0.91) } else { ui.Color.from_rgb(0x131720u32, 1.0) }
+            glass_pill: if glass { ui.Color.from_rgb(0x242C3Cu32, 0.82) } else { ui.Color.from_rgb(0x232A38u32, 1.0) }
+            glass_well: if glass { ui.Color.from_rgb(0x151A24u32, 0.78) } else { ui.Color.from_rgb(0x171C26u32, 1.0) }
+            glass_rim: ui.Color.from_rgb(0xFFFFFFu32, 0.22)
+            glass_rim_subtle: ui.Color.from_rgb(0xFFFFFFu32, 0.13)
+            glass_accent_fill: ui.Color.over_srgb(ui.Color.from_rgb(0x161C28u32, 1.0), accent, 0.20)
+            glass_accent_rim: accent.with_alpha(0.46)
+            shadow_alpha: 0.42
+            soft_alpha: 0.15
+            is_dark: true
+            glass_enabled: glass
+        }
+    } else {
+        let accent = ui.Color.from_rgb(0x1D58D4u32, 1.0)
+        let bg = ui.Color.from_rgb(0xF7F8FBu32, 1.0)
+        Palette {
+            bg: bg
+            rail: ui.Color.from_rgb(0xEFF2F7u32, 1.0)
+            panel: white
+            card: white
+            card_hover: ui.Color.from_rgb(0xF1F4FAu32, 1.0)
+            card_selected: ui.Color.over_srgb(white, accent, 0.08)
+            well: ui.Color.from_rgb(0xE9EDF5u32, 1.0)
+            plate: white
+            border: ui.Color.from_rgb(0xE1E5EEu32, 1.0)
+            border_strong: ui.Color.from_rgb(0xB8C0CFu32, 1.0)
+            text: ui.Color.from_rgb(0x10131Au32, 1.0)
+            secondary: ui.Color.from_rgb(0x3E4656u32, 1.0)
+            muted: ui.Color.from_rgb(0x50596Bu32, 1.0)
+            accent: accent
+            accent_fill: ui.Color.from_rgb(0x1F2533u32, 1.0)
+            accent_fill_hover: ui.Color.from_rgb(0x2D3548u32, 1.0)
+            accent_fill_pressed: ui.Color.from_rgb(0x151923u32, 1.0)
             on_accent: white
-            danger: ui.Color.from_rgb(0xC42B2Bu32, 1.0)
-            warn: ui.Color.from_rgb(0x9A4206u32, 1.0)
+            danger: ui.Color.from_rgb(0xC22929u32, 1.0)
+            warn: ui.Color.from_rgb(0x984106u32, 1.0)
             ok: ui.Color.from_rgb(0x047857u32, 1.0)
             on_ok: white
-            later: ui.Color.from_rgb(0x6050C8u32, 1.0)
-            calm: ui.Color.from_rgb(0x586274u32, 1.0)
-            track: ui.Color.from_rgb(0xE3E6ECu32, 1.0)
-            scrim: ui.Color.from_rgb(0x0F172Au32, 0.50)
-            toast_bg: ui.Color.from_rgb(0x1A1F28u32, 1.0)
-            toast_text: ui.Color.from_rgb(0xF3F5F8u32, 1.0)
-            toast_muted: ui.Color.from_rgb(0xB8C0CEu32, 1.0)
+            later: ui.Color.from_rgb(0x5C4CC6u32, 1.0)
+            calm: ui.Color.from_rgb(0x545E70u32, 1.0)
+            track: ui.Color.from_rgb(0xDFE3ECu32, 1.0)
+            scrim: ui.Color.from_rgb(0x0F172Au32, 0.42)
+            toast_bg: if glass { ui.Color.from_rgb(0x181E2Au32, 0.92) } else { ui.Color.from_rgb(0x1A1F28u32, 1.0) }
+            toast_text: ui.Color.from_rgb(0xF3F6FAu32, 1.0)
+            toast_muted: ui.Color.from_rgb(0xB8C1CFu32, 1.0)
             toast_accent: ui.Color.from_rgb(0x8AB8FFu32, 1.0)
-            shadow_alpha: 0.12
+            glass_sheet: if glass { ui.Color.from_rgb(0xFBFCFFu32, 0.94) } else { white }
+            glass_pill: if glass { ui.Color.from_rgb(0xFFFFFFu32, 0.94) } else { white }
+            glass_well: if glass { ui.Color.from_rgb(0xE7ECF5u32, 0.80) } else { ui.Color.from_rgb(0xE9EDF5u32, 1.0) }
+            glass_rim: ui.Color.from_rgb(0xFFFFFFu32, 0.88)
+            glass_rim_subtle: ui.Color.from_rgb(0x1A2338u32, 0.11)
+            glass_accent_fill: ui.Color.over_srgb(white, accent, 0.11)
+            glass_accent_rim: accent.with_alpha(0.34)
+            shadow_alpha: 0.14
             soft_alpha: 0.10
             is_dark: false
+            glass_enabled: glass
         }
     }
 }

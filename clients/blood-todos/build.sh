@@ -39,7 +39,7 @@ blood test
 
 os_name="$(uname -s)"
 if [[ "$os_name" == "Darwin" ]]; then
-    blood build todos_native.main "${release_flags[@]}" -o dist/email-todos-macos
+    blood build todos_native.main ${release_flags[@]+"${release_flags[@]}"} -o dist/email-todos-macos
 
     app_dir="dist/Email To-Dos.app"
     rm -rf "$app_dir"
@@ -87,13 +87,13 @@ EOF
         "$here/packaging/build-dmg.sh" --app "$here/$app_dir"
     fi
 else
-    blood build todos_native.main "${release_flags[@]}" -o dist/email-todos
+    blood build todos_native.main ${release_flags[@]+"${release_flags[@]}"} -o dist/email-todos
     printf 'Built native binary: %s\n' "$here/dist/email-todos"
 fi
 
 if [[ "$no_web" != "1" ]]; then
     mkdir -p dist/web
-    blood build todos_web --cdylib --target wasm32-unknown-unknown "${release_flags[@]}" -o dist/web/surface.wasm
+    blood build todos_web --cdylib --target wasm32-unknown-unknown ${release_flags[@]+"${release_flags[@]}"} -o dist/web/surface.wasm
 
     pkgs_dir="$repo_root/.blood/pkgs"
     if [[ ! -d "$pkgs_dir" ]]; then

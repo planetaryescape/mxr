@@ -11,6 +11,7 @@ priv const CHECK_RADIUS: f32 = 10.0
 @derive(Copy, Eq)
 enum ButtonTone {
     Primary
+    Tinted
     Plain
     Quiet
     Danger
@@ -48,6 +49,12 @@ fn draw_heading(mut v: ui.View<Msg>, key: str, text: str, p: Palette) {
 
 fn draw_divider(mut v: ui.View<Msg>, key: str, p: Palette) {
     let st = v.style(ui.Style { bg: .Some(p.border) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
+}
+
+fn draw_sheet_divider(mut v: ui.View<Msg>, key: str, p: Palette) {
+    let col = if p.is_dark && p.glass_enabled { p.glass_rim_subtle } else { p.border }
+    let st = v.style(ui.Style { bg: .Some(col) })
     v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: st })
 }
 
@@ -115,28 +122,118 @@ fn draw_button(
     let clear = ui.Color.clear()
     let (ink, bg, hover, pressed) = match tone {
         .Primary => (p.on_accent, p.accent_fill, p.accent_fill_hover, p.accent_fill_pressed)
-        .Plain => (p.text, clear, ui.Color.over_srgb(p.panel, p.text, 0.06), ui.Color.over_srgb(p.panel, p.text, 0.11))
-        .Quiet => (p.secondary, clear, ui.Color.over_srgb(p.bg, p.text, 0.05), ui.Color.over_srgb(p.bg, p.text, 0.09))
+        .Tinted => (
+            p.accent,
+            p.glass_accent_fill,
+            ui.Color.over_srgb(p.glass_accent_fill, p.accent, 0.10),
+            ui.Color.over_srgb(p.glass_accent_fill, p.accent, 0.18),
+        )
+        .Plain => (
+            p.text,
+            if p.glass_enabled && p.is_dark { p.glass_pill } else if p.is_dark { p.well } else { ui.Color.from_rgb(0xF8FAFDu32, 1.0) },
+            if p.is_dark { ui.Color.over_srgb(p.glass_pill, p.text, 0.06) } else { ui.Color.from_rgb(0xEEF2F9u32, 1.0) },
+            if p.is_dark { ui.Color.over_srgb(p.glass_pill, p.text, 0.11) } else { p.well },
+        )
+        .Quiet => (
+            p.secondary,
+            clear,
+            if p.is_dark { p.text.with_alpha(0.025) } else { p.text.with_alpha(0.045) },
+            if p.is_dark { p.text.with_alpha(0.045) } else { p.text.with_alpha(0.08) },
+        )
         .Danger => (p.danger, clear, p.soft(p.danger), p.soft(p.danger))
     }
-    let border_col: Option<ui.Color> = if tone is .Primary && p.is_dark { .Some(p.border_strong) } else { .None }
+    let use_glass = p.glass_enabled && (tone is .Primary || tone is .Tinted || (tone is .Plain && p.is_dark))
+    let border_col: Option<ui.Color> = match tone {
+        .Primary => if use_glass { .Some(if p.is_dark { p.glass_rim } else { ui.Color.from_rgb(0x94A3B8u32, 0.28) }) } else if p.is_dark { .Some(p.border_strong) } else { .None }
+        .Tinted => .Some(p.glass_accent_rim)
+        .Plain => .Some(if p.is_dark { p.glass_rim_subtle } else { ui.Color.from_rgb(0xBCC6D8u32, 1.0) })
+        _ => .None
+    }
+    let rim: Option<ui.GlassRim> = if use_glass {
+        if tone is .Primary {
+            .Some(p.primary_rim())
+        } else {
+            .Some(p.well_rim())
+        }
+    } else {
+        .None
+    }
+    let has_border = !(border_col is .None)
     let st = v.style(ui.Style {
         color: .Some(ink)
         bg: .Some(bg)
         border: border_col
-        border_w: if tone is .Primary && p.is_dark { 1.0 } else { 0.0 }
+        border_w: if has_border { 1.0 } else { 0.0 }
         hover_bg: .Some(hover)
         pressed_bg: .Some(pressed)
-        pressed_opacity: .Some(0.86)
-        radius: if tone is .Primary { 7.0 } else { 5.0 }
-        pad: ui.Insets.xy(if tone is .Primary { 13.0 } else { 8.0 }, 7.0)
-        font: ui.Font.aligned(12.5, if tone is .Primary { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
+        pressed_opacity: .Some(if tone is .Quiet { 0.94 } else { 0.86 })
+        radius: if tone is .Primary || tone is .Tinted { 9.0 } else { 8.0 }
+        corners: .Squircle
+        glass: if use_glass { .Pill } else { .Flat }
+        glass_rim: rim
+        pad: ui.Insets.xy(if tone is .Primary { 14.0 } else if tone is .Tinted || tone is .Plain { 11.0 } else { 9.0 }, 7.0)
+        font: ui.Font.aligned(12.5, if tone is .Primary || tone is .Tinted { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
         opacity: if enabled { 1.0 } else { 0.45 }
         focus_for: id
         transition: .Curve(ui.motion.SWIFT.enter)
     })
     v.button_box(key, label, w, .Fixed { pt: 30.0 }, st, move msg)
     if !enabled { v.describe(ui.DISABLED, "") }
+}
+
+fn draw_switch(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    active: bool,
+    on_txt: str,
+    off_txt: str,
+    p: Palette,
+    move msg: Msg,
+) {
+    let id = v.scope_id().child(key).child("hit")
+    let t = v.spring("sw_${key}", if active { 1.0 } else { 0.0 }, ui.motion.POP)
+    let track_bg = ui.Color.mix_srgb(p.glass_well, if p.is_dark { p.ok.with_alpha(0.88) } else { p.ok }, ui.clamp01(t))
+    let track_border = if active { p.ok.with_alpha(0.55) } else { p.glass_rim_subtle }
+    let track_st = v.style(ui.Style {
+        bg: .Some(track_bg)
+        border: .Some(track_border)
+        border_w: 1.0
+        corners: .Capsule
+        glass: if p.glass_enabled { .Pill } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
+        focus_for: id
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let knob_bg = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+    let knob_st = v.style(ui.Style {
+        bg: .Some(knob_bg)
+        border: .Some(if p.is_dark { ui.Color.from_rgb(0xFFFFFFu32, 0.35) } else { ui.Color.from_rgb(0x0F172Au32, 0.10) })
+        border_w: 0.75
+        corners: .Circle
+        shadow_blur: 6.0
+        shadow_dy: 2.0
+        shadow_alpha: if p.is_dark { 0.38 } else { 0.18 }
+    })
+    let hit_st = v.style(ui.Style {
+        color: .Some(ui.Color.clear())
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.clear())
+        pressed_bg: .Some(ui.Color.clear())
+        corners: .Capsule
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    let spoken = "${label}: ${if active { on_txt } else { off_txt }}"
+    let left_pad = 3.0 + ui.clamp01(t) * 18.0
+    v.stack(key, ui.Box { w: .Fixed { pt: 44.0 }, h: .Fixed { pt: 26.0 }, style: track_st }) { mut v =>
+        v.button_box("hit", spoken, .Fill, .Fill, hit_st, move msg)
+        v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.row("knob_wrap", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            v.decorative()
+            v.spacer("l", .Fixed { pt: left_pad }, .Fill)
+            v.rect("knob", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, style: knob_st })
+        }
+    }
 }
 
 fn draw_switcher(
@@ -150,13 +247,37 @@ fn draw_switcher(
 ) {
     let total: f32 = 0.0
     for item in items { total += item.width }
-    let bar_st = v.style(ui.Style {
-        bg: .Some(p.text)
+    let pad_pt: f32 = 3.0
+    let track_st = v.style(ui.Style {
+        bg: .Some(p.glass_well)
+        border: .Some(if p.is_dark { p.glass_rim_subtle } else { p.border })
+        border_w: 1.0
         corners: .Capsule
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
+    })
+    let thumb_st = v.style(ui.Style {
+        bg: .Some(p.glass_pill)
+        border: .Some(if p.is_dark { p.glass_rim } else { ui.Color.from_rgb(0x1A2338u32, 0.12) })
+        border_w: 1.0
+        corners: .Capsule
+        glass: if p.glass_enabled { .Pill } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.pill_rim()) } else { .None }
         transition: .Curve(ui.motion.MORPH.enter)
     })
-    v.stack(key, ui.Box { w: .Fixed { pt: total }, h: .Fixed { pt: height } }) { mut v =>
-        v.row("items", ui.Box.fill()) { mut v =>
+    v.stack(key, ui.Box { w: .Fixed { pt: total + pad_pt * 2.0 }, h: .Fixed { pt: height }, style: track_st }) { mut v =>
+        v.row("thumb_track", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(pad_pt) }) { mut v =>
+            v.decorative()
+            let left: f32 = 0.0
+            for i in 0..items.len() {
+                if i < selected { left += items[i].width }
+            }
+            v.spacer("left", .Fixed { pt: left }, .Fill)
+            if selected < items.len() {
+                v.rect("plate", ui.Box { w: .Fixed { pt: items[selected].width }, h: .Fill, style: thumb_st })
+            }
+        }
+        v.row("items", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(pad_pt, 0.0) }) { mut v =>
             for i in 0..items.len() {
                 let item = items[i]
                 let on = i == selected
@@ -164,14 +285,14 @@ fn draw_switcher(
                     color: .Some(ui.Color.clear())
                     bg: .Some(ui.Color.clear())
                     font: ui.Font.sized(0.0, ui.FACE_REGULAR)
-                    hover_bg: .Some(if on { ui.Color.clear() } else { p.text.with_alpha(0.035) })
+                    hover_bg: .Some(if on { ui.Color.clear() } else { p.text.with_alpha(0.04) })
                     pressed_bg: .Some(ui.Color.clear())
-                    radius: 4.0
+                    corners: .Capsule
                     focus_for: v.scope_id().child(item.label).child("hit")
                     transition: .Curve(ui.motion.SWIFT.enter)
                 })
                 let label_st = aligned_style(mut v, if on { p.text } else { p.muted }, 12.5, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
-                let count_st = aligned_style(mut v, if on { p.secondary } else { p.muted }, 11.5, ui.FACE_TABULAR_MONO, .Center)
+                let count_st = aligned_style(mut v, if on { p.secondary } else { p.muted }, 11.0, ui.FACE_TABULAR_MONO, .Center)
                 let msg = pick(i)
                 let spoken = if item.count.is_empty() { item.label.clone() } else { "${item.label}, ${item.count}" }
                 v.stack(item.label, ui.Box { w: .Fixed { pt: item.width }, h: .Fill }) { mut v =>
@@ -185,20 +306,6 @@ fn draw_switcher(
                         v.text("label", item.label, label_st)
                         if !item.count.is_empty() { v.text("count", item.count, count_st) }
                     }
-                }
-            }
-        }
-        v.col("rail_wrap", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
-            v.decorative()
-            v.row("rail", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 } }) { mut v =>
-                let left: f32 = 0.0
-                for i in 0..items.len() {
-                    if i < selected { left += items[i].width }
-                }
-                v.spacer("left", .Fixed { pt: left + 10.0 }, .Fill)
-                if selected < items.len() {
-                    let w_bar = std.num.max<f32>(16.0, items[selected].width - 20.0)
-                    v.rect("plate", ui.Box { w: .Fixed { pt: w_bar }, h: .Fill, style: bar_st })
                 }
             }
         }

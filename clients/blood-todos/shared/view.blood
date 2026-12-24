@@ -1,6 +1,6 @@
 namespace todos_shared
 
-priv const SIDEBAR_PT: f32 = 216.0
+priv const SIDEBAR_PT: f32 = 224.0
 priv const SIDEBAR_BREAK_PT: f32 = 820.0
 const WIDE_PT: f32 = 860.0
 const STATUS_MILLIS: i64 = 6000
@@ -14,7 +14,7 @@ fn search_id() -> ui.Id {
 }
 
 fn reader_close_id() -> ui.Id {
-    ui.key("window_root").child("reader").child("center").child("sheet").child("bar").child("close")
+    ui.key("window_root").child("reader").child("center").child("sheet_wrap").child("sheet").child("bar").child("close")
 }
 
 fn list_scroll_key(tab: FilterTab) -> str {
@@ -42,6 +42,7 @@ priv fn bind_keys(mut v: ui.View<Msg>, s: AppState) {
         v.key(.Char { ch: hi }, hk_mods, .ToggleLauncher)
     }
     if s.launcher_open && s.titlebar_inset == 0.0 { return }
+    if s.recording_hotkey { return }
     v.key(.Char { ch: 44u32 }, cmd, .OpenSettings)
     v.key(.Char { ch: 107u32 }, cmd, .OpenCommandPalette)
     v.key(.Char { ch: 107u32 }, ctrl, .OpenCommandPalette)
@@ -139,16 +140,31 @@ priv fn draw_rail_item(
     let id = v.scope_id().child(row.key).child("hit")
     let hovered = v.is_hovered(id)
     let bg = if row.active {
-        p.card_selected
+        if !p.is_dark {
+            p.glass_accent_fill
+        } else if p.glass_enabled {
+            p.glass_pill
+        } else {
+            p.card_selected
+        }
     } else if hovered {
-        ui.Color.over_srgb(p.rail, p.text, 0.04)
+        ui.Color.over_srgb(p.rail, p.text, 0.045)
     } else {
         ui.Color.clear()
     }
+    let active_border: Option<ui.Color> = if row.active {
+        if !p.is_dark { .Some(p.glass_accent_rim) } else { .Some(p.glass_rim) }
+    } else {
+        .None
+    }
     let row_st = v.style(ui.Style {
         bg: .Some(bg)
-        radius: 7.0
+        border: active_border
+        border_w: if row.active { 1.0 } else { 0.0 }
+        radius: 10.0
         corners: .Squircle
+        glass: if row.active && p.glass_enabled { .Pill } else { .Flat }
+        glass_rim: if row.active && p.glass_enabled { .Some(if p.is_dark { p.pill_rim() } else { p.well_rim() }) } else { .None }
         focus_for: id
         transition: .Curve(ui.motion.SWIFT.enter)
     })
@@ -157,17 +173,18 @@ priv fn draw_rail_item(
         bg: .Some(ui.Color.clear())
         hover_bg: .Some(ui.Color.clear())
         pressed_bg: .Some(p.text.with_alpha(0.05))
-        radius: 7.0
+        radius: 10.0
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
-    let lbl_st = text_style(mut v, if row.active { p.text } else { p.secondary }, 13.0, if row.active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
-    let cnt_st = text_style(mut v, if row.active { p.text } else { p.muted }, 11.5, ui.FACE_TABULAR_MONO)
+    let active_ink = if p.is_dark { p.text } else { p.accent }
+    let lbl_st = text_style(mut v, if row.active { active_ink } else { p.secondary }, 13.0, if row.active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+    let cnt_st = text_style(mut v, if row.active { active_ink } else { p.muted }, 11.5, ui.FACE_TABULAR_MONO)
     let hint_st = text_style(mut v, p.muted, 10.5, ui.FACE_TABULAR_MONO)
     let spoken = if row.count.is_empty() { row.label.clone() } else { "${row.label}, ${row.count}" }
-    v.stack(row.key, ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, style: row_st }) { mut v =>
+    v.stack(row.key, ui.Box { w: .Fill, h: .Fixed { pt: 33.0 }, style: row_st }) { mut v =>
         v.button_box("hit", spoken, .Fill, .Fill, hit_st, move msg)
         v.describe(if row.active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
-        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(11.0, 0.0) }) { mut v =>
             v.text("label", row.label, lbl_st)
             v.space()
             if !row.hint.is_empty() && hovered && !row.active {
@@ -180,9 +197,43 @@ priv fn draw_rail_item(
     }
 }
 
+priv fn draw_rail_utility_row(mut v: ui.View<Msg>, key: str, label: str, hint: str, p: Palette, move msg: Msg) {
+    let id = v.scope_id().child(key).child("hit")
+    let hovered = v.is_hovered(id)
+    let bg = if hovered { ui.Color.over_srgb(p.rail, p.text, 0.05) } else { ui.Color.clear() }
+    let row_st = v.style(ui.Style {
+        bg: .Some(bg)
+        radius: 9.0
+        corners: .Squircle
+        focus_for: id
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let hit_st = v.style(ui.Style {
+        color: .Some(ui.Color.clear())
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.clear())
+        pressed_bg: .Some(p.text.with_alpha(0.06))
+        radius: 9.0
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    let lbl_st = text_style(mut v, if hovered { p.text } else { p.secondary }, 12.5, ui.FACE_MEDIUM)
+    let hint_st = text_style(mut v, p.muted, 11.0, ui.FACE_TABULAR_MONO)
+    let spoken = if hint.is_empty() { label.clone() } else { "${label} ${hint}" }
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, style: row_st }) { mut v =>
+        v.button_box("hit", spoken, .Fill, .Fill, hit_st, move msg)
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(11.0, 0.0) }) { mut v =>
+            v.text("lbl", label, lbl_st)
+            v.space()
+            if !hint.is_empty() {
+                v.text("hint", hint, hint_st)
+            }
+        }
+    }
+}
+
 priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
     let rail_bg = if s.is_macos && s.frosted_sidebar && s.titlebar_inset > 0.0 {
-        p.rail.with_alpha(0.68)
+        p.rail.with_alpha(if p.is_dark { 0.42 } else { 0.58 })
     } else {
         p.rail
     }
@@ -193,20 +244,24 @@ priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
     let title_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
     let sub_st = text_style(mut v, p.muted, 11.5, ui.FACE_REGULAR)
     let cmd_st = v.style(ui.Style {
-        bg: .Some(p.well)
-        radius: 7.0
+        bg: .Some(p.glass_well)
+        border: .Some(if p.is_dark { p.glass_rim_subtle } else { p.border })
+        border_w: 1.0
+        radius: 10.0
         corners: .Squircle
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
     })
     let cmd_hit_st = v.style(ui.Style {
         color: .Some(ui.Color.clear())
         bg: .Some(ui.Color.clear())
-        hover_bg: .Some(p.text.with_alpha(0.04))
-        pressed_bg: .Some(p.text.with_alpha(0.08))
-        radius: 8.0
+        hover_bg: .Some(p.text.with_alpha(0.045))
+        pressed_bg: .Some(p.text.with_alpha(0.09))
+        radius: 10.0
         font: ui.Font.sized(0.0, ui.FACE_REGULAR)
     })
     let cmd_lbl_st = text_style(mut v, p.muted, 12.5, ui.FACE_REGULAR)
-    let sec_pad = ui.Insets { left: 10.0, top: 10.0, right: 10.0, bottom: 4.0, specified: true }
+    let sec_pad = ui.Insets { left: 11.0, top: 10.0, right: 10.0, bottom: 4.0, specified: true }
     let imp_count = if s.important_loaded { "${s.effective_important_total()}" } else { "" }
 
     v.col("sidebar", ui.Box { w: .Fixed { pt: SIDEBAR_PT }, h: .Fill, gap: 8.0, style: rail_st }) { mut v =>
@@ -230,9 +285,9 @@ priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
                 v.text("sub", sub, use_sub_st)
             }
         }
-        v.stack("cmd_trigger", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, style: cmd_st }) { mut v =>
+        v.stack("cmd_trigger", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, style: cmd_st }) { mut v =>
             v.button_box("hit", "Open command palette", .Fill, .Fill, cmd_hit_st, .OpenCommandPalette)
-            v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(11.0, 0.0) }) { mut v =>
                 v.text("lbl", "Command…", cmd_lbl_st)
                 v.space()
                 draw_keycap(mut v, "k", if s.is_macos { "⌘K" } else { "Ctrl+K" }, p)
@@ -258,15 +313,13 @@ priv fn draw_sidebar(mut v: ui.View<Msg>, s: AppState, p: Palette) {
         }
         v.space()
         draw_divider(mut v, "rail_foot_rule", p)
-        v.col("rail_utils", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-            v.row("u1", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+        v.col("rail_utils", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+            draw_rail_utility_row(mut v, "settings", "Settings", if s.is_macos { "⌘," } else { "Ctrl+," }, p, .OpenSettings)
+            draw_rail_utility_row(mut v, "shortcuts", "Shortcuts", "?", p, .ToggleShortcuts)
+            v.row("u_bar", ui.Box { w: .Fill, gap: 6.0, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
                 let syncing = s.loading && s.important_loading
-                draw_button(mut v, "shortcuts", "Keys ?", .Quiet, .Fill, true, p, .ToggleShortcuts)
-                draw_button(mut v, "refresh", if syncing { "Syncing…" } else { "Refresh" }, .Quiet, .Fill, !syncing, p, .Refresh)
-            }
-            v.row("u2", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
-                draw_button(mut v, "settings", if s.is_macos { "Settings ⌘," } else { "Settings" }, .Quiet, .Fill, true, p, .OpenSettings)
-                draw_button(mut v, "theme", if s.dark_mode { "Light" } else { "Dark" }, .Quiet, .Hug, true, p, .ToggleTheme)
+                draw_button(mut v, "refresh", if syncing { "Syncing…" } else { "Refresh" }, .Plain, .Fill, !syncing, p, .Refresh)
+                draw_button(mut v, "theme", if s.dark_mode { "Light" } else { "Dark" }, .Plain, .Fixed { pt: 64.0 }, true, p, .ToggleTheme)
             }
         }
     }
@@ -277,20 +330,21 @@ fn draw_horizon(mut v: ui.View<Msg>, _s: AppState, _width: f32, p: Palette) {
 }
 
 priv fn draw_compact_nav(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
+    let tiny = width < 360.0
     let views: [SwitchItem; 2] = [
         SwitchItem {
             label: "To-Dos"
             count: if s.has_loaded { "${s.effective_open_count()}" } else { "" }
-            width: 82.0
+            width: if tiny { 66.0 } else { 78.0 }
         }
         SwitchItem {
             label: "Important"
             count: if s.important_loaded { "${s.effective_important_total()}" } else { "" }
-            width: 108.0
+            width: if tiny { 88.0 } else { 104.0 }
         }
     ]
     let pad = ui.Insets { left: if s.titlebar_inset > 0.0 { 78.0 } else { 14.0 }, top: 6.0, right: 14.0, bottom: 2.0, specified: true }
-    v.row("compact_nav", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad }) { mut v =>
+    v.row("compact_nav", ui.Box { w: .Fill, align: .Center, gap: 6.0, pad }) { mut v =>
         if width >= SIDEBAR_BREAK_PT {
             draw_button(mut v, "show_rail", "Sidebar", .Quiet, .Hug, true, p, .ToggleSidebar)
         }
@@ -298,16 +352,20 @@ priv fn draw_compact_nav(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palett
             .SelectView { index }
         }
         v.space()
-        draw_button(mut v, "cmd", if width < 540.0 { "Menu" } else { "⌘K" }, .Quiet, .Hug, true, p, .OpenCommandPalette)
-        if width >= 540.0 {
+        if width < 540.0 {
+            draw_button(mut v, "cmd", "Menu", .Quiet, .Hug, true, p, .OpenCommandPalette)
+            draw_button(mut v, "settings", "Settings", .Quiet, .Hug, true, p, .OpenSettings)
+        } else {
+            draw_button(mut v, "cmd", "⌘K", .Quiet, .Hug, true, p, .OpenCommandPalette)
+            draw_button(mut v, "settings", "Settings", .Quiet, .Hug, true, p, .OpenSettings)
             draw_button(mut v, "theme", if s.dark_mode { "Light" } else { "Dark" }, .Quiet, .Hug, true, p, .ToggleTheme)
+            let syncing = s.loading && s.important_loading
+            draw_button(mut v, "refresh", if syncing { "Syncing…" } else { "Refresh" }, .Quiet, .Hug, !syncing, p, .Refresh)
         }
-        let syncing = s.loading && s.important_loading
-        draw_button(mut v, "refresh", if syncing { "Syncing…" } else { "Refresh" }, .Quiet, .Hug, !syncing, p, .Refresh)
     }
     if s.view is .Todos {
-        let band_pad = ui.Insets.xy(10.0, 2.0)
-        let b_w = std.num.max<f32>(52.0, (width - 20.0) / 6.0)
+        let band_pad = ui.Insets.xy(14.0, 2.0)
+        let b_w = std.num.max<f32>(48.0, (width - 28.0 - 6.0) / 6.0)
         let bands: [SwitchItem; 6] = [
             SwitchItem { label: "Open", count: if s.has_loaded { "${s.effective_open_count()}" } else { "" }, width: b_w }
             SwitchItem { label: "Now", count: if s.has_loaded { "${s.open_in_band(.Now)}" } else { "" }, width: b_w }
@@ -393,7 +451,16 @@ priv fn draw_header(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
         }
     }
     let search_w: ui.Sizing = if roomy { .Fixed { pt: search_w_pt } } else { .Fill }
-    v.row("search_box", ui.Box { w: search_w, h: .Fixed { pt: 32.0 }, align: .Center, gap: 4.0 }) { mut v =>
+    let search_well_st = v.style(ui.Style {
+        bg: .Some(p.glass_well)
+        border: .Some(if p.is_dark { p.glass_rim_subtle } else { p.border })
+        border_w: 1.0
+        corners: .Capsule
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
+        pad: ui.Insets.xy(11.0, 0.0)
+    })
+    v.row("search_box", ui.Box { w: search_w, h: .Fixed { pt: 32.0 }, align: .Center, gap: 6.0, style: search_well_st }) { mut v =>
         v.canvas("glass", ui.Size { w: 14.0, h: 14.0 }) { mut c, _time =>
             let st = ui.canvas.StrokeStyle { width: 1.45, ink: p.muted, caps: ui.CAP_ROUND }
             c.arc(ui.canvas.Pt.new(6.0, 6.0), 4.0, 0.0, 6.2831853, st)
@@ -507,37 +574,38 @@ priv fn draw_content(mut v: ui.View<Msg>, s: AppState, width: f32, _height: f32,
 
 priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
     if width < 640.0 { return }
+    let full = width >= 900.0
     let scan_st = text_style(mut v, p.muted, 11.0, ui.FACE_REGULAR)
     let pad = ui.Insets.xy(20.0, 8.0)
     draw_divider(mut v, "foot_rule", p)
     v.row("footer", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad }) { mut v =>
         if s.view is .Important {
             draw_key_hint(mut v, "J/K", "Nav", p)
-            draw_key_hint(mut v, "⌃D/⌃U", "Scroll pane", p)
+            if full { draw_key_hint(mut v, "⌃D/⌃U", "Scroll pane", p) }
             draw_key_hint(mut v, "F", "Format", p)
             draw_key_hint(mut v, "E", "Archive", p)
             draw_key_hint(mut v, "A", "Add to-do", p)
-            draw_key_hint(mut v, "U", "Read", p)
-            draw_key_hint(mut v, "S", "Star", p)
-            draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
-            draw_key_hint(mut v, "#", "Trash", p)
+            if full { draw_key_hint(mut v, "U", "Read", p) }
+            if full { draw_key_hint(mut v, "S", "Star", p) }
+            if full { draw_key_hint(mut v, "V/M/D/W", "Snooze", p) }
+            if full { draw_key_hint(mut v, "#", "Trash", p) }
         } else {
             draw_key_hint(mut v, "H/J/K/L", "Nav", p)
-            draw_key_hint(mut v, "⌃D/⌃U", "Scroll pane", p)
+            if full { draw_key_hint(mut v, "⌃D/⌃U", "Scroll pane", p) }
             if s.inspector_tab == 1 {
                 draw_key_hint(mut v, "F", "Format", p)
             }
             draw_key_hint(mut v, "E", "Done", p)
             draw_key_hint(mut v, "⇧D", "Deadline", p)
-            draw_key_hint(mut v, "V/M/D/W", "Snooze", p)
-            draw_key_hint(mut v, ",", "Edit", p)
-            draw_key_hint(mut v, "/", "Search", p)
+            if full { draw_key_hint(mut v, "V/M/D/W", "Snooze", p) }
+            if full { draw_key_hint(mut v, ",", "Edit", p) }
+            if full { draw_key_hint(mut v, "/", "Search", p) }
         }
         draw_key_hint(mut v, if s.is_macos { "⌘K" } else { "Ctrl+K" }, "Commands", p)
-        draw_key_hint(mut v, if s.is_macos { "⌘," } else { "Ctrl+," }, "Settings", p)
+        if full { draw_key_hint(mut v, if s.is_macos { "⌘," } else { "Ctrl+," }, "Settings", p) }
         draw_key_hint(mut v, "?", "Keys", p)
         v.space()
-        if s.runway.scanned_messages > 0 && width > 860.0 {
+        if s.runway.scanned_messages > 0 && width > 960.0 {
             v.text("scan", "${s.runway.scanned_messages} emails checked", scan_st)
         }
     }
@@ -558,22 +626,32 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
         ui.Color.from_rgb(0x3DD19Au32, 1.0)
     }
     let layer_st = v.style(ui.Style { overlay: true, blocks_input: false })
-    let toast_st = v.style(ui.Style {
+    let toast_shadow_st = v.style(ui.Style {
         overlay: true
         blocks_input: false
-        bg: .Some(p.toast_bg)
-        border: .Some(p.border_strong)
-        border_w: 1.0
-        radius: 10.0
+        bg: .Some(if p.glass_enabled { p.toast_bg.with_alpha(0.01) } else { p.toast_bg })
+        radius: 16.0
         corners: .Squircle
-        clip_children: true
-        shadow_blur: 28.0
-        shadow_dy: 10.0
-        shadow_alpha: 0.36
+        shadow_blur: 32.0
+        shadow_dy: 12.0
+        shadow_alpha: 0.38
         fade_enter: true
         fade_exit: true
         enter_dy: 12.0
         transition: .Curve(ui.motion.POP.enter)
+    })
+    let toast_st = v.style(ui.Style {
+        overlay: true
+        blocks_input: false
+        bg: .Some(p.toast_bg)
+        border: .Some(ui.Color.from_rgb(0xFFFFFFu32, 0.22))
+        border_w: 1.0
+        radius: 16.0
+        corners: .Squircle
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
+        frost: if p.glass_enabled { 0.80 } else { 0.0 }
+        clip_children: true
     })
     let dot_st = v.style(ui.Style {
         bg: .Some(dot_ink)
@@ -602,37 +680,40 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
     }
     let toast_align: ui.Align = if align_left_col { .Start } else { .Center }
     v.col("toast_layer", ui.Box { w: .Fill, h: .Fill, align: toast_align, justify: .End, pad: toast_pad, style: layer_st }) { mut v =>
-        v.col("toast_${s.status_generation}", ui.Box { w: .Fixed { pt: toast_w }, h: .Hug, style: toast_st }) { mut v =>
-            v.row("row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0, pad: ui.Insets { left: 16.0, top: 9.0, right: 10.0, bottom: 9.0, specified: true } }) { mut v =>
-                v.rect("dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
-                v.decorative()
-                draw_paragraph(mut v, "text", s.status_message, text_st)
-                if !failed && s.status_remaining_secs > 0 {
-                    v.text("secs", "${s.status_remaining_secs}s", count_st)
-                }
-                v.row("links", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
-                    let link_st = v.style(ui.Style {
-                        color: .Some(p.toast_accent)
-                        bg: .Some(p.toast_bg)
-                        pressed_bg: .Some(link_hover)
-                        hover_bg: .Some(link_hover)
-                        radius: 6.0
-                        font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
-                        transition: .Curve(ui.motion.SWIFT.enter)
-                    })
-                    if failed {
-                        v.button_box("retry", "Retry", .Fixed { pt: 52.0 }, .Fixed { pt: 28.0 }, link_st, .Refresh)
-                    } else if s.can_undo() {
-                        v.button_box("undo", if narrow_vp { "Undo" } else { "Undo Z" }, .Fixed { pt: if narrow_vp { 52.0 } else { 64.0 } }, .Fixed { pt: 28.0 }, link_st, .UndoLast)
-                    }
-                    v.button_box("dismiss", "Close", .Fixed { pt: 52.0 }, .Fixed { pt: 28.0 }, link_st, .DismissStatus)
-                }
-            }
-            if !failed && s.status_remaining_secs > 0 {
-                v.row("countdown", ui.Box { w: .Fill, h: .Fixed { pt: 2.5 }, style: bar_track_st }) { mut v =>
+        v.stack("toast_${s.status_generation}", ui.Box { w: .Fixed { pt: toast_w }, h: .Hug, style: toast_shadow_st }) { mut v =>
+            v.col("toast_card", ui.Box { w: .Fill, h: .Hug, style: toast_st }) { mut v =>
+                v.row("row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0, pad: ui.Insets { left: 16.0, top: 9.0, right: 10.0, bottom: 9.0, specified: true } }) { mut v =>
+                    v.rect("dot", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: dot_st })
                     v.decorative()
-                    v.rect("fill", ui.Box { w: .Fixed { pt: toast_w * remain_frac }, h: .Fill, style: bar_fill_st })
-                    v.spring_size()
+                    draw_paragraph(mut v, "text", s.status_message, text_st)
+                    if !failed && s.status_remaining_secs > 0 {
+                        v.text("secs", "${s.status_remaining_secs}s", count_st)
+                    }
+                    v.row("links", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+                        let link_st = v.style(ui.Style {
+                            color: .Some(p.toast_accent)
+                            bg: .Some(ui.Color.clear())
+                            pressed_bg: .Some(link_hover)
+                            hover_bg: .Some(link_hover)
+                            radius: 7.0
+                            corners: .Squircle
+                            font: ui.Font.aligned(12.5, ui.FACE_SEMIBOLD, .Center)
+                            transition: .Curve(ui.motion.SWIFT.enter)
+                        })
+                        if failed {
+                            v.button_box("retry", "Retry", .Fixed { pt: 52.0 }, .Fixed { pt: 28.0 }, link_st, .Refresh)
+                        } else if s.can_undo() {
+                            v.button_box("undo", if narrow_vp { "Undo" } else { "Undo Z" }, .Fixed { pt: if narrow_vp { 52.0 } else { 64.0 } }, .Fixed { pt: 28.0 }, link_st, .UndoLast)
+                        }
+                        v.button_box("dismiss", "Close", .Fixed { pt: 52.0 }, .Fixed { pt: 28.0 }, link_st, .DismissStatus)
+                    }
+                }
+                if !failed && s.status_remaining_secs > 0 {
+                    v.row("countdown", ui.Box { w: .Fill, h: .Fixed { pt: 2.5 }, style: bar_track_st }) { mut v =>
+                        v.decorative()
+                        v.rect("fill", ui.Box { w: .Fixed { pt: toast_w * remain_frac }, h: .Fill, style: bar_fill_st })
+                        v.spring_size()
+                    }
                 }
             }
         }
@@ -640,12 +721,14 @@ fn draw_toast(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette) {
 }
 
 pub fn draw(s: AppState, mut v: ui.View<Msg>) {
-    let p = palette(s.dark_mode)
+    let p = palette_for(s.dark_mode, if s.frosted_sidebar { .LiquidGlass } else { .Solid })
     let vp = ui.Size { w: v.width(), h: v.height() }
     let width = std.num.max<f32>(320.0, vp.w)
     let show_rail = width >= SIDEBAR_BREAK_PT && s.sidebar_open
     let main_w = if show_rail { width - SIDEBAR_PT - 1.0 } else { width }
-    let root_st = v.style(ui.Style { bg: .Some(p.bg) })
+    let native_vibrant_rail = show_rail && s.is_macos && s.frosted_sidebar && s.titlebar_inset > 0.0
+    let root_st = v.style(ui.Style { bg: .Some(if native_vibrant_rail { ui.Color.clear() } else { p.bg }) })
+    let main_st = v.style(ui.Style { bg: .Some(p.bg) })
     bind_keys(mut v, s)
     v.stack("window_root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.row("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
@@ -653,7 +736,7 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
                 draw_sidebar(mut v, s, p)
                 draw_vdivider(mut v, "rail_rule", p)
             }
-            v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("main", ui.Box { w: .Fill, h: .Fill, style: main_st }) { mut v =>
                 draw_horizon(mut v, s, main_w, p)
                 if !show_rail {
                     draw_compact_nav(mut v, s, width, p)
@@ -664,7 +747,7 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
                 draw_footer(mut v, s, main_w, p)
             }
         }
-        if s.launcher_open && s.titlebar_inset == 0.0 {
+        if s.launcher_open && s.titlebar_inset == 0.0 && s.overlay is .None {
             draw_web_launcher_overlay(mut v, s, vp, p)
         }
         if s.email_modal_open && s.overlay is .None {
@@ -683,7 +766,7 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
 
 priv fn active_detail_scroll_id(s: AppState) -> Option<ui.Id> {
     if s.email_modal_open && s.overlay is .None {
-        let sheet = ui.key("window_root").child("reader").child("center").child("sheet")
+        let sheet = ui.key("window_root").child("reader").child("center").child("sheet_wrap").child("sheet")
         if s.view is .Important {
             if s.selected_important_id.is_empty() { return .None }
             return .Some(sheet.child("scroll_${s.selected_important_id}"))
@@ -693,9 +776,9 @@ priv fn active_detail_scroll_id(s: AppState) -> Option<ui.Id> {
     }
     let slot = if s.launcher_open {
         let split = if s.titlebar_inset == 0.0 {
-            ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame").child("split")
+            ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame_wrap").child("frame").child("split")
         } else {
-            ui.key("window_root").child("frame").child("split")
+            ui.key("window_root").child("frame_wrap").child("frame").child("split")
         }
         split.child("detail_slot")
     } else {
@@ -744,7 +827,7 @@ pub fn reveal_selected_row(mut w: ui.Scene<Msg>, mut s: AppState) {
     }
     if s.cmd_reveal && s.overlay is .CommandPalette {
         s.cmd_reveal = false
-        let sc = ui.key("window_root").child("overlay").child("center").child("sheet").child("cmd_list")
+        let sc = overlay_sheet_id().child("cmd_list")
         let items_id = sc.child("items")
         let row_key = "cmd_${s.cmd_index}"
         if w.rect_of(sc) is .Some(view) && w.rect_of(items_id) is .Some(items) && w.rect_of(items_id.child(row_key)) is .Some(row) {
@@ -761,9 +844,9 @@ pub fn reveal_selected_row(mut w: ui.Scene<Msg>, mut s: AppState) {
     s.reveal_selection = false
     let (scroll_id, items_id, row_key) = if s.launcher_open {
         let frame = if s.titlebar_inset == 0.0 {
-            ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame").child("split")
+            ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame_wrap").child("frame").child("split")
         } else {
-            ui.key("window_root").child("frame").child("split")
+            ui.key("window_root").child("frame_wrap").child("frame").child("split")
         }
         if s.view is .Important {
             let sc = frame.child("launcher_imp_scroll")

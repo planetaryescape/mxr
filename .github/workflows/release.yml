@@ -419,6 +419,15 @@ jobs:
       version: ${{ github.ref_name }}
     secrets: inherit
 
+  blood-todos-windows:
+    name: Email To-Dos app (Windows x86_64)
+    needs: [plan]
+    if: needs.plan.outputs.has_artifacts == 'true'
+    uses: ./.github/workflows/blood-todos-windows.yml
+    with:
+      version: ${{ github.ref_name }}
+    secrets: inherit
+
   github-release:
     name: GitHub Release
     runs-on: ubuntu-24.04
@@ -428,7 +437,7 @@ jobs:
     concurrency:
       group: release-publish-${{ github.ref }}
       cancel-in-progress: false
-    needs: [plan, release-smoke, build-binaries, desktop, desktop-intel, blood-todos, blood-todos-linux]
+    needs: [plan, release-smoke, build-binaries, desktop, desktop-intel, blood-todos, blood-todos-linux, blood-todos-windows]
     if: >-
       always()
       && needs.plan.result == 'success'
@@ -443,6 +452,8 @@ jobs:
         || (needs.plan.outputs.has_artifacts != 'true' && needs.blood-todos.result == 'skipped'))
       && (needs.blood-todos-linux.result == 'success'
         || (needs.plan.outputs.has_artifacts != 'true' && needs.blood-todos-linux.result == 'skipped'))
+      && (needs.blood-todos-windows.result == 'success'
+        || (needs.plan.outputs.has_artifacts != 'true' && needs.blood-todos-windows.result == 'skipped'))
     steps:
       - uses: actions/checkout@v7
         with:

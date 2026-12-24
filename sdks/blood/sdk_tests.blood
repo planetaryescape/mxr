@@ -1319,9 +1319,15 @@ test "cancels stalled Count call promptly and rejects selection_changed after co
             let _ = try { std.sys.Fs.remove(sel_path)?; true } catch { std.sys.IoError { .. } => false }
         }
 
+        let count_seen_ch = std.sync.Channel.new<bool>(1u64)
+        defer std.sync.Channel.release(move count_seen_ch)
+        let stop_server_ch = std.sync.Channel.new<bool>(1u64)
+        defer std.sync.Channel.release(move stop_server_ch)
+
         scope {
             let server = fork {
                 provide { std.sys.Host } {
+                    defer std.sync.Channel.close(count_seen_ch)
                     let accepted: Option<std.os.Fd> = try { .Some(std.sys.Unix.accept(listener)?) } catch {
                         std.sys.IoError { .. } => .None
                     }
@@ -1334,7 +1340,10 @@ test "cancels stalled Count call promptly and rejects selection_changed after co
                             }
                             let (id, cmd) = extract_req_id_and_cmd(frame.view_of())
                             if cmd == "Count" {
-                                std.sys.Clock.sleep(std.time.millis(500i64))
+                                std.sync.Channel.close(count_seen_ch)
+                                let _ = try { stop_server_ch.recv()? } catch {
+                                    std.sync.ChannelClosed { .. } => false
+                                }
                                 break
                             }
                             let reply = if cmd == "DeclareClient" {
@@ -1359,17 +1368,19 @@ test "cancels stalled Count call promptly and rejects selection_changed after co
             assert conn_res.is_ok()
             if move conn_res is .Ok(client) {
                 defer client.close()
+                defer std.sync.Channel.close(stop_server_ch)
 
                 let cancel_ch = std.sync.Channel.new<bool>(1u64)
                 scope {
                     let canceller = fork {
-                        provide { std.sys.Host } {
-                            std.sys.Clock.sleep(std.time.millis(60i64))
-                            std.sync.Channel.close(cancel_ch)
+                        let _ = try { count_seen_ch.recv()? } catch {
+                            std.sync.ChannelClosed { .. } => false
                         }
+                        std.sync.Channel.close(cancel_ch)
                     }
                     let c_res = client.count_cancellable("is:inbox", .None, 5000u64, cancel_ch)
                     assert c_res is .Err(.Cancelled { .. })
+                    std.sync.Channel.close(stop_server_ch)
                     std.tasks.Task.join_ok(move canceller)
                 }
                 std.sync.Channel.release(move cancel_ch)
@@ -1384,6 +1395,8 @@ test "cancels stalled Count call promptly and rejects selection_changed after co
                 let sel_res = client.ping()
                 assert sel_res is .Err(.SelectionChanged { .. })
                 client.disconnect()
+            } else {
+                std.sync.Channel.close(stop_server_ch)
             }
             std.tasks.Task.join_ok(move server)
         }

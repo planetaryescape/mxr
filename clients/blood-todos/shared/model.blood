@@ -599,6 +599,9 @@ pub struct AppState {
     pub titlebar_inset: f32 = 0.0
     pub main_open: bool = true
     pub launcher_open: bool = false
+    pub launcher_origin_set: bool = false
+    pub launcher_origin_x: f32 = 0.0
+    pub launcher_origin_y: f32 = 0.0
     pub phone_detail_open: bool = false
     pub launcher_focus_pending: bool = false
     pub runway: TodoRunway = TodoRunway {}
@@ -691,6 +694,10 @@ pub fn AppState.new() -> AppState {
     let s = AppState {}
     s.outbox.push(.FetchRunway)
     move s
+}
+
+pub fn AppState.uses_web_launcher_overlay(s: AppState) -> bool {
+    s.platform_name == "Web"
 }
 
 pub fn AppState.emit_feedback(mut s: AppState, cue: FeedbackCue) {

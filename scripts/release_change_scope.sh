@@ -68,7 +68,7 @@ while IFS= read -r path; do
     clients/desktop/*|.github/workflows/desktop-signed.yml|scripts/render_homebrew_cask.sh|packaging/homebrew/mxr-desktop.rb)
       cli_changed=true
       ;;
-    clients/blood-todos/*|.github/workflows/blood-todos-dmg.yml|.github/workflows/blood-todos-linux.yml)
+    clients/blood-todos/*|sdks/blood/*|.github/workflows/blood-todos-dmg.yml|.github/workflows/blood-todos-linux.yml|.github/workflows/blood-todos-windows.yml)
       cli_changed=true
       ;;
     scripts/v1_launch_proof.sh|scripts/v1_launch_proof_cleanup.sh|scripts/verify-mailmerge-outcomes.py|scripts/s08c_headless_smoke.py|scripts/verify-archive-recovery.py)

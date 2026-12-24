@@ -657,7 +657,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .FocusLauncherSearch => {
             s.launcher_focus_pending = false
             s.overlay = .None
-            cmds.focus(launcher_search_id(s.titlebar_inset == 0.0))
+            cmds.focus(launcher_search_id(s.uses_web_launcher_overlay()))
         }
         .BlurFocus => {
             s.launcher_focus_pending = false
@@ -676,7 +676,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.emit_feedback(.Tab)
             s.sync_selection()
             if s.launcher_open {
-                cmds.focus(launcher_search_id(s.titlebar_inset == 0.0))
+                cmds.focus(launcher_search_id(s.uses_web_launcher_overlay()))
             } else {
                 cmds.focus(search_id())
             }
@@ -684,7 +684,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .FocusSearch => {
             s.overlay = .None
             if s.launcher_open {
-                cmds.focus(launcher_search_id(s.titlebar_inset == 0.0))
+                cmds.focus(launcher_search_id(s.uses_web_launcher_overlay()))
             } else {
                 cmds.focus(search_id())
             }

@@ -12,7 +12,7 @@ Email To-Dos builds a native macOS app and a browser app from one shared Blood U
 ## Prerequisites
 
 - macOS 15 or newer on Apple Silicon with Xcode Command Line Tools 16.3 or newer.
-- Blood `0.0.19` in `PATH` (`$HOME/.blood/bin`).
+- Blood `0.0.22` in `PATH` (`$HOME/.blood/bin`).
 - LLD 23 (`wasm-ld` from `brew install lld`) for WebAssembly linking.
 - A running local `mxr` daemon for the native macOS app, and an `mxr` CLI in `PATH` or at `/opt/homebrew/bin/mxr` for `web-host`.
 
@@ -83,4 +83,4 @@ The macOS app saves the theme and sound settings in `~/Library/Application Suppo
 
 ## Browser host patches
 
-Blood 0.0.19's browser host does not draw canvas strokes or wrap text. [web-host/patch-host.mjs](web-host/patch-host.mjs) adds both when `build.sh` copies the host files. The patch stops the build if the host code it expects has changed, so check it when you update Blood.
+Blood 0.0.22's browser host does not draw canvas strokes or wrap text. [web-host/patch-host.mjs](web-host/patch-host.mjs) adds both when `build.sh` copies the host files. The patch stops the build if the host code it expects has changed, so check it when you update Blood.

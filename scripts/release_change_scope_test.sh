@@ -136,4 +136,21 @@ assert_output "${output}" "cli_changed=true"
 assert_output "${output}" "has_artifacts=true"
 assert_output "${output}" "packages_changed=false"
 
+reset_fixture
+echo "name: windows" > .github/workflows/blood-todos-windows.yml
+commit_all "ci: touch blood-todos Windows release workflow"
+output="$(bash scripts/release_change_scope.sh "${baseline}" HEAD)"
+assert_output "${output}" "cli_changed=true"
+assert_output "${output}" "has_artifacts=true"
+assert_output "${output}" "packages_changed=false"
+
+reset_fixture
+mkdir -p sdks/blood
+echo "pub fn ok() {}" > sdks/blood/client.blood
+commit_all "fix(mxr-sdk): touch Blood SDK"
+output="$(bash scripts/release_change_scope.sh "${baseline}" HEAD)"
+assert_output "${output}" "cli_changed=true"
+assert_output "${output}" "has_artifacts=true"
+assert_output "${output}" "packages_changed=false"
+
 echo "release_change_scope_test: ok"

@@ -62,7 +62,7 @@ if ! grep -Fq "if: needs.changes.outputs.blood == 'true' || needs.changes.output
   echo "Blood SDK must use the blood change-scope output." >&2
   exit 1
 fi
-if ! grep -Fq '1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8' <<<"$blood_sdk_block"; then
+if ! grep -Fq 'f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b' <<<"$blood_sdk_block"; then
   echo "Blood SDK CI must verify the Blood release archive SHA256 before unpacking." >&2
   exit 1
 fi

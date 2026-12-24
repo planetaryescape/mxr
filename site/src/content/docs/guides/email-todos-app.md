@@ -23,7 +23,7 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 | Platform | Binary / Runtime | Global launcher shortcut | Config location |
 | --- | --- | --- | --- |
 | **macOS** (Apple Silicon) | `dist/Email To-Dos.app` (~2.1 MB release binary) | Customisable global shortcut (Carbon), native unified titlebar, trackpad haptics | `~/Library/Application Support/Email To-Dos/` |
-| **Windows** | `dist/email-todos.exe` | Customisable global shortcut (`RegisterHotKey`), native clipboard | `%APPDATA%\Email To-Dos\` |
+| **Windows** (x86_64) | Prebuilt `email-todos-windows-x86_64.zip` (standalone `email-todos.exe`, Direct3D 12 + DirectWrite, zero extra DLLs) | Customisable global shortcut (`RegisterHotKey`), native clipboard | `%APPDATA%\Email To-Dos\` |
 | **Linux** (x86_64) | Prebuilt `email-todos-linux-x86_64.tar.gz` (bundles `libwgpu_native.so`) | In-app launcher shortcut (global hotkeys pending in Blood Linux host) | `$XDG_CONFIG_HOME/email-todos/` |
 | **Web** | `dist/web/surface.wasm` (~485 KB gzip, 0 Wasm imports) | In-app launcher shortcut, `localStorage` preferences | Browser `localStorage` |
 
@@ -39,7 +39,11 @@ Download [email-todos-macos-arm64.dmg](https://github.com/planetaryescape/mxr/re
 curl -fsSL https://mxr.sh/install-email-todos.sh | bash
 ```
 
-The script downloads the prebuilt `.dmg` on Apple Silicon macOS or the prebuilt `email-todos-v<version>-linux-x86_64.tar.gz` archive on Linux x86_64 and verifies its SHA-256 checksum. On macOS it installs `Email To-Dos.app` into `/Applications`; on Linux it installs `email-todos` and its bundled `libwgpu_native.so` under `~/.local/lib/email-todos/` with a symlink at `~/.local/bin/email-todos`. When no prebuilt archive exists for your architecture, it falls back to building locally with Blood `0.0.19`.
+The script downloads the prebuilt `.dmg` on Apple Silicon macOS or the prebuilt `email-todos-v<version>-linux-x86_64.tar.gz` archive on Linux x86_64 and verifies its SHA-256 checksum. On macOS it installs `Email To-Dos.app` into `/Applications`; on Linux it installs `email-todos` and its bundled `libwgpu_native.so` under `~/.local/lib/email-todos/` with a symlink at `~/.local/bin/email-todos`. When no prebuilt archive exists for your architecture, it falls back to building locally with Blood `0.0.22`.
+
+### Windows archive (x86_64)
+
+Download [email-todos-windows-x86_64.zip](https://github.com/planetaryescape/mxr/releases/latest/download/email-todos-windows-x86_64.zip), unpack `email-todos.exe`, and launch it directly. It links only standard Windows system libraries (Direct3D 12, DirectWrite, and Schannel TLS) and runs on Windows 11 x86_64 and ARM64.
 
 ### Linux archive (x86_64)
 
@@ -48,7 +52,7 @@ Download [email-todos-linux-x86_64.tar.gz](https://github.com/planetaryescape/mx
 ### Requirements
 
 - [mxr CLI](/getting-started/install/) installed and connected to a local or paired mailbox.
-- [Blood](https://blood-lang.org/) `0.0.19` on your `PATH` (when building locally from source).
+- [Blood](https://blood-lang.org/) `0.0.22` on your `PATH` (when building locally from source).
 - Node.js 24 (only for the local browser WebAssembly host).
 
 ### Build manually from a local clone

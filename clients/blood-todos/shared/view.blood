@@ -41,7 +41,7 @@ priv fn bind_keys(mut v: ui.View<Msg>, s: AppState) {
         v.key(.Char { ch: lo }, hk_mods, .ToggleLauncher)
         v.key(.Char { ch: hi }, hk_mods, .ToggleLauncher)
     }
-    if s.launcher_open && s.titlebar_inset == 0.0 { return }
+    if s.launcher_open && s.uses_web_launcher_overlay() { return }
     if s.recording_hotkey { return }
     v.key(.Char { ch: 44u32 }, cmd, .OpenSettings)
     v.key(.Char { ch: 107u32 }, cmd, .OpenCommandPalette)
@@ -728,7 +728,7 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
                 draw_footer(mut v, s, main_w, p)
             }
         }
-        if s.launcher_open && s.titlebar_inset == 0.0 && s.overlay is .None {
+        if s.launcher_open && s.uses_web_launcher_overlay() && s.overlay is .None {
             draw_web_launcher_overlay(mut v, s, vp, p)
         }
         if s.email_modal_open && s.overlay is .None {
@@ -756,7 +756,7 @@ priv fn active_detail_scroll_id(s: AppState) -> Option<ui.Id> {
         return .Some(sheet.child("scroll_${s.selected_id}"))
     }
     let slot = if s.launcher_open {
-        let split = if s.titlebar_inset == 0.0 {
+        let split = if s.uses_web_launcher_overlay() {
             ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame_wrap").child("frame").child("split")
         } else {
             ui.key("window_root").child("frame_wrap").child("frame").child("split")
@@ -824,7 +824,7 @@ pub fn reveal_selected_row(mut w: ui.Scene<Msg>, mut s: AppState) {
     if !s.reveal_selection { return }
     s.reveal_selection = false
     let (scroll_id, items_id, row_key) = if s.launcher_open {
-        let frame = if s.titlebar_inset == 0.0 {
+        let frame = if s.uses_web_launcher_overlay() {
             ui.key("window_root").child("launcher_overlay").child("center").child("launcher_root").child("frame_wrap").child("frame").child("split")
         } else {
             ui.key("window_root").child("frame_wrap").child("frame").child("split")

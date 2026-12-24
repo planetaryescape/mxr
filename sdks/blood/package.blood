@@ -11,5 +11,9 @@ Package {
             c_sources: ["native/mxr_tls.c"]
             libs: ["ssl", "crypto"]
         }
+        windows: Link {
+            c_sources: ["native/mxr_tls.c"]
+            libs: ["ws2_32", "secur32", "crypt32", "bcrypt"]
+        }
     }
 }

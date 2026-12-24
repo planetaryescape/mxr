@@ -34,16 +34,16 @@ jobs:
           echo "DMG_NAME=email-todos-${VERSION}-macos-arm64.dmg" >> "$GITHUB_ENV"
           echo "STABLE_DMG_NAME=email-todos-macos-arm64.dmg" >> "$GITHUB_ENV"
 
-      - name: Install Blood 0.0.19 (macOS ARM64)
+      - name: Install Blood 0.0.22 (macOS ARM64)
         run: |
-          BLOOD_ROOT="$RUNNER_TEMP/blood-v0.0.19"
-          if [[ -x "$HOME/.blood/bin/blood" ]] && "$HOME/.blood/bin/blood" --version | grep -Fq "0.0.19"; then
+          BLOOD_ROOT="$RUNNER_TEMP/blood-v0.0.22"
+          if [[ -x "$HOME/.blood/bin/blood" ]] && "$HOME/.blood/bin/blood" --version | grep -Fq "0.0.22"; then
             echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
           else
             mkdir -p "$BLOOD_ROOT"
             curl -fsSL -o "$BLOOD_ROOT/blood.tar.gz" \
-              "https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-macos-arm64.tar.gz"
-            echo "7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128  $BLOOD_ROOT/blood.tar.gz" | shasum -a 256 -c -
+              "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-macos-arm64.tar.gz"
+            echo "c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4  $BLOOD_ROOT/blood.tar.gz" | shasum -a 256 -c -
             tar -xzf "$BLOOD_ROOT/blood.tar.gz" -C "$BLOOD_ROOT"
             echo "$BLOOD_ROOT" >> "$GITHUB_PATH"
           fi

@@ -28,11 +28,17 @@ priv fn app_shell(s: todos_shared.AppState, mut sh: ui.app.Shell<WinId, todos_sh
         capacity: 1280u64
         ..base
     }
+    let launcher_origin: Option<ui.app.Point> = if s.launcher_origin_set {
+        .Some(ui.app.Point.new(s.launcher_origin_x, s.launcher_origin_y))
+    } else {
+        .None
+    }
     let launcher_spec = ui.app.WindowSpec {
         kind: .FloatingPanel {
             size: ui.app.Size { w: 800.0, h: 540.0 }
+            origin: launcher_origin
             min: .Some(ui.app.Size { w: 680.0, h: 420.0 })
-            focus: ui.PanelFocus.NonActivating
+            focus: ui.PanelFocus.Activating
             close: .Hide
             visible: s.launcher_open
         }
@@ -128,6 +134,31 @@ priv fn send_actions(
     }
 }
 
+priv fn center_launcher_on_display(mut r: ui.app.Runner<WinId, todos_shared.Msg>, mut state: todos_shared.AppState) needs { ui.WindowHost } {
+    if state.is_macos { return }
+    let dm = [ui.DisplayMetrics.zero()]
+    let got = false
+    let _ = r.with_window(.Main) { mut sh =>
+        let handle = sh.core.host_handle()
+        if handle != 0u64 {
+            got = ui.WindowHost.display_at_pointer(handle, mut dm) == 1u64
+            if !got {
+                got = ui.WindowHost.window_display(handle, mut dm) == 1u64
+            }
+        }
+    }
+    if got {
+        let vr = dm[0u64].visible_rect()
+        if vr.w > 100.0 && vr.h > 100.0 {
+            let x = vr.x + std.num.max<f32>(0.0, (vr.w - 800.0) * 0.5)
+            let y = vr.y + std.num.max<f32>(0.0, (vr.h - 540.0) * 0.42)
+            state.launcher_origin_set = true
+            state.launcher_origin_x = x
+            state.launcher_origin_y = y
+        }
+    }
+}
+
 priv fn sync_launcher_hotkey(mut r: ui.app.Runner<WinId, todos_shared.Msg>, mut state: todos_shared.AppState) needs { ui.WindowHost } {
     if !state.hotkey_dirty { return }
     if std.os.target() is .Linux {
@@ -214,6 +245,9 @@ priv fn run_native_app() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std
 
         while r.next(mut state, app_shell, app_draw, app_on) {
             sync_launcher_hotkey(mut r, mut state)
+            if !state.launcher_origin_set || (state.launcher_open && !prev_launcher_open) {
+                center_launcher_on_display(mut r, mut state)
+            }
             let changed = state.launcher_open != prev_launcher_open
             prev_launcher_open = state.launcher_open
             loop {

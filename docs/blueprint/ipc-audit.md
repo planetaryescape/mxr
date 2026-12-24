@@ -34,6 +34,7 @@ Current conclusion:
 | `RenameLabel` | Request | core-mail | `handler::mailbox` | `handler::mailbox` | keep | Mail label mutation. | Stable. |
 | `ListAccounts` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Runtime account inventory is an mxr product capability. | Shared across CLI/TUI/web. |
 | `ListAccountsConfig` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Config-backed account definitions are mxr runtime config. | Not timeless mail protocol. |
+| `DiscoverAccountSettings` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Finds the provider and mail servers for an address. | Shared by CLI, TUI and web. |
 | `AuthorizeAccountConfig` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Account authorization flow is mxr platform/runtime. | Stable platform surface. |
 | `UpsertAccountConfig` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Account config mutation is mxr platform/runtime. | Shared across clients. |
 | `SetDefaultAccount` | Request | mxr-platform | `handler::accounts` | `handler::accounts` | keep | Default sender/runtime account is mxr-level behavior. | Platform setting. |

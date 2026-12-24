@@ -202,7 +202,7 @@ async function checkRemoteReady(): Promise<Schemas["RemoteCapability"][]> {
 
 async function checkWorkflowTypes(): Promise<void> {
   const fake = createFakeMxrBridge();
-  const compatible: boolean = isProtocolCompatible(39, 36);
+  const compatible: boolean = isProtocolCompatible(40, 36);
   const downloaded = await downloadAttachment(fake.client, {
     messageId: "m1",
     attachmentId: "a1",

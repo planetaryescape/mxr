@@ -47,6 +47,7 @@ pub enum Accept {
     /// A message image: any `image/*` type. SVG is stored but never served
     /// as a document by the bridge (see the web crate's inline-image route).
     Image,
+    MailSettings,
 }
 
 impl Accept {
@@ -54,6 +55,7 @@ impl Accept {
         match self {
             Self::HtmlPage => "text/html,application/xhtml+xml",
             Self::Image => "image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp",
+            Self::MailSettings => "application/xml,text/xml",
         }
     }
 
@@ -61,6 +63,7 @@ impl Accept {
         match self {
             Self::HtmlPage => HTML_TYPES.contains(&content_type),
             Self::Image => content_type.starts_with("image/"),
+            Self::MailSettings => matches!(content_type, "application/xml" | "text/xml"),
         }
     }
 }
@@ -219,6 +222,19 @@ impl FetchPolicy {
         }
     }
 
+    /// The policy for a provider's published mail settings: XML over HTTPS on
+    /// every hop.
+    pub fn for_mail_settings(max_bytes: usize, timeout: Duration) -> Self {
+        Self {
+            max_bytes,
+            max_redirects: 2,
+            timeout,
+            user_agent: "mxr".to_string(),
+            accept: Accept::MailSettings,
+            ..Self::default()
+        }
+    }
+
     /// Tests only: allow `127.0.0.1` so a mock server can stand in for the
     /// web. This is behind the `test-support` feature, which a dev-dependency
     /// enables; it is not part of the runtime surface.
@@ -235,7 +251,11 @@ impl FetchPolicy {
                 return Ok(url);
             }
         }
-        checked_url(raw)
+        let url = checked_url(raw)?;
+        if self.accept == Accept::MailSettings && url.scheme() != "https" {
+            return Err(FetchError::NotWeb);
+        }
+        Ok(url)
     }
 
     fn allows(&self, ip: IpAddr) -> bool {
@@ -391,7 +411,7 @@ pub async fn fetch_bytes(raw: &str, policy: &FetchPolicy) -> Result<FetchedBytes
                 host: fetched.host,
                 content_type: declared,
             },
-            Accept::HtmlPage => FetchError::NotHtml {
+            Accept::HtmlPage | Accept::MailSettings => FetchError::NotHtml {
                 host: fetched.host,
                 content_type: declared,
             },

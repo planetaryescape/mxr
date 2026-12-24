@@ -5,9 +5,10 @@ use crate::output::{jsonl, print_json, resolve_format};
 use mxr_core::id::AccountId;
 use mxr_core::types::AccountAddress;
 use mxr_protocol::{
-    AccountConfigData, AccountIdentityData, AccountOperationResult, AccountSendConfigData,
-    AccountSourceData, AccountSummaryData, AccountSyncConfigData, AuthFlowData, AuthSessionData,
-    AuthSessionStateData, GmailCredentialSourceData, Request, Response, ResponseData,
+    AccountConfigData, AccountDiscoveryData, AccountIdentityData, AccountOperationResult,
+    AccountSendConfigData, AccountSourceData, AccountSummaryData, AccountSyncConfigData,
+    AuthFlowData, AuthSessionData, AuthSessionStateData, DiscoveredProviderData,
+    DiscoveredServerData, GmailCredentialSourceData, Request, Response, ResponseData, TlsMode,
 };
 use std::io::IsTerminal;
 use std::time::Duration;
@@ -22,6 +23,7 @@ pub async fn run(
         Some(
             AccountsAction::Add { .. }
                 | AccountsAction::Test { .. }
+                | AccountsAction::Discover { .. }
                 | AccountsAction::Reauth { .. }
                 | AccountsAction::Disable { .. }
                 | AccountsAction::Remove { .. }
@@ -91,6 +93,7 @@ pub async fn run(
         }
         Some(AccountsAction::Show { name }) => show_account(&name).await?,
         Some(AccountsAction::Test { name }) => test_account(&name, format).await?,
+        Some(AccountsAction::Discover { email }) => discover_settings(&email, format).await?,
         Some(AccountsAction::Reauth { name }) => reauth_account(&name).await?,
         Some(AccountsAction::Repair { name }) => repair_account(&name, host).await?,
         Some(AccountsAction::Disable { name }) => {
@@ -487,6 +490,83 @@ async fn test_account(name: &str, format: Option<OutputFormat>) -> anyhow::Resul
     }
 }
 
+async fn request_discovery(email: &str) -> anyhow::Result<AccountDiscoveryData> {
+    let mut client = client().await?;
+    match client
+        .request(Request::DiscoverAccountSettings {
+            email: email.to_string(),
+        })
+        .await?
+    {
+        Response::Ok {
+            data: ResponseData::AccountDiscovery { discovery },
+        } => Ok(discovery),
+        Response::Error { message, kind, .. } => Err(daemon_response_error(message, kind)),
+        other => anyhow::bail!("Unexpected account discovery response: {other:?}"),
+    }
+}
+
+async fn discover_settings(email: &str, format: Option<OutputFormat>) -> anyhow::Result<()> {
+    let discovery = request_discovery(email).await?;
+    let format = resolve_format(format);
+    if matches!(format, OutputFormat::Json | OutputFormat::Jsonl) {
+        return print_json(&discovery, format);
+    }
+    println!(
+        "Provider: {}",
+        discovered_provider_label(discovery.provider)
+    );
+    for (label, server) in [("IMAP", &discovery.imap), ("SMTP", &discovery.smtp)] {
+        if let Some(server) = server {
+            println!(
+                "{label}:     {}:{} ({}), username {}",
+                server.host,
+                server.port,
+                tls_mode_label(server.tls_mode),
+                server.username
+            );
+        }
+    }
+    println!("{}", discovery_next_step(discovery.provider, email));
+    Ok(())
+}
+
+fn discovered_provider_label(provider: DiscoveredProviderData) -> &'static str {
+    match provider {
+        DiscoveredProviderData::Gmail => "Gmail or Google Workspace",
+        DiscoveredProviderData::OutlookPersonal => "Outlook.com",
+        DiscoveredProviderData::OutlookWork => "Microsoft 365",
+        DiscoveredProviderData::Icloud => "iCloud Mail",
+        DiscoveredProviderData::Fastmail => "Fastmail",
+        DiscoveredProviderData::Imap => "IMAP and SMTP",
+        DiscoveredProviderData::Unknown => "not found",
+    }
+}
+
+fn tls_mode_label(mode: TlsMode) -> &'static str {
+    match mode {
+        TlsMode::Implicit => "TLS",
+        TlsMode::Starttls => "STARTTLS",
+        TlsMode::None => "no TLS",
+    }
+}
+
+fn discovery_next_step(provider: DiscoveredProviderData, email: &str) -> String {
+    match provider {
+        DiscoveredProviderData::Gmail => format!("Next: mxr accounts add gmail --email {email}"),
+        DiscoveredProviderData::OutlookPersonal => "Next: mxr accounts add outlook".into(),
+        DiscoveredProviderData::OutlookWork => "Next: mxr accounts add outlook-work".into(),
+        DiscoveredProviderData::Icloud
+        | DiscoveredProviderData::Fastmail
+        | DiscoveredProviderData::Imap => {
+            format!("Next: mxr accounts add imap --email {email}")
+        }
+        DiscoveredProviderData::Unknown => {
+            "Ask your email provider for its IMAP and SMTP server names, then run mxr accounts add imap.".into()
+        }
+    }
+}
+
 async fn account_configs() -> anyhow::Result<Vec<AccountConfigData>> {
     let mut client = client().await?;
     match client.request(Request::ListAccountsConfig).await? {
@@ -773,7 +853,12 @@ async fn add_gmail(args: &AddArgs) -> anyhow::Result<()> {
         )
     } else {
         if args.gmail_client_id.is_none() {
-            println!("See: https://console.cloud.google.com/apis/library/gmail.googleapis.com\n");
+            println!("Create your own keys while signed in to Google as this mailbox's account:");
+            println!("  1. Open https://console.cloud.google.com/auth/overview/personal");
+            println!("     Choose \"Desktop app\", accept the terms and select Continue.");
+            println!("  2. Keep the Client ID and Client secret it shows you.");
+            println!("  3. In the same project, enable the Gmail API:");
+            println!("     https://console.cloud.google.com/apis/library/gmail.googleapis.com\n");
         }
         let id = or_prompt(args.gmail_client_id.clone(), "Client ID: ")?;
         let secret = or_prompt_secret(
@@ -841,8 +926,22 @@ async fn add_imap(include_smtp: bool, args: &AddArgs) -> anyhow::Result<()> {
     let display_name = or_prompt_default(args.display_name.clone(), "Display name", &account_name)?;
     let email = or_prompt(args.email.clone(), "Email address: ")?;
 
-    let imap_host = or_prompt(args.imap_host.clone(), "IMAP host: ")?;
-    let imap_port_default = args.imap_port.to_string();
+    let found = if args.imap_host.is_none() {
+        discovered_servers(&email).await
+    } else {
+        None
+    };
+    let (found_imap, found_smtp) = found.unzip();
+
+    let imap_host = match &found_imap {
+        Some(server) => prompt_default("IMAP host", &server.host)?,
+        None => or_prompt(args.imap_host.clone(), "IMAP host: ")?,
+    };
+    let found_imap = found_imap.filter(|server| server.host == imap_host);
+    let imap_port_default = found_imap
+        .as_ref()
+        .map_or(args.imap_port, |server| server.port)
+        .to_string();
     let imap_port = or_prompt_default(None, "IMAP port", &imap_port_default)?.parse::<u16>()?;
     mxr_provider_imap::transport::TransportMode::resolve(&imap_host, imap_port, !args.imap_no_tls)?;
     if let Some(pin) = &args.imap_tls_cert_sha256 {
@@ -856,7 +955,14 @@ async fn add_imap(include_smtp: bool, args: &AddArgs) -> anyhow::Result<()> {
         prompt_bool("IMAP requires authentication", true)?
     };
     let (imap_username, imap_password_ref, imap_password) = if imap_auth_required {
-        let imap_username = or_prompt_default(args.imap_username.clone(), "IMAP username", &email)?;
+        let default_username = found_imap
+            .as_ref()
+            .map_or(email.as_str(), |server| server.username.as_str());
+        let imap_username = or_prompt_default(
+            args.imap_username.clone(),
+            "IMAP username",
+            default_username,
+        )?;
         let imap_password = or_prompt_secret(
             args.imap_password.clone(),
             "MXR_IMAP_PASSWORD",
@@ -869,8 +975,16 @@ async fn add_imap(include_smtp: bool, args: &AddArgs) -> anyhow::Result<()> {
     };
 
     let send = if include_smtp {
-        let smtp_host = or_prompt(args.smtp_host.clone(), "SMTP host: ")?;
-        let smtp_port_default = args.smtp_port.to_string();
+        let found_smtp = found_smtp.filter(|_| args.smtp_host.is_none());
+        let smtp_host = match &found_smtp {
+            Some(server) => prompt_default("SMTP host", &server.host)?,
+            None => or_prompt(args.smtp_host.clone(), "SMTP host: ")?,
+        };
+        let found_smtp = found_smtp.filter(|server| server.host == smtp_host);
+        let smtp_port_default = found_smtp
+            .as_ref()
+            .map_or(args.smtp_port, |server| server.port)
+            .to_string();
         let smtp_port = or_prompt_default(None, "SMTP port", &smtp_port_default)?.parse::<u16>()?;
         let smtp_auth_required = if args.smtp_no_auth {
             false
@@ -880,8 +994,14 @@ async fn add_imap(include_smtp: bool, args: &AddArgs) -> anyhow::Result<()> {
             prompt_bool("SMTP requires authentication", true)?
         };
         let (smtp_username, smtp_password_ref, smtp_password) = if smtp_auth_required {
-            let smtp_username =
-                or_prompt_default(args.smtp_username.clone(), "SMTP username", &email)?;
+            let default_username = found_smtp
+                .as_ref()
+                .map_or(email.as_str(), |server| server.username.as_str());
+            let smtp_username = or_prompt_default(
+                args.smtp_username.clone(),
+                "SMTP username",
+                default_username,
+            )?;
             let smtp_password = or_prompt_secret(
                 args.smtp_password.clone(),
                 "MXR_SMTP_PASSWORD",
@@ -900,7 +1020,9 @@ async fn add_imap(include_smtp: bool, args: &AddArgs) -> anyhow::Result<()> {
             password: smtp_password,
             auth_required: smtp_auth_required,
             use_tls: true,
-            tls_mode: None,
+            tls_mode: found_smtp
+                .filter(|server| server.port == smtp_port)
+                .map(|server| server.tls_mode),
             tls_cert_sha256: None,
         })
     } else {
@@ -922,7 +1044,9 @@ async fn add_imap(include_smtp: bool, args: &AddArgs) -> anyhow::Result<()> {
             password: imap_password,
             auth_required: imap_auth_required,
             use_tls: !args.imap_no_tls,
-            tls_mode: None,
+            tls_mode: found_imap
+                .filter(|server| server.port == imap_port && !args.imap_no_tls)
+                .map(|server| server.tls_mode),
             max_connections: args.imap_max_connections.max(1),
             tls_cert_sha256: args.imap_tls_cert_sha256.clone(),
         }),
@@ -934,6 +1058,24 @@ async fn add_imap(include_smtp: bool, args: &AddArgs) -> anyhow::Result<()> {
     println!("Account '{account_name}' saved.");
     print_first_sync_note();
     Ok(())
+}
+
+async fn discovered_servers(email: &str) -> Option<(DiscoveredServerData, DiscoveredServerData)> {
+    println!("Looking up mail settings for {email}...");
+    let discovery = match request_discovery(email).await {
+        Ok(discovery) => discovery,
+        Err(error) => {
+            println!("Could not look them up: {error}\n");
+            return None;
+        }
+    };
+    let servers = discovery.imap.zip(discovery.smtp);
+    if servers.is_some() {
+        println!("Found them. Press Enter to accept each one.\n");
+    } else {
+        println!("None found. Your email provider's help pages list its IMAP and SMTP servers.\n");
+    }
+    servers
 }
 
 fn print_first_sync_note() {

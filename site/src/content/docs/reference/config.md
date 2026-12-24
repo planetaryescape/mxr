@@ -47,8 +47,9 @@ IMAP/SMTP passwords are stored in `secrets.toml` at mode `0600`, not in
 `config.toml`. The OS keychain is an optional migration fallback. Set
 `MXR_KEYCHAIN=off` when IMAP/SMTP password handling must not touch it, such as
 on a headless host. It also stops mxr from reading a Gmail OAuth token that an
-older build kept in the keychain; OAuth tokens themselves are files under the
-token dir.
+older build kept in the keychain, and it keeps Gmail token files as plain text.
+OAuth tokens are files under the token dir; Gmail files are encrypted with a key
+from the keychain.
 See [Security & Privacy](/guides/security-and-privacy/#where-credentials-live)
 for the storage model and its tradeoff.
 

@@ -7,6 +7,7 @@
 )]
 
 #[doc(hidden)]
+pub(crate) mod account_discovery;
 pub mod account_identity;
 pub mod activity;
 pub(crate) mod allocator;

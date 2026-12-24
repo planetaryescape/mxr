@@ -4382,6 +4382,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/platform/accounts/discover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Find an address's provider and mail servers */
+        post: operations["account_discover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/platform/accounts/repair": {
         parameters: {
             query?: never;
@@ -5557,6 +5574,22 @@ export interface components {
             sync?: components["schemas"]["AccountSyncConfigData"] | null;
             tag?: string | null;
         };
+        AccountDiscoveryData: {
+            imap?: components["schemas"]["DiscoveredServerData"] | null;
+            provider: components["schemas"]["DiscoveredProviderData"];
+            smtp?: components["schemas"]["DiscoveredServerData"] | null;
+            source: components["schemas"]["AccountDiscoverySourceData"];
+        };
+        AccountDiscoveryResponse: {
+            discovery: components["schemas"]["AccountDiscoveryData"];
+        };
+        /** @enum {string} */
+        AccountDiscoverySourceData:
+            | "known_domain"
+            | "mail_server"
+            | "domain"
+            | "provider_database"
+            | "not_found";
         /** @enum {string} */
         AccountEditModeData: "full" | "runtime_only";
         AccountFreshnessData: {
@@ -8648,6 +8681,25 @@ export interface components {
         };
         DiscardedComposeResponse: {
             ok: boolean;
+        };
+        DiscoverAccountRequest: {
+            email: string;
+        };
+        /** @enum {string} */
+        DiscoveredProviderData:
+            | "gmail"
+            | "outlook_personal"
+            | "outlook_work"
+            | "icloud"
+            | "fastmail"
+            | "imap"
+            | "unknown";
+        DiscoveredServerData: {
+            host: string;
+            /** Format: int32 */
+            port: number;
+            tls_mode: components["schemas"]["TlsMode"];
+            username: string;
         };
         DismissImportanceBody: {
             message_ids?: string[];
@@ -12070,6 +12122,11 @@ export interface components {
             | components["schemas"]["BridgeReplyAccountsConfig"]
             | components["schemas"]["BridgeReplyAccountOperation"]
             | {
+                  discovery: components["schemas"]["AccountDiscoveryData"];
+                  /** @enum {string} */
+                  kind: "AccountDiscovery";
+              }
+            | {
                   /** @enum {string} */
                   kind: "AuthSession";
                   session: components["schemas"]["AuthSessionData"];
@@ -13517,6 +13574,8 @@ export interface components {
             end: number;
             start: number;
         };
+        /** @enum {string} */
+        TlsMode: "implicit" | "starttls" | "none";
         TodoActionData: {
             domain?: string | null;
             kind?: components["schemas"]["TodoActionKindData"];
@@ -23143,6 +23202,41 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AccountOperationResponse"];
                 };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    account_discover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscoverAccountRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountDiscoveryResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: {
                 headers: {

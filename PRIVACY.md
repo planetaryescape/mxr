@@ -1,7 +1,7 @@
 # Privacy Policy
 
 **Effective date**: 2026-03-18
-**Last updated**: 2026-10-15
+**Last updated**: 2026-12-24
 
 mxr is a local-first, open-source email client. Your mail data is stored on your machine, and mxr does not run a hosted relay, analytics service, or remote database.
 
@@ -33,7 +33,9 @@ The daemon downloads some attachments from your own mail provider before you ope
 
 IMAP and SMTP passwords are stored in `secrets.toml` in the mxr config directory, a plaintext file with mode `0600` (owner read and write only). This is the same model as `~/.aws/credentials`: any process running as you can read it, and it is not encrypted at rest. mxr chose this because macOS revokes keychain access for the release binary on every upgrade, which used to stop the daemon from starting.
 
-Gmail and Outlook OAuth tokens are stored as JSON files with mode `0600` under the active token directory, for the same reason. Older builds kept Gmail tokens in the OS secret store (macOS Keychain, or Secret Service such as GNOME Keyring or KWallet on Linux). When a Gmail token file is missing, mxr reads that old item once and copies it to disk. Set `MXR_KEYCHAIN=off` to stop that read. `config.toml` refers to credentials and never contains a password.
+mxr encrypts Gmail OAuth tokens with AES-256-GCM and saves them in files with mode `0600` under the active token directory. The key is in the OS secret store: macOS Keychain, or Secret Service such as GNOME Keyring or KWallet on Linux. If that store is missing, or you set `MXR_KEYCHAIN=off`, the files stay plain text and only the file mode protects them. Other programs that run as you can ask for the key, so encryption protects a copied file or a lost disk, not a computer someone already controls.
+
+Outlook OAuth tokens are plain JSON files with mode `0600` in the same directory. Older builds kept Gmail tokens in the OS secret store. When a Gmail token file is missing, mxr reads that old item once and copies it to the file. `MXR_KEYCHAIN=off` stops that read. `config.toml` refers to credentials and never contains a password.
 
 ---
 
@@ -54,27 +56,30 @@ mxr makes network requests only for configured user workflows:
 - IMAP connections to configured mail servers.
 - SMTP connections to configured mail servers.
 - Microsoft identity/OAuth calls for Outlook-style OAuth accounts.
+- Mail settings lookups when you enter an email address in account setup. mxr
+  recognizes common providers without a request. For other addresses it asks
+  DNS, the mail domain itself and Mozilla's Thunderbird settings database
+  (`autoconfig.thunderbird.net`). It sends only the part after the `@`.
 - Optional model downloads or external LLM calls only when the user explicitly configures those features.
 
 mxr does not contact an mxr-operated server.
 
 ---
 
-## Gmail API Scopes
+## Gmail API Scope
 
-mxr may request these Gmail API scopes:
+mxr requests this Gmail API scope:
 
 | Scope | Purpose |
 |---|---|
-| `gmail.readonly` | Read messages and metadata |
-| `gmail.labels` | Read and manage labels |
-| `gmail.modify` | Mark read/unread, archive, trash, and apply labels |
+| `gmail.modify` | Read messages, send mail, sync drafts, manage labels, mark read or unread, archive and trash |
 
-Gmail API sending currently uses the authorized Gmail client under the
-`gmail.modify` grant. mxr does not request `gmail.send` as a separate scope
-today.
+This one scope covers every Gmail feature in mxr. It does not let mxr delete
+mail permanently. Accounts connected before this change keep their earlier
+grant, which also included `gmail.readonly` and `gmail.labels`, until you sign
+in again.
 
-mxr uses Google user data only to provide local mail sync, search, display, drafting, sending, and user-requested mailbox actions. mxr does not sell Google user data, use it for advertising, or transfer it to third parties except as necessary to provide user-directed email functionality. mxr's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
+mxr uses Google user data only to provide local mail sync, search, display, drafting, sending, and user-requested mailbox actions. mxr does not sell Google user data, use it for advertising, use it to train AI models, or transfer it to third parties except as necessary to provide user-directed email functionality. mxr's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements.
 
 ---
 
@@ -88,7 +93,7 @@ The assistant (the web sidebar and `mxr assistant`) sends your messages, and the
 
 ## Third-Party Services
 
-mxr does not integrate with third-party analytics, advertising, or tracking services. The third-party services involved are the mail providers and optional AI/model providers you explicitly configure.
+mxr does not integrate with third-party analytics, advertising, or tracking services. The third-party services involved are the mail providers and optional AI/model providers you explicitly configure, plus the mail settings lookup described under Network Requests.
 
 ---
 

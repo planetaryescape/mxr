@@ -314,6 +314,10 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
         ("cli_help_accounts_show", &["accounts", "show", "--help"]),
         ("cli_help_accounts_test", &["accounts", "test", "--help"]),
         (
+            "cli_help_accounts_discover",
+            &["accounts", "discover", "--help"],
+        ),
+        (
             "cli_help_accounts_reauth",
             &["accounts", "reauth", "--help"],
         ),

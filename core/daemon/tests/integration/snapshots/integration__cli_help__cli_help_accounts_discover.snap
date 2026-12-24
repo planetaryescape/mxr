@@ -1,0 +1,22 @@
+---
+source: core/daemon/tests/integration/cli_help.rs
+expression: stdout
+---
+Find the provider and mail servers for an email address
+
+Looks up the domain in DNS, on the domain's own site and in Thunderbird's provider database. The full address is never sent.
+
+Usage: mxr accounts discover [OPTIONS] <EMAIL>
+
+Arguments:
+  <EMAIL>
+
+
+Options:
+      --format <FORMAT>
+          Output format for `accounts` (the no-subcommand listing)
+
+          [possible values: table, json, jsonl, csv, ids]
+
+  -h, --help
+          Print help (see a summary with '-h')

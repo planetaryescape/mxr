@@ -142,6 +142,51 @@
       ],
       "type": "object"
     },
+    "AccountDiscoveryData": {
+      "properties": {
+        "imap": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DiscoveredServerData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provider": {
+          "$ref": "#/$defs/DiscoveredProviderData"
+        },
+        "smtp": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DiscoveredServerData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/AccountDiscoverySourceData"
+        }
+      },
+      "required": [
+        "provider",
+        "source"
+      ],
+      "type": "object"
+    },
+    "AccountDiscoverySourceData": {
+      "enum": [
+        "known_domain",
+        "mail_server",
+        "domain",
+        "provider_database",
+        "not_found"
+      ],
+      "type": "string"
+    },
     "AccountEditModeData": {
       "enum": [
         "full",
@@ -7020,6 +7065,43 @@
       },
       "required": [
         "what"
+      ],
+      "type": "object"
+    },
+    "DiscoveredProviderData": {
+      "enum": [
+        "gmail",
+        "outlook_personal",
+        "outlook_work",
+        "icloud",
+        "fastmail",
+        "imap",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "DiscoveredServerData": {
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "port": {
+          "format": "int32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tls_mode": {
+          "$ref": "#/$defs/TlsMode"
+        },
+        "username": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "port",
+        "tls_mode",
+        "username"
       ],
       "type": "object"
     },
@@ -19913,6 +19995,24 @@
           "properties": {
             "cmd": {
               "enum": [
+                "DiscoverAccountSettings"
+              ],
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email",
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "enum": [
                 "DisableAccountConfig"
               ],
               "type": "string"
@@ -30313,6 +30413,24 @@
         },
         {
           "properties": {
+            "discovery": {
+              "$ref": "#/$defs/AccountDiscoveryData"
+            },
+            "kind": {
+              "enum": [
+                "AccountDiscovery"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "discovery",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "kind": {
               "enum": [
                 "AuthSession"
@@ -36773,6 +36891,14 @@
       ],
       "type": "object"
     },
+    "TlsMode": {
+      "enum": [
+        "implicit",
+        "starttls",
+        "none"
+      ],
+      "type": "string"
+    },
     "TodoActionData": {
       "description": "The one thing Enter does.",
       "properties": {
@@ -39685,7 +39811,7 @@
   "framing": "4-byte big-endian unsigned length prefix + UTF-8 JSON IpcMessage",
   "max_frame_bytes": 16777216,
   "min_compatible_protocol_version": 36,
-  "protocol_version": 39,
+  "protocol_version": 40,
   "title": "mxr Daemon IPC Wire Protocol",
   "transports": [
     "uds",

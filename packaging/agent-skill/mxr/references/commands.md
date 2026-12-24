@@ -736,6 +736,7 @@ Supported providers: `gmail`, `imap`, `imap-smtp`, `smtp`, `outlook`, `outlook-w
 
 ```
 mxr accounts                          # list (default)
+mxr accounts discover <email>          # Find the provider and mail servers; adds nothing
 mxr accounts add <provider>           # Interactive wizard, or pass flags below
 mxr accounts show <account>
 mxr accounts test <account>           # Connectivity check
@@ -752,7 +753,7 @@ mxr accounts remove <account>         # Cached mail kept unless purged
 --gmail-bundled <true|false>          # Use bundled OAuth or custom
 --gmail-client-id <ID>
 --gmail-client-secret <SECRET>        # Or set MXR_GMAIL_CLIENT_SECRET
---imap-host <HOST>
+--imap-host <HOST>                    # Omit to look up the servers from --email
 --imap-port <PORT>                    # Default 993
 --imap-no-auth                        # Default: auth required
 --imap-username <USER>

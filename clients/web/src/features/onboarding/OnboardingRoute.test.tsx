@@ -2,17 +2,17 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { OnboardingRoute } from "./OnboardingRoute";
-import type { AuthSession } from "@/features/accounts/api";
+import type { AccountDiscovery, AuthSession } from "@/features/accounts/api";
 
 const router = vi.hoisted(() => ({
   navigate: vi.fn<(options: unknown) => Promise<void>>(),
 }));
 
 const api = vi.hoisted(() => ({
+  discoverAccountSettings: vi.fn<(email: string) => Promise<{ discovery: AccountDiscovery }>>(),
   startAuthSession:
     vi.fn<(account: unknown, reauth?: boolean) => Promise<{ session: AuthSession }>>(),
   fetchAuthSession: vi.fn<(id: string) => Promise<{ session: AuthSession }>>(),
@@ -22,41 +22,15 @@ const api = vi.hoisted(() => ({
   upsertAccount: vi.fn<(account: unknown) => Promise<unknown>>(),
 }));
 
+const open = vi.fn<(...args: unknown[]) => unknown>();
+
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => router.navigate,
 }));
 
-vi.mock("@/features/accounts/api", () => ({
-  startAuthSession: api.startAuthSession,
-  fetchAuthSession: api.fetchAuthSession,
-  completeAuthSession: api.completeAuthSession,
-  cancelAuthSession: api.cancelAuthSession,
-  testAccount: api.testAccount,
-  upsertAccount: api.upsertAccount,
-  gmailAccountConfig: (email: string) => ({ key: `gmail-${email}`, sync: { type: "gmail" } }),
-  outlookAccountConfig: (email: string) => ({
-    key: `outlook-${email}`,
-    sync: { type: "outlook_personal" },
-  }),
-  outlookWorkAccountConfig: (email: string) => ({
-    key: `outlook-work-${email}`,
-    sync: { type: "outlook_work" },
-  }),
-  imapAccountConfig: (input: {
-    email: string;
-    imapHost: string;
-    smtpHost: string;
-    imapUsername?: string;
-    smtpUsername?: string;
-    password?: string;
-  }) => ({
-    key: `imap-${input.email}`,
-    imapHost: input.imapHost,
-    smtpHost: input.smtpHost,
-    imapUsername: input.imapUsername,
-    smtpUsername: input.smtpUsername,
-    password: input.password,
-  }),
+vi.mock("@/features/accounts/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/accounts/api")>()),
+  ...api,
 }));
 
 vi.mock("sonner", () => ({
@@ -66,12 +40,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-function renderOnboarding(children: ReactNode) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  return render(<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>);
-}
+const GOOGLE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 
 function session(overrides: Partial<AuthSession>): AuthSession {
   return {
@@ -83,143 +52,253 @@ function session(overrides: Partial<AuthSession>): AuthSession {
   };
 }
 
-async function reachAuthStep(
-  provider: "gmail" | "outlook_work" | "outlook_personal",
-  startSession: AuthSession,
-) {
-  api.startAuthSession.mockResolvedValue({ session: startSession });
-  api.fetchAuthSession.mockResolvedValue({ session: startSession });
-  renderOnboarding(<OnboardingRoute />);
-  fireEvent.click(screen.getByRole("button", { name: /connect first account/i }));
-  if (provider === "outlook_work") {
-    fireEvent.click(screen.getByRole("radio", { name: /microsoft 365/i }));
-  } else if (provider === "outlook_personal") {
-    fireEvent.click(screen.getByRole("radio", { name: /outlook\.com/i }));
-  }
-  fireEvent.change(screen.getByPlaceholderText(/you@example\.com/i), {
-    target: { value: `user@${provider}.com` },
-  });
-  fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
-  await waitFor(() => expect(api.startAuthSession).toHaveBeenCalled());
+function serveSession(value: AuthSession) {
+  api.startAuthSession.mockResolvedValue({ session: value });
+  api.fetchAuthSession.mockResolvedValue({ session: value });
 }
 
-describe("OnboardingRoute auth step", () => {
-  beforeEach(() => {
-    vi.stubGlobal("open", vi.fn<(...args: unknown[]) => unknown>());
+function submitEmail(email: string) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  afterEach(() => {
-    vi.clearAllMocks();
-    vi.unstubAllGlobals();
+  render(
+    <QueryClientProvider client={queryClient}>
+      <OnboardingRoute />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText(/email address/i), { target: { value: email } });
+  fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+}
+
+function enterWith(email: string, discovery: Partial<AccountDiscovery>) {
+  api.discoverAccountSettings.mockResolvedValue({
+    discovery: { provider: "unknown", source: "not_found", ...discovery },
+  });
+  submitEmail(email);
+}
+
+async function startGoogle() {
+  enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+  fireEvent.click(await screen.findByRole("button", { name: /^sign in with google$/i }));
+}
+
+beforeEach(() => {
+  vi.stubGlobal("open", open);
+});
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("finding the provider", () => {
+  test("a recognised address goes straight to sign-in", async () => {
+    enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+
+    expect(await screen.findByRole("button", { name: /^sign in with google$/i })).toBeVisible();
+    expect(api.discoverAccountSettings.mock.calls[0]?.[0]).toBe("jane@gmail.com");
+    expect(screen.queryByRole("radiogroup")).toBeNull();
+    expect(api.startAuthSession).not.toHaveBeenCalled();
   });
 
-  test("completing an authorized session advances and saves the account", async () => {
+  test.each([
+    ["finds nothing", () => enterWith("jane@example.com", {})],
+    [
+      "fails",
+      () => {
+        api.discoverAccountSettings.mockRejectedValue(new Error("404"));
+        submitEmail("jane@example.com");
+      },
+    ],
+  ])("a lookup that %s falls back to choosing by hand", async (_name, enter) => {
+    enter();
+
+    expect(await screen.findByRole("radio", { name: /other email/i })).toBeChecked();
+    expect(screen.getByText(/could not find the settings for jane@example\.com/i)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    expect(screen.getByLabelText(/imap host/i)).toBeVisible();
+    expect(screen.getByLabelText(/imap username/i)).toHaveValue("jane@example.com");
+  });
+
+  test("a wrong guess can be changed", async () => {
+    enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+    fireEvent.click(await screen.findByRole("button", { name: /choose a different provider/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /icloud mail/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+
+    expect(screen.getByLabelText(/app-specific password/i)).toBeVisible();
+  });
+});
+
+describe("browser sign-in", () => {
+  test("opens Google once and saves the account without another click", async () => {
+    const waiting = session({ auth_url: GOOGLE_URL });
+    api.startAuthSession.mockResolvedValue({ session: waiting });
+    api.fetchAuthSession
+      .mockResolvedValueOnce({ session: { ...waiting, poll_interval_secs: 0.01 } })
+      .mockResolvedValueOnce({ session: { ...waiting, poll_interval_secs: 0.01 } })
+      .mockResolvedValue({ session: { ...waiting, state: "authorized" } });
     api.completeAuthSession.mockResolvedValue({ session: session({ state: "authorized" }) });
-    await reachAuthStep(
-      "gmail",
-      session({ state: "authorized", auth_url: "https://accounts.google.com/o/oauth2/v2/auth" }),
-    );
+    await startGoogle();
 
-    const complete = await screen.findByRole("button", { name: /^complete$/i });
-    expect(complete).toBeEnabled();
-    fireEvent.click(complete);
-
-    await waitFor(() => expect(api.completeAuthSession).toHaveBeenCalledWith("sess-1"));
-    expect(await screen.findByRole("button", { name: /open now/i })).toBeVisible();
-    expect(screen.getByText(/waiting for the first sync to start/i)).toBeVisible();
-    expect(screen.queryByText(/^ready$/i)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /open now/i }));
-    await waitFor(() => expect(router.navigate).toHaveBeenCalledWith({ to: "/now" }));
+    fireEvent.click(await screen.findByRole("button", { name: /open now/i }));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(GOOGLE_URL, "_blank", "noopener,noreferrer");
+    expect(api.completeAuthSession).toHaveBeenCalledTimes(1);
+    expect(api.completeAuthSession.mock.calls[0]?.[0]).toBe("sess-1");
+    expect(router.navigate).toHaveBeenCalledWith({ to: "/now" });
   });
 
-  test("Cancel cancels the daemon session and returns to provider choice", async () => {
-    api.cancelAuthSession.mockResolvedValue(undefined);
-    await reachAuthStep(
-      "gmail",
-      session({ auth_url: "https://accounts.google.com/o/oauth2/v2/auth" }),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: /^cancel$/i }));
-
-    await waitFor(() => expect(api.cancelAuthSession).toHaveBeenCalledWith("sess-1"));
-    expect(await screen.findByRole("heading", { name: /choose a provider/i })).toBeVisible();
-  });
-
-  test("Microsoft 365 starts an outlook_work session and shows a copyable device code", async () => {
-    await reachAuthStep(
-      "outlook_work",
-      session({
-        user_code: "ABCD-1234",
-        verification_uri: "https://microsoft.com/devicelogin",
-      }),
-    );
-
-    expect(api.startAuthSession).toHaveBeenCalledWith(
-      expect.objectContaining({ sync: { type: "outlook_work" } }),
-      undefined,
-    );
-    expect(await screen.findByText("ABCD-1234")).toBeVisible();
-    expect(screen.getByRole("button", { name: /copy code/i })).toBeVisible();
-  });
-
-  test("failed OAuth completion stays on sign-in instead of advancing", async () => {
+  test("a failed save explains itself and offers the sign-in again", async () => {
+    serveSession(session({ state: "authorized" }));
     api.completeAuthSession.mockResolvedValue({
       session: session({ state: "failed", error: "config write failed" }),
     });
-    await reachAuthStep(
-      "gmail",
-      session({ state: "authorized", auth_url: "https://accounts.google.com/o/oauth2/v2/auth" }),
+    await startGoogle();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("config write failed");
+    expect(screen.getByRole("button", { name: /^sign in with google$/i })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /open now/i })).toBeNull();
+  });
+
+  test("Back cancels the daemon session", async () => {
+    serveSession(session({ auth_url: GOOGLE_URL }));
+    api.cancelAuthSession.mockResolvedValue(undefined);
+    await startGoogle();
+    await screen.findByRole("button", { name: /open gmail again/i });
+    fireEvent.click(screen.getByRole("button", { name: /^back$/i }));
+
+    expect(await screen.findByLabelText(/email address/i)).toHaveValue("jane@gmail.com");
+    expect(api.cancelAuthSession.mock.calls[0]?.[0]).toBe("sess-1");
+  });
+
+  test("own Google keys are sent and survive a rejected sign-in", async () => {
+    serveSession(session({ state: "failed", error: "invalid_client: Unauthorized" }));
+    enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+    fireEvent.change(await screen.findByLabelText(/google client id/i), {
+      target: { value: "id.apps.googleusercontent.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/google client secret/i), {
+      target: { value: "secret" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /sign in with these keys/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/did not accept the app keys/i);
+    expect(api.startAuthSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sync: expect.objectContaining({
+          credential_source: "custom",
+          client_id: "id.apps.googleusercontent.com",
+          client_secret: "secret",
+        }),
+      }),
+      true,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /^complete$/i }));
-    await waitFor(() => expect(api.completeAuthSession).toHaveBeenCalledWith("sess-1"));
-    expect(screen.queryByRole("button", { name: /open now/i })).toBeNull();
+    expect(screen.getByLabelText(/google client id/i)).toHaveValue("id.apps.googleusercontent.com");
   });
 
-  test("failed IMAP save stays on sign-in instead of advancing", async () => {
-    api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
-    api.upsertAccount.mockResolvedValue({ result: { ok: false, summary: "disk full" } });
-    renderOnboarding(<OnboardingRoute />);
-    fireEvent.click(screen.getByRole("button", { name: /connect first account/i }));
-    fireEvent.click(screen.getByRole("radio", { name: /icloud mail/i }));
-    fireEvent.change(screen.getByPlaceholderText(/you@example\.com/i), {
-      target: { value: "jane@icloud.com" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
-    fireEvent.change(screen.getByLabelText(/app-specific password/i), {
-      target: { value: "abcd-efgh-ijkl-mnop" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /test and save/i }));
+  test("Microsoft shows a code, and one button copies it and opens the page", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    serveSession(
+      session({ user_code: "ABCD-1234", verification_uri: "https://microsoft.com/devicelogin" }),
+    );
+    enterWith("jane@firm.example", { provider: "outlook_work", source: "mail_server" });
 
-    await waitFor(() => expect(api.upsertAccount).toHaveBeenCalled());
-    expect(screen.queryByRole("button", { name: /open now/i })).toBeNull();
+    expect(await screen.findByText("ABCD-1234")).toBeVisible();
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /copy code and open microsoft 365/i }));
+    expect(writeText).toHaveBeenCalledWith("ABCD-1234");
+    expect(open).toHaveBeenCalledWith(
+      "https://microsoft.com/devicelogin",
+      "_blank",
+      "noopener,noreferrer",
+    );
+    expect(api.startAuthSession).toHaveBeenCalledTimes(1);
   });
+});
 
-  test("iCloud preset prefills Apple IMAP/SMTP servers, short IMAP username, and saves with an app password", async () => {
+describe("password sign-in", () => {
+  const found: Partial<AccountDiscovery> = {
+    provider: "imap",
+    source: "provider_database",
+    imap: { host: "imap.gmx.net", port: 993, tls_mode: "implicit", username: "jane@gmx.de" },
+    smtp: { host: "mail.gmx.net", port: 587, tls_mode: "starttls", username: "jane@gmx.de" },
+  };
+
+  test("found servers need only a password", async () => {
     api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
     api.upsertAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
-    renderOnboarding(<OnboardingRoute />);
-    fireEvent.click(screen.getByRole("button", { name: /connect first account/i }));
-    fireEvent.click(screen.getByRole("radio", { name: /icloud mail/i }));
-    fireEvent.change(screen.getByPlaceholderText(/you@example\.com/i), {
-      target: { value: "jane@icloud.com" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    enterWith("jane@gmx.de", found);
+    fireEvent.change(await screen.findByLabelText(/^password$/i), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: /^connect$/i }));
 
-    fireEvent.change(screen.getByLabelText(/app-specific password/i), {
-      target: { value: "abcd-efgh-ijkl-mnop" },
+    expect(await screen.findByRole("button", { name: /open now/i })).toBeVisible();
+    expect(api.upsertAccount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sync: expect.objectContaining({ host: "imap.gmx.net", port: 993, tls_mode: "implicit" }),
+        send: expect.objectContaining({ host: "mail.gmx.net", port: 587, tls_mode: "starttls" }),
+      }),
+    );
+  });
+
+  test("a changed port drops the security mode found for the old port", async () => {
+    api.testAccount.mockResolvedValue({ result: { ok: false, summary: "no" } });
+    enterWith("jane@gmx.de", found);
+    fireEvent.change(await screen.findByLabelText(/^password$/i), { target: { value: "pw" } });
+    fireEvent.change(screen.getByLabelText(/smtp port/i), { target: { value: "465" } });
+    fireEvent.click(screen.getByRole("button", { name: /^connect$/i }));
+
+    await waitFor(() => expect(api.testAccount).toHaveBeenCalled());
+    expect(api.testAccount.mock.calls[0]?.[0]).toMatchObject({
+      send: { port: 465, tls_mode: undefined },
     });
-    fireEvent.click(screen.getByRole("button", { name: /test and save/i }));
+  });
+
+  test("a rejected password is explained and nothing is saved", async () => {
+    api.testAccount.mockResolvedValue({
+      result: {
+        ok: false,
+        summary: "Account 'imap-jane@gmx.de' test failed.",
+        sync: { ok: false, detail: "Authentication failed: [AUTHENTICATIONFAILED]" },
+      },
+    });
+    enterWith("jane@gmx.de", found);
+    fireEvent.change(await screen.findByLabelText(/^password$/i), { target: { value: "bad" } });
+    fireEvent.click(screen.getByRole("button", { name: /^connect$/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/did not accept this username/i);
+    expect(api.upsertAccount).not.toHaveBeenCalled();
+  });
+
+  test("a failed save stays on sign-in", async () => {
+    api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    api.upsertAccount.mockResolvedValue({ result: { ok: false, summary: "disk full" } });
+    enterWith("jane@gmx.de", found);
+    fireEvent.change(await screen.findByLabelText(/^password$/i), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: /^connect$/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(screen.queryByRole("button", { name: /open now/i })).toBeNull();
+  });
+
+  test("iCloud chosen by hand fills Apple's servers and the short username", async () => {
+    api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    api.upsertAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    enterWith("jane@icloud.com", {});
+    fireEvent.click(await screen.findByRole("radio", { name: /icloud mail/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    fireEvent.change(screen.getByLabelText(/app-specific password/i), {
+      target: { value: "abcd-efgh" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^connect$/i }));
 
     await waitFor(() =>
-      expect(api.testAccount).toHaveBeenCalledWith(
+      expect(api.upsertAccount).toHaveBeenCalledWith(
         expect.objectContaining({
-          imapHost: "imap.mail.me.com",
-          smtpHost: "smtp.mail.me.com",
-          imapUsername: "jane",
-          smtpUsername: "jane@icloud.com",
-          password: "abcd-efgh-ijkl-mnop",
+          sync: expect.objectContaining({ host: "imap.mail.me.com", username: "jane" }),
+          send: expect.objectContaining({ host: "smtp.mail.me.com", username: "jane@icloud.com" }),
         }),
       ),
     );
-    expect(await screen.findByRole("button", { name: /open now/i })).toBeVisible();
   });
 });

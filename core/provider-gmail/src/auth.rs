@@ -61,11 +61,7 @@ pub enum AuthError {
     Io(#[from] std::io::Error),
 }
 
-pub(crate) const GMAIL_SCOPES: &[&str] = &[
-    "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/gmail.modify",
-    "https://www.googleapis.com/auth/gmail.labels",
-];
+pub(crate) const GMAIL_SCOPES: &[&str] = &["https://www.googleapis.com/auth/gmail.modify"];
 
 /// OAuth grant flow.
 ///
@@ -400,18 +396,50 @@ impl GmailAuth {
         self.use_cached_auth(Box::new(storage), cached_secret)
     }
 
+    pub async fn load_usable(&mut self) -> Result<(), AuthError> {
+        self.load_saved(true).await
+    }
+
     pub async fn load_existing(&mut self) -> Result<(), AuthError> {
+        self.load_saved(false).await
+    }
+
+    async fn load_saved(&mut self, require_usable: bool) -> Result<(), AuthError> {
         let token_path = self.token_path()?;
         let storage = DiskTokenStorage::new_with_service(
             &self.token_ref,
             token_path.clone(),
             &self.keychain_service,
         );
-        if storage.is_empty() && !token_path.exists() {
+        let usable = !storage.is_empty() || storage.is_locked();
+        if !usable && (require_usable || !token_path.exists()) {
             return Err(AuthError::TokenExpired);
         }
         let secret = self.make_secret();
-        self.use_cached_auth(Box::new(storage), secret)
+        self.use_disk_auth(storage, secret)
+    }
+
+    fn use_disk_auth(
+        &mut self,
+        storage: DiskTokenStorage,
+        secret: yup_oauth2::ApplicationSecret,
+    ) -> Result<(), AuthError> {
+        let source =
+            std::sync::Arc::new(CachedTokenSource::new(Box::new(storage.clone()), secret)?);
+        self.token_fn = Some(Box::new(move || {
+            let source = source.clone();
+            let storage = storage.clone();
+            Box::pin(async move {
+                if storage.is_locked() {
+                    tokio::task::spawn_blocking(move || storage.unlock())
+                        .await
+                        .map_err(|error| AuthError::RefreshUnavailable(error.to_string()))?
+                        .map_err(AuthError::RefreshUnavailable)?;
+                }
+                source.access_token().await
+            })
+        }));
+        Ok(())
     }
 
     pub(crate) fn use_cached_auth(

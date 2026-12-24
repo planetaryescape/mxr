@@ -14,13 +14,16 @@
 
 ## Gmail OAuth client source
 
-The official v1 recommendation is bring-your-own-client: users create a
-Google Cloud OAuth Desktop app and configure mxr with that Client ID/Secret.
-Release builds may also ship a bundled OAuth `client_id` and `client_secret`,
-but that client is an unverified fallback for early adopters and may show
-Google's warning screen or hit shared-client limits. Local interactive sessions
-use Google's installed-app loopback redirect pattern; headless sessions may
-fall back to device code flow when the configured Google client supports it.
+The target is one-click sign-in with the bundled client once Google verifies
+mxr. The [verification application](../contributing/google-oauth-verification.md)
+tracks that work. Until then, the bundled client shows Google's warning and
+Google limits it to 100 new users for the life of the project.
+
+Users who want their own client use Google's personal app mode. It creates a
+project and a Desktop client in one step, needs no verification, and works only
+for the Google account that created it. Local interactive sessions use Google's
+installed-app loopback redirect. Headless sessions may use the device code flow
+when the configured client supports it.
 
 ### How it works
 
@@ -28,49 +31,37 @@ fall back to device code flow when the configured Google client supports it.
 2. mxr uses the configured custom client ID/Secret to initiate the OAuth2 installed-app flow via yup-oauth2. If the user explicitly chooses bundled credentials, mxr uses the compiled fallback client instead.
 3. Browser opens to Google's consent screen.
 4. User grants access. Token is returned to the localhost redirect.
-5. mxr stores the yup-oauth2 token cache in a file under the token directory, written with mode `0600`.
+5. mxr stores the yup-oauth2 token cache in an encrypted file under the token directory, written with mode `0600`.
 6. Subsequent API calls use the cached token. yup-oauth2 handles refresh automatically through mxr's storage adapter.
 
 ### Scopes requested
 
-- `https://www.googleapis.com/auth/gmail.readonly` — read messages and labels
-- `https://www.googleapis.com/auth/gmail.labels` — manage labels
-- `https://www.googleapis.com/auth/gmail.modify` — mark read/unread, archive, trash, and perform Gmail API sends under the authorized Gmail client
+- `https://www.googleapis.com/auth/gmail.modify`: read messages, send, sync drafts, manage labels, change flags, archive and trash
 
-mxr does not request `gmail.send` as a separate scope today. SMTP sending remains a separate provider path.
+mxr requests no other Gmail scope. A token saved with the earlier, wider set of
+scopes keeps working. SMTP sending remains a separate provider path.
 
 ---
 
 ## Google Verification Requirements
 
-Google imposes verification requirements on OAuth apps based on usage thresholds.
+`gmail.modify` is a restricted scope. An app that offers it to the public needs
+Google's verification.
 
-### Unverified app limits
-
-- Up to 100 users can authorize an unverified app.
-- Users see a "This app isn't verified" warning screen (click-through).
-- No restrictions on functionality — all scopes work.
-
-### Verification requirements
-
-When the app exceeds 100 users, Google requires:
-
-1. **Privacy policy** — hosted at a publicly accessible URL.
-2. **Domain ownership** — verified domain for the privacy policy URL.
-3. **CASA security assessment** — required if Google classifies the final Gmail scope set as restricted. This is a third-party security audit.
-4. **App description and justification** — explanation of why each scope is needed.
+- An unverified app shows a warning and accepts at most 100 new users over the
+  life of the project.
+- An app in Testing mode signs users out after 7 days.
+- Verification needs a homepage and privacy policy on a domain we own, a reason
+  for the scope, and a demo video.
+- The yearly CASA security assessment applies to apps that can access Google
+  data from or through a server. mxr has no server, so we ask Google for a
+  waiver. Google decides.
 
 ### Release strategy
 
-**V1 official setup** uses user-created OAuth clients. This is the documented safe path for Gmail because each user controls their own consent screen, test users, and quota.
-
-**Bundled fallback builds** may use an unverified bundled client while the audience is small and technically tolerant of Google's warning screen. To make that bundled fallback broadly safe, complete:
-
-- Privacy policy hosted at the docs site (mirrors `PRIVACY.md`).
-- Domain verified via Google Search Console.
-- Google OAuth app verification for the requested Gmail scopes.
-- CASA assessment if Google requires it for the final scope set.
-- Submit via Google Cloud Console > API & Services > OAuth consent screen > Publish.
+Submit the application, keep the bundled client available with a clear warning,
+and offer personal app mode to users Google blocks. After approval, move the
+own-keys route under an advanced section.
 
 Release artifacts include bundled Gmail credentials whenever both
 `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET` are configured at build time. If
@@ -82,9 +73,9 @@ either value is omitted, the release falls back to BYOC-only Gmail setup.
 
 ### Current approach
 
-mxr wraps yup-oauth2 with `DiskTokenStorage` (`core/provider-gmail/src/auth_storage.rs`). The store is a JSON file under the token directory, written with mode `0600` (`<data_dir>/tokens`, or `MXR_TOKEN_DIR`).
+mxr wraps yup-oauth2 with `DiskTokenStorage` (`core/provider-gmail/src/auth_storage.rs`). The store is a file under the token directory, written with mode `0600` (`<data_dir>/tokens`, or `MXR_TOKEN_DIR`). It is encrypted with AES-256-GCM. The key is the item `mxr-gmail-oauth-key` in the OS secret store, with the same per-instance prefix as below. A plain file from an older build is encrypted when it loads. With no secret store, or with `MXR_KEYCHAIN=off`, the file stays plain.
 
-Older builds kept the cache in the OS credential store (Keychain Access on macOS, Secret Service on Linux) under the service `mxr-gmail-oauth`, scoped per non-production instance by `mxr_config::gmail_oauth_keychain_service()`. When the token file does not exist, mxr reads that item once and copies it to disk. `MXR_KEYCHAIN=off` skips the read. See `docs/code-decisions/providers.md` for why the keychain stopped being the store.
+Older builds kept the cache in the OS credential store (Keychain Access on macOS, Secret Service on Linux) under the service `mxr-gmail-oauth`, scoped per non-production instance by `mxr_config::gmail_oauth_keychain_service()`. When the token file does not exist, mxr reads that item once and copies it to disk. `MXR_KEYCHAIN=off` skips the read. See `docs/code-decisions/providers.md` for why the keychain holds the key and not the tokens.
 
 The token cache contains:
 
@@ -98,7 +89,7 @@ The token cache contains:
 
 ## BYOC: Bring Your Own Credentials
 
-Users should use their own Google Cloud project for the official v1 Gmail path. This gives them their own consent screen, quota, and token control while mxr still stores provider tokens locally.
+A user can bring their own Google client. This gives them their own quota and app access. mxr still stores the tokens locally.
 
 ### Configuration
 
@@ -127,15 +118,8 @@ type = "gmail"
 
 ### Documentation
 
-The docs site includes a guide for creating your own Google Cloud project and OAuth credentials, covering:
-
-- Creating a project in Google Cloud Console
-- Enabling the Gmail API
-- Creating OAuth 2.0 credentials (Desktop app type)
-- Configuring the consent screen
-- Adding the credentials to mxr config
-
-For v1, BYOC is primary. The bundled client is the fallback whenever a user explicitly accepts the unverified-client tradeoff.
+The [Gmail setup guide](../../site/src/content/docs/getting-started/gmail-setup.md)
+covers personal app mode and the standard project for several accounts.
 
 ---
 

@@ -42,13 +42,13 @@ Options:
       --imap-no-auth
           IMAP requires authentication. Default true
 
+      --imap-username <IMAP_USERNAME>
+
+
       --format <FORMAT>
           Output format for `accounts` (the no-subcommand listing)
 
           [possible values: table, json, jsonl, csv, ids]
-
-      --imap-username <IMAP_USERNAME>
-
 
       --imap-password <IMAP_PASSWORD>
           IMAP password (or set `MXR_IMAP_PASSWORD`)

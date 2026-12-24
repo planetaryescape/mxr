@@ -163,7 +163,7 @@ async fn start_gmail_auth_session(request: GmailAuthSessionRequest<'_>) -> Handl
             )
             .await
         } else {
-            match auth.load_existing().await {
+            match auth.load_usable().await {
                 Ok(()) => Ok(()),
                 Err(_) => {
                     auth.interactive_auth_with_delegates(
@@ -260,7 +260,7 @@ async fn start_gmail_code_session(request: GmailCodeSessionRequest<'_>) -> Handl
             client_secret.clone(),
             token_ref.clone(),
         );
-        if existing.load_existing().await.is_ok() {
+        if existing.load_usable().await.is_ok() {
             session.state = AuthSessionStateData::Authorized;
             session.message = Some("Gmail authorization completed.".into());
             insert_auth_session(

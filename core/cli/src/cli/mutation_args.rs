@@ -74,6 +74,11 @@ pub enum AccountsAction {
     Show { name: String },
     /// Test account connectivity
     Test { name: String },
+    /// Find the provider and mail servers for an email address
+    ///
+    /// Looks up the domain in DNS, on the domain's own site and in
+    /// Thunderbird's provider database. The full address is never sent.
+    Discover { email: String },
     /// Re-authorize an OAuth account and keep cached mail
     Reauth { name: String },
     /// Re-save account passwords into mxr's local credential stores

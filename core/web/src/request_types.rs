@@ -304,6 +304,11 @@ pub(super) struct SetDefaultAccountRequest {
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(super) struct DiscoverAccountRequest {
+    pub(super) email: String,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct StartAuthSessionRequest {
     pub(super) account: mxr_protocol::AccountConfigData,
     #[serde(default)]

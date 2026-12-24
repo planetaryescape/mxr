@@ -402,6 +402,12 @@ operations! {
         types::Reply::AccountOperation { result } => result,
     }
 
+    DiscoverAccountSettings {
+        required { email: String [into] }
+    } -> types::AccountDiscoveryData {
+        types::Reply::AccountDiscovery { discovery } => discovery,
+    }
+
     DisableAccountConfig {
         required { key: String [into] }
     } -> types::AccountOperationResult {

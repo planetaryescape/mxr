@@ -11488,6 +11488,41 @@
         }
       }
     },
+    "/api/v1/platform/accounts/discover": {
+      "post": {
+        "tags": [],
+        "summary": "Find an address's provider and mail servers",
+        "operationId": "account_discover",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoverAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What mxr could work out from the address",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDiscoveryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a full email address"
+          },
+          "401": {
+            "description": "Missing or invalid bridge token"
+          }
+        }
+      }
+    },
     "/api/v1/platform/accounts/repair": {
       "post": {
         "tags": [],
@@ -14047,6 +14082,62 @@
             "description": "Config override for the account's tag, uppercased by the daemon.\n`None` keeps the override already in config, or the derived tag."
           }
         }
+      },
+      "AccountDiscoveryData": {
+        "type": "object",
+        "required": [
+          "provider",
+          "source"
+        ],
+        "properties": {
+          "imap": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveredServerData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "$ref": "#/components/schemas/DiscoveredProviderData"
+          },
+          "smtp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveredServerData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/AccountDiscoverySourceData"
+          }
+        }
+      },
+      "AccountDiscoveryResponse": {
+        "type": "object",
+        "required": [
+          "discovery"
+        ],
+        "properties": {
+          "discovery": {
+            "$ref": "#/components/schemas/AccountDiscoveryData"
+          }
+        }
+      },
+      "AccountDiscoverySourceData": {
+        "type": "string",
+        "enum": [
+          "known_domain",
+          "mail_server",
+          "domain",
+          "provider_database",
+          "not_found"
+        ]
       },
       "AccountEditModeData": {
         "type": "string",
@@ -26588,6 +26679,54 @@
         "properties": {
           "ok": {
             "type": "boolean"
+          }
+        }
+      },
+      "DiscoverAccountRequest": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoveredProviderData": {
+        "type": "string",
+        "enum": [
+          "gmail",
+          "outlook_personal",
+          "outlook_work",
+          "icloud",
+          "fastmail",
+          "imap",
+          "unknown"
+        ]
+      },
+      "DiscoveredServerData": {
+        "type": "object",
+        "required": [
+          "host",
+          "port",
+          "tls_mode",
+          "username"
+        ],
+        "properties": {
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "tls_mode": {
+            "$ref": "#/components/schemas/TlsMode"
+          },
+          "username": {
+            "type": "string"
           }
         }
       },
@@ -41603,6 +41742,24 @@
           {
             "type": "object",
             "required": [
+              "email",
+              "cmd"
+            ],
+            "properties": {
+              "cmd": {
+                "type": "string",
+                "enum": [
+                  "DiscoverAccountSettings"
+                ]
+              },
+              "email": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "key",
               "cmd"
             ],
@@ -51210,6 +51367,24 @@
           {
             "type": "object",
             "required": [
+              "discovery",
+              "kind"
+            ],
+            "properties": {
+              "discovery": {
+                "$ref": "#/components/schemas/AccountDiscoveryData"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "AccountDiscovery"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "session",
               "kind"
             ],
@@ -56863,6 +57038,14 @@
             "minimum": 0
           }
         }
+      },
+      "TlsMode": {
+        "type": "string",
+        "enum": [
+          "implicit",
+          "starttls",
+          "none"
+        ]
       },
       "TodoActionData": {
         "type": "object",

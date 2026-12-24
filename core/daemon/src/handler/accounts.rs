@@ -3,7 +3,7 @@ use super::account_config::{
     list_account_configs, list_runtime_accounts, remove_account_config, repair_account_config,
     saved_but_not_applied, set_default_account, test_account_config, upsert_account_config,
 };
-use super::HandlerResult;
+use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use mxr_protocol::{AccountConfigData, ResponseData};
 use std::sync::Arc;
@@ -68,6 +68,14 @@ pub(super) async fn test_account(
         let _ = state.reload_accounts_from_disk().await;
     }
     Ok(ResponseData::AccountOperation { result })
+}
+
+pub(super) async fn discover_settings(email: &str) -> HandlerResult {
+    let lookup = crate::account_discovery::NetworkLookup::new();
+    let discovery = crate::account_discovery::discover(email, &lookup)
+        .await
+        .map_err(HandlerError::InvalidRequest)?;
+    Ok(ResponseData::AccountDiscovery { discovery })
 }
 
 pub(super) async fn remove_account(

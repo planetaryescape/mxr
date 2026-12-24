@@ -85,7 +85,7 @@ use utoipa::{
         compose_session_attachment, compose_session_discard, rules_list, rule_detail, rule_form,
         rule_history, rule_dry_run, rule_upsert, rule_upsert_form, rule_delete, rule_treatment, rule_categories, category_why,
         saved_searches_list, saved_searches_create, saved_searches_delete, saved_searches_update,
-        saved_searches_run, accounts_list, accounts_config, account_test,
+        saved_searches_run, accounts_list, accounts_config, account_discover, account_test,
         account_upsert, account_set_default, account_remove, account_disable, account_identity,
         account_addresses_list, account_addresses_add, account_addresses_remove,
         account_addresses_primary, auth_session_start, auth_session_get,
@@ -276,6 +276,7 @@ use utoipa::{
         RuleDryRunResponse,
         AccountsListResponse,
         AccountOperationResponse,
+        AccountDiscoveryResponse,
         AuthSessionResponse,
         CollaboratorSuggestionsResponse,
         ComposeSessionSendResponse,
@@ -3303,6 +3304,14 @@ fn accounts_config() {}
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn account_test() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/accounts/discover", summary = "Find an address's provider and mail servers",
+    request_body = crate::request_types::DiscoverAccountRequest,
+    responses((status = 200, description = "What mxr could work out from the address", body = AccountDiscoveryResponse),
+              (status = 400, description = "Not a full email address"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn account_discover() {}
 
 #[utoipa::path(post, path = "/api/v1/platform/accounts/upsert", summary = "Create or update account",
     request_body = mxr_protocol::AccountConfigData,

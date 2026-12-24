@@ -513,6 +513,79 @@ impl App {
         }
     }
 
+    fn wants_discovered_servers(&self, email: &str) -> bool {
+        let form = &self.accounts.page.form;
+        form.visible
+            && form.is_new_account
+            && form.mode == AccountFormMode::ImapSmtp
+            && form.email.trim() == email
+            && form.imap_host.is_empty()
+            && form.smtp_host.is_empty()
+    }
+
+    pub(super) fn queue_account_discovery(&mut self) {
+        let email = self.accounts.page.form.email.trim().to_string();
+        if self.accounts.page.form.active_field == 3
+            && email.contains('@')
+            && self.wants_discovered_servers(&email)
+        {
+            self.accounts.page.status = Some(format!("Looking up mail settings for {email}..."));
+            self.accounts.pending_discovery = Some(email);
+        }
+    }
+
+    pub(crate) fn apply_account_discovery(
+        &mut self,
+        email: &str,
+        result: Result<mxr_sdk::types::AccountDiscoveryData, mxr_core::MxrError>,
+    ) {
+        use mxr_sdk::types::{DiscoveredProviderData as Provider, TlsMode};
+        if !self.wants_discovered_servers(email) {
+            return;
+        }
+        let discovery = match result {
+            Ok(discovery) => discovery,
+            Err(error) => {
+                self.accounts.page.status =
+                    Some(format!("Could not look up mail settings: {error}"));
+                return;
+            }
+        };
+        let status = match (discovery.provider, discovery.imap, discovery.smtp) {
+            (_, Some(imap), Some(smtp)) => {
+                let form = &mut self.accounts.page.form;
+                form.imap_host = imap.host;
+                form.imap_port = imap.port.to_string();
+                form.imap_username = imap.username;
+                let from_port = if imap.port == 143 {
+                    TlsMode::Starttls
+                } else {
+                    TlsMode::Implicit
+                };
+                form.imap_tls_mode = (imap.tls_mode != from_port).then_some(imap.tls_mode);
+                form.smtp_host = smtp.host;
+                form.smtp_port = smtp.port.to_string();
+                form.smtp_username = smtp.username;
+                let from_port = if smtp.port == 465 {
+                    TlsMode::Implicit
+                } else {
+                    TlsMode::Starttls
+                };
+                form.smtp_tls_mode = (smtp.tls_mode != from_port).then_some(smtp.tls_mode);
+                "Found the mail servers. Check them, then enter your password."
+            }
+            (Provider::Gmail, ..) => "This address uses Google. Change Mode to Gmail.",
+            (Provider::OutlookPersonal, ..) => {
+                "This address uses Outlook.com. Change Mode to Outlook personal."
+            }
+            (Provider::OutlookWork, ..) => {
+                "This address uses Microsoft 365. Change Mode to Outlook work."
+            }
+            _ => "No mail settings found. Enter the servers your provider lists.",
+        };
+        self.accounts.page.status = Some(status.to_string());
+    }
+
     pub(super) fn refresh_account_form_derived_fields(&mut self) {
         let key = self.accounts.page.form.key.trim().to_string();
         match self.accounts.page.form.mode {

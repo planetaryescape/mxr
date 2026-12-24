@@ -348,7 +348,7 @@ password-auth accounts. The disk file survives upgrades untouched.
   and served from disk thereafter. Writes (`accounts add` / `accounts repair`)
   are disk-authoritative with a best-effort keychain mirror that can never block
   the operation.
-- Gmail OAuth: OS keychain first, with a private disk fallback under the active token dir
+- Gmail OAuth: encrypted token files (0600) under the active token dir; the key is in the OS secret store, and the files stay plain when there is none
 - Outlook OAuth: JSON token files under the active token dir
 - Keychain backends when used: macOS Keychain; Linux Secret Service / GNOME Keyring / KDE Wallet
 
@@ -357,8 +357,9 @@ password-auth accounts. The disk file survives upgrades untouched.
 passwords — neither the best-effort write mirror nor the read fallback — so
 `secrets.toml` is the sole source of truth. Use it on headless / disk-only hosts
 where no keychain (Secret Service / login keychain) is available, so a disk miss
-fails fast instead of blocking on an absent keychain. It does not affect Gmail /
-Outlook OAuth token storage.
+fails fast instead of blocking on an absent keychain. It also keeps Gmail token
+files as plain text, because their key needs the keychain. It does not affect
+Outlook token files.
 
 `secrets.toml` lives in the config dir, so it is treated like `config.toml`:
 `mxr reset` / `mxr reset --hard` preserve it (credentials survive a runtime-state

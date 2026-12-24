@@ -1,0 +1,152 @@
+# Google verification for the bundled Gmail client
+
+Status: draft, not submitted. Only the owner of the Google Cloud project can
+submit it. Google's rules are in its [verification requirements][req],
+[user data policy][policy] and [Workspace developer policy][workspace].
+
+[req]: https://support.google.com/cloud/answer/13464321
+[policy]: https://developers.google.com/terms/api-services-user-data-policy
+[workspace]: https://developers.google.com/workspace/workspace-api-user-data-developer-policy
+
+Approval removes the "Google hasn't verified this app" warning and the limit
+of 100 new users.
+
+## Token storage follows the policy on a desktop
+
+The Workspace policy, updated on 3 September 2026, says that apps must keep
+OAuth access and refresh tokens "encrypted at rest". mxr encrypts Gmail token
+files and keeps the key in the macOS Keychain or the Linux Secret Service. See
+[the decision on token files](../code-decisions/providers.md).
+
+One case stays plain text: a computer with no secret store, or a user who sets
+`MXR_KEYCHAIN=off`. This is mostly servers. The answer below says so.
+
+The same policy requires protection against prompt injection. mxr treats mail as
+untrusted input and asks before the assistant changes anything. Be ready to show
+that.
+
+## Before you submit
+
+1. Release the version that requests only `gmail.modify` and encrypts the saved
+   tokens. The video and the consent screen must show the same scope.
+2. Deploy the site so that <https://mxr.sh/privacy/> lists that one scope.
+3. Keep `mxr.sh` verified in [Search Console](https://search.google.com/search-console/about).
+   The project owner's Google account verified it on 24 December 2026 with a
+   `google-site-verification` TXT record on `mxr.sh` in Cloudflare. Do not
+   delete that record.
+4. In the Cloud project that owns the bundled client, open **Google Auth
+   Platform** and set these values:
+
+   | Field | Value |
+   |---|---|
+   | App name | mxr |
+   | Homepage | `https://mxr.sh/` |
+   | Privacy policy | `https://mxr.sh/privacy/` |
+   | Terms | `https://mxr.sh/terms/` |
+   | Authorized domain | `mxr.sh` |
+   | Audience | External, In production |
+   | Scope | `https://www.googleapis.com/auth/gmail.modify` only |
+   | Contacts | An inbox someone reads. Google sends questions there. |
+
+5. Check that the client type is **Desktop app**.
+6. Check the user count on the Audience page. Until approval, the limit is 100
+   new users.
+
+## Text for the form
+
+### What the app does
+
+> mxr is an open-source email client for macOS and Linux. It syncs the user's
+> mailbox to their own computer. The user reads, searches, writes, sends and
+> organizes mail in a web, desktop or terminal interface that runs on that
+> computer.
+
+### Application type
+
+Email client. The Workspace policy lists "built-in and web email clients that
+allow users to compose, send, read, and process email" as an approved use.
+
+### Why mxr needs `gmail.modify`
+
+> mxr is a full email client. It uses gmail.modify for these features:
+>
+> - Read: sync messages, threads and attachments, and follow mailbox history,
+>   so that the user can read and search mail offline.
+> - Organize: archive, star, mark read or unread, move to trash or spam, and
+>   create, rename, delete and apply labels. The changes appear in Gmail.
+> - Write: create, update and send drafts, and send messages and replies.
+>
+> A narrower scope does not work. gmail.readonly cannot change or send mail.
+> gmail.metadata cannot read message bodies. gmail.labels cannot apply a label
+> to a message. gmail.compose and gmail.send cannot archive, label or change
+> read state. gmail.modify covers all of these features, so mxr requests no
+> other Gmail scope. mxr does not need permanent deletion, so it does not
+> request https://mail.google.com/.
+
+### Where Google data goes
+
+> mxr has no server. The app runs on the user's computer and calls the Gmail API
+> directly. Messages, the search index and OAuth tokens stay in the user's own
+> files. mxr encrypts the OAuth tokens and keeps the key in the operating system's
+> secret store. On a server without a secret store, file permissions protect them.
+> The developer cannot access any user's mail or tokens. mxr collects no telemetry. The source
+> code is public at https://github.com/planetaryescape/mxr.
+
+### Security assessment
+
+> mxr does not access Google user data from or through a third-party server. We
+> ask Google to confirm that the annual security assessment does not apply.
+
+Google decides this. The Workspace policy names CASA for every restricted scope,
+while the help pages limit the assessment to apps that use a server. If Google asks for the assessment, stop and compare the
+price with the value of one-click sign-in before you agree.
+
+## Answers to likely questions
+
+**Does mxr send mail to an AI service?** Only when the user configures a model
+on another machine. The user chooses the provider and supplies the key. mxr then
+sends the text that the feature needs to that provider. The developer receives
+nothing and trains no model. Features that read across the mailbox need a
+second setting, `llm.allow_cloud_relationship_data`.
+
+**Can other devices read the mail?** A user can choose to serve their own copy of
+mxr to their own devices. They run that host and approve each device. The
+developer runs no relay.
+
+**Can other programs read the mail?** The user can connect local tools through
+the command line, HTTP or MCP on their own computer.
+
+**Is the client secret confidential?** Google's Desktop clients cannot keep a
+secret. mxr uses the loopback redirect in the user's browser.
+
+## Demo video
+
+Record in English and upload it to YouTube as unlisted. Use a test mailbox with
+no private mail. Set the consent screen language to English.
+
+1. Show <https://mxr.sh/> and open the privacy policy link.
+2. Open mxr and enter the test address. Pause on the text that explains how mxr
+   uses the mail, then select **Sign in with Google**.
+3. On the consent screen, show the app name and the requested permission.
+   Show the full address bar so that the client ID is readable. Allow access.
+4. Show the first sync. Open a message and an attachment.
+5. Archive a message, star one and apply a label. Show each change in Gmail.
+6. Create a draft and show it in Gmail. Send it and show it in Sent.
+7. Move a message to trash and show it in Gmail's trash.
+8. If a hosted AI model can be used in that version, show the setting where the
+   user turns it on.
+
+## After approval
+
+- Test the bundled sign-in with an account that has never used mxr. Check that
+  no warning appears.
+- Remove the warning text from the setup page and the Gmail guide. Move the
+  own-keys route under an advanced section.
+- Do not add a Gmail scope without a new verification.
+
+## Still open
+
+- Will Google confirm that the security assessment does not apply?
+- Does the Google button in the setup page need Google's own button design? Its
+  [branding rules](https://about.google/brand-resource-center/guidance/apis/)
+  decide this.

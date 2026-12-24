@@ -2435,6 +2435,27 @@ async fn test_account(
     }
 }
 
+async fn discover_account_settings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(request): Json<DiscoverAccountRequest>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
+    match ipc_request_with_id(
+        &state.config.socket_path,
+        bridge_request_id(&headers),
+        Request::DiscoverAccountSettings {
+            email: request.email,
+        },
+    )
+    .await?
+    {
+        ResponseData::AccountDiscovery { discovery } => Ok(Json(json!({ "discovery": discovery }))),
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
 async fn upsert_account(
     State(state): State<AppState>,
     headers: HeaderMap,

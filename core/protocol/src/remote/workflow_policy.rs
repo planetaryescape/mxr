@@ -112,6 +112,7 @@ pub fn remote_admin_allowed(request: &crate::Request) -> bool {
             | crate::Request::AuthorizeAccountConfig { .. }
             | crate::Request::UpsertAccountConfig { .. }
             | crate::Request::TestAccountConfig { .. }
+            | crate::Request::DiscoverAccountSettings { .. }
             | crate::Request::RepairAccountConfig { .. }
             | crate::Request::DisableAccountConfig { .. }
             | crate::Request::RemoveAccountConfig { .. }

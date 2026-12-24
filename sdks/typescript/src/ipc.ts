@@ -197,6 +197,7 @@ const SAFE_READ_COMMANDS: ReadonlySet<string> = new Set([
   "PreviewArchive",
   "ListAccounts",
   "ListAccountsConfig",
+  "DiscoverAccountSettings",
   "ListLabels",
   "SystemMailboxCounts",
   "ListCategories",

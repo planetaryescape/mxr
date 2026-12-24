@@ -1,4 +1,9 @@
 use super::*;
+use crate::app::AccountFormMode;
+use mxr_sdk::types::{
+    AccountDiscoveryData, AccountDiscoverySourceData, DiscoveredProviderData, DiscoveredServerData,
+    TlsMode,
+};
 use mxr_sdk::{ops, Command, Error, Reply};
 
 #[test]
@@ -832,4 +837,78 @@ async fn auth_session_poller_aborts_after_max_consecutive_failures() {
         got_account_op_err,
         "poller must deliver AccountOperation(Err) after 5 consecutive failures"
     );
+}
+
+fn imap_form_with_email(email: &str) -> App {
+    let mut app = App::new();
+    app.screen = Screen::Accounts;
+    let form = &mut app.accounts.page.form;
+    form.visible = true;
+    form.is_new_account = true;
+    form.mode = AccountFormMode::ImapSmtp;
+    form.active_field = 3;
+    form.editing_field = true;
+    form.email = email.into();
+    app
+}
+
+fn discovered(smtp_port: u16) -> AccountDiscoveryData {
+    let server = |host: &str, port| DiscoveredServerData {
+        host: host.into(),
+        port,
+        tls_mode: TlsMode::Implicit,
+        username: "jane@gmx.de".into(),
+    };
+    AccountDiscoveryData {
+        provider: DiscoveredProviderData::Imap,
+        source: AccountDiscoverySourceData::ProviderDatabase,
+        imap: Some(server("imap.gmx.net", 993)),
+        smtp: Some(server("mail.gmx.net", smtp_port)),
+    }
+}
+
+#[test]
+fn leaving_the_email_field_looks_up_and_fills_the_mail_servers() {
+    let mut app = imap_form_with_email("jane@gmx.de");
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        app.accounts.pending_discovery.take().as_deref(),
+        Some("jane@gmx.de")
+    );
+
+    app.apply_account_discovery("jane@gmx.de", Ok(discovered(2465)));
+
+    let form = &app.accounts.page.form;
+    assert_eq!(
+        (form.imap_host.as_str(), form.imap_port.as_str()),
+        ("imap.gmx.net", "993")
+    );
+    assert_eq!(
+        (form.smtp_host.as_str(), form.smtp_port.as_str()),
+        ("mail.gmx.net", "2465")
+    );
+    assert_eq!(form.imap_username, "jane@gmx.de");
+    assert_eq!(
+        form.imap_tls_mode, None,
+        "port 993 already means implicit TLS"
+    );
+    assert_eq!(form.smtp_tls_mode, Some(TlsMode::Implicit));
+}
+
+#[test]
+fn a_lookup_never_replaces_servers_the_user_typed() {
+    let mut app = imap_form_with_email("jane@gmx.de");
+    app.accounts.page.form.imap_host = "mail.example.com".into();
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(app.accounts.pending_discovery.is_none());
+
+    app.apply_account_discovery("jane@gmx.de", Ok(discovered(2465)));
+    assert_eq!(app.accounts.page.form.imap_host, "mail.example.com");
+}
+
+#[test]
+fn a_late_lookup_for_another_address_is_ignored() {
+    let mut app = imap_form_with_email("jane@other.example");
+    app.apply_account_discovery("jane@gmx.de", Ok(discovered(2465)));
+    assert!(app.accounts.page.form.imap_host.is_empty());
 }

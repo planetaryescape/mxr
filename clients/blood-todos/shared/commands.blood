@@ -7,32 +7,36 @@ pub struct CommandEntry {
     pub msg: Msg
 }
 
+fn overlay_sheet_id() -> ui.Id {
+    ui.key("window_root").child("overlay").child("center").child("sheet_wrap").child("sheet")
+}
+
 fn cmd_field_id() -> ui.Id {
-    ui.key("window_root").child("overlay").child("center").child("sheet").child("cmd_bar").child("cmd_input")
+    overlay_sheet_id().child("cmd_bar").child("cmd_input")
 }
 
 fn snooze_field_id() -> ui.Id {
-    ui.key("window_root").child("overlay").child("center").child("sheet").child("body").child("snooze_custom")
+    overlay_sheet_id().child("snooze_scroll").child("body").child("snooze_custom")
 }
 
 fn deadline_field_id() -> ui.Id {
-    ui.key("window_root").child("overlay").child("center").child("sheet").child("body").child("deadline_custom")
+    overlay_sheet_id().child("deadline_scroll").child("body").child("deadline_custom")
 }
 
 fn edit_title_field_id() -> ui.Id {
-    ui.key("window_root").child("overlay").child("center").child("sheet").child("body").child("edit_title")
+    overlay_sheet_id().child("edit_scroll").child("body").child("edit_title")
 }
 
 fn add_title_field_id() -> ui.Id {
-    ui.key("window_root").child("overlay").child("center").child("sheet").child("body").child("add_title")
+    overlay_sheet_id().child("add_scroll").child("body").child("add_title")
 }
 
 fn trash_keep_btn_id() -> ui.Id {
-    ui.key("window_root").child("overlay").child("center").child("sheet").child("actions").child("keep")
+    overlay_sheet_id().child("actions").child("keep")
 }
 
 fn overlay_close_id() -> ui.Id {
-    ui.key("window_root").child("overlay").child("center").child("sheet").child("bar").child("close")
+    overlay_sheet_id().child("bar").child("close")
 }
 
 priv fn push_cmd(mut out: Vec<CommandEntry>, needle: str, move entry: CommandEntry) {
@@ -136,8 +140,8 @@ pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
     let mod_p = if s.is_macos { "⌘" } else { "Ctrl+" }
     let shift_p = if s.is_macos { "⇧" } else { "Shift+" }
     push_cmd(mut out, needle, CommandEntry { label: "Refresh from mxr", detail: "Sync to-dos and important emails", shortcut: "R", msg: .Refresh })
-    push_cmd(mut out, needle, CommandEntry { label: if s.launcher_open { "Hide Mini Launcher" } else { "Open Mini Launcher" }, detail: "Raycast-style quick floating window", shortcut: s.launcher_hotkey.format_display(s.is_macos), msg: .ToggleLauncher })
-    push_cmd(mut out, needle, CommandEntry { label: "Open Settings…", detail: "Theme, sound, haptics, and mini launcher shortcut", shortcut: "${mod_p},", msg: .OpenSettings })
+    push_cmd(mut out, needle, CommandEntry { label: if s.launcher_open { "Hide Quick Launcher" } else { "Open Quick Launcher" }, detail: "Floating quick triage window", shortcut: s.launcher_hotkey.format_display(s.is_macos), msg: .ToggleLauncher })
+    push_cmd(mut out, needle, CommandEntry { label: "Open Settings…", detail: "Theme, sound, haptics, and quick launcher shortcut", shortcut: "${mod_p},", msg: .OpenSettings })
     push_cmd(mut out, needle, CommandEntry { label: if s.sidebar_open { "Hide sidebar" } else { "Show sidebar" }, detail: "Toggle left navigation rail", shortcut: "[", msg: .ToggleSidebar })
     push_cmd(mut out, needle, CommandEntry { label: if s.dark_mode { "Switch to Light theme" } else { "Switch to Dark theme" }, detail: "Saved automatically", shortcut: "${mod_p}${shift_p}L", msg: .ToggleTheme })
     push_cmd(mut out, needle, CommandEntry { label: if s.sound_enabled { "Mute sound effects" } else { "Enable sound effects" }, detail: "Saved automatically", shortcut: "${mod_p}${shift_p}M", msg: .ToggleSound })
@@ -147,11 +151,15 @@ pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
 
 fn draw_keycap(mut v: ui.View<Msg>, key: str, cap: str, p: Palette) {
     if cap.is_empty() { return }
+    let dark_glass = p.glass_enabled && p.is_dark
     let st = v.style(ui.Style {
-        bg: .Some(p.well)
-        border: .Some(p.border)
+        bg: .Some(if p.is_dark { p.glass_pill } else { p.well })
+        border: .Some(if p.is_dark { p.glass_rim_subtle } else { ui.Color.from_rgb(0xBCC6D8u32, 1.0) })
         border_w: 1.0
-        radius: 5.0
+        radius: 6.0
+        corners: .Squircle
+        glass: if dark_glass { .Pill } else { .Flat }
+        glass_rim: if dark_glass { .Some(p.well_rim()) } else { .None }
         pad: ui.Insets.xy(6.0, 2.0)
     })
     let txt_st = text_style(mut v, p.secondary, 10.5, ui.FACE_TABULAR_MONO)
@@ -189,7 +197,7 @@ priv fn draw_command_palette_body(mut v: ui.View<Msg>, s: AppState, sheet_w: f32
         }
         draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CancelDismiss)
     }
-    draw_divider(mut v, "cmd_rule", p)
+    draw_sheet_divider(mut v, "cmd_rule", p)
     v.scroll("cmd_list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("items", ui.Box { w: .Fill, pad: ui.Insets.xy(8.0, 8.0), gap: 2.0 }) { mut v =>
             if entries.is_empty() {
@@ -233,7 +241,7 @@ priv fn draw_command_palette_body(mut v: ui.View<Msg>, s: AppState, sheet_w: f32
             }
         }
     }
-    draw_divider(mut v, "cmd_foot_rule", p)
+    draw_sheet_divider(mut v, "cmd_foot_rule", p)
     v.row("cmd_foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(16.0, 9.0) }) { mut v =>
         draw_key_hint(mut v, "↑↓", "Navigate", p)
         draw_key_hint(mut v, "↵", "Run", p)
@@ -315,7 +323,7 @@ priv fn draw_shortcuts_body(mut v: ui.View<Msg>, s: AppState, sheet_w: f32, p: P
             draw_heading(mut v, "h_nav", "NAVIGATION", p)
             draw_shortcut_row(mut v, "n1", "${mod_p}K", "Command palette", p)
             draw_shortcut_row(mut v, "n1s", "${mod_p},", "Settings", p)
-            draw_shortcut_row(mut v, "n1b", s.launcher_hotkey.format_display(s.is_macos), "Mini launcher", p)
+            draw_shortcut_row(mut v, "n1b", s.launcher_hotkey.format_display(s.is_macos), "Quick Launcher", p)
             draw_shortcut_row(mut v, "n1c", "Tab", "Switch view (in launcher)", p)
             draw_shortcut_row(mut v, "n2", "J / K / ↑↓", "Next or previous item", p)
             draw_shortcut_row(mut v, "n3", "G / ${shift_p}G", "Jump to top or bottom", p)
@@ -487,10 +495,10 @@ priv fn draw_edit_todo_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
         font: ui.Font.sized(13.5, ui.FACE_REGULAR)
         pad: ui.Insets.xy(10.0, 7.0)
     })
-    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(20.0, 14.0) }) { mut v =>
         v.text("title", "Edit to-do", title_st)
         v.space()
-        draw_button(mut v, "close", "Cancel", .Quiet, .Hug, true, p, .CancelDismiss)
+        draw_keycap(mut v, "esc_cap", "Esc", p)
     }
     draw_divider(mut v, "rule", p)
     v.scroll("edit_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -565,10 +573,10 @@ priv fn draw_add_todo_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
         font: ui.Font.sized(13.5, ui.FACE_REGULAR)
         pad: ui.Insets.xy(10.0, 7.0)
     })
-    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(20.0, 14.0) }) { mut v =>
         v.text("title", "Add to-do from email", title_st)
         v.space()
-        draw_button(mut v, "close", "Cancel", .Quiet, .Hug, true, p, .CancelDismiss)
+        draw_keycap(mut v, "esc_cap", "Esc", p)
     }
     draw_divider(mut v, "rule", p)
     v.scroll("add_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -600,10 +608,10 @@ priv fn draw_trash_confirm_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
     }
     let title_st = text_style(mut v, p.danger, 15.0, ui.FACE_SEMIBOLD)
     let body_st = text_style(mut v, p.secondary, 13.0, ui.FACE_REGULAR)
-    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(20.0, 14.0) }) { mut v =>
         v.text("title", "Move email to Trash?", title_st)
         v.space()
-        draw_button(mut v, "close", "Cancel", .Quiet, .Hug, true, p, .CancelDismiss)
+        draw_keycap(mut v, "esc_cap", "Esc", p)
     }
     draw_divider(mut v, "rule", p)
     v.col("body", ui.Box { w: .Fill, gap: 10.0, pad: ui.Insets.xy(18.0, 16.0) }) { mut v =>
@@ -617,17 +625,21 @@ priv fn draw_trash_confirm_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
 }
 
 priv fn bind_hotkey_recorder(mut v: ui.View<Msg>) {
-    let mod_combos: [ui.Mods; 10] = [
+    let mod_combos: [ui.Mods; 14] = [
         ui.Mods { cmd: true, shift: true, opt: true, ctrl: true }
         ui.Mods { cmd: true, shift: true, opt: true, ctrl: false }
         ui.Mods { cmd: true, shift: true, opt: false, ctrl: true }
+        ui.Mods { cmd: true, shift: false, opt: true, ctrl: true }
+        ui.Mods { cmd: false, shift: true, opt: true, ctrl: true }
         ui.Mods { cmd: true, shift: true, opt: false, ctrl: false }
         ui.Mods { cmd: true, shift: false, opt: true, ctrl: false }
-        ui.Mods { cmd: false, shift: true, opt: true, ctrl: false }
-        ui.Mods { cmd: false, shift: false, opt: true, ctrl: true }
-        ui.Mods { cmd: false, shift: true, opt: false, ctrl: true }
-        ui.Mods { cmd: false, shift: false, opt: true, ctrl: false }
         ui.Mods { cmd: true, shift: false, opt: false, ctrl: true }
+        ui.Mods { cmd: false, shift: true, opt: true, ctrl: false }
+        ui.Mods { cmd: false, shift: true, opt: false, ctrl: true }
+        ui.Mods { cmd: false, shift: false, opt: true, ctrl: true }
+        ui.Mods { cmd: true, shift: false, opt: false, ctrl: false }
+        ui.Mods { cmd: false, shift: false, opt: true, ctrl: false }
+        ui.Mods { cmd: false, shift: false, opt: false, ctrl: true }
     ]
     for m in mod_combos {
         v.key(.Space, m, .SetLauncherHotkey { spec: HotkeySpec { ch: 32u32, cmd: m.cmd, shift: m.shift, opt: m.opt, ctrl: m.ctrl } })
@@ -646,135 +658,547 @@ priv fn bind_hotkey_recorder(mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_setting_toggle(mut v: ui.View<Msg>, key: str, label: str, detail: str, active: bool, on_txt: str, off_txt: str, p: Palette, move msg: Msg) {
-    let lbl_st = text_style(mut v, p.text, 13.5, ui.FACE_MEDIUM)
-    let det_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
-    let id = v.scope_id().child(key).child("btn")
-    let off_st = v.style(ui.Style {
-        color: .Some(p.text)
-        bg: .Some(p.well)
-        border: .Some(p.border_strong)
+priv fn draw_settings_icon(mut v: ui.View<Msg>, tab: u64, ink: ui.Color) {
+    v.canvas("ic_${tab}", ui.Size { w: 15.0, h: 15.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.4, ink, caps: ui.CAP_ROUND }
+        if tab == 0 {
+            c.arc(ui.canvas.Pt.new(7.5, 7.5), 5.2, 0.0, 6.2831853, st)
+            c.arc(ui.canvas.Pt.new(7.5, 7.5), 2.1, 0.0, 6.2831853, st)
+        } else if tab == 1 {
+            c.line(ui.canvas.Pt.new(8.2, 2.0), ui.canvas.Pt.new(3.8, 8.2), st)
+            c.line(ui.canvas.Pt.new(3.8, 8.2), ui.canvas.Pt.new(7.6, 8.2), st)
+            c.line(ui.canvas.Pt.new(7.6, 8.2), ui.canvas.Pt.new(6.8, 13.0), st)
+            c.line(ui.canvas.Pt.new(6.8, 13.0), ui.canvas.Pt.new(11.2, 6.8), st)
+            c.line(ui.canvas.Pt.new(11.2, 6.8), ui.canvas.Pt.new(7.4, 6.8), st)
+            c.line(ui.canvas.Pt.new(7.4, 6.8), ui.canvas.Pt.new(8.2, 2.0), st)
+        } else if tab == 2 {
+            c.line(ui.canvas.Pt.new(2.5, 5.8), ui.canvas.Pt.new(5.2, 5.8), st)
+            c.line(ui.canvas.Pt.new(5.2, 5.8), ui.canvas.Pt.new(8.4, 3.0), st)
+            c.line(ui.canvas.Pt.new(8.4, 3.0), ui.canvas.Pt.new(8.4, 12.0), st)
+            c.line(ui.canvas.Pt.new(8.4, 12.0), ui.canvas.Pt.new(5.2, 9.2), st)
+            c.line(ui.canvas.Pt.new(5.2, 9.2), ui.canvas.Pt.new(2.5, 9.2), st)
+            c.line(ui.canvas.Pt.new(2.5, 9.2), ui.canvas.Pt.new(2.5, 5.8), st)
+            c.arc(ui.canvas.Pt.new(9.2, 7.5), 2.6, -0.9, 0.9, st)
+            c.arc(ui.canvas.Pt.new(9.2, 7.5), 4.6, -0.8, 0.8, st)
+        } else {
+            c.arc(ui.canvas.Pt.new(7.5, 7.5), 5.4, 0.0, 6.2831853, st)
+            c.line(ui.canvas.Pt.new(2.3, 7.5), ui.canvas.Pt.new(12.7, 7.5), st)
+            c.line(ui.canvas.Pt.new(7.5, 2.3), ui.canvas.Pt.new(7.5, 12.7), st)
+        }
+    }
+    v.decorative()
+}
+
+priv fn setting_group_style(mut v: ui.View<Msg>, p: Palette) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(p.glass_well)
+        border: .Some(if p.is_dark { p.glass_rim_subtle } else { p.border })
         border_w: 1.0
-        hover_bg: .Some(ui.Color.over_srgb(p.well, p.text, 0.06))
-        pressed_bg: .Some(ui.Color.over_srgb(p.well, p.text, 0.12))
-        radius: 7.0
-        pad: ui.Insets.xy(12.0, 6.0)
-        font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center)
-        focus_for: id
-        transition: .Curve(ui.motion.SWIFT.enter)
+        radius: 13.0
+        corners: .Squircle
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.well_rim()) } else { .None }
+        pad: ui.Insets.xy(16.0, 14.0)
     })
-    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 12.0 }) { mut v =>
+}
+
+priv fn draw_setting_switch_row(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    detail: str,
+    active: bool,
+    on_txt: str,
+    off_txt: str,
+    p: Palette,
+    move msg: Msg,
+) {
+    let lbl_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
+    let det_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+    v.row(key, ui.Box { w: .Fill, align: .Center, gap: 14.0 }) { mut v =>
         v.col("copy", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
             v.text("lbl", label, lbl_st)
             if !detail.is_empty() { draw_paragraph(mut v, "det", detail, det_st) }
         }
-        if active {
-            draw_button(mut v, "btn", on_txt, .Primary, .Fixed { pt: 84.0 }, true, p, move msg)
-        } else {
-            v.button_box("btn", off_txt, .Fixed { pt: 84.0 }, .Fixed { pt: 30.0 }, off_st, move msg)
+        draw_switch(mut v, "sw", label, active, on_txt, off_txt, p, move msg)
+    }
+}
+
+priv fn draw_theme_card(mut v: ui.View<Msg>, key: str, label: str, sub: str, dark_preview: bool, selected: bool, p: Palette, move msg: Msg) {
+    let id = v.scope_id().child(key).child("hit")
+    let hovered = v.is_hovered(id)
+    let preview = palette_for(dark_preview, if p.glass_enabled { .LiquidGlass } else { .Solid })
+    let card_bg = if selected {
+        p.glass_accent_fill
+    } else if hovered {
+        ui.Color.over_srgb(p.glass_well, p.text, 0.04)
+    } else {
+        p.glass_well
+    }
+    let card_border = if selected { p.glass_accent_rim } else if p.is_dark { p.glass_rim_subtle } else { p.border }
+    let card_st = v.style(ui.Style {
+        bg: .Some(card_bg)
+        border: .Some(card_border)
+        border_w: if selected { 1.5 } else { 1.0 }
+        radius: 14.0
+        corners: .Squircle
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(if selected { p.pill_rim() } else { p.well_rim() }) } else { .None }
+        focus_for: id
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let hit_st = v.style(ui.Style {
+        color: .Some(ui.Color.clear())
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.clear())
+        pressed_bg: .Some(p.text.with_alpha(0.04))
+        radius: 14.0
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    let frame_st = v.style(ui.Style {
+        bg: .Some(preview.bg)
+        border: .Some(preview.border_strong)
+        border_w: 1.0
+        radius: 9.0
+        corners: .Squircle
+        clip_children: true
+    })
+    let rail_st = v.style(ui.Style { bg: .Some(preview.rail) })
+    let pill_st = v.style(ui.Style { bg: .Some(preview.glass_pill), border: .Some(preview.glass_rim_subtle), border_w: 1.0, radius: 4.0, corners: .Squircle })
+    let line_hi = v.style(ui.Style { bg: .Some(preview.text.with_alpha(0.75)), corners: .Capsule })
+    let line_lo = v.style(ui.Style { bg: .Some(preview.muted.with_alpha(0.45)), corners: .Capsule })
+    let dot_ok = v.style(ui.Style { bg: .Some(preview.ok), corners: .Circle })
+    let dot_acc = v.style(ui.Style { bg: .Some(preview.accent), corners: .Circle })
+    let lbl_st = text_style(mut v, if selected { p.accent } else { p.text }, 13.0, ui.FACE_SEMIBOLD)
+    let sub_st = text_style(mut v, p.muted, 11.5, ui.FACE_REGULAR)
+    let spoken = if selected { "${label} theme, active" } else { "Switch to ${label} theme" }
+
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 132.0 }, style: card_st }) { mut v =>
+        v.button_box("hit", spoken, .Fill, .Fill, hit_st, move msg)
+        v.describe(if selected { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.col("inner", ui.Box { w: .Fill, h: .Fill, gap: 10.0, pad: ui.Insets.all(10.0) }) { mut v =>
+            v.decorative()
+            v.row("mini", ui.Box { w: .Fill, h: .Fixed { pt: 70.0 }, style: frame_st }) { mut v =>
+                v.col("m_rail", ui.Box { w: .Fixed { pt: 44.0 }, h: .Fill, gap: 5.0, pad: ui.Insets.all(6.0), style: rail_st }) { mut v =>
+                    v.rect("p1", ui.Box { w: .Fill, h: .Fixed { pt: 10.0 }, style: pill_st })
+                    v.rect("p2", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 4.0 }, style: line_lo })
+                    v.rect("p3", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 4.0 }, style: line_lo })
+                }
+                v.col("m_body", ui.Box { w: .Fill, h: .Fill, gap: 7.0, pad: ui.Insets.all(8.0) }) { mut v =>
+                    v.row("r1", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                        v.rect("c1", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dot_acc })
+                        v.rect("t1", ui.Box { w: .Fill, h: .Fixed { pt: 5.0 }, style: line_hi })
+                    }
+                    v.row("r2", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                        v.rect("c2", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dot_ok })
+                        v.row("t2_wrap", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 12.0, bottom: 0.0, specified: true } }) { mut v =>
+                            v.rect("t2", ui.Box { w: .Fill, h: .Fixed { pt: 5.0 }, style: line_lo })
+                        }
+                    }
+                    v.row("t3_wrap", ui.Box { w: .Fill, pad: ui.Insets { left: 0.0, top: 0.0, right: 24.0, bottom: 0.0, specified: true } }) { mut v =>
+                        v.rect("t3", ui.Box { w: .Fill, h: .Fixed { pt: 4.0 }, style: line_lo })
+                    }
+                }
+            }
+            v.col("foot", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+                v.row("top", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
+                    v.text("lbl", label, lbl_st)
+                    v.space()
+                    if selected {
+                        draw_pill(mut v, "on", "Active", p.accent, p)
+                    }
+                }
+                v.text("sub", sub, sub_st)
+            }
         }
     }
 }
 
-priv fn draw_settings_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
+priv fn draw_hotkey_tiles(mut v: ui.View<Msg>, key: str, hk: HotkeySpec, is_mac: bool, recording: bool, p: Palette) {
+    let tiles: Vec<str> = []
+    if is_mac {
+        if hk.ctrl { tiles.push("⌃") }
+        if hk.opt { tiles.push("⌥") }
+        if hk.shift { tiles.push("⇧") }
+        if hk.cmd { tiles.push("⌘") }
+    } else {
+        if hk.cmd || hk.ctrl { tiles.push("Ctrl") }
+        if hk.opt { tiles.push("Alt") }
+        if hk.shift { tiles.push("Shift") }
+    }
+    tiles.push(hk.key_label())
+    let tile_st = v.style(ui.Style {
+        bg: .Some(if recording { p.glass_accent_fill } else { p.glass_pill })
+        border: .Some(if recording { p.glass_accent_rim } else if p.is_dark { p.glass_rim } else { p.border_strong })
+        border_w: 1.0
+        radius: 8.0
+        corners: .Squircle
+        glass: if p.glass_enabled { .Pill } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.pill_rim()) } else { .None }
+        pad: ui.Insets.xy(10.0, 5.0)
+    })
+    let txt_st = text_style(mut v, if recording { p.accent } else { p.text }, 13.5, ui.FACE_TABULAR_MONO)
+    v.row(key, ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }) { mut v =>
+        for i in 0..tiles.len() {
+            v.row_at("tile", i, ui.Box { w: .Hug, h: .Fixed { pt: 30.0 }, align: .Center, style: tile_st }) { mut v =>
+                v.text("t", tiles[i], txt_st)
+            }
+        }
+    }
+}
+
+priv fn draw_settings_nav_item(mut v: ui.View<Msg>, key: str, tab: u64, label: str, active: bool, p: Palette) {
+    let id = v.scope_id().child(key).child("hit")
+    let hovered = v.is_hovered(id)
+    let bg = if active {
+        p.glass_pill
+    } else if hovered {
+        ui.Color.over_srgb(p.glass_well, p.text, 0.045)
+    } else {
+        ui.Color.clear()
+    }
+    let row_st = v.style(ui.Style {
+        bg: .Some(bg)
+        border: if active { .Some(if p.is_dark { p.glass_rim } else { p.border }) } else { .None }
+        border_w: if active { 1.0 } else { 0.0 }
+        radius: 10.0
+        corners: .Squircle
+        glass: if active && p.glass_enabled { .Pill } else { .Flat }
+        glass_rim: if active && p.glass_enabled { .Some(p.pill_rim()) } else { .None }
+        focus_for: id
+        transition: .Curve(ui.motion.SWIFT.enter)
+    })
+    let hit_st = v.style(ui.Style {
+        color: .Some(ui.Color.clear())
+        bg: .Some(ui.Color.clear())
+        hover_bg: .Some(ui.Color.clear())
+        pressed_bg: .Some(p.text.with_alpha(0.06))
+        radius: 10.0
+        font: ui.Font.sized(0.0, ui.FACE_REGULAR)
+    })
+    let ink = if active { p.text } else { p.secondary }
+    let lbl_st = text_style(mut v, ink, 13.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
+    let num_st = text_style(mut v, p.muted, 10.5, ui.FACE_TABULAR_MONO)
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, style: row_st }) { mut v =>
+        v.button_box("hit", label.clone(), .Fill, .Fill, hit_st, .SelectSettingsTab { index: tab })
+        v.describe(if active { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 9.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            draw_settings_icon(mut v, tab, if active { p.accent } else { p.muted })
+            v.text("lbl", label, lbl_st)
+            v.space()
+            if hovered && !active {
+                v.text("num", "${tab + 1}", num_st)
+            }
+        }
+    }
+}
+
+priv fn draw_settings_pane(mut v: ui.View<Msg>, s: AppState, narrow: bool, p: Palette) {
+    let sub_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
+    let val_st = text_style(mut v, p.text, 13.0, ui.FACE_MEDIUM)
+    let mono_st = text_style(mut v, p.accent, 13.5, ui.FACE_SEMIBOLD)
+    let ok_st = text_style(mut v, p.ok, 12.0, ui.FACE_MEDIUM)
+    let warn_st = text_style(mut v, p.warn, 12.0, ui.FACE_MEDIUM)
+    let lbl_st = text_style(mut v, p.text, 13.5, ui.FACE_SEMIBOLD)
+
+    if s.settings_tab == 0 {
+        let is_native_mac = s.is_macos && s.platform_name == "macOS"
+        let dark_sub = if s.frosted_sidebar { "Obsidian glass" } else { "Obsidian solid" }
+        let light_sub = if s.frosted_sidebar { "Glacier glass" } else { "Glacier solid" }
+        let material_desc = if is_native_mac {
+            "Translucent glass chrome, specular rims, and macOS vibrancy. Turn off for solid opaque surfaces."
+        } else {
+            "Translucent glass chrome, specular rims, and frosted backdrops. Turn off for solid opaque surfaces."
+        }
+        v.col("sec_theme", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            draw_heading(mut v, "h", "THEME", p)
+            v.row("cards", ui.Box { w: .Fill, gap: 12.0 }) { mut v =>
+                draw_theme_card(mut v, "dark", "Dark", dark_sub, true, s.dark_mode, p, .SelectTheme { dark: true })
+                draw_theme_card(mut v, "light", "Light", light_sub, false, !s.dark_mode, p, .SelectTheme { dark: false })
+            }
+        }
+        v.col("sec_material", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            draw_heading(mut v, "h", "MATERIAL", p)
+            let grp_st = setting_group_style(mut v, p)
+            v.col("glass_grp", ui.Box { w: .Fill, gap: 12.0, style: grp_st }) { mut v =>
+                draw_setting_switch_row(
+                    mut v,
+                    "glass",
+                    "Liquid Glass",
+                    material_desc,
+                    s.frosted_sidebar,
+                    "On",
+                    "Off",
+                    p,
+                    .ToggleFrostedSidebar,
+                )
+            }
+        }
+        return
+    }
+
+    if s.settings_tab == 1 {
+        let hk = s.launcher_hotkey
+        let stage_st = v.style(ui.Style {
+            bg: .Some(if s.recording_hotkey { p.glass_accent_fill } else { p.glass_well })
+            border: .Some(if s.recording_hotkey { p.glass_accent_rim } else if p.is_dark { p.glass_rim_subtle } else { p.border })
+            border_w: if s.recording_hotkey { 1.5 } else { 1.0 }
+            radius: 14.0
+            corners: .Squircle
+            glass: if p.glass_enabled { .Surface } else { .Flat }
+            glass_rim: if p.glass_enabled { .Some(if s.recording_hotkey { p.pill_rim() } else { p.well_rim() }) } else { .None }
+            pad: ui.Insets.xy(16.0, 14.0)
+        })
+        v.col("sec_shortcut", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            draw_heading(mut v, "h", "QUICK LAUNCHER SHORTCUT", p)
+            v.col("stage", ui.Box { w: .Fill, gap: 12.0, style: stage_st }) { mut v =>
+                if s.recording_hotkey {
+                    v.text("rec_title", "Press your key combination…", mono_st)
+                    v.text("rec_hint", "Include Cmd, Opt, or Ctrl plus A–Z, 0–9, or Space. Press Esc to cancel.", sub_st)
+                } else {
+                    draw_hotkey_tiles(mut v, "tiles", hk, s.is_macos, false, p)
+                    if s.hotkey_status == "active" {
+                        v.text("st", "Active globally on ${s.platform_name}", ok_st)
+                    } else if s.hotkey_status == "conflict" {
+                        v.text("st", "Could not register globally (in use by another app)", warn_st)
+                    } else if s.hotkey_status == "unsupported" {
+                        v.text("st", "Works inside the app (global hotkeys are not supported on ${s.platform_name})", sub_st)
+                    } else if s.platform_name.starts_with("Web") {
+                        v.text("st", "Opens the floating quick launcher inside this window", sub_st)
+                    } else {
+                        v.text("st", "Opens the floating quick launcher from anywhere", sub_st)
+                    }
+                }
+                v.row("stage_acts", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    draw_button(
+                        mut v,
+                        "record",
+                        if s.recording_hotkey { "Cancel recording" } else { "Record shortcut" },
+                        if s.recording_hotkey { .Quiet } else { .Primary },
+                        .Hug,
+                        true,
+                        p,
+                        .StartRecordHotkey,
+                    )
+                    draw_button(mut v, "reset", "Reset default", .Quiet, .Hug, true, p, .ResetLauncherHotkey)
+                }
+            }
+        }
+        v.col("sec_presets", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            draw_heading(mut v, "h", "PRESETS", p)
+            let p_hyper = HotkeySpec.default_for_os(s.is_macos)
+            let p_opt_sp = HotkeySpec { ch: 32u32, cmd: false, shift: false, opt: true, ctrl: false }
+            let p_cmd_sp = HotkeySpec { ch: 32u32, cmd: true, shift: true, opt: false, ctrl: false }
+            let p_cmd_t = HotkeySpec { ch: 116u32, cmd: true, shift: true, opt: false, ctrl: false }
+            let hyper_lbl = if s.is_macos { "Hyper + T" } else { "Ctrl+Alt+Shift+T" }
+            if narrow {
+                v.row("pr_r1", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    draw_button(mut v, "pr1", hyper_lbl, if hk == p_hyper { .Tinted } else { .Plain }, .Fill, true, p, .SetLauncherHotkey { spec: p_hyper })
+                    draw_button(mut v, "pr2", p_opt_sp.format_display(s.is_macos), if hk == p_opt_sp { .Tinted } else { .Plain }, .Fill, true, p, .SetLauncherHotkey { spec: p_opt_sp })
+                }
+                v.row("pr_r2", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    draw_button(mut v, "pr3", p_cmd_sp.format_display(s.is_macos), if hk == p_cmd_sp { .Tinted } else { .Plain }, .Fill, true, p, .SetLauncherHotkey { spec: p_cmd_sp })
+                    draw_button(mut v, "pr4", p_cmd_t.format_display(s.is_macos), if hk == p_cmd_t { .Tinted } else { .Plain }, .Fill, true, p, .SetLauncherHotkey { spec: p_cmd_t })
+                }
+            } else {
+                v.row("pr_row", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    draw_button(mut v, "pr1", hyper_lbl, if hk == p_hyper { .Tinted } else { .Plain }, .Fill, true, p, .SetLauncherHotkey { spec: p_hyper })
+                    draw_button(mut v, "pr2", p_opt_sp.format_display(s.is_macos), if hk == p_opt_sp { .Tinted } else { .Plain }, .Fill, true, p, .SetLauncherHotkey { spec: p_opt_sp })
+                    draw_button(mut v, "pr3", p_cmd_sp.format_display(s.is_macos), if hk == p_cmd_sp { .Tinted } else { .Plain }, .Fill, true, p, .SetLauncherHotkey { spec: p_cmd_sp })
+                    draw_button(mut v, "pr4", p_cmd_t.format_display(s.is_macos), if hk == p_cmd_t { .Tinted } else { .Plain }, .Fill, true, p, .SetLauncherHotkey { spec: p_cmd_t })
+                }
+            }
+        }
+        v.col("sec_mods", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            draw_heading(mut v, "h", "MODIFIERS", p)
+            if narrow {
+                v.row("m_r1", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    draw_button(mut v, "m_cmd", if s.is_macos { "⌘ Cmd" } else { "Ctrl" }, if hk.cmd { .Tinted } else { .Plain }, .Fill, true, p, .ToggleHotkeyMod { which: 0 })
+                    draw_button(mut v, "m_shift", if s.is_macos { "⇧ Shift" } else { "Shift" }, if hk.shift { .Tinted } else { .Plain }, .Fill, true, p, .ToggleHotkeyMod { which: 1 })
+                }
+                v.row("m_r2", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    draw_button(mut v, "m_opt", if s.is_macos { "⌥ Opt" } else { "Alt" }, if hk.opt { .Tinted } else { .Plain }, .Fill, true, p, .ToggleHotkeyMod { which: 2 })
+                    if s.is_macos {
+                        draw_button(mut v, "m_ctrl", "⌃ Ctrl", if hk.ctrl { .Tinted } else { .Plain }, .Fill, true, p, .ToggleHotkeyMod { which: 3 })
+                    }
+                }
+            } else {
+                v.row("m_row", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                    draw_button(mut v, "m_cmd", if s.is_macos { "⌘ Cmd" } else { "Ctrl" }, if hk.cmd { .Tinted } else { .Plain }, .Fill, true, p, .ToggleHotkeyMod { which: 0 })
+                    draw_button(mut v, "m_shift", if s.is_macos { "⇧ Shift" } else { "Shift" }, if hk.shift { .Tinted } else { .Plain }, .Fill, true, p, .ToggleHotkeyMod { which: 1 })
+                    draw_button(mut v, "m_opt", if s.is_macos { "⌥ Opt" } else { "Alt" }, if hk.opt { .Tinted } else { .Plain }, .Fill, true, p, .ToggleHotkeyMod { which: 2 })
+                    if s.is_macos {
+                        draw_button(mut v, "m_ctrl", "⌃ Ctrl", if hk.ctrl { .Tinted } else { .Plain }, .Fill, true, p, .ToggleHotkeyMod { which: 3 })
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    if s.settings_tab == 2 {
+        v.col("sec_fb", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            draw_heading(mut v, "h", "AUDIO & TACTILE FEEDBACK", p)
+            let grp_st = setting_group_style(mut v, p)
+            v.col("fb_grp", ui.Box { w: .Fill, gap: 12.0, style: grp_st }) { mut v =>
+                draw_setting_switch_row(
+                    mut v,
+                    "sound",
+                    "Sound effects",
+                    "Play subtle acoustic chimes when completing or snoozing to-dos.",
+                    s.sound_enabled,
+                    "On",
+                    "Muted",
+                    p,
+                    .ToggleSound,
+                )
+                v.row("preview_row", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                    draw_button(mut v, "preview_chime", "Preview chime", .Plain, .Hug, true, p, .PreviewSound)
+                    v.text("preview_hint", "Plays the completion chime.", sub_st)
+                }
+                draw_divider(mut v, "fb_div", p)
+                if s.is_macos && s.titlebar_inset > 0.0 {
+                    draw_setting_switch_row(
+                        mut v,
+                        "haptics",
+                        "Trackpad haptics",
+                        "Tactile click feedback on supported Mac trackpads.",
+                        s.haptics_enabled,
+                        "On",
+                        "Off",
+                        p,
+                        .ToggleHaptics,
+                    )
+                } else {
+                    v.col("haptics_na", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.text("lbl", "Trackpad haptics", lbl_st)
+                        draw_paragraph(mut v, "det", "Available in the native macOS app on Force Touch trackpads.", sub_st)
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    v.col("sec_conn", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+        draw_heading(mut v, "h", "MXR MAIL ENGINE", p)
+        let connected = s.has_loaded && s.load_error.is_empty()
+        let status_ink = if !s.load_error.is_empty() { p.danger } else if connected { p.ok } else { p.warn }
+        let status_lbl = if !s.load_error.is_empty() { "Disconnected" } else if connected { "Connected" } else { "Connecting…" }
+        let grp_st = setting_group_style(mut v, p)
+        v.col("conn_grp", ui.Box { w: .Fill, gap: 12.0, style: grp_st }) { mut v =>
+            v.row("conn_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                draw_pill(mut v, "st", status_lbl, status_ink, p)
+                v.space()
+                v.text("plat", s.platform_name, sub_st)
+            }
+            if !s.mxr_info.is_empty() {
+                v.col("target", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    v.text("tlbl", "Target", sub_st)
+                    draw_paragraph(mut v, "tval", shorten_path_line(s.mxr_info, 56), val_st)
+                }
+            }
+            if s.has_loaded {
+                v.row("counts", ui.Box { w: .Fill, gap: 16.0 }) { mut v =>
+                    v.col("c1", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.text("l", "Open to-dos", sub_st)
+                        v.text("v", "${s.effective_open_count()}", val_st)
+                    }
+                    v.col("c2", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.text("l", "Emails scanned", sub_st)
+                        v.text("v", "${s.runway.scanned_messages}", val_st)
+                    }
+                }
+            }
+            draw_divider(mut v, "conn_div", p)
+            v.row("env_btns", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                draw_button(mut v, "sync_now", "Refresh from mxr  R", .Plain, .Hug, true, p, .Refresh)
+                draw_button(mut v, "open_keys", "Keyboard shortcuts  ?", .Quiet, .Hug, true, p, .ToggleShortcuts)
+            }
+        }
+    }
+}
+
+priv fn draw_settings_body(mut v: ui.View<Msg>, s: AppState, sheet_w: f32, p: Palette) {
     v.key(.Char { ch: 44u32 }, ui.Mods { cmd: true }, .CancelDismiss)
     if s.recording_hotkey {
         bind_hotkey_recorder(mut v)
+    } else {
+        for i in 0..4u64 {
+            v.key(.Char { ch: 49u32 + i.to_u32() }, ui.Mods {}, .SelectSettingsTab { index: i })
+        }
+        v.key(.Char { ch: 114u32 }, ui.Mods {}, .Refresh)
+        v.key(.Char { ch: 63u32 }, ui.Mods {}, .ToggleShortcuts)
+        v.key(.Char { ch: 63u32 }, ui.Mods { shift: true }, .ToggleShortcuts)
     }
-    let title_st = text_style(mut v, p.text, 15.0, ui.FACE_SEMIBOLD)
-    let sub_st = text_style(mut v, p.muted, 12.0, ui.FACE_REGULAR)
-    let mono_st = text_style(mut v, p.accent, 14.5, ui.FACE_SEMIBOLD)
-    let ok_st = text_style(mut v, p.ok, 12.0, ui.FACE_MEDIUM)
-    let warn_st = text_style(mut v, p.warn, 12.0, ui.FACE_MEDIUM)
-    let hk = s.launcher_hotkey
-    let hk_text = hk.format_display(s.is_macos)
-    let rec_box_st = v.style(ui.Style {
-        bg: .Some(p.well)
-        border: .Some(if s.recording_hotkey { p.accent } else { p.border })
-        border_w: if s.recording_hotkey { 1.5 } else { 1.0 }
-        radius: 8.0
-        corners: .Squircle
-        pad: ui.Insets.xy(12.0, 10.0)
-    })
+    let narrow = sheet_w < 600.0
+    let title_st = text_style(mut v, p.text, 15.5, ui.FACE_SEMIBOLD)
+    let sub_st = text_style(mut v, p.muted, 11.5, ui.FACE_REGULAR)
+    let tab_title = match s.settings_tab {
+        1 => "Quick Launcher"
+        2 => "Sound & Haptics"
+        3 => "Connection"
+        _ => "Appearance"
+    }
 
-    v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(20.0, 14.0) }) { mut v =>
-        v.text("title", "Settings", title_st)
-        v.space()
-        draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CancelDismiss)
+    if narrow {
+        v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+            v.text("title", "Settings", title_st)
+            v.space()
+            draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CancelDismiss)
+        }
+        let tab_w = std.num.max<f32>(56.0, (sheet_w - 32.0 - 6.0) / 4.0)
+        let tabs: [SwitchItem; 4] = [
+            SwitchItem { label: "Look", width: tab_w }
+            SwitchItem { label: "Launcher", width: tab_w }
+            SwitchItem { label: "Sound", width: tab_w }
+            SwitchItem { label: "mxr", width: tab_w }
+        ]
+        v.row("tab_bar", ui.Box { w: .Fill, justify: .Center, pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 12.0, specified: true } }) { mut v =>
+            draw_switcher(mut v, "settings_tabs", tabs, s.settings_tab, 32.0, p) { index =>
+                .SelectSettingsTab { index }
+            }
+        }
+        draw_sheet_divider(mut v, "rule", p)
+        v.scroll("settings_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("body", ui.Box { w: .Fill, gap: 16.0, pad: ui.Insets.xy(16.0, 16.0) }) { mut v =>
+                draw_settings_pane(mut v, s, true, p)
+            }
+        }
+        return
     }
-    draw_divider(mut v, "rule", p)
-    v.scroll("settings_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("body", ui.Box { w: .Fill, gap: 16.0, pad: ui.Insets.xy(20.0, 16.0) }) { mut v =>
-            v.col("sec_launcher", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-                draw_heading(mut v, "h", "MINI LAUNCHER SHORTCUT", p)
-                v.row("rec_row", ui.Box { w: .Fill, align: .Center, gap: 10.0, style: rec_box_st }) { mut v =>
-                    v.col("current", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                        if s.recording_hotkey {
-                            v.text("val", "Press a key combo…", mono_st)
-                            v.text("hint", "Use modifiers + A–Z, 0–9, or Space. Esc cancels.", sub_st)
-                        } else {
-                            v.text("val", hk_text, mono_st)
-                            if s.hotkey_status == "active" {
-                                v.text("st", "Global shortcut active on ${s.platform_name}", ok_st)
-                            } else if s.hotkey_status == "conflict" {
-                                v.text("st", "Could not register globally (already in use by another app)", warn_st)
-                            } else if s.hotkey_status == "unsupported" {
-                                v.text("st", "Works inside the app (global hotkeys are not yet supported on ${s.platform_name})", sub_st)
-                            } else {
-                                v.text("st", "Opens the quick floating launcher", sub_st)
-                            }
-                        }
-                    }
-                    draw_button(mut v, "record", if s.recording_hotkey { "Cancel" } else { "Record" }, if s.recording_hotkey { .Quiet } else { .Primary }, .Hug, true, p, .StartRecordHotkey)
-                    draw_button(mut v, "reset", "Reset", .Quiet, .Hug, true, p, .ResetLauncherHotkey)
-                }
-                v.row("mods", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
-                    v.text("mlbl", "Modifiers:", sub_st)
-                    draw_button(mut v, "m_cmd", if s.is_macos { "⌘ Cmd" } else { "Ctrl" }, if hk.cmd { .Primary } else { .Plain }, .Hug, true, p, .ToggleHotkeyMod { which: 0 })
-                    draw_button(mut v, "m_shift", if s.is_macos { "⇧ Shift" } else { "Shift" }, if hk.shift { .Primary } else { .Plain }, .Hug, true, p, .ToggleHotkeyMod { which: 1 })
-                    draw_button(mut v, "m_opt", if s.is_macos { "⌥ Opt" } else { "Alt" }, if hk.opt { .Primary } else { .Plain }, .Hug, true, p, .ToggleHotkeyMod { which: 2 })
-                    if s.is_macos {
-                        draw_button(mut v, "m_ctrl", "⌃ Ctrl", if hk.ctrl { .Primary } else { .Plain }, .Hug, true, p, .ToggleHotkeyMod { which: 3 })
-                    }
-                }
-                v.row("presets", ui.Box { w: .Fill, align: .Center, gap: 6.0 }) { mut v =>
-                    v.text("plbl", "Presets:", sub_st)
-                    let p_hyper = HotkeySpec.default_for_os(s.is_macos)
-                    let p_opt_sp = HotkeySpec { ch: 32u32, cmd: false, shift: false, opt: true, ctrl: false }
-                    let p_cmd_sp = HotkeySpec { ch: 32u32, cmd: true, shift: true, opt: false, ctrl: false }
-                    let p_cmd_t = HotkeySpec { ch: 116u32, cmd: true, shift: true, opt: false, ctrl: false }
-                    draw_button(mut v, "pr1", p_hyper.format_display(s.is_macos), if hk == p_hyper { .Primary } else { .Quiet }, .Hug, true, p, .SetLauncherHotkey { spec: p_hyper })
-                    draw_button(mut v, "pr2", p_opt_sp.format_display(s.is_macos), if hk == p_opt_sp { .Primary } else { .Quiet }, .Hug, true, p, .SetLauncherHotkey { spec: p_opt_sp })
-                    draw_button(mut v, "pr3", p_cmd_sp.format_display(s.is_macos), if hk == p_cmd_sp { .Primary } else { .Quiet }, .Hug, true, p, .SetLauncherHotkey { spec: p_cmd_sp })
-                    draw_button(mut v, "pr4", p_cmd_t.format_display(s.is_macos), if hk == p_cmd_t { .Primary } else { .Quiet }, .Hug, true, p, .SetLauncherHotkey { spec: p_cmd_t })
-                }
+
+    let nav_bg = if p.is_dark { ui.Color.from_rgb(0x0E121Au32, 0.55) } else { ui.Color.from_rgb(0xEDF1F8u32, 0.65) }
+    let nav_st = v.style(ui.Style {
+        bg: .Some(nav_bg)
+        pad: ui.Insets { left: 12.0, top: 18.0, right: 12.0, bottom: 14.0, specified: true }
+    })
+    v.row("settings_split", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("nav", ui.Box { w: .Fixed { pt: 196.0 }, h: .Fill, gap: 4.0, style: nav_st }) { mut v =>
+            v.col("head", ui.Box { w: .Fill, gap: 2.0, pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 12.0, specified: true } }) { mut v =>
+                v.text("title", "Settings", title_st)
+                v.text("sub", "Preferences", sub_st)
             }
-            draw_divider(mut v, "d1", p)
-            v.col("sec_look", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-                draw_heading(mut v, "h", "APPEARANCE", p)
-                draw_setting_toggle(mut v, "theme", "Theme", "Switch between dark and light palettes.", s.dark_mode, "Dark", "Light", p, .ToggleTheme)
-                if s.is_macos && s.titlebar_inset > 0.0 {
-                    draw_setting_toggle(mut v, "frost", "Frosted sidebar", "Use native macOS vibrancy behind the navigation rail.", s.frosted_sidebar, "On", "Off", p, .ToggleFrostedSidebar)
-                }
+            draw_settings_nav_item(mut v, "t0", 0, "Appearance", s.settings_tab == 0, p)
+            draw_settings_nav_item(mut v, "t1", 1, "Quick Launcher", s.settings_tab == 1, p)
+            draw_settings_nav_item(mut v, "t2", 2, "Sound & Haptics", s.settings_tab == 2, p)
+            draw_settings_nav_item(mut v, "t3", 3, "Connection", s.settings_tab == 3, p)
+            v.space()
+            v.row("ver", ui.Box { w: .Fill, pad: ui.Insets.xy(10.0, 2.0) }) { mut v =>
+                v.text("about", "Email To-Dos", sub_st)
             }
-            draw_divider(mut v, "d2", p)
-            v.col("sec_fb", ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
-                draw_heading(mut v, "h", if s.is_macos && s.titlebar_inset > 0.0 { "SOUND & HAPTICS" } else { "SOUND" }, p)
-                draw_setting_toggle(mut v, "sound", "Sound effects", "Play subtle chimes when ticking off or snoozing.", s.sound_enabled, "On", "Muted", p, .ToggleSound)
-                if s.is_macos && s.titlebar_inset > 0.0 {
-                    draw_setting_toggle(mut v, "haptics", "Trackpad haptics", "Tactile click feedback on supported Mac trackpads.", s.haptics_enabled, "On", "Off", p, .ToggleHaptics)
-                }
+        }
+        draw_vdivider(mut v, "nav_rule", p)
+        v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("bar", ui.Box { w: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(24.0, 16.0) }) { mut v =>
+                v.text("title", tab_title, title_st)
+                v.space()
+                draw_button(mut v, "close", "Close", .Quiet, .Hug, true, p, .CancelDismiss)
             }
-            draw_divider(mut v, "d3", p)
-            v.col("sec_env", ui.Box { w: .Fill, gap: 6.0 }) { mut v =>
-                draw_heading(mut v, "h", "ENVIRONMENT", p)
-                v.text("plat", "Platform: ${s.platform_name}", sub_st)
-                if !s.mxr_info.is_empty() {
-                    draw_paragraph(mut v, "mxr", "mxr: ${s.mxr_info}", sub_st)
-                }
-                v.row("env_btns", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
-                    draw_button(mut v, "open_keys", "Keyboard shortcuts  ?", .Plain, .Hug, true, p, .ToggleShortcuts)
-                    draw_button(mut v, "sync_now", "Refresh from mxr  R", .Quiet, .Hug, true, p, .Refresh)
+            draw_sheet_divider(mut v, "rule", p)
+            v.scroll("settings_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("body", ui.Box { w: .Fill, gap: 18.0, pad: ui.Insets.xy(24.0, 20.0) }) { mut v =>
+                    draw_settings_pane(mut v, s, false, p)
                 }
             }
         }
@@ -785,12 +1209,12 @@ fn draw_active_overlay(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette
     if s.overlay is .None { return }
     let (max_w, max_h): (f32, f32) = match s.overlay {
         .CommandPalette => (580.0, 470.0)
-        .Shortcuts => (660.0, 588.0)
-        .Settings => (560.0, 596.0)
+        .Shortcuts => (680.0, 580.0)
+        .Settings => (720.0, if vp.w < 600.0 { 518.0 } else { 456.0 })
         .SnoozePicker => (440.0, 390.0)
         .DeadlinePicker => (440.0, 440.0)
-        .EditTodo => (480.0, 360.0)
-        .AddTodoSheet => (460.0, 300.0)
+        .EditTodo => (480.0, 0.0)
+        .AddTodoSheet => (460.0, 0.0)
         _ => (440.0, 0.0)
     }
     let scrim_st = v.style(ui.Style {
@@ -807,21 +1231,32 @@ fn draw_active_overlay(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette
     } else {
         .Hug
     }
-    let sheet_st = v.style(ui.Style {
-        bg: .Some(p.panel)
-        border: .Some(p.border_strong)
-        border_w: 1.0
-        radius: 14.0
+    let shadow_st = v.style(ui.Style {
+        bg: .Some(if p.glass_enabled { p.bg.with_alpha(0.01) } else { p.glass_sheet })
+        radius: 20.0
         corners: .Squircle
         overlay: true
         blocks_input: true
-        shadow_blur: 36.0
-        shadow_dy: 14.0
-        shadow_alpha: 0.44
+        shadow_blur: 44.0
+        shadow_dy: 18.0
+        shadow_alpha: p.shadow_alpha
         fade_enter: true
         fade_exit: true
-        enter_dy: 12.0
+        enter_dy: 10.0
         transition: .Curve(ui.motion.POP.enter)
+    })
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(p.glass_sheet)
+        border: .Some(if p.is_dark { p.glass_rim } else { p.border_strong })
+        border_w: 1.0
+        radius: 20.0
+        corners: .Squircle
+        glass: if p.glass_enabled { .Surface } else { .Flat }
+        glass_rim: if p.glass_enabled { .Some(p.sheet_rim()) } else { .None }
+        frost: if p.glass_enabled { 0.85 } else { 0.0 }
+        clip_children: true
+        overlay: true
+        blocks_input: true
     })
     v.stack("overlay", ui.Box { w: .Fill, h: .Fill, style: scrim_st }) { mut v =>
         let clear_st = v.style(ui.Style { bg: .Some(ui.Color.clear()) })
@@ -829,20 +1264,22 @@ fn draw_active_overlay(mut v: ui.View<Msg>, s: AppState, vp: ui.Size, p: Palette
         v.on_click(.CancelDismiss)
         v.decorative()
         v.col("center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 24.0) }) { mut v =>
-            v.col("sheet", ui.Box { w: .Fixed { pt: sheet_w }, h: sheet_h, style: sheet_st }) { mut v =>
-                v.describe_dialog()
-                v.key(.Escape, ui.Mods {}, .CancelDismiss)
-                match s.overlay {
-                    .CommandPalette => draw_command_palette_body(mut v, s, sheet_w, p)
-                    .Shortcuts => draw_shortcuts_body(mut v, s, sheet_w, p)
-                    .Settings => draw_settings_body(mut v, s, p)
-                    .SnoozePicker => draw_snooze_picker_body(mut v, s, p)
-                    .DeadlinePicker => draw_deadline_picker_body(mut v, s, p)
-                    .EditTodo => draw_edit_todo_body(mut v, s, p)
-                    .CorrectTodo => draw_correct_todo_body(mut v, s, p)
-                    .AddTodoSheet => draw_add_todo_body(mut v, s, p)
-                    .TrashConfirm => draw_trash_confirm_body(mut v, s, p)
-                    .None => {}
+            v.stack("sheet_wrap", ui.Box { w: .Fixed { pt: sheet_w }, h: sheet_h, max_h: vp.h - 48.0, style: shadow_st }) { mut v =>
+                v.col("sheet", ui.Box { w: .Fill, h: sheet_h, max_h: vp.h - 48.0, style: sheet_st }) { mut v =>
+                    v.describe_dialog()
+                    v.key(.Escape, ui.Mods {}, .CancelDismiss)
+                    match s.overlay {
+                        .CommandPalette => draw_command_palette_body(mut v, s, sheet_w, p)
+                        .Shortcuts => draw_shortcuts_body(mut v, s, sheet_w, p)
+                        .Settings => draw_settings_body(mut v, s, sheet_w, p)
+                        .SnoozePicker => draw_snooze_picker_body(mut v, s, p)
+                        .DeadlinePicker => draw_deadline_picker_body(mut v, s, p)
+                        .EditTodo => draw_edit_todo_body(mut v, s, p)
+                        .CorrectTodo => draw_correct_todo_body(mut v, s, p)
+                        .AddTodoSheet => draw_add_todo_body(mut v, s, p)
+                        .TrashConfirm => draw_trash_confirm_body(mut v, s, p)
+                        .None => {}
+                    }
                 }
             }
         }

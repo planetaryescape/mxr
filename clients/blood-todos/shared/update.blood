@@ -813,7 +813,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.selected_item_index() is .None { return }
             s.overlay = .CorrectTodo
             s.emit_feedback(.DismissWarn)
-            cmds.focus(overlay_close_id())
+            cmds.focus(ui.Id.none())
         }
         .CommitCorrectTodo { reason } => {
             commit_correct_todo(mut s, move reason)
@@ -883,7 +883,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 let .Some(index) = s.selected_important_index() else { return }
                 if s.email_modal_open || s.important.items[index].message_id.is_empty() { return }
                 s.email_modal_open = true
-                cmds.focus(reader_close_id())
+                cmds.focus(ui.Id.none())
                 s.emit_feedback(.OpenEmail)
                 s.ensure_selected_important_email_loaded()
                 return
@@ -895,7 +895,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 return
             }
             s.email_modal_open = true
-            cmds.focus(reader_close_id())
+            cmds.focus(ui.Id.none())
             s.emit_feedback(.OpenEmail)
             s.ensure_selected_email_loaded()
         }
@@ -1155,7 +1155,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             } else {
                 s.overlay = .Shortcuts
                 s.emit_feedback(.Tab)
-                cmds.focus(overlay_close_id())
+                cmds.focus(ui.Id.none())
             }
         }
         .OpenSettings => {
@@ -1166,8 +1166,26 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             } else {
                 s.overlay = .Settings
                 s.emit_feedback(.Tab)
-                cmds.focus(overlay_close_id())
+                cmds.focus(ui.Id.none())
             }
+        }
+        .SelectSettingsTab { index } => {
+            let clamped = if index > 3 { 3 } else { index }
+            if s.settings_tab != clamped {
+                s.settings_tab = clamped
+                s.recording_hotkey = false
+                s.emit_feedback(.Tab)
+            }
+        }
+        .SelectTheme { dark } => {
+            if s.dark_mode != dark {
+                s.dark_mode = dark
+                s.emit_feedback(.Tab)
+                save_prefs(mut s)
+            }
+        }
+        .PreviewSound => {
+            s.feedback_outbox.push(.PreviewChime)
         }
         .ToggleHaptics => {
             s.haptics_enabled = !s.haptics_enabled
@@ -1189,14 +1207,14 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .SetLauncherHotkey { spec } => {
             if !spec.has_modifier() {
-                s.set_status("Include at least one modifier key (Cmd, Ctrl, Opt, or Shift).", .Warn)
+                s.set_status("Include Cmd, Ctrl, or Opt with your shortcut key.", .Warn)
                 return
             }
             s.launcher_hotkey = spec
             s.hotkey_dirty = true
             s.recording_hotkey = false
             s.emit_feedback(.Synced)
-            s.set_status("Launcher shortcut set to ${spec.format_display(s.is_macos)}.", .Ok)
+            s.set_status("Quick Launcher shortcut set to ${spec.format_display(s.is_macos)}.", .Ok)
             save_prefs(mut s)
         }
         .ToggleHotkeyMod { which } => {

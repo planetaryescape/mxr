@@ -36,19 +36,20 @@ const readPrefs = () => {
   }
 }
 
-const applyTheme = (dark) => {
+const applyTheme = (dark, frosted = true) => {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  document.documentElement.dataset.glass = frosted ? 'on' : 'off'
 }
 
 const savePrefs = ({ dark, sound, haptics, frosted, hotkey }) => {
-  applyTheme(dark)
+  applyTheme(dark, frosted)
   try {
     window.localStorage.setItem(PREFS_KEY, JSON.stringify({ dark, sound, haptics, frosted, hotkey }))
   } catch {}
 }
 
 const prefs = readPrefs()
-applyTheme(prefs.dark)
+applyTheme(prefs.dark, prefs.frosted)
 
 const dispatchEventToWasm = (payload) => {
   const detail = typeof payload === 'string' ? payload : JSON.stringify(payload)
@@ -156,7 +157,7 @@ const runAction = async (req) => {
         eyebrow: 'LOCAL SERVER STOPPED',
         cause: `The browser could not connect to ${window.location.origin}.`,
         next_step: 'Start the Email To-Dos web server in your terminal, then press R.',
-        fix_command: 'node apps/blood-todos/web-host/server.mjs',
+        fix_command: 'node clients/blood-todos/web-host/server.mjs',
         technical: `origin:   ${window.location.origin}\nendpoint: POST /api/todos/action (${req.action})\nerror:    network connection refused`,
       })
     }

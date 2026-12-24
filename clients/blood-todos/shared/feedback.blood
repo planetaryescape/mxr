@@ -22,6 +22,7 @@ pub enum FeedbackCue {
     CloseEmail
     Synced
     Error
+    PreviewChime
 }
 
 pub fn FeedbackCue.name(cue: FeedbackCue) -> str {
@@ -38,6 +39,7 @@ pub fn FeedbackCue.name(cue: FeedbackCue) -> str {
         .CloseEmail => "close_email"
         .Synced => "synced"
         .Error => "error"
+        .PreviewChime => "complete"
     }
 }
 
@@ -55,6 +57,7 @@ pub fn FeedbackCue.haptic(cue: FeedbackCue) -> HapticKind {
         .CloseEmail => .Generic
         .Synced => .Generic
         .Error => .LevelChange
+        .PreviewChime => .LevelChange
     }
 }
 
@@ -71,7 +74,7 @@ pub fn encode_feedback_json(cue: FeedbackCue, prefs: FeedbackPrefs) -> str {
         .Alignment => "alignment"
         .LevelChange => "level_change"
     }
-    let s_str = if prefs.sound { "true" } else { "false" }
+    let s_str = if prefs.sound || cue is .PreviewChime { "true" } else { "false" }
     let h_str = if prefs.haptics { "true" } else { "false" }
     "{\"cue\":\"${cue.name()}\",\"haptic\":\"${haptic_str}\",\"sound\":${s_str},\"haptics\":${h_str}}"
 }

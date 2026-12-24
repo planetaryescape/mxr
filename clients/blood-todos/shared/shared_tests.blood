@@ -186,7 +186,7 @@ test "headless scene renders runway and modal and handles clicks" {
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
 
-    let refresh_id = ui.key("window_root").child("root").child("sidebar").child("rail_utils").child("u1").child("refresh")
+    let refresh_id = ui.key("window_root").child("root").child("sidebar").child("rail_utils").child("u_bar").child("refresh")
     w.input_with(mut s, .Activate { id: refresh_id }, draw, on)
     assert s.loading
     let actions = s.take_actions()
@@ -1197,4 +1197,103 @@ test "settings sheet opens, updates custom launcher hotkey, and formats shortcut
     s.hotkey_status = "unsupported"
     w.invalidate()
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+}
+
+test "settings tabs, explicit theme cards, sound preview, Liquid Glass contrast, and path shortening work" {
+    let white = ui.Color.from_rgb(0xFFFFFFu32, 1.0)
+    for dark in [true, false] {
+        for mat in [SurfaceMaterial.LiquidGlass, SurfaceMaterial.Solid] {
+            let p = palette_for(dark, mat)
+            let sheet_solid = ui.Color.over_srgb(p.bg, p.glass_sheet, p.glass_sheet.a)
+            let sheen_peak = if dark {
+                ui.Color.over_srgb(sheet_solid, white, 0.08)
+            } else {
+                ui.Color.over_srgb(sheet_solid, white, 0.10)
+            }
+            assert contrast_ratio(p.text, sheet_solid) >= 4.5
+            assert contrast_ratio(p.secondary, sheet_solid) >= 4.5
+            assert contrast_ratio(p.muted, sheet_solid) >= 4.5
+            assert contrast_ratio(p.text, sheen_peak) >= 4.5
+            assert contrast_ratio(p.secondary, sheen_peak) >= 4.5
+            assert contrast_ratio(p.muted, sheen_peak) >= 4.5
+            assert contrast_ratio(p.accent, p.glass_accent_fill) >= 4.5
+            if dark {
+                let quiet_hover_lin = ui.Color {
+                    r: sheet_solid.r * 0.975 + p.text.r * 0.025
+                    g: sheet_solid.g * 0.975 + p.text.g * 0.025
+                    b: sheet_solid.b * 0.975 + p.text.b * 0.025
+                    a: 1.0
+                }
+                let quiet_press_lin = ui.Color {
+                    r: sheet_solid.r * 0.955 + p.text.r * 0.045
+                    g: sheet_solid.g * 0.955 + p.text.g * 0.045
+                    b: sheet_solid.b * 0.955 + p.text.b * 0.045
+                    a: 1.0
+                }
+                assert contrast_ratio(p.secondary, quiet_hover_lin) >= 4.5
+                assert contrast_ratio(p.secondary, quiet_press_lin) >= 4.5
+            }
+        }
+    }
+
+    let short = shorten_path_line("binary: /Users/alex/projects/mxr/target-cli/release/fake-mxr.mjs", 48)
+    assert short.len() <= 52
+    assert short.contains("…")
+    assert short.ends_with("fake-mxr.mjs")
+
+    let s = loaded_state()
+    send(mut s, .OpenSettings)
+    assert s.overlay is .Settings
+    assert s.settings_tab == 0
+    send(mut s, .SelectTheme { dark: false })
+    assert !s.dark_mode
+    send(mut s, .SelectTheme { dark: false })
+    assert !s.dark_mode
+    send(mut s, .SelectTheme { dark: true })
+    assert s.dark_mode
+
+    let w_desk = ui.Scene.open<Msg>(1024, 1280.0, 820.0)
+    let w_phone = ui.Scene.open<Msg>(1024, 390.0, 844.0)
+    let sh = ui.FakeShell {}
+    for tab in 0..4u64 {
+        send(mut s, .SelectSettingsTab { index: tab })
+        assert s.settings_tab == tab
+        w_desk.invalidate()
+        let _ = w_desk.step_with(s, mut sh, ui.OutlineText {}, draw)
+        w_phone.invalidate()
+        let _ = w_phone.step_with(s, mut sh, ui.OutlineText {}, draw)
+    }
+
+    s.sound_enabled = false
+    let _ = s.take_feedback()
+    send(mut s, .PreviewSound)
+    assert !s.sound_enabled
+    let preview_json = s.peek_feedback_json()
+    assert preview_json is .Some(j) && j.contains("\"sound\":true") && j.contains("\"cue\":\"complete\"")
+    assert !s.take_feedback().is_empty()
+
+    send(mut s, .SelectSettingsTab { index: 1 })
+    send(mut s, .StartRecordHotkey)
+    assert s.recording_hotkey
+    w_desk.invalidate()
+    let _ = w_desk.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w_desk.input_with(mut s, .Key { key: .Char { ch: 74u32 }, mods: ui.Mods { shift: true } }, draw, on)
+    assert s.recording_hotkey
+    assert s.launcher_hotkey.ch == 116u32
+    w_desk.input_with(mut s, .Key { key: .Char { ch: 107u32 }, mods: ui.Mods { cmd: true } }, draw, on)
+    assert !s.recording_hotkey
+    assert s.overlay is .Settings
+    assert s.launcher_hotkey.ch == 107u32
+    assert s.launcher_hotkey.cmd && !s.launcher_hotkey.shift && !s.launcher_hotkey.opt && !s.launcher_hotkey.ctrl
+
+    send(mut s, .SelectSettingsTab { index: 3 })
+    let _ = s.take_actions()
+    w_desk.invalidate()
+    let _ = w_desk.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w_desk.input_with(mut s, .Key { key: .Char { ch: 114u32 }, mods: ui.Mods {} }, draw, on)
+    assert !s.take_actions().is_empty()
+    w_desk.invalidate()
+    let _ = w_desk.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w_desk.input_with(mut s, .Key { key: .Char { ch: 63u32 }, mods: ui.Mods {} }, draw, on)
+    assert s.overlay is .Shortcuts
 }

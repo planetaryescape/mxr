@@ -20,7 +20,7 @@ priv fn cue_notes(cue: todos_shared.FeedbackCue) -> Vec<Note> {
     match cue {
         .Select => [Note { from: 740.0, to: 640.0, decay: 0.010, gain: 0.16 }]
         .Tab => [Note { from: 587.33, to: 587.33, decay: 0.014, gain: 0.18, overtone: 0.2 }]
-        .Complete => [
+        .Complete | .PreviewChime => [
             Note { from: 523.25, to: 523.25, decay: 0.09, gain: 0.22, overtone: 0.20 }
             Note { at: 0.034, from: 659.25, to: 659.25, decay: 0.11, gain: 0.21, overtone: 0.22 }
             Note { at: 0.076, from: 783.99, to: 783.99, decay: 0.18, gain: 0.24, overtone: 0.24 }

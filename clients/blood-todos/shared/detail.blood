@@ -299,7 +299,7 @@ priv fn draw_actions(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u6
                 draw_button(mut v, "tomorrow", if narrow { "Tmrw" } else { "Tmrw M" }, .Quiet, .Hug, true, p, .QuickSnooze { when: "tomorrow 9am" })
                 draw_button(mut v, "three_days", if narrow { "+3d" } else { "+3d D" }, .Quiet, .Hug, true, p, .QuickSnooze { when: "in 3d" })
                 draw_button(mut v, "next_week", if narrow { "Next wk" } else { "Next wk W" }, .Quiet, .Hug, true, p, .QuickSnooze { when: "next week" })
-                draw_button(mut v, "pick_snooze", if narrow { "More" } else { "B" }, .Quiet, .Hug, true, p, .OpenSnoozePicker)
+                draw_button(mut v, "pick_snooze", if narrow { "More" } else { "More B" }, .Quiet, .Hug, true, p, .OpenSnoozePicker)
             }
         }
     }

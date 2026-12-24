@@ -267,7 +267,7 @@ replaceOnce(
       }
       return
     }
-    if (e.key === 'Tab' && !e.shiftKey && document.querySelector('#access-overlay[role="dialog"]')) {
+    if (e.key === 'Tab' && !e.shiftKey && document.querySelector('#access-overlay button[aria-label="Full app"]')) {
       e.preventDefault()
       setClass('pointer-focus', false)
       if (!e.repeat) send(ev.key, 0, 9)
@@ -303,7 +303,7 @@ replaceOnce(
         return
       }
       if (!noMod) return
-      if (!isTextTarget(e.target) && e.key === 'Tab' && !e.shiftKey && document.querySelector('#access-overlay[role="dialog"]')) {
+      if (!isTextTarget(e.target) && e.key === 'Tab' && !e.shiftKey && document.querySelector('#access-overlay button[aria-label="Full app"]')) {
         e.preventDefault()
         if (!e.repeat) send(ev.key, 0, 9)
         return
@@ -333,6 +333,37 @@ replaceOnce(
 fs.writeFileSync(hostPath, `import { paintStrokes } from './strokes.js'\n${fs.readFileSync(hostPath, 'utf8')}`, 'utf8')
 
 const renderPath = path.join(outDir, 'render.js')
+replaceOnce(
+  renderPath,
+  `      if (strokeStyle) {
+        ctx.clip()
+        ctx.lineWidth = 2 * border`,
+  `      if (kind === QUAD_KIND.glass || kind === QUAD_KIND.glassPill) {
+        ctx.save()
+        try {
+          ctx.clip()
+          const wash = Math.min(0.22, Math.max(0.03, finiteNonNeg(half(p + QUAD.shadow + 4))))
+          const sheenG = ctx.createLinearGradient(x, y, x, y + Math.max(12, h * 0.55))
+          sheenG.addColorStop(0, \`rgba(255,255,255,\${(wash * 2.4).toFixed(3)})\`)
+          sheenG.addColorStop(0.45, \`rgba(255,255,255,\${(wash * 0.65).toFixed(3)})\`)
+          sheenG.addColorStop(1, 'rgba(255,255,255,0)')
+          ctx.fillStyle = sheenG
+          ctx.fillRect(x, y, w, h)
+        } finally {
+          ctx.restore()
+        }
+      }
+      if (strokeStyle) {
+        ctx.clip()
+        if (kind === QUAD_KIND.glass || kind === QUAD_KIND.glassPill) {
+          const rimG = ctx.createLinearGradient(x, y, x, y + h)
+          rimG.addColorStop(0, strokeStyle)
+          rimG.addColorStop(0.35, strokeStyle)
+          rimG.addColorStop(1, 'rgba(128,140,164,0.42)')
+          strokeStyle = rimG
+        }
+        ctx.lineWidth = 2 * border`
+)
 replaceOnce(
   renderPath,
   'function paintRun(ink, r, scale) {',
@@ -373,6 +404,30 @@ replaceOnce(
   hostPath,
   "const firstOv = [...(accessOverlay.children ?? [])].find(ch => !ch.disabled && !ch.dataset?.offscreen && typeof ch.focus === 'function')",
   "const firstOv = nextFocus === 0n ? null : [...(accessOverlay.children ?? [])].find(ch => !ch.disabled && !ch.dataset?.offscreen && typeof ch.focus === 'function')"
+)
+replaceOnce(
+  hostPath,
+  '      const focusMoved = nextFocus !== prevFocus',
+  `      if (wantModal && prevOverlayAriaLabel === null && accessOverlay.getAttribute?.('aria-labelledby') == null) {
+        let dialogLabel = 'Dialog'
+        if (accessOverlay.querySelector?.('input[placeholder*="Type a command"]')) {
+          dialogLabel = 'Command palette'
+        } else if (accessOverlay.querySelector?.('button[aria-label="Full app"]')) {
+          dialogLabel = 'Quick Launcher'
+        } else {
+          const headingRun = (frame.runs ?? []).find(r => r.overlay && r.size >= 14.5 && typeof r.text === 'string' && r.text.trim().length > 0)
+          if (headingRun) dialogLabel = headingRun.text.trim()
+        }
+        if (accessOverlay.getAttribute?.('aria-label') !== dialogLabel) {
+          accessOverlay.setAttribute?.('aria-label', dialogLabel)
+        }
+      }
+      const focusMoved = nextFocus !== prevFocus`
+)
+replaceOnce(
+  hostPath,
+  'else if (modalJustOpened && activeWasOwned && (!accessOverlay.contains(active) || active.isConnected === false)) {',
+  'else if (modalJustOpened && (activeWasOwned || !active || active === document.body) && (!accessOverlay.contains(active) || active.isConnected === false)) {'
 )
 replaceOnce(
   hostPath,

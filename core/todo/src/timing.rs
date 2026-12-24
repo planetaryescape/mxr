@@ -201,7 +201,11 @@ pub fn window(input: &TimingInput<'_>) -> Window {
     };
     match input.kind {
         TodoKind::Verify => Window {
-            until: Some(input.due.unwrap_or(input.arrived + Duration::days(3))),
+            until: Some(
+                input
+                    .due
+                    .unwrap_or_else(|| input.arrived + Duration::days(3)),
+            ),
             rule: if input.due.is_some() {
                 "the link's stated expiry"
             } else {

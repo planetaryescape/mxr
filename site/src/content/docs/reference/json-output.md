@@ -695,6 +695,8 @@ mxr invite show MESSAGE_ID --format json
     "summary": "Planning session",
     "starts_at": "20260518T140000Z",
     "ends_at": "20260518T143000Z",
+    "starts_at_utc": "2026-05-18T14:00:00Z",
+    "ends_at_utc": "2026-05-18T14:30:00Z",
     "location": "Room 3",
     "organizer": {
       "email": "alice@example.com",
@@ -725,8 +727,59 @@ Important fields:
 | `metadata.uid` | string | iCalendar UID. Used with sequence and recurrence identity for update safety. |
 | `metadata.sequence` | number or null | Higher sequence means a newer invite update exists. |
 | `metadata.recurrence_id` | string or null | Identifies one instance of a recurring event. |
+| `metadata.starts_at_utc`, `metadata.ends_at_utc` | string, may be absent | The times converted to UTC. Use these for sorting and comparison; `starts_at` and `ends_at` keep the sender's iCalendar text. |
+| `metadata.tzid`, `metadata.all_day` | string, boolean, may be absent | The sender's time zone, and `true` for an all-day event. |
 | `metadata.raw_ics` | string or null | Raw local calendar text, useful for debugging and dry-run inspection. |
 | `metadata.warnings` | string[] | Parser or safety warnings to show before replying. |
+
+## Calendar event
+
+`mxr invites events --format json` returns an array of events found in invites,
+booking markup and message text. `--format jsonl` emits one object per line.
+
+```bash
+mxr invites events --limit 20 --format json
+```
+
+```json
+[
+  {
+    "id": "cal-ev:b7bc58f8-e1c1-52d7-b27b-e20c014eddeb",
+    "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",
+    "message_id": "b7bc58f8-e1c1-52d7-b27b-e20c014eddeb",
+    "thread_id": "b23a65ee-4367-5437-a767-a151da8fb2da",
+    "source_kind": "schema_org",
+    "event_kind": "reservation",
+    "stage": "reminder",
+    "title": "LHR -> LIS SK204",
+    "starts_at_utc": 1802418000,
+    "ends_at_utc": 1802427900,
+    "starts_at_text": "2027-02-12T07:40:00Z",
+    "ends_at_text": "2027-02-12T10:25:00Z",
+    "all_day": false,
+    "organizer": "Skyway Airlines",
+    "confirmation_ref": "K7QX2M",
+    "needs_rsvp": false,
+    "confidence": 0.96,
+    "uid": "mxr-event-b7bc58f8-e1c1-52d7-b27b-e20c014eddeb@mxr.local",
+    "created_at": 1798076071,
+    "updated_at": 1798076071
+  }
+]
+```
+
+| Field | Type | Notes |
+|---|---|---|
+| `source_kind` | string | `ics`, `schema_org` or `classified`. |
+| `event_kind` | string | `meeting`, `appointment`, `reservation` or `ticket_or_social`. |
+| `stage` | string | `proposed`, `invited`, `confirmed`, `updated`, `cancelled`, `reminder` or `rsvp_reply`. |
+| `starts_at_utc`, `ends_at_utc` | number, may be absent | Unix seconds. When mxr knows the start but not the end, the end is one hour later, or one day for an all-day event. |
+| `starts_at_text`, `ends_at_text` | string, may be absent | The time as the email wrote it. |
+| `confidence` | number | A score from 0 to 1. It is not a measured probability. |
+| `caldav_href`, `caldav_etag` | string, may be absent | Reserved. mxr does not sync with CalDAV yet. |
+
+`mxr invites ics MESSAGE_ID --format json` returns `filename` and `ics`. With
+`--out`, it writes the file and returns `path`, `filename` and `bytes`.
 
 ## Calendar invite RSVP
 

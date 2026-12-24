@@ -1,6 +1,7 @@
 # Current State
 
-This file is a code-truth audit as of 2026-05-28. It supersedes the
+This file is a code-truth audit as of 2026-05-28, updated on 2026-12-24 for
+normalized times and `calendar_events`. It supersedes the
 original pre-implementation audit that described calendar email as only
 partial metadata extraction.
 
@@ -21,6 +22,9 @@ Implemented:
 - Support "with comment" replies by seeding compose with an inline calendar
   reply payload.
 - Backfill old stored messages after upgrading.
+- Convert invite times to UTC, with their time zone and all-day flag.
+- List bookings, appointments and tickets from mail with no invite, and
+  export any dated event as `.ics` (CLI, HTTP, SDKs and web).
 
 Still intentionally not implemented:
 
@@ -76,14 +80,15 @@ It includes:
 - `rsvp_requested`
 - `raw_ics`
 - `warnings`
+- `starts_at_utc`, `ends_at_utc`, `tzid` and `all_day`
 - derived `viewer_partstat`
 - derived `viewer_attendee_email`
 - derived `is_update`
 
 Code truth:
 
-- `crates/core/src/types.rs`
-- `crates/mail-parse/src/lib.rs`
+- `core/core/src/types.rs`
+- `core/mail-parse/src/lib.rs`
 
 The derived viewer fields are computed for read/list surfaces. They are
 not raw wire data from the ICS payload.
@@ -107,9 +112,9 @@ to answer them.
 
 Code truth:
 
-- `crates/mail-parse/src/lib.rs`
-- `crates/test-support/fixtures/standards/multipart-calendar.eml`
-- `crates/mail-parse/src/snapshots/`
+- `core/mail-parse/src/lib.rs`
+- `core/test-support/fixtures/standards/multipart-calendar.eml`
+- `core/mail-parse/src/snapshots/`
 
 ```bash
 mxr invite show MESSAGE_ID --format json \
@@ -168,9 +173,9 @@ Indexes cover message lookup, `(account_id, uid)` correlation, and
 
 Code truth:
 
-- `crates/store/migrations/038_calendar_invites.sql`
-- `crates/store/src/calendar.rs`
-- `crates/store/src/body.rs`
+- `core/store/migrations/038_calendar_invites.sql`
+- `core/store/src/calendar.rs`
+- `core/store/src/body.rs`
 
 Important caveat: `calendar_invites.current_partstat` is a cache derived
 from stored attendee data and can be misleading for future analytics if
@@ -180,6 +185,32 @@ derive the viewer-specific status from account addresses at read time.
 ```bash
 mxr invites list --format jsonl \
   | jq '{message_id, current: .metadata.viewer_partstat, attendee: .metadata.viewer_attendee_email}'
+```
+
+## Events Beyond Invites
+
+`calendar_events` holds one row per message for any dated event: meeting,
+appointment, reservation, or ticket or social event. `calendar_invites` stays
+the source for RSVP.
+
+- [`mail-events`](../../../core/mail-events/src/lib.rs) decides whether a
+  message is an event. It reads schema.org markup, invite metadata and wording.
+  It makes no network calls.
+- [`calendar_events.rs`](../../../core/daemon/src/handler/calendar_events.rs)
+  scans inbound mail from the last 30 days, 32 messages per pass, and skips
+  trash and spam.
+- The optional model runs only for live mail under 24 hours old whose event
+  came from wording and has no start time. It uses the `commitments` feature
+  and can also reject the event.
+- [Migration 137](../../../core/store/migrations/137_calendar_normalised_times.sql)
+  adds the table and the UTC columns. Its `caldav_href` and `caldav_etag`
+  columns are unused until write-back exists.
+- Export returns the sender's raw ICS when there is one. Otherwise
+  `render_event_ics` builds a `METHOD:PUBLISH` event.
+
+```bash
+mxr invites events --limit 20 --format json
+mxr invites ics MESSAGE_ID --out event.ics
 ```
 
 ## IPC And CLI
@@ -192,11 +223,15 @@ Calendar invite IPC exists in `Request`:
 - `RespondInvite`
 - `PrepareInviteResponse`
 - `MarkInviteAnswered`
+- `ListCalendarEvents`
+- `ExportCalendarIcs`
 
 CLI commands exist:
 
 - `mxr invites list`
 - `mxr invites backfill`
+- `mxr invites events`
+- `mxr invites ics <MESSAGE_ID>`
 - `mxr invite show <MESSAGE_ID>`
 - `mxr invite reply <MESSAGE_ID> accept|tentative|decline`
 
@@ -222,7 +257,7 @@ after dry-run is omitted. The send path:
 - updates local attendee `PARTSTAT` after successful send.
 
 Parsing uses a real library. Reply ICS generation is currently a small,
-constrained manual builder in `crates/daemon/src/handler/mailbox.rs`,
+constrained manual builder in `core/daemon/src/handler/mailbox.rs`,
 using escaping helpers and a fixed `METHOD:REPLY` shape. That is the code
 truth; do not describe reply generation as delegated to `icalendar`
 unless the implementation changes.
@@ -251,6 +286,7 @@ TUI:
 Web:
 
 - `/invites` lists detected invites across accounts.
+- `/invites` also lists detected events and downloads `.ics` files.
 - Thread view renders invite cards.
 - Inline actions use a short undo window before POSTing the reply.
 - The "with comment" menu opens an invite-reply compose session.
@@ -258,6 +294,8 @@ Web:
 Bridge routes include:
 
 - `GET /api/v1/mail/invites?limit=...`
+- `GET /api/v1/mail/events?limit=...`
+- `GET /api/v1/mail/events/{message_id}/ics`
 - `POST /api/v1/mail/actions/invite/reply`
 - `POST /api/v1/mail/compose/session` with `kind: "invite_reply"`
 
@@ -314,9 +352,8 @@ mxr invites list --format jsonl | head
 
 ## Remaining Risks
 
-- Time values are stored as strings from iCalendar properties. This is
-  good enough for display and correlation, but not enough for robust
-  calendar math, time-zone history, or free/busy scheduling.
+- An event found by wording can be wrong or have no start time. An event
+  with no start time cannot be exported.
 - Recurrence is recognized through fields like `RRULE` and
   `RECURRENCE-ID`, not expanded into instances.
 - `CANCEL`, `PUBLISH`, and `COUNTER` are displayed, but only

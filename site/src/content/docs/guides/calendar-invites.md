@@ -1,6 +1,6 @@
 ---
-title: Handle calendar invites
-description: Inspect, find, and RSVP to email calendar invites safely.
+title: Handle calendar invites and events
+description: Find invites, bookings and appointments in mail, RSVP safely, and export .ics files.
 ---
 
 Handle meeting invites without leaving mxr. mxr parses `text/calendar`
@@ -28,6 +28,66 @@ Use JSON when you are building a script or checking parser output.
 mxr invites list --limit 20 --format json \
   | jq -r '.[] | "\(.message_id)\t\(.metadata.summary // "(no title)")"'
 ```
+
+## List bookings and appointments too
+
+`mxr invites events` covers more than invites. It also lists flights, hotel
+and restaurant bookings, appointments and tickets that mxr found in ordinary
+mail.
+
+```bash
+mxr invites events --limit 20
+```
+
+What you get: one entry per message with the title, kind, stage, message ID
+and any time, place, organizer or booking reference mxr found. The latest
+start time comes first, so an event next month is above one tomorrow.
+
+Pass a Unix timestamp to see what is still ahead, soonest first. Events with
+no known start time stay in this list.
+
+```bash
+mxr invites events --since-utc "$(date +%s)" --format json \
+  | jq -r '.[] | select(.starts_at_utc)
+           | "\(.starts_at_utc | todate)\t\(.event_kind)\t\(.title)"'
+```
+
+mxr checks mail you received in the last 30 days, except trash and spam, in
+background batches after a sync. A new booking can take a moment to appear.
+
+Three sources feed the list. An entry's `source_kind` in JSON names its own:
+
+- `ics`: a calendar part or `.ics` attachment.
+- `schema_org`: booking details the sender put in the HTML for machines.
+- `classified`: words in the message, such as "your appointment is
+  confirmed". These entries can be wrong, and often have no start time.
+
+This works without a model. If you turn on the `commitments` model feature,
+mxr also asks it to find the date of a `classified` event that has none, for
+mail that arrived in the last day. See
+[LLM features](/guides/llm-features/#know-what-each-request-sends-and-where)
+for what that request contains.
+
+## Add an event to your calendar
+
+Export one message's event as an `.ics` file, then open the file in your
+calendar app.
+
+```bash
+mxr invites ics MESSAGE_ID --out event.ics --format table
+```
+
+What you get: `Wrote event.ics` and its size. An existing file at that path
+is overwritten. If the message holds a real invite, you get the sender's
+original calendar data. Otherwise mxr builds the event, and assumes one hour
+when the email gives no end time.
+
+Use `--out` instead of a shell redirect. Without a terminal, the default
+output is JSON, so `> event.ics` would save JSON.
+
+`Calendar event has no resolved start timestamp` means mxr found the event
+but not when it starts. Add that one to your calendar by hand. mxr never
+writes to your calendar itself.
 
 ## Inspect one invite
 
@@ -102,8 +162,10 @@ mxr invites backfill --format json
 ```
 
 What you get: a count of invite rows restored from existing message
-bodies. Run it once after upgrading; future sync batches keep the table
-fresh.
+bodies, plus rows whose times mxr could now convert to UTC. One run handles
+up to 500 of each kind of repair. The daemon also repairs missing times and
+unread `.ics` attachments in the background, so you only need this command
+to speed that up.
 
 Check the result with search.
 
@@ -168,8 +230,9 @@ The same invites are a dedicated, scrollable surface in both UIs — one
 place to see every detected invite and RSVP without opening each message.
 Rows are event-centric (when, summary, organizer, your RSVP status), built
 from the local invite table rather than plain message rows. All surfaces
-read the same `Request::ListInvites`, so the list is identical whether you
-use the CLI, TUI, or web.
+read the same `Request::ListInvites`, so the invite list is identical whether
+you use the CLI, TUI, or web. Bookings and appointments appear in the CLI and
+web app, but not in the TUI.
 
 - **TUI:** open **Calendar invites** from the sidebar (below Owed). Then
   `j`/`k` to move, `i a` accept · `i m` tentative · `i d` decline (the same
@@ -180,7 +243,9 @@ use the CLI, TUI, or web.
   lands. See [keybindings](/reference/keybindings/#calendar-invites).
 - **Web:** the **Calendar invites** entry in the sidebar opens `/invites` —
   the same list with inline Accept / Tentative / Decline buttons (and a
-  "with comment" option in the row menu). See
+  "with comment" option in the row menu). A **Detected events** list below it
+  holds bookings and appointments, and **Download .ics** exports any row with
+  a known start time. See
   [Web app](/guides/web-app/#calendar-invites-page).
 
 ## See also

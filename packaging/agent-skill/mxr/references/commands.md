@@ -18,6 +18,7 @@ Use `mxr COMMAND --help` to check the flags in the installed version. Pronounce 
 - [Analytics & relationship intelligence](#analytics--relationship-intelligence)
 - [Saved searches](#saved-searches)
 - [Attachments](#attachments)
+- [Calendar invites and events](#calendar-invites-and-events)
 - [Rules](#rules)
 - [Labels](#labels)
 - [Accounts](#accounts)
@@ -671,6 +672,22 @@ mxr attachments open MESSAGE_ID 1
 
 The index starts at 1. Omit it to download all attachments. `open`
 uses the system viewer.
+
+---
+
+## Calendar invites and events
+
+```bash
+mxr invites list --limit 20 --format json
+mxr invite show MESSAGE_ID --format json
+mxr invite reply MESSAGE_ID accept --dry-run --format json
+mxr invites events --limit 20 --format json
+mxr invites ics MESSAGE_ID --out event.ics
+```
+
+`invites events` and `invites ics` need v0.6.382 or later. `events` also lists bookings, appointments and tickets found in ordinary mail. `--since-utc UNIX_SECONDS` drops past events and sorts the soonest first. Entries with `source_kind: "classified"` come from wording and can be wrong; read the message before relying on one.
+
+An RSVP sends email to the organizer. Show the `--dry-run` preview and get approval before you run `invite reply` without it. Use `--out` for `.ics` files: piped output is JSON by default. `--out` overwrites an existing file.
 
 ---
 

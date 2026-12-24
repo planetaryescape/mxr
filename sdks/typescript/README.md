@@ -316,6 +316,18 @@ const settled = await mxr.waitForArchive(submitted.identity);
 const job = await mxr.waitForJob("job_1");
 ```
 
+List the invites, bookings and appointments found in mail, and export one as an `.ics` file:
+
+```ts
+import { exportCalendarIcs, listCalendarEvents } from "mxr-sdk";
+
+const events = await listCalendarEvents(mxr, { limit: 20, sinceUtc: Math.floor(Date.now() / 1000) });
+const dated = events.find((event) => event.starts_at_utc != null);
+if (dated) {
+  const { ics, filename } = await exportCalendarIcs(mxr, dated.message_id);
+}
+```
+
 ## Direct daemon IPC (`mxr-sdk/node`)
 
 Node CLI and backend tools can talk directly to the daemon over 4-byte length-prefixed JSON IPC frames (Unix domain socket, loopback TCP, or paired `wss://`) without going through the HTTP bridge:

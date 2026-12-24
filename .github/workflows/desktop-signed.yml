@@ -205,7 +205,7 @@ jobs:
               "clients/desktop/src-tauri/binaries/mxr-engine-${TARGET_TRIPLE}" \
               "clients/desktop/src-tauri/binaries/mxr-chime-player-${TARGET_TRIPLE}"
             do
-              codesign --force --options runtime --timestamp \
+              bash scripts/codesign_retry.sh --force --options runtime --timestamp \
                 --keychain "$KEYCHAIN_PATH" --sign "$APPLE_SIGNING_IDENTITY" "$BIN"
               codesign --verify --strict --verbose=2 "$BIN"
             done
@@ -236,7 +236,8 @@ jobs:
           else
             TAURI_CONFIG="{\"version\":\"${VERSION}\",\"bundle\":{\"createUpdaterArtifacts\":${CREATE_UPDATER}}}"
           fi
-          npx tauri build --target "${TARGET_TRIPLE}" --bundles app,dmg \
+          bash "$GITHUB_WORKSPACE/scripts/with_codesign_retry.sh" \
+            npx tauri build --target "${TARGET_TRIPLE}" --bundles app,dmg \
             --config "${TAURI_CONFIG}" -- --locked
           BUNDLE="src-tauri/target/${TARGET_TRIPLE}/release/bundle"
           ls -la "$BUNDLE/macos" "$BUNDLE/dmg"
@@ -262,7 +263,7 @@ jobs:
         run: |
           DMG="out/$DMG_NAME"
           if ! codesign --verify --verbose=2 "$DMG" 2>/dev/null; then
-            codesign --force --timestamp --keychain "$KEYCHAIN_PATH" --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
+            bash scripts/codesign_retry.sh --force --timestamp --keychain "$KEYCHAIN_PATH" --sign "$APPLE_SIGNING_IDENTITY" "$DMG"
           fi
           codesign --verify --verbose=2 "$DMG"
 

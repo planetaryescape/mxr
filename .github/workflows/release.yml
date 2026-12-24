@@ -269,7 +269,7 @@ jobs:
             "target/${MATRIX_TARGET}/release/mxr-chime-player" \
             "target/${MATRIX_TARGET}/release/mxr-mailmerge"
           do
-            codesign --force --options runtime --timestamp \
+            bash scripts/codesign_retry.sh --force --options runtime --timestamp \
               --keychain "$CLI_KEYCHAIN_PATH" --sign "$IDENTITY" "$BINARY"
             codesign --verify --strict --verbose=2 "$BINARY"
           done

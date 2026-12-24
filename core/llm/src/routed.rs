@@ -299,7 +299,7 @@ impl RoutedProvider {
         target: Target<'_>,
         req: &CompletionRequest,
         endpoint_req: &CompletionRequest,
-        top_logprobs: u8,
+        options: &crate::LogprobOptions,
         timeout: Option<Duration>,
     ) -> Result<LogprobCompletion, AttemptError> {
         let (route, key) = match target {
@@ -310,7 +310,7 @@ impl RoutedProvider {
                         endpoint_req,
                         endpoint.client.api_key.as_deref(),
                         timeout,
-                        Some(top_logprobs),
+                        Some(options),
                     )
                     .await
             }
@@ -328,7 +328,7 @@ impl RoutedProvider {
             RouteProvider::OpenAI => match &self.openai {
                 Some(openai) => {
                     openai
-                        .attempt_with_logprobs(req, Some(key.expose()), timeout, Some(top_logprobs))
+                        .attempt_with_logprobs(req, Some(key.expose()), timeout, Some(options))
                         .await
                 }
                 None => Err(no_route(RouteProvider::OpenAI)),
@@ -336,7 +336,7 @@ impl RoutedProvider {
             RouteProvider::OpenRouter => match &self.openrouter {
                 Some(openrouter) => {
                     openrouter
-                        .attempt_with_logprobs(req, Some(key.expose()), timeout, Some(top_logprobs))
+                        .attempt_with_logprobs(req, Some(key.expose()), timeout, Some(options))
                         .await
                 }
                 None => Err(no_route(RouteProvider::OpenRouter)),
@@ -364,7 +364,7 @@ impl RoutedProvider {
     async fn run_with_logprobs(
         &self,
         req: CompletionRequest,
-        top_logprobs: u8,
+        options: crate::LogprobOptions,
         kind: CallKind,
     ) -> Result<LogprobCompletion, LlmError> {
         let has_endpoint = self.endpoint.is_some() || !self.fallback_endpoints.is_empty();
@@ -374,7 +374,7 @@ impl RoutedProvider {
         self.run_routes(
             kind,
             |target, timeout| {
-                self.complete_with_logprobs_on(target, &req, endpoint_req, top_logprobs, timeout)
+                self.complete_with_logprobs_on(target, &req, endpoint_req, &options, timeout)
             },
             |completion: &mut LogprobCompletion| &mut completion.response.model,
         )
@@ -680,10 +680,10 @@ impl LlmProvider for RoutedProvider {
     async fn complete_with_logprobs_as(
         &self,
         req: CompletionRequest,
-        top_logprobs: u8,
+        options: crate::LogprobOptions,
         kind: CallKind,
     ) -> Result<LogprobCompletion, LlmError> {
-        self.run_with_logprobs(req, top_logprobs, kind).await
+        self.run_with_logprobs(req, options, kind).await
     }
 
     async fn chat_as(

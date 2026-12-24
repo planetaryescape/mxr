@@ -9,12 +9,12 @@ use mxr_core::asks::{
 use mxr_core::AccountId;
 use mxr_llm::{
     guarded_system_prompt, wrap_untrusted_mail, ChatMessage, CompletionRequest, LlmError,
-    LlmFeature, LogprobCompletion,
+    LlmFeature, LogprobCompletion, LogprobOptions,
 };
 use mxr_reader::{clean, ReaderConfig};
 use mxr_store::AsksLlmCandidate;
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration as StdDuration;
 use tokio::time::Instant;
 
@@ -29,6 +29,8 @@ const MAX_PREDECESSOR_CHARS: usize = 600;
 const MAX_UNITS_SHOWN: usize = 40;
 const LLM_VOTE_RULE: &str = "llm:asks:v4";
 const VERBALIZER_TOP_LOGPROBS: u8 = 10;
+const VERBALIZER_LOGIT_BIAS: f32 = 20.0;
+const VERBALIZER_TOKEN_IDS: [&str; 7] = ["6857", "9339", "9851", "1917", "11222", "4588", "8580"];
 
 const VERBALIZER_PROMPT: &str = "Classify this email into one word: none, thanks, reply, action, promise, asked, or waiting.\n\
 Inbound: action (concrete task: unpaid bill/invoice/levy, sign, verify, upload, pay, fix payment, provide, book, attend), \
@@ -207,12 +209,12 @@ pub(crate) async fn enrich_account_with_budget(
                 let attachment_names = load_attachment_names(state, &candidate.message_id).await;
                 let prompt = build_verbalizer_prompt(candidate, &attachment_names);
                 let req = CompletionRequest {
-                    max_tokens: Some(4),
-                    temperature: Some(0.0),
+                    max_tokens: Some(1),
+                    temperature: Some(1.0),
                     messages: vec![ChatMessage::user(prompt)],
                 };
                 let completion = match pinned
-                    .complete_background_with_logprobs(req, VERBALIZER_TOP_LOGPROBS)
+                    .complete_background_with_logprobs(req, verbalizer_logprob_options())
                     .await
                 {
                     Ok(completion) => completion,
@@ -642,6 +644,18 @@ pub(crate) fn is_asks_verbalizer_model(model: &str) -> bool {
         || tail.starts_with("mxr-asks:")
         || tail.starts_with("mxr-asks-")
         || tail.starts_with("mxr-asks_")
+}
+
+fn verbalizer_logprob_options() -> LogprobOptions {
+    let logit_bias: BTreeMap<String, f32> = VERBALIZER_TOKEN_IDS
+        .iter()
+        .map(|id| ((*id).to_string(), VERBALIZER_LOGIT_BIAS))
+        .collect();
+    LogprobOptions {
+        top_logprobs: VERBALIZER_TOP_LOGPROBS,
+        logit_bias,
+        post_sampling_probs: true,
+    }
 }
 
 pub(crate) fn classify_sender_archetype(from_email: &str, from_name: Option<&str>) -> &'static str {

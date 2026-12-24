@@ -1046,9 +1046,11 @@ impl LlmProvider for ScriptedVerbalizerLlm {
     async fn complete_with_logprobs_as(
         &self,
         req: CompletionRequest,
-        _top_logprobs: u8,
+        options: mxr_llm::LogprobOptions,
         _kind: mxr_llm::CallKind,
     ) -> Result<mxr_llm::LogprobCompletion, LlmError> {
+        assert!(options.post_sampling_probs);
+        assert_eq!(options.logit_bias.len(), 7);
         let user_prompt = req
             .messages
             .iter()

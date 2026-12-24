@@ -6,7 +6,7 @@
 
 The client speaks 4-byte big-endian length-prefixed UTF-8 JSON frames capped at 16 MiB, as defined in [sdks/ipc-schema.json](../ipc-schema.json) and [core/protocol/src/lib.rs](../../core/protocol/src/lib.rs). It never spawns the `mxr` CLI binary and carries no HTTP bridge code.
 
-Paired remote `wss://` connections use audited operating system TLS through a small C shim ([native/mxr_tls.c](native/mxr_tls.c)): Apple `Network.framework` on macOS and OpenSSL 3 on Linux. The client upgrades to `/api/v1/remote/ipc` with `Authorization: Bearer <client_id>:<mail_secret>`, verifies `Sec-WebSocket-Accept`, rejects redirects and non-101 responses, masks outgoing frames, and answers server pings.
+Paired remote `wss://` connections use audited operating system TLS through a small C shim ([native/mxr_tls.c](native/mxr_tls.c)): Apple `Network.framework` on macOS, OpenSSL 3 on Linux, and Windows Schannel (`secur32` / `bcrypt`) on Windows. The client upgrades to `/api/v1/remote/ipc` with `Authorization: Bearer <client_id>:<mail_secret>`, verifies `Sec-WebSocket-Accept`, rejects redirects and non-101 responses, masks outgoing frames, and answers server pings.
 
 `mxr_sdk.discover_target` resolves the daemon endpoint in the same order as `mxr-sdk` in Rust:
 
@@ -54,10 +54,10 @@ provide { std.sys.Host, mxr_sdk.Tls } {
 
 ## Verification and CI
 
-Run the check script from the repository root on a host with Blood `0.0.19` and `mxr` installed:
+Run the check script from the repository root on a host with Blood `0.0.22` and `mxr` installed:
 
 ```bash
 bash scripts/check-blood-sdk.sh
 ```
 
-The script typechecks and lints `mxr_sdk`, `mxr_sdk_live_test`, `mxr_sdk_conformance_driver`, and `todos_native`, and runs the Blood unit, mock-socket, and mock-WebSocket test suites. It then starts an isolated `mxr daemon --foreground --no-bridge` process for the live UDS check and runs the full 14-case IPC suite in [sdks/conformance](../conformance/README.md). GitHub Actions runs this script in the `Blood SDK (mxr_sdk)` job on Ubuntu 24.04 using a SHA256-verified Blood `0.0.19` toolchain.
+The script typechecks and lints `mxr_sdk`, `mxr_sdk_live_test`, `mxr_sdk_conformance_driver`, and `todos_native`, and runs the Blood unit, mock-socket, and mock-WebSocket test suites. It then starts an isolated `mxr daemon --foreground --no-bridge` process for the live UDS check and runs the full 14-case IPC suite in [sdks/conformance](../conformance/README.md). GitHub Actions runs this script in the `Blood SDK (mxr_sdk)` job on Ubuntu 24.04 using a SHA256-verified Blood `0.0.22` toolchain.

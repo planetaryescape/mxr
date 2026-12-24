@@ -521,21 +521,21 @@ jobs:
           path: |
             ~/.blood
             .blood/pkgs
-          key: blood-v0.0.19-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.lock') }}
+          key: blood-v0.0.22-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.lock') }}
           restore-keys: |
-            blood-v0.0.19-${{ runner.os }}-${{ runner.arch }}-
-      - name: Install Blood 0.0.19
+            blood-v0.0.22-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install Blood 0.0.22
         run: |
           set -euo pipefail
-          if [[ ! -x "$HOME/.blood/bin/blood" ]]; then
+          if [[ ! -x "$HOME/.blood/bin/blood" ]] || ! "$HOME/.blood/bin/blood" --version | grep -Fq "0.0.22"; then
             tmp_dir="$(mktemp -d)"
             trap 'rm -rf "$tmp_dir"' EXIT
             curl -fsSL -o "$tmp_dir/blood.tar.gz" \
-              "https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-linux-x86_64.tar.gz"
-            echo "1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8  $tmp_dir/blood.tar.gz" | sha256sum -c -
-            mkdir -p "$HOME/.blood/toolchains/v0.0.19" "$HOME/.blood/bin"
-            tar -xzf "$tmp_dir/blood.tar.gz" -C "$HOME/.blood/toolchains/v0.0.19"
-            ln -sfn "toolchains/v0.0.19" "$HOME/.blood/default"
+              "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz"
+            echo "f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b  $tmp_dir/blood.tar.gz" | sha256sum -c -
+            mkdir -p "$HOME/.blood/toolchains/v0.0.22" "$HOME/.blood/bin"
+            tar -xzf "$tmp_dir/blood.tar.gz" -C "$HOME/.blood/toolchains/v0.0.22"
+            ln -sfn "toolchains/v0.0.22" "$HOME/.blood/default"
             ln -sfn "../default/blood" "$HOME/.blood/bin/blood"
             ln -sfn "../default/blood-dev" "$HOME/.blood/bin/blood-dev"
           fi
@@ -867,3 +867,12 @@ jobs:
       - run: |
           "$RUNNER_TEMP/mxr-install/bin/mxr" version
           test -x "$RUNNER_TEMP/mxr-install/bin/mxr-chime-player"
+
+  blood-todos-windows:
+    name: Email To-Dos Windows (x86_64)
+    needs: changes
+    if: needs.changes.outputs.blood == 'true' || needs.changes.outputs.expensive == 'true'
+    uses: ./.github/workflows/blood-todos-windows.yml
+    with:
+      version: "0.0.0-ci"
+      upload_artifact: false

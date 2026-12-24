@@ -1,0 +1,239 @@
+name: Email To-Dos Windows (x86_64)
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Release version, with or without a leading v."
+        type: string
+        required: true
+      upload_artifact:
+        description: "Upload the packaged zip and checksum artifacts."
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Email To-Dos Windows x86_64
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VERSION_INPUT: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve version and artifact names
+        run: |
+          $version = $env:VERSION_INPUT -replace '^v', ''
+          if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') {
+            Write-Error "Version must look like 1.2.3; got '$($env:VERSION_INPUT)'."
+            exit 1
+          }
+          "VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "ARCHIVE_NAME=email-todos-v$version-windows-x86_64.zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "STABLE_ARCHIVE_NAME=email-todos-windows-x86_64.zip" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Configure MSVC x64 and LLVM toolchain
+        run: |
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) {
+            Write-Error "Visual Studio Build Tools with VC.Tools.x86.x64 not found."
+            exit 1
+          }
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          $keepVars = @('INCLUDE', 'LIB', 'LIBPATH', 'WindowsSdkDir', 'WindowsSDKVersion', 'VCToolsInstallDir', 'UniversalCRTSdkDir', 'UCRTVersion')
+          $envLines = cmd /c "`"$vcvars`" > nul && set"
+          foreach ($line in $envLines) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              $k = $matches[1]
+              $v = $matches[2]
+              if ($k -ieq 'Path') {
+                foreach ($p in ($v -split ';')) {
+                  if ($p -and (Test-Path $p)) {
+                    $p | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                  }
+                }
+              } elseif ($keepVars -contains $k) {
+                "$k=$v" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+              }
+            }
+          }
+          $llvmBin = "C:\Program Files\LLVM\bin"
+          if (Test-Path $llvmBin) {
+            $llvmBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Install Blood 0.0.22 (Windows x86_64)
+        run: |
+          $bloodRoot = Join-Path $env:RUNNER_TEMP "blood-v0.0.22"
+          New-Item -ItemType Directory -Force -Path $bloodRoot | Out-Null
+          $zipPath = Join-Path $bloodRoot "blood.zip"
+          Invoke-WebRequest -Uri "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-windows-x86_64.zip" -OutFile $zipPath
+          $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $expected = "52292dd17861f8f33edab7b8f395e52487d184c5da01c6e2392d2cb2132cfbff"
+          if ($actual -ne $expected) {
+            Write-Error "Blood SHA-256 mismatch: expected $expected, got $actual."
+            exit 1
+          }
+          Expand-Archive -Path $zipPath -DestinationPath $bloodRoot -Force
+          Remove-Item -Force $zipPath
+          $bloodExe = Get-ChildItem -Path $bloodRoot -Filter "blood.exe" -Recurse | Select-Object -First 1
+          if (-not $bloodExe) {
+            Write-Error "blood.exe not found inside Blood archive."
+            exit 1
+          }
+          $bloodExe.Directory.FullName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Build and verify Email To-Dos Windows binary
+        run: |
+          $ErrorActionPreference = "Stop"
+          clang --version
+          lld-link --version
+          blood --version
+          blood pkg fetch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood check mxr_sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood test mxr_sdk
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood check todos_native
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          blood test todos_shared
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $clangExe = (Get-Command clang.exe).Source
+          $clangResourceDir = (& $clangExe -print-resource-dir).Trim()
+          $builtinsLib = Join-Path $clangResourceDir "lib\windows\clang_rt.builtins-x86_64.lib"
+          if (-not (Test-Path $builtinsLib)) {
+            Write-Error "clang_rt.builtins-x86_64.lib not found at $builtinsLib"
+            exit 1
+          }
+          $clangEsc = $clangExe.Replace('\', '\\')
+          $builtinsEsc = $builtinsLib.Replace('\', '\\')
+          $wrapperC = Join-Path $env:RUNNER_TEMP "blood-cc-win.c"
+          $wrapperExe = Join-Path $env:RUNNER_TEMP "blood-cc-win.exe"
+          @"
+          #include <process.h>
+          #include <stdlib.h>
+          #include <string.h>
+          static char *quote_arg(const char *s) {
+              size_t len = strlen(s);
+              int need = (len == 0);
+              for (size_t i = 0; i < len; i++) {
+                  if (s[i] == ' ' || s[i] == '\t' || s[i] == '"') { need = 1; break; }
+              }
+              if (!need) return _strdup(s);
+              char *buf = malloc(len * 2 + 3);
+              char *p = buf;
+              *p++ = '"';
+              for (size_t i = 0; i < len; i++) {
+                  size_t bs = 0;
+                  while (i < len && s[i] == '\\') { bs++; i++; }
+                  if (i == len) { while (bs--) { *p++ = '\\'; *p++ = '\\'; } break; }
+                  if (s[i] == '"') { while (bs--) { *p++ = '\\'; *p++ = '\\'; } *p++ = '\\'; *p++ = '"'; }
+                  else { while (bs--) *p++ = '\\'; *p++ = s[i]; }
+              }
+              *p++ = '"';
+              *p = '\0';
+              return buf;
+          }
+          int main(int argc, char **argv) {
+              int is_link = 1;
+              for (int i = 1; i < argc; i++) {
+                  if (strcmp(argv[i], "-c") == 0 || strcmp(argv[i], "-E") == 0 || strcmp(argv[i], "-S") == 0 ||
+                      strcmp(argv[i], "--version") == 0 || strcmp(argv[i], "-v") == 0 || strncmp(argv[i], "-print-", 7) == 0) {
+                      is_link = 0;
+                      break;
+                  }
+              }
+              const char *clang = "$clangEsc";
+              const char *builtins = "$builtinsEsc";
+              char **out = calloc((size_t)(argc + 5), sizeof(char *));
+              out[0] = quote_arg(clang);
+              for (int i = 1; i < argc; i++) out[i] = quote_arg(argv[i]);
+              int n = argc;
+              if (is_link) {
+                  out[n++] = quote_arg(builtins);
+                  out[n++] = "-Wl,/INCLUDE:__truncsfhf2";
+                  out[n++] = "-Wl,/INCLUDE:__extendhfsf2";
+              }
+              out[n] = NULL;
+              return (int)_spawnv(_P_WAIT, clang, (const char *const *)out);
+          }
+          "@ | Set-Content -Path $wrapperC -Encoding ascii
+          & $clangExe -O2 $wrapperC -o $wrapperExe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:BLOOD_CC = $wrapperExe
+          $env:BLOOD_CPU = "generic"
+          New-Item -ItemType Directory -Force -Path "clients/blood-todos/dist" | Out-Null
+          $bin = "clients/blood-todos/dist/email-todos.exe"
+          blood build todos_native.main --release --opt z --lto thin -o $bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path $bin)) {
+            Write-Error "Missing output binary $bin"
+            exit 1
+          }
+
+          editbin /NOLOGO /SUBSYSTEM:WINDOWS $bin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $headers = llvm-readobj --file-headers --coff-imports $bin | Out-String
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($headers -notmatch 'IMAGE_SUBSYSTEM_WINDOWS_GUI') {
+            Write-Error "Expected IMAGE_SUBSYSTEM_WINDOWS_GUI subsystem in $bin"
+            exit 1
+          }
+          $allowed = @(
+            'KERNEL32.DLL', 'USER32.DLL', 'GDI32.DLL', 'ADVAPI32.DLL',
+            'OLE32.DLL', 'OLEAUT32.DLL', 'SHELL32.DLL', 'WS2_32.DLL',
+            'SECUR32.DLL', 'CRYPT32.DLL', 'BCRYPT.DLL', 'D3D12.DLL',
+            'DXGI.DLL', 'DWRITE.DLL', 'DCOMP.DLL', 'DWMAPI.DLL',
+            'IMM32.DLL', 'UCRTBASE.DLL', 'VCRUNTIME140.DLL',
+            'VCRUNTIME140_1.DLL', 'RPCRT4.DLL', 'NTDLL.DLL',
+            'COMBASE.DLL', 'SHCORE.DLL', 'WINMM.DLL', 'IPHLPAPI.DLL',
+            'POWRPROF.DLL', 'UIAUTOMATIONCORE.DLL'
+          )
+          $imported = [regex]::Matches($headers, 'Name:\s+([^\s]+\.dll)', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase) |
+            ForEach-Object { $_.Groups[1].Value.ToUpperInvariant() } |
+            Sort-Object -Unique
+          Write-Host "Imported DLLs: $($imported -join ', ')"
+          foreach ($dll in $imported) {
+            if (($allowed -notcontains $dll) -and ($dll -notlike 'API-MS-WIN-*') -and ($dll -notlike 'EXT-MS-WIN-*')) {
+              Write-Error "Unexpected non-system DLL import in ${bin}: $dll"
+              exit 1
+            }
+          }
+
+          New-Item -ItemType Directory -Force -Path "out", "stage" | Out-Null
+          Copy-Item -Force $bin "stage/email-todos.exe"
+          Copy-Item -Force "LICENSE-MIT" "stage/LICENSE-MIT"
+          Copy-Item -Force "LICENSE-APACHE" "stage/LICENSE-APACHE"
+          Compress-Archive -Path "stage/*" -DestinationPath "out/$($env:ARCHIVE_NAME)" -Force
+          Copy-Item -Force "out/$($env:ARCHIVE_NAME)" "out/$($env:STABLE_ARCHIVE_NAME)"
+
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          foreach ($name in @($env:ARCHIVE_NAME, $env:STABLE_ARCHIVE_NAME)) {
+            $hash = (Get-FileHash -Path "out/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+            $shaPath = Join-Path (Resolve-Path "out").Path "$name.sha256"
+            [System.IO.File]::WriteAllText($shaPath, "$hash  $name`n", $utf8NoBom)
+          }
+          Get-ChildItem -Path "out"
+
+      - name: Upload Windows archive artifact
+        if: ${{ inputs.upload_artifact }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: blood-todos-windows-x86_64
+          path: |
+            out/*.zip
+            out/*.zip.sha256

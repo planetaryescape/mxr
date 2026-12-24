@@ -159,6 +159,15 @@ pub fn default_config_dir(instance_override: Option<str>) -> str needs { std.sys
         }
         return inst
     }
+    if std.os.target() is .Windows {
+        if std.sys.Env.var("APPDATA") is .Some(ad) && !ad.trim().is_empty() {
+            return std.path.join(ad.trim(), inst)
+        }
+        if std.sys.Env.var("USERPROFILE") is .Some(up) && !up.trim().is_empty() {
+            return std.path.join(std.path.join(std.path.join(up.trim(), "AppData"), "Roaming"), inst)
+        }
+        return inst
+    }
     if std.sys.Env.var("XDG_CONFIG_HOME") is .Some(xdg) && !xdg.trim().is_empty() {
         return std.path.join(xdg.trim(), inst)
     }

@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-export PATH="$HOME/.blood/bin:/opt/homebrew/opt/lld/bin:$PATH"
+export PATH="$PATH:$HOME/.blood/bin:/opt/homebrew/opt/lld/bin"
 if [[ -x "/opt/homebrew/opt/lld/bin/wasm-ld" && -z "${BLOOD_WASM_LD:-}" ]]; then
   export BLOOD_WASM_LD="/opt/homebrew/opt/lld/bin/wasm-ld"
 fi

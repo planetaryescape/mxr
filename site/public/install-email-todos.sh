@@ -12,7 +12,7 @@ case "$os" in
   Darwin) platform="macos" ;;
   Linux) platform="linux" ;;
   *)
-    echo "Unsupported OS: $os (build on Windows with clients/blood-todos/build.sh --release)" >&2
+    echo "Unsupported OS: $os (on Windows, download https://github.com/${REPO}/releases/latest/download/email-todos-windows-x86_64.zip)" >&2
     exit 1
     ;;
 esac
@@ -205,7 +205,7 @@ fi
 blood_bin="$(find_blood || true)"
 if [[ -z "$blood_bin" ]]; then
   echo "No prebuilt Email To-Dos archive is published for ${platform}-${target_arch} yet." >&2
-  echo "Install Blood 0.0.19 from https://blood-lang.org/ and rerun this installer to build locally." >&2
+  echo "Install Blood 0.0.22 from https://blood-lang.org/ and rerun this installer to build locally." >&2
   exit 1
 fi
 

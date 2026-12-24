@@ -715,6 +715,8 @@ test "mini launcher toggles, switches views, renders and closes on escape" {
 
     let ws = loaded_state()
     ws.titlebar_inset = 0.0
+    ws.is_macos = false
+    ws.platform_name = "Web"
     send(mut ws, .ToggleLauncher)
     let ww = ui.Scene.open<Msg>(1280, 1160.0, 780.0)
     let _ = ww.step_with(ws, mut sh, ui.OutlineText {}, draw)
@@ -722,6 +724,38 @@ test "mini launcher toggles, switches views, renders and closes on escape" {
     ww.input_with(mut ws, .Key { key: .Char { ch: 47u32 }, mods: ui.Mods {} }, draw, on)
     let _ = ww.step_with(ws, mut sh, ui.OutlineText {}, draw)
     assert ww.eph.focus == launcher_search_id(true)
+
+    let wins = loaded_state()
+    wins.titlebar_inset = 0.0
+    wins.is_macos = false
+    wins.platform_name = "Windows"
+    assert !wins.uses_web_launcher_overlay()
+    send(mut wins, .ToggleLauncher)
+    let winw = ui.Scene.open<Msg>(1280, 800.0, 540.0)
+    let _ = winw.step_with(wins, mut sh, ui.OutlineText {}, draw_launcher)
+    winw.input_with(mut wins, .Key { key: .Char { ch: 47u32 }, mods: ui.Mods {} }, draw_launcher, on)
+    let _ = winw.step_with(wins, mut sh, ui.OutlineText {}, draw_launcher)
+    assert winw.eph.focus == launcher_search_id(false)
+
+    let mac_web = loaded_state()
+    mac_web.titlebar_inset = 0.0
+    mac_web.platform_name = "Web"
+    mac_web.apply_host_event(.PrefsLoaded {
+        dark: true
+        sound: true
+        haptics: true
+        frosted: true
+        hotkey: HotkeySpec.default_for_os(true)
+        is_macos: true
+        platform_name: "Web (macOS)"
+    })
+    assert mac_web.uses_web_launcher_overlay()
+    send(mut mac_web, .ToggleLauncher)
+    let mww = ui.Scene.open<Msg>(1280, 1160.0, 780.0)
+    let _ = mww.step_with(mac_web, mut sh, ui.OutlineText {}, draw)
+    mww.input_with(mut mac_web, .Key { key: .Char { ch: 47u32 }, mods: ui.Mods {} }, draw, on)
+    let _ = mww.step_with(mac_web, mut sh, ui.OutlineText {}, draw)
+    assert mww.eph.focus == launcher_search_id(true)
 
     send(mut s, .SwitchLauncherView)
     assert s.view is .Important

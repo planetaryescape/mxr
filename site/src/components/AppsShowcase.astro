@@ -52,7 +52,7 @@ const apps: AppEntry[] = [
       'One Blood codebase builds a ~2.1 MB native binary and a ~485 KB gzip WebAssembly build',
     ],
     installCmd: 'curl -fsSL https://mxr.sh/install-email-todos.sh | bash',
-    note: 'Open the macOS .dmg to drag into Applications, or run the install script on macOS and Linux.',
+    note: 'Open the macOS .dmg, unpack the Windows .zip, or run the install script on macOS and Linux.',
     visual: {
       kind: 'window',
       src: '/apps/email-todos-blood.webp',
@@ -66,6 +66,11 @@ const apps: AppEntry[] = [
         label: 'Download macOS .dmg',
         href: 'https://github.com/planetaryescape/mxr/releases/latest/download/email-todos-macos-arm64.dmg',
         primary: true,
+        external: true,
+      },
+      {
+        label: 'Download Windows .zip',
+        href: 'https://github.com/planetaryescape/mxr/releases/latest/download/email-todos-windows-x86_64.zip',
         external: true,
       },
       {

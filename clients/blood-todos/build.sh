@@ -28,7 +28,7 @@ if [[ "$no_dmg" == "1" ]]; then
     build_dmg=0
 fi
 
-export PATH="$HOME/.blood/bin:/opt/homebrew/opt/lld/bin:$PATH"
+export PATH="$PATH:$HOME/.blood/bin:/opt/homebrew/opt/lld/bin"
 if [[ -x "/opt/homebrew/opt/lld/bin/wasm-ld" && -z "${BLOOD_WASM_LD:-}" ]]; then
     export BLOOD_WASM_LD="/opt/homebrew/opt/lld/bin/wasm-ld"
 fi

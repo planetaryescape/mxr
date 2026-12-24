@@ -392,14 +392,14 @@ fn draw_reader(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u64, vp:
                 }
                 if vp.w > 760.0 {
                     draw_sheet_divider(mut v, "foot_rule", p)
-                    v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
+                    v.row("foot", ui.Box { w: .Fill, align: .Center, gap: if s.is_macos { 16.0 } else { 10.0 }, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
                         let half_k = if s.is_macos { "⌃D / ⌃U" } else { "Ctrl+D/U" }
                         let sh = if s.is_macos { "⇧" } else { "Shift+" }
                         draw_key_hint(mut v, "J / K", "Scroll", p)
-                        draw_key_hint(mut v, half_k, "Half page", p)
+                        draw_key_hint(mut v, half_k, if s.is_macos { "Half page" } else { "Page" }, p)
                         draw_key_hint(mut v, "F", "Format", p)
                         draw_key_hint(mut v, "${sh}F", "HTML", p)
-                        draw_key_hint(mut v, "${sh}O", "Attachment", p)
+                        draw_key_hint(mut v, "${sh}O", if s.is_macos { "Attachment" } else { "File" }, p)
                         draw_key_hint(mut v, "[ / ]", "Prev, next", p)
                         draw_key_hint(mut v, "E", if done { "Reopen" } else { "Done" }, p)
                         draw_key_hint(mut v, "Esc", "Close", p)
@@ -509,14 +509,14 @@ fn draw_important_reader(mut v: ui.View<Msg>, s: AppState, item: ImportantEmail,
                 }
                 if vp.w > 760.0 {
                     draw_sheet_divider(mut v, "foot_rule", p)
-                    v.row("foot", ui.Box { w: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
+                    v.row("foot", ui.Box { w: .Fill, align: .Center, gap: if s.is_macos { 16.0 } else { 10.0 }, pad: ui.Insets.xy(20.0, 10.0) }) { mut v =>
                         let half_k = if s.is_macos { "⌃D / ⌃U" } else { "Ctrl+D/U" }
                         let sh = if s.is_macos { "⇧" } else { "Shift+" }
                         draw_key_hint(mut v, "J / K", "Scroll", p)
-                        draw_key_hint(mut v, half_k, "Half page", p)
+                        draw_key_hint(mut v, half_k, if s.is_macos { "Half page" } else { "Page" }, p)
                         draw_key_hint(mut v, "F", "Format", p)
                         draw_key_hint(mut v, "${sh}F", "HTML", p)
-                        draw_key_hint(mut v, "${sh}O", "Attachment", p)
+                        draw_key_hint(mut v, "${sh}O", if s.is_macos { "Attachment" } else { "File" }, p)
                         draw_key_hint(mut v, "[ / ]", "Prev, next", p)
                         draw_key_hint(mut v, "Esc", "Close", p)
                     }

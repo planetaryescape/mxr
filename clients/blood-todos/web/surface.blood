@@ -7,8 +7,11 @@ struct SurfaceState {
 
 @export("open_surface")
 pub fn open_surface(width: f32, height: f32, reduced: bool) -> u64 {
+    let model = todos_shared.AppState.new()
+    model.is_macos = false
+    model.platform_name = "Web"
     std.hot.box_new<SurfaceState>(SurfaceState {
-        model: todos_shared.AppState.new()
+        model: move model
         surface: ui.web.Surface.open_with_capacity<todos_shared.Msg>(1280u64, width, height, reduced)
     })
 }

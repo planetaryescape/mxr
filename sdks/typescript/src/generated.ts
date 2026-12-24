@@ -939,6 +939,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mail/caldav": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Check whether opt-in CalDAV calendar write-back is connected */
+        get: operations["mail_caldav_status"];
+        put?: never;
+        /** Connect an opt-in CalDAV calendar collection (verified first) or disconnect with null */
+        post: operations["mail_caldav_connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/mail/categories": {
         parameters: {
             query?: never;
@@ -1940,6 +1958,40 @@ export interface paths {
         get: operations["mail_calendar_events"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/events/{message_id}/caldav/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview or delete a previously pushed calendar event from the configured CalDAV calendar */
+        post: operations["mail_calendar_event_caldav_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/events/{message_id}/caldav/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview or push a detected calendar event to the configured CalDAV calendar */
+        post: operations["mail_calendar_event_caldav_push"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7401,6 +7453,48 @@ export interface components {
             /** Format: int32 */
             total_volume: number;
         };
+        CalDavConnectionBody: {
+            connection?: components["schemas"]["CalDavConnectionData"] | null;
+        };
+        CalDavConnectionData: {
+            password: string;
+            url: string;
+            username: string;
+        };
+        CalDavStatusData: {
+            connected: boolean;
+            host?: string | null;
+            /** Format: int32 */
+            synced_events: number;
+            url?: string | null;
+            username?: string | null;
+        };
+        CalDavStatusResponse: {
+            status: components["schemas"]["CalDavStatusData"];
+        };
+        CalDavWriteBody: {
+            dry_run?: boolean;
+            force?: boolean;
+        };
+        CalDavWriteData: {
+            action: string;
+            created: boolean;
+            dry_run: boolean;
+            etag?: string | null;
+            href?: string | null;
+            /** Format: int64 */
+            ics_bytes: number;
+            message_id: components["schemas"]["MessageId"];
+            source_kind: string;
+            stage: string;
+            target_url: string;
+            title: string;
+            uid: string;
+            warnings?: string[];
+        };
+        CalDavWriteResponse: {
+            result: components["schemas"]["CalDavWriteData"];
+        };
         CalendarAttendee: {
             email: string;
             name?: string | null;
@@ -11619,6 +11713,16 @@ export interface components {
                   ics: string;
                   /** @enum {string} */
                   kind: "CalendarIcs";
+              }
+            | {
+                  /** @enum {string} */
+                  kind: "CalDavStatus";
+                  status: components["schemas"]["CalDavStatusData"];
+              }
+            | {
+                  /** @enum {string} */
+                  kind: "CalDavWrite";
+                  result: components["schemas"]["CalDavWriteData"];
               }
             | {
                   /** Format: int64 */
@@ -16152,6 +16256,66 @@ export interface operations {
             };
         };
     };
+    mail_caldav_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalDavStatusResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_caldav_connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalDavConnectionBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalDavStatusResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     categories_list: {
         parameters: {
             query?: {
@@ -18379,6 +18543,94 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_calendar_event_caldav_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json":
+                    components["schemas"]["CalDavWriteBody"] | null;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalDavWriteResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    mail_calendar_event_caldav_push: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json":
+                    components["schemas"]["CalDavWriteBody"] | null;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalDavWriteResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

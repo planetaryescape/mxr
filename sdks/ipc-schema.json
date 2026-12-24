@@ -3702,6 +3702,127 @@
       ],
       "type": "object"
     },
+    "CalDavConnectionData": {
+      "properties": {
+        "password": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "username": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "username",
+        "password"
+      ],
+      "type": "object"
+    },
+    "CalDavStatusData": {
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "synced_events": {
+          "format": "int32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "username": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connected",
+        "synced_events"
+      ],
+      "type": "object"
+    },
+    "CalDavWriteData": {
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "created": {
+          "type": "boolean"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "etag": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "href": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ics_bytes": {
+          "format": "int64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "message_id": {
+          "$ref": "#/$defs/MessageId"
+        },
+        "source_kind": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "target_url": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "uid": {
+          "type": "string"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "message_id",
+        "action",
+        "dry_run",
+        "uid",
+        "title",
+        "stage",
+        "source_kind",
+        "target_url",
+        "created",
+        "ics_bytes"
+      ],
+      "type": "object"
+    },
     "CalendarAttendee": {
       "properties": {
         "email": {
@@ -18537,6 +18658,92 @@
         },
         {
           "properties": {
+            "cmd": {
+              "enum": [
+                "GetCalDavStatus"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "enum": [
+                "SetCalDavConnection"
+              ],
+              "type": "string"
+            },
+            "connection": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/CalDavConnectionData"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "enum": [
+                "PushCalendarEventCalDav"
+              ],
+              "type": "string"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "force": {
+              "type": "boolean"
+            },
+            "message_id": {
+              "$ref": "#/$defs/MessageId"
+            }
+          },
+          "required": [
+            "message_id",
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "enum": [
+                "DeleteCalendarEventCalDav"
+              ],
+              "type": "string"
+            },
+            "dry_run": {
+              "type": "boolean"
+            },
+            "force": {
+              "type": "boolean"
+            },
+            "message_id": {
+              "$ref": "#/$defs/MessageId"
+            }
+          },
+          "required": [
+            "message_id",
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "account_id": {
               "oneOf": [
                 {
@@ -27946,6 +28153,42 @@
           "required": [
             "ics",
             "filename",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "enum": [
+                "CalDavStatus"
+              ],
+              "type": "string"
+            },
+            "status": {
+              "$ref": "#/$defs/CalDavStatusData"
+            }
+          },
+          "required": [
+            "status",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "enum": [
+                "CalDavWrite"
+              ],
+              "type": "string"
+            },
+            "result": {
+              "$ref": "#/$defs/CalDavWriteData"
+            }
+          },
+          "required": [
+            "result",
             "kind"
           ],
           "type": "object"

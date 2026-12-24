@@ -781,6 +781,24 @@ pub enum Request {
     ExportCalendarIcs {
         message_id: MessageId,
     },
+    GetCalDavStatus,
+    SetCalDavConnection {
+        connection: Option<CalDavConnectionData>,
+    },
+    PushCalendarEventCalDav {
+        message_id: MessageId,
+        #[serde(default)]
+        dry_run: bool,
+        #[serde(default)]
+        force: bool,
+    },
+    DeleteCalendarEventCalDav {
+        message_id: MessageId,
+        #[serde(default)]
+        dry_run: bool,
+        #[serde(default)]
+        force: bool,
+    },
     BackfillCalendarInvites {
         #[serde(default)]
         account_id: Option<AccountId>,
@@ -3254,6 +3272,10 @@ impl Request {
             | Self::ListInvites { .. }
             | Self::ListCalendarEvents { .. }
             | Self::ExportCalendarIcs { .. }
+            | Self::GetCalDavStatus
+            | Self::SetCalDavConnection { .. }
+            | Self::PushCalendarEventCalDav { .. }
+            | Self::DeleteCalendarEventCalDav { .. }
             | Self::BackfillCalendarInvites { .. }
             | Self::RespondInvite { .. }
             | Self::PrepareInviteResponse { .. }
@@ -4074,6 +4096,12 @@ pub enum ResponseData {
     CalendarIcs {
         ics: String,
         filename: String,
+    },
+    CalDavStatus {
+        status: CalDavStatusData,
+    },
+    CalDavWrite {
+        result: CalDavWriteData,
     },
     CalendarInviteBackfill {
         /// Calendar-invite rows rebuilt from body metadata that was already
@@ -5191,6 +5219,8 @@ impl ResponseData {
             | Self::Invites { .. }
             | Self::CalendarEvents { .. }
             | Self::CalendarIcs { .. }
+            | Self::CalDavStatus { .. }
+            | Self::CalDavWrite { .. }
             | Self::CalendarInviteBackfill { .. }
             | Self::InviteResponsePreview { .. }
             | Self::InviteResponseSent { .. }
@@ -5529,6 +5559,58 @@ pub struct CalendarEventData {
     pub caldav_etag: Option<String>,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CalDavConnectionData {
+    pub url: String,
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for CalDavConnectionData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CalDavConnectionData")
+            .field("url", &self.url)
+            .field("username", &self.username)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CalDavStatusData {
+    pub connected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    pub synced_events: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CalDavWriteData {
+    pub message_id: MessageId,
+    pub action: String,
+    pub dry_run: bool,
+    pub uid: String,
+    pub title: String,
+    pub stage: String,
+    pub source_kind: String,
+    pub target_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
+    pub created: bool,
+    pub ics_bytes: u64,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

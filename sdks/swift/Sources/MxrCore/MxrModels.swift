@@ -361,3 +361,47 @@ public struct MxrCalendarIcsResponse: Codable, Sendable, Equatable {
     public let ics: String
     public let filename: String
 }
+
+public struct MxrCalDavConnection: Codable, Sendable, Equatable {
+    public let url: String
+    public let username: String
+    public let password: String
+
+    public init(url: String, username: String, password: String) {
+        self.url = url
+        self.username = username
+        self.password = password
+    }
+}
+
+public struct MxrCalDavStatus: Codable, Sendable, Equatable {
+    public let connected: Bool
+    public let url: String?
+    public let host: String?
+    public let username: String?
+    public let synced_events: UInt32
+}
+
+public struct MxrCalDavStatusResponse: Codable, Sendable, Equatable {
+    public let status: MxrCalDavStatus
+}
+
+public struct MxrCalDavWriteResult: Codable, Sendable, Equatable {
+    public let message_id: String
+    public let action: String
+    public let dry_run: Bool
+    public let uid: String
+    public let title: String
+    public let stage: String
+    public let source_kind: String
+    public let target_url: String
+    public let href: String?
+    public let etag: String?
+    public let created: Bool
+    public let ics_bytes: UInt64
+    public let warnings: [String]
+}
+
+public struct MxrCalDavWriteResponse: Codable, Sendable, Equatable {
+    public let result: MxrCalDavWriteResult
+}

@@ -1,0 +1,701 @@
+use crate::caldav::{normalize_collection_url, CalDavClient, CalDavError};
+use crate::handler::calendar_events::export_message_ics;
+use crate::handler::{HandlerError, HandlerResult};
+use crate::state::AppState;
+use chrono::Utc;
+use mxr_core::id::MessageId;
+use mxr_protocol::{CalDavConnectionData, CalDavStatusData, CalDavWriteData, ResponseData};
+use mxr_store::CalendarEventRecord;
+
+const SECRET_SERVICE: &str = "mxr/caldav";
+const SECRET_ACCOUNT: &str = "password";
+
+fn secrets() -> mxr_config::SecretStore {
+    mxr_config::SecretStore::at_default_path()
+}
+
+fn secret_service() -> String {
+    mxr_config::scoped_credential_service(SECRET_SERVICE)
+}
+
+fn saved_password() -> Option<String> {
+    match secrets().get(&secret_service(), SECRET_ACCOUNT) {
+        Ok(pw) => pw.filter(|pw| !pw.trim().is_empty()),
+        Err(error) => {
+            tracing::warn!(%error, "could not read the CalDAV password");
+            None
+        }
+    }
+}
+
+fn save_password(password: &str) -> Result<(), HandlerError> {
+    secrets()
+        .set(&secret_service(), SECRET_ACCOUNT, password)
+        .map_err(|error| HandlerError::from(format!("could not save the CalDAV password: {error}")))
+}
+
+fn remove_password() -> Result<(), HandlerError> {
+    secrets()
+        .remove(&secret_service(), SECRET_ACCOUNT)
+        .map_err(|error| {
+            HandlerError::from(format!("could not remove the CalDAV password: {error}"))
+        })
+}
+
+fn connected_client(state: &AppState) -> Option<CalDavClient> {
+    let cfg = state.config_snapshot().calendar;
+    let url = cfg.caldav_url?;
+    let username = cfg.caldav_username?;
+    let password = saved_password()?;
+    match CalDavClient::new(&url, &username, &password) {
+        Ok(client) => Some(client),
+        Err(error) => {
+            tracing::warn!(%error, "the saved CalDAV connection is not usable");
+            None
+        }
+    }
+}
+
+fn require_connected(state: &AppState) -> Result<CalDavClient, HandlerError> {
+    connected_client(state).ok_or_else(|| {
+        HandlerError::InvalidRequest(
+            "CalDAV is not connected: run `mxr invites caldav connect <URL> --username <USER>` first"
+                .into(),
+        )
+    })
+}
+
+fn map_error(error: CalDavError) -> HandlerError {
+    match error {
+        CalDavError::InvalidUrl(_)
+        | CalDavError::Unauthorized
+        | CalDavError::TooLarge
+        | CalDavError::NotCalDav(_)
+        | CalDavError::Redirected(_) => HandlerError::InvalidRequest(error.to_string()),
+        CalDavError::NotFound(_) => HandlerError::NotFound(error.to_string()),
+        CalDavError::Conflict => {
+            HandlerError::Core(mxr_core::MxrError::Conflict(error.to_string()))
+        }
+        CalDavError::Http { .. } | CalDavError::Server { .. } => {
+            HandlerError::Message(error.to_string())
+        }
+    }
+}
+
+pub(in crate::handler) async fn status(state: &AppState) -> HandlerResult {
+    let cfg = state.config_snapshot().calendar;
+    let url = cfg.caldav_url;
+    let username = cfg.caldav_username;
+    let connected = url.is_some() && username.is_some() && saved_password().is_some();
+    let host = url
+        .as_deref()
+        .and_then(|raw| normalize_collection_url(raw).ok())
+        .and_then(|u| u.host_str().map(str::to_string));
+    let synced_events = state.store.count_caldav_synced_events().await?;
+    Ok(ResponseData::CalDavStatus {
+        status: CalDavStatusData {
+            connected,
+            url,
+            host,
+            username,
+            synced_events,
+        },
+    })
+}
+
+pub(in crate::handler) async fn set_connection(
+    state: &AppState,
+    connection: Option<&CalDavConnectionData>,
+) -> HandlerResult {
+    match connection {
+        Some(conn) => {
+            let url = normalize_collection_url(&conn.url).map_err(map_error)?;
+            let username = conn.username.trim().to_string();
+            let password = conn.password.trim().to_string();
+            let client =
+                CalDavClient::new(url.as_str(), &username, &password).map_err(map_error)?;
+            client.verify().await.map_err(map_error)?;
+            save_password(&password)?;
+            let saved_url = url.to_string();
+            state
+                .mutate_config(|config| {
+                    config.calendar.caldav_url = Some(saved_url);
+                    config.calendar.caldav_username = Some(username);
+                })
+                .await
+                .map_err(HandlerError::from)?;
+            tracing::info!(host = %client.host(), "CalDAV calendar connected");
+        }
+        None => {
+            remove_password()?;
+            state
+                .mutate_config(|config| {
+                    config.calendar.caldav_url = None;
+                    config.calendar.caldav_username = None;
+                })
+                .await
+                .map_err(HandlerError::from)?;
+            tracing::info!("CalDAV calendar disconnected");
+        }
+    }
+    status(state).await
+}
+
+async fn load_or_build_calendar_event(
+    state: &AppState,
+    message_id: &MessageId,
+) -> Result<(CalendarEventRecord, bool), HandlerError> {
+    if let Some(existing) = state
+        .store
+        .get_calendar_event_for_message(message_id)
+        .await?
+    {
+        return Ok((existing, false));
+    }
+    let Some(invite) = state
+        .store
+        .get_calendar_invite_for_message(message_id)
+        .await?
+    else {
+        return Err(HandlerError::NotFound(format!(
+            "Calendar event not found for message {message_id}"
+        )));
+    };
+    let envelope = state.store.get_envelope(message_id).await?;
+    let thread_id = envelope.as_ref().map_or_else(
+        || mxr_core::id::ThreadId::from_provider_id("caldav", &message_id.as_str()),
+        |e| e.thread_id.clone(),
+    );
+    let meta = &invite.metadata;
+    let stage = match meta
+        .method
+        .as_deref()
+        .map(str::to_ascii_uppercase)
+        .as_deref()
+    {
+        Some("CANCEL") => "cancelled",
+        Some("REPLY") => "rsvp_reply",
+        Some("COUNTER") => "proposed",
+        Some("PUBLISH") => "confirmed",
+        _ => "invited",
+    };
+    let uid = meta
+        .uid
+        .clone()
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| format!("mxr-event-{message_id}@mxr.local"));
+    let title = meta
+        .summary
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| envelope.as_ref().map(|e| e.subject.clone()))
+        .unwrap_or_else(|| "Calendar event".to_string());
+    let now = Utc::now().timestamp();
+    let record = CalendarEventRecord {
+        id: format!("cal-ev:{message_id}"),
+        account_id: invite.account_id.clone(),
+        message_id: message_id.clone(),
+        thread_id,
+        source_kind: "ics".to_string(),
+        event_kind: "meeting".to_string(),
+        stage: stage.to_string(),
+        title,
+        starts_at_utc: mxr_core::calendar_time::calendar_start_utc(meta),
+        ends_at_utc: mxr_core::calendar_time::calendar_end_utc(meta),
+        starts_at_text: meta.starts_at.clone(),
+        ends_at_text: meta.ends_at.clone(),
+        tzid: meta.tzid.clone(),
+        all_day: meta.all_day,
+        location_or_url: meta.location.clone(),
+        organizer: meta.organizer.as_ref().map(|o| o.email.clone()),
+        confirmation_ref: None,
+        needs_rsvp: meta.rsvp_requested,
+        confidence: 1.0,
+        uid,
+        input_fingerprint: String::new(),
+        model: None,
+        caldav_href: None,
+        caldav_etag: None,
+        created_at: now,
+        updated_at: now,
+    };
+    Ok((record, true))
+}
+
+fn push_warnings(record: &CalendarEventRecord) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if record.source_kind == "classified" {
+        warnings.push(
+            "Detected from email wording rather than an .ics invite; check date and time before pushing."
+                .into(),
+        );
+    }
+    if matches!(record.stage.as_str(), "proposed" | "invited") {
+        warnings.push("Event is not yet confirmed or accepted.".into());
+    }
+    if record.stage == "cancelled" {
+        warnings.push(
+            "Event is marked cancelled; consider removing it from your CalDAV calendar instead."
+                .into(),
+        );
+    }
+    warnings
+}
+
+pub(in crate::handler) async fn push_event(
+    state: &AppState,
+    message_id: &MessageId,
+    dry_run: bool,
+    force: bool,
+) -> HandlerResult {
+    let client = require_connected(state)?;
+    let (mut record, is_new) = load_or_build_calendar_event(state, message_id).await?;
+    let (ics, _filename) = export_message_ics(state, message_id).await?;
+    let target = client
+        .target_url(&record.uid, record.caldav_href.as_deref())
+        .map_err(map_error)?;
+    let action = if record.caldav_href.is_some() {
+        "update"
+    } else {
+        "create"
+    };
+    let warnings = push_warnings(&record);
+    let ics_bytes = u64::try_from(ics.len()).unwrap_or(u64::MAX);
+
+    if dry_run {
+        return Ok(ResponseData::CalDavWrite {
+            result: CalDavWriteData {
+                message_id: message_id.clone(),
+                action: action.to_string(),
+                dry_run: true,
+                uid: record.uid,
+                title: record.title,
+                stage: record.stage,
+                source_kind: record.source_kind,
+                target_url: target.to_string(),
+                href: record.caldav_href,
+                etag: record.caldav_etag,
+                created: false,
+                ics_bytes,
+                warnings,
+            },
+        });
+    }
+
+    let put = client
+        .put_event(
+            &ics,
+            &record.uid,
+            record.caldav_href.as_deref(),
+            record.caldav_etag.as_deref(),
+            force,
+        )
+        .await
+        .map_err(map_error)?;
+    if is_new {
+        record.caldav_href = Some(put.href.clone());
+        record.caldav_etag = put.etag.clone();
+        state.store.upsert_calendar_event(&record).await?;
+    } else {
+        state
+            .store
+            .update_calendar_event_caldav(
+                &record.account_id,
+                message_id,
+                Some(&put.href),
+                put.etag.as_deref(),
+            )
+            .await?;
+    }
+
+    Ok(ResponseData::CalDavWrite {
+        result: CalDavWriteData {
+            message_id: message_id.clone(),
+            action: action.to_string(),
+            dry_run: false,
+            uid: record.uid,
+            title: record.title,
+            stage: record.stage,
+            source_kind: record.source_kind,
+            target_url: target.to_string(),
+            href: Some(put.href),
+            etag: put.etag,
+            created: put.created,
+            ics_bytes,
+            warnings,
+        },
+    })
+}
+
+pub(in crate::handler) async fn delete_event(
+    state: &AppState,
+    message_id: &MessageId,
+    dry_run: bool,
+    force: bool,
+) -> HandlerResult {
+    let client = require_connected(state)?;
+    let record = state
+        .store
+        .get_calendar_event_for_message(message_id)
+        .await?
+        .ok_or_else(|| {
+            HandlerError::NotFound(format!("Calendar event not found for message {message_id}"))
+        })?;
+    let Some(href) = record
+        .caldav_href
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    else {
+        return Err(HandlerError::InvalidRequest(
+            "This calendar event has not been pushed to CalDAV yet".into(),
+        ));
+    };
+    let target = client
+        .target_url(&record.uid, Some(href))
+        .map_err(map_error)?;
+    if dry_run {
+        return Ok(ResponseData::CalDavWrite {
+            result: CalDavWriteData {
+                message_id: message_id.clone(),
+                action: "delete".to_string(),
+                dry_run: true,
+                uid: record.uid,
+                title: record.title,
+                stage: record.stage,
+                source_kind: record.source_kind,
+                target_url: target.to_string(),
+                href: Some(href.to_string()),
+                etag: record.caldav_etag,
+                created: false,
+                ics_bytes: 0,
+                warnings: Vec::new(),
+            },
+        });
+    }
+
+    client
+        .delete_event(href, record.caldav_etag.as_deref(), force)
+        .await
+        .map_err(map_error)?;
+    state
+        .store
+        .update_calendar_event_caldav(&record.account_id, message_id, None, None)
+        .await?;
+
+    Ok(ResponseData::CalDavWrite {
+        result: CalDavWriteData {
+            message_id: message_id.clone(),
+            action: "delete".to_string(),
+            dry_run: false,
+            uid: record.uid,
+            title: record.title,
+            stage: record.stage,
+            source_kind: record.source_kind,
+            target_url: target.to_string(),
+            href: None,
+            etag: None,
+            created: false,
+            ics_bytes: 0,
+            warnings: Vec::new(),
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mxr_core::id::{AccountId, ThreadId};
+
+    fn sample_event(source_kind: &str, stage: &str) -> CalendarEventRecord {
+        CalendarEventRecord {
+            id: "cal-ev:msg-1".into(),
+            account_id: AccountId::new(),
+            message_id: MessageId::new(),
+            thread_id: ThreadId::new(),
+            source_kind: source_kind.into(),
+            event_kind: "meeting".into(),
+            stage: stage.into(),
+            title: "Design review".into(),
+            starts_at_utc: None,
+            ends_at_utc: None,
+            starts_at_text: None,
+            ends_at_text: None,
+            tzid: None,
+            all_day: false,
+            location_or_url: None,
+            organizer: None,
+            confirmation_ref: None,
+            needs_rsvp: false,
+            confidence: 0.9,
+            uid: "uid-1@example.com".into(),
+            input_fingerprint: String::new(),
+            model: None,
+            caldav_href: None,
+            caldav_etag: None,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn confirmed_ics_event_has_no_push_warnings() {
+        let warnings = push_warnings(&sample_event("ics", "confirmed"));
+        assert!(warnings.is_empty());
+    }
+
+    #[test]
+    fn classified_proposed_event_warns_about_source_and_stage() {
+        let warnings = push_warnings(&sample_event("classified", "proposed"));
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("email wording"));
+        assert!(warnings[1].contains("not yet confirmed"));
+    }
+
+    #[test]
+    fn cancelled_event_warns_to_remove_instead() {
+        let warnings = push_warnings(&sample_event("ics", "cancelled"));
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("cancelled"));
+    }
+
+    #[test]
+    fn conflict_maps_to_conflict_error_code() {
+        let response = map_error(CalDavError::Conflict).into_response();
+        assert!(matches!(
+            response,
+            mxr_protocol::Response::Error { code, .. } if code == "conflict"
+        ));
+    }
+
+    #[test]
+    fn caldav_connect_preview_push_conflict_delete_and_disconnect() {
+        use base64::Engine as _;
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        const PASSWORD: &str = "caldav-test-secret-xyz";
+        let dir = tempfile::tempdir().expect("temp dir");
+        let config_dir = dir.path().join("config");
+        std::fs::create_dir_all(&config_dir).expect("config dir");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .expect("runtime");
+
+        temp_env::with_vars(
+            [
+                ("MXR_CONFIG_DIR", Some(config_dir.as_os_str())),
+                ("MXR_DATA_DIR", Some(dir.path().join("data").as_os_str())),
+                (
+                    "MXR_SOCKET_PATH",
+                    Some(dir.path().join("mxr.sock").as_os_str()),
+                ),
+                (
+                    "MXR_SECRETS_PATH",
+                    Some(config_dir.join("secrets.toml").as_os_str()),
+                ),
+                ("MXR_INSTANCE", Some("mxr".as_ref())),
+                ("MXR_KEYCHAIN", Some("off".as_ref())),
+            ],
+            || {
+                runtime.block_on(async {
+                    let (state, _) = AppState::in_memory_with_fake().await.expect("state");
+                    let account_id = state.default_account_id();
+                    let msg_id = MessageId::new();
+                    let thread_id = ThreadId::new();
+                    state
+                        .store
+                        .upsert_envelope(&mxr_core::types::Envelope {
+                            id: msg_id.clone(),
+                            account_id: account_id.clone(),
+                            provider_id: "caldav-e2e-1".into(),
+                            thread_id: thread_id.clone(),
+                            message_id_header: None,
+                            in_reply_to: None,
+                            references: Vec::new(),
+                            from: mxr_core::types::Address {
+                                name: Some("Alice".into()),
+                                email: "alice@example.com".into(),
+                            },
+                            to: vec![mxr_core::types::Address {
+                                name: None,
+                                email: "bk@example.com".into(),
+                            }],
+                            cc: Vec::new(),
+                            bcc: Vec::new(),
+                            subject: "Design review".into(),
+                            date: Utc::now(),
+                            flags: mxr_core::types::MessageFlags::empty(),
+                            snippet: String::new(),
+                            has_attachments: false,
+                            size_bytes: 100,
+                            unsubscribe: mxr_core::types::UnsubscribeMethod::None,
+                            link_count: 0,
+                            body_word_count: 10,
+                            label_provider_ids: Vec::new(),
+                            keywords: std::collections::BTreeSet::new(),
+                        })
+                        .await
+                        .expect("upsert envelope");
+                    let mut event = sample_event("classified", "proposed");
+                    event.account_id = account_id;
+                    event.message_id = msg_id.clone();
+                    event.thread_id = thread_id;
+                    event.starts_at_utc =
+                        Some(chrono::DateTime::from_timestamp(1_800_000_000, 0).expect("ts"));
+                    event.ends_at_utc =
+                        Some(chrono::DateTime::from_timestamp(1_800_003_600, 0).expect("ts"));
+                    event.uid = "e2e-uid@mxr.local".into();
+                    state
+                        .store
+                        .upsert_calendar_event(&event)
+                        .await
+                        .expect("upsert event");
+
+                    let err = push_event(&state, &msg_id, true, false)
+                        .await
+                        .expect_err("must require connection");
+                    assert!(err.to_string().contains("not connected"), "{err}");
+
+                    let server = MockServer::start().await;
+                    let valid_auth = format!(
+                        "Basic {}",
+                        base64::engine::general_purpose::STANDARD
+                            .encode(format!("bk@example.com:{PASSWORD}"))
+                    );
+                    Mock::given(method("OPTIONS"))
+                        .and(path("/dav/work/"))
+                        .and(header("authorization", valid_auth.as_str()))
+                        .respond_with(
+                            ResponseTemplate::new(200)
+                                .insert_header("DAV", "1, 2, calendar-access"),
+                        )
+                        .with_priority(1)
+                        .mount(&server)
+                        .await;
+                    Mock::given(method("OPTIONS"))
+                        .and(path("/dav/work/"))
+                        .respond_with(ResponseTemplate::new(401))
+                        .with_priority(2)
+                        .mount(&server)
+                        .await;
+
+                    let bad = set_connection(
+                        &state,
+                        Some(&CalDavConnectionData {
+                            url: format!("{}/dav/work", server.uri()),
+                            username: "bk@example.com".into(),
+                            password: "wrong".into(),
+                        }),
+                    )
+                    .await
+                    .expect_err("bad password rejected");
+                    assert!(bad.to_string().contains("rejected credentials"), "{bad}");
+                    assert!(state.config_snapshot().calendar.caldav_url.is_none());
+
+                    let ResponseData::CalDavStatus { status: connected } = set_connection(
+                        &state,
+                        Some(&CalDavConnectionData {
+                            url: format!("{}/dav/work", server.uri()),
+                            username: "bk@example.com".into(),
+                            password: PASSWORD.into(),
+                        }),
+                    )
+                    .await
+                    .expect("connect") else {
+                        panic!("expected CalDavStatus");
+                    };
+                    assert!(connected.connected);
+                    assert_eq!(connected.synced_events, 0);
+                    let config_text =
+                        std::fs::read_to_string(mxr_config::config_file_path()).unwrap_or_default();
+                    assert!(!config_text.contains(PASSWORD));
+
+                    let ResponseData::CalDavWrite { result: preview } =
+                        push_event(&state, &msg_id, true, false)
+                            .await
+                            .expect("dry run push")
+                    else {
+                        panic!("expected CalDavWrite");
+                    };
+                    assert!(preview.dry_run);
+                    assert_eq!(preview.action, "create");
+                    assert_eq!(preview.warnings.len(), 2);
+
+                    let expected_path = "/dav/work/e2e-uid@mxr.local.ics";
+                    Mock::given(method("PUT"))
+                        .and(path(expected_path))
+                        .and(header("authorization", valid_auth.as_str()))
+                        .and(header("if-none-match", "*"))
+                        .respond_with(ResponseTemplate::new(201).insert_header("ETag", "\"v1\""))
+                        .expect(1)
+                        .mount(&server)
+                        .await;
+
+                    let ResponseData::CalDavWrite { result: created } =
+                        push_event(&state, &msg_id, false, false)
+                            .await
+                            .expect("create push")
+                    else {
+                        panic!("expected CalDavWrite");
+                    };
+                    assert!(!created.dry_run);
+                    assert!(created.created);
+                    assert_eq!(created.etag.as_deref(), Some("\"v1\""));
+
+                    let ResponseData::CalDavStatus { status: after_push } =
+                        super::status(&state).await.expect("status after push")
+                    else {
+                        panic!("expected CalDavStatus");
+                    };
+                    assert_eq!(after_push.synced_events, 1);
+
+                    Mock::given(method("PUT"))
+                        .and(path(expected_path))
+                        .and(header("if-match", "\"v1\""))
+                        .respond_with(ResponseTemplate::new(412))
+                        .expect(1)
+                        .mount(&server)
+                        .await;
+
+                    let conflict = push_event(&state, &msg_id, false, false)
+                        .await
+                        .expect_err("etag conflict");
+                    assert!(matches!(
+                        conflict.into_response(),
+                        mxr_protocol::Response::Error { code, .. } if code == "conflict"
+                    ));
+
+                    Mock::given(method("DELETE"))
+                        .and(path(expected_path))
+                        .and(header("if-match", "\"v1\""))
+                        .respond_with(ResponseTemplate::new(204))
+                        .expect(1)
+                        .mount(&server)
+                        .await;
+
+                    let ResponseData::CalDavWrite { result: deleted } =
+                        delete_event(&state, &msg_id, false, false)
+                            .await
+                            .expect("delete event")
+                    else {
+                        panic!("expected CalDavWrite");
+                    };
+                    assert_eq!(deleted.action, "delete");
+                    assert!(deleted.href.is_none());
+
+                    let ResponseData::CalDavStatus { status } =
+                        set_connection(&state, None).await.expect("disconnect")
+                    else {
+                        panic!("expected CalDavStatus");
+                    };
+                    assert!(!status.connected);
+                    assert_eq!(status.synced_events, 0);
+                });
+            },
+        );
+        let secrets = std::fs::read_to_string(config_dir.join("secrets.toml")).unwrap_or_default();
+        assert!(!secrets.contains(PASSWORD));
+    }
+}

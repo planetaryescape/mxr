@@ -71,6 +71,9 @@ pub fn classify_request(req: &Request) -> RequestClass {
         | Request::ListInvites { .. }
         | Request::ListCalendarEvents { .. }
         | Request::ExportCalendarIcs { .. }
+        | Request::GetCalDavStatus
+        | Request::PushCalendarEventCalDav { dry_run: true, .. }
+        | Request::DeleteCalendarEventCalDav { dry_run: true, .. }
         | Request::PrepareInviteResponse { .. }
         | Request::ListBodies { .. }
         | Request::GetThread { .. }
@@ -443,6 +446,9 @@ pub fn classify_request(req: &Request) -> RequestClass {
         | Request::RemoveHighlight { dry_run: false, .. }
         | Request::SetReadingSource { .. }
         | Request::SetMarginaliaConnection { .. }
+        | Request::SetCalDavConnection { .. }
+        | Request::PushCalendarEventCalDav { dry_run: false, .. }
+        | Request::DeleteCalendarEventCalDav { dry_run: false, .. }
         | Request::SyncMarginaliaHighlights { .. }
         | Request::DeleteAssistantConversation { dry_run: false, .. }
         | Request::SetAssistantAutoApprove { .. }

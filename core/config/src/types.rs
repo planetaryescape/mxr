@@ -39,6 +39,7 @@ pub struct MxrConfig {
     pub updates: UpdatesConfig,
     #[serde(alias = "newsletters")]
     pub reading: ReadingConfig,
+    pub calendar: CalendarConfig,
     pub safety: SafetyConfig,
     pub screener: ScreenerConfig,
     pub reminders: RemindersConfig,
@@ -271,6 +272,15 @@ impl Default for ReadingConfig {
             marginalia_url: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CalendarConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caldav_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub caldav_username: Option<String>,
 }
 
 /// Pre-send safety tuning (`[safety]`). Mirrors `mxr_safety::SafetyConfig`;

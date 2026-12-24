@@ -72,6 +72,31 @@ operations! {
         types::Reply::CalendarIcs { ics, filename } => replies::CalendarIcs { ics, filename },
     }
 
+    GetCalDavStatus {
+    } -> types::CalDavStatusData {
+        types::Reply::CalDavStatus { status } => status,
+    }
+
+    SetCalDavConnection {
+        optional { connection: types::CalDavConnectionData }
+    } -> types::CalDavStatusData {
+        types::Reply::CalDavStatus { status } => status,
+    }
+
+    PushCalendarEventCalDav {
+        required { message_id: types::MessageId }
+        default { dry_run: bool = false, force: bool = false }
+    } -> types::CalDavWriteData {
+        types::Reply::CalDavWrite { result } => result,
+    }
+
+    DeleteCalendarEventCalDav {
+        required { message_id: types::MessageId }
+        default { dry_run: bool = false, force: bool = false }
+    } -> types::CalDavWriteData {
+        types::Reply::CalDavWrite { result } => result,
+    }
+
     BackfillCalendarInvites {
         optional { account_id: types::AccountId }
     } -> replies::CalendarInviteBackfill {

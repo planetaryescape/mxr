@@ -54,7 +54,9 @@ use utoipa::{
         admin_activity_redact, admin_activity_prune, admin_activity_pause, admin_activity_resume,
         admin_activity_saved_list, admin_activity_saved_upsert, admin_activity_saved_get, admin_activity_saved_delete,
         mail_mailbox, mail_search, mail_triage, mail_search_groups, mail_thread, mail_thread_export,
-        mail_invites, mail_calendar_events, mail_calendar_event_ics, mail_deliveries, mail_delivery_get, mail_deliveries_scan,
+        mail_invites, mail_calendar_events, mail_calendar_event_ics,
+        mail_caldav_status, mail_caldav_connection, mail_calendar_event_caldav_push, mail_calendar_event_caldav_delete,
+        mail_deliveries, mail_delivery_get, mail_deliveries_scan,
         mail_delivery_resolve, mail_delivery_dismiss, mail_delivery_reopen,
         archive_workspace, archive_preview, archive_submit, archive_query,
         crate::selection_routes::preview_selection, crate::selection_routes::start_selection,
@@ -230,7 +232,14 @@ use utoipa::{
         InvitesResponse,
         CalendarEventsResponse,
         CalendarIcsResponse,
+        CalDavConnectionBody,
+        CalDavWriteBody,
+        CalDavStatusResponse,
+        CalDavWriteResponse,
         mxr_protocol::CalendarEventData,
+        mxr_protocol::CalDavConnectionData,
+        mxr_protocol::CalDavStatusData,
+        mxr_protocol::CalDavWriteData,
         DeliveryScanResponse,
         SearchGroupsResponse,
         DraftsListResponse,
@@ -880,6 +889,40 @@ fn mail_calendar_events() {}
               (status = 404, description = "Calendar event not found")))]
 #[allow(dead_code)]
 fn mail_calendar_event_ics() {}
+
+#[utoipa::path(get, path = "/api/v1/mail/caldav", summary = "Check whether opt-in CalDAV calendar write-back is connected",
+    responses((status = 200, description = "CalDAV connection status", body = CalDavStatusResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn mail_caldav_status() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/caldav", summary = "Connect an opt-in CalDAV calendar collection (verified first) or disconnect with null",
+    request_body = CalDavConnectionBody,
+    responses((status = 200, description = "Updated CalDAV connection status", body = CalDavStatusResponse),
+              (status = 401, description = "Missing or invalid bridge token"),
+              (status = 422, description = "Invalid CalDAV URL or credentials")))]
+#[allow(dead_code)]
+fn mail_caldav_connection() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/events/{message_id}/caldav/push", summary = "Preview or push a detected calendar event to the configured CalDAV calendar",
+    params(("message_id" = String, Path)),
+    request_body(content = Option<CalDavWriteBody>, description = "Optional dry_run and force flags"),
+    responses((status = 200, description = "CalDAV push preview or write receipt", body = CalDavWriteResponse),
+              (status = 401, description = "Missing or invalid bridge token"),
+              (status = 404, description = "Calendar event not found"),
+              (status = 409, description = "CalDAV ETag conflict; retry with force to overwrite")))]
+#[allow(dead_code)]
+fn mail_calendar_event_caldav_push() {}
+
+#[utoipa::path(post, path = "/api/v1/mail/events/{message_id}/caldav/delete", summary = "Preview or delete a previously pushed calendar event from the configured CalDAV calendar",
+    params(("message_id" = String, Path)),
+    request_body(content = Option<CalDavWriteBody>, description = "Optional dry_run and force flags"),
+    responses((status = 200, description = "CalDAV delete preview or receipt", body = CalDavWriteResponse),
+              (status = 401, description = "Missing or invalid bridge token"),
+              (status = 404, description = "Calendar event not found"),
+              (status = 409, description = "CalDAV ETag conflict; retry with force to delete")))]
+#[allow(dead_code)]
+fn mail_calendar_event_caldav_delete() {}
 
 #[utoipa::path(get, path = "/api/v1/mail/deliveries", summary = "List tracked deliveries",
     params(

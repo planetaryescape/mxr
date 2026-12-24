@@ -4018,6 +4018,58 @@ pub enum InvitesAction {
         #[arg(long)]
         format: Option<OutputFormat>,
     },
+    /// Opt-in CalDAV calendar write-back (status, connect, disconnect, push, delete)
+    Caldav {
+        #[command(subcommand)]
+        action: CalDavAction,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum CalDavAction {
+    /// Show whether opt-in CalDAV calendar write-back is connected
+    Status {
+        #[arg(long)]
+        format: Option<OutputFormat>,
+    },
+    /// Connect a CalDAV calendar collection URL (prompts for password or reads stdin)
+    Connect {
+        #[arg(long)]
+        url: String,
+        #[arg(long)]
+        username: String,
+        #[arg(long)]
+        format: Option<OutputFormat>,
+    },
+    /// Disconnect CalDAV write-back and remove the stored password
+    Disconnect {
+        #[arg(long)]
+        format: Option<OutputFormat>,
+    },
+    /// Push a detected calendar event to the configured CalDAV calendar
+    Push {
+        message_id: String,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        format: Option<OutputFormat>,
+    },
+    /// Delete a previously pushed calendar event from the configured CalDAV calendar
+    Delete {
+        message_id: String,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        force: bool,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        format: Option<OutputFormat>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]

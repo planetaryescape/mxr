@@ -450,6 +450,27 @@ fn help_cases() -> &'static [(&'static str, &'static [&'static str])] {
         ),
         ("cli_help_invites_events", &["invites", "events", "--help"]),
         ("cli_help_invites_ics", &["invites", "ics", "--help"]),
+        ("cli_help_invites_caldav", &["invites", "caldav", "--help"]),
+        (
+            "cli_help_invites_caldav_status",
+            &["invites", "caldav", "status", "--help"],
+        ),
+        (
+            "cli_help_invites_caldav_connect",
+            &["invites", "caldav", "connect", "--help"],
+        ),
+        (
+            "cli_help_invites_caldav_disconnect",
+            &["invites", "caldav", "disconnect", "--help"],
+        ),
+        (
+            "cli_help_invites_caldav_push",
+            &["invites", "caldav", "push", "--help"],
+        ),
+        (
+            "cli_help_invites_caldav_delete",
+            &["invites", "caldav", "delete", "--help"],
+        ),
         ("cli_help_archive", &["archive", "--help"]),
         (
             "cli_help_archive_operation",

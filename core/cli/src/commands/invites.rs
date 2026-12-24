@@ -5,8 +5,9 @@ use crate::commands::{ensure_message_account, expect_response, resolve_optional_
 use crate::ipc_client::IpcClient;
 use crate::output::{jsonl, resolve_format, terminal_block, terminal_text};
 use mxr_protocol::{
-    CalendarEventData, CalendarInviteActionData, CalendarInviteData, CalendarInviteResponsePreview,
-    Request, Response, ResponseData,
+    CalDavConnectionData, CalDavStatusData, CalDavWriteData, CalendarEventData,
+    CalendarInviteActionData, CalendarInviteData, CalendarInviteResponsePreview, Request, Response,
+    ResponseData,
 };
 use std::io::IsTerminal;
 
@@ -496,6 +497,215 @@ fn print_events(events: &[CalendarEventData], format: OutputFormat) -> anyhow::R
                 }
                 if let Some(ref_code) = ev.confirmation_ref.as_deref() {
                     println!("Reference: {}", terminal_text(ref_code));
+                }
+                if let Some(href) = ev.caldav_href.as_deref() {
+                    println!("CalDAV: {}", terminal_text(href));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read_caldav_password() -> anyhow::Result<String> {
+    let password = if std::io::stdin().is_terminal() {
+        inquire::Password::new("CalDAV password or app password:")
+            .without_confirmation()
+            .prompt()?
+    } else {
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        line
+    };
+    let password = password.trim().to_string();
+    if password.is_empty() {
+        anyhow::bail!("no CalDAV password provided");
+    }
+    Ok(password)
+}
+
+pub async fn caldav_status(format: Option<OutputFormat>) -> anyhow::Result<()> {
+    let mut client = IpcClient::connect().await?;
+    let resp = client.request(Request::GetCalDavStatus).await?;
+    let status = expect_response(resp, |response| match response {
+        Response::Ok {
+            data: ResponseData::CalDavStatus { status },
+        } => Some(status),
+        _ => None,
+    })?;
+    print_caldav_status(&status, resolve_format(format))
+}
+
+pub async fn caldav_connect(
+    url: String,
+    username: String,
+    format: Option<OutputFormat>,
+) -> anyhow::Result<()> {
+    let password = read_caldav_password()?;
+    let mut client = IpcClient::connect().await?;
+    let resp = client
+        .request(Request::SetCalDavConnection {
+            connection: Some(CalDavConnectionData {
+                url,
+                username,
+                password,
+            }),
+        })
+        .await?;
+    let status = expect_response(resp, |response| match response {
+        Response::Ok {
+            data: ResponseData::CalDavStatus { status },
+        } => Some(status),
+        _ => None,
+    })?;
+    print_caldav_status(&status, resolve_format(format))
+}
+
+pub async fn caldav_disconnect(format: Option<OutputFormat>) -> anyhow::Result<()> {
+    let mut client = IpcClient::connect().await?;
+    let resp = client
+        .request(Request::SetCalDavConnection { connection: None })
+        .await?;
+    let status = expect_response(resp, |response| match response {
+        Response::Ok {
+            data: ResponseData::CalDavStatus { status },
+        } => Some(status),
+        _ => None,
+    })?;
+    print_caldav_status(&status, resolve_format(format))
+}
+
+pub async fn caldav_push(
+    message_id: String,
+    dry_run: bool,
+    force: bool,
+    account: Option<String>,
+    format: Option<OutputFormat>,
+) -> anyhow::Result<()> {
+    let mut client = IpcClient::connect().await?;
+    let message_id = parse_message_id(&message_id)?;
+    let account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
+    ensure_message_account(&mut client, &message_id, account_id.as_ref()).await?;
+    let resp = client
+        .request(Request::PushCalendarEventCalDav {
+            message_id,
+            dry_run,
+            force,
+        })
+        .await?;
+    let result = expect_response(resp, |response| match response {
+        Response::Ok {
+            data: ResponseData::CalDavWrite { result },
+        } => Some(result),
+        _ => None,
+    })?;
+    print_caldav_write(&result, resolve_format(format))
+}
+
+pub async fn caldav_delete(
+    message_id: String,
+    dry_run: bool,
+    force: bool,
+    account: Option<String>,
+    format: Option<OutputFormat>,
+) -> anyhow::Result<()> {
+    let mut client = IpcClient::connect().await?;
+    let message_id = parse_message_id(&message_id)?;
+    let account_id = resolve_optional_account(&mut client, account.as_deref()).await?;
+    ensure_message_account(&mut client, &message_id, account_id.as_ref()).await?;
+    let resp = client
+        .request(Request::DeleteCalendarEventCalDav {
+            message_id,
+            dry_run,
+            force,
+        })
+        .await?;
+    let result = expect_response(resp, |response| match response {
+        Response::Ok {
+            data: ResponseData::CalDavWrite { result },
+        } => Some(result),
+        _ => None,
+    })?;
+    print_caldav_write(&result, resolve_format(format))
+}
+
+fn print_caldav_status(status: &CalDavStatusData, format: OutputFormat) -> anyhow::Result<()> {
+    match format {
+        OutputFormat::Json => println!("{}", serde_json::to_string_pretty(status)?),
+        OutputFormat::Jsonl => println!("{}", serde_json::to_string(status)?),
+        OutputFormat::Csv => {
+            let mut writer = csv::Writer::from_writer(Vec::new());
+            writer.write_record(["connected", "url", "username", "synced_events"])?;
+            writer.write_record([
+                status.connected.to_string(),
+                status.url.clone().unwrap_or_default(),
+                status.username.clone().unwrap_or_default(),
+                status.synced_events.to_string(),
+            ])?;
+            print!("{}", String::from_utf8(writer.into_inner()?)?);
+        }
+        OutputFormat::Ids => println!("{}", status.url.as_deref().unwrap_or("")),
+        OutputFormat::Table => {
+            if status.connected {
+                println!(
+                    "CalDAV connected: {} ({}) · {} synced event(s)",
+                    terminal_text(status.url.as_deref().unwrap_or("")),
+                    terminal_text(status.username.as_deref().unwrap_or("")),
+                    status.synced_events
+                );
+            } else {
+                println!(
+                    "CalDAV is not connected. Run `mxr invites caldav connect --url <URL> --username <USER>` to opt in."
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+fn print_caldav_write(result: &CalDavWriteData, format: OutputFormat) -> anyhow::Result<()> {
+    match format {
+        OutputFormat::Json => println!("{}", serde_json::to_string_pretty(result)?),
+        OutputFormat::Jsonl => println!("{}", serde_json::to_string(result)?),
+        OutputFormat::Csv => {
+            let mut writer = csv::Writer::from_writer(Vec::new());
+            writer.write_record([
+                "message_id",
+                "action",
+                "dry_run",
+                "uid",
+                "target_url",
+                "etag",
+            ])?;
+            writer.write_record([
+                result.message_id.to_string(),
+                result.action.clone(),
+                result.dry_run.to_string(),
+                result.uid.clone(),
+                result.target_url.clone(),
+                result.etag.clone().unwrap_or_default(),
+            ])?;
+            print!("{}", String::from_utf8(writer.into_inner()?)?);
+        }
+        OutputFormat::Ids => println!("{}", result.href.as_deref().unwrap_or(&result.target_url)),
+        OutputFormat::Table => {
+            let prefix = if result.dry_run { "Dry run" } else { "CalDAV" };
+            println!(
+                "{prefix} ({}): {} [{} / {}]",
+                terminal_text(&result.action),
+                terminal_text(&result.title),
+                terminal_text(&result.source_kind),
+                terminal_text(&result.stage)
+            );
+            println!("Target: {}", terminal_text(&result.target_url));
+            println!("UID: {}", terminal_text(&result.uid));
+            if let Some(etag) = result.etag.as_deref() {
+                println!("ETag: {}", terminal_text(etag));
+            }
+            if !result.warnings.is_empty() {
+                println!("Warnings:");
+                for warning in &result.warnings {
+                    println!("  - {}", terminal_text(warning));
                 }
             }
         }

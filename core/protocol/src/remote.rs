@@ -432,6 +432,9 @@ pub fn remote_read_allowed(request: &crate::Request) -> bool {
             | crate::Request::ListInvites { .. }
             | crate::Request::ListCalendarEvents { .. }
             | crate::Request::ExportCalendarIcs { .. }
+            | crate::Request::GetCalDavStatus
+            | crate::Request::PushCalendarEventCalDav { dry_run: true, .. }
+            | crate::Request::DeleteCalendarEventCalDav { dry_run: true, .. }
             | crate::Request::ListCategories { .. }
             | crate::Request::ListCategoryMessages { .. }
             | crate::Request::GetCategoryMemberships { .. }
@@ -531,6 +534,8 @@ pub fn remote_send_allowed(request: &crate::Request) -> bool {
         request,
         crate::Request::PrepareForward { .. }
             | crate::Request::RespondInvite { .. }
+            | crate::Request::PushCalendarEventCalDav { .. }
+            | crate::Request::DeleteCalendarEventCalDav { .. }
             | crate::Request::PrepareInviteResponse { .. }
             | crate::Request::MarkInviteAnswered { .. }
             | crate::Request::ScheduleSend { .. }

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.385](https://github.com/planetaryescape/mxr/compare/v0.6.384...v0.6.385) (2026-12-24)
+
+
+### Features
+
+* **blood-todos:** replace Liquid Glass with solid surfaces ([#1447](https://github.com/planetaryescape/mxr/issues/1447)) ([b426062](https://github.com/planetaryescape/mxr/commit/b426062a0ca1f212e62a586038ffc4661f2a9dbb))
+
 ## [0.6.384](https://github.com/planetaryescape/mxr/compare/v0.6.383...v0.6.384) (2026-12-24)
 
 

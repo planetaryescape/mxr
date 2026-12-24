@@ -1,0 +1,18 @@
+namespace todos_shared
+
+@derive(Copy, Eq)
+pub struct LauncherFocus {
+    pub main: u64
+    pub launcher: u64
+    pub foreground: u64
+}
+
+pub fn LauncherFocus.opened_over(f: LauncherFocus) -> u64 {
+    if f.foreground == 0u64 || f.foreground == f.launcher { f.main } else { f.foreground }
+}
+
+pub fn LauncherFocus.close_target(f: LauncherFocus, opened_over: u64, raise_main: bool) -> u64 {
+    if raise_main { return f.main }
+    if f.foreground != f.launcher { return 0u64 }
+    if opened_over == 0u64 { f.main } else { opened_over }
+}

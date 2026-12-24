@@ -617,6 +617,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             } else {
                 s.launcher_open = true
                 s.launcher_focus_pending = true
+                s.raise_main_pending = false
                 s.overlay = .None
                 s.email_modal_open = false
                 cmds.focus(ui.Id.none())
@@ -651,6 +652,7 @@ pub fn on_mut(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .OpenMainWindow => {
             s.main_open = true
             s.launcher_open = false
+            s.raise_main_pending = true
             s.overlay = .None
             s.emit_feedback(.Tab)
         }

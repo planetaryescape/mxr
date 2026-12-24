@@ -341,7 +341,7 @@ priv fn draw_compact_nav(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palett
             draw_button(mut v, "cmd", "Menu", .Quiet, .Hug, true, p, .OpenCommandPalette)
             draw_button(mut v, "settings", "Settings", .Quiet, .Hug, true, p, .OpenSettings)
         } else {
-            draw_button(mut v, "cmd", "⌘K", .Quiet, .Hug, true, p, .OpenCommandPalette)
+            draw_button(mut v, "cmd", if s.is_macos { "⌘K" } else { "Ctrl+K" }, .Quiet, .Hug, true, p, .OpenCommandPalette)
             draw_button(mut v, "settings", "Settings", .Quiet, .Hug, true, p, .OpenSettings)
             draw_button(mut v, "theme", if s.dark_mode { "Light" } else { "Dark" }, .Quiet, .Hug, true, p, .ToggleTheme)
             let syncing = s.loading && s.important_loading
@@ -562,9 +562,11 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
     let pad = ui.Insets.xy(20.0, 8.0)
     draw_divider(mut v, "foot_rule", p)
     v.row("footer", ui.Box { w: .Fill, align: .Center, gap: 14.0, pad }) { mut v =>
+        let scroll_k = if s.is_macos { "⌃D/⌃U" } else { "Ctrl+D/U" }
+        let shift_d = if s.is_macos { "⇧D" } else { "Shift+D" }
         if s.view is .Important {
             draw_key_hint(mut v, "J/K", "Nav", p)
-            if full { draw_key_hint(mut v, "⌃D/⌃U", "Scroll pane", p) }
+            if full { draw_key_hint(mut v, scroll_k, "Scroll pane", p) }
             draw_key_hint(mut v, "F", "Format", p)
             draw_key_hint(mut v, "E", "Archive", p)
             draw_key_hint(mut v, "A", "Add to-do", p)
@@ -574,12 +576,12 @@ priv fn draw_footer(mut v: ui.View<Msg>, s: AppState, width: f32, p: Palette) {
             if full { draw_key_hint(mut v, "#", "Trash", p) }
         } else {
             draw_key_hint(mut v, "H/J/K/L", "Nav", p)
-            if full { draw_key_hint(mut v, "⌃D/⌃U", "Scroll pane", p) }
+            if full { draw_key_hint(mut v, scroll_k, "Scroll pane", p) }
             if s.inspector_tab == 1 {
                 draw_key_hint(mut v, "F", "Format", p)
             }
             draw_key_hint(mut v, "E", "Done", p)
-            draw_key_hint(mut v, "⇧D", "Deadline", p)
+            draw_key_hint(mut v, shift_d, "Deadline", p)
             if full { draw_key_hint(mut v, "V/M/D/W", "Snooze", p) }
             if full { draw_key_hint(mut v, ",", "Edit", p) }
             if full { draw_key_hint(mut v, "/", "Search", p) }

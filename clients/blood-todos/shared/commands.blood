@@ -50,6 +50,8 @@ priv fn push_cmd(mut out: Vec<CommandEntry>, needle: str, move entry: CommandEnt
 pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
     let needle = ascii_lower(s.cmd_query.trim())
     let out: Vec<CommandEntry> = []
+    let mod_p = if s.is_macos { "⌘" } else { "Ctrl+" }
+    let shift_p = if s.is_macos { "⇧" } else { "Shift+" }
     if s.view is .Todos {
         if s.selected_item_index() is .Some(idx) {
             let item = s.effective_todo(s.runway.items[idx])
@@ -63,7 +65,7 @@ pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
                 push_cmd(mut out, needle, CommandEntry { label: "Snooze until next week", detail: item.title.clone(), shortcut: "W", msg: .QuickSnooze { when: "next week" } })
                 push_cmd(mut out, needle, CommandEntry { label: "Clear snooze date", detail: "Return to mxr's computed date", shortcut: "", msg: .ClearSelectedSnooze })
             }
-            push_cmd(mut out, needle, CommandEntry { label: "Set or edit deadline…", detail: "Pick a date or type e.g. fri, 15 jan", shortcut: "⇧D", msg: .OpenDeadlinePicker })
+            push_cmd(mut out, needle, CommandEntry { label: "Set or edit deadline…", detail: "Pick a date or type e.g. fri, 15 jan", shortcut: "${shift_p}D", msg: .OpenDeadlinePicker })
             push_cmd(mut out, needle, CommandEntry { label: "Set deadline: Today", detail: item.title.clone(), shortcut: "", msg: .SetSelectedDeadline { due: "today" } })
             push_cmd(mut out, needle, CommandEntry { label: "Set deadline: Tomorrow", detail: item.title.clone(), shortcut: "", msg: .SetSelectedDeadline { due: "tomorrow" } })
             push_cmd(mut out, needle, CommandEntry { label: "Set deadline: This Friday", detail: item.title.clone(), shortcut: "", msg: .SetSelectedDeadline { due: "fri" } })
@@ -82,7 +84,7 @@ pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
         let unread = s.is_email_unread(item)
         let starred = s.is_email_starred(item)
         push_cmd(mut out, needle, CommandEntry { label: "Archive email", detail: item.subject.clone(), shortcut: "E", msg: .ArchiveSelectedEmail })
-        push_cmd(mut out, needle, CommandEntry { label: "Mark read and archive", detail: item.subject.clone(), shortcut: "⇧E", msg: .ReadArchiveSelectedEmail })
+        push_cmd(mut out, needle, CommandEntry { label: "Mark read and archive", detail: item.subject.clone(), shortcut: "${shift_p}E", msg: .ReadArchiveSelectedEmail })
         push_cmd(mut out, needle, CommandEntry { label: "Add to to-dos…", detail: "Create a to-do from this email", shortcut: "A", msg: .OpenAddTodoSheet })
         push_cmd(mut out, needle, CommandEntry { label: if unread { "Mark as read" } else { "Mark as unread" }, detail: item.subject.clone(), shortcut: "U", msg: .ToggleSelectedEmailRead })
         push_cmd(mut out, needle, CommandEntry { label: if starred { "Remove star" } else { "Star email" }, detail: item.subject.clone(), shortcut: "S", msg: .ToggleSelectedEmailStar })
@@ -113,13 +115,13 @@ pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
         push_cmd(mut out, needle, CommandEntry { label: "Extract payment details", detail: "Read bank details and reference from email and PDFs", shortcut: "P", msg: .ExtractSelectedPaymentDetails })
     }
     if s.payment_cache.get_view(s.selected_id) is .Some(pd) && !pd.fields.is_empty() {
-        push_cmd(mut out, needle, CommandEntry { label: "Copy all payment details", detail: "Copy bank details, reference, and source notes", shortcut: "⇧P", msg: .CopyAllPaymentDetails })
+        push_cmd(mut out, needle, CommandEntry { label: "Copy all payment details", detail: "Copy bank details, reference, and source notes", shortcut: "${shift_p}P", msg: .CopyAllPaymentDetails })
     }
     let active_email_key = if s.view is .Important { s.selected_important_id.clone() } else { s.selected_id.clone() }
     if s.email_cache.get_view(active_email_key) is .Some(doc) {
         push_cmd(mut out, needle, CommandEntry { label: "Cycle email format (Clean / Plain / HTML)", detail: "Currently ${s.email_render_mode.label()}", shortcut: "F", msg: .CycleEmailRenderMode })
         if !doc.html_body.is_empty() {
-            push_cmd(mut out, needle, CommandEntry { label: "Open HTML email preview", detail: "Render raw HTML in a sandboxed browser view", shortcut: "⇧F", msg: .OpenEmailHtmlBrowser })
+            push_cmd(mut out, needle, CommandEntry { label: "Open HTML email preview", detail: "Render raw HTML in a sandboxed browser view", shortcut: "${shift_p}F", msg: .OpenEmailHtmlBrowser })
         }
         let atts = visible_email_attachments(doc)
         for i in 0..atts.len() {
@@ -128,7 +130,7 @@ pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
             push_cmd(mut out, needle, CommandEntry {
                 label: "Open attachment: ${att.filename}"
                 detail: if sz.is_empty() { att.mime_type.clone() } else { "${att.mime_type} · ${sz}" }
-                shortcut: if i == 0 { "⇧O" } else { "" }
+                shortcut: if i == 0 { "${shift_p}O" } else { "" }
                 msg: .OpenAttachment {
                     message_id: doc.message_id.clone()
                     index: att.index
@@ -137,8 +139,6 @@ pub fn build_commands(s: AppState) -> Vec<CommandEntry> {
             })
         }
     }
-    let mod_p = if s.is_macos { "⌘" } else { "Ctrl+" }
-    let shift_p = if s.is_macos { "⇧" } else { "Shift+" }
     push_cmd(mut out, needle, CommandEntry { label: "Refresh from mxr", detail: "Sync to-dos and important emails", shortcut: "R", msg: .Refresh })
     push_cmd(mut out, needle, CommandEntry { label: if s.launcher_open { "Hide Quick Launcher" } else { "Open Quick Launcher" }, detail: "Floating quick triage window", shortcut: s.launcher_hotkey.format_display(s.is_macos), msg: .ToggleLauncher })
     push_cmd(mut out, needle, CommandEntry { label: "Open Settings…", detail: "Theme, sound, haptics, and quick launcher shortcut", shortcut: "${mod_p},", msg: .OpenSettings })
@@ -340,16 +340,16 @@ priv fn draw_shortcuts_body(mut v: ui.View<Msg>, s: AppState, sheet_w: f32, p: P
             draw_shortcut_row(mut v, "t1", "E", "Mark done or reopen", p)
             draw_shortcut_row(mut v, "t2", "V / M / D / W", "Snooze: evening, tomorrow, +3d, next wk", p)
             draw_shortcut_row(mut v, "t2b", "B", "Custom snooze picker", p)
-            draw_shortcut_row(mut v, "t2c", "⇧D", "Add or edit deadline", p)
+            draw_shortcut_row(mut v, "t2c", "${shift_p}D", "Add or edit deadline", p)
             draw_shortcut_row(mut v, "t3", ",", "Edit title, due, amount", p)
             draw_shortcut_row(mut v, "t4", "X", "Not a to-do / correct", p)
             draw_shortcut_row(mut v, "t5", "O / Space", "Read email / toggle pane", p)
-            draw_shortcut_row(mut v, "t6", "F / ⇧F", "Email format / Open HTML", p)
-            draw_shortcut_row(mut v, "t7", "⇧O", "Open email attachment", p)
-            draw_shortcut_row(mut v, "t8", "P / ⇧P", "Extract / copy all payment details", p)
+            draw_shortcut_row(mut v, "t6", "F / ${shift_p}F", "Email format / Open HTML", p)
+            draw_shortcut_row(mut v, "t7", "${shift_p}O", "Open email attachment", p)
+            draw_shortcut_row(mut v, "t8", "P / ${shift_p}P", "Extract / copy all payment details", p)
             draw_divider(mut v, "sep", p)
             draw_heading(mut v, "h_mail", "IMPORTANT EMAILS", p)
-            draw_shortcut_row(mut v, "m1", "E / ⇧E", "Archive / Read & archive", p)
+            draw_shortcut_row(mut v, "m1", "E / ${shift_p}E", "Archive / Read & archive", p)
             draw_shortcut_row(mut v, "m2", "A", "Add to to-dos", p)
             draw_shortcut_row(mut v, "m3", "U", "Mark read or unread", p)
             draw_shortcut_row(mut v, "m4", "S", "Star or unstar", p)
@@ -400,19 +400,20 @@ priv fn draw_snooze_picker_body(mut v: ui.View<Msg>, s: AppState, p: Palette) {
             v.field("snooze_custom", "Type a time (e.g. fri 9am, in 2h, next mon)…", s.snooze_custom, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
                 .SnoozeCustomChanged { text: move text }
             }
-            v.text("hint", "Type a date and press Enter, or press ⌘1–⌘4 for a preset.", sub_st)
+            let mod_p = if s.is_macos { "⌘" } else { "Ctrl+" }
+            v.text("hint", "Type a date and press Enter, or press ${mod_p}1–${mod_p}4 for a preset.", sub_st)
             if is_mail {
-                draw_picker_row(mut v, "p1", "This evening", "⌘1", false, p, .SnoozeSelectedEmail { until: "tonight" })
-                draw_picker_row(mut v, "p2", "Tomorrow 9am", "⌘2", false, p, .SnoozeSelectedEmail { until: "tomorrow 9am" })
-                draw_picker_row(mut v, "p3", "In 3 days", "⌘3", false, p, .SnoozeSelectedEmail { until: "in 3d" })
-                draw_picker_row(mut v, "p4", "Next week", "⌘4", false, p, .SnoozeSelectedEmail { until: "next week" })
+                draw_picker_row(mut v, "p1", "This evening", "${mod_p}1", false, p, .SnoozeSelectedEmail { until: "tonight" })
+                draw_picker_row(mut v, "p2", "Tomorrow 9am", "${mod_p}2", false, p, .SnoozeSelectedEmail { until: "tomorrow 9am" })
+                draw_picker_row(mut v, "p3", "In 3 days", "${mod_p}3", false, p, .SnoozeSelectedEmail { until: "in 3d" })
+                draw_picker_row(mut v, "p4", "Next week", "${mod_p}4", false, p, .SnoozeSelectedEmail { until: "next week" })
             } else {
-                draw_picker_row(mut v, "p1", "This evening", "⌘1", false, p, .SnoozeSelected { when: "tonight" })
-                draw_picker_row(mut v, "p2", "Tomorrow 9am", "⌘2", false, p, .SnoozeSelected { when: "tomorrow 9am" })
-                draw_picker_row(mut v, "p3", "In 3 days", "⌘3", false, p, .SnoozeSelected { when: "in 3d" })
-                draw_picker_row(mut v, "p4", "Next week", "⌘4", false, p, .SnoozeSelected { when: "next week" })
+                draw_picker_row(mut v, "p1", "This evening", "${mod_p}1", false, p, .SnoozeSelected { when: "tonight" })
+                draw_picker_row(mut v, "p2", "Tomorrow 9am", "${mod_p}2", false, p, .SnoozeSelected { when: "tomorrow 9am" })
+                draw_picker_row(mut v, "p3", "In 3 days", "${mod_p}3", false, p, .SnoozeSelected { when: "in 3d" })
+                draw_picker_row(mut v, "p4", "Next week", "${mod_p}4", false, p, .SnoozeSelected { when: "next week" })
                 draw_divider(mut v, "p_sep", p)
-                draw_picker_row(mut v, "p0", "Clear custom snooze", "⌘0", false, p, .ClearSelectedSnooze)
+                draw_picker_row(mut v, "p0", "Clear custom snooze", "${mod_p}0", false, p, .ClearSelectedSnooze)
             }
             if !s.snooze_custom.trim().is_empty() {
                 draw_button(mut v, "submit", "Snooze to “${truncate_line(s.snooze_custom.trim(), 24)}”", .Primary, .Fill, true, p, .SubmitCustomSnooze)
@@ -461,14 +462,15 @@ priv fn draw_deadline_picker_body(mut v: ui.View<Msg>, s: AppState, p: Palette) 
             v.field("deadline_custom", "Type a deadline (e.g. fri, 15 jan, in 2w)…", s.deadline_custom, ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st }) { move text =>
                 .DeadlineCustomChanged { text: move text }
             }
-            v.text("hint", "Type a date and press Enter, or press ⌘1–⌘5 for a preset.", sub_st)
-            draw_picker_row(mut v, "d1", "Today", "⌘1", false, p, .SetSelectedDeadline { due: "today" })
-            draw_picker_row(mut v, "d2", "Tomorrow", "⌘2", false, p, .SetSelectedDeadline { due: "tomorrow" })
-            draw_picker_row(mut v, "d3", "This Friday", "⌘3", false, p, .SetSelectedDeadline { due: "fri" })
-            draw_picker_row(mut v, "d4", "Next Monday", "⌘4", false, p, .SetSelectedDeadline { due: "mon" })
-            draw_picker_row(mut v, "d5", "In 2 weeks", "⌘5", false, p, .SetSelectedDeadline { due: "in 2w" })
+            let mod_p = if s.is_macos { "⌘" } else { "Ctrl+" }
+            v.text("hint", "Type a date and press Enter, or press ${mod_p}1–${mod_p}5 for a preset.", sub_st)
+            draw_picker_row(mut v, "d1", "Today", "${mod_p}1", false, p, .SetSelectedDeadline { due: "today" })
+            draw_picker_row(mut v, "d2", "Tomorrow", "${mod_p}2", false, p, .SetSelectedDeadline { due: "tomorrow" })
+            draw_picker_row(mut v, "d3", "This Friday", "${mod_p}3", false, p, .SetSelectedDeadline { due: "fri" })
+            draw_picker_row(mut v, "d4", "Next Monday", "${mod_p}4", false, p, .SetSelectedDeadline { due: "mon" })
+            draw_picker_row(mut v, "d5", "In 2 weeks", "${mod_p}5", false, p, .SetSelectedDeadline { due: "in 2w" })
             draw_divider(mut v, "d_sep", p)
-            draw_picker_row(mut v, "d0", "Clear deadline", "⌘0", false, p, .SetSelectedDeadline { due: "" })
+            draw_picker_row(mut v, "d0", "Clear deadline", "${mod_p}0", false, p, .SetSelectedDeadline { due: "" })
             if !s.deadline_custom.trim().is_empty() {
                 draw_button(mut v, "submit", "Set deadline to “${truncate_line(s.deadline_custom.trim(), 24)}”", .Primary, .Fill, true, p, .SubmitCustomDeadline)
             }

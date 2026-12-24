@@ -32,12 +32,15 @@ export PATH="$HOME/.blood/bin:/opt/homebrew/opt/lld/bin:$PATH"
 if [[ -x "/opt/homebrew/opt/lld/bin/wasm-ld" && -z "${BLOOD_WASM_LD:-}" ]]; then
     export BLOOD_WASM_LD="/opt/homebrew/opt/lld/bin/wasm-ld"
 fi
+os_name="$(uname -s)"
+if [[ "$os_name" == "Linux" && -z "${BLOOD_CC:-}" && -x "$here/packaging/blood-cc-linux.sh" ]]; then
+    export BLOOD_CC="$here/packaging/blood-cc-linux.sh"
+fi
 
 blood pkg lock --offline 2>/dev/null || blood pkg lock
 blood check
 blood test
 
-os_name="$(uname -s)"
 if [[ "$os_name" == "Darwin" ]]; then
     blood build todos_native.main ${release_flags[@]+"${release_flags[@]}"} -o dist/email-todos-macos
 
@@ -88,6 +91,21 @@ EOF
     fi
 else
     blood build todos_native.main ${release_flags[@]+"${release_flags[@]}"} -o dist/email-todos
+    if [[ "$os_name" == "Linux" ]]; then
+        wgpu_so=""
+        for cand in "${WGPU_LIB_DIR:-}/libwgpu_native.so" "/usr/local/lib/libwgpu_native.so" "/usr/lib/libwgpu_native.so"; do
+            if [[ -f "$cand" ]]; then
+                wgpu_so="$cand"
+                break
+            fi
+        done
+        if [[ -n "$wgpu_so" ]]; then
+            cp -f "$wgpu_so" dist/libwgpu_native.so
+            if command -v patchelf >/dev/null 2>&1; then
+                patchelf --set-rpath '$ORIGIN' dist/email-todos
+            fi
+        fi
+    fi
     printf 'Built native binary: %s\n' "$here/dist/email-todos"
 fi
 

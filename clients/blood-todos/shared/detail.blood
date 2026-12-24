@@ -107,7 +107,8 @@ priv fn draw_payment_details_section(mut v: ui.View<Msg>, s: AppState, item: Tod
             v.space()
             if !loading {
                 if cached is .Some(d_hdr) && !d_hdr.fields.is_empty() {
-                    draw_button(mut v, "copy_all", "Copy all  ⇧P", .Plain, .Hug, true, p, .CopyAllPaymentDetails)
+                    let copy_all_lbl = if s.is_macos { "Copy all  ⇧P" } else { "Copy all  Shift+P" }
+                    draw_button(mut v, "copy_all", copy_all_lbl, .Plain, .Hug, true, p, .CopyAllPaymentDetails)
                 }
                 draw_button(mut v, "reextract", "Re-check", .Quiet, .Hug, true, p, .ExtractSelectedPaymentDetails)
             }
@@ -257,12 +258,13 @@ priv fn draw_actions(mut v: ui.View<Msg>, s: AppState, item: TodoItem, index: u6
     }
     let done_w: f32 = if narrow { 96.0 } else { 118.0 }
     let has_due = !item.when_label.is_empty() && item.when_label != "no date"
+    let shift_d = if s.is_macos { "⇧D" } else { "Shift+D" }
     let due_lbl = if narrow {
         if has_due { "Deadline" } else { "+ Deadline" }
     } else if has_due {
-        "Deadline  ⇧D"
+        "Deadline  ${shift_d}"
     } else {
-        "+ Deadline  ⇧D"
+        "+ Deadline  ${shift_d}"
     }
     v.col("actions", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
         if compact {
@@ -402,7 +404,7 @@ priv fn draw_details_page(mut v: ui.View<Msg>, s: AppState, item: TodoItem, inde
     draw_source_email_meta(mut v, s, item, p)
     if s.email_cache.get_view(item.id) is .Some(doc) {
         if !visible_email_attachments(doc).is_empty() {
-            draw_attachments_section(mut v, doc, width, p)
+            draw_attachments_section(mut v, doc, width, s.is_macos, p)
             draw_divider(mut v, "rule_att", p)
         }
     }

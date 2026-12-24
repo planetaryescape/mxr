@@ -63,9 +63,18 @@ install_macos_bundle() {
 
 install_linux_binary() {
   local bin_src="$1"
+  local wgpu_src="${2:-}"
   local install_dir="${EMAIL_TODOS_INSTALL_DIR:-$HOME/.local/bin}"
+  local lib_dir="${EMAIL_TODOS_LIB_DIR:-$HOME/.local/lib/email-todos}"
   mkdir -p "$install_dir"
-  install "$bin_src" "$install_dir/email-todos"
+  if [[ -n "$wgpu_src" && -f "$wgpu_src" ]]; then
+    mkdir -p "$lib_dir"
+    install -m 755 "$bin_src" "$lib_dir/email-todos"
+    install -m 644 "$wgpu_src" "$lib_dir/libwgpu_native.so"
+    ln -sf "$lib_dir/email-todos" "$install_dir/email-todos"
+  else
+    install -m 755 "$bin_src" "$install_dir/email-todos"
+  fi
   echo "Installed email-todos to $install_dir/email-todos"
   echo "Launch: $install_dir/email-todos"
 }
@@ -124,7 +133,7 @@ try_prebuilt_release() {
     install_macos_bundle "$tmp_dir/Email To-Dos.app"
     return 0
   elif [[ "$platform" == "linux" && -f "$tmp_dir/email-todos" ]]; then
-    install_linux_binary "$tmp_dir/email-todos"
+    install_linux_binary "$tmp_dir/email-todos" "$tmp_dir/libwgpu_native.so"
     return 0
   fi
   return 1
@@ -150,10 +159,14 @@ find_blood() {
 }
 
 check_mxr_note() {
-  if ! command -v mxr >/dev/null 2>&1 && [[ ! -x "/opt/homebrew/bin/mxr" ]]; then
+  if ! command -v mxr >/dev/null 2>&1 && [[ ! -x "/opt/homebrew/bin/mxr" ]] && [[ ! -x "$HOME/.local/bin/mxr" ]]; then
     echo ""
     echo "Email To-Dos reads mail from a local or paired mxr daemon."
-    echo "Install mxr first: brew install planetaryescape/mxr/mxr"
+    if [[ "$platform" == "macos" ]]; then
+      echo "Install mxr first: brew install planetaryescape/mxr/mxr"
+    else
+      echo "Install mxr first: curl -fsSL https://mxr.sh/install.sh | bash"
+    fi
   fi
 }
 
@@ -194,7 +207,7 @@ echo "Building Email To-Dos with $blood_bin"
 if [[ "$platform" == "macos" ]]; then
   install_macos_bundle "$src_dir/dist/Email To-Dos.app"
 else
-  install_linux_binary "$src_dir/dist/email-todos"
+  install_linux_binary "$src_dir/dist/email-todos" "$src_dir/dist/libwgpu_native.so"
 fi
 
 check_mxr_note

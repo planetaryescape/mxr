@@ -3093,6 +3093,30 @@ pub enum MutationAction {
     Unstar,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct ArchivePreviewParams {
+    message_ids: Vec<String>,
+}
+#[derive(Deserialize, JsonSchema)]
+struct ArchiveOutcomeParams {
+    operation_id: String,
+}
+#[derive(Deserialize, JsonSchema)]
+struct ArchiveSubmitParams {
+    operation_id: String,
+    confirm: bool,
+}
+
+fn retained_owner(
+    explicit: Option<Value>,
+    draft: &Value,
+) -> Result<mxr_protocol::ArchiveWorkspaceData, ErrorData> {
+    let value = explicit.or_else(|| draft.get("expected_workspace").cloned()).ok_or_else(|| ErrorData::invalid_params("expected_workspace from the original draft review is required; private work is retained", None))?;
+    serde_json::from_value(value).map_err(|error| {
+        ErrorData::invalid_params(format!("invalid workspace identity: {error}"), None)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3805,28 +3829,4 @@ mod tests {
         assert!(preview.get("body").is_none());
         assert!(preview.get("sender_name").is_none());
     }
-}
-
-#[derive(Deserialize, JsonSchema)]
-struct ArchivePreviewParams {
-    message_ids: Vec<String>,
-}
-#[derive(Deserialize, JsonSchema)]
-struct ArchiveOutcomeParams {
-    operation_id: String,
-}
-#[derive(Deserialize, JsonSchema)]
-struct ArchiveSubmitParams {
-    operation_id: String,
-    confirm: bool,
-}
-
-fn retained_owner(
-    explicit: Option<Value>,
-    draft: &Value,
-) -> Result<mxr_protocol::ArchiveWorkspaceData, ErrorData> {
-    let value = explicit.or_else(|| draft.get("expected_workspace").cloned()).ok_or_else(|| ErrorData::invalid_params("expected_workspace from the original draft review is required; private work is retained", None))?;
-    serde_json::from_value(value).map_err(|error| {
-        ErrorData::invalid_params(format!("invalid workspace identity: {error}"), None)
-    })
 }

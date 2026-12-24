@@ -36,7 +36,7 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
@@ -242,6 +242,25 @@ pub struct CompletionResponse {
     pub finish_reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LogprobOptions {
+    pub top_logprobs: u8,
+    pub logit_bias: BTreeMap<String, f32>,
+    pub post_sampling_probs: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TokenLogprob {
+    pub token: String,
+    pub logprob: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct LogprobCompletion {
+    pub response: CompletionResponse,
+    pub top_logprobs: Vec<TokenLogprob>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LlmCapabilities {
     pub context_window: u32,
@@ -315,6 +334,18 @@ pub trait LlmProvider: Send + Sync {
         _kind: CallKind,
     ) -> Result<CompletionResponse, LlmError> {
         self.complete(req).await
+    }
+    async fn complete_with_logprobs_as(
+        &self,
+        req: CompletionRequest,
+        _options: LogprobOptions,
+        kind: CallKind,
+    ) -> Result<LogprobCompletion, LlmError> {
+        let response = self.complete_as(req, kind).await?;
+        Ok(LogprobCompletion {
+            response,
+            top_logprobs: Vec::new(),
+        })
     }
     /// One tool-calling chat turn. Providers without tool support refuse
     /// before making a request.
@@ -598,15 +629,15 @@ impl LlmRuntime {
     /// while the rest are turned away. With a cheap check
     /// ([`LlmProvider::probe`]) a failed check spends no input; without one
     /// this call is the check.
-    async fn guard_background<F>(
+    async fn guard_background<T, F>(
         &self,
         generation: u64,
         feature: Option<LlmFeature>,
         provider: &dyn LlmProvider,
         call: impl FnOnce(Duration) -> F,
-    ) -> Result<CompletionResponse, LlmError>
+    ) -> Result<T, LlmError>
     where
-        F: std::future::Future<Output = Result<CompletionResponse, LlmError>>,
+        F: std::future::Future<Output = Result<T, LlmError>>,
     {
         let tracks_route_health = provider.tracks_route_health();
         let budget = self.background_timeout();
@@ -1080,6 +1111,39 @@ impl PinnedLlm {
             .await
     }
 
+    pub async fn complete_background_with_logprobs(
+        &self,
+        req: CompletionRequest,
+        options: LogprobOptions,
+    ) -> Result<LogprobCompletion, LlmError> {
+        if let Some(reason) = &self.blocked {
+            return Err(LlmError::PrivacyBlocked(reason.clone()));
+        }
+        let runtime = &self.runtime;
+        let provider = self.provider.as_ref();
+        let feature = self.feature;
+        let generation = self.generation;
+        runtime
+            .guard_background(generation, Some(feature), provider, |budget| async move {
+                let span = trace::feature(Some(feature));
+                span.input(|| trace::completion_input(&req.messages));
+                let result = span
+                    .instrument(provider.complete_with_logprobs_as(
+                        req,
+                        options,
+                        CallKind::Background { budget },
+                    ))
+                    .await;
+                let trace_result = result.as_ref().map(|c| &c.response);
+                match trace_result {
+                    Ok(resp) => trace::finish_completion(&span, &Ok(resp.clone())),
+                    Err(err) => span.fail(&err.to_string()),
+                }
+                result
+            })
+            .await
+    }
+
     /// A model is configured for this feature (see
     /// [`LlmProvider::is_configured`]).
     pub fn is_configured(&self) -> bool {
@@ -1266,12 +1330,14 @@ impl OpenAiCompatibleProvider {
         api_key: Option<&str>,
         timeout: Option<Duration>,
         disable_reasoning: bool,
+        logprob_options: Option<&LogprobOptions>,
     ) -> Result<ChatCompletion, AttemptError> {
         let max_tokens = if self.dialect.thinking_headroom {
             Some(routed::with_thinking_headroom(req.max_tokens))
         } else {
             req.max_tokens
         };
+        let post_sampling = logprob_options.is_some_and(|opts| opts.post_sampling_probs);
         let body = ChatCompletionsRequestBody {
             model: &self.model,
             messages: &req.messages,
@@ -1281,6 +1347,14 @@ impl OpenAiCompatibleProvider {
                 .temperature
                 .filter(|_| !self.dialect.completion_token_cap),
             reasoning_effort: disable_reasoning.then_some("none"),
+            logprobs: logprob_options.map(|_| true),
+            top_logprobs: logprob_options.map(|opts| opts.top_logprobs),
+            logit_bias: logprob_options
+                .and_then(|opts| (!opts.logit_bias.is_empty()).then_some(&opts.logit_bias)),
+            post_sampling_probs: post_sampling.then_some(true),
+            top_k: post_sampling.then_some(0),
+            top_p: post_sampling.then_some(1.0),
+            min_p: post_sampling.then_some(0.0),
             stream: false,
         };
         let span = trace::generation(
@@ -1314,6 +1388,33 @@ impl OpenAiCompatibleProvider {
             .copied()
             .flatten()
             .any(|text| !text.trim().is_empty());
+        let top_logprobs = choice
+            .logprobs
+            .and_then(|lp| lp.content)
+            .and_then(|mut items| items.drain(..).next())
+            .map(|first| {
+                if !first.top_logprobs.is_empty() {
+                    first
+                        .top_logprobs
+                        .into_iter()
+                        .map(|entry| TokenLogprob {
+                            token: entry.token,
+                            logprob: entry.logprob,
+                        })
+                        .collect()
+                } else {
+                    first
+                        .top_probs
+                        .into_iter()
+                        .filter(|entry| entry.prob > 0.0 && entry.prob.is_finite())
+                        .map(|entry| TokenLogprob {
+                            token: entry.token,
+                            logprob: entry.prob.ln(),
+                        })
+                        .collect()
+                }
+            })
+            .unwrap_or_default();
         let response = CompletionResponse {
             content: choice.message.content.unwrap_or_default(),
             model: raw.model,
@@ -1340,7 +1441,11 @@ impl OpenAiCompatibleProvider {
                     .join("\n\n"),
             ),
         );
-        Ok(ChatCompletion { response, reasoned })
+        Ok(ChatCompletion {
+            response,
+            top_logprobs,
+            reasoned,
+        })
     }
 
     /// One tool-calling chat turn. A reply with neither text nor tool calls
@@ -1548,27 +1653,38 @@ impl OpenAiCompatibleProvider {
         api_key: Option<&str>,
         timeout: Option<Duration>,
     ) -> Result<CompletionResponse, AttemptError> {
+        self.attempt_with_logprobs(req, api_key, timeout, None)
+            .await
+            .map(|c| c.response)
+    }
+
+    pub(crate) async fn attempt_with_logprobs(
+        &self,
+        req: &CompletionRequest,
+        api_key: Option<&str>,
+        timeout: Option<Duration>,
+        logprob_options: Option<&LogprobOptions>,
+    ) -> Result<LogprobCompletion, AttemptError> {
         let reasoning_disabled = self.disable_reasoning.load(Ordering::Relaxed);
         let started = Instant::now();
-        let first = self.send(req, api_key, timeout, reasoning_disabled).await?;
-        if !first.response.content.trim().is_empty() {
-            return Ok(first.response);
+        let first = self
+            .send(req, api_key, timeout, reasoning_disabled, logprob_options)
+            .await?;
+        if !first.response.content.trim().is_empty() || !first.top_logprobs.is_empty() {
+            return Ok(LogprobCompletion {
+                response: first.response,
+                top_logprobs: first.top_logprobs,
+            });
         }
         if reasoning_disabled || !first.reasoned {
             return Err(AttemptError::request(LlmError::Empty));
         }
-        // Thinking models (gemma4, qwen3, deepseek-r1 via Ollama) can spend the
-        // whole max_tokens budget on reasoning and return empty `content` with
-        // finish_reason "length". Ask once more with reasoning off, and keep it
-        // off only if this endpoint honours the switch. The retry spends what
-        // is left of this attempt's time, not a second share of the budget,
-        // so the routes after this one still get theirs.
         let left = timeout.map(|timeout| timeout.saturating_sub(started.elapsed()));
         if left == Some(Duration::ZERO) {
             return Err(AttemptError::request(LlmError::Empty));
         }
-        let retry = self.send(req, api_key, left, true).await?;
-        if retry.response.content.trim().is_empty() {
+        let retry = self.send(req, api_key, left, true, logprob_options).await?;
+        if retry.response.content.trim().is_empty() && retry.top_logprobs.is_empty() {
             return Err(AttemptError::request(LlmError::Empty));
         }
         self.disable_reasoning.store(true, Ordering::Relaxed);
@@ -1576,12 +1692,16 @@ impl OpenAiCompatibleProvider {
             model = %self.model,
             "LLM spent its token budget on reasoning; sending reasoning_effort=none from now on"
         );
-        Ok(retry.response)
+        Ok(LogprobCompletion {
+            response: retry.response,
+            top_logprobs: retry.top_logprobs,
+        })
     }
 }
 
 struct ChatCompletion {
     response: CompletionResponse,
+    top_logprobs: Vec<TokenLogprob>,
     reasoned: bool,
 }
 
@@ -1589,6 +1709,17 @@ struct ChatCompletion {
 impl LlmProvider for OpenAiCompatibleProvider {
     async fn complete(&self, req: CompletionRequest) -> Result<CompletionResponse, LlmError> {
         self.attempt(&req, self.api_key.as_deref(), None)
+            .await
+            .map_err(AttemptError::into_error)
+    }
+
+    async fn complete_with_logprobs_as(
+        &self,
+        req: CompletionRequest,
+        options: LogprobOptions,
+        _kind: CallKind,
+    ) -> Result<LogprobCompletion, LlmError> {
+        self.attempt_with_logprobs(&req, self.api_key.as_deref(), None, Some(&options))
             .await
             .map_err(AttemptError::into_error)
     }
@@ -1753,6 +1884,20 @@ struct ChatCompletionsRequestBody<'a> {
     temperature: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     reasoning_effort: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logprobs: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_logprobs: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    logit_bias: Option<&'a BTreeMap<String, f32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    post_sampling_probs: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_k: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    top_p: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    min_p: Option<f32>,
     stream: bool,
 }
 
@@ -1770,6 +1915,34 @@ struct ChatCompletionsResponseBody {
 struct ChatChoice {
     message: ChatChoiceMessage,
     finish_reason: Option<String>,
+    #[serde(default)]
+    logprobs: Option<ChatChoiceLogprobs>,
+}
+
+#[derive(Deserialize)]
+struct ChatChoiceLogprobs {
+    #[serde(default)]
+    content: Option<Vec<ChatTokenLogprobItem>>,
+}
+
+#[derive(Deserialize)]
+struct ChatTokenLogprobItem {
+    #[serde(default)]
+    top_logprobs: Vec<ChatTopLogprobEntry>,
+    #[serde(default)]
+    top_probs: Vec<ChatTopProbEntry>,
+}
+
+#[derive(Deserialize)]
+struct ChatTopLogprobEntry {
+    token: String,
+    logprob: f32,
+}
+
+#[derive(Deserialize)]
+struct ChatTopProbEntry {
+    token: String,
+    prob: f32,
 }
 
 #[derive(Deserialize)]
@@ -1801,7 +1974,7 @@ mod tests {
         BREAKER_MIN_COOLDOWN, BREAKER_THRESHOLD, LEDGER_FIRST_RETRY, LEDGER_MAX_ATTEMPTS,
     };
     use super::*;
-    use std::collections::HashMap;
+    use std::collections::{BTreeMap, HashMap};
 
     /// A config reload can swap providers mid-request: a pinned handle keeps
     /// answering from, and reporting, the endpoint it was pinned to.
@@ -2119,5 +2292,115 @@ mod tests {
         }
         let resent = elsewhere.received_requests().await.unwrap_or_default();
         assert!(resent.is_empty(), "nothing reached the redirect target");
+    }
+
+    #[tokio::test]
+    async fn complete_with_logprobs_sends_parameters_and_parses_first_token_distribution() {
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/chat/completions"))
+            .and(body_partial_json(serde_json::json!({
+                "logprobs": true,
+                "top_logprobs": 7
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "model": "mxr-asks-qwen2.5-3b",
+                "choices": [{
+                    "message": { "role": "assistant", "content": " action" },
+                    "finish_reason": "length",
+                    "logprobs": {
+                        "content": [{
+                            "token": " action",
+                            "logprob": -0.15,
+                            "top_logprobs": [
+                                { "token": " action", "logprob": -0.15 },
+                                { "token": " none", "logprob": -2.1 }
+                            ]
+                        }]
+                    }
+                }]
+            })))
+            .mount(&server)
+            .await;
+
+        let completion = provider_for(&server)
+            .complete_with_logprobs_as(
+                hello(),
+                LogprobOptions {
+                    top_logprobs: 7,
+                    ..LogprobOptions::default()
+                },
+                CallKind::Foreground,
+            )
+            .await
+            .expect("logprob completion");
+        assert_eq!(completion.response.content, " action");
+        assert_eq!(completion.top_logprobs.len(), 2);
+        assert_eq!(completion.top_logprobs[0].token, " action");
+        assert!((completion.top_logprobs[0].logprob - (-0.15)).abs() < 1e-4);
+        assert_eq!(completion.top_logprobs[1].token, " none");
+    }
+
+    #[tokio::test]
+    async fn complete_with_logprobs_sends_logit_bias_and_parses_post_sampling_probs() {
+        use wiremock::matchers::{body_partial_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/chat/completions"))
+            .and(body_partial_json(serde_json::json!({
+                "logprobs": true,
+                "top_logprobs": 10,
+                "logit_bias": { "1917": 20.0, "6857": 20.0 },
+                "post_sampling_probs": true,
+                "top_k": 0,
+                "top_p": 1.0,
+                "min_p": 0.0
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "model": "mxr-asks",
+                "choices": [{
+                    "message": { "role": "assistant", "content": " action" },
+                    "finish_reason": "length",
+                    "logprobs": {
+                        "content": [{
+                            "token": " action",
+                            "prob": 0.8,
+                            "top_probs": [
+                                { "token": " action", "prob": 0.8 },
+                                { "token": " none", "prob": 0.2 },
+                                { "token": " zero", "prob": 0.0 }
+                            ]
+                        }]
+                    }
+                }]
+            })))
+            .mount(&server)
+            .await;
+
+        let mut logit_bias = BTreeMap::new();
+        logit_bias.insert("1917".into(), 20.0);
+        logit_bias.insert("6857".into(), 20.0);
+        let completion = provider_for(&server)
+            .complete_with_logprobs_as(
+                hello(),
+                LogprobOptions {
+                    top_logprobs: 10,
+                    logit_bias,
+                    post_sampling_probs: true,
+                },
+                CallKind::Foreground,
+            )
+            .await
+            .expect("post-sampling logprob completion");
+        assert_eq!(completion.top_logprobs.len(), 2);
+        assert_eq!(completion.top_logprobs[0].token, " action");
+        assert!((completion.top_logprobs[0].logprob - 0.8_f32.ln()).abs() < 1e-4);
+        assert_eq!(completion.top_logprobs[1].token, " none");
+        assert!((completion.top_logprobs[1].logprob - 0.2_f32.ln()).abs() < 1e-4);
     }
 }

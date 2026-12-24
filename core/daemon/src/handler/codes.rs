@@ -49,7 +49,7 @@ pub(super) async fn list(
                 .unwrap_or(message.date);
             let expires_at = fact
                 .code_expires
-                .unwrap_or(received_at + Duration::minutes(10));
+                .unwrap_or_else(|| received_at + Duration::minutes(10));
             Some(OneTimeCodeData {
                 code,
                 current: expires_at > now,

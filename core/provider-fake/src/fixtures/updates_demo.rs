@@ -101,7 +101,7 @@ fn cut_window<Tz: TimeZone>(
         .into_iter()
         .filter(|at| *at < cut)
         .max()
-        .unwrap_or(cut - Duration::days(1));
+        .unwrap_or_else(|| cut - Duration::days(1));
     (previous, cut)
 }
 

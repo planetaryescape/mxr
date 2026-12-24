@@ -104,11 +104,11 @@ impl Cuts {
                 at: instants[index],
                 previous: index
                     .checked_sub(1)
-                    .map_or(instants[index] - Duration::days(1), |i| instants[i]),
+                    .map_or_else(|| instants[index] - Duration::days(1), |i| instants[i]),
                 next: instants
                     .get(index + 1)
                     .copied()
-                    .unwrap_or(instants[index] + Duration::days(1)),
+                    .unwrap_or_else(|| instants[index] + Duration::days(1)),
             },
             None => CutWindow {
                 at: now,

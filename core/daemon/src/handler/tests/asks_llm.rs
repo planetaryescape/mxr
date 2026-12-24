@@ -878,3 +878,271 @@ async fn llm_v4_upgrades_known_contact_v3_closing_invitation_and_withdraws_its_t
         "downgrading known-contact closing invitation to closing_acknowledgement must withdraw its automatic todo"
     );
 }
+
+#[test]
+fn detects_fine_tuned_mxr_asks_verbalizer_models() {
+    use crate::handler::asks_llm::is_asks_verbalizer_model;
+
+    assert!(is_asks_verbalizer_model("mxr-asks"));
+    assert!(is_asks_verbalizer_model("mxr-asks:latest"));
+    assert!(is_asks_verbalizer_model("mxr-asks-qwen2.5-3b"));
+    assert!(is_asks_verbalizer_model("local/mxr-asks_q4"));
+    assert!(!is_asks_verbalizer_model("qwen2.5:3b-instruct"));
+    assert!(!is_asks_verbalizer_model("gpt-4o-mini"));
+    assert!(!is_asks_verbalizer_model("claude-sonnet-4"));
+}
+
+#[test]
+fn classifies_sender_archetypes_without_exposing_raw_domains() {
+    use crate::handler::asks_llm::classify_sender_archetype;
+
+    assert_eq!(
+        classify_sender_archetype("no-reply@example.com", Some("Service")),
+        "automated_noreply"
+    );
+    assert_eq!(
+        classify_sender_archetype("billing@utility.example", Some("Accounts")),
+        "billing_or_finance"
+    );
+    assert_eq!(
+        classify_sender_archetype("alice@gmail.com", Some("Alice Smith")),
+        "personal_freemail"
+    );
+    assert_eq!(
+        classify_sender_archetype("sam@company.example", Some("Sam Taylor")),
+        "named_person_org"
+    );
+}
+
+#[test]
+fn verbalizer_decoder_applies_direction_mask_thresholds_and_text_fallback() {
+    use crate::handler::asks_llm::{decode_verbalizer_completion, VERBALIZER_CALIBRATION};
+    use mxr_core::asks::RecipientRole;
+    use mxr_llm::{LogprobCompletion, TokenLogprob};
+
+    let inbound_action = LogprobCompletion {
+        response: CompletionResponse {
+            content: " action".into(),
+            model: "mxr-asks-qwen2.5-3b".into(),
+            finish_reason: Some("length".into()),
+        },
+        top_logprobs: vec![
+            TokenLogprob {
+                token: " asked".into(),
+                logprob: -0.01,
+            },
+            TokenLogprob {
+                token: " action".into(),
+                logprob: -0.20,
+            },
+            TokenLogprob {
+                token: " none".into(),
+                logprob: -1.80,
+            },
+        ],
+    };
+    assert_eq!(
+        decode_verbalizer_completion(
+            &inbound_action,
+            false,
+            RecipientRole::AloneTo,
+            &VERBALIZER_CALIBRATION,
+        ),
+        Some(AskLlmVerdict::AsksYou)
+    );
+
+    let outbound_self = LogprobCompletion {
+        response: CompletionResponse {
+            content: " asked".into(),
+            model: "mxr-asks-qwen2.5-3b".into(),
+            finish_reason: Some("length".into()),
+        },
+        top_logprobs: vec![TokenLogprob {
+            token: " asked".into(),
+            logprob: -0.05,
+        }],
+    };
+    assert_eq!(
+        decode_verbalizer_completion(
+            &outbound_self,
+            true,
+            RecipientRole::AloneTo,
+            &VERBALIZER_CALIBRATION,
+        ),
+        Some(AskLlmVerdict::NoAction)
+    );
+    assert_eq!(
+        decode_verbalizer_completion(
+            &outbound_self,
+            true,
+            RecipientRole::Unknown,
+            &VERBALIZER_CALIBRATION,
+        ),
+        Some(AskLlmVerdict::YouAskedThem)
+    );
+
+    let text_fallback = LogprobCompletion {
+        response: CompletionResponse {
+            content: " waiting".into(),
+            model: "mxr-asks-qwen2.5-3b".into(),
+            finish_reason: Some("stop".into()),
+        },
+        top_logprobs: Vec::new(),
+    };
+    assert_eq!(
+        decode_verbalizer_completion(
+            &text_fallback,
+            false,
+            RecipientRole::AloneTo,
+            &VERBALIZER_CALIBRATION,
+        ),
+        Some(AskLlmVerdict::TheyPromisedYou)
+    );
+
+    let outbound_self_text = LogprobCompletion {
+        response: CompletionResponse {
+            content: " asked".into(),
+            model: "mxr-asks-qwen2.5-3b".into(),
+            finish_reason: Some("stop".into()),
+        },
+        top_logprobs: Vec::new(),
+    };
+    assert_eq!(
+        decode_verbalizer_completion(
+            &outbound_self_text,
+            true,
+            RecipientRole::AloneTo,
+            &VERBALIZER_CALIBRATION,
+        ),
+        Some(AskLlmVerdict::NoAction)
+    );
+    assert_eq!(
+        decode_verbalizer_completion(
+            &outbound_self_text,
+            false,
+            RecipientRole::AloneTo,
+            &VERBALIZER_CALIBRATION,
+        ),
+        Some(AskLlmVerdict::NoAction)
+    );
+}
+
+struct ScriptedVerbalizerLlm {
+    prompts: Mutex<Vec<String>>,
+    top_logprobs: Vec<mxr_llm::TokenLogprob>,
+    content: String,
+}
+
+#[async_trait::async_trait]
+impl LlmProvider for ScriptedVerbalizerLlm {
+    async fn complete(&self, _req: CompletionRequest) -> Result<CompletionResponse, LlmError> {
+        Ok(CompletionResponse {
+            content: self.content.clone(),
+            model: "mxr-asks-qwen2.5-3b".into(),
+            finish_reason: Some("length".into()),
+        })
+    }
+
+    async fn complete_with_logprobs_as(
+        &self,
+        req: CompletionRequest,
+        options: mxr_llm::LogprobOptions,
+        _kind: mxr_llm::CallKind,
+    ) -> Result<mxr_llm::LogprobCompletion, LlmError> {
+        assert!(options.post_sampling_probs);
+        assert_eq!(options.logit_bias.len(), 7);
+        let user_prompt = req
+            .messages
+            .iter()
+            .filter(|m| m.role == mxr_llm::ChatRole::User)
+            .map(|m| m.content.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.prompts.lock().expect("lock prompts").push(user_prompt);
+        Ok(mxr_llm::LogprobCompletion {
+            response: CompletionResponse {
+                content: self.content.clone(),
+                model: "mxr-asks-qwen2.5-3b".into(),
+                finish_reason: Some("length".into()),
+            },
+            top_logprobs: self.top_logprobs.clone(),
+        })
+    }
+
+    fn capabilities(&self) -> LlmCapabilities {
+        LlmCapabilities {
+            context_window: 8192,
+            supports_streaming: false,
+        }
+    }
+
+    fn model_name(&self) -> &str {
+        "mxr-asks-qwen2.5-3b"
+    }
+}
+
+#[tokio::test]
+async fn fine_tuned_verbalizer_model_enriches_asks_with_calibrated_logprobs() {
+    let mut config = mxr_config::MxrConfig::default();
+    config.llm.enabled = true;
+    config.llm.allow_cloud_relationship_data = true;
+    let fx = Fixture::with_config(config).await;
+    let now = Utc::now();
+
+    let thread = ThreadId::new();
+    let msg = fx
+        .message(&thread, "alex@partner.example", ME, Duration::days(1), None)
+        .await;
+    insert_body(
+        &fx,
+        &msg.id,
+        "Hi BK,\nReminder on the signed invoice before Friday.",
+        now - Duration::days(1),
+    )
+    .await;
+    crate::handler::assessments::materialize_threads_at(
+        &fx.state,
+        &fx.account,
+        std::slice::from_ref(&thread),
+        || async { Ok(()) },
+        now,
+    )
+    .await
+    .expect("materialize thread");
+
+    let llm = Arc::new(ScriptedVerbalizerLlm {
+        prompts: Mutex::new(Vec::new()),
+        content: " action".into(),
+        top_logprobs: vec![
+            mxr_llm::TokenLogprob {
+                token: " action".into(),
+                logprob: -0.10,
+            },
+            mxr_llm::TokenLogprob {
+                token: " none".into(),
+                logprob: -2.40,
+            },
+        ],
+    });
+    fx.state.llm.replace(llm.clone());
+
+    let outcome = enrich_account(&fx.state, &fx.account, now)
+        .await
+        .expect("enrich account");
+    assert_eq!(outcome.enriched, 1);
+
+    {
+        let prompts = llm.prompts.lock().expect("read prompts");
+        assert_eq!(prompts.len(), 1);
+        assert!(prompts[0].contains("Direction: inbound | Role:"));
+        assert!(prompts[0].ends_with("Label:"));
+    }
+
+    let stored = fx
+        .state
+        .store
+        .asks_for_messages(&fx.account, std::slice::from_ref(&msg.id))
+        .await
+        .expect("load asks");
+    assert_eq!(stored[&msg.id].llm_verdict, Some(AskLlmVerdict::AsksYou));
+}

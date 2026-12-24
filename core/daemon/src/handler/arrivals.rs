@@ -159,7 +159,10 @@ pub(super) fn start_of_day<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTim
     let local = now.with_timezone(tz);
     tz.from_local_datetime(&local.date_naive().and_time(NaiveTime::MIN))
         .earliest()
-        .map_or(now - Duration::hours(24), |start| start.with_timezone(&Utc))
+        .map_or_else(
+            || now - Duration::hours(24),
+            |start| start.with_timezone(&Utc),
+        )
 }
 
 async fn window<Tz: TimeZone>(

@@ -61,6 +61,427 @@ pub enum AuthError {
     Io(#[from] std::io::Error),
 }
 
+pub(crate) const GMAIL_SCOPES: &[&str] = &[
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.modify",
+    "https://www.googleapis.com/auth/gmail.labels",
+];
+
+/// OAuth grant flow.
+///
+/// `Installed` is the legacy localhost-redirect flow — convenient on a
+/// developer machine with a local browser, broken on SSH sessions and
+/// headless containers because the redirect target (`http://localhost:N`)
+/// isn't reachable from the user's actual browser.
+///
+/// `Device` is RFC 8628 Limited Input Device flow. The CLI prints a code +
+/// `https://www.google.com/device` URL; the user opens it in any browser,
+/// pastes the code, approves. Works anywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthFlow {
+    Installed,
+    Device,
+}
+
+impl AuthFlow {
+    /// Auto-pick a flow based on the environment. If we're not on a TTY, or
+    /// there's no display server (`DISPLAY` / `WAYLAND_DISPLAY` unset on
+    /// non-macOS), the `Installed` flow's localhost redirect is unlikely to
+    /// reach a browser — fall back to `Device`. Otherwise prefer `Installed`
+    /// (one less click for local users).
+    pub fn auto_detect() -> Self {
+        use std::io::IsTerminal;
+        let no_tty = !std::io::stdin().is_terminal();
+        let no_display = cfg!(not(target_os = "macos"))
+            && std::env::var_os("DISPLAY").is_none()
+            && std::env::var_os("WAYLAND_DISPLAY").is_none();
+        let ssh_session =
+            std::env::var_os("SSH_CONNECTION").is_some() || std::env::var_os("SSH_TTY").is_some();
+        if no_tty || no_display || ssh_session {
+            Self::Device
+        } else {
+            Self::Installed
+        }
+    }
+}
+
+struct Delegates {
+    installed: Option<Box<dyn InstalledFlowDelegate>>,
+    device: Option<Box<dyn DeviceFlowDelegate>>,
+    device_code_url: Option<String>,
+}
+
+/// Bundled OAuth client credentials for mxr.
+/// Users can override these with their own in config.toml (BYOC).
+/// Set GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET env vars at build time,
+/// or users provide their own via config.
+pub const BUNDLED_CLIENT_ID: Option<&str> = option_env!("GMAIL_CLIENT_ID");
+pub const BUNDLED_CLIENT_SECRET: Option<&str> = option_env!("GMAIL_CLIENT_SECRET");
+
+impl GmailAuth {
+    pub fn with_bundled(token_ref: String) -> Result<Self, AuthError> {
+        let client_id = BUNDLED_CLIENT_ID
+            .ok_or_else(|| AuthError::OAuth2("no bundled client_id — rebuild with GMAIL_CLIENT_ID env var, or provide credentials in config.toml".into()))?;
+        let client_secret = BUNDLED_CLIENT_SECRET
+            .ok_or_else(|| AuthError::OAuth2("no bundled client_secret — rebuild with GMAIL_CLIENT_SECRET env var, or provide credentials in config.toml".into()))?;
+        Ok(Self::new(
+            client_id.to_string(),
+            client_secret.to_string(),
+            token_ref,
+        ))
+    }
+}
+
+pub struct GmailAuth {
+    client_id: String,
+    client_secret: String,
+    token_ref: String,
+    token_root: std::path::PathBuf,
+    keychain_service: String,
+    token_fn: Option<Box<dyn Fn() -> TokenFuture + Send + Sync>>,
+}
+
+type TokenFuture =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, AuthError>> + Send>>;
+
+impl GmailAuth {
+    pub fn new(client_id: String, client_secret: String, token_ref: String) -> Self {
+        Self {
+            client_id,
+            client_secret,
+            token_ref,
+            token_root: legacy_token_root(),
+            keychain_service: crate::auth_storage::KEYCHAIN_SERVICE.to_string(),
+            token_fn: None,
+        }
+    }
+
+    pub fn with_storage(
+        mut self,
+        token_root: std::path::PathBuf,
+        keychain_service: String,
+    ) -> Self {
+        self.token_root = token_root;
+        self.keychain_service = keychain_service;
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn storage_config_for_test(
+        &self,
+    ) -> Result<(std::path::PathBuf, String), AuthError> {
+        Ok((self.token_path()?, self.keychain_service.clone()))
+    }
+
+    pub fn with_refresh_token(
+        client_id: String,
+        client_secret: String,
+        refresh_token: String,
+    ) -> Self {
+        Self::with_refresh_token_at(
+            GOOGLE_TOKEN_URI.to_string(),
+            client_id,
+            client_secret,
+            refresh_token,
+        )
+    }
+
+    fn with_refresh_token_at(
+        token_uri: String,
+        client_id: String,
+        client_secret: String,
+        refresh_token: String,
+    ) -> Self {
+        let token_client_id = client_id.clone();
+        let token_client_secret = client_secret.clone();
+        let token_client = reqwest::Client::builder()
+            .timeout(TOKEN_HTTP_TIMEOUT)
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "failed to configure token-refresh HTTP timeouts; using default client without timeouts");
+                reqwest::Client::new()
+            });
+        let token_fn = Box::new(move || {
+            let token_uri = token_uri.clone();
+            let client_id = token_client_id.clone();
+            let client_secret = token_client_secret.clone();
+            let refresh_token = refresh_token.clone();
+            let client = token_client.clone();
+            Box::pin(async move {
+                let response = client
+                    .post(&token_uri)
+                    .form(&[
+                        ("client_id", client_id.as_str()),
+                        ("client_secret", client_secret.as_str()),
+                        ("refresh_token", refresh_token.as_str()),
+                        ("grant_type", "refresh_token"),
+                    ])
+                    .send()
+                    .await
+                    .map_err(crate::auth_refresh::refresh_http_error)?;
+                crate::auth_refresh::read_refreshed_token(response)
+                    .await
+                    .map(|token| token.access_token)
+            }) as TokenFuture
+        });
+
+        Self {
+            client_id,
+            client_secret,
+            token_ref: "refresh-token".into(),
+            token_root: legacy_token_root(),
+            keychain_service: crate::auth_storage::KEYCHAIN_SERVICE.to_string(),
+            token_fn: Some(token_fn),
+        }
+    }
+
+    /// Cached-token auth over a caller-supplied storage and a local token endpoint.
+    #[cfg(test)]
+    pub(crate) fn for_test_storage(
+        storage: Box<dyn yup_oauth2::storage::TokenStorage>,
+        token_uri: String,
+    ) -> Self {
+        let mut auth = Self::new("client".into(), "secret".into(), "test".into());
+        let mut secret = auth.make_secret();
+        secret.token_uri = token_uri;
+        auth.use_cached_auth(storage, secret)
+            .expect("test HTTP client builds");
+        auth
+    }
+
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn for_test_token(token: impl Into<String>) -> Self {
+        let token = token.into();
+        let token_fn = Box::new(move || {
+            let token = token.clone();
+            Box::pin(async move { Ok(token) }) as TokenFuture
+        });
+
+        Self {
+            client_id: "test-client".into(),
+            client_secret: "test-secret".into(),
+            token_ref: "test-token".into(),
+            token_root: legacy_token_root(),
+            keychain_service: crate::auth_storage::KEYCHAIN_SERVICE.to_string(),
+            token_fn: Some(token_fn),
+        }
+    }
+
+    fn token_path(&self) -> Result<std::path::PathBuf, AuthError> {
+        validate_token_ref(&self.token_ref)?;
+        Ok(self.token_root.join(format!("{}.json", self.token_ref)))
+    }
+
+    fn make_secret(&self) -> yup_oauth2::ApplicationSecret {
+        yup_oauth2::ApplicationSecret {
+            client_id: self.client_id.clone(),
+            client_secret: self.client_secret.clone(),
+            auth_uri: "https://accounts.google.com/o/oauth2/auth".to_string(),
+            token_uri: GOOGLE_TOKEN_URI.to_string(),
+            redirect_uris: vec!["http://localhost".to_string()],
+            ..Default::default()
+        }
+    }
+
+    pub async fn interactive_auth(&mut self) -> Result<(), AuthError> {
+        let flow = AuthFlow::auto_detect();
+        self.interactive_auth_with_flow(flow).await
+    }
+
+    /// Run the OAuth flow chosen by the caller. `AuthFlow::Installed` opens a
+    /// browser to a localhost callback (the legacy default; only works with a
+    /// local browser). `AuthFlow::Device` prints a code + URL the user opens
+    /// in any browser — works on SSH sessions, headless containers, or any
+    /// box without a browser.
+    pub async fn interactive_auth_with_flow(&mut self, flow: AuthFlow) -> Result<(), AuthError> {
+        self.interactive_auth_with_delegates(flow, None, None).await
+    }
+
+    /// Run OAuth with caller-provided yup-oauth2 delegates. Desktop and web
+    /// clients use this to expose the auth URL/device code through a structured
+    /// session instead of relying on stdout.
+    pub async fn interactive_auth_with_delegates(
+        &mut self,
+        flow: AuthFlow,
+        installed_delegate: Option<Box<dyn InstalledFlowDelegate>>,
+        device_delegate: Option<Box<dyn DeviceFlowDelegate>>,
+    ) -> Result<(), AuthError> {
+        let secret = self.make_secret();
+        let token_path = self.token_path()?;
+
+        if let Some(parent) = token_path.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+
+        let storage =
+            DiskTokenStorage::new_with_service(&self.token_ref, token_path, &self.keychain_service);
+        self.authorize_with_storage(
+            flow,
+            secret,
+            storage,
+            Delegates {
+                installed: installed_delegate,
+                device: device_delegate,
+                device_code_url: None,
+            },
+        )
+        .await
+    }
+
+    /// Run the explicit flow against `storage`, then install the refresh-only
+    /// source on the same shared cache so later background refreshes never
+    /// prompt again. Split out so tests can supply a fake storage and a local
+    /// token endpoint.
+    async fn authorize_with_storage<S>(
+        &mut self,
+        flow: AuthFlow,
+        secret: yup_oauth2::ApplicationSecret,
+        storage: S,
+        delegates: Delegates,
+    ) -> Result<(), AuthError>
+    where
+        S: yup_oauth2::storage::TokenStorage + Clone + 'static,
+    {
+        let Delegates {
+            installed,
+            device,
+            device_code_url,
+        } = delegates;
+        let cached_secret = secret.clone();
+        match flow {
+            AuthFlow::Installed => {
+                let mut builder = InstalledFlowAuthenticator::with_client(
+                    secret,
+                    InstalledFlowReturnMethod::HTTPRedirect,
+                    oauth_hyper_client_builder(),
+                )
+                .with_storage(Box::new(storage.clone()));
+                if let Some(delegate) = installed {
+                    builder = builder.flow_delegate(delegate);
+                }
+                let auth = builder
+                    .build()
+                    .await
+                    .map_err(|e| AuthError::OAuth2(e.to_string()))?;
+
+                let _token = auth
+                    .token(GMAIL_SCOPES)
+                    .await
+                    .map_err(|e| AuthError::OAuth2(e.to_string()))?;
+            }
+            AuthFlow::Device => {
+                // Device-flow polls are flow-fatal in yup-oauth2 (a transport
+                // error aborts the whole authorization), so this path gets
+                // the full 60s per-request bound instead of the 30s used for
+                let device_client =
+                    DefaultHyperClientBuilder::default().with_timeout(TOKEN_REFRESH_TIMEOUT);
+                let mut builder = DeviceFlowAuthenticator::with_client(secret, device_client)
+                    .with_storage(Box::new(storage.clone()));
+                if let Some(url) = device_code_url {
+                    builder = builder.device_code_url(url);
+                }
+                if let Some(delegate) = device {
+                    builder = builder.flow_delegate(delegate);
+                }
+                let auth = builder
+                    .build()
+                    .await
+                    .map_err(|e| AuthError::OAuth2(e.to_string()))?;
+
+                let _token = auth
+                    .token(GMAIL_SCOPES)
+                    .await
+                    .map_err(|e| AuthError::OAuth2(e.to_string()))?;
+            }
+        }
+
+        self.use_cached_auth(Box::new(storage), cached_secret)
+    }
+
+    pub async fn load_existing(&mut self) -> Result<(), AuthError> {
+        let token_path = self.token_path()?;
+        let storage = DiskTokenStorage::new_with_service(
+            &self.token_ref,
+            token_path.clone(),
+            &self.keychain_service,
+        );
+        if storage.is_empty() && !token_path.exists() {
+            return Err(AuthError::TokenExpired);
+        }
+        let secret = self.make_secret();
+        self.use_cached_auth(Box::new(storage), secret)
+    }
+
+    pub(crate) fn use_cached_auth(
+        &mut self,
+        storage: Box<dyn yup_oauth2::storage::TokenStorage>,
+        secret: yup_oauth2::ApplicationSecret,
+    ) -> Result<(), AuthError> {
+        let source = std::sync::Arc::new(CachedTokenSource::new(storage, secret)?);
+        self.token_fn = Some(Box::new(move || {
+            let source = source.clone();
+            Box::pin(async move { source.access_token().await })
+        }));
+
+        Ok(())
+    }
+
+    pub async fn access_token(&self) -> Result<String, AuthError> {
+        let token_fn = self.token_fn.as_ref().ok_or(AuthError::TokenExpired)?;
+        match tokio::time::timeout(TOKEN_REFRESH_TIMEOUT, (token_fn)()).await {
+            Ok(result) => result,
+            Err(_) => Err(AuthError::RefreshUnavailable(format!(
+                "token refresh timed out after {TOKEN_REFRESH_TIMEOUT:?}"
+            ))),
+        }
+    }
+}
+
+fn legacy_token_root() -> std::path::PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("mxr")
+        .join("tokens")
+}
+
+fn validate_token_ref(token_ref: &str) -> Result<(), AuthError> {
+    if token_ref.is_empty() {
+        return Err(AuthError::InvalidTokenRef("must not be empty".to_string()));
+    }
+
+    if std::path::Path::new(token_ref).is_absolute() {
+        return Err(AuthError::InvalidTokenRef(
+            "must be a relative path".to_string(),
+        ));
+    }
+
+    if token_ref
+        .chars()
+        .any(|c| c.is_control() || UNSAFE_TOKEN_REF_CHARS.contains(&c))
+    {
+        return Err(AuthError::InvalidTokenRef(
+            "contains unsafe path characters".to_string(),
+        ));
+    }
+
+    for component in token_ref.split('/') {
+        if component.is_empty() {
+            return Err(AuthError::InvalidTokenRef(
+                "must not contain empty path components".to_string(),
+            ));
+        }
+        if component == "." || component == ".." {
+            return Err(AuthError::InvalidTokenRef(
+                "must not contain traversal path components".to_string(),
+            ));
+        }
+    }
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -484,425 +905,4 @@ mod tests {
             )
         );
     }
-}
-
-pub(crate) const GMAIL_SCOPES: &[&str] = &[
-    "https://www.googleapis.com/auth/gmail.readonly",
-    "https://www.googleapis.com/auth/gmail.modify",
-    "https://www.googleapis.com/auth/gmail.labels",
-];
-
-/// OAuth grant flow.
-///
-/// `Installed` is the legacy localhost-redirect flow — convenient on a
-/// developer machine with a local browser, broken on SSH sessions and
-/// headless containers because the redirect target (`http://localhost:N`)
-/// isn't reachable from the user's actual browser.
-///
-/// `Device` is RFC 8628 Limited Input Device flow. The CLI prints a code +
-/// `https://www.google.com/device` URL; the user opens it in any browser,
-/// pastes the code, approves. Works anywhere.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AuthFlow {
-    Installed,
-    Device,
-}
-
-impl AuthFlow {
-    /// Auto-pick a flow based on the environment. If we're not on a TTY, or
-    /// there's no display server (`DISPLAY` / `WAYLAND_DISPLAY` unset on
-    /// non-macOS), the `Installed` flow's localhost redirect is unlikely to
-    /// reach a browser — fall back to `Device`. Otherwise prefer `Installed`
-    /// (one less click for local users).
-    pub fn auto_detect() -> Self {
-        use std::io::IsTerminal;
-        let no_tty = !std::io::stdin().is_terminal();
-        let no_display = cfg!(not(target_os = "macos"))
-            && std::env::var_os("DISPLAY").is_none()
-            && std::env::var_os("WAYLAND_DISPLAY").is_none();
-        let ssh_session =
-            std::env::var_os("SSH_CONNECTION").is_some() || std::env::var_os("SSH_TTY").is_some();
-        if no_tty || no_display || ssh_session {
-            Self::Device
-        } else {
-            Self::Installed
-        }
-    }
-}
-
-struct Delegates {
-    installed: Option<Box<dyn InstalledFlowDelegate>>,
-    device: Option<Box<dyn DeviceFlowDelegate>>,
-    device_code_url: Option<String>,
-}
-
-/// Bundled OAuth client credentials for mxr.
-/// Users can override these with their own in config.toml (BYOC).
-/// Set GMAIL_CLIENT_ID and GMAIL_CLIENT_SECRET env vars at build time,
-/// or users provide their own via config.
-pub const BUNDLED_CLIENT_ID: Option<&str> = option_env!("GMAIL_CLIENT_ID");
-pub const BUNDLED_CLIENT_SECRET: Option<&str> = option_env!("GMAIL_CLIENT_SECRET");
-
-impl GmailAuth {
-    pub fn with_bundled(token_ref: String) -> Result<Self, AuthError> {
-        let client_id = BUNDLED_CLIENT_ID
-            .ok_or_else(|| AuthError::OAuth2("no bundled client_id — rebuild with GMAIL_CLIENT_ID env var, or provide credentials in config.toml".into()))?;
-        let client_secret = BUNDLED_CLIENT_SECRET
-            .ok_or_else(|| AuthError::OAuth2("no bundled client_secret — rebuild with GMAIL_CLIENT_SECRET env var, or provide credentials in config.toml".into()))?;
-        Ok(Self::new(
-            client_id.to_string(),
-            client_secret.to_string(),
-            token_ref,
-        ))
-    }
-}
-
-pub struct GmailAuth {
-    client_id: String,
-    client_secret: String,
-    token_ref: String,
-    token_root: std::path::PathBuf,
-    keychain_service: String,
-    token_fn: Option<Box<dyn Fn() -> TokenFuture + Send + Sync>>,
-}
-
-type TokenFuture =
-    std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, AuthError>> + Send>>;
-
-impl GmailAuth {
-    pub fn new(client_id: String, client_secret: String, token_ref: String) -> Self {
-        Self {
-            client_id,
-            client_secret,
-            token_ref,
-            token_root: legacy_token_root(),
-            keychain_service: crate::auth_storage::KEYCHAIN_SERVICE.to_string(),
-            token_fn: None,
-        }
-    }
-
-    pub fn with_storage(
-        mut self,
-        token_root: std::path::PathBuf,
-        keychain_service: String,
-    ) -> Self {
-        self.token_root = token_root;
-        self.keychain_service = keychain_service;
-        self
-    }
-
-    #[cfg(test)]
-    pub(crate) fn storage_config_for_test(
-        &self,
-    ) -> Result<(std::path::PathBuf, String), AuthError> {
-        Ok((self.token_path()?, self.keychain_service.clone()))
-    }
-
-    pub fn with_refresh_token(
-        client_id: String,
-        client_secret: String,
-        refresh_token: String,
-    ) -> Self {
-        Self::with_refresh_token_at(
-            GOOGLE_TOKEN_URI.to_string(),
-            client_id,
-            client_secret,
-            refresh_token,
-        )
-    }
-
-    fn with_refresh_token_at(
-        token_uri: String,
-        client_id: String,
-        client_secret: String,
-        refresh_token: String,
-    ) -> Self {
-        let token_client_id = client_id.clone();
-        let token_client_secret = client_secret.clone();
-        let token_client = reqwest::Client::builder()
-            .timeout(TOKEN_HTTP_TIMEOUT)
-            .connect_timeout(std::time::Duration::from_secs(10))
-            .build()
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "failed to configure token-refresh HTTP timeouts; using default client without timeouts");
-                reqwest::Client::new()
-            });
-        let token_fn = Box::new(move || {
-            let token_uri = token_uri.clone();
-            let client_id = token_client_id.clone();
-            let client_secret = token_client_secret.clone();
-            let refresh_token = refresh_token.clone();
-            let client = token_client.clone();
-            Box::pin(async move {
-                let response = client
-                    .post(&token_uri)
-                    .form(&[
-                        ("client_id", client_id.as_str()),
-                        ("client_secret", client_secret.as_str()),
-                        ("refresh_token", refresh_token.as_str()),
-                        ("grant_type", "refresh_token"),
-                    ])
-                    .send()
-                    .await
-                    .map_err(crate::auth_refresh::refresh_http_error)?;
-                crate::auth_refresh::read_refreshed_token(response)
-                    .await
-                    .map(|token| token.access_token)
-            }) as TokenFuture
-        });
-
-        Self {
-            client_id,
-            client_secret,
-            token_ref: "refresh-token".into(),
-            token_root: legacy_token_root(),
-            keychain_service: crate::auth_storage::KEYCHAIN_SERVICE.to_string(),
-            token_fn: Some(token_fn),
-        }
-    }
-
-    /// Cached-token auth over a caller-supplied storage and a local token endpoint.
-    #[cfg(test)]
-    pub(crate) fn for_test_storage(
-        storage: Box<dyn yup_oauth2::storage::TokenStorage>,
-        token_uri: String,
-    ) -> Self {
-        let mut auth = Self::new("client".into(), "secret".into(), "test".into());
-        let mut secret = auth.make_secret();
-        secret.token_uri = token_uri;
-        auth.use_cached_auth(storage, secret)
-            .expect("test HTTP client builds");
-        auth
-    }
-
-    #[doc(hidden)]
-    #[cfg(any(test, feature = "test-util"))]
-    pub fn for_test_token(token: impl Into<String>) -> Self {
-        let token = token.into();
-        let token_fn = Box::new(move || {
-            let token = token.clone();
-            Box::pin(async move { Ok(token) }) as TokenFuture
-        });
-
-        Self {
-            client_id: "test-client".into(),
-            client_secret: "test-secret".into(),
-            token_ref: "test-token".into(),
-            token_root: legacy_token_root(),
-            keychain_service: crate::auth_storage::KEYCHAIN_SERVICE.to_string(),
-            token_fn: Some(token_fn),
-        }
-    }
-
-    fn token_path(&self) -> Result<std::path::PathBuf, AuthError> {
-        validate_token_ref(&self.token_ref)?;
-        Ok(self.token_root.join(format!("{}.json", self.token_ref)))
-    }
-
-    fn make_secret(&self) -> yup_oauth2::ApplicationSecret {
-        yup_oauth2::ApplicationSecret {
-            client_id: self.client_id.clone(),
-            client_secret: self.client_secret.clone(),
-            auth_uri: "https://accounts.google.com/o/oauth2/auth".to_string(),
-            token_uri: GOOGLE_TOKEN_URI.to_string(),
-            redirect_uris: vec!["http://localhost".to_string()],
-            ..Default::default()
-        }
-    }
-
-    pub async fn interactive_auth(&mut self) -> Result<(), AuthError> {
-        let flow = AuthFlow::auto_detect();
-        self.interactive_auth_with_flow(flow).await
-    }
-
-    /// Run the OAuth flow chosen by the caller. `AuthFlow::Installed` opens a
-    /// browser to a localhost callback (the legacy default; only works with a
-    /// local browser). `AuthFlow::Device` prints a code + URL the user opens
-    /// in any browser — works on SSH sessions, headless containers, or any
-    /// box without a browser.
-    pub async fn interactive_auth_with_flow(&mut self, flow: AuthFlow) -> Result<(), AuthError> {
-        self.interactive_auth_with_delegates(flow, None, None).await
-    }
-
-    /// Run OAuth with caller-provided yup-oauth2 delegates. Desktop and web
-    /// clients use this to expose the auth URL/device code through a structured
-    /// session instead of relying on stdout.
-    pub async fn interactive_auth_with_delegates(
-        &mut self,
-        flow: AuthFlow,
-        installed_delegate: Option<Box<dyn InstalledFlowDelegate>>,
-        device_delegate: Option<Box<dyn DeviceFlowDelegate>>,
-    ) -> Result<(), AuthError> {
-        let secret = self.make_secret();
-        let token_path = self.token_path()?;
-
-        if let Some(parent) = token_path.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-
-        let storage =
-            DiskTokenStorage::new_with_service(&self.token_ref, token_path, &self.keychain_service);
-        self.authorize_with_storage(
-            flow,
-            secret,
-            storage,
-            Delegates {
-                installed: installed_delegate,
-                device: device_delegate,
-                device_code_url: None,
-            },
-        )
-        .await
-    }
-
-    /// Run the explicit flow against `storage`, then install the refresh-only
-    /// source on the same shared cache so later background refreshes never
-    /// prompt again. Split out so tests can supply a fake storage and a local
-    /// token endpoint.
-    async fn authorize_with_storage<S>(
-        &mut self,
-        flow: AuthFlow,
-        secret: yup_oauth2::ApplicationSecret,
-        storage: S,
-        delegates: Delegates,
-    ) -> Result<(), AuthError>
-    where
-        S: yup_oauth2::storage::TokenStorage + Clone + 'static,
-    {
-        let Delegates {
-            installed,
-            device,
-            device_code_url,
-        } = delegates;
-        let cached_secret = secret.clone();
-        match flow {
-            AuthFlow::Installed => {
-                let mut builder = InstalledFlowAuthenticator::with_client(
-                    secret,
-                    InstalledFlowReturnMethod::HTTPRedirect,
-                    oauth_hyper_client_builder(),
-                )
-                .with_storage(Box::new(storage.clone()));
-                if let Some(delegate) = installed {
-                    builder = builder.flow_delegate(delegate);
-                }
-                let auth = builder
-                    .build()
-                    .await
-                    .map_err(|e| AuthError::OAuth2(e.to_string()))?;
-
-                let _token = auth
-                    .token(GMAIL_SCOPES)
-                    .await
-                    .map_err(|e| AuthError::OAuth2(e.to_string()))?;
-            }
-            AuthFlow::Device => {
-                // Device-flow polls are flow-fatal in yup-oauth2 (a transport
-                // error aborts the whole authorization), so this path gets
-                // the full 60s per-request bound instead of the 30s used for
-                let device_client =
-                    DefaultHyperClientBuilder::default().with_timeout(TOKEN_REFRESH_TIMEOUT);
-                let mut builder = DeviceFlowAuthenticator::with_client(secret, device_client)
-                    .with_storage(Box::new(storage.clone()));
-                if let Some(url) = device_code_url {
-                    builder = builder.device_code_url(url);
-                }
-                if let Some(delegate) = device {
-                    builder = builder.flow_delegate(delegate);
-                }
-                let auth = builder
-                    .build()
-                    .await
-                    .map_err(|e| AuthError::OAuth2(e.to_string()))?;
-
-                let _token = auth
-                    .token(GMAIL_SCOPES)
-                    .await
-                    .map_err(|e| AuthError::OAuth2(e.to_string()))?;
-            }
-        }
-
-        self.use_cached_auth(Box::new(storage), cached_secret)
-    }
-
-    pub async fn load_existing(&mut self) -> Result<(), AuthError> {
-        let token_path = self.token_path()?;
-        let storage = DiskTokenStorage::new_with_service(
-            &self.token_ref,
-            token_path.clone(),
-            &self.keychain_service,
-        );
-        if storage.is_empty() && !token_path.exists() {
-            return Err(AuthError::TokenExpired);
-        }
-        let secret = self.make_secret();
-        self.use_cached_auth(Box::new(storage), secret)
-    }
-
-    pub(crate) fn use_cached_auth(
-        &mut self,
-        storage: Box<dyn yup_oauth2::storage::TokenStorage>,
-        secret: yup_oauth2::ApplicationSecret,
-    ) -> Result<(), AuthError> {
-        let source = std::sync::Arc::new(CachedTokenSource::new(storage, secret)?);
-        self.token_fn = Some(Box::new(move || {
-            let source = source.clone();
-            Box::pin(async move { source.access_token().await })
-        }));
-
-        Ok(())
-    }
-
-    pub async fn access_token(&self) -> Result<String, AuthError> {
-        let token_fn = self.token_fn.as_ref().ok_or(AuthError::TokenExpired)?;
-        match tokio::time::timeout(TOKEN_REFRESH_TIMEOUT, (token_fn)()).await {
-            Ok(result) => result,
-            Err(_) => Err(AuthError::RefreshUnavailable(format!(
-                "token refresh timed out after {TOKEN_REFRESH_TIMEOUT:?}"
-            ))),
-        }
-    }
-}
-
-fn legacy_token_root() -> std::path::PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join("mxr")
-        .join("tokens")
-}
-
-fn validate_token_ref(token_ref: &str) -> Result<(), AuthError> {
-    if token_ref.is_empty() {
-        return Err(AuthError::InvalidTokenRef("must not be empty".to_string()));
-    }
-
-    if std::path::Path::new(token_ref).is_absolute() {
-        return Err(AuthError::InvalidTokenRef(
-            "must be a relative path".to_string(),
-        ));
-    }
-
-    if token_ref
-        .chars()
-        .any(|c| c.is_control() || UNSAFE_TOKEN_REF_CHARS.contains(&c))
-    {
-        return Err(AuthError::InvalidTokenRef(
-            "contains unsafe path characters".to_string(),
-        ));
-    }
-
-    for component in token_ref.split('/') {
-        if component.is_empty() {
-            return Err(AuthError::InvalidTokenRef(
-                "must not contain empty path components".to_string(),
-            ));
-        }
-        if component == "." || component == ".." {
-            return Err(AuthError::InvalidTokenRef(
-                "must not contain traversal path components".to_string(),
-            ));
-        }
-    }
-
-    Ok(())
 }

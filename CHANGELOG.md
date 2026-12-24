@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.384](https://github.com/planetaryescape/mxr/compare/v0.6.383...v0.6.384) (2026-12-24)
+
+
+### Features
+
+* **calendar:** wire detected events and .ics export in iOS, TUI, Raycast, and docs ([#1445](https://github.com/planetaryescape/mxr/issues/1445)) ([3f257fa](https://github.com/planetaryescape/mxr/commit/3f257fa7b41601673c757491ed19c57585987189))
+
 ## [0.6.383](https://github.com/planetaryescape/mxr/compare/v0.6.382...v0.6.383) (2026-12-24)
 
 

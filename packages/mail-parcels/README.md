@@ -15,7 +15,7 @@ It needs no setup and no download, and it uses no part of mxr.
 Add this line under `[dependencies]` in your Rust project's `Cargo.toml`.
 
 ```toml
-mail-parcels = "0.1"
+mail-parcels = "0.1.5"
 ```
 
 ```rust
@@ -56,6 +56,39 @@ It returns `None`, or a `Parcel` with:
 One parcel sends many emails. To follow it, join the emails that share a
 tracking number or an order number, and keep the latest stage.
 
+## Read full probabilities and every tracking number
+
+Call `assess_parcel` when your caller needs the full score instead of a single
+`Option<Parcel>`. It returns an `Assessment` even when `parcel_odds` stays
+below the `0.7` display threshold:
+
+```rust
+use mail_parcels::{assess_parcel, Email, Kind};
+
+let assessment = assess_parcel(&Email {
+    sender: "Northside Lamps northside.example",
+    subject: "Order 48210 dispatched in two boxes",
+    texts: &["Your order has left our warehouse.\n\
+        Tracking: AB 1234 5678 9GB\n\
+        Second box tracking: CD 9876 5432 1GB"],
+});
+
+assert_eq!(assessment.kind, Kind::Parcel);
+assert!(assessment.parcel_odds >= 0.7);
+assert!(assessment.stage_margin >= 0.0);
+assert_eq!(assessment.tracking_numbers.len(), 2);
+```
+
+| Field | Holds |
+|---|---|
+| `kind` | Highest-scoring class: `Parcel`, `Meal`, `Return`, `Sent` or `None`. |
+| `kind_odds` | Probabilities for `Kind::ALL` in order. |
+| `parcel_odds` | Probability that the email is about a parcel for the reader, from 0 to 1. |
+| `stage`, `stage_odds`, `stage_margin` | Top stage, its probability, and its gap over the runner-up stage. |
+| `tracking`, `tracking_numbers` | Best tracking number and every positive-scoring tracking candidate across all texts. |
+| `order`, `courier`, `arrival` | Extracted order number, courier name, and arrival words. |
+| `parcel` | `Some(Parcel)` when `parcel_odds` reaches `0.7`, or `None`. |
+
 ## How well it works
 
 These figures come from 9,675 different email layouts in one person's mail,
@@ -85,12 +118,16 @@ Most wrong stages are between neighbours, such as `Preparing` and `Moving`.
 - It does not check who sent the email. Fake parcel emails are common, so do
   not follow a link because this crate found a parcel.
 - It does not check a tracking number against the courier's rules.
-- It gives one parcel for each email, with the first tracking number.
+- `find_parcel` returns one parcel per email with the first tracking number.
+  Use `assess_parcel` to read every positive-scoring candidate in
+  `tracking_numbers`.
 - It reads arrival days in English, German, French, Spanish, Dutch, Italian,
   Portuguese, Japanese and numeric formats. It finds parcels in about 30
   languages.
-- It reads the first 8,000 characters of each text. If the first text does not
-  reach the parcel threshold, it checks later texts before giving up.
+- It scans up to 32,000 raw characters of each text to strip invisible
+  preheader characters and excess whitespace, then scores the first 8,000
+  visible characters. If the first text stays below `0.7`, it checks later
+  texts before giving up.
 
 ## Change the weights
 

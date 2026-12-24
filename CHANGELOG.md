@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.388](https://github.com/planetaryescape/mxr/compare/v0.6.387...v0.6.388) (2026-12-24)
+
+
+### Features
+
+* add opt-in CalDAV calendar write-back ([#1454](https://github.com/planetaryescape/mxr/issues/1454)) ([427d5a0](https://github.com/planetaryescape/mxr/commit/427d5a02dfbd81be3adc72b772a46f1b3c54a665))
+
 ## [0.6.387](https://github.com/planetaryescape/mxr/compare/v0.6.386...v0.6.387) (2026-12-24)
 
 

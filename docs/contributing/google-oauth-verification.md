@@ -151,8 +151,8 @@ or add them as captions.
 
 - Test the bundled sign-in with an account that has never used mxr. Check that
   no warning appears.
-- Remove the warning text from the setup page and the Gmail guide. Move the
-  own-keys route under an advanced section.
+- Remove the warning text from the setup page and the Gmail guide. Keep "use your
+  own Google client" as an equal choice.
 - Do not add a Gmail scope without a new verification.
 
 ## Still open

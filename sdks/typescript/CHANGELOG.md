@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.11](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.10...mxr-sdk-v0.1.11) (2026-12-24)
+
+
+### Features
+
+* **calendar:** fix calendar foundation, add mail-events classifier, and expose SDK endpoints ([#1433](https://github.com/planetaryescape/mxr/issues/1433)) ([167422a](https://github.com/planetaryescape/mxr/commit/167422a440d3abe1fd6ab7cccfd573c3f62b8a1d))
+
 ## [0.1.10](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.9...mxr-sdk-v0.1.10) (2026-12-23)
 
 

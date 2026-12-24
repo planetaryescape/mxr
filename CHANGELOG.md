@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.382](https://github.com/planetaryescape/mxr/compare/v0.6.381...v0.6.382) (2026-12-24)
+
+
+### Features
+
+* **calendar:** fix calendar foundation, add mail-events classifier, and expose SDK endpoints ([#1433](https://github.com/planetaryescape/mxr/issues/1433)) ([167422a](https://github.com/planetaryescape/mxr/commit/167422a440d3abe1fd6ab7cccfd573c3f62b8a1d))
+
+
+### Bug Fixes
+
+* skip Email To-Dos wasm build in the macOS DMG job ([#1438](https://github.com/planetaryescape/mxr/issues/1438)) ([9b9b6b1](https://github.com/planetaryescape/mxr/commit/9b9b6b11a2effb364f6f81997827b5b132351f3f))
+
 ## [0.6.381](https://github.com/planetaryescape/mxr/compare/v0.6.380...v0.6.381) (2026-12-24)
 
 

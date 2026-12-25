@@ -23,7 +23,9 @@ import { fetchThread } from "@/features/mailbox/api";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { useMarkRowSeen } from "@/features/modes/rowSeen";
 import { formatLongDate, initials, plural } from "@/lib/format";
+import { inReaderClock } from "@/lib/readerClock";
 import { safeWebUrl } from "@/lib/safeUrl";
+import { cn } from "@/lib/utils";
 import { shownShortcut, withKey } from "@/lib/actions/definition";
 
 import type { UpdateLine } from "./api";
@@ -421,7 +423,7 @@ function TrailingValue({
             event.stopPropagation();
             onNeedsMe();
           }}
-          className="text-text-2 hover:text-text-1 pointer-coarse:h-11"
+          className={cn(PHONE_HIDDEN, "text-text-2 hover:text-text-1 pointer-coarse:h-11")}
         >
           Add to Todos?
         </Button>
@@ -468,7 +470,12 @@ function Peek({
   const parcelItems = (tracker?.items ?? []).filter((item) => item.name.trim());
   const trackingNumber = tracker?.tracking_number?.trim() || undefined;
   const orderNumber = tracker?.order_number?.trim() || undefined;
-  const status = [trackerStatus(line), tracker?.detail].filter(Boolean).join(" · ");
+  const status = [
+    trackerStatus(line),
+    tracker?.detail ? inReaderClock(tracker.detail, line.clock_times) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const numbers = line.numbers ?? [];
   return (
     <div
@@ -490,7 +497,7 @@ function Peek({
         </>
       ) : null}
       <EmailPreview line={line} />
-      <p data-testid="update-why">{line.why}</p>
+      <p data-testid="update-why">{inReaderClock(line.why, line.clock_times)}</p>
       {line.auto_todo ? <p data-testid="update-auto-todo">{line.auto_todo.reason_text}</p> : null}
       {numbers.length > 0 ? (
         <p data-testid="update-numbers">
@@ -520,7 +527,7 @@ function Peek({
           {orderNumber ? `Order reference: ${orderNumber}` : null}
         </p>
       ) : null}
-      {line.time_label ? <p>At {line.time_label}</p> : null}
+      {line.time_label ? <p>At {inReaderClock(line.time_label, line.clock_times)}</p> : null}
       {gist ? (
         <p data-testid="update-gist-source">
           <EmailSource gist={gist} />

@@ -1,4 +1,5 @@
 import { formatClock } from "@/lib/format";
+import { inReaderClock } from "@/lib/readerClock";
 
 import type { ArrivalBucket, ArrivalCount, Arrivals } from "./types";
 
@@ -33,7 +34,12 @@ export function countLink(arrivals: Arrivals, count: ArrivalCount): CountLink {
 }
 
 export function shownLine(arrivals: Arrivals, nowWaiting: boolean): string {
-  return !nowWaiting && arrivals.clear_line ? arrivals.clear_line : arrivals.line;
+  const line = !nowWaiting && arrivals.clear_line ? arrivals.clear_line : arrivals.line;
+  return inReaderClock(line, arrivals.clock_times);
+}
+
+export function sinceLine(arrivals: Arrivals): string {
+  return `since ${inReaderClock(arrivals.since_label, arrivals.clock_times)}`;
 }
 
 const BUCKET_NAMES = {

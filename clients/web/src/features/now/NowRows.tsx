@@ -13,6 +13,7 @@ import { rowParty } from "@/features/todo/todoRows";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { NewSenderChips } from "@/features/modes/NewSenderChips";
 import { displaySourceName } from "@/features/updates/digestView";
+import { inReaderClock } from "@/lib/readerClock";
 import { useClockLabel } from "@/lib/minuteClock";
 import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
@@ -173,6 +174,7 @@ export const TodoRow = memo(function TodoRow({
 }: RowState & { item: Due; modes?: ThreadModes }) {
   useKeymapVersion();
   const todo = item.todo.todo;
+  const whenLabel = inReaderClock(todo.when_label, todo.clock_times);
   const [urgency, dueText] = useClockLabel((now) => {
     const due = dueFace(todo, now);
     return `${due.urgency}|${due.text}`;
@@ -181,7 +183,7 @@ export const TodoRow = memo(function TodoRow({
     <NowRow
       item={item}
       state={state}
-      label={`Open in Todos: ${todo.title}, ${todo.when_label}. ${item.todo.why}`}
+      label={`Open in Todos: ${todo.title}, ${whenLabel}. ${inReaderClock(item.todo.why, todo.clock_times)}`}
       leadControl
       lead={
         <Tip label={withKey("Tick off", "now.done")}>
@@ -213,7 +215,7 @@ export const TodoRow = memo(function TodoRow({
       time={
         <span
           data-testid="now-due"
-          title={todo.when_label}
+          title={whenLabel}
           className={cn("whitespace-nowrap", URGENCY_CLASS[urgency])}
         >
           {dueText}
@@ -278,7 +280,9 @@ export const UpdatesRow = memo(function UpdatesRow({
       }
       time={
         <span className="whitespace-nowrap">
-          {card.cut_label ? card.cut_label : sinceLabel(card.since)}
+          {card.cut_label
+            ? inReaderClock(card.cut_label, [{ text: card.cut_label, at: card.since }])
+            : sinceLabel(card.since)}
         </span>
       }
       verbs={

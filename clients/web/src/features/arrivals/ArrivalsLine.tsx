@@ -6,7 +6,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { plural } from "@/lib/format";
 
 import { useArrivalsQuery } from "./api";
-import { countLink, lineParts, linkedCounts, shownLine } from "./arrivalLine";
+import { countLink, lineParts, linkedCounts, shownLine, sinceLine } from "./arrivalLine";
 import { NotSureSection } from "./NotSureSection";
 import type { Arrivals } from "./types";
 
@@ -39,7 +39,7 @@ export function ArrivalsView({
         {waiting > 0
           ? `Help sort ${waiting} ${waiting === 1 ? "email" : "emails"}`
           : arrivals.total > 0
-            ? `${plural(arrivals.total, "new email")} since ${arrivals.since_label}`
+            ? `${plural(arrivals.total, "new email")} ${sinceLine(arrivals)}`
             : "New mail"}
         <ChevronRight aria-hidden className={open ? "size-3.5 rotate-90" : "size-3.5"} />
       </button>

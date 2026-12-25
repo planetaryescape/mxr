@@ -351,6 +351,7 @@ fn format_reset_sse_frame(cursor: &str, reason: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_stream::read_stream_until;
     use futures::{SinkExt, StreamExt};
     use mxr_core::AccountId;
     use mxr_protocol::{
@@ -681,6 +682,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_stream_reader_waits_past_the_first_ping() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let app = axum::Router::new().route(
+                "/",
+                axum::routing::get(|| async {
+                    Body::from_stream(futures::stream::unfold(0, |step| async move {
+                        let frame = match step {
+                            0 => ": ping\n\n",
+                            1 => {
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                                "event: reset\ndata: 1"
+                            }
+                            2 => {
+                                tokio::time::sleep(Duration::from_millis(100)).await;
+                                "2\n\n"
+                            }
+                            _ => return None,
+                        };
+                        Some((Ok::<_, Infallible>(Bytes::from(frame)), step + 1))
+                    }))
+                }),
+            );
+            axum::serve(listener, app).await.unwrap();
+        });
+        let mut resp = reqwest::get(url).await.unwrap();
+
+        let text = read_stream_until(&mut resp, "event: reset\n").await;
+
+        assert!(text.contains("data: 12\n"), "{text:?}");
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn sse_stream_answers_as_soon_as_it_opens() {
         let (live_tx, _) = broadcast::channel(16);
         let (_dir, socket, _, _, daemon_task) =
@@ -721,13 +757,7 @@ mod tests {
             .unwrap();
         assert_eq!(resp.status(), reqwest::StatusCode::OK);
 
-        let chunk = tokio::time::timeout(Duration::from_secs(2), resp.chunk())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        let text = String::from_utf8_lossy(&chunk);
-        assert!(text.contains("event: reset\n"));
+        let text = read_stream_until(&mut resp, "event: reset\n").await;
         assert!(text.contains("id: boot-fresh:0\n"));
         assert!(text.contains("\"reason\":\"cannot_calculate_changes\""));
         assert!(text.contains("\"cursor\":\"boot-fresh:0\""));

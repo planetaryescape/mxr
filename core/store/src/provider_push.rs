@@ -39,6 +39,15 @@ pub(crate) struct Before {
     pub marks: Vec<ModeDonePrior>,
 }
 
+/// A change that still waited for the mail server when a later one was laid
+/// over it. Undo of the later one brings this one back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EarlierPush {
+    pub push: ProviderPush,
+    #[serde(default)]
+    before: Before,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Stored {
     #[serde(flatten)]
@@ -55,6 +64,20 @@ struct Stored {
     failed_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_error: Option<String>,
+}
+
+impl Stored {
+    fn fresh(push: ProviderPush, before: Before, tried: bool) -> Self {
+        Self {
+            push,
+            before,
+            tried,
+            attempts: 0,
+            strikes: 0,
+            failed_at: None,
+            last_error: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,42 +214,82 @@ pub(crate) async fn queue_push_on(
     push: &ProviderPush,
     before: Before,
     now: DateTime<Utc>,
-) -> Result<(), sqlx::Error> {
-    let key = key(&push.message_id);
-    let waiting: Option<String> = sqlx::query_scalar(
+) -> Result<Option<EarlierPush>, sqlx::Error> {
+    let Some(older) = waiting_on(conn, &push.message_id).await? else {
+        write_push_on(conn, &Stored::fresh(push.clone(), before, false), now).await?;
+        return Ok(None);
+    };
+    let earlier = EarlierPush {
+        push: older.push.clone(),
+        before: older.before.clone(),
+    };
+    let merged = Stored::fresh(
+        push.over(older.push),
+        older.before.then(before),
+        older.tried,
+    );
+    write_push_on(conn, &merged, now).await?;
+    Ok(Some(earlier))
+}
+
+/// Takes the later change off a message and leaves the earlier one waiting.
+///
+/// A waiting undo is left as it is: it was asked for after the change taken
+/// off here. With nothing waiting, the server has answered both changes, so
+/// only an earlier undo still has something to ask of it.
+pub(crate) async fn bring_back_push_on(
+    conn: &mut sqlx::SqliteConnection,
+    earlier: &EarlierPush,
+    now: DateTime<Utc>,
+) -> Result<bool, sqlx::Error> {
+    let tried = match waiting_on(conn, &earlier.push.message_id).await? {
+        Some(waiting) if waiting.push.back_to.is_some() => return Ok(false),
+        Some(waiting) => waiting.tried,
+        None if earlier.push.back_to.is_none() => return Ok(false),
+        None => true,
+    };
+    let stored = Stored::fresh(earlier.push.clone(), earlier.before.clone(), tried);
+    write_push_on(conn, &stored, now).await?;
+    let read_as_asked = MessageChange {
+        message_id: earlier.push.message_id.clone(),
+        account_id: earlier.push.account_id.clone(),
+        read: earlier.push.read,
+        starred: None,
+        add: Vec::new(),
+        remove: Vec::new(),
+        log: None,
+        push: None,
+    };
+    Ok(write_message(conn, &read_as_asked, now).await?.changed)
+}
+
+async fn waiting_on(
+    conn: &mut sqlx::SqliteConnection,
+    message_id: &MessageId,
+) -> Result<Option<Stored>, sqlx::Error> {
+    let raw: Option<String> = sqlx::query_scalar(
         "SELECT data_json FROM mutation_jobs WHERE job_id = ? AND kind = 'provider_push'",
     )
-    .bind(&key)
-    .fetch_optional(&mut *conn)
+    .bind(key(message_id))
+    .fetch_optional(conn)
     .await?;
-    let (push, before, tried) = match waiting {
-        Some(raw) => {
-            let older = QueuedPush::decode(raw)?.stored;
-            (
-                push.over(older.push),
-                older.before.then(before),
-                older.tried,
-            )
-        }
-        None => (push.clone(), before, false),
-    };
+    raw.as_deref().map(decode_json).transpose()
+}
+
+async fn write_push_on(
+    conn: &mut sqlx::SqliteConnection,
+    stored: &Stored,
+    now: DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO mutation_jobs (job_id, kind, status, started_at, data_json)
          VALUES (?1, 'provider_push', 'queued', ?2, ?3)
          ON CONFLICT(job_id) DO UPDATE SET
              started_at = excluded.started_at, data_json = excluded.data_json",
     )
-    .bind(key)
+    .bind(key(&stored.push.message_id))
     .bind(now.timestamp_millis())
-    .bind(encode_json(&Stored {
-        push,
-        before,
-        tried,
-        attempts: 0,
-        strikes: 0,
-        failed_at: None,
-        last_error: None,
-    })?)
+    .bind(encode_json(stored)?)
     .execute(conn)
     .await?;
     Ok(())

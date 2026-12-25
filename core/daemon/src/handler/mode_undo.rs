@@ -79,6 +79,13 @@ pub(super) async fn restore_mail(
         }
         let guard = state.acquire_provider_operation(account).await;
         for snapshot in snapshots {
+            if let Some(earlier) = &snapshot.waiting {
+                if stored.contains_key(&snapshot.message_id) {
+                    change.earlier_pushes.push(earlier.clone());
+                    outcome.restored.push(snapshot.message_id.clone());
+                    continue;
+                }
+            }
             match state.store.queued_push(&snapshot.message_id).await? {
                 Some(waiting) if waiting.tried => {
                     change.messages.push(undo_when_sent(snapshot));

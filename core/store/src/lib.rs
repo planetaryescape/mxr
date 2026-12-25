@@ -226,7 +226,7 @@ pub use owed_replies::OwedReplyRow;
 pub use people::{NamedCorrespondent, PersonFacts, PersonLink, PersonMerge};
 pub use places::PlaceMessage;
 pub use pool::Store;
-pub use provider_push::{ProviderPush, PushEnd, QueuedPush, StuckPushes};
+pub use provider_push::{EarlierPush, ProviderPush, PushEnd, QueuedPush, StuckPushes};
 pub use reading::{
     HighlightEdit, MarginaliaHighlightIn, MarginaliaMirror, ReadingArticleRow,
     ReadingEngagementReport, ReadingHighlightRow, ReadingItemRow, ReadingMarginaliaRow,

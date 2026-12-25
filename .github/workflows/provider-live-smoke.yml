@@ -14,7 +14,7 @@ jobs:
       - uses: ./.github/actions/rust-cache
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - name: Run deterministic provider smoke suite
-        run: cargo test --workspace provider_offline_smoke_ -- --nocapture
+        run: cargo test -p mxr-provider-gmail -p mxr-provider-imap -p mxr-provider-smtp --test live_smoke provider_offline_smoke_ -- --nocapture
       - name: Run v1 launch proof (fake provider, daemon, CLI, MCP)
         run: |
           cargo build -p mxr

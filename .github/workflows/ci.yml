@@ -239,6 +239,7 @@ jobs:
       - run: bash scripts/secret_scan_range_test.sh
       - run: bash scripts/hide_workspace_version_test.sh
       - run: bash scripts/ci_reuse_pr_run_test.sh
+      - run: bash scripts/retry_unassigned_jobs_test.sh
       - run: bash scripts/install_linux_test.sh
       - run: bash scripts/check_lockfile_versions_test.sh
       - run: bash scripts/check_lockfile_versions.sh

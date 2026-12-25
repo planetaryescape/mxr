@@ -52,15 +52,17 @@ When you edit `.github/workflows/`, run the workflow contract tests before pushi
 
 ```bash
 bash scripts/ci_workflow_test.sh
+bash scripts/retry_unassigned_jobs_test.sh
 bash scripts/release_workflow_test.sh
 ```
 
 `scripts/release_workflow_test.sh` also runs `scripts/blood_todos_build_test.sh`, which checks that `clients/blood-todos/build.sh --no-web` skips the wasm32 bundle and that `.github/workflows/blood-todos-dmg.yml` passes that flag.
 
 `.cargo/config.toml` sets `target-dir = "target-cli"`, so every root-workspace
-`Swatinem/rust-cache@v2` step must set `workspaces: ". -> target-cli"` (or
-`". -> target-cli/llvm-cov-target"` for `coverage`) and restrict writes with
-`save-if: ${{ github.ref == 'refs/heads/main' }}`. `release.yml` and `desktop-signed.yml` must not use `Swatinem/rust-cache` or
+cache step uses `./.github/actions/rust-cache`. It points at `target-cli` (set
+`workspaces` for a folder inside it), saves only on `main`, and leaves mxr's
+own version out of the key, so a release keeps the caches. Jobs that compile
+the same dependencies share one cache with `shared-key`. `release.yml` and `desktop-signed.yml` must not use `Swatinem/rust-cache` or
 `cache: npm` (both run on new tags and on the self-hosted Mac runner where
 `~/.npm` is already warm on disk), and `Test (fast / no semantic)` reuses
 `target-cli/debug/mxr` from `cargo nextest` instead of running `cargo build`.

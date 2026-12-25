@@ -1171,6 +1171,7 @@ pub(super) fn undo_snapshot(envelope: &Envelope) -> UndoEntrySnapshot {
         prior_label_provider_ids: envelope.label_provider_ids.clone(),
         uncertain: false,
         flags_named_as_labels: 0,
+        was_going_to_inbox: false,
         waiting: None,
     }
 }
@@ -1934,7 +1935,7 @@ fn undoable_kind(cmd: &MutationCommand) -> Option<UndoableMutationKind> {
     }
 }
 
-fn log_non_fatal<T, E: std::fmt::Display>(context: &str, result: Result<T, E>) {
+pub(super) fn log_non_fatal<T, E: std::fmt::Display>(context: &str, result: Result<T, E>) {
     if let Err(error) = result {
         tracing::warn!(%error, "{context}");
     }
@@ -1997,26 +1998,18 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
             }
         }
     }
-    if matches!(
+    let mut irreversible = 0u32;
+    let mut retryable: Vec<UndoEntrySnapshot> = Vec::new();
+    let mut reindex: Vec<mxr_core::MessageId> = Vec::new();
+    let done_given = matches!(
         entry.kind,
         UndoableMutationKind::Archive
             | UndoableMutationKind::ReadAndArchive
             | UndoableMutationKind::Trash
             | UndoableMutationKind::Spam
             | UndoableMutationKind::Labels
-    ) {
-        log_non_fatal(
-            "undo: mail that goes back to the Inbox may still show as done",
-            state
-                .store
-                .lift_done_marks_for_inbox_again(&entry.snapshots, entry.applied_at)
-                .await,
-        );
-    }
-
-    let mut irreversible = 0u32;
-    let mut retryable: Vec<UndoEntrySnapshot> = Vec::new();
-    let mut reindex: Vec<mxr_core::MessageId> = Vec::new();
+    )
+    .then(|| entry.applied_at..=chrono::Utc::now().timestamp());
     if by_mode {
         match super::mode_undo::restore_mail(state, &entry).await {
             Ok(mail) => {
@@ -2042,16 +2035,17 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
                 continue;
             }
         };
-        let outcomes = restore_account(
+        let attempts = restore_account(
             state,
             provider.as_ref(),
             &account_id,
             entry.kind,
             &snapshots,
+            done_given.as_ref(),
         )
         .await;
-        for (snapshot, outcome) in snapshots.into_iter().zip(outcomes) {
-            match outcome {
+        for (snapshot, attempt) in snapshots.into_iter().zip(attempts) {
+            match attempt.outcome {
                 Ok(()) => {
                     restored += 1;
                     reindex.push(snapshot.message_id.clone());
@@ -2061,7 +2055,10 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
                     last_error = Some(msg);
                 }
                 Err(SnapshotError::Other(msg)) => {
-                    retryable.push(snapshot.clone());
+                    retryable.push(UndoEntrySnapshot {
+                        was_going_to_inbox: attempt.to_inbox,
+                        ..snapshot.clone()
+                    });
                     last_error = Some(msg);
                 }
             }

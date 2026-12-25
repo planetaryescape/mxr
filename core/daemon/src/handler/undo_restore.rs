@@ -1,14 +1,30 @@
 use super::label_group::{GroupEdit, GroupError, LabelGroup, NotReady};
+use super::mutations::log_non_fatal;
 use super::provider_call::is_gone;
 use super::{archive_held_before, inbox_provider_id, reconcile_label_mutation, LabelRefs};
 use crate::state::AppState;
 use mxr_core::{AccountId, Envelope, Label, MessageFlags, MessageId};
 use mxr_store::{UndoEntrySnapshot, UndoableMutationKind};
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 pub(super) enum SnapshotError {
     Irreversible(String),
     Other(String),
+}
+
+pub(super) struct Attempt {
+    pub outcome: Result<(), SnapshotError>,
+    pub to_inbox: bool,
+}
+
+impl Attempt {
+    fn failed(snapshot: &UndoEntrySnapshot, message: &str) -> Self {
+        Self {
+            outcome: Err(SnapshotError::Other(message.to_string())),
+            to_inbox: snapshot.was_going_to_inbox,
+        }
+    }
 }
 
 pub(super) async fn restore_snapshot(
@@ -17,6 +33,27 @@ pub(super) async fn restore_snapshot(
     provider_guard: &tokio::sync::OwnedMutexGuard<()>,
     kind: UndoableMutationKind,
     snapshot: &UndoEntrySnapshot,
+) -> Attempt {
+    let mut to_inbox = snapshot.was_going_to_inbox;
+    let outcome = restore(
+        state,
+        provider,
+        provider_guard,
+        kind,
+        snapshot,
+        &mut to_inbox,
+    )
+    .await;
+    Attempt { outcome, to_inbox }
+}
+
+async fn restore(
+    state: &AppState,
+    provider: &dyn mxr_core::MailSyncProvider,
+    provider_guard: &tokio::sync::OwnedMutexGuard<()>,
+    kind: UndoableMutationKind,
+    snapshot: &UndoEntrySnapshot,
+    to_inbox: &mut bool,
 ) -> Result<(), SnapshotError> {
     super::provider_push::settle(state, provider, provider_guard, &snapshot.message_id)
         .await
@@ -36,6 +73,7 @@ pub(super) async fn restore_snapshot(
         .await
         .map_err(|e| SnapshotError::Other(e.to_string()))?;
     let inbox = inbox_provider_id(&labels);
+    *to_inbox |= goes_back_to_inbox(kind, snapshot, &current, &inbox);
     let in_place = provider.mutates_labels_in_place();
     let (mut to_add, to_remove) = label_changes(kind, snapshot, &current, &inbox, in_place);
     if in_place {
@@ -116,6 +154,25 @@ pub(super) async fn restore_snapshot(
     Ok(())
 }
 
+fn goes_back_to_inbox(
+    kind: UndoableMutationKind,
+    snapshot: &UndoEntrySnapshot,
+    current: &Envelope,
+    inbox: &str,
+) -> bool {
+    let named = |labels: &[String]| labels.iter().any(|label| label == inbox);
+    moves_mail(kind)
+        && named(&snapshot.prior_label_provider_ids)
+        && !named(&current.label_provider_ids)
+}
+
+const fn moves_mail(kind: UndoableMutationKind) -> bool {
+    !matches!(
+        kind,
+        UndoableMutationKind::Star | UndoableMutationKind::SetRead
+    )
+}
+
 fn flags_to_restore(kind: UndoableMutationKind, snapshot: &UndoEntrySnapshot) -> MessageFlags {
     let named = MessageFlags::from_bits_truncate(snapshot.flags_named_as_labels);
     named
@@ -145,10 +202,7 @@ fn label_changes(
     inbox: &str,
     in_place: bool,
 ) -> (Vec<String>, Vec<String>) {
-    if matches!(
-        kind,
-        UndoableMutationKind::Star | UndoableMutationKind::SetRead
-    ) {
+    if !moves_mail(kind) {
         return (Vec::new(), Vec::new());
     }
     let missing_from = |labels: &[String], others: &[String]| -> Vec<String> {
@@ -238,31 +292,67 @@ async fn restore_flag(
     stored.map_err(|e| SnapshotError::Other(e.to_string()))
 }
 
-/// Restores the messages of one account, in groups when the provider has a
-/// grouped call. Answers one result for each snapshot, in order.
 pub(super) async fn restore_account(
     state: &AppState,
     provider: &dyn mxr_core::MailSyncProvider,
     account_id: &AccountId,
     kind: UndoableMutationKind,
     snapshots: &[&UndoEntrySnapshot],
-) -> Vec<Result<(), SnapshotError>> {
-    let mut results = Vec::with_capacity(snapshots.len());
+    done_given: Option<&RangeInclusive<i64>>,
+) -> Vec<Attempt> {
     if snapshots.len() > 1 {
         match LabelGroup::open(state, provider, account_id, LabelRefs::IdsOrNames).await {
-            Ok(Some(group)) => return restore_in_groups(&group, account_id, kind, snapshots).await,
+            Ok(Some(group)) => {
+                return restore_in_groups(&group, account_id, kind, snapshots, done_given).await
+            }
             Ok(None) => {}
             Err(error) => {
-                let failed = |_: &&UndoEntrySnapshot| Err(SnapshotError::Other(error.to_string()));
-                return snapshots.iter().map(failed).collect();
+                let message = error.to_string();
+                return snapshots
+                    .iter()
+                    .map(|snapshot| Attempt::failed(snapshot, &message))
+                    .collect();
             }
         }
     }
+    let mut attempts = Vec::with_capacity(snapshots.len());
     for snapshot in snapshots {
         let guard = state.acquire_provider_operation(account_id).await;
-        results.push(restore_snapshot(state, provider, &guard, kind, snapshot).await);
+        let attempt = restore_snapshot(state, provider, &guard, kind, snapshot).await;
+        lift_done(
+            state,
+            done_given,
+            &[*snapshot],
+            std::slice::from_ref(&attempt),
+        )
+        .await;
+        attempts.push(attempt);
     }
-    results
+    attempts
+}
+
+async fn lift_done(
+    state: &AppState,
+    done_given: Option<&RangeInclusive<i64>>,
+    snapshots: &[&UndoEntrySnapshot],
+    attempts: &[Attempt],
+) {
+    let Some(given) = done_given else {
+        return;
+    };
+    let back: Vec<MessageId> = snapshots
+        .iter()
+        .zip(attempts)
+        .filter(|(_, attempt)| attempt.to_inbox && attempt.outcome.is_ok())
+        .map(|(snapshot, _)| snapshot.message_id.clone())
+        .collect();
+    log_non_fatal(
+        "undo: mail that went back to the Inbox may still show as done",
+        state
+            .store
+            .lift_done_marks(&back, *given.start(), *given.end())
+            .await,
+    );
 }
 
 async fn restore_in_groups(
@@ -270,38 +360,37 @@ async fn restore_in_groups(
     account_id: &AccountId,
     kind: UndoableMutationKind,
     snapshots: &[&UndoEntrySnapshot],
-) -> Vec<Result<(), SnapshotError>> {
-    let mut results = Vec::with_capacity(snapshots.len());
+    done_given: Option<&RangeInclusive<i64>>,
+) -> Vec<Attempt> {
+    let mut attempts = Vec::with_capacity(snapshots.len());
     let mut rate_limited: Option<String> = None;
     for chunk in snapshots.chunks(group.size) {
+        let failed = |message: &str| -> Vec<Attempt> {
+            chunk
+                .iter()
+                .map(|snapshot| Attempt::failed(snapshot, message))
+                .collect()
+        };
         if let Some(message) = &rate_limited {
-            results.extend(
-                chunk
-                    .iter()
-                    .map(|_| Err(SnapshotError::Other(message.clone()))),
-            );
+            attempts.extend(failed(message));
             continue;
         }
-        match restore_group(group, account_id, kind, chunk).await {
+        match restore_group(group, account_id, kind, chunk, done_given).await {
             Ok(restored) => {
-                results.extend(restored.results);
+                attempts.extend(restored.attempts);
                 rate_limited = restored.rate_limited;
             }
-            Err(error) => results.extend(
-                chunk
-                    .iter()
-                    .map(|_| Err(SnapshotError::Other(error.to_string()))),
-            ),
+            Err(error) => attempts.extend(failed(&error.to_string())),
         }
     }
     if let Err(error) = group.state.store.recalculate_label_counts(account_id).await {
         tracing::warn!(%error, %account_id, "undo could not refresh label counts");
     }
-    results
+    attempts
 }
 
 struct GroupRestored {
-    results: Vec<Result<(), SnapshotError>>,
+    attempts: Vec<Attempt>,
     rate_limited: Option<String>,
 }
 
@@ -310,6 +399,7 @@ async fn restore_group(
     account_id: &AccountId,
     kind: UndoableMutationKind,
     snapshots: &[&UndoEntrySnapshot],
+    done_given: Option<&RangeInclusive<i64>>,
 ) -> Result<GroupRestored, sqlx::Error> {
     let guard = group.state.acquire_provider_operation(account_id).await;
     let ids: Vec<MessageId> = snapshots
@@ -318,24 +408,27 @@ async fn restore_group(
         .collect();
     let ready = group.ready(&guard, &ids).await?;
     let inbox = inbox_provider_id(&group.labels);
-    let mut results: Vec<Result<(), SnapshotError>> = Vec::with_capacity(snapshots.len());
+    let mut attempts: Vec<Attempt> = Vec::with_capacity(snapshots.len());
     let mut by_edit: HashMap<GroupEdit, Vec<(usize, &Envelope)>> = HashMap::new();
     for (index, (snapshot, ready)) in snapshots.iter().zip(&ready).enumerate() {
-        results.push(match ready {
+        let mut to_inbox = snapshot.was_going_to_inbox;
+        let outcome = match ready {
             Ok(current) => {
+                to_inbox |= goes_back_to_inbox(kind, snapshot, current, &inbox);
                 let edit = reverse_edit(kind, snapshot, current, &group.labels, &inbox);
                 by_edit.entry(edit).or_default().push((index, current));
                 Ok(())
             }
             Err(NotReady::Missing) => Err(missing(snapshot)),
             Err(NotReady::HeldBack(reason)) => Err(SnapshotError::Other(reason.clone())),
-        });
+        };
+        attempts.push(Attempt { outcome, to_inbox });
     }
     let mut rate_limited: Option<String> = None;
     for (edit, messages) in by_edit {
         if let Some(message) = &rate_limited {
             for (index, _) in messages {
-                results[index] = Err(SnapshotError::Other(message.clone()));
+                attempts[index].outcome = Err(SnapshotError::Other(message.clone()));
             }
             continue;
         }
@@ -349,11 +442,12 @@ async fn restore_group(
             if let Err(GroupError::RateLimited { message, .. }) = &answer {
                 rate_limited = Some(message.clone());
             }
-            results[index] = answer.map_err(classify_group_error);
+            attempts[index].outcome = answer.map_err(classify_group_error);
         }
     }
+    lift_done(group.state, done_given, snapshots, &attempts).await;
     Ok(GroupRestored {
-        results,
+        attempts,
         rate_limited,
     })
 }

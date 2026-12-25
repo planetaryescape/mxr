@@ -1294,6 +1294,7 @@ async fn take_undo_entry_claims_an_id_once() {
             prior_label_provider_ids: vec!["INBOX".into()],
             uncertain: false,
             flags_named_as_labels: 0,
+            was_going_to_inbox: false,
             waiting: None,
         }],
         desk: None,

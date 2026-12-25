@@ -37,11 +37,15 @@ enum Change {
     StarAsLabel(bool),
     Read(bool),
     Star(bool),
+    Trash,
+    Spam,
+    ReadAndArchive,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
     Change(Change, Answer),
+    Snooze(Answer),
     Send(Answer),
     Undo { newest: usize, answer: Answer },
     Reply,
@@ -204,6 +208,9 @@ impl Server {
             Mutation::SetRead { read, .. } => found.read = *read,
             Mutation::SetStarred { starred, .. } => found.starred = *starred,
             Mutation::ModifyLabels { add, remove, .. } => self.relabel(found, add, remove),
+            Mutation::Trash { .. } => {
+                self.relabel(found, &["TRASH".to_string()], &["INBOX".to_string()]);
+            }
             other => panic!("not used here: {other:?}"),
         }
         Ok(())
@@ -303,7 +310,7 @@ impl mxr_core::MailSyncProvider for Server {
         } else {
             &[]
         };
-        Ok(["INBOX", "Archive", "Work"]
+        Ok(["INBOX", "Archive", "Work", "TRASH", "SPAM"]
             .iter()
             .chain(flags)
             .map(|name| mxr_core::Label {
@@ -394,7 +401,12 @@ impl Change {
                 done: true,
                 ..Default::default()
             },
-            Self::Archive | Self::Move(_) | Self::Label(_) => Parts {
+            Self::ReadAndArchive => Parts {
+                labels: true,
+                read: true,
+                ..Default::default()
+            },
+            Self::Archive | Self::Move(_) | Self::Label(_) | Self::Trash | Self::Spam => Parts {
                 labels: true,
                 ..Default::default()
             },
@@ -444,6 +456,7 @@ struct Made {
     undo: String,
     change: Change,
     before: Told,
+    was_going_to_inbox: bool,
 }
 
 struct Model {
@@ -456,6 +469,7 @@ struct Model {
     queued_from: Option<usize>,
     may_be_in_inbox: bool,
     answer_lost: bool,
+    done_archives: bool,
 }
 
 fn has(labels: &Labels, name: &str) -> bool {
@@ -506,6 +520,7 @@ impl Model {
             queued_from: None,
             may_be_in_inbox: false,
             answer_lost: false,
+            done_archives: true,
         }
     }
 
@@ -519,7 +534,9 @@ impl Model {
         }
     }
 
-    async fn start(&mut self, name: String) {
+    async fn start(&mut self, name: String, done_archives: bool) {
+        self.done_archives = done_archives;
+        self.configure().await;
         let account = &self.server.account;
         self.state.store.drop_queued_pushes(account).await.unwrap();
         *self.server.answer.lock().unwrap() = Answer::Good;
@@ -538,6 +555,12 @@ impl Model {
         self.sync().await;
     }
 
+    async fn configure(&self) {
+        let mut config = self.state.config_snapshot();
+        config.modes.archive_on_last_done = self.done_archives;
+        self.state.set_config_for_test(config).await;
+    }
+
     async fn restart(&mut self) {
         let mut state = Self::state(&self.server).await;
         state.store = self.state.store.clone();
@@ -546,7 +569,9 @@ impl Model {
             state.search.clone(),
         ));
         self.state = Arc::new(state);
+        self.configure().await;
     }
+
     async fn answered<T>(&mut self, answer: Answer, work: impl Future<Output = T>) -> Option<T> {
         *self.server.answer.lock().unwrap() = answer;
         self.answer_lost |= matches!(answer, Answer::Lost | Answer::DaemonStops { .. });
@@ -658,6 +683,9 @@ impl Model {
                     remove,
                 }
             }
+            Change::Trash => MutationCommand::Trash { message_ids },
+            Change::Spam => MutationCommand::Spam { message_ids },
+            Change::ReadAndArchive => MutationCommand::ReadAndArchive { message_ids },
             Change::Read(read) => MutationCommand::SetRead { message_ids, read },
             Change::Star(starred) => MutationCommand::Star {
                 message_ids,
@@ -675,13 +703,30 @@ impl Model {
         let in_place = self.server.in_place;
         let was_in_inbox = told.labels.as_ref().map(|labels| has(labels, "INBOX"));
         if let Some(labels) = &mut told.labels {
-            let archive = matches!(change, Change::Done | Change::Archive);
+            let archive = match change {
+                Change::Done => self.done_archives,
+                Change::Archive | Change::ReadAndArchive => true,
+                _ => false,
+            };
             if archive && !in_place && has(labels, "INBOX") {
                 *labels = self::labels(&["Archive"]);
             } else if archive || matches!(change, Change::Move(_)) {
                 labels.remove("INBOX");
             }
             match change {
+                Change::Trash | Change::Spam => {
+                    let to = if change == Change::Trash {
+                        "TRASH"
+                    } else {
+                        "SPAM"
+                    };
+                    if in_place {
+                        labels.remove("INBOX");
+                        labels.insert(to.into());
+                    } else {
+                        *labels = self::labels(&[to]);
+                    }
+                }
                 Change::Move(to) if in_place => drop(labels.insert(to.into())),
                 Change::Move(to) => *labels = self::labels(&[to]),
                 Change::Label(true) => drop(labels.insert("Work".into())),
@@ -692,6 +737,7 @@ impl Model {
         match change {
             Change::Done => {
                 told.read = match was_in_inbox {
+                    _ if !self.done_archives => told.read,
                     Some(true) => Some(true),
                     Some(false) => told.read,
                     None => None,
@@ -699,6 +745,7 @@ impl Model {
                 told.done = Some(1 + self.replies);
                 told.done_known = true;
             }
+            Change::ReadAndArchive => told.read = Some(true),
             Change::Read(read) => told.read = Some(read),
             Change::Star(starred) | Change::StarAsLabel(starred) => told.starred = Some(starred),
             _ => {}
@@ -793,6 +840,7 @@ impl Model {
                 undo,
                 change,
                 before,
+                was_going_to_inbox: false,
             });
         }
         if change == Change::Done && self.queued_from.is_none() && self.waiting().await > 0 {
@@ -806,15 +854,19 @@ impl Model {
             return Ok(());
         };
         let waited = self.waiting().await > 0;
+        let id = self.server.message_id(&self.name);
+        let this_waited = self.state.store.queued_push(&id).await.unwrap().is_some();
+        let was_in_inbox = has(&self.stored(&self.name).await.0, "INBOX") && !this_waited;
         let request = self.ask(Request::UndoMutation {
             mutation_id: self.made[at].undo.clone(),
         });
+        let unsure = self.answer_lost;
         let response = self.answered(answer, request).await;
         if waited && answer.refuses() {
             self.waiting_changes_were_refused();
         }
         let parts = self.made[at].change.parts();
-        if self.answer_lost {
+        if unsure {
             self.made[at].before.forget(parts);
         }
         let goes_to_inbox = self.made[at]
@@ -822,8 +874,10 @@ impl Model {
             .labels
             .as_ref()
             .is_none_or(|labels| has(labels, "INBOX"));
-        if parts.labels && !parts.done && goes_to_inbox {
-            self.told.done_known = false;
+        let moves_mail = parts.labels && !parts.done && goes_to_inbox;
+        if moves_mail && !matches!(response, Some(Response::Ok { .. })) {
+            self.made[at].was_going_to_inbox |= !was_in_inbox;
+            self.may_be_in_inbox |= self.answer_lost;
         }
         match response {
             Some(Response::Ok { .. }) => {}
@@ -845,6 +899,16 @@ impl Model {
         }
         let made = self.made.remove(at);
         self.told.take(parts, &made.before);
+        if moves_mail && (!was_in_inbox || made.was_going_to_inbox) {
+            self.told.done_known &= made.before.done_known && made.before.labels.is_some();
+            if made.before.done.is_some() {
+                self.told.done_known = false;
+            }
+            self.told.done = None;
+            for later in &mut self.made[at..] {
+                later.before.done = None;
+            }
+        }
         self.queued_from = match self.queued_from {
             Some(from) if at < from => Some(from - 1),
             None => Some(self.made.len()),
@@ -863,6 +927,24 @@ impl Model {
         if self.waiting().await == 0 {
             self.queued_from = None;
         }
+        Ok(())
+    }
+
+    async fn snooze(&mut self, answer: Answer) -> Result<(), String> {
+        let waited = self.waiting().await > 0;
+        let request = self.ask(Request::Snooze {
+            message_id: self.server.message_id(&self.name),
+            wake_at: chrono::Utc::now() + chrono::Duration::days(1),
+        });
+        let response = self.answered(answer, request).await;
+        if waited && answer.refuses() {
+            self.waiting_changes_were_refused();
+        }
+        let worked = matches!(response, Some(Response::Ok { .. }));
+        if !worked && answer == Answer::Good && !self.answer_lost {
+            return Err(format!("snooze answered {response:?}"));
+        }
+        self.told.forget(Change::ReadAndArchive.parts());
         Ok(())
     }
 
@@ -910,6 +992,7 @@ impl Model {
     async fn step(&mut self, step: Step) -> Result<(), String> {
         match step {
             Step::Change(change, answer) => self.change(change, answer).await?,
+            Step::Snooze(answer) => self.snooze(answer).await?,
             Step::Send(answer) => self.send(answer).await?,
             Step::Undo { newest, answer } => self.undo(newest, answer).await?,
             Step::Sync => self.sync().await,
@@ -952,15 +1035,20 @@ impl Model {
                  starred={starred} done={done:?}"
             ));
         }
-        if done.is_some() && has(&labels, "INBOX") && !self.may_be_in_inbox && told.labels.is_none()
-        {
+        let left_there = self.may_be_in_inbox || !self.done_archives;
+        if done.is_some() && has(&labels, "INBOX") && !left_there {
             return Err("it is in the Inbox, and mxr shows it as done".into());
         }
         Ok(())
     }
 
-    async fn run(&mut self, name: String, steps: &[Step]) -> Result<(), String> {
-        self.start(name).await;
+    async fn run(
+        &mut self,
+        name: String,
+        done_archives: bool,
+        steps: &[Step],
+    ) -> Result<(), String> {
+        self.start(name, done_archives).await;
         for step in steps {
             self.step(*step).await?;
         }
@@ -992,7 +1080,11 @@ impl Dice {
     }
 
     fn step(&mut self, in_place: bool) -> Step {
-        match self.roll(16) {
+        match self.roll(20) {
+            16 => Step::Change(Change::Trash, self.answer()),
+            17 => Step::Change(Change::Spam, self.answer()),
+            18 => Step::Change(Change::ReadAndArchive, self.answer()),
+            19 => Step::Snooze(self.answer()),
             0..=2 => Step::Change(Change::Done, Answer::Good),
             3 => Step::Change(Change::Archive, self.answer()),
             4 => Step::Change(Change::Move("Work"), self.answer()),
@@ -1060,6 +1152,14 @@ fn once_wrong() -> Vec<Vec<Step>> {
                 },
             ),
         ],
+        vec![to_work(Good), done, undo(1, NotReached), undo(1, Good)],
+        vec![
+            to_work(Good),
+            done,
+            undo(1, Lost),
+            Step::Sync,
+            undo(1, Good),
+        ],
         vec![done, Step::Reply, done, Step::Send(Refused)],
         vec![
             done,
@@ -1091,11 +1191,21 @@ async fn known_sequences_agree(kind: Kind) -> Option<String> {
             answer: Answer::Good,
         };
         known.push(vec![star, undo]);
+        for answer in [Answer::Good, Answer::NotReached] {
+            known.push(vec![
+                Step::Change(Change::Label(true), Answer::Good),
+                Step::Change(Change::Done, Answer::Good),
+                Step::Undo { newest: 1, answer },
+            ]);
+        }
     }
     let mut wrong = Vec::new();
     for (index, steps) in known.into_iter().enumerate() {
-        if let Err(why) = model.run(format!("known-{index}"), &steps).await {
-            wrong.push(format!("{steps:?}\n    {why}"));
+        for archives in [true, false] {
+            let name = format!("known-{index}-{archives}");
+            if let Err(why) = model.run(name, archives, &steps).await {
+                wrong.push(format!("Done archives: {archives}, {steps:?}\n    {why}"));
+            }
         }
     }
     (!wrong.is_empty()).then(|| wrong.join("\n"))
@@ -1109,8 +1219,9 @@ async fn first_disagreement(kind: Kind, seed: u64) -> Option<String> {
         let mut steps: Vec<Step> = (0..length)
             .map(|_| dice.step(kind != Kind::Folders))
             .collect();
+        let archives = dice.roll(3) > 0;
         let name = format!("mail-{sequence}");
-        let Err(mut why) = model.run(name.clone(), &steps).await else {
+        let Err(mut why) = model.run(name.clone(), archives, &steps).await else {
             continue;
         };
         let mut at = 0;
@@ -1118,12 +1229,14 @@ async fn first_disagreement(kind: Kind, seed: u64) -> Option<String> {
             let mut shorter = steps.clone();
             shorter.remove(at);
             let name = format!("{name}-{at}-{}", steps.len());
-            match model.run(name, &shorter).await {
+            match model.run(name, archives, &shorter).await {
                 Err(still) => (steps, why, at) = (shorter, still, 0),
                 Ok(()) => at += 1,
             }
         }
-        return Some(format!("seed {seed:#x}, {name}: {steps:?}\n    {why}"));
+        return Some(format!(
+            "seed {seed:#x}, {name}, Done archives: {archives}, {steps:?}\n    {why}"
+        ));
     }
     None
 }

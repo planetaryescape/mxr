@@ -3,8 +3,9 @@ set -euo pipefail
 
 workflow=".github/workflows/ci.yml"
 
-if ! grep -Fq 'go install github.com/zricethezav/gitleaks/v8@v8.30.1' "$workflow"; then
-  echo "CI must install gitleaks from the module path declared by upstream go.mod." >&2
+secret_scan_block="$(sed -n '/^  secret-scan:/,/^  architecture:/p' "$workflow")"
+if ! grep -Fq 'echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -' <<<"$secret_scan_block"; then
+  echo "CI must check the gitleaks download against a pinned checksum." >&2
   exit 1
 fi
 
@@ -208,8 +209,9 @@ for file in .github/workflows/*.yml .github/workflows/*.yaml; do
   fi
 done
 
-if ! grep -Fq 'gitleaks git . --redact=20 --verbose --log-opts="HEAD"' .github/workflows/ci.yml; then
-  echo "Secret Scan's history step must scan only HEAD's history, not every fetched branch." >&2
+if ! grep -Fq 'range="$(scripts/secret_scan_range.sh "${EVENT_NAME}" "${BASE}" HEAD)"' <<<"$secret_scan_block" ||
+  ! grep -Fq 'gitleaks git . --redact=20 --verbose --log-opts="${range}"' <<<"$secret_scan_block"; then
+  echo "Secret Scan's history step must scan the range from scripts/secret_scan_range.sh, never every fetched branch." >&2
   exit 1
 fi
 

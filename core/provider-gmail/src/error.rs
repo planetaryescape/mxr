@@ -64,8 +64,9 @@ impl From<GmailError> for MxrError {
 
 impl GmailError {
     /// Gmail read the request and will answer the same way every time.
-    fn is_final(&self) -> bool {
-        matches!(self, Self::Api { status, body }
+    pub(crate) fn is_final(&self) -> bool {
+        matches!(self, Self::NotFound(_))
+            || matches!(self, Self::Api { status, body }
             if (400..500).contains(status)
                 && !matches!(status, 401 | 403 | 408 | 425 | 429)
                 && !body.contains("failedPrecondition"))

@@ -299,6 +299,10 @@ grouped label call. Gmail has one, `messages.batchModify`. For each group:
    message.
 3. One commit writes the outcomes, the local labels and the history.
 
+Gmail answers a whole batch with one error. When it refuses the request itself,
+for example because one id is invalid, the adapter asks for each message alone,
+so one bad message does not decide the outcome of the other 49.
+
 A crash or a lost answer after step 1 leaves those messages `unknown`, and mxr
 does not send them again. If step 3 fails, the messages keep a
 `provider_succeeded` receipt. A message that left the Inbox after the review is

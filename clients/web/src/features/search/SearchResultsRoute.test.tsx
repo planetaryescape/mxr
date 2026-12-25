@@ -266,4 +266,21 @@ describe("SearchResultsRoute", () => {
       search: expect.objectContaining({ q: "invoice", mode: "hybrid" }),
     });
   });
+
+  test("trashing every result says nothing is left, not that the words are wrong", async () => {
+    router.search = { ...router.search, q: "from:ada" };
+    renderWithQueryClient(<SearchResultsRoute />);
+    await screen.findByText("Subject 1");
+
+    act(() => {
+      usePendingMailOps.getState().add({
+        id: "op-trash-all",
+        action: "trash",
+        messageIds: new Set(["msg-1", "msg-2"]),
+      });
+    });
+
+    expect(await screen.findByText("Nothing left in this search")).toBeVisible();
+    expect(screen.queryByText("No matches")).not.toBeInTheDocument();
+  });
 });

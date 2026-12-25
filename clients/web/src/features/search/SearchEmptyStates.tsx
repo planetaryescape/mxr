@@ -112,3 +112,13 @@ export function NoResults({
     />
   );
 }
+
+export function ResultsCleared() {
+  return (
+    <PageEmpty
+      framed
+      title="Nothing left in this search"
+      body="The mail that matched has moved or changed, so it no longer matches."
+    />
+  );
+}

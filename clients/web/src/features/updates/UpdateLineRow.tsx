@@ -167,6 +167,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       onFocusCapture={() => onSelect(line)}
       onAnimationEnd={leaving ? () => hide([line.id]) : undefined}
       lead={<SourceMark name={name} />}
+      wrap="phone"
       primary={
         <>
           <span data-testid="update-source" title={line.source_name}>
@@ -246,7 +247,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
             <RowVerb
               keys={shownShortcut("updates.let-go-source")}
               label="let go"
-              short="let go"
+              className={PHONE_HIDDEN}
               onClick={() => onLetGo(line)}
             />
           ) : null}

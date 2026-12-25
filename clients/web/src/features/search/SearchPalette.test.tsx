@@ -89,6 +89,31 @@ describe("SearchPalette", () => {
     expect(await screen.findByRole("option", { name: /Subject 1/ })).toBeTruthy();
   });
 
+  test("a mouse that rests where the results appear does not choose one", async () => {
+    renderWithQueryClient(<SearchPalette />);
+    const input = await screen.findByRole("textbox", { name: "Search mail" });
+    fireEvent.change(input, { target: { value: "invoice" } });
+    const first = await screen.findByRole("option", { name: /Subject 1/ });
+
+    fireEvent.mouseMove(first, { screenX: 300, screenY: 300 });
+    fireEvent.mouseMove(first, { screenX: 300, screenY: 300 });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(router.navigate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ to: "/search" }),
+    );
+  });
+
+  test("a mouse that moves over a result chooses it", async () => {
+    renderWithQueryClient(<SearchPalette />);
+    const input = await screen.findByRole("textbox", { name: "Search mail" });
+    fireEvent.change(input, { target: { value: "invoice" } });
+    const second = await screen.findByRole("option", { name: /Subject 2/ });
+
+    fireEvent.mouseMove(second, { screenX: 300, screenY: 300 });
+    fireEvent.mouseMove(second, { screenX: 304, screenY: 301 });
+    expect(second).toHaveAttribute("aria-selected", "true");
+  });
+
   test("opens the selected modal result with arrow keys", async () => {
     renderWithQueryClient(<SearchPalette />);
 

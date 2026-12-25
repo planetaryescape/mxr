@@ -31,8 +31,8 @@ export function ArchiveSkeleton({ shown }: { shown: boolean }) {
             </div>
             <section className="mx-5 mt-4">
               <SectionHeading>Coming up</SectionHeading>
-              <div className="mt-1 grid gap-0.5">
-                {Array.from({ length: 4 }, (_, index) => (
+              <div className="mt-1 grid">
+                {Array.from({ length: 2 }, (_, index) => (
                   <span key={index} className="flex min-h-8 items-center">
                     <SkeletonBar className="w-3/4" />
                   </span>

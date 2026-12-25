@@ -5,7 +5,14 @@ import { fetchJobs, type JobData } from "./api";
 import { describeJob, JOB_STATUS } from "./describeJob";
 import { Details } from "@/components/Details";
 import { Page } from "@/components/Page";
-import { FactList, PageEmpty, PageError, PageSkeleton, RuledList } from "@/components/PageParts";
+import {
+  FactList,
+  GoToInbox,
+  PageEmpty,
+  PageError,
+  PageSkeleton,
+  RuledList,
+} from "@/components/PageParts";
 import { formatRelative, plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useHeldPending } from "@/hooks/useDelayedPending";
@@ -36,6 +43,7 @@ export function JobsRoute() {
           icon={ListChecks}
           title="Nothing running"
           body="When you change many emails at once, such as archiving a thousand, the progress appears here."
+          action={<GoToInbox />}
         />
       ) : (
         <RuledList label="Jobs" className="divide-y divide-rule-soft">

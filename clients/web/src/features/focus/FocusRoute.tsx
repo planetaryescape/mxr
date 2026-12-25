@@ -232,7 +232,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
                 <button
                   type="button"
                   onClick={focus.reopenReply}
-                  className="flex w-full items-center gap-2 rounded-none border border-border bg-surface/60 px-4 py-3 text-left text-sm text-muted-foreground hover:border-border-strong"
+                  className="flex w-full items-center gap-2 rounded-xl border border-border bg-surface/60 px-4 py-3 text-left text-sm text-muted-foreground hover:border-border-strong"
                 >
                   <MessageSquareReply className="size-4" aria-hidden />
                   Reply to {current.sender}…

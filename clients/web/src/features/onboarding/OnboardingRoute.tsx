@@ -177,11 +177,11 @@ function StepIndicator({ step }: { step: 1 | 2 | 3 | 4 }) {
             key={label}
             aria-current={current ? "step" : undefined}
             className={cn(
-              "flex items-center gap-1.5 font-mono text-2xs",
+              "type-meta flex items-center gap-1.5 tabular-nums",
               current ? "text-foreground" : done ? "text-primary" : "text-muted-foreground",
             )}
           >
-            {done ? <Check className="size-3" /> : <span>{String(number).padStart(2, "0")}</span>}
+            {done ? <Check className="size-3" /> : <span>{number}</span>}
             {label}
           </li>
         );

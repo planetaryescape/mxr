@@ -14,7 +14,11 @@ export const SETTINGS: readonly SettingEntry[] = [
     label: "Theme",
     words: "dark mode light mode night colour color paper warm soft",
   },
-  { section: "theme", label: "Row height", words: "density compact comfortable spacing size" },
+  {
+    section: "theme",
+    label: "Row height",
+    words: "density compact comfortable spacing size font text bigger larger",
+  },
   { section: "theme", label: "Motion", words: "animation reduce transitions movement" },
   { section: "theme", label: "Contrast", words: "accessibility stronger text legibility" },
   { section: "reader", label: "Layout", words: "split full page pane preview" },

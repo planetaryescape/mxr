@@ -713,18 +713,22 @@ function Ledger({
             {/* A listed query is not narrowed by the ledger's chips and filters. */}
             {list ? null : (
               <>
-                <Moments
-                  title="Coming up"
-                  testId="coming-up"
-                  moments={ledger.coming_up}
-                  opener={openMoment}
-                />
-                <Moments
-                  title="Recent changes"
-                  testId="recent-changes"
-                  moments={ledger.recent ?? []}
-                  opener={openMoment}
-                />
+                <div className="@container mx-5">
+                  <div className="grid gap-x-6 @lg:grid-cols-2 [&>:only-child]:col-span-full">
+                    <Moments
+                      title="Coming up"
+                      testId="coming-up"
+                      moments={ledger.coming_up}
+                      opener={openMoment}
+                    />
+                    <Moments
+                      title="Recent changes"
+                      testId="recent-changes"
+                      moments={ledger.recent ?? []}
+                      opener={openMoment}
+                    />
+                  </div>
+                </div>
 
                 <div className="mx-5 mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Segmented
@@ -917,7 +921,7 @@ function Moments({
 }) {
   if (moments.length === 0) return null;
   return (
-    <section aria-label={title} data-testid={testId} className="mx-5 mt-4">
+    <section aria-label={title} data-testid={testId} className="mt-4 min-w-0">
       <SectionHeading>{title}</SectionHeading>
       <ul className="type-body mt-1 text-text-1">
         {moments.map((moment) => {

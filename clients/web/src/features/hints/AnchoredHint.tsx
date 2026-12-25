@@ -27,7 +27,10 @@ export function AnchoredHint({
         aria-hidden
         className="absolute -top-[5px] left-4 size-2 rotate-45 border-l border-t border-rule bg-ink-overlay"
       />
-      <p className="min-w-0 flex-1 text-pretty">{hint.text}</p>
+      <p className="min-w-0 flex-1 text-pretty">
+        <span className="pointer-coarse:hidden">{hint.text}</span>
+        <span className="hidden pointer-coarse:inline">{hint.touch_text ?? hint.text}</span>
+      </p>
       <button
         type="button"
         onClick={(event) => {

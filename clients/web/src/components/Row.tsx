@@ -24,7 +24,7 @@ export interface RowProps extends Omit<ComponentPropsWithoutRef<"li">, "children
   primary: ReactNode;
   secondary?: ReactNode;
   secondaryDesktopOnly?: boolean;
-  wrap?: boolean;
+  wrap?: boolean | "phone";
   trail?: ReactNode;
   time?: ReactNode;
   verbs?: ReactNode;
@@ -37,6 +37,18 @@ export interface RowProps extends Omit<ComponentPropsWithoutRef<"li">, "children
 const NO_IDS: readonly string[] = [];
 
 const MAIN = "relative flex min-w-0 flex-1 items-center gap-3 text-left outline-none";
+
+const WRAP_TEXT = {
+  never: "truncate",
+  always: "line-clamp-2 [overflow-wrap:anywhere]",
+  phone: "truncate max-sm:whitespace-normal max-sm:line-clamp-2 max-sm:[overflow-wrap:anywhere]",
+} as const;
+
+const WRAP_ROW = {
+  never: "h-(--row-height)",
+  always: "min-h-(--row-height) py-1.5",
+  phone: "h-(--row-height) max-sm:h-auto max-sm:min-h-(--row-height) max-sm:py-1.5",
+} as const;
 
 export const Row = memo(function Row({
   lit,
@@ -65,6 +77,7 @@ export const Row = memo(function Row({
   const landed = useLanded(...land);
   const identity = useRowAccountMark(accountId);
   const primaryTone = rowPrimaryTone(unread);
+  const wrapping = wrap === "phone" ? "phone" : wrap ? "always" : "never";
   const secondaryTone = unread ? "text-text-1" : "text-text-2";
   const text = (
     <>
@@ -74,19 +87,12 @@ export const Row = memo(function Row({
       {unread ? <span className="sr-only">{unreadLabel}. </span> : null}
       {leadControl ? null : lead}
       <span className="min-w-0 flex-1">
-        <span
-          className={cn(
-            "type-body block",
-            wrap ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate",
-            primaryTone,
-          )}
-        >
-          {primary}
-        </span>
+        <span className={cn("type-body block", WRAP_TEXT[wrapping], primaryTone)}>{primary}</span>
         {secondary ? (
           <span
             className={cn(
-              "type-body block truncate",
+              "type-body block",
+              wrap === "phone" ? WRAP_TEXT.phone : "truncate",
               secondaryTone,
               secondaryDesktopOnly && "hidden sm:block",
             )}
@@ -111,12 +117,7 @@ export const Row = memo(function Row({
         className,
       )}
     >
-      <div
-        className={cn(
-          "relative isolate flex items-center gap-3 px-3",
-          wrap ? "min-h-(--row-height) py-1.5" : "h-(--row-height)",
-        )}
-      >
+      <div className={cn("relative isolate flex items-center gap-3 px-3", WRAP_ROW[wrapping])}>
         <span
           aria-hidden
           className={cn(

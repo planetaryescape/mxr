@@ -760,14 +760,12 @@ svg.low-tide {
 }
 
 /* Undo on a confirmation: a quiet outlined button, not a filled block. */
-:root [data-sonner-toast][data-type="success"] [data-button],
-:root [data-sonner-toast][data-type="info"] [data-button] {
+:root [data-sonner-toast][data-styled="true"] [data-button] {
   background: transparent;
   color: var(--text-1);
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
-:root [data-sonner-toast][data-type="success"] [data-button]:hover,
-:root [data-sonner-toast][data-type="info"] [data-button]:hover {
+:root [data-sonner-toast][data-styled="true"] [data-button]:hover {
   background: var(--accent);
 }
 :root [data-sonner-toast][data-rich-colors="true"][data-type="warning"] [data-button] {

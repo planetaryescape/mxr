@@ -24,7 +24,6 @@ import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { pickSearch, useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { getRuntimeNavigate } from "@/lib/actions/runtime";
-import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
@@ -537,7 +536,7 @@ function Bands({
                 onClick={catchupHint.dismiss}
                 className="text-text-1 underline decoration-border-strong underline-offset-4 hover:decoration-primary"
               >
-                Go through {plural(runway.catchup_count, "older to-do")}
+                {runway.catchup_count === 1 ? "Go through it" : "Go through the older ones"}
               </Link>
             </p>
             {catchupHint.hint ? (

@@ -47,16 +47,28 @@ export function SettingsRoute() {
     );
   }
 
+  return <WideSettings section={section} requested={requested} />;
+}
+
+function WideSettings({
+  section,
+  requested,
+}: {
+  section: SettingsSection | undefined;
+  requested: string;
+}) {
+  const search = useSettingsSearch();
+  const shown = SECTIONS.find(({ id }) => id === search.best?.section) ?? section;
   return (
     <Page title="Settings" controls>
       <div className="grid grid-cols-[13.5rem_minmax(0,44rem)] gap-x-12">
-        <SectionNav current={section?.id} />
+        <SectionNav current={section?.id} search={search} />
         <div className="min-w-0 pb-16">
-          {section ? (
+          {shown ? (
             <>
-              <h2 className="type-title text-text-1">{section.label}</h2>
-              <p className="type-body mb-4 mt-0.5 text-text-2">{section.description}</p>
-              <SectionContent section={section} heading="h3" />
+              <h2 className="type-title text-text-1">{shown.label}</h2>
+              <p className="type-body mb-4 mt-0.5 text-text-2">{shown.description}</p>
+              <SectionContent key={shown.id} section={shown} heading="h3" />
             </>
           ) : (
             <MissingSection requested={requested} />
@@ -113,13 +125,19 @@ function useSettingsSearch() {
   };
   return {
     searching: query.trim().length > 0,
+    best: matches[0],
     field: <SettingsSearch query={query} matches={matches} onQuery={setQuery} onOpen={open} />,
     list: <SettingsResults query={query} matches={matches} onPick={() => setQuery("")} />,
   };
 }
 
-function SectionNav({ current }: { current: string | undefined }) {
-  const search = useSettingsSearch();
+function SectionNav({
+  current,
+  search,
+}: {
+  current: string | undefined;
+  search: ReturnType<typeof useSettingsSearch>;
+}) {
   return (
     <div className="sticky top-0 -mt-5 -mx-1 max-h-[calc(100dvh-4rem)] self-start overflow-y-auto px-1 pb-6 pt-5">
       {search.field}

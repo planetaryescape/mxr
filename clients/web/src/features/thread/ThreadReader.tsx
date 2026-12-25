@@ -355,7 +355,7 @@ export function ThreadReader({
   };
   const verbs = createMailVerbs({
     getTarget: target,
-    composeSurface: "inline",
+    composeSurface: () => "inline",
     afterLeave: () => leave(1),
     afterArchive: (run) => archiveAndAdvance(1, run),
     intercept: nav?.intercept,

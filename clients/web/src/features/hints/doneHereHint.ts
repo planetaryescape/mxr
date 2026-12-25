@@ -11,9 +11,11 @@ type DoneMessage = (done: readonly ModeDoneOutcome[]) => UndoNotice;
 export function withDoneHereHint(message: DoneMessage): DoneMessage {
   const hint = cachedHint(DONE_HERE);
   if (!hint || hint.seen) return message;
+  const text =
+    hint.touch_text && window.matchMedia("(pointer: coarse)").matches ? hint.touch_text : hint.text;
   return (done) => {
     dismissHint(DONE_HERE);
     const { title, detail } = message(done);
-    return { title, detail: [detail, hint.text].filter(Boolean).join(" ") };
+    return { title, detail: [detail, text].filter(Boolean).join(" ") };
   };
 }

@@ -6,7 +6,7 @@ import { invalidateMailQueries } from "@/features/mail-actions/mailMutations";
 import { useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
 import { fetchSnoozed, unsnoozeMessage, type SnoozedEntry } from "@/features/mailbox/api";
 import { ListWithReader } from "@/features/mailbox/ListWithReader";
-import { PageEmpty } from "@/components/PageParts";
+import { GoToInbox, PageEmpty } from "@/components/PageParts";
 import { shownShortcut } from "@/lib/actions/definition";
 import { hasKeyboard } from "@/lib/actions/keyHints";
 import { formatChord } from "@/lib/keys/chord";
@@ -94,6 +94,7 @@ export function SnoozedRoute() {
           icon={AlarmClock}
           title={todos.length > 0 ? "No snoozed mail" : "Nothing snoozed"}
           body={snoozedEmptyBody()}
+          action={<GoToInbox />}
         />
       }
     />

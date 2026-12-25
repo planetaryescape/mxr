@@ -21,6 +21,7 @@ const WORDS: Record<string, string> = {
   "mail.unsubscribe_purge": "Unsubscribed and cleared old mail",
   "mail.calendar_rsvp": "Answered an invite",
   "draft.create": "Started a draft",
+  "draft.ensure_reply": "Opened a reply",
   "draft.save": "Saved a draft",
   "draft.update": "Edited a draft",
   "draft.discard": "Discarded a draft",

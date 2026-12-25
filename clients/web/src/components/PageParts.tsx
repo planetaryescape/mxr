@@ -110,6 +110,16 @@ export function PageSkeleton({
   );
 }
 
+export function GoToInbox() {
+  return (
+    <Button asChild variant="outline" size="sm">
+      <Link to="/m/$mailbox" params={{ mailbox: "inbox" }}>
+        Go to Inbox
+      </Link>
+    </Button>
+  );
+}
+
 function ErrorAction({ fix, onRetry }: { fix: ErrorFix; onRetry?: () => void }) {
   const daemonDown = useDaemonDown();
   const startMxr = useStartMxr();
@@ -121,13 +131,7 @@ function ErrorAction({ fix, onRetry }: { fix: ErrorFix; onRetry?: () => void }) 
         </Button>
       ) : null;
     case "inbox":
-      return (
-        <Button asChild variant="outline" size="sm">
-          <Link to="/m/$mailbox" params={{ mailbox: "inbox" }}>
-            Go to Inbox
-          </Link>
-        </Button>
-      );
+      return <GoToInbox />;
     case "start":
       if (daemonDown) return null;
       if (startMxr)

@@ -7,6 +7,17 @@ import { cn } from "@/lib/utils";
 import { otherModes, type ModeKind, type ThreadModes } from "./membership";
 import { RAIL_PATHS } from "./rail";
 
+function PlaceName({ text, short }: { text: string; short: boolean }) {
+  const [place = text, ...rest] = text.split(": ");
+  if (!short || rest.length === 0) return <span className="min-w-0 truncate">{text}</span>;
+  return (
+    <span className="min-w-0 truncate">
+      {place}
+      <span className="max-sm:sr-only @max-3xl:sr-only">: {rest.join(": ")}</span>
+    </span>
+  );
+}
+
 export function AlsoInLine({
   modes,
   here,
@@ -54,7 +65,7 @@ export function AlsoInLine({
                 inline ? "h-5 underline-offset-2" : "min-h-6 underline-offset-4",
               )}
             >
-              <span className="min-w-0 truncate">{entry.also_in}</span>
+              <PlaceName text={entry.also_in} short={inline} />
             </Link>
           ) : (
             <span title={entry.reason} className="min-w-0 truncate">

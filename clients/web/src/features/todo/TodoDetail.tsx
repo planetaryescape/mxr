@@ -241,10 +241,15 @@ function Actions({
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => onDone(todo)}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="border-transparent bg-selection hover:bg-selection"
+          onClick={() => onDone(todo)}
+        >
           <Check />
           Done
-          <ActionKey id="todo.done" onAction />
+          <ActionKey id="todo.done" />
         </Button>
         {todo.thread_id ? (
           <Button size="sm" variant="secondary" onClick={() => onOpenEmail(todo)}>

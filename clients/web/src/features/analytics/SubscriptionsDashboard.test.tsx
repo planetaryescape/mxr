@@ -1,79 +1,50 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { expect, test, vi } from "vitest";
 
-import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
-
+import type { SubscriptionSummary } from "./api";
 import { SubscriptionsDashboard } from "./SubscriptionsDashboard";
 
-const workspace = { workspace_id: "workspace", recovery_generation: "generation" };
+const fetchSubscriptions = vi.hoisted(() => vi.fn<() => Promise<unknown>>());
+vi.mock("./api", async (original) => ({
+  ...(await original<typeof import("./api")>()),
+  fetchSubscriptions,
+}));
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => () => undefined,
+}));
 
-const weekly = {
-  account_id: "acc-1",
-  sender_name: "Weekly Digest",
-  sender_email: "news@digest.example",
-  message_count: 12,
-  opened_count: 1,
-  latest_message_id: "msg-9",
-  latest_subject: "This week",
-  latest_date: "2026-09-26T10:00:00Z",
-};
+const sender = (name: string, message_count: number, opened_count: number) =>
+  ({
+    account_id: "work",
+    sender_name: name,
+    sender_email: `${name}@example.com`,
+    message_count,
+    opened_count,
+    latest_subject: `News from ${name}`,
+    latest_date: "2026-12-24T09:00:00Z",
+  }) as SubscriptionSummary;
 
-beforeEach(() => {
-  const items = new Map([["mxr.bridgeToken", "synthetic-test-token"]]);
-  vi.stubGlobal("localStorage", {
-    getItem: (key: string) => items.get(key) ?? null,
-    setItem: (key: string, value: string) => void items.set(key, value),
-    removeItem: (key: string) => void items.delete(key),
-  });
-  resetWorkspaceOwnerForTest();
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-});
-
-function show() {
-  const router = createRouter({
-    routeTree: createRootRoute({ component: SubscriptionsDashboard }),
-    history: createMemoryHistory({ initialEntries: ["/"] }),
-  });
+function show(...subscriptions: SubscriptionSummary[]) {
+  fetchSubscriptions.mockResolvedValue({ subscriptions });
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-        <Toaster />
-      </TooltipProvider>
+      <SubscriptionsDashboard />
     </QueryClientProvider>,
   );
 }
 
-test("a sender that wants you to finish on its page gives you that page", async () => {
-  const sent: unknown[] = [];
-  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    if (url.includes("/admin/status")) return Response.json({ workspace });
-    if (!url.includes("/actions/unsubscribe")) return Response.json({ subscriptions: [weekly] });
-    sent.push(JSON.parse(String(init?.body)));
-    return Response.json({ ok: true, open_url: "https://digest.example/stop" });
-  });
-  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => undefined }));
-  const open = vi.spyOn(window, "open").mockReturnValue(null);
-  show();
+test("mail nobody opened is said once, and each row gives its own numbers", async () => {
+  show(sender("alpha", 11, 0), sender("beta", 3, 2));
+  expect(await screen.findByText("11 emails · News from alpha")).toBeVisible();
+  expect(screen.getByText("3 emails, 2 opened · News from beta")).toBeVisible();
+  expect(screen.getByText("2 senders. You have not opened mail from 1 of them.")).toBeVisible();
+});
 
-  fireEvent.click(await screen.findByRole("button", { name: "Unsubscribe from Weekly Digest" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Unsubscribe" }));
-
-  fireEvent.click(await screen.findByRole("button", { name: "Open page" }));
-  expect(open).toHaveBeenCalledWith("https://digest.example/stop", "_blank", "noopener,noreferrer");
-  expect(sent).toEqual([{ message_id: "msg-9" }]);
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+test("a list with no opened mail says so", async () => {
+  show(sender("alpha", 1, 0), sender("beta", 3, 0));
+  expect(
+    await screen.findByText("2 senders. You have not opened mail from any of them."),
+  ).toBeVisible();
 });

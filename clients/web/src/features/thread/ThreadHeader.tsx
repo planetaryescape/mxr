@@ -6,6 +6,7 @@ import {
   Clock,
   CornerDownRight,
   Download,
+  Eye,
   FileText,
   Forward,
   Link as LinkIcon,
@@ -36,7 +37,13 @@ import type { ReactNode } from "react";
 import { PageFrame } from "@/components/PageFrame";
 import { Segmented } from "@/components/Segmented";
 import { shownShortcut } from "@/lib/actions/definition";
-import { ReaderToolbar, TOOL_BUTTON_CLASS, ToolbarRule, ToolButton } from "@/components/ToolButton";
+import {
+  ICON_ONLY,
+  ReaderToolbar,
+  TOOL_BUTTON_CLASS,
+  ToolbarRule,
+  ToolButton,
+} from "@/components/ToolButton";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -53,6 +60,7 @@ import { ReaderModesLine } from "@/features/modes/ReaderModesLine";
 import { runPointerCommand } from "@/lib/actions/keyHints";
 import { formatChord } from "@/lib/keys/chord";
 import { plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { ReaderView } from "@/state/uiPrefsStore";
 
 import { LabelBadge } from "./LabelBadge";
@@ -86,34 +94,40 @@ export function ThreadHeader({
   useKeymapVersion();
   const people = data.thread.participants.map((person) => person.name?.trim() || person.email);
   const showPeople = people.length > 2;
+  const canGo = {
+    back: position !== null && position.index > 0,
+    on: position !== null && (position.index < position.total - 1 || position.more),
+  };
   return (
     <header className="shrink-0 bg-background">
       <ReaderToolbar>
         <IconAction icon={X} label="Close" keys={shownShortcut("reader.close")} command="close" />
-        <IconAction
-          icon={ChevronUp}
-          label="Previous conversation"
-          keys={shownShortcut("reader.prev-thread")}
-          command="prevThread"
-          disabled={!position || position.index <= 0}
-        />
-        <IconAction
-          icon={ChevronDown}
-          label="Next conversation"
-          keys={shownShortcut("reader.next-thread")}
-          command="nextThread"
-          disabled={!position || (position.index >= position.total - 1 && !position.more)}
-        />
-        {position ? (
-          <span className="type-meta ml-1 whitespace-nowrap text-text-3">
-            {position.index + 1} of {position.total}
-            {position.more ? "+" : ""}
-            <span className="sr-only">
-              {" "}
-              {position.total === 1 && !position.more ? "conversation" : "conversations"}
+        <span className="contents max-sm:hidden">
+          <IconAction
+            icon={ChevronUp}
+            label="Previous conversation"
+            keys={shownShortcut("reader.prev-thread")}
+            command="prevThread"
+            disabled={!canGo.back}
+          />
+          <IconAction
+            icon={ChevronDown}
+            label="Next conversation"
+            keys={shownShortcut("reader.next-thread")}
+            command="nextThread"
+            disabled={!canGo.on}
+          />
+          {position ? (
+            <span className="type-meta ml-1 hidden whitespace-nowrap text-text-3 @md:inline">
+              {position.index + 1} of {position.total}
+              {position.more ? "+" : ""}
+              <span className="sr-only">
+                {" "}
+                {position.total === 1 && !position.more ? "conversation" : "conversations"}
+              </span>
             </span>
-          </span>
-        ) : null}
+          ) : null}
+        </span>
         <ToolbarRule />
         {/*
           Persistent controls, each earning its place: Close, previous and
@@ -135,7 +149,7 @@ export function ThreadHeader({
           keys={shownShortcut("mail.snooze")}
           command="snooze"
         />
-        <span className="ml-auto flex min-w-0 items-center gap-1.5">
+        <span className="ml-auto flex shrink-0 items-center gap-1.5 pointer-coarse:gap-0">
           {contextChip}
           <ViewSwitch view={view} />
           <MoreMenu
@@ -143,6 +157,8 @@ export function ThreadHeader({
             canReplyAll={canReplyAll}
             starred={starred}
             full={full}
+            view={view}
+            canGo={canGo}
           />
         </span>
       </ReaderToolbar>
@@ -229,7 +245,7 @@ function ViewSwitch({ view }: { view: ReaderView }) {
         options={VIEWS.map((option) => [option.id, option.label])}
         keys={keys}
         onChange={choose}
-        className="mr-1 hidden @xl:inline-flex"
+        className="mr-1 hidden sm:@xl:inline-flex"
       />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -237,7 +253,7 @@ function ViewSwitch({ view }: { view: ReaderView }) {
             variant="ghost"
             size="sm"
             aria-label={`Message view: ${current}`}
-            className="@xl:hidden"
+            className={cn(TOOL_BUTTON_CLASS, "max-sm:hidden @xl:hidden")}
           >
             {current}
             <ChevronDown aria-hidden className="size-3.5" />
@@ -267,10 +283,51 @@ interface MoreItem {
   icon: LucideIcon;
   divider?: boolean;
   danger?: boolean;
+  phoneOnly?: boolean;
+  disabled?: boolean;
 }
 
-function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
+interface CanGo {
+  back: boolean;
+  on: boolean;
+}
+
+function phoneItems(view: ReaderView, canGo: CanGo): MoreItem[] {
+  const others = VIEWS.filter((option) => option.id !== view);
   return [
+    {
+      label: "Previous conversation",
+      command: "prevThread",
+      icon: ChevronUp,
+      phoneOnly: true,
+      disabled: !canGo.back,
+    },
+    {
+      label: "Next conversation",
+      command: "nextThread",
+      icon: ChevronDown,
+      phoneOnly: true,
+      disabled: !canGo.on,
+      divider: true,
+    },
+    ...others.map((option, index) => ({
+      label: `Show as ${option.label.toLowerCase()}`,
+      command: option.command,
+      icon: Eye,
+      phoneOnly: true,
+      divider: index === others.length - 1,
+    })),
+  ];
+}
+
+function moreItems(state: {
+  starred: boolean;
+  full: boolean;
+  view: ReaderView;
+  canGo: CanGo;
+}): MoreItem[] {
+  return [
+    ...phoneItems(state.view, state.canGo),
     { label: "Reply", command: "reply", action: "mail.reply", icon: Reply },
     {
       label: "Reply all",
@@ -409,14 +466,18 @@ function MoreMenu({
   canReplyAll,
   starred,
   full,
+  view,
+  canGo,
 }: {
   hasAttachments: boolean;
   canReplyAll: boolean;
   starred: boolean;
   full: boolean;
+  view: ReaderView;
+  canGo: CanGo;
 }) {
   useKeymapVersion();
-  const items = moreItems({ starred, full }).filter(
+  const items = moreItems({ starred, full, view, canGo }).filter(
     (item) =>
       (item.command !== "attachments" || hasAttachments) &&
       (item.command !== "replyAll" || canReplyAll),
@@ -428,7 +489,7 @@ function MoreMenu({
           variant="ghost"
           size="sm"
           aria-label="More actions"
-          className={`${TOOL_BUTTON_CLASS} w-7 px-0`}
+          className={cn(TOOL_BUTTON_CLASS, ICON_ONLY)}
         >
           <MoreHorizontal aria-hidden className="size-4" strokeWidth={1.75} />
         </Button>
@@ -437,9 +498,10 @@ function MoreMenu({
         {items.map((item) => {
           const keys = item.action ? shownShortcut(item.action) : undefined;
           return (
-            <div key={item.command}>
+            <div key={item.command} className={item.phoneOnly ? "sm:hidden" : undefined}>
               <DropdownMenuItem
                 onSelect={run(item.command)}
+                disabled={item.disabled}
                 className={item.danger ? "text-danger focus:text-danger" : undefined}
               >
                 <item.icon className="size-3.5" />

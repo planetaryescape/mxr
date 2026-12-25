@@ -89,11 +89,7 @@ export function ContextChip({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Chip
-          asChild
-          tone={context.owed_reply ? "attention" : "neutral"}
-          className="min-w-0 max-w-28 shrink @md:max-w-none"
-        >
+        <Chip asChild tone="neutral" className="shrink-0 pointer-coarse:min-h-11">
           <button
             type="button"
             data-testid="thread-context-chip"

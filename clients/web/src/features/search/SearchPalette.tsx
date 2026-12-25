@@ -9,6 +9,11 @@ import type { MessageRowView } from "@/features/mailbox/types";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { KeyChip } from "@/components/KeyChip";
+import { When } from "@/components/When";
+import { useHoverChoice } from "@/hooks/useHoverChoice";
+import { shownShortcut } from "@/lib/actions/definition";
+import { useKeymapVersion } from "@/state/keymapStore";
 import { isComposingKey } from "@/lib/keys/composition";
 import { focusActivePane } from "@/lib/keys/focusPane";
 import { runReplaceableQuery } from "@/lib/requestCoordinator";
@@ -29,6 +34,9 @@ export function SearchPalette() {
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const openedConversation = useRef(false);
+  const onHover = useHoverChoice();
+  useKeymapVersion();
+  const allKey = shownShortcut("search-palette.all");
 
   useEffect(() => {
     if (!open) return;
@@ -129,7 +137,7 @@ export function SearchPalette() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
-        className="top-[18vh] max-h-[74vh] translate-y-0 gap-0 overflow-hidden rounded-none border-border/80 bg-popover p-0 shadow-2xl sm:max-w-[720px]"
+        className="top-[18vh] max-h-[74vh] translate-y-0 gap-0 overflow-hidden rounded-2xl border-border/80 bg-popover p-0 shadow-2xl sm:max-w-[720px]"
         onKeyDownCapture={handleKeyDown}
         onCloseAutoFocus={(event) => {
           if (!openedConversation.current) return;
@@ -179,7 +187,7 @@ export function SearchPalette() {
                       ? "border-l-primary bg-accent text-accent-foreground ring-1 ring-ring"
                       : "border-l-transparent hover:bg-muted/70",
                   )}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  onMouseMove={onHover(() => setActiveIndex(index))}
                   onClick={() => openRow(row)}
                   aria-label={`Open ${row.subject || "(no subject)"} from ${row.sender}`}
                 >
@@ -192,7 +200,9 @@ export function SearchPalette() {
                       {row.sender} · {row.snippet}
                     </span>
                   </span>
-                  <span className="type-meta text-text-2">{row.date_label}</span>
+                  <time dateTime={row.date} title={row.date_full} className="type-meta text-text-2">
+                    <When value={row.date} />
+                  </time>
                 </button>
               ))}
             </div>
@@ -208,7 +218,10 @@ export function SearchPalette() {
         </div>
 
         <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2 type-meta text-text-2">
-          <span className="pointer-coarse:hidden">↑ ↓ choose · Enter open · Esc close</span>
+          <span className="pointer-coarse:hidden">
+            {activeRowId ? "Enter opens this email" : "Enter searches all mail"} · ↑ ↓ choose · Esc
+            close
+          </span>
           <Button
             type="button"
             variant="outline"
@@ -217,6 +230,7 @@ export function SearchPalette() {
             disabled={!query.trim()}
           >
             Search all mail
+            {allKey ? <KeyChip className="pointer-coarse:hidden">{allKey}</KeyChip> : null}
           </Button>
         </div>
       </DialogContent>

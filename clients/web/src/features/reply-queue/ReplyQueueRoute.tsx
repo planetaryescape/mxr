@@ -7,7 +7,7 @@ import { useLowTide } from "@/features/low-tide/lowTideMemory";
 import { invalidateMailQueries } from "@/features/mail-actions/mailMutations";
 import { useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
 import { ListWithReader } from "@/features/mailbox/ListWithReader";
-import { PageEmpty } from "@/components/PageParts";
+import { GoToInbox, PageEmpty } from "@/components/PageParts";
 import { SweptClear } from "@/features/places/SweptClear";
 import type { MessageRowView } from "@/features/mailbox/types";
 import { shownShortcut } from "@/lib/actions/definition";
@@ -92,7 +92,13 @@ export function ReplyQueueRoute() {
             {howToAdd()}
           </SweptClear>
         ) : (
-          <PageEmpty framed icon={Reply} title="Nothing waiting on a reply" body={howToAdd()} />
+          <PageEmpty
+            framed
+            icon={Reply}
+            title="Nothing waiting on a reply"
+            body={howToAdd()}
+            action={<GoToInbox />}
+          />
         )
       }
     />

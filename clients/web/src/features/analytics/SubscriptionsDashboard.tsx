@@ -61,7 +61,7 @@ export function SubscriptionsDashboard() {
     <>
       <PageSection
         title="Newsletters"
-        description={subscriptions.data ? plural(rows.length, "sender") : undefined}
+        description={subscriptions.data ? sendersLine(rows) : undefined}
         actions={<Segmented value={sort} options={SORTS} onChange={setSort} label="Sort senders" />}
       >
         <PageNote>Choose a sender to see its mail.</PageNote>
@@ -88,7 +88,7 @@ export function SubscriptionsDashboard() {
                   key={id}
                   {...rowProps(id)}
                   primary={row.sender_name || row.sender_email}
-                  secondary={`${plural(row.message_count, "email")} · ${openRateLabel(row)} opened · ${row.latest_subject ?? ""}`}
+                  secondary={[mailLine(row), row.latest_subject].filter(Boolean).join(" · ")}
                   time={<span>{formatWhen(row.latest_date)}</span>}
                   verbs={
                     row.latest_message_id ? (
@@ -156,8 +156,18 @@ function openRate(row: SubscriptionSummary): number {
   return row.opened_count / row.message_count;
 }
 
-function openRateLabel(row: SubscriptionSummary): string {
-  return `${Math.round(openRate(row) * 100)}%`;
+function mailLine(row: SubscriptionSummary): string {
+  const mail = plural(row.message_count, "email");
+  return row.opened_count > 0 ? `${mail}, ${row.opened_count.toLocaleString()} opened` : mail;
+}
+
+function sendersLine(rows: SubscriptionSummary[]): string {
+  const senders = plural(rows.length, "sender");
+  const unopened = rows.filter((row) => row.opened_count === 0).length;
+  if (unopened === 0) return senders;
+  if (rows.length === 1) return `${senders}. You have not opened its mail.`;
+  if (unopened === rows.length) return `${senders}. You have not opened mail from any of them.`;
+  return `${senders}. You have not opened mail from ${unopened.toLocaleString()} of them.`;
 }
 
 function sortSubscriptions(rows: SubscriptionSummary[], sort: Sort) {

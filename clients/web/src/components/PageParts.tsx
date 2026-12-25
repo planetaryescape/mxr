@@ -8,6 +8,8 @@ import { AvatarSkeleton } from "@/components/Avatar";
 import { explainError, type ErrorFix } from "@/components/RequestError";
 import { Row } from "@/components/Row";
 import { Button } from "@/components/ui/button";
+import { useStartMxr } from "@/features/desktop/startMxr";
+import { StartMxrButton } from "@/features/desktop/StartMxrButton";
 import { copyCommand, START_COMMAND, UPDATE_COMMAND } from "@/lib/copyCommand";
 import { useDaemonDown } from "@/lib/daemonAvailability";
 import { cn } from "@/lib/utils";
@@ -109,6 +111,7 @@ export function PageSkeleton({
 
 function ErrorAction({ fix, onRetry }: { fix: ErrorFix; onRetry?: () => void }) {
   const daemonDown = useDaemonDown();
+  const startMxr = useStartMxr();
   switch (fix) {
     case "retry":
       return onRetry ? (
@@ -126,6 +129,17 @@ function ErrorAction({ fix, onRetry }: { fix: ErrorFix; onRetry?: () => void }) 
       );
     case "start":
       if (daemonDown) return null;
+      if (startMxr)
+        return (
+          <>
+            <StartMxrButton control={startMxr} onStarted={onRetry} />
+            {startMxr.problem ? (
+              <span role="alert" className="type-body text-text-2">
+                {startMxr.problem.text}
+              </span>
+            ) : null}
+          </>
+        );
       return (
         <Button variant="outline" size="sm" onClick={() => copyCommand(START_COMMAND)}>
           Copy start command

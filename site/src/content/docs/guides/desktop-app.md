@@ -151,8 +151,10 @@ If you installed via Homebrew, you can also update with `brew upgrade --cask mxr
 If mxr cannot find the mail engine, select **Download mxr** to reinstall the app.
 If the engine fails to start or takes longer than 15 seconds, select **Try again**.
 If it still fails, select **Get help** to open the [troubleshooting guide](/troubleshooting/).
-If the daemon stops after the window opens, the [offline banner](/guides/web-app/#when-mxr-is-unavailable)
-shows how to restart it.
+If mxr stops after the window opens, a strip above the page says so. Select
+**Start mxr**. The page stays where it is, and text you typed stays too. If mxr
+does not start, the strip says what to do next. For a paired remote mailbox,
+start mxr on its host instead. See [what still works while mxr is stopped](/guides/web-app/#when-mxr-is-unavailable).
 
 ## Links, attachments and safety
 
@@ -160,8 +162,8 @@ The window only shows the web app it got from `mxr web` and its own down
 page. Links to other sites open in your default browser. Attachments you
 download save to your Downloads folder, and an existing file is never
 overwritten. The app grants no Tauri commands to any page. The web app can ask
-the shell for a few fixed things, such as moving the window or changing the
-new-message shortcut. The mail it shows can't.
+the shell for a few fixed things, such as moving the window, changing the
+new-message shortcut or starting mxr. The mail it shows can't.
 
 ## Still works in a browser
 

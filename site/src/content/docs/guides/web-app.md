@@ -551,7 +551,8 @@ opening the composer are refused until mxr can be reached again, and nothing
 moves on screen. A reply you were writing keeps its text; the composer shows
 that it isn't saved and saves it once mxr is reachable again.
 
-The banner's **Copy start command** button copies `mxr restart`. Run it on the
+In the Mac app, select **Start mxr** in the banner. In a browser, the banner's
+**Copy start command** button copies `mxr restart`. Run it on the
 computer running mxr; for a remote bridge, check the tunnel or network first.
 The app checks again while disconnected. When mxr is reachable, the banner
 clears, lists refresh and live updates reconnect without a page reload.
@@ -567,7 +568,7 @@ what still works, and offers the one action that can help: **Try again** for a
 failure a retry can fix, **Copy start command** when mxr isn't running, **Reconnect this browser** when this browser isn't recognised, and **Go to Inbox** for a
 conversation or item that can't be found. The raw error is under **Details**.
 When mxr isn't running, a strip above the page says how old the mail on screen
-is and carries **Copy start command**. The page doesn't repeat it.
+is and carries **Copy start command**, or **Start mxr** in the Mac app. The page doesn't repeat it.
 
 An empty Messages with nobody listed uses the whole page, and Records' empty
 page links to the Inbox and says how to file an email by hand.

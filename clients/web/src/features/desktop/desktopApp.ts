@@ -6,12 +6,17 @@ export interface ShortcutState {
   error?: string;
 }
 
+export interface StartAnswer {
+  problem: string | null;
+}
+
 export interface DesktopApp {
   platform: string;
   version: string;
   getShortcut: () => Promise<ShortcutState | null>;
   setShortcut: (keys: string | null) => Promise<ShortcutState | null>;
   refreshBadge: () => void;
+  startMxr?: () => Promise<StartAnswer>;
 }
 
 declare global {

@@ -28,6 +28,9 @@ pub enum PageCommand {
         request: String,
         keys: Option<String>,
     },
+    StartEngine {
+        request: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,6 +130,9 @@ impl PageChannel {
                 request: value("request")?,
                 keys: value("keys"),
             }),
+            "start-mxr" => Some(PageCommand::StartEngine {
+                request: value("request")?,
+            }),
             _ => None,
         }
     }
@@ -217,6 +223,22 @@ mod tests {
             command(&channel, &format!("desktop=set-shortcut&token={token}")),
             None
         );
+    }
+
+    #[test]
+    fn a_start_takes_only_the_request_to_answer() {
+        let channel = PageChannel::default();
+        let token = &channel.token;
+        assert_eq!(
+            command(
+                &channel,
+                &format!("request=7&command=rm&url=http%3A%2F%2Fevil.test&desktop=start-mxr&token={token}")
+            ),
+            Some(PageCommand::StartEngine {
+                request: "7".into()
+            })
+        );
+        assert_eq!(command(&channel, "request=7&desktop=start-mxr"), None);
     }
 
     #[test]

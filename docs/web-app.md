@@ -144,6 +144,12 @@ target dir) so workspace CI never builds tauri.
   bridge, the shell shows the standard title bar and removes the attribute.
 - Dock badge: the `now` badge from `mxr modes rail --format json`, read every
   minute, on focus and after `window.mxrDesktop.refreshBadge()`.
+- Start: when mxr stops under an open page, the strip offers **Start mxr**
+  (`window.mxrDesktop.startMxr()`). The shell runs the same launch and answers
+  with a problem or nothing; one launch serves every request made meanwhile. At
+  the same address, the page stays and recovers by itself. At a new address, the
+  shell opens the same route there, but only after a warning if the page has
+  unsaved work. With a paired remote host there is no button.
 - Updates: the shell installs an update but restarts only after **Restart
   now**, and only when the page has no unsaved work.
 - Attachments: the page saves them with a blob and `<a download>`, which

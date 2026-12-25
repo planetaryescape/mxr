@@ -80,14 +80,14 @@ export function WhyHereLine({
                 here,
               })
             }
-            className="text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1"
+            className="min-h-6 text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1 pointer-coarse:min-h-11"
           >
             Move email…
           </button>
           <button
             type="button"
             onClick={() => openMoveSenderForKind(data, senderLabel)}
-            className="text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1"
+            className="min-h-6 text-text-2 underline decoration-rule underline-offset-2 hover:text-text-1 pointer-coarse:min-h-11"
           >
             Move sender…
           </button>
@@ -95,7 +95,9 @@ export function WhyHereLine({
       </div>
       {hasDetails && assessment ? (
         <details className="text-text-3">
-          <summary className="cursor-pointer select-none hover:text-text-2">Why it is here</summary>
+          <summary className="cursor-pointer select-none py-1 hover:text-text-2 pointer-coarse:py-3.5">
+            Why it is here
+          </summary>
           <dl className="mt-1.5 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1 border-l border-rule pl-3 text-text-2">
             <dt className="text-text-3">Because</dt>
             <dd>{assessment.deciding.reason || assessment.deciding.rule}</dd>

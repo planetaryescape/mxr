@@ -368,7 +368,8 @@ function Ledger({
   const openEmail = useCallback(
     (record?: RecordData) => {
       dismissRecordHint();
-      if (record?.thread_id) nav?.open(record.thread_id);
+      if (record?.thread_id)
+        nav?.open(record.thread_id, { messageId: record.message_id ?? undefined });
     },
     [dismissRecordHint, nav],
   );

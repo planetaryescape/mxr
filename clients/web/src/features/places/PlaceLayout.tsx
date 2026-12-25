@@ -52,11 +52,14 @@ export function PlaceLayout({
   }, [setActivePane, threadOpen]);
 
   const open = useCallback(
-    (threadId: string, options?: { focusReader?: boolean }) => {
+    (threadId: string, options?: { focusReader?: boolean; messageId?: string }) => {
       setActivePane(options?.focusReader === false ? "mailbox" : "reader");
       void navigate({
         to: `${basePath}/${encodeURIComponent(threadId)}`,
-        search: (prev: Record<string, unknown>) => pickSearch(prev, keepSearch),
+        search: (prev: Record<string, unknown>) => ({
+          ...pickSearch(prev, keepSearch),
+          message: options?.messageId,
+        }),
       } as never);
     },
     [basePath, keepSearch, navigate, setActivePane],

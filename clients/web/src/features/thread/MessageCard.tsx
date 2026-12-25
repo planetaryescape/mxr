@@ -131,13 +131,18 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
       className="relative border-b border-rule-soft"
     >
       {focused ? <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 bg-signal" /> : null}
-      {/* Below sm the header is a grid: the arrival takes its own line under the
-          sender and address, so the name never shares a line with it. From sm up
-          it is one row, as before. */}
-      <header className="flex items-start gap-3 px-5 pb-2 pt-4 max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-x-3 max-sm:gap-y-1">
-        <Avatar name={name} size="lg" className="max-sm:col-start-1 max-sm:row-start-1" />
-        <div className="min-w-0 flex-1 max-sm:col-start-2 max-sm:row-start-1">
-          <button type="button" onClick={onToggle} aria-expanded className="block w-full text-left">
+      {/* In a narrow pane the header is a grid: the arrival takes its own line under the
+          sender and address, so the name never shares a line with it. In a wide pane
+          it is one row. */}
+      <header className="flex items-start gap-3 px-5 pb-2 pt-4 @max-lg:grid @max-lg:grid-cols-[auto_minmax(0,1fr)_auto] @max-lg:gap-x-3 @max-lg:gap-y-1">
+        <Avatar name={name} size="lg" className="@max-lg:col-start-1 @max-lg:row-start-1" />
+        <div className="min-w-0 flex-1 @max-lg:col-start-2 @max-lg:row-start-1">
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-expanded
+            className="block min-h-6 w-full text-left pointer-coarse:min-h-11"
+          >
             <span className="flex flex-wrap items-baseline gap-x-2">
               <span className={cn("text-base", message.unread ? "font-semibold" : "font-medium")}>
                 {name}
@@ -152,11 +157,11 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
         <time
           dateTime={message.date}
           title={formatLongDate(message.date)}
-          className="shrink-0 whitespace-nowrap text-xs tabular-nums text-text-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-start sm:-mr-1"
+          className="shrink-0 whitespace-nowrap text-xs tabular-nums text-text-2 @max-lg:col-start-2 @max-lg:row-start-2 @max-lg:justify-self-start @lg:-mr-1"
         >
           <Received value={message.date} />
         </time>
-        <span className="flex shrink-0 items-center gap-1 max-sm:col-start-3 max-sm:row-start-1">
+        <span className="flex shrink-0 items-center gap-1 @max-lg:col-start-3 @max-lg:row-start-1">
           <MessageAction
             label={message.starred ? "Unstar message" : "Star message"}
             onClick={() =>

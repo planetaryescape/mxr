@@ -5,7 +5,7 @@ import type { ExpectRemoval } from "@/hooks/useAdvanceOnRemoval";
 
 export interface ReaderNav {
   threadIds: () => string[];
-  open: (threadId: string, options?: { focusReader?: boolean }) => void;
+  open: (threadId: string, options?: { focusReader?: boolean; messageId?: string }) => void;
   close: () => void;
   expectRemoval?: ExpectRemoval;
   isListed?: (threadId: string) => boolean;

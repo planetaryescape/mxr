@@ -53,7 +53,7 @@ jobs:
         working-directory: clients/desktop/src-tauri
         run: |
           brew install cargo-deny
-          cargo deny check --config ../../../deny.toml advisories
+          cargo deny --config ../../../deny.toml check advisories
       - name: Format
         working-directory: clients/desktop/src-tauri
         run: cargo fmt --check

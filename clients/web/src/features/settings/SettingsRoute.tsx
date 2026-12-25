@@ -154,7 +154,7 @@ const SECTIONS: SectionDef[] = [
   {
     id: "apps",
     label: "Apps",
-    description: "Other mxr apps for this computer.",
+    description: "Other mxr apps you can add.",
     icon: LayoutGrid,
     render: () => <SettingsApps />,
   },

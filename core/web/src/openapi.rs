@@ -3314,8 +3314,8 @@ fn account_test() {}
 #[allow(dead_code)]
 fn account_discover() {}
 
-#[utoipa::path(get, path = "/api/v1/platform/apps", summary = "List the other mxr apps this computer can run",
-    responses((status = 200, description = "Each app and whether it is installed", body = CompanionAppsResponse),
+#[utoipa::path(get, path = "/api/v1/platform/apps", summary = "List the other mxr apps the computer that runs mxr can use",
+    responses((status = 200, description = "The name of the computer that runs mxr, and each app with its state there", body = CompanionAppsResponse),
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn companion_apps_list() {}

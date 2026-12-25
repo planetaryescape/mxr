@@ -642,6 +642,7 @@ pub(crate) struct AccountDiscoveryResponse {
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[allow(dead_code)]
 pub(crate) struct CompanionAppsResponse {
+    pub computer: String,
     pub apps: Vec<CompanionAppData>,
 }
 

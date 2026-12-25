@@ -713,7 +713,7 @@ without an active inbox.
 | `GET` | `/platform/accounts` | Runtime inventory (with health) |
 | `GET` | `/platform/accounts/config` | Config-backed account list |
 | `POST` | `/platform/accounts/discover` | `{email}` find the provider and mail servers for an address |
-| `GET` | `/platform/apps` | Other mxr apps this computer can run, and whether each is installed |
+| `GET` | `/platform/apps` | The name of the computer that runs mxr, the other mxr apps it can run, and whether each is installed there |
 | `POST` | `/platform/apps/install` | `{app}` start an install; `GET /platform/apps` shows the result |
 | `POST` | `/platform/accounts/test` | Test credentials |
 | `POST` | `/platform/accounts/upsert` | Add / update an account |

@@ -410,13 +410,13 @@ operations! {
 
     ListCompanionApps {
     } -> Vec<types::CompanionAppData> {
-        types::Reply::CompanionApps { apps } => apps,
+        types::Reply::CompanionApps { apps, .. } => apps,
     }
 
     InstallCompanionApp {
         required { app: types::CompanionAppIdData }
     } -> Vec<types::CompanionAppData> {
-        types::Reply::CompanionApps { apps } => apps,
+        types::Reply::CompanionApps { apps, .. } => apps,
     }
 
     DisableAccountConfig {

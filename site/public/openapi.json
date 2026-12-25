@@ -12385,11 +12385,11 @@
     "/api/v1/platform/apps": {
       "get": {
         "tags": [],
-        "summary": "List the other mxr apps this computer can run",
+        "summary": "List the other mxr apps the computer that runs mxr can use",
         "operationId": "companion_apps_list",
         "responses": {
           "200": {
-            "description": "Each app and whether it is installed",
+            "description": "The name of the computer that runs mxr, and each app with its state there",
             "content": {
               "application/json": {
                 "schema": {
@@ -23886,6 +23886,7 @@
       "CompanionAppsResponse": {
         "type": "object",
         "required": [
+          "computer",
           "apps"
         ],
         "properties": {
@@ -23894,6 +23895,9 @@
             "items": {
               "$ref": "#/components/schemas/CompanionAppData"
             }
+          },
+          "computer": {
+            "type": "string"
           }
         }
       },
@@ -51556,6 +51560,7 @@
           {
             "type": "object",
             "required": [
+              "computer",
               "apps",
               "kind"
             ],
@@ -51565,6 +51570,9 @@
                 "items": {
                   "$ref": "#/components/schemas/CompanionAppData"
                 }
+              },
+              "computer": {
+                "type": "string"
               },
               "kind": {
                 "type": "string",

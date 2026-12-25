@@ -27,7 +27,8 @@ export function SetupApps() {
         Add more mxr apps
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        You do not need these. You can add them later in Settings, under Apps.
+        You do not need these. You can add them later in Settings, under Apps.{" "}
+        <InstallsOn computer={data.computer} />
       </p>
       <div className="mt-3">
         <Apps apps={data.apps} />
@@ -52,8 +53,28 @@ export function SettingsApps() {
       </div>
     );
   }
-  if (!data.apps.length) return <Note>No other mxr app has a version for this computer.</Note>;
-  return <Apps apps={data.apps} />;
+  if (!data.apps.length) {
+    return (
+      <Note>No other mxr app has a version for {data.computer}, the computer that runs mxr.</Note>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <Note>
+        <InstallsOn computer={data.computer} />
+      </Note>
+      <Apps apps={data.apps} />
+    </div>
+  );
+}
+
+function InstallsOn({ computer }: { computer: string }) {
+  return (
+    <>
+      Install puts the app on <strong className="font-medium text-foreground">{computer}</strong>,
+      the computer that runs mxr.
+    </>
+  );
 }
 
 function Note({ children }: { children: ReactNode }) {

@@ -2488,7 +2488,9 @@ async fn companion_apps_response(
     )
     .await?
     {
-        ResponseData::CompanionApps { apps } => Ok(Json(json!({ "apps": apps }))),
+        ResponseData::CompanionApps { computer, apps } => {
+            Ok(Json(json!({ "computer": computer, "apps": apps })))
+        }
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }

@@ -8,9 +8,13 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { SettingsApps, SetupApps } from "./AppList";
 import type { CompanionApp } from "./api";
 
+type Listed = { computer: string; apps: CompanionApp[] };
+
+const computer = "studio";
+
 const api = vi.hoisted(() => ({
-  fetchCompanionApps: vi.fn<() => Promise<{ apps: CompanionApp[] }>>(),
-  installCompanionApp: vi.fn<(app: string) => Promise<{ apps: CompanionApp[] }>>(),
+  fetchCompanionApps: vi.fn<() => Promise<Listed>>(),
+  installCompanionApp: vi.fn<(app: string) => Promise<Listed>>(),
 }));
 
 vi.mock("./api", () => api);
@@ -41,7 +45,7 @@ afterEach(() => vi.resetAllMocks());
 
 describe("choosing apps", () => {
   test("nothing installs until the person chooses it", async () => {
-    api.fetchCompanionApps.mockResolvedValue({ apps: [todos, raycast] });
+    api.fetchCompanionApps.mockResolvedValue({ computer, apps: [todos, raycast] });
     show(<SetupApps />);
 
     expect(await screen.findByText("Tasks from your email.")).toBeVisible();
@@ -54,9 +58,12 @@ describe("choosing apps", () => {
 
   test("a chosen app is followed until it is installed", async () => {
     api.fetchCompanionApps
-      .mockResolvedValueOnce({ apps: [todos] })
-      .mockResolvedValue({ apps: [{ ...todos, state: "installed" }] });
-    api.installCompanionApp.mockResolvedValue({ apps: [{ ...todos, state: "installing" }] });
+      .mockResolvedValueOnce({ computer, apps: [todos] })
+      .mockResolvedValue({ computer, apps: [{ ...todos, state: "installed" }] });
+    api.installCompanionApp.mockResolvedValue({
+      computer,
+      apps: [{ ...todos, state: "installing" }],
+    });
     show(<SettingsApps />);
 
     fireEvent.click(await screen.findByRole("button", { name: /install: email to-dos/i }));
@@ -68,8 +75,19 @@ describe("choosing apps", () => {
     expect(api.installCompanionApp).toHaveBeenCalledExactlyOnceWith("email_todos");
   });
 
+  test.each([
+    ["setup", <SetupApps key="setup" />],
+    ["Settings", <SettingsApps key="settings" />],
+  ])("%s names the computer that gets the app", async (_place, list) => {
+    api.fetchCompanionApps.mockResolvedValue({ computer, apps: [todos] });
+    show(list);
+
+    expect(await screen.findByText("studio")).toBeVisible();
+  });
+
   test("a failed install says what to do and can be tried again", async () => {
     api.fetchCompanionApps.mockResolvedValue({
+      computer,
       apps: [{ ...todos, state: "failed", problem: "Check your internet connection." }],
     });
     show(<SettingsApps />);
@@ -83,7 +101,7 @@ describe("choosing apps", () => {
   });
 
   test("an install that cannot start says so", async () => {
-    api.fetchCompanionApps.mockResolvedValue({ apps: [todos] });
+    api.fetchCompanionApps.mockResolvedValue({ computer, apps: [todos] });
     api.installCompanionApp.mockRejectedValue(new Error("offline"));
     show(<SettingsApps />);
 
@@ -93,7 +111,11 @@ describe("choosing apps", () => {
   });
 
   test.each([
-    ["no app fits", () => api.fetchCompanionApps.mockResolvedValue({ apps: [] }), /no other mxr/i],
+    [
+      "no app fits",
+      () => api.fetchCompanionApps.mockResolvedValue({ computer, apps: [] }),
+      /no other mxr/i,
+    ],
     [
       "the check fails",
       () => api.fetchCompanionApps.mockRejectedValue(new Error("403")),
@@ -105,6 +127,7 @@ describe("choosing apps", () => {
     show(<SettingsApps />);
 
     expect(await screen.findByText(message)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /install/i })).toBeNull();
     expect(setup.container).toBeEmptyDOMElement();
   });
 });

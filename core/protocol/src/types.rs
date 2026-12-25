@@ -4497,6 +4497,7 @@ pub enum ResponseData {
         discovery: AccountDiscoveryData,
     },
     CompanionApps {
+        computer: String,
         apps: Vec<CompanionAppData>,
     },
     AuthSession {

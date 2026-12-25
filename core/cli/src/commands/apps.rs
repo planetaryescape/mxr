@@ -40,7 +40,7 @@ async fn request(
 ) -> anyhow::Result<Vec<CompanionAppData>> {
     match client.request(request).await? {
         Response::Ok {
-            data: ResponseData::CompanionApps { apps },
+            data: ResponseData::CompanionApps { apps, .. },
         } => Ok(apps),
         Response::Error { message, kind, .. } => Err(daemon_response_error(message, kind)),
         other => anyhow::bail!("Unexpected apps response: {other:?}"),

@@ -30526,6 +30526,9 @@
               },
               "type": "array"
             },
+            "computer": {
+              "type": "string"
+            },
             "kind": {
               "enum": [
                 "CompanionApps"
@@ -30534,6 +30537,7 @@
             }
           },
           "required": [
+            "computer",
             "apps",
             "kind"
           ],

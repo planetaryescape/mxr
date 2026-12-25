@@ -4730,7 +4730,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the other mxr apps this computer can run */
+        /** List the other mxr apps the computer that runs mxr can use */
         get: operations["companion_apps_list"];
         put?: never;
         post?: never;
@@ -8046,6 +8046,7 @@ export interface components {
             "not_installed" | "installing" | "installed" | "failed";
         CompanionAppsResponse: {
             apps: components["schemas"]["CompanionAppData"][];
+            computer: string;
         };
         CompleteAuthSessionRequest: {
             authorization?: components["schemas"]["AuthCodeData"] | null;
@@ -12182,6 +12183,7 @@ export interface components {
               }
             | {
                   apps: components["schemas"]["CompanionAppData"][];
+                  computer: string;
                   /** @enum {string} */
                   kind: "CompanionApps";
               }

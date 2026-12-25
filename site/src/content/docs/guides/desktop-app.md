@@ -44,7 +44,8 @@ If you have no accounts, mxr opens **Set up your email**.
 
 The **First sync** page also lists other mxr apps that this Mac can run. You
 do not need them, and mxr installs nothing until you choose it. To see the
-list again, open **Settings → Apps**.
+list again, open **Settings → Apps**. The list names the computer that gets
+the app, which is always the one that runs mxr.
 
 | App | Shown on | What the button does |
 | --- | --- | --- |

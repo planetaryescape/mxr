@@ -291,6 +291,7 @@ describe("password sign-in", () => {
     api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
     api.upsertAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
     apps.fetchCompanionApps.mockResolvedValue({
+      computer: "studio",
       apps: [
         {
           id: "email_todos",

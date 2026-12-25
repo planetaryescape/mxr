@@ -22,6 +22,7 @@ const RUN_SCRIPT: &str =
 
 #[derive(Clone)]
 struct Computer {
+    name: String,
     os: &'static str,
     arch: &'static str,
     home: PathBuf,
@@ -33,6 +34,7 @@ impl Computer {
         let home = dirs::home_dir().unwrap_or_default();
         let chosen = std::env::var_os("EMAIL_TODOS_APP_DIR").map(PathBuf::from);
         Self {
+            name: computer_name(&gethostname::gethostname().to_string_lossy()),
             os: std::env::consts::OS,
             arch: std::env::consts::ARCH,
             app_folders: chosen
@@ -117,7 +119,10 @@ impl CompanionApps {
             .filter(|app| self.computer.can_run(*app))
             .map(|app| self.describe(app))
             .collect();
-        ResponseData::CompanionApps { apps }
+        ResponseData::CompanionApps {
+            computer: self.computer.name.clone(),
+            apps,
+        }
     }
 
     fn describe(&self, app: CompanionAppIdData) -> CompanionAppData {
@@ -189,6 +194,10 @@ impl CompanionApps {
         });
         Ok(self.list())
     }
+}
+
+fn computer_name(host: &str) -> String {
+    host.trim_end_matches(".local").into()
 }
 
 fn lock(attempt: &Mutex<Attempt>) -> std::sync::MutexGuard<'_, Attempt> {
@@ -265,6 +274,7 @@ mod tests {
                 std::fs::write(&path, script).unwrap();
             }
             let computer = Computer {
+                name: "studio".into(),
                 os: self.os,
                 arch: self.arch,
                 home: self.folder.path().to_path_buf(),
@@ -276,7 +286,10 @@ mod tests {
 
     fn listed(apps: &CompanionApps) -> Vec<CompanionAppData> {
         match apps.list() {
-            ResponseData::CompanionApps { apps } => apps,
+            ResponseData::CompanionApps { computer, apps } => {
+                assert_eq!(computer, "studio");
+                apps
+            }
             other => panic!("unexpected response: {other:?}"),
         }
     }
@@ -291,6 +304,12 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         panic!("the install never ended");
+    }
+
+    #[test]
+    fn the_computer_is_named_as_its_owner_knows_it() {
+        assert_eq!(computer_name("studio.local"), "studio");
+        assert_eq!(computer_name("mail.example.net"), "mail.example.net");
     }
 
     #[test]

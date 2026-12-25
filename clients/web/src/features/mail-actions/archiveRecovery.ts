@@ -15,6 +15,7 @@ const PREFIX = "mxr.archive.operation.";
 const CALLER = "mxr.archive.caller";
 const ARCHIVE_WAIT_LIMIT_MS = 60_000;
 const ARCHIVE_POLL_MS = 100;
+const ARCHIVE_POLL_MAX_MS = 1_000;
 const LARGE_ARCHIVE = 50;
 const LARGE_ARCHIVE_POLL_MS = 500;
 export const ARCHIVE_JOURNAL_CHANGED = "mxr-archive-journal-changed";
@@ -72,6 +73,13 @@ export function retainedArchives(): ArchiveOperation[] {
     operations.push(value);
   }
   return operations.toSorted((a, b) => a.started_at - b.started_at);
+}
+export function retainedArchive(operationId: string): ArchiveOperation | undefined {
+  try {
+    return retainedArchives().find((operation) => operation.identity.operation_id === operationId);
+  } catch {
+    return undefined;
+  }
 }
 export function awaitsPerson(operation: ArchiveOperation): boolean {
   return needsRecovery(operation) && !watchedHere.has(operation.identity.operation_id);
@@ -242,8 +250,9 @@ function withinLimit<T>(signal: AbortSignal, work: Promise<T>, expired: () => Er
   });
 }
 async function settleWithinLimit(
-  ids: string[],
+  wanted: string[] | ArchiveOperation,
   report?: ReportProgress,
+  onStarted?: (operationId: string) => void,
 ): Promise<ArchiveOperation> {
   const limit = new AbortController();
   const { signal } = limit;
@@ -265,17 +274,19 @@ async function settleWithinLimit(
     operation: ArchiveOperation,
     outcome: ArchiveOperation,
     seen: (receipt: ArchiveOperation) => void,
+    pause = outcome.items.length > LARGE_ARCHIVE ? LARGE_ARCHIVE_POLL_MS : ARCHIVE_POLL_MS,
   ): Promise<ArchiveOperation> {
     seen(outcome);
     if (!outcome.running) return outcome;
-    const pause = outcome.items.length > LARGE_ARCHIVE ? LARGE_ARCHIVE_POLL_MS : ARCHIVE_POLL_MS;
     await new Promise<void>((resolve) => window.setTimeout(resolve, pause));
     signal.throwIfAborted();
-    return waitForOutcome(operation, await queryArchive(operation, signal), seen);
+    const next =
+      outcome.items.length > LARGE_ARCHIVE ? pause : Math.min(pause * 1.5, ARCHIVE_POLL_MAX_MS);
+    return waitForOutcome(operation, await queryArchive(operation, signal), seen, next);
   }
-  const operationId = crypto.randomUUID();
-  watchedHere.add(operationId);
-  try {
+  const resumed = Array.isArray(wanted) ? null : wanted;
+  const operationId = resumed?.identity.operation_id ?? crypto.randomUUID();
+  async function review(ids: string[]): Promise<ArchiveOperation> {
     forgetSettledArchives();
     const requested = new Set(ids);
     const candidates = overlappingArchives(requested);
@@ -289,17 +300,28 @@ async function settleWithinLimit(
           ),
       );
     }
-    const operation = await withinLimit(
+    const reviewed = await withinLimit(
       signal,
       previewArchive(ids, operationId, signal),
       () =>
         new Error(`mxr got no Archive review within ${waited}, so it didn't submit this Archive.`),
     );
+    onStarted?.(operationId);
+    return reviewed;
+  }
+  async function begin(operation: ArchiveOperation): Promise<ArchiveOperation> {
+    if (!resumed) return submitArchive(operation, signal);
+    const current = await queryArchive(operation, signal);
+    return current.accepted ? current : submitArchive(operation, signal);
+  }
+  watchedHere.add(operationId);
+  try {
+    const operation = Array.isArray(wanted) ? await review(wanted) : wanted;
     let receipt = operation;
     try {
       return await withinLimit(
         signal,
-        submitArchive(operation, signal).then((accepted) =>
+        begin(operation).then((accepted) =>
           waitForOutcome(operation, accepted, (seen) => {
             receipt = seen;
             restartLimitOnProgress(seen);
@@ -343,10 +365,11 @@ function completedItems(operation: ArchiveOperation): number {
   return operation.items.filter((item) => item.state === "completed").length;
 }
 export async function archiveMessagesRecoverably(
-  ids: string[],
+  wanted: string[] | ArchiveOperation,
   report?: ReportProgress,
+  onStarted?: (operationId: string) => void,
 ): Promise<MutationResponse> {
-  const outcome = await settleWithinLimit(ids, report);
+  const outcome = await settleWithinLimit(wanted, report, onStarted);
   const succeeded = completedItems(outcome);
   const incomplete = outcome.items.filter((item) => item.state !== "completed");
   const error = incomplete.length > 0 ? describeIncomplete(incomplete) : undefined;

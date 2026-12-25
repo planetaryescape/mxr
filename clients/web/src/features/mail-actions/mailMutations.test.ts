@@ -10,7 +10,8 @@ import { setActiveQueryClient } from "@/lib/queryClient";
 import { runLatestUndo, useUndo } from "@/state/undoStore";
 
 import * as mutationJobs from "./mailMutationJobs";
-import { performMailAction } from "./mailMutations";
+import { rememberBatch, runningBatches } from "./bulkMemory";
+import { performMailAction, resumeBulkActions } from "./mailMutations";
 import { onMailChangedEvent } from "./mailQueryInvalidation";
 import { claimUndo, offerUndo } from "./mailUndo";
 import { projectGroups, usePendingMailOps, type LensIdentity } from "./pendingMailOps";
@@ -42,7 +43,10 @@ vi.mock("@/features/mailbox/api", async (importOriginal) => ({
   ...api,
 }));
 
-vi.mock("./archiveRecovery", () => ({ archiveMessagesRecoverably: api.archiveMessages }));
+vi.mock("./archiveRecovery", () => ({
+  archiveMessagesRecoverably: api.archiveMessages,
+  retainedArchive: () => undefined,
+}));
 
 interface ToastOptions {
   id?: string | number;
@@ -316,6 +320,64 @@ describe("performMailAction", () => {
       expect(toast.success).toHaveBeenCalledExactlyOnceWith("Undone", { id: shownToastId() }),
     );
     expect(api.undoMutation.mock.calls.map(([id]) => id)).toEqual(["job-c", "job-b", "job-a"]);
+  });
+
+  test("a page that reloads during a large batch picks it up again, with its undo", async () => {
+    const ids = Array.from({ length: 140 }, (_, index) => `m-${index}`);
+    const running = deferred<MutationResponse>();
+    rememberBatch({
+      id: "op-before-reload",
+      action: "trash",
+      ids,
+      startedAt: Date.now(),
+      work: { kind: "job", id: "job-9" },
+    });
+    const awaited = vi.spyOn(mutationJobs, "awaitJob").mockReturnValue(running.promise);
+    api.undoMutation.mockResolvedValue({});
+
+    resumeBulkActions();
+    expect(awaited).toHaveBeenCalledExactlyOnceWith("job-9", expect.any(Function));
+    expect(usePendingMailOps.getState().ops).toMatchObject([
+      { action: "trash", messageIds: new Set(ids) },
+    ]);
+    expect(runningBatches()).toHaveLength(1);
+
+    running.resolve({
+      ok: true,
+      result: { requested: 140, succeeded: 140, skipped: 0, failed: 0, undo_ids: ["job-a"] },
+    });
+    await vi.waitFor(() => expect(runningBatches()).toEqual([]));
+    runLatestUndo();
+    await vi.waitFor(() => expect(api.undoMutation).toHaveBeenCalledOnce());
+  });
+
+  test("a large batch is remembered only while it runs", async () => {
+    const ids = Array.from({ length: 140 }, (_, index) => `m-${index}`);
+    const running = deferred<MutationResponse>();
+    vi.spyOn(mutationJobs, "runAsJob").mockImplementation((_command, _report, onStarted) => {
+      onStarted?.("job-1");
+      return running.promise;
+    });
+    const done = performMailAction("trash", ids);
+    expect(runningBatches()).toMatchObject([
+      { action: "trash", work: { kind: "job", id: "job-1" } },
+    ]);
+    running.reject(new Error("rate limited"));
+    await done;
+    expect(runningBatches()).toEqual([]);
+  });
+
+  test("undoing a batch of snoozes answers at once", async () => {
+    const ids = Array.from({ length: 60 }, (_, index) => `m-${index}`);
+    api.snoozeMessage.mockResolvedValue({ ok: true });
+    api.snoozeMessage.mockRejectedValueOnce(new Error("busy"));
+    api.unsnoozeMessage.mockReturnValue(new Promise(() => undefined));
+    await performMailAction("snooze", ids, { until: "2026-12-26T09:00:00Z" });
+    toast.loading.mockClear();
+    runLatestUndo();
+    await vi.waitFor(() =>
+      expect(toast.loading).toHaveBeenCalledWith("Undoing…", expect.anything()),
+    );
   });
 
   test("while the daemon is down nothing moves, nothing is sent, and it says why", async () => {

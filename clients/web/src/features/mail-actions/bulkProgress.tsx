@@ -2,6 +2,7 @@ import { toast } from "sonner";
 
 import { UndoLabel } from "@/components/ui/sonner";
 import { plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useBulkProgress, type BulkBatch } from "@/state/bulkProgressStore";
 
 export type ReportProgress = (completed: number, total: number) => void;
@@ -19,16 +20,22 @@ function warnBeforeLeaving(event: BeforeUnloadEvent): void {
   event.preventDefault();
 }
 
-export function startBulkProgress(title: string, total: number, onUndo?: () => void): BulkProgress {
+export function startBulkProgress(
+  title: string,
+  total: number,
+  onUndo?: () => void,
+  needsPage = false,
+): BulkProgress {
   const id = (sequence += 1);
   const { toastId, batches } = useBulkProgress.getState();
   const shown = toastId ?? `bulk-${id}`;
   const running = [
     ...batches,
-    { id, title, completed: 0, total, running: false, undoing: false, onUndo },
+    { id, title, completed: 0, total, running: false, undoing: false, needsPage, onUndo },
   ];
   useBulkProgress.setState({ toastId: shown, batches: running });
   show(shown, running);
+  if (needsPage) window.addEventListener("beforeunload", warnBeforeLeaving);
   let finished = false;
   const change = (update: (batch: BulkBatch) => Partial<BulkBatch>) =>
     useBulkProgress.setState((state) => ({
@@ -41,7 +48,7 @@ export function startBulkProgress(title: string, total: number, onUndo?: () => v
     undoWhenDone: () => {
       if (finished) return;
       window.addEventListener("beforeunload", warnBeforeLeaving);
-      change(() => ({ undoing: true }));
+      change(() => ({ undoing: true, needsPage: true }));
       show(shown, useBulkProgress.getState().batches);
     },
     report: (completed, latestTotal) => {
@@ -57,7 +64,7 @@ export function startBulkProgress(title: string, total: number, onUndo?: () => v
       finished = true;
       const left = useBulkProgress.getState().batches.filter((batch) => batch.id !== id);
       useBulkProgress.setState({ toastId: left.length > 0 ? shown : null, batches: left });
-      if (!left.some((batch) => batch.undoing)) {
+      if (!left.some((batch) => batch.needsPage)) {
         window.removeEventListener("beforeunload", warnBeforeLeaving);
       }
       const open = toast.getToasts();
@@ -114,7 +121,10 @@ function BulkMeter({ batch, named }: { batch: BulkBatch; named: boolean }) {
         aria-valuemin={0}
         aria-valuemax={total}
         aria-valuenow={completed}
-        className="block h-1 w-full overflow-hidden rounded-sm bg-rule-soft"
+        className={cn(
+          "block h-1 w-full overflow-hidden rounded-sm bg-rule",
+          running && completed < total && "animate-pulse motion-reduce:animate-none",
+        )}
       >
         <span
           className="block h-full w-full origin-left bg-signal transition-transform duration-slow motion-reduce:transition-none"

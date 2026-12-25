@@ -7,6 +7,7 @@ export interface BulkBatch {
   total: number;
   running: boolean;
   undoing: boolean;
+  needsPage: boolean;
   onUndo?: () => void;
 }
 

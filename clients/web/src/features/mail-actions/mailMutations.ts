@@ -6,8 +6,10 @@ import { requestCoordinator } from "@/lib/requestCoordinator";
 import { useSelection } from "@/state/selectionStore";
 import { runAction } from "./mailActionRequests";
 import { progressTitle } from "./actionPastTense";
-import { startBulkProgress } from "./bulkProgress";
-import { JOB_THRESHOLD, jobCommand, runAsJob } from "./mailMutationJobs";
+import { archiveMessagesRecoverably, retainedArchive } from "./archiveRecovery";
+import { forgetBatch, rememberBatch, runningBatches, type RunningBatch } from "./bulkMemory";
+import { startBulkProgress, type BulkProgress } from "./bulkProgress";
+import { awaitJob, JOB_THRESHOLD, jobCommand, runAsJob } from "./mailMutationJobs";
 import { beginMailChange, invalidateMailQueries } from "./mailQueryInvalidation";
 import {
   adoptToast,
@@ -52,6 +54,44 @@ export async function performMailAction(
   if (options.silent ? isDaemonDown() : refuseMailActionWhileDaemonDown(action)) {
     return { ok: false };
   }
+  const command = action === "archive" ? null : jobCommand(action, ids, options.payload);
+  const large = ids.length >= JOB_THRESHOLD;
+  return carryOut(action, ids, options, (progress, remember) =>
+    command && large
+      ? runAsJob(command, progress?.report, (id) => remember({ kind: "job", id }))
+      : requestCoordinator.enqueueMutation(() => {
+          progress?.start();
+          return runAction(action, ids, options, progress?.report, (id) => {
+            if (large) remember({ kind: "archive", id });
+          });
+        }),
+  );
+}
+
+export function resumeBulkActions(): void {
+  for (const { id, action, ids, payload, work } of runningBatches()) {
+    forgetBatch(id);
+    const operation = work.kind === "archive" ? retainedArchive(work.id) : undefined;
+    if (work.kind === "archive" && !operation) continue;
+    void carryOut(action, ids, { payload }, (progress, remember) => {
+      remember(work);
+      progress?.start();
+      return operation
+        ? archiveMessagesRecoverably(operation, progress?.report)
+        : awaitJob(work.id, progress?.report);
+    });
+  }
+}
+
+async function carryOut(
+  action: MailAction,
+  ids: string[],
+  options: MailMutationOptions,
+  work: (
+    progress: BulkProgress | null,
+    remember: (work: RunningBatch["work"]) => void,
+  ) => Promise<MutationResponse>,
+): Promise<MailMutationOutcome> {
   if (action === "archive") for (const id of ids) archivesInFlight.add(id);
   const opId = `op-${Date.now()}-${(opSequence += 1)}`;
   usePendingMailOps
@@ -59,14 +99,13 @@ export async function performMailAction(
     .add({ id: opId, action, messageIds: new Set(ids), payload: options.payload });
   if (isDestructive(action)) useSelection.getState().clear();
   const claim = options.silent ? null : claimUndo();
-  const command = jobCommand(action, ids, options.payload);
-  const large = ids.length >= JOB_THRESHOLD;
   const progress =
-    claim && large
+    claim && ids.length >= JOB_THRESHOLD
       ? startBulkProgress(
           progressTitle(action, ids.length, options.payload),
           ids.length,
           () => void claim.run(),
+          action === "snooze",
         )
       : null;
   if (claim && progress) onUndoAsked(claim, progress.undoWhenDone);
@@ -84,13 +123,17 @@ export async function performMailAction(
   const change = beginMailChange();
 
   try {
-    const response =
-      action !== "archive" && command && large
-        ? await runAsJob(command, progress?.report)
-        : await requestCoordinator.enqueueMutation(() => {
-            progress?.start();
-            return runAction(action, ids, options, progress?.report);
-          });
+    const response = await work(progress, (running) => {
+      if (!options.silent)
+        rememberBatch({
+          id: opId,
+          action,
+          ids,
+          payload: options.payload,
+          startedAt: Date.now(),
+          work: running,
+        });
+    });
     finishProgress();
     assertCompleted(response, ids.length);
     if (claim)
@@ -113,6 +156,7 @@ export async function performMailAction(
     if (action === "archive") await refreshed;
     return { ok: false, error, response: response ?? undefined };
   } finally {
+    forgetBatch(opId);
     if (action === "archive") for (const id of ids) archivesInFlight.delete(id);
     usePendingMailOps.getState().remove(opId);
   }

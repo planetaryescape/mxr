@@ -511,9 +511,12 @@ export function MailboxList({
     useSelection.getState().selectMany(rows.filter(predicate).map(rowKey));
   };
 
+  const composeSurface = (target: MailTarget) =>
+    target.threadId && target.threadId === activeThreadId ? "inline" : "overlay";
+
   const verbs = createMailVerbs({
     getTarget,
-    composeSurface: "overlay",
+    composeSurface,
     afterLeave: () => setVisualAnchor(null),
     intercept: interceptVerb,
   });
@@ -639,7 +642,7 @@ export function MailboxList({
           commit: (action) => {
             const rowVerbs = createMailVerbs({
               getTarget: () => targetFromRows([row], "list"),
-              composeSurface: "overlay",
+              composeSurface,
               intercept: interceptVerb,
             });
             if (action === "archive" || action === "done") rowVerbs.archive?.();

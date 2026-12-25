@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { MailboxList, type MailboxListProps } from "./MailboxList";
 import type { MessageGroupView, MessageRowView, MutationResponse } from "./types";
 import { usePendingMailOps, useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
+import { useComposeUi } from "@/features/compose/composeUiStore";
 import { useMailDialogs } from "@/features/mail-actions/mailDialogStore";
 import { getRegistry, snapshotActionContext } from "@/lib/actions";
 import { installKeyDispatcher } from "@/lib/keys/dispatcher";
@@ -43,6 +44,7 @@ vi.mock("@/features/mailbox/api", async (importOriginal) => ({
 }));
 vi.mock("@/features/mail-actions/archiveRecovery", () => ({
   archiveMessagesRecoverably: api.archiveMessagesRecoverably,
+  retainedArchive: () => undefined,
 }));
 
 function row(n: number, overrides: Partial<MessageRowView> = {}): MessageRowView {
@@ -200,6 +202,20 @@ describe("MailboxList keyboard", () => {
 });
 
 describe("MailboxList readOnly", () => {
+  test.each([
+    ["beside the email when that email is open", "thread-1", "inline"],
+    ["in its own window when no email is open", undefined, "overlay"],
+  ])("a reply opens %s", (_, activeThreadId, surface) => {
+    renderList({ activeThreadId });
+    act(() => useMailboxPane.setState({ activePane: "mailbox" }));
+    type({ key: "r" });
+    expect(useComposeUi.getState()).toMatchObject({
+      intent: { kind: "reply", messageId: "msg-1" },
+      surface,
+    });
+    act(() => useComposeUi.getState().closeCompose());
+  });
+
   test("navigates but ignores selection and mutation keys", () => {
     renderList({ readOnly: true });
 

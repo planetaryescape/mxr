@@ -14,7 +14,8 @@ import {
 import { ArchiveRecoveryPanel } from "./ArchiveRecoveryPanel";
 import { useBulkProgress } from "@/state/bulkProgressStore";
 
-import { performMailAction } from "./mailMutations";
+import { rememberBatch } from "./bulkMemory";
+import { performMailAction, resumeBulkActions } from "./mailMutations";
 
 const WAIT_LIMIT_MS = 60_000;
 
@@ -393,6 +394,38 @@ describe("Archive wait limit", () => {
     expect(useBulkProgress.getState().batches).toEqual([]);
   });
 
+  test("a page that reloads during a large Archive shows it again and never archives twice", async () => {
+    const bridge = fakeBridge();
+    const ids = Array.from({ length: 140 }, (_, index) => `m-${index}`);
+    const loading = vi.spyOn(toast, "loading").mockReturnValue(0);
+    useFakeWaits();
+    void performMailAction("archive", ids);
+    await vi.advanceTimersByTimeAsync(100);
+    const { identity } = onlyRetained();
+    useBulkProgress.setState({ toastId: null, batches: [] });
+    loading.mockClear();
+
+    rememberBatch({
+      id: "op-before-reload",
+      action: "archive",
+      ids,
+      startedAt: Date.now(),
+      work: { kind: "archive", id: identity.operation_id },
+    });
+    resumeBulkActions();
+    expect(loading).toHaveBeenCalledWith("Archiving 140 messages", expect.anything());
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      running: false,
+      undo_available: true,
+      items: reviewed.items.map((item) => ({ ...item, state: "completed" })),
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(bridge.count("/submit")).toBe(1);
+    expect(toast.info).toHaveBeenCalledWith("Archived 140 messages", expect.anything());
+  });
+
   test("a lost connection after submission keeps the Archive outcome unknown", async () => {
     const bridge = fakeBridge();
     bridge.disconnected = true;
@@ -495,7 +528,7 @@ describe("Archive wait limit", () => {
     useFakeWaits();
 
     const archive = performMailAction("archive", ["m-1", "m-2"]);
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(250);
 
     await expect(archive).resolves.toMatchObject({
       ok: false,

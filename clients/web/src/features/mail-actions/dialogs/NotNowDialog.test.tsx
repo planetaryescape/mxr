@@ -112,6 +112,14 @@ describe("NotNowDialog", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
+  test.each([
+    [false, "Q4 plan leaves the inbox and comes back at the time you pick."],
+    [true, "3 conversations leave the inbox and come back at the time you pick."],
+  ])("the sentence fits one or several conversations: %s", (several, sentence) => {
+    const subject = several ? "3 conversations" : "Q4 plan";
+    expect(messageNotNow({ messageIds: ["m1"], subject, several }).description).toBe(sentence);
+  });
+
   test("two presets at the same time appear once", async () => {
     api.fetchSnoozePresets.mockResolvedValue({
       presets: [

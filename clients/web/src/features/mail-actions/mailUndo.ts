@@ -364,7 +364,13 @@ async function wakeSnoozed(
   expiresAt: number,
   toastId = `undo-${ids.join(",")}`,
 ): Promise<boolean> {
-  const results = await Promise.allSettled(ids.map((id) => unsnoozeMessage(id, expiresAt)));
+  const slow = setTimeout(
+    () => toast.loading("Undoing…", { id: toastId }),
+    ids.length > 1 ? 0 : SLOW_UNDO_MS,
+  );
+  const results = await Promise.allSettled(ids.map((id) => unsnoozeMessage(id, expiresAt))).finally(
+    () => clearTimeout(slow),
+  );
   const failed = ids.filter((_, index) => results[index]?.status === "rejected");
   await invalidateMailQueries().catch(() => undefined);
   if (failed.length > 0) {

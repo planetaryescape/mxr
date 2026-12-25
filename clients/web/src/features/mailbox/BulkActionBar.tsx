@@ -115,7 +115,7 @@ export function BulkActionBar({
   }
 
   const every = count === rows.length && !hasMore;
-  const verbs = createMailVerbs({ getTarget, composeSurface: "overlay", intercept });
+  const verbs = createMailVerbs({ getTarget, composeSurface: () => "overlay", intercept });
   const run = (command: string) => {
     verbs[command]?.();
     if (count === 1) notePointerCommand("list", command);

@@ -92,8 +92,7 @@ export function MailView({ route }: { route: LensRoute }) {
         <PageFrame title={missingTitle} />
         <PageEmpty
           framed
-          title={missingTitle}
-          body="It may have been renamed or deleted."
+          title="It may have been renamed or deleted."
           action={
             <Button asChild variant="outline" size="sm">
               <Link to="/m/$mailbox" params={{ mailbox: "inbox" }}>
@@ -154,7 +153,7 @@ function LensView({ lens }: { lens: MailLens }) {
 }
 
 const SYSTEM_PURPOSE = new Map([
-  ["inbox", "Everything that arrived. Each row names the mode it went to."],
+  ["inbox", "Everything that arrived. Each row shows the mode it went to."],
   ["starred", "Messages you starred."],
   ["sent", "Mail you sent."],
   ["drafts", "Messages you started and haven't sent."],

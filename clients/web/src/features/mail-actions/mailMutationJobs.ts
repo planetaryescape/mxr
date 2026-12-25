@@ -55,10 +55,12 @@ export function jobCommand(
 export async function runAsJob(
   command: JobMutationCommand,
   report?: ReportProgress,
+  onStarted?: (jobId: string) => void,
 ): Promise<MutationResponse> {
   const started = await mxr().post("/api/v1/mail/mutation-jobs", {
     body: command,
   });
+  onStarted?.(started.job_id);
   return awaitJob(started.job_id, report);
 }
 

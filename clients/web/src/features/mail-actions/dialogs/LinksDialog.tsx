@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { fetchThread } from "@/features/mailbox/api";
 import type { MessageBodyView } from "@/features/mailbox/types";
+import { useHoverChoice } from "@/hooks/useHoverChoice";
 import { cn } from "@/lib/utils";
 
 import { describeTarget } from "../mailVerbs";
@@ -69,6 +70,7 @@ export function LinksDialog({ target, onClose }: { target: MailTarget; onClose: 
   const links = useMemo(() => extractLinks(thread.data?.bodies ?? []), [thread.data]);
   const [index, setIndex] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
+  const onHover = useHoverChoice();
 
   useEffect(() => {
     listRef.current
@@ -143,7 +145,7 @@ export function LinksDialog({ target, onClose }: { target: MailTarget; onClose: 
                 data-index={i}
                 role="option"
                 aria-selected={i === index}
-                onMouseEnter={() => setIndex(i)}
+                onMouseMove={onHover(() => setIndex(i))}
                 onClick={() => openLink(link)}
                 className={cn(
                   "group flex cursor-pointer items-center gap-3 rounded-md px-3 py-2",

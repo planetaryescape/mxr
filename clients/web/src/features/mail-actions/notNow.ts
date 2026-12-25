@@ -55,7 +55,7 @@ async function leaveReplyQueue(messageId: string): Promise<boolean> {
 
 const REPLY_LATER = {
   label: "Reply later",
-  hint: "No time: it stays here and joins Reply later",
+  hint: "No time to pick: it joins your Reply later list and stays in the inbox",
 } as const;
 
 function snooze(messageIds: string[], until: string, label: string, name: string) {
@@ -76,6 +76,7 @@ export function mailNotNow(
     messageIds: target.messageIds,
     replyLaterId: waiting ? undefined : messageId,
     subject,
+    several: target.conversations > 1,
     ...hooks,
   });
 }
@@ -84,18 +85,22 @@ export function messageNotNow({
   messageIds,
   replyLaterId,
   subject,
+  several = false,
   onSnoozed,
   onLater,
 }: {
   messageIds: string[];
   replyLaterId?: string;
   subject: string;
+  several?: boolean;
   onSnoozed?: () => void;
   onLater?: () => void;
 }): NotNowPicker {
   return {
     title: "Snooze",
-    description: `${subject} leaves the inbox and comes back at the time you pick.`,
+    description: several
+      ? `${subject} leave the inbox and come back at the time you pick.`
+      : `${subject} leaves the inbox and comes back at the time you pick.`,
     later: replyLaterId
       ? {
           ...REPLY_LATER,

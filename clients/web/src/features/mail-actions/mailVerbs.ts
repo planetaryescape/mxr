@@ -29,7 +29,7 @@ export interface MailVerbHooks {
   getTarget: () => MailTarget | null;
   afterLeave?: (action: MailAction) => void;
   afterArchive?: (run: () => Promise<MailMutationOutcome>) => void;
-  composeSurface: "inline" | "overlay";
+  composeSurface: (target: MailTarget) => "inline" | "overlay";
   intercept?: (action: MailAction, target: MailTarget) => InterceptedVerb;
 }
 
@@ -110,7 +110,9 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
   const openReply = (mode: "single" | "all" | "forward") => () => {
     const target = single(hooks.getTarget(), mode === "forward" ? "Forward" : "Reply");
     if (!target?.primary) return;
-    useComposeUi.getState().openCompose(replyIntent(target.primary.id, mode), hooks.composeSurface);
+    useComposeUi
+      .getState()
+      .openCompose(replyIntent(target.primary.id, mode), hooks.composeSurface(target));
   };
 
   const rsvp = (action: InviteAction, withComment: boolean) => () => {
@@ -123,7 +125,7 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
         return;
       }
       if (withComment) {
-        openInviteComment(invite.message_id, action, hooks.composeSurface);
+        openInviteComment(invite.message_id, action, hooks.composeSurface(target));
       } else {
         respondToInvite(invite.message_id, action);
       }

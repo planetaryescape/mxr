@@ -20,11 +20,12 @@ export async function runAction(
   ids: string[],
   options: MailMutationOptions,
   report?: ReportProgress,
+  onStarted?: (operationId: string) => void,
 ): Promise<MutationResponse> {
   const payload = options.payload;
   switch (action) {
     case "archive":
-      return archiveMessagesRecoverably(ids, report);
+      return archiveMessagesRecoverably(ids, report, onStarted);
     case "trash":
       return trashMessages(ids);
     case "spam":

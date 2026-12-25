@@ -9,6 +9,7 @@ use std::time::Duration;
 #[derive(Clone)]
 struct Mail {
     name: &'static str,
+    thread: &'static str,
     folder: String,
     uid: u32,
     read: bool,
@@ -21,6 +22,7 @@ enum Trouble {
     RefusesMoves,
     BreaksOnMoves,
     LosesTheAnswerToMoves,
+    AppliesReadThenLosesEveryAnswer,
 }
 
 struct Mailbox {
@@ -51,6 +53,7 @@ impl Mailbox {
                     .zip(1..)
                     .map(|(name, uid)| Mail {
                         name,
+                        thread: name,
                         folder: "INBOX".into(),
                         uid,
                         read: false,
@@ -87,6 +90,17 @@ impl Mailbox {
         }
     }
 
+    fn reply(&self, name: &'static str, thread: &'static str) {
+        let uid = self.fresh_uid();
+        self.mail.lock().unwrap().push(Mail {
+            name,
+            thread,
+            folder: "INBOX".into(),
+            uid,
+            read: false,
+        });
+    }
+
     fn fresh_uid(&self) -> u32 {
         let mut next = self.next_uid.lock().unwrap();
         *next += 1;
@@ -114,7 +128,7 @@ impl Mailbox {
                     .recipient_address(Some("User"), "folder-queue@example.com")
                     .build();
                 envelope.id = id.clone();
-                envelope.thread_id = ThreadId::from_provider_id("folder-queue", mail.name);
+                envelope.thread_id = ThreadId::from_provider_id("folder-queue", mail.thread);
                 envelope.message_id_header = Some(header(mail.name));
                 envelope.flags = if mail.read {
                     MessageFlags::READ
@@ -164,7 +178,12 @@ impl Mailbox {
             }
         };
         match mutation {
-            Mutation::SetRead { read, .. } => found.read = *read,
+            Mutation::SetRead { read, .. } => {
+                found.read = *read;
+                if trouble == Trouble::AppliesReadThenLosesEveryAnswer {
+                    return Err(MxrError::Provider("connection reset by peer".into()));
+                }
+            }
             Mutation::ModifyLabels { add, remove, .. } => {
                 match trouble {
                     Trouble::RefusesMoves => {
@@ -546,6 +565,144 @@ async fn undo_moves_back_a_message_whose_archive_answer_was_lost() {
     send_waiting_in(&fx.state).await;
     assert_eq!(fx.mailbox.on_server("invoice"), ("INBOX".into(), false));
     assert_eq!(fx.stored("invoice").await.label_provider_ids, ["INBOX"]);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum FirstDone {
+    NotTried,
+    NotReached,
+    AnswerLost,
+}
+
+async fn done_twice(first: FirstDone) -> (Folders, String, String) {
+    let fx = Folders::with(&["invoice"]).await;
+    let first_done = fx.done("invoice").await;
+    if first != FirstDone::NotTried {
+        fx.mailbox.set(match first {
+            FirstDone::AnswerLost => Trouble::LosesTheAnswerToMoves,
+            _ => Trouble::Offline,
+        });
+        send_waiting_in(&fx.state).await;
+        fx.mailbox.set(Trouble::None);
+    }
+    fx.mailbox.reply("reply", "invoice");
+    fx.sync().await;
+    provider_push::reassert_waiting(&fx.state, fx.mailbox.as_ref()).await;
+    let second_done = fx.done("invoice").await;
+    (fx, first_done, second_done)
+}
+
+const FIRST_DONES: [FirstDone; 3] = [
+    FirstDone::NotTried,
+    FirstDone::NotReached,
+    FirstDone::AnswerLost,
+];
+
+#[tokio::test]
+async fn undo_of_a_second_done_keeps_what_the_first_one_asked_for() {
+    for first in FIRST_DONES {
+        for second_was_sent in [false, true] {
+            let case = format!("first {first:?}, second sent {second_was_sent}");
+            let (fx, first_done, second_done) = done_twice(first).await;
+            if second_was_sent {
+                send_waiting_in(&fx.state).await;
+                assert_eq!(fx.waiting().await, 0, "{case}");
+            }
+
+            let undone = fx.undo(second_done).await;
+            assert!(matches!(undone, Response::Ok { .. }), "{case}: {undone:?}");
+            assert_eq!(fx.marked_done().await, 1, "{case}");
+            send_waiting_in(&fx.state).await;
+
+            assert_eq!(
+                fx.mailbox.on_server("invoice"),
+                ("Archive".into(), true),
+                "{case}: the first Done still counts"
+            );
+            assert_eq!(
+                fx.mailbox.on_server("reply"),
+                ("INBOX".into(), false),
+                "{case}"
+            );
+            assert_eq!(fx.waiting().await, 0, "{case}");
+
+            fx.undo(first_done).await;
+            send_waiting_in(&fx.state).await;
+            assert_eq!(fx.marked_done().await, 0, "{case}");
+            assert_eq!(
+                fx.mailbox.on_server("invoice"),
+                ("INBOX".into(), false),
+                "{case}: and can still be undone"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn undo_of_the_first_done_is_not_reversed_by_undo_of_the_second() {
+    for first in FIRST_DONES {
+        let (fx, first_done, second_done) = done_twice(first).await;
+        fx.undo(first_done).await;
+        fx.undo(second_done).await;
+        send_waiting_in(&fx.state).await;
+
+        for name in ["invoice", "reply"] {
+            assert_eq!(
+                fx.mailbox.on_server(name),
+                ("INBOX".into(), false),
+                "first {first:?}: {name}"
+            );
+        }
+        assert_eq!(fx.waiting().await, 0);
+    }
+}
+
+#[tokio::test]
+async fn undo_of_a_done_after_an_undone_one_goes_back_to_the_inbox() {
+    let fx = Folders::with(&["invoice"]).await;
+    let first = fx.done("invoice").await;
+    fx.mailbox.set(Trouble::LosesTheAnswerToMoves);
+    send_waiting_in(&fx.state).await;
+    fx.mailbox.set(Trouble::Offline);
+    fx.undo(first).await;
+
+    let second = fx.done("invoice").await;
+    fx.undo(second).await;
+    fx.mailbox.set(Trouble::None);
+    send_waiting_in(&fx.state).await;
+
+    assert_eq!(fx.mailbox.on_server("invoice"), ("INBOX".into(), false));
+    assert_eq!(fx.waiting().await, 0);
+}
+
+#[tokio::test]
+async fn a_change_the_server_never_confirmed_is_not_called_what_the_server_has() {
+    let fx = Folders::with(&["invoice"]).await;
+    let mut events = fx.state.event_tx.subscribe();
+    fx.mailbox.set(Trouble::AppliesReadThenLosesEveryAnswer);
+    fx.done("invoice").await;
+    for _ in 0..30 {
+        send_waiting_in(&fx.state).await;
+        fx.synced_since_the_last_failure().await;
+    }
+    assert_eq!(fx.waiting().await, 0);
+
+    let told: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|message| match message.payload {
+            IpcPayload::Event(mxr_protocol::DaemonEvent::MutationReconciliationFailed {
+                error_summary,
+                ..
+            }) => Some(error_summary),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            "the mail server did not confirm a change, so mxr stopped sending it and the server \
+          may not match what you see here: Provider error: connection reset by peer"
+        ]
+    );
 }
 
 #[tokio::test]

@@ -6,7 +6,9 @@ use crate::message_events::insert_message_event_on;
 use crate::mode_done::{
     mark_before_on, put_back_marks_on, upsert_marks_on, ModeDoneMark, ModeDonePrior,
 };
-use crate::provider_push::{cancel_push_on, queue_push_on, Before, ProviderPush};
+use crate::provider_push::{
+    bring_back_push_on, cancel_push_on, queue_push_on, Before, EarlierPush, ProviderPush,
+};
 use crate::search_reindex_pending::mark_reindex_on;
 use crate::undo::{write_undo_entry_on, UndoEntry};
 use crate::EventLogRefs;
@@ -22,6 +24,7 @@ pub struct MailChange {
     pub mark_priors: Vec<ModeDonePrior>,
     pub dismissed_threads: Vec<ThreadId>,
     pub cancelled_pushes: Vec<MessageId>,
+    pub earlier_pushes: Vec<EarlierPush>,
     pub undo: Option<UndoEntry>,
 }
 
@@ -45,6 +48,12 @@ impl super::Store {
         for message_id in &change.cancelled_pushes {
             cancel_push_on(&mut tx, message_id).await?;
         }
+        for earlier in &change.earlier_pushes {
+            if bring_back_push_on(&mut tx, earlier, now).await? {
+                accounts.insert(earlier.push.account_id.as_str());
+            }
+        }
+        let mut undo = change.undo.clone();
         let mut marks_before: HashMap<String, Vec<ModeDonePrior>> = HashMap::new();
         if change.messages.iter().any(|message| message.push.is_some()) {
             for mark in &change.marks {
@@ -71,7 +80,15 @@ impl super::Store {
                         .and_then(|thread| marks_before.get(&thread).cloned())
                         .unwrap_or_default();
                 }
-                queue_push_on(&mut tx, push, before, now).await?;
+                let waiting = queue_push_on(&mut tx, push, before, now).await?;
+                if let Some(snapshot) = undo.as_mut().and_then(|entry| {
+                    entry
+                        .snapshots
+                        .iter_mut()
+                        .find(|snapshot| snapshot.message_id == message.message_id)
+                }) {
+                    snapshot.waiting = waiting;
+                }
             }
             if let Some((summary, details)) = &message.log {
                 let message_id = message.message_id.as_str();
@@ -93,7 +110,7 @@ impl super::Store {
         upsert_marks_on(&mut tx, &change.marks, now).await?;
         put_back_marks_on(&mut tx, &change.mark_priors).await?;
         dismiss_importance_for_threads_on(&mut tx, &change.dismissed_threads, now).await?;
-        if let Some(entry) = &change.undo {
+        if let Some(entry) = &undo {
             write_undo_entry_on(&mut tx, entry).await?;
         }
         recount_on(&mut tx, accounts).await?;

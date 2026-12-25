@@ -135,7 +135,7 @@ keep native link semantics: arrows move focus; Enter opens the link. Existing
 reader view and Reading issue/article shortcuts are printed beside their choices.
 
 Messages additionally earns `f` for its frequent four-view cycle, shown in
-the strip (D195), with unchanged Unread/Past your pace toggles. This is local to
+the strip (D195), with unchanged Unread/Later than usual toggles. This is local to
 Messages; mail-list and email-reader `f` remains Forward. Do not impose a
 cycle key on surfaces where it would replace an established mail verb.
 

@@ -497,7 +497,7 @@ the user workflow.
 ## Messages loading and filter continuity
 
 Press `f` to cycle Needs attention, All conversations, Your turn and Waiting
-on them; Unread and Past your pace remain set. `g f` focuses the filter bar.
+on them; Unread and Later than usual remain set. `g f` focuses the filter bar.
 The `messages-filters` shortcut scope belongs to `MessagesRoute`, outside its
 result branches, so cycling remains available while loading, empty or failed.
 Do not move it into the populated list controller.
@@ -515,7 +515,7 @@ History must never appear to be an attention answer while a request waits.
 Counts and empty wording wait for the selected filter's answer.
 
 A turn change or a first load shows the shared row skeleton in the existing list
-column. An Unread or Past your pace toggle on the same turn keeps the previous
+column. An Unread or Later than usual toggle on the same turn keeps the previous
 rows until the answer arrives, so no skeleton shows. The filter status line
 reserves its height. Messages passes a zero minimum hold to
 `useDelayedPending`, so ready data is not delayed to finish an animation.

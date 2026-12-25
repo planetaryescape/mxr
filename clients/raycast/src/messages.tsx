@@ -29,7 +29,7 @@ function filterLabel(filter: MessagesFilter): string | undefined {
   const parts = [
     TURN_CHOICES.find(([turn]) => turn === filter.turn && turn !== undefined)?.[1] ?? "",
     filter.unread ? "Unread" : "",
-    filter.pace ? "Past your pace" : "",
+    filter.pace ? "Later than usual" : "",
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -96,7 +96,7 @@ function Messages() {
         onAction={() => setFilter({ ...filter, unread: !filter.unread })}
       />
       <Action
-        title="Past Your Pace"
+        title="Later Than Usual"
         icon={filter.pace ? Icon.Checkmark : Icon.Circle}
         onAction={() => setFilter({ ...filter, pace: !filter.pace })}
       />

@@ -41,7 +41,7 @@ pub fn draw(
     lines.push(Line::from(""));
     for (row, (label, on)) in [
         (4, ("Unread", filter.unread)),
-        (5, ("Past your pace", filter.past_pace)),
+        (5, ("Later than usual", filter.past_pace)),
     ] {
         let mark = if on { "[x]" } else { "[ ]" };
         lines.push(row_line(

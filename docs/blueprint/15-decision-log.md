@@ -1922,3 +1922,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The page shows other people's email, so it must not reach the computer. The normal title bar used a row for one word and made the app look like a browser window.
 
 **Trade-offs accepted**: With the window buttons in view, the collapsed sidebar is 88px wide, not 56px.
+
+## D218: The filter "Past your pace" is called "Later than usual"
+
+**Chosen**: In every app, the Messages filter for people you usually answer sooner is **Later than usual**. The command-line option and the stored name do not change. This renames the filter of D162.
+
+**Considered**: Keeping the name; "Overdue", which sounds like a deadline.
+
+**Why**: The review of 24 December 2026 read "Past your pace" and could not tell what it filters.
+
+**Trade-offs accepted**: The name in the app and the option `--past-pace` differ.

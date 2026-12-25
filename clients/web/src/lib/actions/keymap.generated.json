@@ -6861,7 +6861,7 @@
       "keys": [
         "f"
       ],
-      "note": "Needs attention, All conversations, Your turn, Waiting on them; keeps Unread and Past your pace",
+      "note": "Needs attention, All conversations, Your turn, Waiting on them; keeps Unread and Later than usual",
       "clients": [
         "web",
         "tui"
@@ -6880,7 +6880,7 @@
     },
     {
       "id": "messages.filter",
-      "label": "Filter the people list: turn, unread, past your pace",
+      "label": "Filter the people list: turn, unread, later than usual",
       "short_label": "Filter",
       "group": "View",
       "scopes": [

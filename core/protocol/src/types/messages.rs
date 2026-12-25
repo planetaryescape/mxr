@@ -63,7 +63,7 @@ pub mod messages_copy {
             parts.push("Unread");
         }
         if filter.past_pace {
-            parts.push("Past your pace");
+            parts.push("Later than usual");
         }
         (!parts.is_empty()).then(|| parts.join(" · "))
     }

@@ -78,14 +78,14 @@ and on person pages.
 
 Choose Needs attention, All conversations, Your turn or Waiting on them.
 Press `f` to cycle through those four views, wrapping back to Needs attention.
-In the web app, the view is a menu above the list. Cycling keeps the Unread and Past your pace toggles as they are.
+In the web app, the view is a menu above the list. Cycling keeps the Unread and Later than usual toggles as they are.
 The shortcut still works while a view loads, has no matching rows or reports
 an error. While a new view loads in the web app, the selected conversation
 stays open and the filter controls stay in place. Loading rows appear in the
 list column. History rows never stand in for Needs attention while its answer
 loads.
 Two toggles narrow the selected view: Unread keeps people with a message from them
-you haven't read, and Past your pace keeps the people whose turn has run
+you haven't read, and Later than usual keeps the people whose turn has run
 longer than your usual reply time with them. The toggles and the turn
 choice combine, so Your turn with Unread shows only the unread people you
 owe a reply.
@@ -109,7 +109,7 @@ them. `--turn all` includes history. The table says what it kept:
 ```text
 $ mxr messages list --unread --past-pace
 Conversations that need your attention. Reply or mark done.
-View: Unread · Past your pace · 1 shown · 9 need attention
+View: Unread · Later than usual · 1 shown · 9 need attention
 
 YOUR TURN
   DP   Samir Patel                 16h  close · usually 47m

@@ -428,7 +428,7 @@ test("the filter toggles write the URL, ask the bridge with them, and Clear filt
       expect.stringMatching(/unread=true/),
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Past your pace" }));
+  fireEvent.click(screen.getByRole("button", { name: "Later than usual" }));
   await waitFor(() =>
     expect(router.state.location.search).toEqual(
       expect.objectContaining({ turn: "mine", unread: true, pace: true }),

@@ -728,7 +728,7 @@ clients:
 | All conversations | conversation history, including archived and sent-only topics | explicit opt-in |
 | Your turn, Waiting on them | the chosen side's turn | one choice |
 | Unread | a message from them in the Inbox is unread (`unread`) | toggle |
-| Past your pace | your turn has run past how fast you usually reply to them (`overdue`) | toggle |
+| Later than usual | your turn has run past how fast you usually reply to them (`overdue`) | toggle |
 | Account | the row's account (`account_id`), as today | one choice |
 
 Toggles combine with the turn and with each other: Unread with Waiting on
@@ -759,7 +759,7 @@ clear state when there is nothing to do.
 
 - **Web and desktop.** One line above the list holds the view as a menu
   (Needs attention, All conversations, Your turn, Waiting on them), then
-  Unread and Past your pace as two toggles (D195). The URL must
+  Unread and Later than usual as two toggles (D195). The URL must
   distinguish the explicit history choice from the default. `g f` moves
   focus to the menu. `f`, shown in the strip, cycles Needs attention → All
   conversations → Your turn → Waiting on them → Needs attention. It

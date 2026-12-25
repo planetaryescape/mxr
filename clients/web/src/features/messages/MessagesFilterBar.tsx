@@ -62,7 +62,7 @@ export function MessagesFilterBar({
         onChange={(unread) => onChange({ ...filter, unread })}
       />
       <Toggle
-        label="Past your pace"
+        label="Later than usual"
         on={filter.pastPace}
         onChange={(pastPace) => onChange({ ...filter, pastPace })}
       />

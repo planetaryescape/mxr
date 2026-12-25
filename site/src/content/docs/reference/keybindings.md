@@ -425,7 +425,7 @@ People as rows with their topics inside. See [Messages](/guides/messages/).
 | `p` | Go to the person page |
 | `o` | Show the message as sent |
 | `f` | Cycle Messages views |
-| `g f`, `Ctrl+f` | Filter the people list: turn, unread, past your pace |
+| `g f`, `Ctrl+f` | Filter the people list: turn, unread, later than usual |
 | `Esc` | Dismiss the hint, or back to the people |
 | `X` | Move to… |
 | `P` | Send everything from this sender to… |
@@ -1925,8 +1925,8 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `}` | Next topic |  |
 | `p` | Go to the person page |  |
 | `o` | Show the message as sent |  |
-| `g f`, `Ctrl+F` | Filter the people list: turn, unread, past your pace | Ctrl+F works on macOS only, where it is not the browser's Find |
-| `f` | Cycle Messages views | Needs attention, All conversations, Your turn, Waiting on them; keeps Unread and Past your pace |
+| `g f`, `Ctrl+F` | Filter the people list: turn, unread, later than usual | Ctrl+F works on macOS only, where it is not the browser's Find |
+| `f` | Cycle Messages views | Needs attention, All conversations, Your turn, Waiting on them; keeps Unread and Later than usual |
 | `⌘Enter / Ctrl+Enter` | Send, then the next person whose turn it is |  |
 | `Esc` | Dismiss the hint, or back to the people |  |
 | `P` | Send everything from this sender to… |  |

@@ -81,7 +81,7 @@ Delay the filter response in an isolated browser test and check that:
 
 - The pane and controls stay mounted.
 - A turn change shows loading rows in the list's geometry.
-- An Unread or Past your pace toggle on the same turn keeps the previous rows until the answer arrives.
+- An Unread or Later than usual toggle on the same turn keeps the previous rows until the answer arrives.
 - Ready data appears without a minimum skeleton hold.
 - A superseded read does not replace the selected view when you switch again before the first reply arrives.
 - `f` works in loading, empty, error and populated states.

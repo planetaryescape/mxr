@@ -3544,7 +3544,7 @@ group = "View"
 scopes = ["messages-filters"]
 clients = ["web", "tui"]
 keys = ["f"]
-note = "Needs attention, All conversations, Your turn, Waiting on them; keeps Unread and Past your pace"
+note = "Needs attention, All conversations, Your turn, Waiting on them; keeps Unread and Later than usual"
 
 [[action.tui]]
 name = "MessagesCycleFilter"
@@ -3555,7 +3555,7 @@ contexts = ["messages"]
 id = "messages.filter"
 # Raycast: the Filter submenu.
 raycast_key = "Cmd+f"
-label = "Filter the people list: turn, unread, past your pace"
+label = "Filter the people list: turn, unread, later than usual"
 short_label = "Filter"
 group = "View"
 scopes = ["messages"]

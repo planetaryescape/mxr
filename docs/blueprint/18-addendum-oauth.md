@@ -60,8 +60,8 @@ Google's verification.
 ### Release strategy
 
 Submit the application, keep the bundled client available with a clear warning,
-and offer personal app mode to users Google blocks. After approval, move the
-own-keys route under an advanced section.
+and offer personal app mode beside it as an equal choice. Some users want their
+own keys first, so the own-keys route stays visible after approval too.
 
 Release artifacts include bundled Gmail credentials whenever both
 `GMAIL_CLIENT_ID` and `GMAIL_CLIENT_SECRET` are configured at build time. If

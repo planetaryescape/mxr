@@ -208,7 +208,7 @@ export async function markModeDone(
   } catch (error) {
     claim.settle(null);
     announceChangeFailure("Couldn't mark it done", error);
-    await refreshModes();
+    void refreshModes();
     return false;
   } finally {
     todoIds?.forEach((id) => pendingTodoIds.delete(id));

@@ -137,6 +137,7 @@ export async function letGo(
     claimed?.settle(null);
     settled = true;
     toast.error("Couldn't let go", { description: errorText(error) });
+    useUpdatesHidden.getState().show(lineIds);
     return null;
   } finally {
     inFlightLetGo.delete(flightKey);

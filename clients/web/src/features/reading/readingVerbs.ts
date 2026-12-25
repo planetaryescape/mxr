@@ -112,13 +112,13 @@ export async function putOnLater(
 }
 
 export async function answerLater(itemKey: string, keep: boolean): Promise<void> {
-  if (refuseWhileDaemonDown(keep ? "keep it" : "take it off Later")) return;
+  if (refuseWhileDaemonDown(keep ? "keep it" : "take it off Read later")) return;
   try {
     const answer = await setLater([itemKey], keep);
-    toast.success(keep ? "Kept on Later." : answer.copy);
+    toast.success(keep ? "Kept on Read later." : answer.copy);
     await refreshReading();
   } catch (error) {
-    toast.error("Couldn't change Later", { description: errorText(error) });
+    toast.error("Couldn't change Read later", { description: errorText(error) });
   }
 }
 

@@ -98,7 +98,7 @@ export async function markDeskDone(
   } catch (error) {
     claim.settle(null);
     announceChangeFailure("Couldn't mark it done", error);
-    await invalidateMailQueries().catch(() => undefined);
+    void invalidateMailQueries().catch(() => undefined);
     return false;
   } finally {
     useDeskDone.getState().show(threadIds);

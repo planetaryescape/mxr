@@ -7,6 +7,7 @@ import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalida
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
 import { describeChoice, type TimeChoice } from "@/features/time/api";
 import { railKey, type Rail } from "@/features/modes/rail";
+import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { getActiveQueryClient } from "@/lib/queryClient";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -54,7 +55,7 @@ export async function deferThreadsAt(
   when: string,
 ): Promise<boolean> {
   const unique = [...new Set(threadIds)];
-  if (unique.length === 0) return false;
+  if (unique.length === 0 || refuseWhileDaemonDown("set a time")) return false;
   useDeskDone.getState().hide(unique);
   const claim = claimUndo();
   try {
@@ -90,7 +91,7 @@ export async function deferThreadsAt(
   } catch (error) {
     claim.settle(null);
     announceChangeFailure("Couldn't set the time", error);
-    await invalidateMailQueries().catch(() => undefined);
+    void invalidateMailQueries().catch(() => undefined);
     return false;
   } finally {
     useDeskDone.getState().show(unique);

@@ -1,6 +1,6 @@
 import { QueryCache, QueryClient } from "@tanstack/react-query";
 
-import { BridgeRequestError, UnauthorizedError } from "@/api/client";
+import { BridgeRequestError, DaemonUnavailableError, UnauthorizedError } from "@/api/client";
 import {
   isCacheableReadQueryKey,
   offlineReadCache,
@@ -80,6 +80,12 @@ export function createQueryClient(options: QueryClientOptions = {}): QueryClient
         networkMode: "always",
       },
     },
+  });
+
+  client.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "pause") return;
+    if (event.query.state.data !== undefined) return;
+    event.query.setState({ status: "error", error: new DaemonUnavailableError() });
   });
 
   if (options.persistOfflineCache !== false) {

@@ -14,6 +14,7 @@ import { focusActivePane } from "@/lib/keys/focusPane";
 import { runReplaceableQuery } from "@/lib/requestCoordinator";
 import { cn } from "@/lib/utils";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
+import { useDaemonDown } from "@/lib/daemonAvailability";
 import { useModals } from "@/state/modalStore";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 
@@ -22,6 +23,7 @@ export function SearchPalette() {
   const open = useModals((state) => state.searchPaletteOpen);
   const setOpen = useModals((state) => state.setSearchPaletteOpen);
   const selected = useModals((state) => state.searchPaletteText);
+  const daemonDown = useDaemonDown();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -193,7 +195,9 @@ export function SearchPalette() {
             </div>
           ) : (
             <div className="px-3 py-8 text-center type-meta text-text-2">
-              No match yet. Press Enter to search all your mail.
+              {daemonDown
+                ? "mxr isn't running. Your search works again when it is back."
+                : "No match yet. Press Enter to search all your mail."}
             </div>
           )}
         </div>

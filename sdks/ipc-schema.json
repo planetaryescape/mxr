@@ -13268,15 +13268,22 @@
           "description": "\"1 needs a look, 2 changed. 23 routine from 9 sources.\"",
           "type": "string"
         },
+        "let_go_detail": {
+          "description": "\"It also clears 1 that this page does not show. 2 are in Todos too\nand stay there.\"",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "let_go_line": {
-          "description": "\"Let go of 31 updates from 12 sources; 2 also in Todos stay there.\"",
+          "description": "\"Let go of 31 notices from 12 sources.\"",
           "type": [
             "string",
             "null"
           ]
         },
         "line": {
-          "description": "\"23 updates from 9 sources. Most from GitHub, Vercel and Stripe.\"",
+          "description": "\"23 notices from 9 sources. Most from GitHub, Vercel and Stripe.\"",
           "type": "string"
         },
         "lines": {
@@ -38937,6 +38944,7 @@
           "type": "string"
         },
         "next_label": {
+          "description": "\"16:30\", with the day when it is not today: \"08:00 tomorrow\".",
           "type": "string"
         },
         "previous_at": {
@@ -39010,14 +39018,21 @@
           "type": "string"
         },
         "hidden_line": {
-          "description": "\"4 from muted sources, 2 from changes-only sources not shown.\"",
+          "description": "\"4 notices from muted sources not shown.\"",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "let_go_detail": {
+          "description": "What `let_go_line` leaves out: \"It also clears 1 that this page does\nnot show. 2 are in Todos too and stay there.\"",
           "type": [
             "string",
             "null"
           ]
         },
         "let_go_line": {
-          "description": "What letting go of this digest would do: \"Let go of 31 updates from\n12 sources; 2 also in Todos stay there.\"",
+          "description": "What letting go of this digest would do: \"Let go of 31 notices from\n12 sources.\" Counts what the digest shows.",
           "type": [
             "string",
             "null"
@@ -39090,6 +39105,13 @@
           "format": "date-time",
           "type": "string"
         },
+        "detail": {
+          "description": "What `line` leaves out: \"It also clears 1 that this page does not\nshow. 2 are in Todos too and stay there.\"",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "dry_run": {
           "type": "boolean"
         },
@@ -39113,10 +39135,11 @@
           "type": "array"
         },
         "line": {
-          "description": "\"Let go of 31 updates from 12 sources; 2 also in Todos stay there.\"",
+          "description": "\"Let go of 31 notices from 12 sources.\" Counts what the digest shows.",
           "type": "string"
         },
         "message_count": {
+          "description": "Every message it clears, `hidden_count` included.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"

@@ -1,5 +1,9 @@
 let selectionFrame: HTMLIFrameElement | null = null;
 
+export function frameWithSelection(): HTMLIFrameElement | null {
+  return selectionFrame?.isConnected ? selectionFrame : null;
+}
+
 export function returnFocusFromFrame(frame: HTMLIFrameElement, onReturn?: () => void): () => void {
   const doc = frame.ownerDocument;
   const view = doc.defaultView;

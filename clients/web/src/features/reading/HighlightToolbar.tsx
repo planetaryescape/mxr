@@ -2,7 +2,11 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/button";
+import { ActionKey } from "@/components/ActionKey";
 import { isComposingKey } from "@/lib/keys/composition";
+import { searchForSelection } from "@/lib/selectedText";
+import { selectionAnchor } from "@/lib/selectionAnchor";
+import { useModals } from "@/state/modalStore";
 
 import type { ReadingHighlight } from "./api";
 import { paragraphOfRangeStart } from "./paragraphAnchor";
@@ -50,19 +54,6 @@ function useSelectionIn(containerRef: RefObject<HTMLElement | null>, paused: boo
   return picked;
 }
 
-const EDGE = 8;
-
-function anchorStyle(rect: DOMRect): React.CSSProperties {
-  const above = rect.top > 64;
-  const left = Math.min(Math.max(rect.left + rect.width / 2, 140), window.innerWidth - 140);
-  return {
-    position: "fixed",
-    left,
-    top: above ? rect.top - EDGE : rect.bottom + EDGE,
-    transform: above ? "translate(-50%, -100%)" : "translateX(-50%)",
-  };
-}
-
 export function HighlightToolbar({
   containerRef,
   itemKey,
@@ -86,7 +77,7 @@ export function HighlightToolbar({
       role="toolbar"
       aria-label={existing ? "Highlight" : "Highlight the selection"}
       data-testid="highlight-toolbar"
-      style={anchorStyle(target.rect)}
+      style={selectionAnchor(target.rect, 180)}
       onMouseDown={(event) => {
         if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
       }}
@@ -138,6 +129,14 @@ export function HighlightToolbar({
             onClick={() => setComposing(target)}
           >
             Highlight with note
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => useModals.getState().openSearchPalette(searchForSelection(target.text))}
+          >
+            Search
+            <ActionKey id="shell.search-palette" />
           </Button>
         </div>
       )}

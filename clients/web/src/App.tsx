@@ -81,7 +81,7 @@ function RealtimeBootstrap() {
     void scheduleActionCatalog();
   }, []);
   useEffect(() => startDaemonAvailability(queryClient), []);
-  useEffect(() => warmPageCode(router), []);
+  useEffect(() => warmPageCode(router, queryClient), []);
   useEffect(() => {
     daemonEvents.start();
     return () => daemonEvents.stop();

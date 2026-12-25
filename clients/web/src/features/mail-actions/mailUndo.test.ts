@@ -7,6 +7,7 @@ vi.mock("@/features/mailbox/api", () => ({
 }));
 vi.mock("./mailQueryInvalidation", () => ({
   invalidateMailQueries: vi.fn<() => Promise<void>>(async () => {}),
+  beginMailChange: () => ({ settled: async () => {}, abandoned: () => {} }),
 }));
 const toastError = vi.fn<(...args: unknown[]) => void>();
 vi.mock("sonner", () => ({

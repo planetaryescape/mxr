@@ -10,7 +10,7 @@ import { plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
 import { verb } from "./actionPastTense";
 import { snapshotLists, type RestoreLists } from "./listSnapshot";
-import { invalidateMailQueries } from "./mailQueryInvalidation";
+import { beginMailChange, invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { asNotice, UndoDetail, type UndoNotice } from "./undoNotice";
 import { toneFor, type Verb } from "./verbFeedback";
@@ -27,15 +27,17 @@ export async function performUndo(mutationId: string, expiresAt: number): Promis
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
   const toastId = `undo-${mutationId}`;
   const slow = setTimeout(() => toast.loading("Undoing…", { id: toastId }), SLOW_UNDO_MS);
+  const change = beginMailChange();
   try {
     await undoMutation(mutationId, expiresAt).finally(() => clearTimeout(slow));
     const undo = useUndo.getState();
     if (undo.lastMutationId === mutationId) undo.recordNoUndo();
     toast.success("Undone", { id: toastId });
-    await invalidateMailQueries();
+    await change.settled();
     return true;
   } catch (error) {
     toast.dismiss(toastId);
+    change.abandoned();
     const message = error instanceof Error ? error.message : String(error);
     if (!isRetryableUndo(message) || !offerRetry([mutationId], message, expiresAt)) {
       toast.error("Undo failed", { description: message });
@@ -243,6 +245,7 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
   const toastId = `undo-${undoIds.join(",")}`;
   if (undoIds.length > 1) toast.loading("Undoing…", { id: toastId });
+  const change = beginMailChange();
   let ok = true;
   const retryable: string[] = [];
   let retryMessage = "";
@@ -263,7 +266,7 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
       }
     }
   }
-  await invalidateMailQueries().catch(() => undefined);
+  await change.settled();
   if (ok) {
     toast.success("Undone", { id: toastId });
     return true;

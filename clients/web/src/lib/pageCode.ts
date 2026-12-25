@@ -1,8 +1,11 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { AnyRouter } from "@tanstack/react-router";
 
 import { probeDaemon } from "@/lib/daemonAvailability";
 
 const WARM_AFTER_MS = 2_500;
+const QUIET_MS = 200;
+const FIRST_DATA_LATEST_MS = 6_000;
 
 export function keepPageOnMissingCode(): () => void {
   const onError = (event: Event) => {
@@ -25,7 +28,35 @@ const whenIdle = (run: () => void) =>
     ? window.requestIdleCallback(run, { timeout: 5_000 })
     : window.setTimeout(run, 50);
 
-export function warmPageCode(router: AnyRouter): () => void {
+export function afterFirstData(
+  router: AnyRouter,
+  queryClient: QueryClient,
+  run: () => void,
+): () => void {
+  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => {
+    clearTimeout(quiet);
+    clearTimeout(latest);
+    offQueries();
+    offRouter();
+  };
+  const finish = () => {
+    stop();
+    whenIdle(run);
+  };
+  const check = () => {
+    clearTimeout(quiet);
+    if (router.state.status !== "idle" || queryClient.isFetching() > 0) return;
+    quiet = setTimeout(finish, QUIET_MS);
+  };
+  const latest = setTimeout(finish, FIRST_DATA_LATEST_MS);
+  const offQueries = queryClient.getQueryCache().subscribe(check);
+  const offRouter = router.subscribe("onRendered", check);
+  check();
+  return stop;
+}
+
+export function warmPageCode(router: AnyRouter, queryClient: QueryClient): () => void {
   let stopped = false;
   const routes = Object.values(router.routesById);
   const next = () => {
@@ -35,9 +66,13 @@ export function warmPageCode(router: AnyRouter): () => void {
       .catch(() => undefined)
       .then(() => whenIdle(next));
   };
-  const timer = window.setTimeout(() => whenIdle(next), WARM_AFTER_MS);
+  let cancelWait: (() => void) | undefined;
+  const timer = window.setTimeout(() => {
+    cancelWait = afterFirstData(router, queryClient, next);
+  }, WARM_AFTER_MS);
   return () => {
     stopped = true;
     window.clearTimeout(timer);
+    cancelWait?.();
   };
 }

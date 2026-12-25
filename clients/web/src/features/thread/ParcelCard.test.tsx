@@ -66,6 +66,30 @@ afterEach(() => {
 });
 
 describe("the parcel in an open email", () => {
+  it("asks for parcels only once an email is open", async () => {
+    apiFetchMock.mockResolvedValue({ deliveries: [parcel()] });
+    const page = (openEmail: boolean) => (
+      <QueryClientProvider client={client}>
+        <ParcelsProvider>{openEmail ? <ParcelCard messageId="m1" /> : null}</ParcelsProvider>
+      </QueryClientProvider>
+    );
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { rerender } = render(page(false));
+    await client.invalidateQueries({ queryKey: ["deliveries"] });
+    expect(apiFetchMock).not.toHaveBeenCalled();
+
+    rerender(page(true));
+    expect(await screen.findByRole("region", { name: "Parcel in this email" })).toBeVisible();
+
+    rerender(page(false));
+    apiFetchMock.mockResolvedValue({ deliveries: [parcel({ order_number: "777" })] });
+    await client.invalidateQueries({ queryKey: ["deliveries"] });
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+
+    rerender(page(true));
+    expect(await screen.findByText("777")).toBeVisible();
+  });
+
   it("shows the stage, the courier and the numbers in each email of the parcel", async () => {
     apiFetchMock.mockResolvedValue({ deliveries: [parcel()] });
     open("m2");

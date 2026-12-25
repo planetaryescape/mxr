@@ -87,14 +87,20 @@ pub(super) async fn get_rail(state: &AppState, account_id: Option<&AccountId>) -
         name: name.to_string(),
         key: key.map(str::to_string),
         note: note.map(str::to_string),
+        count: None,
+        account_id: None,
     };
     let more = vec![
-        link(
-            "screener",
-            "Screener",
-            Some("g S"),
-            Some("Every sender you've decided on. A new sender is asked about on their row."),
-        ),
+        RailLinkData {
+            count: Some(snapshot.screener),
+            account_id: snapshot.screener_account.clone(),
+            ..link(
+                "screener",
+                "Screener",
+                Some("g S"),
+                Some("Every sender you've decided on. A new sender is asked about on their row."),
+            )
+        },
         link("snoozed", "Snoozed", None, None),
         link("invites", "Invites", Some("g v"), None),
         link("deliveries", "Deliveries", None, None),
@@ -109,6 +115,7 @@ pub(super) async fn get_rail(state: &AppState, account_id: Option<&AccountId>) -
             generated_at: now,
             entries,
             more,
+            waiting_threads: Some(snapshot.waiting_threads.clone()),
         },
     })
 }

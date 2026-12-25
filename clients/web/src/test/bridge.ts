@@ -11,6 +11,7 @@ type BridgeHandler = (
 
 export function mockBridge(handler: unknown): {
   mxr: () => MxrClient<true>;
+  readDaemonStatus: () => Promise<unknown>;
   ownerOf: (binding: WorkspaceBinding) => WorkspaceBinding["workspace"];
 } {
   const answer = handler as BridgeHandler;
@@ -35,6 +36,7 @@ export function mockBridge(handler: unknown): {
   });
   return {
     mxr: () => client,
+    readDaemonStatus: () => client.get("/api/v1/admin/status"),
     ownerOf: (binding) => {
       assertWorkspaceBinding(binding);
       return binding.workspace;

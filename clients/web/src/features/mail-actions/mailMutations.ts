@@ -8,7 +8,7 @@ import { runAction } from "./mailActionRequests";
 import { progressTitle } from "./actionPastTense";
 import { startBulkProgress } from "./bulkProgress";
 import { JOB_THRESHOLD, jobCommand, runAsJob } from "./mailMutationJobs";
-import { invalidateMailQueries } from "./mailQueryInvalidation";
+import { beginMailChange, invalidateMailQueries } from "./mailQueryInvalidation";
 import {
   adoptToast,
   announcePending,
@@ -75,6 +75,7 @@ export async function performMailAction(
       claim,
     );
   }
+  const change = beginMailChange();
 
   try {
     const response =
@@ -90,9 +91,10 @@ export async function performMailAction(
         announceSuccess(action, ids, response, claim.run, options.payload, options.name),
       );
     if (!options.silent) playMailActionSound(action);
-    await invalidateMailQueries().catch(() => undefined);
+    await change.settled(ids);
     return { ok: true, response };
   } catch (caught) {
+    change.abandoned();
     const error = caught instanceof Error ? caught : new Error(String(caught));
     finishProgress();
     usePendingMailOps.getState().remove(opId);

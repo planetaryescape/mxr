@@ -10662,6 +10662,7 @@ export interface components {
             /** Format: date-time */
             generated_at: string;
             more: components["schemas"]["RailLinkData"][];
+            waiting_threads?: components["schemas"]["ThreadId"][] | null;
         };
         RailEntryData: {
             /** Format: int32 */
@@ -10679,6 +10680,9 @@ export interface components {
             status: components["schemas"]["RailStatusData"];
         };
         RailLinkData: {
+            account_id?: components["schemas"]["AccountId"] | null;
+            /** Format: int32 */
+            count?: number | null;
             id: string;
             key?: string | null;
             name: string;

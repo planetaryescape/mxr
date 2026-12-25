@@ -28,6 +28,9 @@ pub(super) struct NowSnapshot {
     pub next_surface: Option<TodoNextData>,
     pub inbox: InboxModes,
     pub digest: UpdatesDigestData,
+    pub screener: u32,
+    pub screener_account: Option<AccountId>,
+    pub waiting_threads: Vec<ThreadId>,
 }
 
 impl NowSnapshot {
@@ -135,12 +138,21 @@ where
         let deadline = todo.act_by_at.or(todo.due_at);
         (!todo.overdue, deadline.is_none(), deadline)
     });
+    let waiting_threads = desk
+        .rows
+        .iter()
+        .filter(|row| row.lane == DeskLaneKind::Waiting)
+        .map(|row| row.thread_id.clone())
+        .collect();
     let snapshot = Arc::new(NowSnapshot {
         turn: desk.turn_units(),
         due_now,
         next_surface: bands.next_surface,
         inbox,
         digest,
+        screener: desk.elsewhere.screener,
+        screener_account: desk.elsewhere.screener_account,
+        waiting_threads,
     });
     state.mode_cache.remember_snapshot(
         account_id,

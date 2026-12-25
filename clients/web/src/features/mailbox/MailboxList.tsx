@@ -14,6 +14,7 @@ import { toast } from "sonner";
 
 import { BulkActionBar } from "./BulkActionBar";
 import { MailboxRow, type RowAction, type RowQuickAction } from "./MailboxRow";
+import type { LoadedPage } from "./useMailboxQuery";
 import { rowKey } from "./rowKey";
 import type { MessageGroupView, MessageRowView } from "./types";
 import { ModeChipReason, ModeChipScope } from "@/features/arrivals/ModeChip";
@@ -48,6 +49,7 @@ export interface MailboxListProps {
   onFilter?: () => void;
   loadingMore?: boolean;
   onLoadMore?: () => Promise<LoadedPage>;
+  onViewChange?: (rows: readonly MessageRowView[]) => void;
   filtering?: boolean;
   readOnly?: boolean;
   rowAction?: RowAction;
@@ -62,11 +64,6 @@ export interface MailboxListProps {
   rowGists?: boolean;
   modeChips?: boolean;
   selectAllLabel?: string;
-}
-
-export interface LoadedPage {
-  failed: boolean;
-  hasMore: boolean;
 }
 
 export interface RowRenderState {
@@ -141,6 +138,7 @@ export function MailboxList({
   onFilter,
   loadingMore = false,
   onLoadMore,
+  onViewChange,
   filtering = false,
   readOnly = false,
   rowAction,
@@ -315,6 +313,15 @@ export function MailboxList({
     if (!last || !hasMore || loadingMore || !onLoadMore) return;
     if (last.index >= flat.length - 10) void onLoadMore();
   }, [flat.length, hasMore, loadingMore, onLoadMore, virtualItems]);
+
+  useEffect(() => {
+    if (!onViewChange || visibleEnd < 0) return;
+    onViewChange(
+      flat
+        .slice(visibleStart, visibleEnd + 1)
+        .flatMap((item) => (item.kind === "row" ? [item.row] : [])),
+    );
+  }, [flat, onViewChange, visibleEnd, visibleStart]);
 
   const focusedDomIdRef = useRef<string | null>(null);
   focusedDomIdRef.current = focusedRow ? domId(focusedRow) : null;

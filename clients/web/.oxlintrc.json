@@ -22,5 +22,11 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": ["src/lib/eventShare.ts"],
+      "rules": { "unicorn/require-post-message-target-origin": "off" }
+    }
+  ],
   "ignorePatterns": ["dist", "node_modules", "src/api/generated.ts", "src/routeTree.gen.ts"]
 }

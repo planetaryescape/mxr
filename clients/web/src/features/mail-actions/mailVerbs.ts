@@ -11,7 +11,7 @@ import {
 import { openInviteComment } from "@/features/invites/useInviteResponse";
 import { answerPendingSenderAsk, openMovePicker } from "@/features/arrivals/moves";
 import { fetchSenderProfile, getThreadBriefing } from "@/features/mailbox/api";
-import { deskLaneOf } from "@/features/desk/deskLater";
+import { isWaitingOn } from "@/features/desk/deskLater";
 import { mxr } from "@/api/client";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import type { ScopeController } from "@/lib/keys/controllers";
@@ -176,7 +176,7 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
       openMailDialog({
         kind: "reply-later",
         target,
-        waiting: deskLaneOf(target.threadId) === "waiting",
+        waiting: isWaitingOn(target.threadId),
       });
     },
     makeTodo: () => {

@@ -109,7 +109,7 @@ export function MailView({ route }: { route: LensRoute }) {
 }
 
 function LensView({ lens }: { lens: MailLens }) {
-  const mailbox = useMailboxQuery(lens);
+  const { query: mailbox, onViewChange, loadMore } = useMailboxQuery(lens);
   const groups = useProjectedGroups(mailbox.data?.mailbox.groups, lens.identity);
   const listMode = useUiPrefs((s) => s.listMode);
   const setListMode = useUiPrefs((s) => s.setListMode);
@@ -127,12 +127,8 @@ function LensView({ lens }: { lens: MailLens }) {
       status={mailbox}
       hasMore={mailbox.hasNextPage}
       loadingMore={mailbox.isFetchingNextPage}
-      onLoadMore={() =>
-        mailbox.fetchNextPage({ cancelRefetch: false }).then((page) => ({
-          failed: page.isFetchNextPageError,
-          hasMore: page.hasNextPage,
-        }))
-      }
+      onLoadMore={loadMore}
+      onViewChange={onViewChange}
       queueLabel={lens.section === "labels" ? lens.labelName : undefined}
       rowGists={lens.key === "inbox" || lens.section === "labels"}
       modeChips={lens.key === "inbox"}

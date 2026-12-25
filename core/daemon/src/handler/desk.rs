@@ -61,7 +61,7 @@ pub(super) struct ComposedDesk {
     pub rows: Vec<DeskRowData>,
     pub turn_keys: TurnKeys,
     pub screener_senders: Vec<(AccountId, String)>,
-    elsewhere: DeskElsewhereData,
+    pub elsewhere: DeskElsewhereData,
     last_from_people_at: Option<DateTime<Utc>>,
     accounts: usize,
 }

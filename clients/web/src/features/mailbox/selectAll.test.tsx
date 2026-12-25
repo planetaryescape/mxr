@@ -3,7 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useRef, useState, type ReactElement } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import { MailboxList, SELECT_ALL_LIMIT, type LoadedPage } from "./MailboxList";
+import { MailboxList, SELECT_ALL_LIMIT } from "./MailboxList";
+import type { LoadedPage } from "./useMailboxQuery";
 import type { MessageRowView } from "./types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/features/mail-actions/dialogs/ConfirmDialog";

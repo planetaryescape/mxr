@@ -1,4 +1,4 @@
-import { onlineManager, QueryClient } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 
 import { DaemonUnavailableError, mxr } from "@/api/client";
@@ -6,6 +6,7 @@ import { DaemonUnavailableError, mxr } from "@/api/client";
 import {
   isDaemonDown,
   probeDaemon,
+  readAgainAfterGap,
   refuseWhileDaemonDown,
   resetDaemonAvailabilityForTest,
   startDaemonAvailability,
@@ -126,6 +127,62 @@ describe("daemon availability", () => {
     expect(toast.warning).toHaveBeenCalledWith("Can't archive while mxr is unavailable", {
       id: "daemon-down-refusal",
       description: "Nothing changed. Try again once it's back.",
+    });
+  });
+
+  describe("after a restart", () => {
+    const read = vi.fn<() => Promise<string>>(async () => "mail");
+    let queryClient: QueryClient;
+    let stopReading: () => void;
+
+    beforeEach(async () => {
+      read.mockClear();
+      queryClient = new QueryClient();
+      queryClient.mount();
+      const page = new QueryObserver(queryClient, {
+        queryKey: ["mailbox"],
+        queryFn: read,
+        staleTime: 30_000,
+        networkMode: "offlineFirst",
+      });
+      stopReading = page.subscribe(() => undefined);
+      await settle();
+      stop = startDaemonAvailability(queryClient);
+      daemonUp = false;
+      socket.state = "reconnecting";
+      socket.listener?.({ state: "reconnecting" });
+      await settle();
+      daemonUp = true;
+    });
+
+    afterEach(() => {
+      stopReading();
+      queryClient.unmount();
+    });
+
+    test("the page is read once, though the stream comes back and reports a gap", async () => {
+      expect(isDaemonDown()).toBe(true);
+      expect(read).toHaveBeenCalledTimes(1);
+      await probeDaemon();
+      expect(isDaemonDown()).toBe(false);
+      expect(socket.reconnectNow).toHaveBeenCalled();
+      socket.state = "connected";
+      socket.listener?.({ state: "connected" });
+      readAgainAfterGap(queryClient);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(onlineManager.isOnline()).toBe(true);
+    });
+
+    test("the page is read even if the stream does not come back", async () => {
+      await probeDaemon();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(read).toHaveBeenCalledTimes(2);
+
+      socket.state = "connected";
+      socket.listener?.({ state: "connected" });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(read).toHaveBeenCalledTimes(3);
     });
   });
 });

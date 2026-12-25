@@ -36,6 +36,7 @@ interface ListWithReaderProps extends Pick<
   | "hasMore"
   | "loadingMore"
   | "onLoadMore"
+  | "onViewChange"
   | "readOnly"
   | "rowAction"
   | "onRowActionKey"

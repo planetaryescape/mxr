@@ -87,6 +87,23 @@ export function mxr(): MxrClient<true> {
   return connection.client;
 }
 
+const askForStatus = () => mxr().get("/api/v1/admin/status");
+
+let statusRead: { target: string; answer: ReturnType<typeof askForStatus> } | undefined;
+
+export function readDaemonStatus(): ReturnType<typeof askForStatus> {
+  const target = getBridgeBaseUrl();
+  if (statusRead?.target === target) return statusRead.answer;
+  const read = {
+    target,
+    answer: askForStatus().finally(() => {
+      if (statusRead === read) statusRead = undefined;
+    }),
+  };
+  statusRead = read;
+  return read.answer;
+}
+
 export function ownerOf(binding: WorkspaceBinding): WorkspaceOwner {
   assertWorkspaceBinding(binding);
   return binding.workspace;

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check, RotateCcw } from "lucide-react";
 import { useState } from "react";
 
-import { BridgeRequestError, mxr } from "@/api/client";
+import { BridgeRequestError, mxr, readDaemonStatus } from "@/api/client";
 import type { components } from "@/api/generated";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -38,7 +38,7 @@ export interface RecoveryApi {
 }
 
 const bridgeRecoveryApi: RecoveryApi = {
-  capability: () => mxr().get("/api/v1/admin/status"),
+  capability: () => readDaemonStatus(),
   status: () => mxr().get("/api/v1/mail/recovery/status"),
   action: (request) =>
     request.path === "/api/v1/mail/recovery/activate"

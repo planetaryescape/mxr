@@ -292,6 +292,13 @@ pub struct RailLinkData {
     /// "Every sender you've decided on, and new ones to decide."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What waits on the page. Only the Screener has one: the count of
+    /// `account_id`'s queue, the same as the desk's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    /// The account whose queue `count` counts and the page opens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<mxr_core::id::AccountId>,
 }
 
 /// Returned by `Request::GetRail`.
@@ -303,6 +310,10 @@ pub struct RailData {
     pub entries: Vec<RailEntryData>,
     /// Under More: the Screener (off the rail, D117) and the rest.
     pub more: Vec<RailLinkData>,
+    /// Threads on the desk's Waiting lane. A client words "Not now" for one
+    /// as "bring back if nobody replies" without reading the desk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting_threads: Option<Vec<mxr_core::id::ThreadId>>,
 }
 
 #[cfg(test)]

@@ -35,11 +35,10 @@ import { useSettling } from "@/features/modes/settling";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
 import { useArchiveResumeSearch } from "@/features/archive/archiveNavigation";
 import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
-import { useDeskQuery, type Desk } from "@/features/desk/api";
 import { lensesFromShell } from "@/features/mailbox/lenses";
 import { useShellQuery } from "@/features/mailbox/useMailboxQuery";
 import { ArchiveRecoveryPanel } from "@/features/mail-actions/ArchiveRecoveryPanel";
-import { useRailQuery } from "@/features/modes/rail";
+import { useRailQuery, type Rail } from "@/features/modes/rail";
 import { labelColor } from "@/features/thread/LabelBadge";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { shownShortcut, withKey } from "@/lib/actions/definition";
@@ -52,17 +51,18 @@ import { useModals } from "@/state/modalStore";
 import { useKeymapVersion } from "@/state/keymapStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
-export function screenerEntry(desk: Desk): NavEntry | null {
-  const count = desk.elsewhere.screener;
+export function screenerEntry(rail: Rail, accountScope: string | null): NavEntry | null {
+  const waiting = rail.more.find((link) => link.id === "screener");
+  const count = waiting?.count ?? 0;
   if (count <= 0) return null;
   return {
     key: "screener",
     to: "/screener",
-    search: { account: desk.elsewhere.screener_account ?? undefined },
+    search: { account: waiting?.account_id ?? undefined },
     label: "Screener",
     Icon: Shield,
     count,
-    hint: desk.account_id
+    hint: accountScope
       ? undefined
       : `${plural(count, "new sender")} in the first account with any; pick an account to see its own`,
     shortcut: shownShortcut("nav.screener"),
@@ -78,7 +78,7 @@ const LIST_SECTIONS = new Set(["places", "saved", "mail", "views", "labels", "ca
 export function useNavSections(): NavSection[] {
   const archiveSearch = useArchiveResumeSearch();
   const shell = useShellQuery();
-  const desk = useDeskQuery();
+  const accountScope = useUiPrefs((s) => s.accountScope);
   const rail = useRailQuery();
   const keys = useKeymapVersion();
   return useMemo<NavSection[]>(() => {
@@ -98,7 +98,7 @@ export function useNavSections(): NavSection[] {
       early: entry.early,
       hint: [entry.header, entry.early].filter(Boolean).join(" ") || undefined,
     }));
-    const screener = desk.data ? screenerEntry(desk.data) : null;
+    const screener = rail.data ? screenerEntry(rail.data, accountScope) : null;
     const views = viewEntries().map((entry) =>
       entry.key === "screener" && screener ? screener : entry,
     );
@@ -152,7 +152,7 @@ export function useNavSections(): NavSection[] {
     }
     return result;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the entries read keys, which change when the keymap does
-  }, [archiveSearch, desk.data, rail.data, shell.data, keys]);
+  }, [archiveSearch, accountScope, rail.data, shell.data, keys]);
 }
 
 export function Sidebar({ collapsed }: { collapsed: boolean }) {

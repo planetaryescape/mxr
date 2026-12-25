@@ -362,7 +362,8 @@ for motion), implement the command in the view's controller, done.
   reaches them too. Starring stars the listed messages.
 - Batches of 200 or more show one progress toast (`bulkProgress.tsx`). Its
   numbers come from `bulkProgressStore`, so an update never raises a toast
-  again; two batches share the toast. All except Archive run as daemon mutation jobs;
+  again; two batches share the toast. All except Archive, Route and Snooze run
+  as daemon mutation jobs;
   Undo reverses every chunk. Snooze undoes by waking the messages.
 - `u` (or `z`) undoes the newest action for 60 s. The daemon records undo for
   archive, trash, spam, read changes, stars, moves and label edits (moves and

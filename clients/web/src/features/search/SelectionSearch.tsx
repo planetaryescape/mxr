@@ -27,7 +27,7 @@ export function SelectionSearch() {
       data-testid="selection-search"
       style={selectionAnchor(selected.rect, 60, touch)}
       onMouseDown={(event) => event.preventDefault()}
-      className="z-50 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md animate-in fade-in-0 duration-fast"
+      className="z-50 border border-border bg-popover p-1 text-popover-foreground shadow-md animate-in fade-in-0 duration-fast"
     >
       <Button
         size="sm"

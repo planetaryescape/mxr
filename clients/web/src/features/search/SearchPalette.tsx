@@ -21,6 +21,7 @@ export function SearchPalette() {
   const navigate = useNavigate();
   const open = useModals((state) => state.searchPaletteOpen);
   const setOpen = useModals((state) => state.setSearchPaletteOpen);
+  const selected = useModals((state) => state.searchPaletteText);
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -30,8 +31,12 @@ export function SearchPalette() {
   useEffect(() => {
     if (!open) return;
     setActiveIndex(-1);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
-  }, [open]);
+    if (selected) setQuery(selected);
+    window.setTimeout(() => {
+      inputRef.current?.focus();
+      if (selected) inputRef.current?.select();
+    }, 0);
+  }, [open, selected]);
 
   useEffect(() => {
     const handle = window.setTimeout(() => setDebounced(query.trim()), 120);

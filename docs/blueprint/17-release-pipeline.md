@@ -13,6 +13,23 @@ The checked-in workflow is [.github/workflows/ci.yml](../../.github/workflows/ci
 It uses change detection so docs-only, web-only, and Rust-heavy changes do not
 pay the same CI cost. `workflow_dispatch` marks every lane as changed.
 
+A push to `main` does not repeat suites that its pull request already passed.
+`scripts/ci_reuse_pr_run.sh` clears a push's lanes when all of these are true:
+
+- the commit is the merge of a pull request
+- one successful CI run on the head of that pull request tested exactly the files
+  that `main` now has. A run tests a temporary merge commit. GitHub records that
+  commit because `ci.yml` calls another workflow of this repository, so `ci.yml`
+  must keep at least one such call
+- that run started in the last 24 hours and passed every job in the push's lanes.
+  A draft run, which skips the heavy suites, does not count. The time limit keeps
+  the dependency audits recent
+- no Cargo manifest, lockfile, toolchain file or `.cargo` setting changed, apart
+  from mxr's own version, because only `main` saves the Rust caches
+
+In every other case, including a GitHub API error, the push runs its lanes in
+full. The always-on checks below run on every push.
+
 Always-on checks:
 
 - secret scan over checked-in files and Git history
@@ -726,7 +743,8 @@ the tag (for example `v0.5.47`) matches `workspace.package.version` in
 
 ```
 1. Developer merges a PR with conventional commits (at least one feat:/fix:) to main
-2. CI runs on main: secret scan, release gate scripts, and changed Rust/web/docs lanes
+2. CI runs on main: secret scan, release gate scripts, and any changed Rust/web/docs
+   lanes that the PR did not already pass on the same files
 3. release-please.yml opens or updates the release PR (version bump in
    Cargo.toml, Cargo.lock, manifest, CHANGELOG.md)
 4. Developer merges the release PR (gh pr merge --squash --admin)

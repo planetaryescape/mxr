@@ -29,6 +29,10 @@ jobs:
   changes:
     name: Detect Changes
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       web: ${{ steps.filter.outputs.web }}
@@ -54,6 +58,7 @@ jobs:
           PY
       - id: filter
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
@@ -69,7 +74,13 @@ jobs:
             head="${SHA}"
           fi
 
-          scripts/ci_change_scope.sh "${EVENT_NAME}" "${base}" "${head}" >> "${GITHUB_OUTPUT}"
+          scope="${RUNNER_TEMP}/scope"
+          scripts/ci_change_scope.sh "${EVENT_NAME}" "${base}" "${head}" > "${scope}"
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            scripts/ci_reuse_pr_run.sh "${base}" "${head}" "${scope}" >> "${GITHUB_OUTPUT}"
+          else
+            cat "${scope}" >> "${GITHUB_OUTPUT}"
+          fi
 
   deny:
     name: cargo deny
@@ -218,6 +229,7 @@ jobs:
       - run: bash scripts/v1_launch_proof_cleanup_test.sh
       - run: bash scripts/ci_change_scope_test.sh
       - run: bash scripts/ci_workflow_test.sh
+      - run: bash scripts/ci_reuse_pr_run_test.sh
       - run: bash scripts/install_linux_test.sh
       - run: bash scripts/check_lockfile_versions_test.sh
       - run: bash scripts/check_lockfile_versions.sh

@@ -938,17 +938,7 @@ async fn a_done_never_moves_to_another_message_when_one_has_no_message_id() {
                 fx.sync().await;
                 provider_push::reassert_waiting(&fx.state, fx.mailbox.as_ref()).await;
             }
-            eprintln!(
-                "DBG {why} {:?} {:?}",
-                fx.all_stored().await,
-                fx.state.store.queued_pushes(&fx.account, 9).await.unwrap()
-            );
             send_waiting_in(&fx.state).await;
-            eprintln!(
-                "DBG {why} {:?} {:?}",
-                fx.all_stored().await,
-                fx.state.store.queued_pushes(&fx.account, 9).await.unwrap()
-            );
             fx.sync().await;
             send_waiting_in(&fx.state).await;
             assert_eq!(

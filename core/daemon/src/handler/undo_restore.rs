@@ -1,5 +1,5 @@
 use super::provider_call::is_gone;
-use super::reconcile_label_mutation;
+use super::{reconcile_label_mutation, LabelRefs};
 use crate::state::AppState;
 use mxr_core::{Envelope, MessageFlags};
 use mxr_store::{UndoEntrySnapshot, UndoableMutationKind};
@@ -9,12 +9,38 @@ pub(super) enum SnapshotError {
     Other(String),
 }
 
+pub(super) struct Attempt {
+    pub outcome: Result<(), SnapshotError>,
+    pub to_inbox: bool,
+}
+
 pub(super) async fn restore_snapshot(
     state: &AppState,
     provider: &dyn mxr_core::MailSyncProvider,
     provider_guard: &tokio::sync::OwnedMutexGuard<()>,
     kind: UndoableMutationKind,
     snapshot: &UndoEntrySnapshot,
+) -> Attempt {
+    let mut to_inbox = snapshot.was_going_to_inbox;
+    let outcome = restore(
+        state,
+        provider,
+        provider_guard,
+        kind,
+        snapshot,
+        &mut to_inbox,
+    )
+    .await;
+    Attempt { outcome, to_inbox }
+}
+
+async fn restore(
+    state: &AppState,
+    provider: &dyn mxr_core::MailSyncProvider,
+    provider_guard: &tokio::sync::OwnedMutexGuard<()>,
+    kind: UndoableMutationKind,
+    snapshot: &UndoEntrySnapshot,
+    to_inbox: &mut bool,
 ) -> Result<(), SnapshotError> {
     super::provider_push::settle(state, provider, provider_guard, &snapshot.message_id)
         .await
@@ -31,6 +57,15 @@ pub(super) async fn restore_snapshot(
             ))
         })?;
 
+    let labels = state
+        .store
+        .list_labels_by_account(&snapshot.account_id)
+        .await
+        .map_err(|e| SnapshotError::Other(e.to_string()))?;
+    let inbox = LabelRefs::IdsOrNames
+        .find(&labels, "INBOX")
+        .map_or("INBOX", |label| label.provider_id.as_str());
+    *to_inbox |= goes_back_to_inbox(kind, snapshot, &current, inbox);
     let undo_mutation_id = uuid::Uuid::now_v7().to_string();
 
     let (to_add, to_remove) =
@@ -110,6 +145,25 @@ pub(super) async fn restore_snapshot(
     Ok(())
 }
 
+fn goes_back_to_inbox(
+    kind: UndoableMutationKind,
+    snapshot: &UndoEntrySnapshot,
+    current: &Envelope,
+    inbox: &str,
+) -> bool {
+    let named = |labels: &[String]| labels.iter().any(|label| label == inbox);
+    moves_mail(kind)
+        && named(&snapshot.prior_label_provider_ids)
+        && !named(&current.label_provider_ids)
+}
+
+const fn moves_mail(kind: UndoableMutationKind) -> bool {
+    !matches!(
+        kind,
+        UndoableMutationKind::Star | UndoableMutationKind::SetRead
+    )
+}
+
 fn flags_to_restore(kind: UndoableMutationKind, snapshot: &UndoEntrySnapshot) -> MessageFlags {
     let named = MessageFlags::from_bits_truncate(snapshot.flags_named_as_labels);
     named
@@ -138,10 +192,7 @@ fn label_changes(
     current: &Envelope,
     in_place: bool,
 ) -> (Vec<String>, Vec<String>) {
-    if matches!(
-        kind,
-        UndoableMutationKind::Star | UndoableMutationKind::SetRead
-    ) {
+    if !moves_mail(kind) {
         return (Vec::new(), Vec::new());
     }
     let missing_from = |labels: &[String], others: &[String]| -> Vec<String> {

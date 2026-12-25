@@ -132,7 +132,8 @@ async fn move_back(
     snapshot: &UndoEntrySnapshot,
     outcome: &mut Restored,
 ) {
-    match restore_snapshot(state, provider, guard, entry.kind, snapshot).await {
+    let attempt = restore_snapshot(state, provider, guard, entry.kind, snapshot).await;
+    match attempt.outcome {
         Ok(()) => {
             outcome.restored.push(snapshot.message_id.clone());
             outcome.moved_on_server.push(snapshot.message_id.clone());

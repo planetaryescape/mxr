@@ -318,6 +318,7 @@ pub(in crate::handler) async fn run(
             prior_label_provider_ids: item.prior_label_provider_ids.clone(),
             uncertain: item.state != ItemState::Completed,
             flags_named_as_labels: 0,
+            was_going_to_inbox: false,
             waiting: None,
         })
         .collect::<Vec<_>>();

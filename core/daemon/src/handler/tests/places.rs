@@ -648,6 +648,7 @@ async fn a_partly_failed_undo_keeps_what_failed_for_a_retry() {
         prior_label_provider_ids: vec!["INBOX".into()],
         uncertain: false,
         flags_named_as_labels: 0,
+        was_going_to_inbox: false,
         waiting: None,
     };
     let now = chrono::Utc::now().timestamp();

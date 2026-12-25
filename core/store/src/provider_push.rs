@@ -298,7 +298,7 @@ mod tests {
         );
         assert_eq!(
             store.accounts_with_queued_pushes().await.unwrap(),
-            [account.clone()]
+            std::slice::from_ref(&account)
         );
 
         store.prune_mutation_jobs(0).await.unwrap();

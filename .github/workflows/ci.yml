@@ -119,14 +119,11 @@ jobs:
           git ls-files -z | tar --null -T - -cf - | tar -x -C "${scan_dir}"
           gitleaks dir "${scan_dir}" --redact=20 --verbose --max-target-megabytes=2
       - name: Scan git history
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          set -euo pipefail
-          range="$(scripts/secret_scan_range.sh "${EVENT_NAME}" "${BASE}" HEAD)"
-          echo "Scanning ${range}"
-          gitleaks git . --redact=20 --verbose --log-opts="${range}"
+        # Only the history behind the commit under test: with fetch-depth 0 the
+        # checkout has every remote branch, and gitleaks' default log covers
+        # them all, so one secret-shaped string on someone's open branch failed
+        # this check on every PR, release PRs included.
+        run: gitleaks git . --redact=20 --verbose --log-opts="HEAD"
 
   architecture:
     name: Architecture Boundaries
@@ -236,7 +233,6 @@ jobs:
       - run: bash scripts/v1_launch_proof_cleanup_test.sh
       - run: bash scripts/ci_change_scope_test.sh
       - run: bash scripts/ci_workflow_test.sh
-      - run: bash scripts/secret_scan_range_test.sh
       - run: bash scripts/hide_workspace_version_test.sh
       - run: bash scripts/ci_reuse_pr_run_test.sh
       - run: bash scripts/retry_unassigned_jobs_test.sh

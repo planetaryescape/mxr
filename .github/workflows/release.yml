@@ -193,6 +193,16 @@ jobs:
             "target/${MATRIX_TARGET}/release/mxr-chime-player" \
             "target/${MATRIX_TARGET}/release/mxr-mailmerge"
 
+      - name: Verify the engine and web app are this release's
+        if: matrix.platform_family == 'macos'
+        env:
+          MATRIX_TARGET: ${{ matrix.target }}
+        run: |
+          bash scripts/verify_release_binary.sh \
+            "target/${MATRIX_TARGET}/release/mxr" \
+            "${GITHUB_REF_NAME#v}" \
+            clients/web/dist/index.html
+
       - name: SPA embedded in release binary
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         env:

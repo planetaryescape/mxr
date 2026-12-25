@@ -277,6 +277,11 @@ if ! grep -A1 -F 'mozilla-actions/sccache-action' <<<"$build_job" | grep -Fq "if
     echo "Release builds must install sccache on the Macs only." >&2
     exit 1
 fi
+if ! grep -Fq 'bash scripts/verify_release_binary.sh' <<<"$build_job"; then
+    echo "Release Mac builds use a compiler cache that lasts between releases, so they must check the engine's version and web app." >&2
+    exit 1
+fi
+bash scripts/verify_release_binary_test.sh
 rust_home_action=".github/actions/self-hosted-rust-home/action.yml"
 if ! grep -Fq 'SCCACHE_DIR=$home/sccache' "$rust_home_action"; then
     echo "The self-hosted runner must keep its compiler cache in its own folder, apart from the developer's." >&2

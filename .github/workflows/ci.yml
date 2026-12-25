@@ -365,6 +365,7 @@ jobs:
       - name: Grade the full set
         env:
           INSTA_UPDATE: new
+          CARGO_PROFILE_DEV_OPT_LEVEL: "1"
         run: |
           set -o pipefail
           cargo test -p mxr --lib -- --ignored --exact handler::tests::classify_eval_full::the_full_set_is_graded_on_the_whole_demo --nocapture 2>&1 | tee classify-eval-full.log

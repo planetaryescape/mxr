@@ -796,6 +796,7 @@ mod desk_done;
 mod draft_attachment_resources;
 mod draft_auto_sync;
 mod draft_revisions;
+mod folder_queue;
 mod forwarding;
 mod freshness;
 mod html_drafts;

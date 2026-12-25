@@ -7,8 +7,8 @@ use super::draft_sender::{account_owned_addresses, reply_from_default};
 pub(crate) use super::draft_sender::{resolve_from_address, resolve_send_from};
 use super::label_group::{GroupEdit, GroupError, LabelGroup, NotReady};
 use super::provider_call::{rate_limit_wait, PROVIDER_MUTATION_TIMEOUT};
-pub(crate) use super::search_reindex::drain_search_reindex_pending;
 pub(super) use super::search_reindex::reindex_messages_in_search;
+pub(crate) use super::search_reindex::{drain_search_reindex_pending, search_loop};
 use super::sent_mail::reply_parent_thread_id;
 use super::undo_restore::{restore_account, SnapshotError};
 use super::{
@@ -5551,6 +5551,7 @@ mod sent_append_tests {
             .subject("Filed by an older release")
             .build();
         legacy.id = legacy_id.clone();
+        legacy.message_id_header = Some("<append-existing@example.com>".to_string());
         state.store.upsert_envelope(&legacy).await.unwrap();
 
         let draft = sent_draft(&account_id);

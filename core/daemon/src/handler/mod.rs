@@ -71,6 +71,7 @@ mod error;
 mod expert;
 mod exports;
 mod feature_gate;
+mod folder_copy;
 mod forward;
 mod freshness;
 mod gist_kind;
@@ -214,7 +215,8 @@ pub(crate) use draft_sync::process_pending_draft_sync;
 pub(crate) use helpers::should_fallback_to_tantivy;
 pub use helpers::{dir_size_sync, file_size_sync, recent_log_lines_sync};
 pub(crate) use mutations::{
-    drain_search_reindex_pending, reconcile_provider_drafts, send_stored_draft_reviewed_locked,
+    drain_search_reindex_pending, reconcile_provider_drafts, search_loop,
+    send_stored_draft_reviewed_locked,
 };
 pub use status_helpers::{
     build_doctor_findings, doctor_data_stats, latest_successful_sync_at, no_error_findings,
@@ -2973,23 +2975,17 @@ pub(crate) async fn apply_snooze(
             .await
             .map_err(|e| e.to_string());
     }
-    let envelope = state
-        .store
-        .get_envelope(message_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Message not found: {message_id}"))?;
-    let provider_id = state
-        .store
-        .get_provider_id(message_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Missing provider id for message: {message_id}"))?;
+    let account_id = envelope_now(state, message_id).await?.account_id;
     let original_labels = state
         .store
         .get_message_label_ids(message_id)
         .await
         .map_err(|e| e.to_string())?;
+    let provider = state.get_provider(Some(&account_id))?;
+    let provider_guard = state.acquire_provider_operation(&account_id).await;
+    provider_push::settle(state, provider.as_ref(), &provider_guard, message_id).await?;
+    let envelope = envelope_now(state, message_id).await?;
+    let provider_id = envelope.provider_id.clone();
     let original_provider_ids: std::collections::HashSet<String> = state
         .store
         .list_message_provider_ids(&envelope.account_id, message_id)
@@ -2997,9 +2993,6 @@ pub(crate) async fn apply_snooze(
         .map_err(|e| e.to_string())?
         .into_iter()
         .collect();
-    let provider = state.get_provider(Some(&envelope.account_id))?;
-    let provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
-    provider_push::settle(state, provider.as_ref(), &provider_guard, message_id).await?;
     let snooze_mutation_id = uuid::Uuid::now_v7().to_string();
     provider
         .apply_mutation(
@@ -3041,16 +3034,22 @@ pub(crate) async fn apply_snooze(
         .map_err(|e| e.to_string())
 }
 
+async fn envelope_now(
+    state: &AppState,
+    message_id: &mxr_core::MessageId,
+) -> Result<mxr_core::Envelope, String> {
+    state
+        .store
+        .get_envelope(message_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("Message not found: {message_id}"))
+}
+
 pub(crate) async fn restore_snoozed_message(
     state: &AppState,
     snoozed: &Snoozed,
 ) -> Result<(), String> {
-    let provider_id = state
-        .store
-        .get_provider_id(&snoozed.message_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| format!("Missing provider id for message: {}", snoozed.message_id))?;
     let labels = state
         .store
         .list_labels_by_account(&snoozed.account_id)
@@ -3071,6 +3070,7 @@ pub(crate) async fn restore_snoozed_message(
         &snoozed.message_id,
     )
     .await?;
+    let provider_id = envelope_now(state, &snoozed.message_id).await?.provider_id;
     let wake_mutation_id = uuid::Uuid::now_v7().to_string();
     provider
         .apply_mutation(

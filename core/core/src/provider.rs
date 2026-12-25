@@ -80,6 +80,21 @@ pub trait MailSyncProvider: Send + Sync {
     /// request may map to move or copy semantics instead.
     async fn apply_mutation(&self, mutation_id: &str, mutation: &Mutation) -> Result<()>;
 
+    /// Apply a mutation decided earlier, when the mailbox may have changed
+    /// since. An adapter whose message ids can be given to another message
+    /// (an IMAP UID after its mailbox is renumbered) must check, in the
+    /// session that applies the change, that the id still names `message`,
+    /// and answer `Conflict` with nothing changed when it does not.
+    async fn apply_mutation_to(
+        &self,
+        mutation_id: &str,
+        message: &Envelope,
+        mutation: &Mutation,
+    ) -> Result<()> {
+        let _ = message;
+        self.apply_mutation(mutation_id, mutation).await
+    }
+
     /// Only adapters with proof of non-acceptance may classify a mutation as rejected.
     async fn apply_mutation_classified(
         &self,

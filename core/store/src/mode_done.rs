@@ -81,6 +81,32 @@ pub(crate) async fn upsert_marks_on(
     Ok(())
 }
 
+pub(crate) async fn mark_before_on(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &AccountId,
+    thread_id: &ThreadId,
+    mode: &str,
+) -> Result<ModeDonePrior, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT through_date, through_message_id, through_count, done_at, covered_ids
+         FROM mode_done
+         WHERE account_id = ?1 AND thread_id = ?2 AND mode = ?3",
+    )
+    .bind(account_id.as_str())
+    .bind(thread_id.as_str())
+    .bind(mode)
+    .fetch_optional(conn)
+    .await?;
+    Ok(ModeDonePrior {
+        account_id: account_id.clone(),
+        thread_id: thread_id.clone(),
+        mode: mode.to_string(),
+        prior: row
+            .map(|row| DeskDismissalRow::from_row(&row, "done_at"))
+            .transpose()?,
+    })
+}
+
 pub(crate) async fn put_back_marks_on(
     conn: &mut sqlx::SqliteConnection,
     priors: &[ModeDonePrior],
@@ -179,26 +205,9 @@ impl super::Store {
         keys: &[(AccountId, ThreadId, String)],
     ) -> Result<Vec<ModeDonePrior>, sqlx::Error> {
         let mut priors = Vec::with_capacity(keys.len());
+        let mut conn = self.reader().acquire().await?;
         for (account_id, thread_id, mode) in keys {
-            let row = sqlx::query(
-                "SELECT through_date, through_message_id, through_count, done_at, covered_ids
-                 FROM mode_done
-                 WHERE account_id = ?1 AND thread_id = ?2 AND mode = ?3",
-            )
-            .bind(account_id.as_str())
-            .bind(thread_id.as_str())
-            .bind(mode)
-            .fetch_optional(self.reader())
-            .await?;
-            let prior = row
-                .map(|row| DeskDismissalRow::from_row(&row, "done_at"))
-                .transpose()?;
-            priors.push(ModeDonePrior {
-                account_id: account_id.clone(),
-                thread_id: thread_id.clone(),
-                mode: mode.clone(),
-                prior,
-            });
+            priors.push(mark_before_on(&mut conn, account_id, thread_id, mode).await?);
         }
         Ok(priors)
     }

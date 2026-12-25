@@ -2628,35 +2628,16 @@ impl MailSyncProvider for ImapProvider {
         _mutation_id: &str,
         mutation: &mxr_core::Mutation,
     ) -> mxr_core::provider::Result<()> {
-        match mutation {
-            mxr_core::Mutation::ModifyLabels {
-                provider_message_id,
-                add,
-                remove,
-            } => {
-                self.apply_modify_labels(provider_message_id, add, remove)
-                    .await
-            }
-            mxr_core::Mutation::Trash {
-                provider_message_id,
-            } => self.apply_trash(provider_message_id).await,
-            mxr_core::Mutation::SetRead {
-                provider_message_id,
-                read,
-            } => self.apply_set_read(provider_message_id, *read).await,
-            mxr_core::Mutation::SetStarred {
-                provider_message_id,
-                starred,
-            } => self.apply_set_starred(provider_message_id, *starred).await,
-            mxr_core::Mutation::SetKeywords {
-                provider_message_id,
-                add,
-                remove,
-            } => {
-                self.apply_set_keywords(provider_message_id, add, remove)
-                    .await
-            }
-        }
+        self.apply(None, mutation).await
+    }
+
+    async fn apply_mutation_to(
+        &self,
+        _mutation_id: &str,
+        message: &Envelope,
+        mutation: &mxr_core::Mutation,
+    ) -> mxr_core::provider::Result<()> {
+        self.apply(Some(message), mutation).await
     }
 
     async fn create_label(
@@ -2803,7 +2784,77 @@ impl MailSyncProvider for ImapProvider {
     }
 }
 
+async fn select_message(
+    session: &mut dyn session::ImapSession,
+    mailbox: &str,
+    uid_str: &str,
+    expected: Option<&Envelope>,
+) -> mxr_core::provider::Result<()> {
+    session
+        .select(mailbox)
+        .await
+        .map_err(mxr_core::error::MxrError::from)?;
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    let there = session
+        .uid_fetch(uid_str, "(UID RFC822.SIZE BODY.PEEK[HEADER])")
+        .await
+        .map_err(mxr_core::error::MxrError::from)?;
+    if there
+        .iter()
+        .any(|found| found.uid.to_string() == uid_str && parse::is_message(found, expected))
+    {
+        return Ok(());
+    }
+    Err(mxr_core::MxrError::Conflict(format!(
+        "{mailbox}:{uid_str} no longer names the message this change was made for"
+    )))
+}
+
 impl ImapProvider {
+    async fn apply(
+        &self,
+        expected: Option<&Envelope>,
+        mutation: &mxr_core::Mutation,
+    ) -> mxr_core::provider::Result<()> {
+        match mutation {
+            mxr_core::Mutation::ModifyLabels {
+                provider_message_id,
+                add,
+                remove,
+            } => {
+                self.apply_modify_labels(expected, provider_message_id, add, remove)
+                    .await
+            }
+            mxr_core::Mutation::Trash {
+                provider_message_id,
+            } => self.apply_trash(expected, provider_message_id).await,
+            mxr_core::Mutation::SetRead {
+                provider_message_id,
+                read,
+            } => {
+                self.apply_set_read(expected, provider_message_id, *read)
+                    .await
+            }
+            mxr_core::Mutation::SetStarred {
+                provider_message_id,
+                starred,
+            } => {
+                self.apply_set_starred(expected, provider_message_id, *starred)
+                    .await
+            }
+            mxr_core::Mutation::SetKeywords {
+                provider_message_id,
+                add,
+                remove,
+            } => {
+                self.apply_set_keywords(expected, provider_message_id, add, remove)
+                    .await
+            }
+        }
+    }
+
     async fn download_message(
         &self,
         provider_message_id: &str,
@@ -2841,6 +2892,7 @@ impl ImapProvider {
 
     async fn apply_modify_labels(
         &self,
+        expected: Option<&Envelope>,
         provider_message_id: &str,
         add: &[String],
         remove: &[String],
@@ -2873,6 +2925,7 @@ impl ImapProvider {
         if gmail_all_mail_mode {
             Self::apply_modify_labels_gmail(
                 &mut *session,
+                expected,
                 &mailbox,
                 &uid_str,
                 add,
@@ -2884,6 +2937,7 @@ impl ImapProvider {
             self.apply_modify_labels_generic(
                 &mut *session,
                 GenericModifyLabels {
+                    expected,
                     mailbox: &mailbox,
                     uid_str: &uid_str,
                     add,
@@ -2901,6 +2955,7 @@ impl ImapProvider {
 
     async fn apply_modify_labels_gmail(
         session: &mut dyn session::ImapSession,
+        expected: Option<&Envelope>,
         mailbox: &str,
         uid_str: &str,
         add: &[String],
@@ -2991,10 +3046,7 @@ impl ImapProvider {
             None => {}
         }
 
-        session
-            .select(mailbox)
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
+        select_message(session, mailbox, uid_str, expected).await?;
 
         if !add_flags.is_empty() {
             let flag_str = format!("+FLAGS ({})", add_flags.join(" "));
@@ -3035,6 +3087,7 @@ impl ImapProvider {
         params: GenericModifyLabels<'_>,
     ) -> mxr_core::provider::Result<()> {
         let GenericModifyLabels {
+            expected,
             mailbox,
             uid_str,
             add,
@@ -3042,10 +3095,7 @@ impl ImapProvider {
             folders,
             capabilities,
         } = params;
-        session
-            .select(mailbox)
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
+        select_message(session, mailbox, uid_str, expected).await?;
 
         let mut add_flags: Vec<&'static str> = Vec::new();
         for flag in add.iter().filter_map(|l| label_to_flag(l)) {
@@ -3421,7 +3471,11 @@ impl ImapProvider {
         }
     }
 
-    async fn apply_trash(&self, provider_message_id: &str) -> mxr_core::provider::Result<()> {
+    async fn apply_trash(
+        &self,
+        expected: Option<&Envelope>,
+        provider_message_id: &str,
+    ) -> mxr_core::provider::Result<()> {
         let (mailbox, uid) = folders::parse_provider_id(provider_message_id)
             .map_err(mxr_core::error::MxrError::from)?;
 
@@ -3431,10 +3485,7 @@ impl ImapProvider {
             .await
             .map_err(mxr_core::error::MxrError::from)?;
 
-        session
-            .select(&mailbox)
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
+        select_message(&mut *session, &mailbox, &uid.to_string(), expected).await?;
         let capabilities = session
             .capabilities()
             .await
@@ -3496,6 +3547,7 @@ impl ImapProvider {
 
     async fn apply_set_read(
         &self,
+        expected: Option<&Envelope>,
         provider_message_id: &str,
         read: bool,
     ) -> mxr_core::provider::Result<()> {
@@ -3508,10 +3560,7 @@ impl ImapProvider {
             .await
             .map_err(mxr_core::error::MxrError::from)?;
 
-        session
-            .select(&mailbox)
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
+        select_message(&mut *session, &mailbox, &uid.to_string(), expected).await?;
 
         let flag_op = if read {
             "+FLAGS (\\Seen)"
@@ -3530,6 +3579,7 @@ impl ImapProvider {
 
     async fn apply_set_starred(
         &self,
+        expected: Option<&Envelope>,
         provider_message_id: &str,
         starred: bool,
     ) -> mxr_core::provider::Result<()> {
@@ -3542,10 +3592,7 @@ impl ImapProvider {
             .await
             .map_err(mxr_core::error::MxrError::from)?;
 
-        session
-            .select(&mailbox)
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
+        select_message(&mut *session, &mailbox, &uid.to_string(), expected).await?;
 
         let flag_op = if starred {
             "+FLAGS (\\Flagged)"
@@ -3568,6 +3615,7 @@ impl ImapProvider {
     /// verbatim (case-sensitive, no normalisation).
     async fn apply_set_keywords(
         &self,
+        expected: Option<&Envelope>,
         provider_message_id: &str,
         add: &[String],
         remove: &[String],
@@ -3593,10 +3641,7 @@ impl ImapProvider {
             .await
             .map_err(mxr_core::error::MxrError::from)?;
 
-        session
-            .select(&mailbox)
-            .await
-            .map_err(mxr_core::error::MxrError::from)?;
+        select_message(&mut *session, &mailbox, &uid.to_string(), expected).await?;
 
         let uid_str = uid.to_string();
         if !add.is_empty() {
@@ -3626,6 +3671,7 @@ impl ImapProvider {
 /// injection-safe. Only free-form custom keywords (`apply_set_keywords`) need
 /// the `is_valid_imap_keyword` guard.
 struct GenericModifyLabels<'a> {
+    expected: Option<&'a Envelope>,
     mailbox: &'a str,
     uid_str: &'a str,
     add: &'a [String],
@@ -5499,6 +5545,93 @@ mod tests {
         assert!(commands.contains(&"UID COPY 42 Trash".to_string()));
         assert!(commands.contains(&"UID EXPUNGE 42".to_string()));
         assert!(!commands.contains(&"EXPUNGE".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_late_change_goes_only_to_the_message_it_was_made_for() {
+        let named = |message_id: &str, size: u32| FetchedMessage {
+            header: Some(format!("Message-ID: {message_id}\r\n\r\n").into_bytes()),
+            size: Some(size),
+            ..uid_only(42)
+        };
+        let nameless = |size: u32| FetchedMessage {
+            header: Some(b"\r\n".to_vec()),
+            size: Some(size),
+            ..uid_only(42)
+        };
+        for (stored_name, on_server, still_there) in [
+            (
+                Some("<Invoice@example.com>"),
+                vec![named("<Invoice@example.com>", 9)],
+                true,
+            ),
+            (
+                Some("<Invoice@example.com>"),
+                vec![named("<holiday@example.com>", 70)],
+                false,
+            ),
+            (Some("<Invoice@example.com>"), vec![nameless(70)], false),
+            (Some("<Invoice@example.com>"), vec![], false),
+            (None, vec![nameless(70)], true),
+            (None, vec![nameless(71)], false),
+            (None, vec![named("<holiday@example.com>", 70)], false),
+        ] {
+            let mut message = parse::imap_fetch_to_synced_message(
+                &make_fetched_message(42, "Invoice", "maya@example.com"),
+                "INBOX",
+                &AccountId::new(),
+            )
+            .unwrap()
+            .envelope;
+            message.message_id_header = stored_name.map(str::to_string);
+            message.size_bytes = 70;
+            for mutation in [
+                mxr_core::Mutation::SetRead {
+                    provider_message_id: "INBOX:42".into(),
+                    read: true,
+                },
+                mxr_core::Mutation::ModifyLabels {
+                    provider_message_id: "INBOX:42".into(),
+                    add: vec![],
+                    remove: vec!["INBOX".into()],
+                },
+            ] {
+                let factory = MockImapSessionFactory::new(
+                    mailbox_info(2, 50, 1),
+                    vec![],
+                    vec![folder_info("Archive", Some("\\Archive"))],
+                )
+                .with_mailbox_fetches("INBOX", vec![on_server.clone()])
+                .with_capabilities(ImapCapabilities {
+                    move_ext: true,
+                    ..Default::default()
+                });
+                let log = factory.log.clone();
+                let provider = ImapProvider::with_session_factory(
+                    AccountId::new(),
+                    test_config(),
+                    Box::new(factory),
+                );
+
+                let result = provider
+                    .apply_mutation_to("mut-late", &message, &mutation)
+                    .await;
+
+                let changed = log
+                    .lock()
+                    .unwrap()
+                    .commands
+                    .iter()
+                    .any(|command| command.contains("STORE") || command.contains("MOVE"));
+                assert_eq!(changed, still_there, "{stored_name:?} {mutation:?}");
+                if !still_there {
+                    assert!(
+                        matches!(result, Err(mxr_core::MxrError::Conflict(_))),
+                        "{result:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[tokio::test]

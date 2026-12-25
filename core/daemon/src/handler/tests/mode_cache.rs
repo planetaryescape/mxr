@@ -260,7 +260,12 @@ async fn clients_hear_about_a_rebuild_only_when_it_says_something_new() {
     fx.state.mode_cache.refresh(&fx.state).await;
     assert!(!told(), "the same content");
 
-    fx.state.mode_cache.serve_instead(ResponseData::Ack);
+    let ResponseData::Now { mut now } = request(&fx, Request::GetNow { account_id: None }).await
+    else {
+        panic!("expected Now");
+    };
+    now.item_count += 1;
+    fx.state.mode_cache.serve_instead(ResponseData::Now { now });
     fx.state.mode_cache.age(OLD);
     request(&fx, Request::GetNow { account_id: None }).await;
     fx.state.mode_cache.refresh(&fx.state).await;
@@ -330,6 +335,7 @@ async fn queries_after_a_done(people: usize) -> Vec<String> {
     messages_entry(&fx).await;
     messages_done(&fx, &threads[0]).await;
 
+    let _every_thread_registers_reads = tracing::Dispatch::new(tracing_subscriber::registry());
     let queries = Queries::default();
     let subscriber = tracing_subscriber::registry().with(queries.clone());
     let counting = tracing::subscriber::set_default(subscriber);

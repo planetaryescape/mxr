@@ -2782,7 +2782,9 @@ pub(crate) mod tests {
             "migration 121 must backfill ANSWERED for replied Gmail mail"
         );
         let pending_reindex = upgraded.list_search_reindex_pending(10).await.unwrap();
-        assert!(pending_reindex.contains(&gmail_parent_id));
+        assert!(pending_reindex
+            .iter()
+            .any(|mark| mark.message_id == gmail_parent_id));
 
         let new_derived_id = mxr_core::MessageId::from_scoped_provider_id(
             &imap_account.id,

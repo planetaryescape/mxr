@@ -476,11 +476,7 @@ impl JmapProvider {
             .and_then(Value::as_object)
             .and_then(|map| map.get(provider_message_id))
         {
-            return Err(MxrError::Provider(format_set_error(
-                "Email/set update",
-                provider_message_id,
-                err,
-            )));
+            return Err(set_error("Email/set update", provider_message_id, err));
         }
         Ok(())
     }
@@ -762,11 +758,7 @@ impl MailSyncProvider for JmapProvider {
                         .and_then(Value::as_object)
                         .and_then(|map| map.get(provider_message_id))
                     {
-                        return Err(MxrError::Provider(format_set_error(
-                            "Email/set destroy",
-                            provider_message_id,
-                            err,
-                        )));
+                        return Err(set_error("Email/set destroy", provider_message_id, err));
                     }
                     Ok(())
                 }
@@ -1721,6 +1713,18 @@ fn escape_json_pointer_segment(segment: &str) -> String {
     segment.replace('~', "~0").replace('/', "~1")
 }
 
+fn set_error(op: &str, id: &str, err: &Value) -> MxrError {
+    let message = format_set_error(op, id, err);
+    match err.get("type").and_then(Value::as_str) {
+        Some("notFound") => MxrError::NotFound(message),
+        Some(
+            "forbidden" | "invalidPatch" | "invalidProperties" | "singleton" | "tooLarge"
+            | "tooManyKeywords" | "tooManyMailboxes" | "willDestroy",
+        ) => MxrError::Refused(message),
+        _ => MxrError::Provider(message),
+    }
+}
+
 fn format_set_error(op: &str, id: &str, err: &Value) -> String {
     let err_type = err.get("type").and_then(Value::as_str).unwrap_or("unknown");
     let description = err.get("description").and_then(Value::as_str).unwrap_or("");
@@ -2213,5 +2217,53 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(unknown, SendFailure::Unknown(_)));
+    }
+
+    #[tokio::test]
+    async fn a_refused_label_change_says_whether_the_message_is_gone_or_never_will_change() {
+        for (error_type, gone, refused) in [
+            ("notFound", true, false),
+            ("invalidProperties", false, true),
+            ("forbidden", false, true),
+            ("rateLimit", false, false),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/.well-known/jmap"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(session_json(&server.uri())))
+                .mount(&server)
+                .await;
+            Mock::given(method("POST"))
+                .and(path("/jmap/api"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "methodResponses": [[
+                        "Email/set",
+                        {
+                            "accountId": "acc-1",
+                            "notUpdated": { "m1": { "type": error_type } }
+                        },
+                        "u0"
+                    ]],
+                    "sessionState": "s1"
+                })))
+                .mount(&server)
+                .await;
+            let provider = JmapProvider::new(AccountId::new(), loopback_config(&server)).unwrap();
+
+            let error = provider
+                .apply_mutation(
+                    "mut-1",
+                    &Mutation::ModifyLabels {
+                        provider_message_id: "m1".into(),
+                        add: vec![],
+                        remove: vec!["mb-inbox".into()],
+                    },
+                )
+                .await
+                .unwrap_err();
+
+            assert_eq!(matches!(error, MxrError::NotFound(_)), gone, "{error:?}");
+            assert_eq!(matches!(error, MxrError::Refused(_)), refused, "{error:?}");
+        }
     }
 }

@@ -487,7 +487,7 @@ const ArrivalRow = memo(function ArrivalRow({
       secondary={item.subject || "(no subject)"}
       trail={
         <span className="inline-flex items-center gap-1.5">
-          {item.not_sure ? <span className="text-cue">Not sure</span> : null}
+          {item.not_sure ? <span className="text-text-2">Not sure</span> : null}
           {item.also_todo ? <ModeMark mode="todo" detail="Also in Todos" /> : null}
           {item.also_archive ? <ModeMark mode="archive" detail="Also in Records" /> : null}
           <span>{item.moved ? `${item.chip} (moved)` : item.chip}</span>

@@ -172,7 +172,7 @@ export const MailboxRow = memo(function MailboxRow({
           {commitments ? (
             <span
               title={plural(commitments, "open commitment")}
-              className="flex items-center gap-0.5 text-cue"
+              className="flex items-center gap-0.5 text-text-2"
             >
               <ClipboardList className="size-3.5" aria-hidden />
               {commitments}

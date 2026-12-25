@@ -158,7 +158,7 @@ export function isMalformedAddressIssue(issue: ComposeIssue): boolean {
 export function localComposeIssues(draft: ComposeDraftState): ComposeIssue[] {
   const issues: ComposeIssue[] = [];
   if (!draft.frontmatter.to.trim())
-    issues.push({ severity: "error", message: "No recipients (to: field is empty)" });
+    issues.push({ severity: "error", message: "Add at least one recipient" });
   for (const address of splitAddresses(
     `${draft.frontmatter.to},${draft.frontmatter.cc},${draft.frontmatter.bcc}`,
   )) {

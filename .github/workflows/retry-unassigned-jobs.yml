@@ -8,6 +8,8 @@ on:
 permissions:
   actions: write
   checks: read
+  contents: read
+  pull-requests: read
 
 jobs:
   retry:
@@ -16,20 +18,9 @@ jobs:
       && github.event.workflow_run.run_attempt < 5
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
       - name: Re-run a job that no runner picked up
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          jobs="$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs" \
-            --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .id')"
-          for job in $jobs; do
-            if gh api "repos/$REPO/check-runs/$job/annotations" --jq '.[].message' |
-              grep -Fq 'was not acquired by Runner'; then
-              gh api -X POST "repos/$REPO/actions/jobs/$job/rerun"
-              echo "Started job $job again."
-              exit 0
-            fi
-          done
-          echo "Every job got a runner."
+        run: bash scripts/retry_unassigned_job.sh ${{ github.event.workflow_run.id }}

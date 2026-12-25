@@ -8,7 +8,7 @@ import type { MutationResponse } from "@/features/mailbox/types";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
-import { verb } from "./actionPastTense";
+import { doneTitle, verb } from "./actionPastTense";
 import { snapshotLists, type RestoreLists } from "./listSnapshot";
 import { beginMailChange, invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
@@ -16,6 +16,7 @@ import { asNotice, UndoDetail, type UndoNotice } from "./undoNotice";
 import { toneFor, type Verb } from "./verbFeedback";
 
 export const UNDO_WINDOW_MS = 60_000;
+const UNDO_RUN_MS = 10 * 60_000;
 const SLOW_UNDO_MS = 500;
 export type UndoReverse = (expiresAt: number) => Promise<boolean>;
 
@@ -39,7 +40,7 @@ export async function performUndo(mutationId: string, expiresAt: number): Promis
     toast.dismiss(toastId);
     change.abandoned();
     const message = error instanceof Error ? error.message : String(error);
-    if (!isRetryableUndo(message) || !offerRetry([mutationId], message, expiresAt)) {
+    if (!isRetryableUndo(message) || !offerRetry([mutationId], message, undoDeadline())) {
       toast.error("Undo failed", { description: message });
     }
     await invalidateMailQueries().catch(() => undefined);
@@ -118,7 +119,13 @@ export function successMessage(
       ? `Snoozed until ${until}`
       : `Snoozed ${plural(count, "message")} until ${until}`;
   }
-  return `${verb(action, payload)} ${plural(count, "message")}`;
+  return doneTitle(action, payload, plural(count, "message"));
+}
+
+function alreadyArchived(changed: number, unchanged: number): string {
+  return changed > 0
+    ? `Archived ${plural(changed, "message")}. ${unchanged.toLocaleString()} already archived`
+    : `Already archived: ${plural(unchanged, "message")}`;
 }
 
 export function announceSuccess(
@@ -130,7 +137,11 @@ export function announceSuccess(
   name?: string,
 ): (() => Promise<boolean>) | null {
   const count = response.result?.succeeded ?? ids.length;
-  const message = successMessage(action, count, payload, name);
+  const unchanged = response.result?.unchanged ?? 0;
+  const message =
+    unchanged > 0
+      ? alreadyArchived(count - unchanged, unchanged)
+      : successMessage(action, count, payload, name);
   const mutationId = response.result?.mutation_id;
   const reverse = daemonReverse(response);
   return offerUndo(
@@ -246,17 +257,14 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
   const toastId = `undo-${undoIds.join(",")}`;
   if (undoIds.length > 1) toast.loading("Undoing…", { id: toastId });
   const change = beginMailChange();
+  const finishBy = Date.now() + UNDO_RUN_MS;
   let ok = true;
   const retryable: string[] = [];
   let retryMessage = "";
   for (const id of undoIds.toReversed()) {
-    if (Date.now() >= expiresAt) {
-      ok = false;
-      break;
-    }
     try {
       // oxlint-disable-next-line no-await-in-loop
-      await undoMutation(id, expiresAt);
+      await undoMutation(id, finishBy);
     } catch (error) {
       ok = false;
       const message = error instanceof Error ? error.message : String(error);
@@ -272,7 +280,7 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
     return true;
   }
   toast.dismiss(toastId);
-  if (retryable.length === 0 || !offerRetry(retryable, retryMessage, expiresAt))
+  if (retryable.length === 0 || !offerRetry(retryable, retryMessage, undoDeadline()))
     toast.error("Part of the batch couldn't be undone", {
       description: "Its undo window may have passed.",
     });

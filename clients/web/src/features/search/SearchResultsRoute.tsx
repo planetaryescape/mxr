@@ -29,7 +29,8 @@ import { fetchAccounts } from "@/features/accounts/api";
 import { isRestoredProfile, useRecoveryStatus } from "@/features/recovery/RecoveryNotice";
 import { useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
 import { ListWithReader } from "@/features/mailbox/ListWithReader";
-import type { MessageGroupView, MessageRowView } from "@/features/mailbox/types";
+import { mergeGroups } from "@/features/mailbox/repeatedRows";
+import type { MessageRowView } from "@/features/mailbox/types";
 import { plural } from "@/lib/format";
 import { runReplaceableQuery } from "@/lib/requestCoordinator";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -124,8 +125,12 @@ export function SearchResultsRoute() {
   const merged = useMemo(
     () =>
       mergeGroups(
-        (results.data?.pages ?? []).flatMap((page) => page.groups),
-        scope === "threads",
+        (results.data?.pages ?? [])
+          .flatMap((page) => page.groups)
+          .map((group) =>
+            scope === "threads" ? { ...group, rows: group.rows.map(asConversation) } : group,
+          ),
+        resultKey,
       ),
     [results.data, scope],
   );
@@ -272,19 +277,6 @@ function asConversation(row: MessageRowView): MessageRowView {
     : row;
 }
 
-function mergeGroups(groups: MessageGroupView[], conversations: boolean): MessageGroupView[] {
-  const merged = new Map<string, MessageGroupView>();
-  const seen = new Set<string>();
-  for (const group of groups) {
-    const rows = (conversations ? group.rows.map(asConversation) : group.rows).filter((row) => {
-      const key = `${row.kind}:${row.kind === "thread" ? row.thread_id : row.id}:${row.attachment_id ?? ""}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    const existing = merged.get(group.id);
-    if (existing) existing.rows.push(...rows);
-    else merged.set(group.id, { ...group, rows: [...rows] });
-  }
-  return [...merged.values()];
+function resultKey(row: MessageRowView): string {
+  return `${row.kind}:${row.kind === "thread" ? row.thread_id : row.id}:${row.attachment_id ?? ""}`;
 }

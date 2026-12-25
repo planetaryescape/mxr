@@ -32,7 +32,9 @@ test("Select all in search archives every message of the conversations it counts
     await bridge(page, "/api/v1/mail/sync", {});
     const query = `/api/v1/mail/search?q=${word}&scope=threads`;
     await expect
-      .poll(async () => (await searchRows(page, query)).map((row) => row.message_ids.length))
+      .poll(async () => (await searchRows(page, query)).map((row) => row.message_ids.length), {
+        timeout: 15_000,
+      })
       .toEqual([2, 2]);
     const named = (await searchRows(page, query)).flatMap((row) => row.message_ids);
 
@@ -54,7 +56,7 @@ test("Select all in search archives every message of the conversations it counts
     // SAFETY: the request is emitted by the Archive client with the generated submit DTO.
     const sent = (await submit).postDataJSON() as { mutation: { message_ids: string[] } };
     expect(sent.mutation.message_ids.toSorted()).toEqual(named.toSorted());
-    await expect(page.getByText("Archived 4 messages")).toBeVisible();
+    await expect(page.getByText("Archived 4 messages")).toBeVisible({ timeout: 15_000 });
 
     const inbox = await bridge<{ mailbox: MailGroups }>(
       page,

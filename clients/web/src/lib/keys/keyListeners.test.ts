@@ -79,6 +79,10 @@ const ALLOWED = {
     rule: "text field or editor",
     why: "Esc leaves the search query field",
   },
+  "features/desktop/NewMessageShortcutRow.tsx": {
+    rule: "text field or editor",
+    why: "records the next keys as the Mac shortcut; Esc cancels",
+  },
   "features/settings/KeybindingsSection.tsx": {
     rule: "text field or editor",
     why: "Esc in an action's keys field cancels the edit",

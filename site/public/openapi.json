@@ -43082,6 +43082,11 @@
               },
               "name": {
                 "type": "string"
+              },
+              "offset": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
               }
             }
           },

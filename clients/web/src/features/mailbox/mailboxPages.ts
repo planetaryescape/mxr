@@ -1,5 +1,6 @@
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 
+import { joinRepeat } from "./repeatedRows";
 import type { MailboxResponse, MessageGroupView, MessageRowView } from "./types";
 
 export type ListMode = "threads" | "messages";
@@ -40,12 +41,19 @@ function apart(a: MailboxPage | undefined, b: MailboxPage | undefined): boolean 
 
 function listEntries(pages: readonly MailboxPage[], mode: ListMode): Entry[] {
   const holder = new Map<string, number>();
+  const joined = new Map<string, MessageRowView>();
   pages.forEach((page, index) => {
     for (const group of page.mailbox.groups) {
       for (const row of group.rows) {
         const key = rowKeyIn(mode, row);
         const held = holder.get(key);
-        if (held === undefined || readOf(pages[held]!) < readOf(page)) holder.set(key, index);
+        const known = joined.get(key);
+        if (held === undefined || !known || readOf(pages[held]!) < readOf(page)) {
+          holder.set(key, index);
+          joined.set(key, row);
+        } else if (readOf(pages[held]!) === readOf(page)) {
+          joined.set(key, joinRepeat(known, row));
+        }
       }
     }
   });
@@ -58,7 +66,7 @@ function listEntries(pages: readonly MailboxPage[], mode: ListMode): Entry[] {
           const key = rowKeyIn(mode, row);
           if (seen.has(key) || (carried ? holder.has(key) : holder.get(key) !== index)) continue;
           seen.add(key);
-          entries.push({ key, row, group, page: index });
+          entries.push({ key, row: joined.get(key) ?? row, group, page: index });
         }
       }
     };

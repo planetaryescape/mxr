@@ -111,6 +111,15 @@ async fn serve_world_recording(
             }
             let data = match request {
                 Request::GetStatus => sample_status(),
+                Request::ListLabels { account_id, .. }
+                    if account_id.as_ref().is_some_and(|account_id| {
+                        all_labels
+                            .iter()
+                            .all(|label| label.account_id != *account_id)
+                    }) =>
+                {
+                    ResponseData::Ack
+                }
                 Request::ListLabels {
                     all_accounts,
                     account_id,
@@ -146,6 +155,25 @@ async fn serve_world_recording(
                         .collect(),
                     total: 1,
                     has_more: false,
+                    next_offset: None,
+                    explain: None,
+                    degraded: None,
+                },
+                Request::RunSavedSearch { offset, .. } => ResponseData::SearchResults {
+                    limit: None,
+                    results: envelopes
+                        .iter()
+                        .filter(|e| e.subject.contains("match"))
+                        .map(|e| SearchResultItem {
+                            message_id: e.id.clone(),
+                            account_id: e.account_id.clone(),
+                            thread_id: e.thread_id.clone(),
+                            score: 1.0,
+                            mode: mxr_core::types::SearchMode::Lexical,
+                        })
+                        .collect(),
+                    total: 1,
+                    has_more: offset == 0,
                     next_offset: None,
                     explain: None,
                     degraded: None,
@@ -364,7 +392,11 @@ async fn a_search_row_covers_its_whole_conversation_but_not_what_search_leaves_o
     assert_eq!(row["kind"], "thread");
     assert_eq!(row["id"], first.id.to_string());
     assert_eq!(row["message_ids"], ids(&[&first, &reply]));
-    assert_eq!(row["message_count"], 3);
+    assert_eq!(
+        row["message_count"], 2,
+        "the count is what an action covers"
+    );
+    assert_eq!(row["unread"], true);
     assert_eq!(row["starred_message_ids"], ids(&[&reply]));
     assert_eq!(rows[1]["message_ids"], ids(&[&junk]));
 
@@ -372,6 +404,108 @@ async fn a_search_row_covers_its_whole_conversation_but_not_what_search_leaves_o
     let row = &search_rows(&json)[0];
     assert_eq!(row["kind"], "message");
     assert!(row.get("message_ids").is_none(), "{row}");
+}
+
+#[tokio::test]
+async fn a_search_row_covers_every_place_a_match_sits_and_no_unmatched_draft() {
+    let temp = TempDir::new().unwrap();
+    let world = World::new();
+    let thread = ThreadId::new();
+    let mut trashed = envelope(&world.gmail, &thread, "A match in the trash", 50);
+    trashed.flags.insert(mxr_core::MessageFlags::TRASH);
+    let inbox = envelope(&world.gmail, &thread, "A match in the Inbox", 40);
+    let reply = envelope(&world.gmail, &thread, "Re: later", 30);
+    let mut draft = envelope(&world.gmail, &thread, "Re: unsent", 20);
+    draft.flags.insert(mxr_core::MessageFlags::DRAFT);
+    let mut found_draft = envelope(&world.gmail, &ThreadId::new(), "A match I am writing", 10);
+    found_draft.flags.insert(mxr_core::MessageFlags::DRAFT);
+    let threads = vec![
+        thread_of(&world.gmail, &[&trashed, &inbox, &reply, &draft]),
+        thread_of(&world.gmail, &[&found_draft]),
+    ];
+    let everything = vec![
+        trashed.clone(),
+        inbox.clone(),
+        reply.clone(),
+        draft,
+        found_draft.clone(),
+    ];
+    let (_ipc, addr) = serve_world(
+        temp.path().join("mxr.sock"),
+        &world,
+        everything,
+        threads,
+        Vec::new(),
+    )
+    .await;
+
+    let json = get_path(addr, "search?q=match&scope=threads").await;
+    let rows = search_rows(&json);
+    assert_eq!(json["total"], 2);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["id"], trashed.id.to_string());
+    assert_eq!(rows[0]["message_ids"], ids(&[&trashed, &inbox, &reply]));
+    assert_eq!(rows[1]["message_ids"], ids(&[&found_draft]));
+}
+
+#[tokio::test]
+async fn a_search_row_covers_only_its_matches_when_the_labels_are_unknown() {
+    let temp = TempDir::new().unwrap();
+    let world = World::new();
+    let unanswered = AccountId::new();
+    let thread = ThreadId::new();
+    let found = envelope(&unanswered, &thread, "The match", 20);
+    let mut trashed_by_label = envelope(&unanswered, &thread, "Re: gone", 10);
+    trashed_by_label.label_provider_ids = vec!["TRASH".into()];
+    let (_ipc, addr) = serve_world(
+        temp.path().join("mxr.sock"),
+        &world,
+        vec![found.clone(), trashed_by_label.clone()],
+        vec![thread_of(&unanswered, &[&found, &trashed_by_label])],
+        Vec::new(),
+    )
+    .await;
+
+    let json = get_path(addr, "search?q=match&scope=threads").await;
+    assert_eq!(search_rows(&json)[0]["message_ids"], ids(&[&found]));
+}
+
+#[tokio::test]
+async fn a_saved_search_pages_past_its_first_page() {
+    let temp = TempDir::new().unwrap();
+    let world = World::new();
+    let found = envelope(&world.gmail, &ThreadId::new(), "The match", 5);
+    let seen = Seen::default();
+    let (_ipc, addr) = serve_world_recording(
+        temp.path().join("mxr.sock"),
+        &world,
+        vec![found.clone()],
+        vec![thread_of(&world.gmail, &[&found])],
+        Vec::new(),
+        Some(seen.clone()),
+    )
+    .await;
+
+    let page = |offset: u32| {
+        format!(
+            "lens_kind=saved_search&saved_search=Receipts&view=threads&limit=150&offset={offset}"
+        )
+    };
+    let first = get_json(addr, &page(0)).await;
+    assert_eq!(first["mailbox"]["has_more"], true);
+    assert_eq!(first["mailbox"]["next_offset"], 150);
+    let last = get_json(addr, &page(150)).await;
+    assert_eq!(last["mailbox"]["has_more"], false);
+    let offsets = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|request| match request {
+            Request::RunSavedSearch { offset, .. } => Some(*offset),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(offsets, [0, 150]);
 }
 
 #[tokio::test]

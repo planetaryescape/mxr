@@ -60,6 +60,29 @@ function ids(merged: MailboxResponse | undefined) {
 }
 
 describe("mergeMailboxPages", () => {
+  test("a conversation matched on two pages covers the messages of both, but not of an older read", () => {
+    const inbox = { ...row("m1", "t1"), message_ids: ["m1", "m2"], message_count: 2 };
+    const trashed = { ...row("m9", "t1"), message_ids: ["m2", "m9"], unread: true };
+    const first = page([{ id: "today", label: "Today", rows: [inbox] }], true, 1);
+    const second = page([{ id: "older", label: "Older", rows: [trashed] }], false, null);
+    const rowsOf = (pages: MailboxPage[]) =>
+      mergeMailboxPages(pages, "threads")?.mailbox.groups.flatMap((group) => group.rows);
+    expect(rowsOf([first, second])).toEqual([
+      expect.objectContaining({
+        id: "m1",
+        message_ids: ["m1", "m2", "m9"],
+        message_count: 3,
+        unread: true,
+      }),
+    ]);
+    expect(
+      rowsOf([
+        { ...first, read: 2 },
+        { ...second, read: 1 },
+      ]),
+    ).toEqual([inbox]);
+  });
+
   test("a thread that shifts onto the next page appears once", () => {
     const first = page(
       [{ id: "today", label: "Today", rows: [row("m1", "t1"), row("m2", "t2")] }],

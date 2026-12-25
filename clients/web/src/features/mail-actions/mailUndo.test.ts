@@ -13,13 +13,14 @@ const toastError = vi.fn<(...args: unknown[]) => void>();
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn<() => void>(), {
     success: vi.fn<() => void>(),
+    loading: vi.fn<() => void>(),
     error: (...args: unknown[]) => toastError(...args),
     dismiss: vi.fn<() => void>(),
   }),
 }));
 
 import { useUndo } from "@/state/undoStore";
-import { performUndo, undoDeadline } from "./mailUndo";
+import { performUndo, undoAll, undoDeadline } from "./mailUndo";
 
 describe("a partly failed undo", () => {
   beforeEach(() => {
@@ -44,9 +45,21 @@ describe("a partly failed undo", () => {
     const retry = useUndo.getState().lastUndo;
     expect(retry).toBeTypeOf("function");
     expect(await retry?.()).toBe(true);
-    expect(undoMutation.mock.calls).toEqual([
-      ["m-1", expiresAt],
-      ["m-1", expiresAt],
-    ]);
+    expect(undoMutation.mock.calls.map(([id]) => id)).toEqual(["m-1", "m-1"]);
   });
+});
+
+it("an undo that starts in time reverses every part, however long it takes", async () => {
+  vi.useFakeTimers();
+  try {
+    undoMutation.mockReset();
+    undoMutation.mockImplementation(async (_id, sendBefore) => {
+      expect(Date.now()).toBeLessThan(sendBefore);
+      vi.advanceTimersByTime(40_000);
+    });
+    expect(await undoAll(["a", "b", "c", "d"], undoDeadline())).toBe(true);
+    expect(undoMutation.mock.calls.map(([id]) => id)).toEqual(["d", "c", "b", "a"]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

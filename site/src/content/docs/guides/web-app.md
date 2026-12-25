@@ -414,14 +414,18 @@ each.
   question says how many conversations and messages will change, and only those
   change, even if new mail arrives while it is open.
 - **Act on search results.** A result stands for its whole conversation, also
-  when only one message matches. An action covers the messages in Trash or Spam
-  only when the search found the conversation there.
+  when only one message matches, and that includes your own replies. An action
+  covers messages in Trash or Spam only when the search found one there, and a
+  draft only when the draft itself matches. The number beside a result is the
+  number of messages an action covers. With more than 1,000 results, act on the
+  first 1,000, then choose **Select the next 1,000**.
 - **Follow a large change.** A change to 200 or more messages shows one toast
   with a progress bar and a count. The same toast then offers **Undo**. If two
   large changes run at once, one toast shows a bar for each. You can close the
   toast; the change continues. If part of the change fails, the toast says how
   many messages changed and how many did not, and **Undo** reverses the ones
-  that changed.
+  that changed. Start **Undo** within a minute; it then reverses the whole
+  change, however long that takes.
 - **Search for text you select.** Select words in an email or on a page, then
   choose **Search** beside them or press `/`. The search box opens with those
   words. Two or more words search as an exact phrase.

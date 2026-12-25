@@ -48,8 +48,9 @@ export function ConfirmDialog({
             {confirmTitle(action, verb, plural(target.conversations, "conversation"))}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {plural(target.messageIds.length, "message")} will change. You can undo for about a
-            minute afterwards.
+            {target.conversations === 1 ? "It has" : "They have"}{" "}
+            {plural(target.messageIds.length, "message")}. You can undo for about a minute
+            afterwards.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="max-h-48 overflow-auto rounded-md border border-border text-sm">

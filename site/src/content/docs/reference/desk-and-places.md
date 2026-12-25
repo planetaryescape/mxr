@@ -387,7 +387,7 @@ carry `resolved_commitment_id` (Due) and `error` (it could not be put away).
       "kind": {
         "kind": "paper_trail",
         "rule": "automated_domain",
-        "reason": "automated sending domain",
+        "reason": "automated sender",
         "corrected": false
       },
       "message_count": 1,
@@ -431,7 +431,7 @@ through bundles. `--format jsonl` prints one bundle per line and
   "mail_kind": {
     "kind": "paper_trail",
     "rule": "automated_domain",
-    "reason": "automated sending domain",
+    "reason": "automated sender",
     "corrected": false
   }
 }

@@ -390,6 +390,42 @@ describe("undo", () => {
     expect(reverse).not.toHaveBeenCalled();
   });
 
+  test("a snooze that fails for one message can be undone for the others", async () => {
+    api.snoozeMessage.mockImplementation(async ({ messageId }) => {
+      if (messageId === "a-2") throw new Error("refused");
+      return { ok: true };
+    });
+    api.unsnoozeMessage.mockResolvedValue({ ok: true });
+    const outcome = await performMailAction("snooze", ["a-1", "a-2", "a-3"], {
+      until: "2027-01-01T00:00:00Z",
+    });
+    expect(outcome.ok).toBe(false);
+
+    expect(runLatestUndo()).toBe("mail");
+    await vi.waitFor(() => expect(api.unsnoozeMessage).toHaveBeenCalledTimes(2));
+    expect(api.unsnoozeMessage.mock.calls.map(([id]) => id)).toEqual(["a-1", "a-3"]);
+  });
+
+  test("u tries again for the messages that did not come back", async () => {
+    api.snoozeMessage.mockResolvedValue({ ok: true });
+    api.unsnoozeMessage.mockResolvedValue({ ok: true });
+    api.unsnoozeMessage.mockRejectedValueOnce(new Error("busy"));
+    await performMailAction("snooze", ["a-1", "a-2"], { until: "2027-01-01T00:00:00Z" });
+
+    runLatestUndo();
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Some messages weren't restored",
+        expect.objectContaining({ description: "1 message of 2 is still snoozed." }),
+      ),
+    );
+    api.unsnoozeMessage.mockClear();
+    expect(runLatestUndo()).toBe("mail");
+    await vi.waitFor(() =>
+      expect(api.unsnoozeMessage.mock.calls.map(([id]) => id)).toEqual(["a-1"]),
+    );
+  });
+
   test("expired snooze Undo cannot wake a message", async () => {
     vi.useFakeTimers();
     api.snoozeMessage.mockResolvedValue({ ok: true });

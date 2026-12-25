@@ -44,7 +44,8 @@ export async function performUndo(
     toast.dismiss(toastId);
     change.abandoned();
     const message = error instanceof Error ? error.message : String(error);
-    if (!isRetryableUndo(message) || !offerRetry([mutationId], message, undoDeadline())) {
+    const retry = (until: number) => performUndo(mutationId, until);
+    if (!isRetryableUndo(message) || !offerRetry(retry, message, undoDeadline(), mutationId)) {
       toast.error("Undo failed", { description: message });
     }
     await invalidateMailQueries().catch(() => undefined);
@@ -59,10 +60,10 @@ function isRetryableUndo(message: string): boolean {
 }
 
 function offerRetry(
-  undoIds: string[],
+  again: (expiresAt: number) => Promise<boolean>,
   description: string,
   expiresAt: number,
-  partLost = false,
+  mutationId?: string,
 ): boolean {
   const duration = expiresAt - Date.now();
   if (duration <= 0) return false;
@@ -70,12 +71,9 @@ function offerRetry(
     const expired = Date.now() >= expiresAt;
     if (!expired && refuseWhileDaemonDown("undo")) return false;
     useUndo.getState().retireUndo(retry);
-    if (expired) return false;
-    return undoIds.length === 1 && !partLost
-      ? performUndo(undoIds[0]!, expiresAt)
-      : undoAll(undoIds, expiresAt, partLost);
+    return expired ? false : again(expiresAt);
   };
-  useUndo.getState().recordUndo(retry, undoIds.at(-1), expiresAt);
+  useUndo.getState().recordUndo(retry, mutationId, expiresAt);
   toast.error("Some messages weren't restored", {
     description,
     duration,
@@ -167,7 +165,7 @@ export function announceSuccess(
     action,
     message,
     `mutation-${mutationId ?? ids.join(",")}`,
-    reverse ?? (action === "snooze" ? (expiresAt) => wakeSnoozed(ids, expiresAt) : null),
+    reverse,
     claim,
     mutationId ?? undefined,
     response.result?.undo_ids,
@@ -177,9 +175,12 @@ export function announceSuccess(
 function daemonReverse(response: MutationResponse): UndoReverse | null {
   const mutationId = response.result?.mutation_id;
   const jobUndoIds = response.result?.undo_ids ?? [];
+  const snoozedIds = response.snoozedIds ?? [];
   if (mutationId) return (expiresAt, toastId) => performUndo(mutationId, expiresAt, toastId);
-  return jobUndoIds.length > 0
-    ? (expiresAt, toastId) => undoAll(jobUndoIds, expiresAt, false, toastId)
+  if (jobUndoIds.length > 0)
+    return (expiresAt, toastId) => undoAll(jobUndoIds, expiresAt, false, toastId);
+  return snoozedIds.length > 0
+    ? (expiresAt, toastId) => wakeSnoozed(snoozedIds, expiresAt, toastId)
     : null;
 }
 
@@ -347,21 +348,31 @@ export async function undoAll(
     return true;
   }
   toast.dismiss(toastId);
-  if (retryable.length === 0 || !offerRetry(retryable, retryMessage, undoDeadline(), lost))
+  const retry = (until: number) =>
+    retryable.length === 1 && !lost
+      ? performUndo(retryable[0]!, until)
+      : undoAll(retryable, until, lost);
+  if (retryable.length === 0 || !offerRetry(retry, retryMessage, undoDeadline(), retryable.at(-1)))
     toast.error("Part of the batch couldn't be undone", {
       description: "Its undo window may have passed.",
     });
   return false;
 }
 
-async function wakeSnoozed(ids: string[], expiresAt: number): Promise<boolean> {
+async function wakeSnoozed(
+  ids: string[],
+  expiresAt: number,
+  toastId = `undo-${ids.join(",")}`,
+): Promise<boolean> {
   const results = await Promise.allSettled(ids.map((id) => unsnoozeMessage(id, expiresAt)));
-  const failed = results.filter((result) => result.status === "rejected").length;
+  const failed = ids.filter((_, index) => results[index]?.status === "rejected");
   await invalidateMailQueries().catch(() => undefined);
-  if (failed > 0) {
-    toast.error(`Couldn't wake ${plural(failed, "message")}`);
+  if (failed.length > 0) {
+    toast.dismiss(toastId);
+    const description = `${plural(failed.length, "message")} of ${ids.length.toLocaleString()} ${failed.length === 1 ? "is" : "are"} still snoozed.`;
+    offerRetry((until) => wakeSnoozed(failed, until), description, undoDeadline());
     return false;
   }
-  toast.success("Snooze undone");
+  toast.success("Undone", { id: toastId });
   return true;
 }

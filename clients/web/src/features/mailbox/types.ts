@@ -250,4 +250,5 @@ export interface MutationResponse {
   error?: string;
   result?: MutationResult | null;
   unexpected?: string | null;
+  snoozedIds?: string[];
 }

@@ -81,6 +81,7 @@ async function snoozeAll(
   const firstError = failed[0]?.status === "rejected" ? failed[0].reason : null;
   return {
     ok: failed.length === 0,
+    snoozedIds: ids.filter((_, index) => results[index]?.status === "fulfilled"),
     result: {
       requested: ids.length,
       succeeded: ids.length - failed.length,

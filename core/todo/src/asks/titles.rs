@@ -63,6 +63,17 @@ const STANDS_ALONE: &[&str] = &[
     "write",
 ];
 
+const ASKED_OF_YOU: &[&str] = &[
+    "add", "answer", "arrange", "ask", "attach", "bring", "change", "choose", "clean", "copy",
+    "create", "delete", "draft", "explain", "find", "give", "keep", "leave", "let", "move",
+    "organise", "organize", "pass", "prepare", "put", "remind", "remove", "replace", "report",
+    "reset", "run", "set", "show", "start", "stop", "switch", "turn", "use",
+];
+const DETERMINERS: &[&str] = &[
+    "a", "an", "any", "his", "her", "it", "my", "our", "some", "sure", "that", "the", "their",
+    "these", "this", "those", "your",
+];
+
 const ADVERBS: &[&str] = &["also", "just", "kindly", "now", "please", "quickly", "then"];
 const LINKS: &[&str] = &["at", "into", "over", "through", "to", "with"];
 const PRONOUNS: &[&str] = &["it", "that", "them", "these", "this", "those"];
@@ -91,6 +102,8 @@ const SAYS_NOTHING: &[&str] = &[
     "below",
     "but",
     "can",
+    "change",
+    "changes",
     "could",
     "directly",
     "do",
@@ -113,6 +126,7 @@ const SAYS_NOTHING: &[&str] = &[
     "like",
     "look",
     "looks",
+    "make",
     "me",
     "need",
     "now",
@@ -134,6 +148,7 @@ const SAYS_NOTHING: &[&str] = &[
     "still",
     "suits",
     "that",
+    "the",
     "them",
     "there",
     "these",
@@ -216,8 +231,29 @@ static GREETING: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(r"(?i)^(?:hi|hello|hey|dear)(?:\s+[^\s,]{1,30}){0,3}\s*,\s*")
 });
 
-static NAME_THEN_PLEASE: Lazy<Regex> =
-    Lazy::new(|| crate::bounded_regex(r"^\p{Lu}[\p{L}'’-]{0,30},\s*([Pp]lease\s)"));
+static NAME_THEN_REQUEST: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(
+        r"^\p{Lu}[\p{L}'’-]{0,30},\s*((?:[Pp]lease|(?:[Cc]an|[Cc]ould|[Ww]ill|[Ww]ould) you)\s)",
+    )
+});
+
+static SENT_TO_SIGN: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(
+        r"(?i)^(?:.{1,80}?\bsent you\s+)?(?:(?:a|an|the|your)\s+)?(?P<kind>(?:document|form|contract|agreement)(?: [^\s:]+){0,3}?) to review and sign\b(?:\s*[:–-]\s*(?P<thing>.+))?",
+    )
+});
+
+static MUST_BE_SIGNED: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(
+        r"(?i)^(?P<thing>(?:the|your|this)\s+(?:[^\s.:]+\s+){0,3}(?:form|document|contract|agreement)) must be signed\b",
+    )
+});
+
+static SIGNATURE_WANTED: Lazy<Regex> = Lazy::new(|| {
+    crate::bounded_regex(
+        r"(?i)^(?:your )?(?:signature (?:is )?(?:required|requested)|awaiting your signature)$",
+    )
+});
 
 static POLITE: Lazy<Regex> =
     Lazy::new(|| crate::bounded_regex(r"(?i)^(?:please|kindly|(?:i|we)(?:['’]ll| will)),?\s+"));
@@ -245,7 +281,7 @@ static REPLY_PREFIX: Lazy<Regex> =
 
 static SUBJECT_LABEL: Lazy<Regex> = Lazy::new(|| {
     crate::bounded_regex(
-        r"(?i)^(?:(?:reminder|action required|urgent|important|signature re(?:quested|quired)|for your (?:signature|review|approval))\s*[:\-–]\s*)+",
+        r"(?i)^(?:(?:reminder|action required|urgent|important|signature re(?:quested|quired)|please docusign|for your (?:signature|review|approval))\s*[:\-–]\s*)+",
     )
 });
 
@@ -285,12 +321,51 @@ pub(super) fn title(
         }
         _ => {}
     }
-    let words = without_lead(&without_deadline(&tidy(quote), due_words));
+    let words = without_deadline(&tidy(quote), due_words);
+    if let Some(label) = signing(&words, subject, person) {
+        return text::capitalise(&text::clip(&label, MAX_TITLE));
+    }
+    let words = if action == ActionKind::Reply {
+        without_lead(&words)
+    } else {
+        without_request(&words)
+    };
     let words = words
         .strip_prefix("send you ")
         .map_or_else(|| words.clone(), |rest| format!("send {rest}"));
     let label = named(&words, subject, person).unwrap_or(words);
     text::capitalise(&text::clip(&label, MAX_TITLE))
+}
+
+fn signing(words: &str, subject: &str, person: &str) -> Option<String> {
+    if let Some(sent) = SENT_TO_SIGN.captures(words) {
+        if let Some(thing) = sent.name("thing") {
+            return Some(format!("Review and sign {}", thing.as_str()));
+        }
+        let kind = &sent["kind"];
+        if kind.contains(' ') {
+            return Some(format!("Review and sign {kind}"));
+        }
+        return named("Review and sign it", about(subject), person)
+            .filter(|label| !label.starts_with("Review and sign it"))
+            .or_else(|| Some(format!("Review and sign the {kind} from {person}")));
+    }
+    if let Some(signed) = MUST_BE_SIGNED.captures(words) {
+        return Some(format!("Sign {}", within_a_phrase(&signed["thing"])));
+    }
+    SIGNATURE_WANTED
+        .is_match(words)
+        .then(|| named("Sign it", about(subject), person))
+        .flatten()
+}
+
+fn about(subject: &str) -> &str {
+    let bare = subject.trim().trim_end_matches(['.', '!']);
+    if SENT_TO_SIGN.is_match(bare) || SIGNATURE_WANTED.is_match(bare) {
+        ""
+    } else {
+        subject
+    }
 }
 
 fn tidy(value: &str) -> String {
@@ -325,8 +400,25 @@ fn is_verb(word: &str) -> bool {
 }
 
 fn without_lead(value: &str) -> String {
+    without_lead_before(value, |rest| is_verb(&first_word(rest)))
+}
+
+fn without_request(value: &str) -> String {
+    without_lead_before(value, |rest| {
+        let first = first_word(rest);
+        is_verb(&first)
+            || is(ASKED_OF_YOU, &first)
+            || first == "make"
+                && rest
+                    .split_whitespace()
+                    .nth(1)
+                    .is_some_and(|next| is(DETERMINERS, &normal(next)))
+    })
+}
+
+fn without_lead_before(value: &str, starts_a_title: impl Fn(&str) -> bool) -> String {
     let mut words = GREETING.replace(value, "").into_owned();
-    words = NAME_THEN_PLEASE.replace(&words, "$1").into_owned();
+    words = NAME_THEN_REQUEST.replace(&words, "$1").into_owned();
     for _ in 0..3 {
         if let Some(polite) = POLITE.find(&words) {
             words = words[polite.end()..].to_string();
@@ -337,7 +429,7 @@ fn without_lead(value: &str) -> String {
         };
         let rest = &words[request.end()..];
         let asked = request.as_str().to_ascii_lowercase();
-        if !asked.contains("please") && !asked.contains("kindly") && !is_verb(&first_word(rest)) {
+        if !asked.contains("please") && !asked.contains("kindly") && !starts_a_title(rest) {
             break;
         }
         words = rest.to_string();
@@ -752,6 +844,74 @@ mod tests {
                     "{word:?} is in none of the sources: {made:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_title_starts_with_what_to_do() {
+        use ActionKind::*;
+        let cases = [
+            (
+                Other,
+                "Alex, can you make the change?",
+                "Re: Pricing copy",
+                "Make the change · Pricing copy",
+            ),
+            (
+                Other,
+                "Sam, could you add the photos to the album?",
+                "Holiday",
+                "Add the photos to the album",
+            ),
+            (
+                Reply,
+                "Alex, can you make Thursday?",
+                "Dinner",
+                "Can you make Thursday",
+            ),
+            (
+                Sign,
+                "Foxtons sent you a document to review and sign: Tenancy renewal for Flat 2.",
+                "Tenancy renewal",
+                "Review and sign Tenancy renewal for Flat 2",
+            ),
+            (
+                Sign,
+                "Priya sent you document 3 to review and sign.",
+                "Please DocuSign: Engagement letter",
+                "Review and sign document 3",
+            ),
+            (
+                Sign,
+                "Priya sent you a document to review and sign.",
+                "Please DocuSign: Engagement letter",
+                "Review and sign Engagement letter",
+            ),
+            (
+                Sign,
+                "Priya sent you a document to review and sign.",
+                "Priya sent you a document to review and sign",
+                "Review and sign the document from Priya Shah",
+            ),
+            (
+                Sign,
+                "The tenancy agreement must be signed.",
+                "Flat 2",
+                "Sign the tenancy agreement",
+            ),
+            (
+                Sign,
+                "Signature required",
+                "Lease renewal",
+                "Sign Lease renewal",
+            ),
+        ];
+        for (action, quote, subject, wanted) in cases {
+            assert_eq!(
+                title(action, quote, subject, "Priya Shah", None),
+                wanted,
+                "{quote:?}"
+            );
         }
     }
 

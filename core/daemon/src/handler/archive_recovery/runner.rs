@@ -154,28 +154,53 @@ async fn archive_one(
         .await?;
         return Ok(false);
     }
-    if let Err(error) =
-        crate::handler::provider_push::settle(state, provider.as_ref(), guard, &item.message_id)
-            .await
+    let settled = match crate::handler::provider_push::settle(
+        state,
+        provider.as_ref(),
+        guard,
+        &item.message_id,
+    )
+    .await
     {
-        transition(
+        Ok(settled) => settled,
+        Err(error) => {
+            transition(
+                state,
+                identity,
+                &item.message_id,
+                ItemState::Pending,
+                ItemState::NotExecuted,
+                Some(format!(
+                    "An earlier change has not reached the mail server yet, so Archive was not sent: {error}"
+                )),
+            )
+            .await?;
+            return Ok(false);
+        }
+    };
+    let now = if settled {
+        state.store.get_envelope(&item.message_id).await?
+    } else {
+        None
+    };
+    let current = now.unwrap_or(current);
+    if settled && !in_inbox(&current) {
+        return transition_with_history(
             state,
             identity,
             &item.message_id,
             ItemState::Pending,
-            ItemState::NotExecuted,
-            Some(format!(
-                "An earlier change has not reached the mail server yet, so Archive was not sent: {error}"
-            )),
+            ItemState::Completed,
+            Some(ALREADY_MOVED.into()),
+            Some(&current),
         )
-        .await?;
-        return Ok(false);
+        .await;
     }
     if !dispatch_intent(state, identity, item, &current).await? {
         return Ok(false);
     }
     let mutation = Mutation::ModifyLabels {
-        provider_message_id: item.provider_id.clone(),
+        provider_message_id: current.provider_id.clone(),
         add: vec![],
         remove: vec!["INBOX".into()],
     };

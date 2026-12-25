@@ -15,6 +15,12 @@ pub enum MxrError {
     #[error("Provider error: {0}")]
     ProviderAuth(String),
 
+    /// The provider answered and will never accept this change: a rejected
+    /// request, not an outage. Typed so a queued change ends instead of being
+    /// sent again. The text matches `Provider`.
+    #[error("Provider error: {0}")]
+    Refused(String),
+
     #[error("Sync error: {0}")]
     Sync(String),
 

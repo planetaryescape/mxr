@@ -7,7 +7,6 @@ use mxr_core::types::{Envelope, EventSource, MessageDirection};
 use mxr_core::MessageFlags;
 use mxr_protocol::{ModeKindData, UpdatesLetGoData};
 use mxr_provider_fake::RecordedMutation;
-use std::collections::HashMap;
 use std::time::Duration;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -108,8 +107,14 @@ async fn waiting(fx: &Fixture) -> usize {
         .len()
 }
 
+pub(super) async fn send_waiting_in(state: &Arc<AppState>) -> Option<Duration> {
+    let mut sender = provider_push::Sender::new(state.clone());
+    sender.run_until_idle().await;
+    sender.next_wait()
+}
+
 async fn send_waiting(fx: &Fixture) -> Option<Duration> {
-    provider_push::drain(&fx.state, &mut HashMap::new()).await
+    send_waiting_in(&fx.state).await
 }
 
 #[tokio::test]
@@ -230,12 +235,13 @@ async fn a_rate_limited_account_waits_as_long_as_it_was_told() {
     fx.fake.rate_limit_next_mutations(1, 900);
     let_go_of_all(&fx).await;
 
-    let mut held_back = HashMap::new();
-    let wait = provider_push::drain(&fx.state, &mut held_back)
-        .await
-        .expect("a wait");
-    assert_eq!(wait, crate::handler::provider_call::rate_limit_wait(900));
-    provider_push::drain(&fx.state, &mut held_back).await;
+    let mut sender = provider_push::Sender::new(fx.state.clone());
+    sender.run_until_idle().await;
+    let told = crate::handler::provider_call::rate_limit_wait(900);
+    let wait = sender.next_wait().expect("a wait");
+    assert!(wait <= told && wait > told / 2, "{wait:?} of {told:?}");
+    sender.wake();
+    sender.run_until_idle().await;
     assert!(fx.fake.mutations().is_empty(), "still held back");
 }
 
@@ -244,14 +250,7 @@ async fn one_message_the_mail_server_will_not_take_does_not_hold_up_the_rest() {
     let fx = Fixture::new().await;
     let notices = notices(&fx, 4).await;
     let_go_of_all(&fx).await;
-    let gone = fx
-        .state
-        .store
-        .queued_push(&notices[1].id)
-        .await
-        .unwrap()
-        .unwrap();
-    fx.fake.fail_mutations_of(Some(&gone.push.provider_id));
+    fx.fake.fail_mutations_of(Some(&notices[1].provider_id));
     assert!(send_waiting(&fx).await.is_some());
     assert!(send_waiting(&fx).await.is_some());
     assert_eq!(waiting(&fx).await, 1, "the others went out");
@@ -399,10 +398,7 @@ async fn a_folder_backed_account_moves_the_message_when_the_server_does() {
         matches!(response.payload, IpcPayload::Response(Response::Ok { .. })),
         "{response:?}"
     );
-    assert_eq!(
-        provider_push::drain(&state, &mut HashMap::new()).await,
-        None
-    );
+    assert_eq!(send_waiting_in(&state).await, None);
     assert!(state
         .store
         .queued_pushes(&account, u32::MAX)

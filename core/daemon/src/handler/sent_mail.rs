@@ -284,6 +284,7 @@ pub(super) async fn ingest_sent_message(
         .sync_provider_for_account(&draft.account_id)
         .is_some_and(|provider| provider.capabilities().sync.native_threading);
     let mut cleared_reindex = Vec::new();
+    let mut read_marks = Vec::new();
     match state
         .store
         .sync_answered_flags_for_batch(
@@ -294,6 +295,12 @@ pub(super) async fn ingest_sent_message(
         .await
     {
         Ok(answered_ids) => {
+            match state.store.search_reindex_marks(&answered_ids).await {
+                Ok(marks) => read_marks = marks,
+                Err(error) => {
+                    tracing::warn!(%error, "failed to read reindex marks; leaving them pending");
+                }
+            }
             for answered_id in answered_ids {
                 if answered_id == stored_id {
                     match state.store.get_envelope(&stored_id).await {
@@ -372,18 +379,13 @@ pub(super) async fn ingest_sent_message(
         .await
         .map_err(|e| e.to_string())?;
 
-    if !cleared_reindex.is_empty() {
-        if let Err(error) = state
-            .store
-            .clear_search_reindex_pending(&cleared_reindex)
-            .await
-        {
-            tracing::warn!(
-                error = %error,
-                count = cleared_reindex.len(),
-                "failed to clear search_reindex_pending after sent message ingest"
-            );
-        }
+    read_marks.retain(|mark| cleared_reindex.contains(&mark.message_id));
+    if let Err(error) = state.store.clear_search_reindex_pending(&read_marks).await {
+        tracing::warn!(
+            error = %error,
+            count = read_marks.len(),
+            "failed to clear search_reindex_pending after sent message ingest"
+        );
     }
 
     if state.config_snapshot().llm.enabled {

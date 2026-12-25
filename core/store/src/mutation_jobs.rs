@@ -147,10 +147,14 @@ impl super::Store {
         if result.rows_affected() == 0 {
             return Ok(false);
         }
-        let accounts =
-            crate::mail_change::write_messages_on(&mut transaction, messages, chrono::Utc::now())
-                .await?;
-        crate::mail_change::recount_labels_on(&mut transaction, accounts).await?;
+        let accounts = crate::mail_change::write_messages_on(
+            &mut transaction,
+            messages,
+            &[],
+            chrono::Utc::now(),
+        )
+        .await?;
+        crate::mail_change::recount_on(&mut transaction, accounts).await?;
         transaction.commit().await?;
         Ok(true)
     }

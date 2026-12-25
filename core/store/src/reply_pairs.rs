@@ -1,7 +1,9 @@
 use crate::decode_id;
+use crate::search_reindex_pending::{mark_reindex_on, mark_time, REMARK_SQL};
 use chrono::{Datelike, NaiveTime, TimeZone, Utc, Weekday};
 use mxr_core::id::{AccountId, MessageId};
 use mxr_core::types::*;
+use sqlx::AssertSqlSafe;
 use std::collections::{HashMap, HashSet};
 
 impl super::Store {
@@ -44,20 +46,22 @@ impl super::Store {
     ) -> Result<(), sqlx::Error> {
         let answered_bit = MessageFlags::ANSWERED.bits() as i64;
         let draft_bit = MessageFlags::DRAFT.bits() as i64;
-        sqlx::query(
-            "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
-             SELECT m.id, CAST(strftime('%s', 'now') AS INTEGER)
+        sqlx::query(AssertSqlSafe(format!(
+            "INSERT INTO search_reindex_pending (message_id, marked_at)
+             SELECT m.id, ?4
              FROM reply_pairs p
              JOIN messages m ON m.id = p.parent_message_id
              JOIN messages r ON r.id = p.reply_message_id
              WHERE p.reply_message_id = ?1
                AND p.direction = 'i_replied'
                AND (r.flags & ?3) = 0
-               AND (m.flags & ?2) = 0",
-        )
+               AND (m.flags & ?2) = 0
+             {REMARK_SQL}"
+        )))
         .bind(reply_id)
         .bind(answered_bit)
         .bind(draft_bit)
+        .bind(mark_time())
         .execute(&mut *tx)
         .await?;
 
@@ -87,18 +91,20 @@ impl super::Store {
     ) -> Result<(), sqlx::Error> {
         let answered_bit = MessageFlags::ANSWERED.bits() as i64;
         let draft_bit = MessageFlags::DRAFT.bits() as i64;
-        sqlx::query(
-            "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
-             SELECT m.id, CAST(strftime('%s', 'now') AS INTEGER)
+        sqlx::query(AssertSqlSafe(format!(
+            "INSERT INTO search_reindex_pending (message_id, marked_at)
+             SELECT m.id, ?3
              FROM reply_pairs p
              JOIN messages m ON m.id = p.parent_message_id
              JOIN messages r ON r.id = p.reply_message_id
              WHERE p.direction = 'i_replied'
                AND (r.flags & ?2) = 0
-               AND (m.flags & ?1) = 0",
-        )
+               AND (m.flags & ?1) = 0
+             {REMARK_SQL}"
+        )))
         .bind(answered_bit)
         .bind(draft_bit)
+        .bind(mark_time())
         .execute(&mut *tx)
         .await?;
 
@@ -247,13 +253,7 @@ impl super::Store {
                 .execute(&mut *tx)
                 .await?;
                 let needs_reindex = if updated.rows_affected() > 0 {
-                    sqlx::query(
-                        "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
-                         VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))",
-                    )
-                    .bind(&parent_id_str)
-                    .execute(&mut *tx)
-                    .await?;
+                    mark_reindex_on(&mut tx, &parent_id_str).await?;
                     true
                 } else {
                     sqlx::query_scalar(
@@ -450,13 +450,7 @@ impl super::Store {
                 .execute(&mut *tx)
                 .await?;
                 if updated.rows_affected() > 0 {
-                    sqlx::query(
-                        "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at)
-                         VALUES (?1, CAST(strftime('%s', 'now') AS INTEGER))",
-                    )
-                    .bind(&message_id_str)
-                    .execute(&mut *tx)
-                    .await?;
+                    mark_reindex_on(&mut tx, &message_id_str).await?;
                 }
                 if seen.insert(envelope.id.clone()) {
                     answered_ids.push(envelope.id.clone());

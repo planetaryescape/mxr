@@ -188,9 +188,15 @@ impl SyncEngine {
         if provider.capabilities().sync.native_threading || upserted.is_empty() {
             return Ok((HashMap::new(), HashMap::new()));
         }
-        let provider_ids: Vec<&str> = upserted
+        let provider_ids: Vec<(&str, Option<&str>)> = upserted
             .iter()
-            .map(|synced| synced.envelope.provider_id.as_str())
+            .map(|synced| {
+                let envelope = &synced.envelope;
+                (
+                    envelope.provider_id.as_str(),
+                    envelope.message_id_header.as_deref(),
+                )
+            })
             .collect();
         let message_ids: Vec<MessageId> = upserted
             .iter()
@@ -318,6 +324,11 @@ impl SyncEngine {
         if answered_ids.contains(&envelope.id) {
             envelope.flags.insert(MessageFlags::ANSWERED);
         }
+        let marks = self
+            .store
+            .search_reindex_marks(&answered_ids)
+            .await
+            .map_err(|e| MxrError::Store(e.to_string()))?;
 
         self.store
             .insert_body(&body)
@@ -346,16 +357,24 @@ impl SyncEngine {
         if !merged_label_provider_ids.is_empty() {
             envelope.label_provider_ids = merged_label_provider_ids;
         }
+        if answered_ids.contains(&envelope.id) {
+            if let Some(stored) = self
+                .store
+                .get_envelope(&envelope.id)
+                .await
+                .map_err(|e| MxrError::Store(e.to_string()))?
+            {
+                envelope = stored;
+            }
+        }
 
         let mut entries = vec![SearchIndexEntry {
             envelope: envelope.clone(),
             body: Some(body),
             reply_later: false,
         }];
-        let mut cleared_reindex = Vec::new();
         for answered_id in answered_ids {
             if answered_id == envelope.id {
-                cleared_reindex.push(answered_id);
                 continue;
             }
             if let Some(parent_env) = self
@@ -379,7 +398,6 @@ impl SyncEngine {
                     body: parent_body,
                     reply_later,
                 });
-                cleared_reindex.push(answered_id);
             }
         }
 
@@ -390,18 +408,12 @@ impl SyncEngine {
             })
             .await?;
 
-        if !cleared_reindex.is_empty() {
-            if let Err(error) = self
-                .store
-                .clear_search_reindex_pending(&cleared_reindex)
-                .await
-            {
-                tracing::warn!(
-                    error = %error,
-                    count = cleared_reindex.len(),
-                    "failed to clear search_reindex_pending after indexing"
-                );
-            }
+        if let Err(error) = self.store.clear_search_reindex_pending(&marks).await {
+            tracing::warn!(
+                error = %error,
+                count = marks.len(),
+                "failed to clear search_reindex_pending after indexing"
+            );
         }
 
         Ok(())
@@ -595,7 +607,6 @@ impl SyncEngine {
                 .collect::<Vec<_>>();
 
             let mut extra_reindex_ids: HashSet<MessageId> = HashSet::new();
-            let mut cleared_reindex_ids: Vec<MessageId> = Vec::new();
             for upsert in &upserts {
                 if upsert.envelope.in_reply_to.is_none() {
                     continue;
@@ -628,10 +639,23 @@ impl SyncEngine {
                 .map_err(|e| MxrError::Store(e.to_string()))?;
             let answered_set: HashSet<MessageId> = answered_ids.into_iter().collect();
             let in_batch_ids: HashSet<MessageId> = upserted_message_ids.iter().cloned().collect();
+            let answered_here: Vec<MessageId> =
+                answered_set.intersection(&in_batch_ids).cloned().collect();
+            let mut indexed_marks = self
+                .store
+                .search_reindex_marks(&answered_here)
+                .await
+                .map_err(|e| MxrError::Store(e.to_string()))?;
             for upsert in &mut upserts {
                 if answered_set.contains(&upsert.envelope.id) {
-                    upsert.envelope.flags.insert(MessageFlags::ANSWERED);
-                    cleared_reindex_ids.push(upsert.envelope.id.clone());
+                    if let Some(stored) = self
+                        .store
+                        .get_envelope(&upsert.envelope.id)
+                        .await
+                        .map_err(|e| MxrError::Store(e.to_string()))?
+                    {
+                        upsert.envelope = stored;
+                    }
                 }
             }
             for answered_id in answered_set {
@@ -678,6 +702,13 @@ impl SyncEngine {
                     .extend(batch_deleted.retained_thread_ids);
             }
 
+            let extra_reindex_ids: Vec<MessageId> = extra_reindex_ids.into_iter().collect();
+            indexed_marks.extend(
+                self.store
+                    .search_reindex_marks(&extra_reindex_ids)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?,
+            );
             for reindex_id in extra_reindex_ids {
                 if let Some(envelope) = self
                     .store
@@ -701,7 +732,6 @@ impl SyncEngine {
                         body,
                         reply_later,
                     });
-                    cleared_reindex_ids.push(reindex_id);
                 }
             }
 
@@ -767,7 +797,7 @@ impl SyncEngine {
                 }
             }
 
-            let mut flag_reindex_ids: Vec<MessageId> = Vec::new();
+            let mut flag_marks = Vec::new();
             for update in &batch.flag_updates {
                 let Some(message_id) = self
                     .store
@@ -839,11 +869,12 @@ impl SyncEngine {
                 }
 
                 if changed {
-                    self.store
-                        .mark_search_reindex_pending(std::slice::from_ref(&message_id))
-                        .await
-                        .map_err(|e| MxrError::Store(e.to_string()))?;
-                    flag_reindex_ids.push(message_id.clone());
+                    flag_marks.extend(
+                        self.store
+                            .mark_search_reindex_pending(std::slice::from_ref(&message_id))
+                            .await
+                            .map_err(|e| MxrError::Store(e.to_string()))?,
+                    );
                     if let Some(updated_envelope) = self
                         .store
                         .get_envelope(&message_id)
@@ -873,31 +904,27 @@ impl SyncEngine {
             if !lexical_batch.entries.is_empty() || !lexical_batch.removed_message_ids.is_empty() {
                 let lexical_queue_started = std::time::Instant::now();
                 self.search.apply_batch(lexical_batch).await?;
-                if !flag_reindex_ids.is_empty() {
-                    self.store
-                        .clear_search_reindex_pending(&flag_reindex_ids)
-                        .await
-                        .map_err(|e| MxrError::Store(e.to_string()))?;
-                }
+                self.store
+                    .clear_search_reindex_pending(&flag_marks)
+                    .await
+                    .map_err(|e| MxrError::Store(e.to_string()))?;
                 tracing::trace!(
                     account = %account_id,
                     elapsed_ms = lexical_queue_started.elapsed().as_secs_f64() * 1000.0,
                     "lexical batch applied"
                 );
             }
-            if !cleared_reindex_ids.is_empty() {
-                if let Err(error) = self
-                    .store
-                    .clear_search_reindex_pending(&cleared_reindex_ids)
-                    .await
-                {
-                    tracing::warn!(
-                        account = %account_id,
-                        error = %error,
-                        count = cleared_reindex_ids.len(),
-                        "failed to clear search_reindex_pending after indexing"
-                    );
-                }
+            if let Err(error) = self
+                .store
+                .clear_search_reindex_pending(&indexed_marks)
+                .await
+            {
+                tracing::warn!(
+                    account = %account_id,
+                    error = %error,
+                    count = indexed_marks.len(),
+                    "failed to clear search_reindex_pending after indexing"
+                );
             }
             progress(SyncProgress::PageIndexed {
                 messages: synced_count,

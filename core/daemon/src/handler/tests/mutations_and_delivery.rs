@@ -731,7 +731,14 @@ async fn a_failed_search_read_skips_only_that_message_and_marks_it_for_repair() 
 
     assert_eq!(lexical_hits(&state, "unreadablereindex in:inbox").await, 1);
     assert_eq!(
-        state.store.list_search_reindex_pending(10).await.unwrap(),
+        state
+            .store
+            .list_search_reindex_pending(10)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|mark| mark.message_id)
+            .collect::<Vec<_>>(),
         vec![unreadable.clone()]
     );
 

@@ -279,13 +279,13 @@ async fn the_sentence_counts_the_page_and_the_detail_names_what_it_leaves_out() 
         )
         .await;
     }
-    let muted = digest(&fx, now)
-        .await
-        .routine
+    let first = digest(&fx, now).await;
+    let muted = all_lines(&first)
         .into_iter()
         .find(|line| line.source_name.contains("Strava"))
         .expect("the source to mute")
-        .source_key;
+        .source_key
+        .clone();
     request(
         &fx,
         Request::SetUpdateSource {

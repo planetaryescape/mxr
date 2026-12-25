@@ -3,6 +3,7 @@ mod asks;
 mod schema_104;
 mod schema_114;
 mod schema_115;
+mod unsent_changes;
 
 use super::*;
 use crate::test_fixtures::{test_account, TestEnvelopeBuilder};

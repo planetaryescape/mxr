@@ -79,32 +79,34 @@ pub(super) async fn restore_mail(
         }
         let guard = state.acquire_provider_operation(account).await;
         for snapshot in snapshots {
-            let unsent = state
-                .store
-                .queued_push(&snapshot.message_id)
-                .await?
-                .is_some_and(|waiting| waiting.attempts == 0);
-            if unsent {
-                change.cancelled_pushes.push(snapshot.message_id.clone());
-                change.messages.push(read_as_before(snapshot));
-                outcome.restored.push(snapshot.message_id.clone());
-                continue;
+            match state.store.queued_push(&snapshot.message_id).await? {
+                Some(waiting) if waiting.tried => {
+                    change.messages.push(undo_when_sent(snapshot));
+                }
+                Some(_) => {
+                    change.cancelled_pushes.push(snapshot.message_id.clone());
+                    change.messages.push(read_as_before(snapshot));
+                }
+                None => {
+                    move_back(
+                        state,
+                        provider.as_ref(),
+                        &guard,
+                        entry,
+                        snapshot,
+                        &mut outcome,
+                    )
+                    .await;
+                    continue;
+                }
             }
-            move_back(
-                state,
-                provider.as_ref(),
-                &guard,
-                entry,
-                snapshot,
-                &mut outcome,
-            )
-            .await;
+            outcome.restored.push(snapshot.message_id.clone());
         }
         guards.push(guard);
     }
     state.store.apply_mail_change(&change).await?;
     drop(guards);
-    state.notify_provider_push();
+    state.notify_mail_changed_here();
     Ok(outcome)
 }
 
@@ -149,6 +151,20 @@ fn read_as_before(snapshot: &UndoEntrySnapshot) -> MessageChange {
     }
 }
 
+fn undo_when_sent(snapshot: &UndoEntrySnapshot) -> MessageChange {
+    MessageChange {
+        push: Some(ProviderPush {
+            message_id: snapshot.message_id.clone(),
+            account_id: snapshot.account_id.clone(),
+            read: Some(was_read(snapshot)),
+            add: Vec::new(),
+            remove: Vec::new(),
+            back_to: Some(snapshot.prior_label_provider_ids.clone()),
+        }),
+        ..read_as_before(snapshot)
+    }
+}
+
 fn put_back(snapshot: &UndoEntrySnapshot, envelope: &Envelope, labels: &[Label]) -> MessageChange {
     let had = |label: &Label| {
         snapshot
@@ -190,10 +206,10 @@ fn put_back(snapshot: &UndoEntrySnapshot, envelope: &Envelope, labels: &[Label])
         push: Some(ProviderPush {
             message_id: snapshot.message_id.clone(),
             account_id: snapshot.account_id.clone(),
-            provider_id: envelope.provider_id.clone(),
             read: Some(was_read(snapshot)),
             add: push_add,
             remove: names(&lost),
+            back_to: None,
         }),
         ..read_as_before(snapshot)
     }

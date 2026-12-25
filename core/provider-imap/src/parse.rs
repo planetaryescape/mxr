@@ -138,6 +138,25 @@ pub fn derive_imap_message_id(
     MessageId::from_scoped_provider_id(account_id, "imap", provider_id)
 }
 
+pub(crate) fn is_message(found: &FetchedMessage, expected: &Envelope) -> bool {
+    let named = |header: Option<&str>| mxr_core::text::normalize_optional_message_id_header(header);
+    let header = found
+        .header
+        .as_deref()
+        .and_then(|raw| mail_parser::MessageParser::default().parse(raw))
+        .and_then(|parsed| parsed.message_id().map(str::to_string));
+    match (
+        named(header.as_deref()),
+        named(expected.message_id_header.as_deref()),
+    ) {
+        (Some(found), Some(expected)) => found == expected,
+        (None, None) => found
+            .size
+            .is_some_and(|size| u64::from(size) == expected.size_bytes),
+        _ => false,
+    }
+}
+
 pub(crate) fn imap_fetch_from_receiver(
     msg: &FetchedMessage,
     mailbox: &str,

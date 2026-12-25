@@ -910,6 +910,7 @@ pub struct AppState {
     runtime_tasks: RuntimeTasks,
     draft_sync_notify: Arc<Notify>,
     provider_push_notify: Arc<Notify>,
+    search_reindex_notify: Arc<Notify>,
     admin_blocking: Arc<Semaphore>,
     /// Held from snapshot to install by everything that rewrites the
     /// in-memory config, so one writer's stale snapshot can never replace
@@ -1290,6 +1291,7 @@ impl AppState {
             runtime_tasks,
             draft_sync_notify: Arc::new(Notify::new()),
             provider_push_notify: Arc::new(Notify::new()),
+            search_reindex_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
             attachment_prefetch: Default::default(),
@@ -2490,8 +2492,13 @@ impl AppState {
         self.provider_push_notify.clone()
     }
 
-    pub(crate) fn notify_provider_push(&self) {
+    pub(crate) fn search_reindex_notify(&self) -> Arc<Notify> {
+        self.search_reindex_notify.clone()
+    }
+
+    pub(crate) fn notify_mail_changed_here(&self) {
         self.provider_push_notify.notify_one();
+        self.search_reindex_notify.notify_one();
     }
 
     pub fn register_startup_maintenance(&self, handle: JoinHandle<()>) {
@@ -3084,6 +3091,7 @@ impl AppState {
             runtime_tasks,
             draft_sync_notify: Arc::new(Notify::new()),
             provider_push_notify: Arc::new(Notify::new()),
+            search_reindex_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
             attachment_prefetch: Default::default(),
@@ -3201,6 +3209,7 @@ impl AppState {
             runtime_tasks,
             draft_sync_notify: Arc::new(Notify::new()),
             provider_push_notify: Arc::new(Notify::new()),
+            search_reindex_notify: Arc::new(Notify::new()),
             admin_blocking,
             config_write: Default::default(),
             attachment_prefetch: Default::default(),
@@ -3366,6 +3375,7 @@ impl AppState {
                 runtime_tasks,
                 draft_sync_notify: Arc::new(Notify::new()),
                 provider_push_notify: Arc::new(Notify::new()),
+                search_reindex_notify: Arc::new(Notify::new()),
                 admin_blocking,
                 config_write: Default::default(),
                 attachment_prefetch: Default::default(),

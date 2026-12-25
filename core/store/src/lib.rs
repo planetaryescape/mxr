@@ -226,7 +226,7 @@ pub use owed_replies::OwedReplyRow;
 pub use people::{NamedCorrespondent, PersonFacts, PersonLink, PersonMerge};
 pub use places::PlaceMessage;
 pub use pool::Store;
-pub use provider_push::{ProviderPush, QueuedPush};
+pub use provider_push::{ProviderPush, PushEnd, QueuedPush, StuckPushes};
 pub use reading::{
     HighlightEdit, MarginaliaHighlightIn, MarginaliaMirror, ReadingArticleRow,
     ReadingEngagementReport, ReadingHighlightRow, ReadingItemRow, ReadingMarginaliaRow,
@@ -249,6 +249,7 @@ pub use screener::{ScreenerDecision, ScreenerDisposition, ScreenerQueueEntry};
 pub use search_fts_fallback::{
     AddressOrWords, FtsClause, FtsColumns, FtsFallbackHit, FtsFallbackPage, FtsFallbackQuery,
 };
+pub use search_reindex_pending::ReindexMark;
 pub use semantic::{SemanticBackfillCursor, SemanticBackfillPage, SemanticIndexRow};
 pub use send_time::{SendTimeBucket, SendTimeConfidence, SendTimeRecommendation};
 pub use sender_history::{SenderHistory, SENDER_HISTORY_SUBJECTS};

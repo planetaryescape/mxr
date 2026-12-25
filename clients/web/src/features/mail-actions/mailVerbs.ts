@@ -15,14 +15,14 @@ import { isWaitingOn } from "@/features/desk/deskLater";
 import { mxr } from "@/api/client";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import type { ScopeController } from "@/lib/keys/controllers";
-import { parseAddress, plural } from "@/lib/format";
+import { plural } from "@/lib/format";
 import { useModals } from "@/state/modalStore";
 
 import { openMailDialog } from "./mailDialogStore";
 import { performMailAction, refuseMailActionWhileDaemonDown } from "./mailMutations";
 import type { MailMutationOutcome } from "./mailMutations";
 import type { MailAction } from "./pendingMailOps";
-import { otherPersonEmail } from "./otherPerson";
+import { otherPersonEmail, otherPersonFirstName } from "./otherPerson";
 import { ensureThread, type MailTarget } from "./target";
 
 export interface MailVerbHooks {
@@ -183,14 +183,14 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
       const target = single(hooks.getTarget(), "Make a to-do");
       const primary = target?.primary;
       if (!primary || refuseWhileDaemonDown("add a to-do")) return;
-      const who = parseAddress(primary.sender_detail ?? primary.sender);
-      const name = (who.name || who.email || "").split(/[\s@]/)[0];
-      openMailDialog({
-        kind: "todo-make",
-        messageId: primary.id,
-        suggestion: name ? `Reply to ${name}` : "",
-        subject: primary.subject || undefined,
-      });
+      void otherPersonFirstName(target).then((name) =>
+        openMailDialog({
+          kind: "todo-make",
+          messageId: primary.id,
+          suggestion: name ? `Reply to ${name}` : "",
+          subject: primary.subject || undefined,
+        }),
+      );
     },
     passToMode: () => {
       const target = single(hooks.getTarget(), "Pass to a mode");

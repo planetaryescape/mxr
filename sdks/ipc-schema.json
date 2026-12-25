@@ -13940,6 +13940,16 @@
             "$ref": "#/$defs/RailLinkData"
           },
           "type": "array"
+        },
+        "waiting_threads": {
+          "description": "Threads on the desk's Waiting lane. A client words \"Not now\" for one\nas \"bring back if nobody replies\" without reading the desk.",
+          "items": {
+            "$ref": "#/$defs/ThreadId"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
@@ -14024,6 +14034,26 @@
     "RailLinkData": {
       "description": "A page under More.",
       "properties": {
+        "account_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/AccountId",
+              "description": "The account whose queue `count` counts and the page opens."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "count": {
+          "description": "What waits on the page. Only the Screener has one: the count of\n`account_id`'s queue, the same as the desk's.",
+          "format": "int32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },

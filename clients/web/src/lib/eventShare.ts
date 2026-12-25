@@ -50,7 +50,6 @@ export class EventShare {
   }
 
   post(message: ShareMessage): void {
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin
     this.channel.postMessage(message);
   }
 

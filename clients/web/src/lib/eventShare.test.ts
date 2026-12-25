@@ -147,9 +147,11 @@ describe("one event stream for all tabs", () => {
   const openStreams = () => streams.filter((stream) => stream.open);
 
   test("seven tabs hold one connection and every tab gets every event", async () => {
-    const opened = [];
-    // oxlint-disable-next-line no-await-in-loop
-    for (let index = 0; index < 7; index += 1) opened.push(await openTab());
+    const opened: Awaited<ReturnType<typeof openTab>>[] = [];
+    await Array.from({ length: 7 }).reduce<Promise<void>>(
+      (done) => done.then(async () => void opened.push(await openTab())),
+      Promise.resolve(),
+    );
     expect(openStreams()).toHaveLength(1);
     expect(opened.map(({ tab }) => tab.getStatus().state)).toEqual(Array(7).fill("connected"));
 

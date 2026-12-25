@@ -29,6 +29,18 @@ function row(id: string, threadId: string): MessageRowView {
   };
 }
 
+async function loadAll(
+  readPage: (offset: number) => Promise<MailboxPage>,
+  offset = 0,
+): Promise<MailboxPage[]> {
+  const first = { ...(await readPage(offset)), read: 1 };
+  const next = first.mailbox.next_offset;
+  return typeof next === "number" ? [first, ...(await loadAll(readPage, next))] : [first];
+}
+
+const inOrder = <T>(items: readonly T[], run: (item: T) => Promise<void>) =>
+  items.reduce((done, item) => done.then(() => run(item)), Promise.resolve());
+
 function page(groups: MessageGroupView[], hasMore: boolean, nextOffset: number | null) {
   return {
     mailbox: {
@@ -87,18 +99,6 @@ describe("reloadPages", () => {
       return page([{ id: "all", label: "All", rows }], more, more ? offset + SIZE : null);
     };
     return { state, readPage };
-  }
-
-  async function loadAll(readPage: (offset: number) => Promise<MailboxPage>) {
-    const pages: MailboxPage[] = [];
-    let offset: number | null | undefined = 0;
-    while (typeof offset === "number") {
-      // oxlint-disable-next-line no-await-in-loop
-      const next: MailboxPage = { ...(await readPage(offset)), read: 1 };
-      pages.push(next);
-      offset = next.mailbox.next_offset;
-    }
-    return pages;
   }
 
   const shownIds = (pages: MailboxPage[]) =>
@@ -236,23 +236,22 @@ describe("reloadPages", () => {
       if (!changed && !hasOldPageInView(pages, "threads", view)) return;
       pages = await reloadPages({ pages, mode: "threads", view, changed, readPage });
     };
-    for (let step = 0; step < 60; step += 1) {
+    await inOrder([...Array(60).keys()], async (step) => {
       const at = random(state.list.length);
       const kind = random(3);
       if (kind === 0) state.list = state.list.toSpliced(at, 1 + random(4));
       else if (kind === 1) state.list = [`new${step}`, ...state.list];
       else state.list = [state.list[at]!, ...state.list.toSpliced(at, 1)];
-      // oxlint-disable-next-line no-await-in-loop
       await reload(random(shownIds(pages).length), true);
       const shown = shownIds(pages);
       expect(new Set(shown).size).toBe(shown.length);
-    }
-    for (let at = 0; at < shownIds(pages).length; at += 20) {
-      for (let pass = 0; pass < 3; pass += 1) {
-        // oxlint-disable-next-line no-await-in-loop
-        await reload(at, false);
-      }
-    }
+    });
+    const scrollFrom = async (at: number): Promise<void> => {
+      if (at >= shownIds(pages).length) return;
+      await inOrder([1, 2, 3], () => reload(at, false));
+      await scrollFrom(at + 20);
+    };
+    await scrollFrom(0);
     const shown = shownIds(pages);
     expect(shown).toEqual(state.list.slice(0, shown.length));
   });

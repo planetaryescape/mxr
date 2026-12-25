@@ -259,18 +259,19 @@ export async function reloadPages({
   pages.forEach((page, index) => {
     if (page.read === MUST_READ) wanted.add(index);
   });
-  const readThese = async (indexes: ReadonlySet<number>, at: number): Promise<MailboxPage[]> => {
-    const next: MailboxPage[] = [];
-    let offset: number | null | undefined = 0;
-    for (let index = 0; index < pages.length && typeof offset === "number"; index += 1) {
-      const page: MailboxPage = indexes.has(index)
-        ? // oxlint-disable-next-line no-await-in-loop
-          { ...(await readPage(offset)), read: at }
-        : pages[index]!;
-      next.push(page);
-      offset = page.mailbox.has_more ? page.mailbox.next_offset : undefined;
-    }
-    return next;
+  const readThese = async (
+    indexes: ReadonlySet<number>,
+    at: number,
+    before: readonly MailboxPage[] = [],
+    offset: number | null | undefined = 0,
+  ): Promise<MailboxPage[]> => {
+    const current = pages[before.length];
+    if (!current || typeof offset !== "number") return [...before];
+    const page: MailboxPage = indexes.has(before.length)
+      ? { ...(await readPage(offset)), read: at }
+      : current;
+    const nextOffset = page.mailbox.has_more ? page.mailbox.next_offset : undefined;
+    return readThese(indexes, at, [...before, page], nextOffset);
   };
   const joined = joinPages(pages, await readThese(wanted, read), wanted, mode);
   if (joined) return joined;

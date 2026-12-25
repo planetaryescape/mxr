@@ -703,9 +703,10 @@ async fn dispatch(
             account_id,
             message_ids,
             category_ids,
-        } => categories::membership_states(state, account_id.as_ref(), message_ids, category_ids)
-            .await
-            .map_err(Into::into),
+        } => {
+            categories::membership_states(state, account_id.as_ref(), message_ids, category_ids)
+                .await
+        }
         Request::CreateCategory { name } => {
             categories::create(state, name).await.map_err(Into::into)
         }
@@ -725,15 +726,16 @@ async fn dispatch(
             message_ids,
             add_category_ids,
             remove_category_ids,
-        } => Box::pin(categories::preview_membership(
-            state,
-            account_id.as_ref(),
-            message_ids,
-            add_category_ids,
-            remove_category_ids,
-        ))
-        .await
-        .map_err(Into::into),
+        } => {
+            Box::pin(categories::preview_membership(
+                state,
+                account_id.as_ref(),
+                message_ids,
+                add_category_ids,
+                remove_category_ids,
+            ))
+            .await
+        }
         Request::ApplyCategoryMembership { preview_token } => {
             Box::pin(categories::apply_membership(state, preview_token))
                 .await

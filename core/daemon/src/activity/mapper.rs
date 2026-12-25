@@ -416,16 +416,12 @@ pub fn map_request(
         Request::EnsureReplyDraft { dry_run: true, .. } => {
             skip_activity!("reply_preview", "read-only draft preview")
         }
-        Request::EnsureReplyDraft {
-            message_id,
-            dry_run: false,
-            ..
-        } => (
-            "draft.ensure_reply",
-            Some("message"),
-            Some(message_id.as_str().clone()),
-            None,
-        ),
+        Request::EnsureReplyDraft { dry_run: false, .. } => {
+            skip_activity!(
+                "reply_opened",
+                "the draft is recorded when someone writes in it"
+            )
+        }
         Request::SetReplyDraftAudience { dry_run: true, .. } => {
             skip_activity!("reply_audience_preview", "read-only draft preview")
         }
@@ -745,7 +741,7 @@ pub fn map_request(
         ),
 
         Request::UndoMutation { mutation_id } => (
-            "mail.archive",
+            "mail.undo",
             Some("mutation"),
             Some(mutation_id.clone()),
             Some(serde_json::json!({ "kind": "undo", "mutation_id": mutation_id })),

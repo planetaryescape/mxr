@@ -15245,6 +15245,13 @@
           "redacted"
         ],
         "properties": {
+          "about": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The mail that the action touched, looked up when the log is read:\n\"Lease renewal, Sam Okafor\" or \"Lease renewal, Sam Okafor and 4 more\".\nAbsent when the details were erased or the mail is gone."
+          },
           "account_id": {
             "type": [
               "string",
@@ -29314,6 +29321,13 @@
           "text": {
             "type": "string",
             "description": "One sentence that names its key."
+          },
+          "touch_text": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same tip for a touch screen: it names no key."
           }
         }
       },

@@ -113,6 +113,7 @@ mod history_text;
 mod keywords;
 mod label;
 mod mail_change;
+mod mail_names;
 mod message;
 mod message_arrivals;
 mod message_deletion;
@@ -315,6 +316,7 @@ pub(crate) fn sources_json(sources: &[mxr_core::MessageId]) -> String {
     )
     .unwrap_or_else(|_| "[]".into())
 }
+pub use mail_names::MailNameTargets;
 pub use thread_context::CounterpartyExchange;
 pub use thread_preview::ThreadPreviewRecord;
 pub use thread_summary::{thread_summary_content_hash, ThreadSummaryRecord};

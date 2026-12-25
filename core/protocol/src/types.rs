@@ -554,6 +554,11 @@ pub struct ActivityEntry {
     pub redacted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mutation_id: Option<String>,
+    /// The mail that the action touched, looked up when the log is read:
+    /// "Lease renewal, Sam Okafor" or "Lease renewal, Sam Okafor and 4 more".
+    /// Absent when the details were erased or the mail is gone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -50,13 +50,30 @@ fn role_mode(role: Role) -> i64 {
     }
 }
 
+/// All Mail leaves out Trash and Spam, by flag (`TRASH | SPAM`) or by system
+/// label, the same rule as `Envelope::is_trash_or_spam` and as search.
+macro_rules! in_all_mail {
+    () => {
+        "((m.flags & 48) = 0 AND m.id NOT IN (
+            SELECT ml.message_id FROM message_labels ml
+            JOIN labels l ON l.id = ml.label_id
+            WHERE l.kind = 'system'
+              AND (l.role IN ('trash', 'spam')
+                   OR (l.role IS NULL AND lower(l.name) IN ('trash', 'spam')))
+        ))"
+    };
+}
+
 /// Messages that belong to the role in one of the accounts (`?1` accounts,
 /// `?2` the role keys above, `?3` the mode above). A macro so the final SQL
 /// stays a literal. The stored role decides; the name is read only for a label
 /// that carries none.
 macro_rules! role_filter {
     () => {
-        "(?3 = 1 OR (?3 = 2 AND (m.flags & 2) != 0) OR (?3 = 0 AND m.id IN (
+        concat!(
+            "((?3 = 1 AND ",
+            in_all_mail!(),
+            ") OR (?3 = 2 AND (m.flags & 2) != 0) OR (?3 = 0 AND m.id IN (
             SELECT ml.message_id FROM message_labels ml
             JOIN labels l ON l.id = ml.label_id
             WHERE l.kind = 'system'
@@ -64,6 +81,7 @@ macro_rules! role_filter {
               AND (l.role IN (SELECT value FROM json_each(?2))
                    OR (l.role IS NULL AND lower(l.name) IN (SELECT value FROM json_each(?2))))
         )))"
+        )
     };
 }
 
@@ -96,10 +114,23 @@ impl super::Store {
         } else {
             "DESC"
         };
+        let kept = if role == Role::AllMail {
+            concat!(
+                "AND EXISTS (SELECT 1 FROM messages m
+                              WHERE m.thread_id = thread_role_pages.thread_id
+                                AND m.account_id = thread_role_pages.account_id
+                                AND ",
+                in_all_mail!(),
+                ")"
+            )
+        } else {
+            ""
+        };
         let sql = format!(
             "SELECT thread_id FROM thread_role_pages
               WHERE role = ?1
                 AND account_id IN (SELECT value FROM json_each(?2))
+                {kept}
               ORDER BY latest_date {direction}, thread_id {direction}
               LIMIT ?3"
         );
@@ -550,6 +581,43 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(envs.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn all_mail_leaves_out_trash_and_spam_by_flag_and_by_label() {
+        let t = two_accounts().await;
+        let trash = label(&t.store, &t.a.id, "TRASH", LabelKind::System).await;
+        let spam = label(&t.store, &t.b.id, "Spam", LabelKind::System).await;
+        let (kept, _) = message(&t.store, &t.a.id, 1, &[&t.a_inbox], None).await;
+        message(&t.store, &t.a.id, 2, &[&trash], None).await;
+        message(&t.store, &t.b.id, 3, &[&spam], None).await;
+        let (_, flagged) = message(&t.store, &t.a.id, 4, &[], None).await;
+        t.store
+            .move_to_trash(&flagged, EventSource::User)
+            .await
+            .unwrap();
+        let (half, _) = message(&t.store, &t.b.id, 5, &[&t.b_inbox], None).await;
+        message(&t.store, &t.b.id, 6, &[&spam], Some(half.clone())).await;
+        let both = [t.a.id.clone(), t.b.id.clone()];
+
+        let threads = t
+            .store
+            .list_threads_by_role(&both, Role::AllMail, 10, 0, SortOrder::DateDesc)
+            .await
+            .unwrap();
+        assert_eq!(
+            threads.iter().map(|th| th.id.clone()).collect::<Vec<_>>(),
+            vec![kept, half]
+        );
+        let envelopes = t
+            .store
+            .list_envelopes_by_role(&both, Role::AllMail, 10, 0)
+            .await
+            .unwrap();
+        assert_eq!(envelopes.len(), 2);
+        let counts = t.store.system_mailbox_counts(&both).await.unwrap();
+        let all_mail = counts.iter().find(|(role, _, _)| *role == Role::AllMail);
+        assert_eq!(all_mail.map(|(_, _, total)| *total), Some(2));
     }
 
     #[tokio::test]

@@ -91,7 +91,61 @@ fn store_row_to_proto(r: &store::ActivityRow) -> ActivityEntry {
         context,
         redacted: r.redacted,
         mutation_id: None,
+        about: None,
     }
+}
+
+async fn attach_mail_names(state: &AppState, entries: &mut [ActivityEntry]) -> sqlx::Result<()> {
+    let ids_of = |kind: &str| -> Vec<String> {
+        entries
+            .iter()
+            .filter(|entry| !entry.redacted && entry.target_kind.as_deref() == Some(kind))
+            .filter_map(|entry| entry.target_id.clone())
+            .collect()
+    };
+    let names = state
+        .store
+        .mail_names(&store::MailNameTargets {
+            messages: ids_of("message"),
+            threads: ids_of("thread"),
+            drafts: ids_of("draft"),
+        })
+        .await?;
+    for entry in entries.iter_mut().filter(|entry| !entry.redacted) {
+        let Some(name) = entry.target_id.as_deref().and_then(|id| names.get(id)) else {
+            continue;
+        };
+        let touched = entry
+            .context
+            .as_ref()
+            .and_then(|context| context.get("target_ids")?.as_array())
+            .map_or(1, Vec::len);
+        entry.about = Some(match touched {
+            0 | 1 => name.clone(),
+            touched => format!("{name} and {} more", touched - 1),
+        });
+    }
+    let changed: std::collections::HashMap<String, String> = entries
+        .iter()
+        .filter(|entry| entry.target_kind.as_deref() != Some("mutation"))
+        .filter_map(|entry| {
+            Some((
+                recorded_mutation_id(entry)?.to_string(),
+                entry.about.clone()?,
+            ))
+        })
+        .collect();
+    for undo in entries
+        .iter_mut()
+        .filter(|entry| !entry.redacted && entry.target_kind.as_deref() == Some("mutation"))
+    {
+        undo.about = undo
+            .target_id
+            .as_ref()
+            .and_then(|id| changed.get(id))
+            .cloned();
+    }
+    Ok(())
 }
 
 async fn attach_live_undo(state: &AppState, entries: &mut [ActivityEntry]) -> sqlx::Result<()> {
@@ -130,6 +184,7 @@ pub(super) async fn list_activity(
         .await?;
     let mut entries: Vec<ActivityEntry> = page.rows.iter().map(store_row_to_proto).collect();
     attach_live_undo(state, &mut entries).await?;
+    attach_mail_names(state, &mut entries).await?;
     let next_cursor = page
         .next_cursor
         .map(|c| ActivityCursor { ts: c.ts, id: c.id });
@@ -821,6 +876,57 @@ mod tests {
             }
             other => panic!("wrong shape: {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn each_entry_names_its_mail_and_an_undo_names_what_it_reversed() {
+        let s = state().await;
+        let account = crate::test_fixtures::test_account();
+        s.store.insert_account(&account).await.unwrap();
+        let mut message = crate::test_fixtures::TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        message.subject = "Lease renewal".into();
+        message.from.name = Some("Sam Okafor".into());
+        s.store.upsert_envelope(&message).await.unwrap();
+        let id = message.id.as_str().clone();
+
+        let recorded = |ts, kind: &str, target: &str, context| {
+            store_row_to_proto(&store::ActivityRow {
+                id: ts,
+                ts,
+                account_id: None,
+                source: "web".into(),
+                action: "mail.archive".into(),
+                target_kind: Some(kind.into()),
+                target_id: Some(target.into()),
+                tier: store::Tier::Important.as_str().into(),
+                context_json: Some(serde_json::Value::to_string(&context)),
+                redacted: false,
+            })
+        };
+        let archived = recorded(
+            1,
+            "message",
+            &id,
+            serde_json::json!({ "target_ids": [id, "b", "c"], "mutation_id": "change-1" }),
+        );
+        let mut erased = archived.clone();
+        erased.redacted = true;
+        let undone = recorded(
+            2,
+            "mutation",
+            "change-1",
+            serde_json::json!({ "kind": "undo" }),
+        );
+        let gone = recorded(3, "message", "deleted", serde_json::json!({}));
+        let mut entries = vec![archived, erased, undone, gone];
+
+        attach_mail_names(&s, &mut entries).await.unwrap();
+
+        let about: Vec<Option<&str>> = entries.iter().map(|entry| entry.about.as_deref()).collect();
+        let named = Some("Lease renewal, Sam Okafor and 2 more");
+        assert_eq!(about, [named, None, named, None]);
     }
 
     #[tokio::test]

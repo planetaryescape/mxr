@@ -1229,6 +1229,13 @@
     },
     "ActivityEntry": {
       "properties": {
+        "about": {
+          "description": "The mail that the action touched, looked up when the log is read:\n\"Lease renewal, Sam Okafor\" or \"Lease renewal, Sam Okafor and 4 more\".\nAbsent when the details were erased or the mail is gone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "account_id": {
           "type": [
             "string",
@@ -9298,6 +9305,13 @@
         "text": {
           "description": "One sentence that names its key.",
           "type": "string"
+        },
+        "touch_text": {
+          "description": "The same tip for a touch screen: it names no key.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

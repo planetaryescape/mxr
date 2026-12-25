@@ -5862,6 +5862,7 @@ export interface components {
             ts: number;
         };
         ActivityEntry: {
+            about?: string | null;
             account_id?: string | null;
             action: string;
             context?: unknown;
@@ -9320,6 +9321,7 @@ export interface components {
             /** Format: date-time */
             seen_at?: string | null;
             text: string;
+            touch_text?: string | null;
         };
         HintSeenBody: {
             seen?: boolean;

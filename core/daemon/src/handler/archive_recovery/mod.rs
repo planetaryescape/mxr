@@ -301,6 +301,7 @@ pub(super) async fn submit(
                     "count": operation.items.len(),
                     "target_ids": operation.items.iter().map(|item| item.message_id.as_str()).collect::<Vec<_>>(),
                     "operation_id": identity.operation_id,
+                    "mutation_id": operation.mutation_id,
                     "phase": "accepted",
                 })),
             });

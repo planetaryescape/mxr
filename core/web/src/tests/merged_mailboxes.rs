@@ -248,6 +248,36 @@ fn rows(json: &serde_json::Value) -> Vec<serde_json::Value> {
 }
 
 #[tokio::test]
+async fn all_mail_never_covers_a_message_in_spam_or_trash() {
+    let temp = TempDir::new().unwrap();
+    let world = World::new();
+    let thread = ThreadId::new();
+    let mut kept = envelope(&world.imap, &thread, "Lease renewal", 30);
+    kept.label_provider_ids = vec!["INBOX".into()];
+    let mut junk = envelope(&world.imap, &thread, "Re: Lease renewal", 5);
+    junk.label_provider_ids = vec!["Junk".into()];
+    let gone_thread = ThreadId::new();
+    let mut gone = envelope(&world.gmail, &gone_thread, "Old offer", 10);
+    gone.label_provider_ids = vec!["TRASH".into()];
+    let threads = vec![
+        thread_of(&world.gmail, &[&gone]),
+        thread_of(&world.imap, &[&kept, &junk]),
+    ];
+    let (_ipc, addr) = serve_world(
+        temp.path().join("mxr.sock"),
+        &world,
+        vec![kept.clone(), junk, gone],
+        threads,
+        Vec::new(),
+    )
+    .await;
+
+    let rows = rows(&get_json(addr, "lens_kind=all_mail&view=threads").await);
+    let covered: Vec<&serde_json::Value> = rows.iter().map(|row| &row["message_ids"]).collect();
+    assert_eq!(covered, [&json!([kept.id.to_string()])]);
+}
+
+#[tokio::test]
 async fn trashing_a_sent_row_targets_only_the_sent_message_on_another_provider() {
     let temp = TempDir::new().unwrap();
     let world = World::new();

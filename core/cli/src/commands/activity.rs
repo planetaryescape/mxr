@@ -1163,6 +1163,7 @@ mod tests {
             context: None,
             redacted: false,
             mutation_id: None,
+            about: None,
         }];
         render_list_table(&entries, None);
     }
@@ -1182,6 +1183,7 @@ mod tests {
             context: None,
             redacted: false,
             mutation_id: None,
+            about: None,
         };
         let entries = vec![
             mk(0, "mail.read"),

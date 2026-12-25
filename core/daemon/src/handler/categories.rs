@@ -1,3 +1,4 @@
+use super::HandlerError;
 use crate::state::AppState;
 use mxr_core::{AccountId, CategoryId, MessageId};
 use mxr_protocol::{CategoryDeletePreview, CategoryMembershipPreview, ResponseData};
@@ -139,19 +140,21 @@ pub(crate) async fn membership_states(
     account_id: Option<&AccountId>,
     message_ids: &[MessageId],
     category_ids: &[CategoryId],
-) -> Result<ResponseData, String> {
+) -> Result<ResponseData, HandlerError> {
     if message_ids.is_empty() || message_ids.len() > MAX_PREVIEW_MESSAGES {
-        return Err(format!(
+        return Err(HandlerError::InvalidRequest(format!(
             "select between 1 and {MAX_PREVIEW_MESSAGES} messages"
-        ));
+        )));
     }
     if message_ids.iter().collect::<HashSet<_>>().len() != message_ids.len() {
-        return Err("message selection contains duplicates".into());
+        return Err(HandlerError::InvalidRequest(
+            "message selection contains duplicates".into(),
+        ));
     }
     if category_ids.len() > MAX_PREVIEW_CATEGORIES {
-        return Err(format!(
+        return Err(HandlerError::InvalidRequest(format!(
             "request at most {MAX_PREVIEW_CATEGORIES} categories"
-        ));
+        )));
     }
     Ok(ResponseData::CategoryMembershipStates {
         states: state
@@ -205,34 +208,40 @@ pub(crate) async fn preview_membership(
     message_ids: &[MessageId],
     add_category_ids: &[CategoryId],
     remove_category_ids: &[CategoryId],
-) -> Result<ResponseData, String> {
+) -> Result<ResponseData, HandlerError> {
     if message_ids.is_empty() || message_ids.len() > MAX_PREVIEW_MESSAGES {
-        return Err(format!(
+        return Err(HandlerError::InvalidRequest(format!(
             "select between 1 and {MAX_PREVIEW_MESSAGES} messages"
-        ));
+        )));
     }
     if message_ids.iter().collect::<HashSet<_>>().len() != message_ids.len() {
-        return Err("message selection contains duplicates".into());
+        return Err(HandlerError::InvalidRequest(
+            "message selection contains duplicates".into(),
+        ));
     }
     let mut category_ids = add_category_ids.to_vec();
     category_ids.extend(remove_category_ids.iter().cloned());
     if add_category_ids.iter().collect::<HashSet<_>>().len() != add_category_ids.len()
         || remove_category_ids.iter().collect::<HashSet<_>>().len() != remove_category_ids.len()
     {
-        return Err("category selection contains duplicates".into());
+        return Err(HandlerError::InvalidRequest(
+            "category selection contains duplicates".into(),
+        ));
     }
     category_ids.sort_by_key(ToString::to_string);
     category_ids.dedup();
     if category_ids.is_empty() || category_ids.len() > MAX_PREVIEW_CATEGORIES {
-        return Err(format!(
+        return Err(HandlerError::InvalidRequest(format!(
             "select between 1 and {MAX_PREVIEW_CATEGORIES} categories to change"
-        ));
+        )));
     }
     if add_category_ids
         .iter()
         .any(|id| remove_category_ids.contains(id))
     {
-        return Err("a category cannot be both added and removed".into());
+        return Err(HandlerError::InvalidRequest(
+            "a category cannot be both added and removed".into(),
+        ));
     }
     let versions = state
         .store

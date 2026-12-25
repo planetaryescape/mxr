@@ -769,7 +769,7 @@ decision, however old.
 `/sender/<email>` opens one person's page. It shows how many emails you have
 swapped, how many conversations wait for your answer, how fast you usually
 reply, open promises, and recent emails. It uses your first account. With a
-language model set up, **Recipient briefing** adds a short written summary. While
+language model set up, **Write a summary** adds a short written summary. While
 you read an email, **Sender** opens the same facts beside it.
 
 ## Deliveries page

@@ -18,15 +18,18 @@ import { toneFor, type Verb } from "./verbFeedback";
 export const UNDO_WINDOW_MS = 60_000;
 const UNDO_RUN_MS = 14 * 60_000;
 const SLOW_UNDO_MS = 500;
-export type UndoReverse = (expiresAt: number) => Promise<boolean>;
+export type UndoReverse = (expiresAt: number, toastId?: string) => Promise<boolean>;
 
 export function undoDeadline(): number {
   return Date.now() + UNDO_WINDOW_MS;
 }
 
-export async function performUndo(mutationId: string, expiresAt: number): Promise<boolean> {
+export async function performUndo(
+  mutationId: string,
+  expiresAt: number,
+  toastId = `undo-${mutationId}`,
+): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
-  const toastId = `undo-${mutationId}`;
   const slow = setTimeout(() => toast.loading("Undoing…", { id: toastId }), SLOW_UNDO_MS);
   const change = beginMailChange();
   try {
@@ -83,6 +86,7 @@ function offerRetry(
 const restores = new WeakMap<() => Promise<boolean>, RestoreLists>();
 const pendingToasts = new WeakMap<() => Promise<boolean>, string>();
 const announcedToasts = new WeakMap<() => Promise<boolean>, string>();
+const undoAsked = new WeakMap<() => Promise<boolean>, () => void>();
 let pendingSequence = 0;
 
 export interface UndoClaim {
@@ -97,9 +101,9 @@ export function claimUndo({ touchesMail = true } = {}): UndoClaim {
   });
   const run = async () => {
     useUndo.getState().retireUndo(run);
+    undoAsked.get(run)?.();
     const announced = announcedToasts.get(run);
-    if (announced)
-      toast.loading("Undoing…", { id: announced, description: undefined, action: undefined });
+    if (announced) showUndoing(announced);
     const undo = await settled;
     return undo ? undo() : false;
   };
@@ -170,8 +174,10 @@ export function announceSuccess(
 function daemonReverse(response: MutationResponse): UndoReverse | null {
   const mutationId = response.result?.mutation_id;
   const jobUndoIds = response.result?.undo_ids ?? [];
-  if (mutationId) return (expiresAt) => performUndo(mutationId, expiresAt);
-  return jobUndoIds.length > 0 ? (expiresAt) => undoAll(jobUndoIds, expiresAt) : null;
+  if (mutationId) return (expiresAt, toastId) => performUndo(mutationId, expiresAt, toastId);
+  return jobUndoIds.length > 0
+    ? (expiresAt, toastId) => undoAll(jobUndoIds, expiresAt, false, toastId)
+    : null;
 }
 
 export function keepPartialUndo(
@@ -208,15 +214,36 @@ export function registerUndo(
     if (isOpen() && refuseWhileDaemonDown("undo")) return false;
     ran = true;
     useUndo.getState().retireUndo(undo);
-    if (toastId !== undefined) toast.dismiss(toastId);
-    if (!isOpen()) return false;
+    if (!isOpen()) {
+      if (toastId !== undefined) toast.dismiss(toastId);
+      return false;
+    }
+    if (toastId !== undefined) showUndoing(toastId);
     await restore?.(isOpen);
-    return isOpen() ? reverse(expiresAt) : false;
+    try {
+      return isOpen() ? await reverse(expiresAt, toastId) : false;
+    } finally {
+      if (toastId !== undefined && isStillLoading(toastId)) toast.dismiss(toastId);
+    }
   };
   if (!claim || useUndo.getState().lastUndo === claim) {
     useUndo.getState().recordUndo(undo, mutationId, expiresAt);
   }
   return undo;
+}
+
+function showUndoing(toastId: string): void {
+  toast.loading("Undoing…", { id: toastId, description: undefined, action: undefined });
+}
+
+function isStillLoading(toastId: string): boolean {
+  return toast
+    .getToasts()
+    .some((item) => item.id === toastId && "type" in item && item.type === "loading");
+}
+
+export function onUndoAsked(claim: UndoClaim, answer: () => void): void {
+  undoAsked.set(claim.run, answer);
 }
 
 export function adoptToast(claim: UndoClaim, toastId: string): void {
@@ -270,9 +297,9 @@ export async function undoAll(
   undoIds: string[],
   expiresAt: number,
   partLost = false,
+  toastId = `undo-${undoIds.join(",")}`,
 ): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
-  const toastId = `undo-${undoIds.join(",")}`;
   if (undoIds.length > 1) toast.loading("Undoing…", { id: toastId });
   const change = beginMailChange();
   const finishBy = Date.now() + UNDO_RUN_MS;

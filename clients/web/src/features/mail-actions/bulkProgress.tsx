@@ -1,38 +1,50 @@
 import { toast } from "sonner";
 
+import { UndoLabel } from "@/components/ui/sonner";
 import { plural } from "@/lib/format";
 import { useBulkProgress, type BulkBatch } from "@/state/bulkProgressStore";
 
 export type ReportProgress = (completed: number, total: number) => void;
 
 export interface BulkProgress {
+  start: () => void;
+  undoWhenDone: () => void;
   report: ReportProgress;
   finish: () => string | null;
 }
 
 let sequence = 0;
 
-export function startBulkProgress(title: string, total: number): BulkProgress {
+export function startBulkProgress(title: string, total: number, onUndo?: () => void): BulkProgress {
   const id = (sequence += 1);
   const { toastId, batches } = useBulkProgress.getState();
   const shown = toastId ?? `bulk-${id}`;
-  const running = [...batches, { id, title, completed: 0, total }];
+  const running = [
+    ...batches,
+    { id, title, completed: 0, total, running: false, undoing: false, onUndo },
+  ];
   useBulkProgress.setState({ toastId: shown, batches: running });
   show(shown, running);
   let finished = false;
+  const change = (update: (batch: BulkBatch) => Partial<BulkBatch>) =>
+    useBulkProgress.setState((state) => ({
+      batches: state.batches.map((batch) =>
+        batch.id === id ? { ...batch, ...update(batch) } : batch,
+      ),
+    }));
   return {
+    start: () => change(() => ({ running: true })),
+    undoWhenDone: () => {
+      if (finished) return;
+      change(() => ({ undoing: true }));
+      show(shown, useBulkProgress.getState().batches);
+    },
     report: (completed, latestTotal) => {
       if (finished) return;
-      useBulkProgress.setState((state) => ({
-        batches: state.batches.map((batch) =>
-          batch.id === id
-            ? {
-                ...batch,
-                total: latestTotal,
-                completed: Math.max(batch.completed, Math.min(completed, latestTotal)),
-              }
-            : batch,
-        ),
+      change((batch) => ({
+        running: true,
+        total: latestTotal,
+        completed: Math.max(batch.completed, Math.min(completed, latestTotal)),
       }));
     },
     finish: () => {
@@ -54,10 +66,21 @@ export function startBulkProgress(title: string, total: number): BulkProgress {
 }
 
 function show(id: string, batches: readonly BulkBatch[]): void {
-  toast.loading(
-    batches.length === 1 ? batches[0]!.title : `Making ${plural(batches.length, "change")}`,
-    { id, description: <BulkMeters />, action: undefined },
-  );
+  const only = batches.length === 1 ? batches[0] : undefined;
+  const undo = only && !only.undoing ? only.onUndo : undefined;
+  toast.loading(only ? only.title : `Making ${plural(batches.length, "change")}`, {
+    id,
+    description: <BulkMeters />,
+    action: undo
+      ? {
+          label: <UndoLabel />,
+          onClick: (event) => {
+            event.preventDefault();
+            undo();
+          },
+        }
+      : undefined,
+  });
 }
 
 export function BulkMeters() {
@@ -72,7 +95,7 @@ export function BulkMeters() {
 }
 
 function BulkMeter({ batch, named }: { batch: BulkBatch; named: boolean }) {
-  const { title, completed, total } = batch;
+  const { title, completed, total, running, undoing } = batch;
   const share = total > 0 ? completed / total : 0;
   return (
     <span className="block">
@@ -91,7 +114,12 @@ function BulkMeter({ batch, named }: { batch: BulkBatch; named: boolean }) {
         />
       </span>
       <span aria-hidden className="mt-1 block tabular-nums">
-        {completed.toLocaleString()} of {total.toLocaleString()}
+        {named && !running
+          ? "Waiting for the change before it"
+          : `${completed.toLocaleString()} of ${total.toLocaleString()}`}
+      </span>
+      <span role="status" className="block">
+        {undoing ? "Undoing when this finishes" : null}
       </span>
     </span>
   );

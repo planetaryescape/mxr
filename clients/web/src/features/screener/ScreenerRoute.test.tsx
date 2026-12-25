@@ -42,7 +42,9 @@ vi.mock("sonner", () => ({
     success: vi.fn<(message: string) => void>(),
     error: vi.fn<(message: string, options?: unknown) => void>(),
     info: vi.fn<(message: string, options?: unknown) => void>(),
+    loading: vi.fn<(message: string) => void>(),
     dismiss: vi.fn<(id?: string) => void>(),
+    getToasts: vi.fn<() => { id: string }[]>(() => []),
   },
 }));
 

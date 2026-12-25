@@ -24,7 +24,9 @@ vi.mock("sonner", () => ({
     info: vi.fn<(...args: unknown[]) => void>(),
     warning: vi.fn<(...args: unknown[]) => void>(),
     error: vi.fn<(...args: unknown[]) => void>(),
+    loading: vi.fn<(...args: unknown[]) => void>(),
     dismiss: vi.fn<(...args: unknown[]) => void>(),
+    getToasts: vi.fn<() => { id: string }[]>(() => []),
   },
 }));
 const target: MailTarget = {

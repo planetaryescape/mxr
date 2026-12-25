@@ -16,6 +16,7 @@ import { claimUndo, offerUndo } from "./mailUndo";
 import { projectGroups, usePendingMailOps, type LensIdentity } from "./pendingMailOps";
 
 const UNDO_TOAST = { id: expect.stringMatching(/^undo-/) };
+const shownToastId = () => toast.info.mock.calls.at(-1)?.[1]?.id;
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void; reject: (e: Error) => void };
 function deferred<T>(): Deferred<T> {
@@ -312,7 +313,7 @@ describe("performMailAction", () => {
     runLatestUndo();
 
     await vi.waitFor(() =>
-      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Undone", UNDO_TOAST),
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Undone", { id: shownToastId() }),
     );
     expect(api.undoMutation.mock.calls.map(([id]) => id)).toEqual(["job-c", "job-b", "job-a"]);
   });
@@ -515,7 +516,9 @@ describe("undo", () => {
     const [, options] = toast.info.mock.calls.at(-1)!;
     options?.action?.onClick();
 
-    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Undone", UNDO_TOAST));
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Undone", { id: shownToastId() }),
+    );
     expect(api.undoMutation).toHaveBeenCalledWith("mut-9", expect.any(Number));
     await vi.waitFor(() => expect(qc.getQueryState(SEARCH_KEY)?.isInvalidated).toBe(true));
     expect(useUndo.getState().lastMutationId).toBeNull();
@@ -556,7 +559,9 @@ describe("undo", () => {
       expect(api.undoMutation).toHaveBeenCalledWith("mut-early", expect.any(Number)),
     );
     await done;
-    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Undone", UNDO_TOAST));
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Undone", { id: shownToastId() }),
+    );
     expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);
     expect(useUndo.getState().lastUndo).toBeNull();
   });
@@ -583,7 +588,9 @@ describe("undo", () => {
     daemon.down = false;
     vi.setSystemTime(Date.now() + 59_999);
     expect(runLatestUndo()).toBe("mail");
-    await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Undone", UNDO_TOAST));
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Undone", { id: shownToastId() }),
+    );
     expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith("mut-offline", expect.any(Number));
     expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);
     expect(useUndo.getState().lastUndo).toBeNull();

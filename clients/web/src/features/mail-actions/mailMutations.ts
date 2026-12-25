@@ -15,6 +15,7 @@ import {
   announceSuccess,
   claimUndo,
   keepPartialUndo,
+  onUndoAsked,
   successMessage,
 } from "./mailUndo";
 import { announceFailure, assertCompleted, failedResponse } from "./mutationFailure";
@@ -62,8 +63,13 @@ export async function performMailAction(
   const large = ids.length >= JOB_THRESHOLD;
   const progress =
     claim && large
-      ? startBulkProgress(progressTitle(action, ids.length, options.payload), ids.length)
+      ? startBulkProgress(
+          progressTitle(action, ids.length, options.payload),
+          ids.length,
+          () => void claim.run(),
+        )
       : null;
+  if (claim && progress) onUndoAsked(claim, progress.undoWhenDone);
   const finishProgress = () => {
     const toastId = progress?.finish();
     if (claim && toastId) adoptToast(claim, toastId);
@@ -81,9 +87,10 @@ export async function performMailAction(
     const response =
       action !== "archive" && command && large
         ? await runAsJob(command, progress?.report)
-        : await requestCoordinator.enqueueMutation(() =>
-            runAction(action, ids, options, progress?.report),
-          );
+        : await requestCoordinator.enqueueMutation(() => {
+            progress?.start();
+            return runAction(action, ids, options, progress?.report);
+          });
     finishProgress();
     assertCompleted(response, ids.length);
     if (claim)

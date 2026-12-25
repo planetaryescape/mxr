@@ -156,7 +156,7 @@ Small sets and relevance scoring use Tantivy’s `TermSetQuery`. The [comparison
 **Where**: core/semantic/src/lib.rs (`SemanticEngine`, `start_index_build`, `begin_reindex`), service.rs.
 
 ### Settings and new mail do not wait for an embedding batch
-**Chosen**: While the worker embeds a batch, it keeps receiving commands. `ApplyConfig` and `EnqueueIngest` cannot fail, so it answers them at once and runs them in order after the batch. Every other command still waits for its result. Saving an account applies the semantic settings, so it no longer waits for a batch. Embedding also runs on the CPU only.
+**Chosen**: While the worker embeds a batch, it keeps receiving commands. `ApplyConfig` and `EnqueueIngest` cannot fail, so it answers them at once and runs them in order after the batch. Every other command still waits for its result. It holds at most 256 commands, and it accepts nothing after a shutdown request, so mail sent after that request gets an error, not a false success. Saving an account applies the semantic settings, so it no longer waits for a batch. Embedding also runs on the CPU only.
 **Rejected**: The embedding library's automatic device choice. On an M3 Max with 200 messages and 600 chunks it took 225 s and left the process at 7,873 MB; the CPU took 222 s and left it at 655 MB (24 December 2026, one run each on a busy Mac).
 **Where**: `core/semantic/src/service.rs`, `run_while_accepting`, `acknowledge_infallible`; `core/semantic/src/lib.rs`, `ensure_model`.
 

@@ -2788,8 +2788,15 @@ mod tests {
         worker.await.unwrap();
     }
 
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn config_and_new_mail_are_accepted_while_a_batch_is_embedding() {
+    struct HeldBatch {
+        handle: SemanticServiceHandle,
+        worker: tokio::task::JoinHandle<()>,
+        waiting_id: MessageId,
+        release: std::sync::mpsc::Sender<()>,
+        _data_dir: tempfile::TempDir,
+    }
+
+    async fn worker_holding_a_batch() -> HeldBatch {
         let store = Arc::new(Store::in_memory().await.unwrap());
         let account = test_account();
         store.insert_account(&account).await.unwrap();
@@ -2800,7 +2807,7 @@ mod tests {
         let (handle, worker) =
             SemanticServiceHandle::start(engine, Arc::new(tokio::sync::Semaphore::new(4)));
         let (started_tx, started_rx) = std::sync::mpsc::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+        let (release, release_rx) = std::sync::mpsc::channel::<()>();
         let release_rx = std::sync::Mutex::new(release_rx);
         handle
             .set_test_embedder(move |_profile, texts: &[String]| {
@@ -2815,25 +2822,80 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
+        HeldBatch {
+            handle,
+            worker,
+            waiting_id: ids[1].clone(),
+            release,
+            _data_dir: data_dir,
+        }
+    }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn config_and_new_mail_are_accepted_while_a_batch_is_embedding() {
+        let held = worker_holding_a_batch().await;
+        let handle = held.handle;
         let disabled = SemanticConfig {
             enabled: false,
             ..SemanticConfig::default()
         };
         let accepted = tokio::time::timeout(Duration::from_secs(5), async {
-            handle.enqueue_ingest_messages(&ids[1..]).await.unwrap();
+            handle
+                .enqueue_ingest_messages(std::slice::from_ref(&held.waiting_id))
+                .await
+                .unwrap();
             handle.apply_config(disabled).await.unwrap();
         })
         .await;
-        drop(release_tx);
+        let queued = handle.runtime_metrics().unwrap().queue_depth;
+        drop(held.release);
 
         assert!(
             accepted.is_ok(),
             "new mail and settings waited for the embedding batch"
         );
+        assert_eq!(queued, 1, "accepted mail is missing from the queue count");
         assert!(!handle.status_snapshot().await.unwrap().enabled);
         handle.request_shutdown().await.unwrap();
-        worker.await.unwrap();
+        held.worker.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn mail_sent_after_a_shutdown_request_is_refused_not_lost() {
+        let held = worker_holding_a_batch().await;
+        let handle = held.handle;
+        let wait = Duration::from_millis(200);
+        let mut stopping = Box::pin(handle.request_shutdown());
+        assert!(tokio::time::timeout(wait, &mut stopping).await.is_err());
+        let mut late =
+            Box::pin(handle.enqueue_ingest_messages(std::slice::from_ref(&held.waiting_id)));
+        let answered_early = tokio::time::timeout(wait, &mut late).await.is_ok();
+        drop(held.release);
+
+        assert!(!answered_early, "mail was accepted after the shutdown");
+        stopping.await.unwrap();
+        assert!(late.await.is_err());
+        held.worker.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_full_backlog_makes_new_mail_wait_for_the_batch() {
+        let held = worker_holding_a_batch().await;
+        let handle = held.handle;
+        let message = std::slice::from_ref(&held.waiting_id);
+        for _ in 0..service::MAX_DEFERRED_COMMANDS {
+            handle.enqueue_ingest_messages(message).await.unwrap();
+        }
+        let mut next = Box::pin(handle.enqueue_ingest_messages(message));
+        let answered_early = tokio::time::timeout(Duration::from_millis(200), &mut next)
+            .await
+            .is_ok();
+        drop(held.release);
+
+        assert!(!answered_early, "the backlog has no limit");
+        next.await.unwrap();
+        handle.request_shutdown().await.unwrap();
+        held.worker.await.unwrap();
     }
 
     /// A daemon that stops mid-pass leaves `Indexing` in the row; the next

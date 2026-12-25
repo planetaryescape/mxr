@@ -134,6 +134,8 @@ fn pass_busy_error(active: PassRequest, requested: PassRequest) -> anyhow::Error
 /// each iteration short enough to stay responsive to commands.
 const INGEST_BATCH_MESSAGES: usize = 64;
 
+pub(crate) const MAX_DEFERRED_COMMANDS: usize = 256;
+
 const DEFAULT_BACKFILL_LIMIT: u32 = 10_000;
 
 /// Fans one pass outcome out to every caller waiting on it.
@@ -201,7 +203,8 @@ impl SemanticServiceHandle {
                         let _bg_permit = background_db.acquire().await;
                         engine.index_job_step(&mut active.job).await
                     };
-                    let step = run_while_accepting(work, &mut rx, &mut deferred).await;
+                    let step =
+                        run_while_accepting(work, &mut rx, &mut deferred, &worker_metrics).await;
                     publish_runtime_metrics(&engine, &worker_metrics);
                     Some(step)
                 } else {
@@ -253,7 +256,8 @@ impl SemanticServiceHandle {
                         let _bg_permit = background_db.acquire().await;
                         engine.ingest_messages(&message_ids).await
                     };
-                    let result = run_while_accepting(work, &mut rx, &mut deferred).await;
+                    let result =
+                        run_while_accepting(work, &mut rx, &mut deferred, &worker_metrics).await;
                     publish_runtime_metrics(&engine, &worker_metrics);
                     if let Ok(mut metrics) = worker_metrics.lock() {
                         metrics.queue_depth = pending.len() as u32;
@@ -530,18 +534,26 @@ async fn run_while_accepting<F: Future>(
     work: F,
     rx: &mut mpsc::Receiver<SemanticCommand>,
     deferred: &mut VecDeque<SemanticCommand>,
+    runtime_metrics: &Mutex<SemanticRuntimeMetrics>,
 ) -> F::Output {
     tokio::pin!(work);
     loop {
+        let accepting = deferred.len() < MAX_DEFERRED_COMMANDS
+            && !matches!(deferred.back(), Some(SemanticCommand::Shutdown { .. }));
         tokio::select! {
             biased;
             output = &mut work => return output,
-            Some(command) = rx.recv() => deferred.push_back(acknowledge_infallible(command)),
+            Some(command) = rx.recv(), if accepting => {
+                deferred.push_back(acknowledge_infallible(command, runtime_metrics));
+            }
         }
     }
 }
 
-fn acknowledge_infallible(command: SemanticCommand) -> SemanticCommand {
+fn acknowledge_infallible(
+    command: SemanticCommand,
+    runtime_metrics: &Mutex<SemanticRuntimeMetrics>,
+) -> SemanticCommand {
     match command {
         SemanticCommand::ApplyConfig { config, resp } => {
             let _ = resp.send(Ok(()));
@@ -551,6 +563,9 @@ fn acknowledge_infallible(command: SemanticCommand) -> SemanticCommand {
             }
         }
         SemanticCommand::EnqueueIngest { message_ids, resp } => {
+            if let Ok(mut metrics) = runtime_metrics.lock() {
+                metrics.queue_depth += message_ids.len() as u32;
+            }
             let _ = resp.send(Ok(()));
             SemanticCommand::EnqueueIngest {
                 message_ids,

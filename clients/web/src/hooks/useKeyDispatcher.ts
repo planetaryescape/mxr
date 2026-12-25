@@ -3,6 +3,9 @@ import { useEffect } from "react";
 import { useComposeUi } from "@/features/compose/composeUiStore";
 import { useMailDialogs } from "@/features/mail-actions/mailDialogStore";
 import { getRegistry, snapshotActionContext } from "@/lib/actions";
+import { isBoundKey } from "@/lib/actions/definition";
+import { bootActionCatalog, isKeyCatalogLoaded } from "@/lib/actions/servedKeymap";
+import { isMacPlatform } from "@/lib/keys/chord";
 import { installKeyDispatcher } from "@/lib/keys/dispatcher";
 import { useKeyScope } from "@/state/keyScopeStore";
 import { useKeymapStore } from "@/state/keymapStore";
@@ -31,6 +34,11 @@ export function useKeyDispatcher(): void {
             .showMoved((action.shortLabel ?? action.label).replace(/…$/, ""), key),
         isSuspended: shortcutsSuspended,
         singleKeysOff: () => !useKeymapStore.getState().singleKeys,
+        early: {
+          ready: isKeyCatalogLoaded,
+          load: bootActionCatalog,
+          isBound: (token) => isBoundKey(token, isMacPlatform()),
+        },
       }),
     [],
   );

@@ -23,7 +23,7 @@ export function isPageCodeError(error: unknown): boolean {
   return error instanceof Error && error.name === "PageCodeError";
 }
 
-const whenIdle = (run: () => void) =>
+export const whenIdle = (run: () => void) =>
   typeof window.requestIdleCallback === "function"
     ? window.requestIdleCallback(run, { timeout: 5_000 })
     : window.setTimeout(run, 50);

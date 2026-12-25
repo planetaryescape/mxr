@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -75,12 +75,16 @@ import {
   stepTopic,
   topicsLeft,
 } from "./messagesView";
-import { PersonPane } from "./PersonPane";
 import { useGotIt } from "./useGotIt";
 import { ModeFrame } from "@/components/ModeFrame";
 import { FramePanesContext, PageFrame } from "@/components/PageFrame";
 import { listMotions } from "@/features/modes/listMotions";
 import { useKeymapVersion } from "@/state/keymapStore";
+import { lazyNamed, loader } from "@/lib/lazyNamed";
+import { whenIdle } from "@/lib/pageCode";
+
+export const loadPersonPane = loader(() => import("./PersonPane"));
+const PersonPane = lazyNamed(loadPersonPane, "PersonPane");
 
 const MESSAGES_SPLIT_QUERY = "(min-width: 768px)";
 const PEOPLE_PANE_SIZE = {
@@ -106,6 +110,7 @@ export function MessagesRoute({
 }) {
   const navigate = useNavigate();
   const messages = useMessagesQuery(filterOf(search));
+  useEffect(() => void whenIdle(() => void loadPersonPane().catch(() => undefined)), []);
   useShortcutScope("messages-filters");
   useScopeController("messages-filters", {
     cycleFilter: () => {
@@ -933,61 +938,63 @@ function MessagesBody({
           >
             {page ? (
               <div className="reader-arrive flex min-h-0 min-w-0 flex-1">
-                <PersonPane
-                  page={page}
-                  topic={topic}
-                  asSent={asSent}
-                  replyAll={replyAll}
-                  left={left}
-                  hidden={excludedDone}
-                  arrival={arrival?.person === selectedId ? arrival : null}
-                  loading={person.isPlaceholderData}
-                  pending={gotIt.pending}
-                  ackLoading={gotIt.loading}
-                  onBack={clearSelection}
-                  onTopic={(thread) => {
-                    topicsHint.dismiss();
-                    if (selectedId) select(selectedId, { topic: thread });
-                  }}
-                  onToggleAsSent={(id) => setAsSent((open) => (open === id ? null : id))}
-                  onReplyAllChange={setReplyAllOverride}
-                  onReply={() => openReply(replyAll)}
-                  onGotIt={startGotIt}
-                  onGotItFocus={() => setGotItNeeded(true)}
-                  topicsHint={
-                    topicsHint.hint ? (
-                      <AnchoredHint hint={topicsHint.hint} onDismiss={topicsHint.dismiss} />
-                    ) : undefined
-                  }
-                  gotItHint={
-                    gotItHint.hint ? (
-                      <AnchoredHint hint={gotItHint.hint} onDismiss={gotItHint.dismiss} />
-                    ) : undefined
-                  }
-                  onUndoGotIt={gotIt.undo}
-                  onDone={() => done("pointer")}
-                  onTodo={() => void makeTodo()}
-                  onMoveToMode={() => {
-                    const theirs =
-                      conversation?.messages.findLast((message) => !message.from_me) ??
-                      conversation?.messages.at(-1);
-                    const subject =
-                      theirs && conversation
-                        ? {
-                            messageId: theirs.message_id,
-                            label: conversation.subject || "(no subject)",
-                            senderLabel: theirs.from.name || theirs.from.email,
-                            newSender: newSender
-                              ? { question: newSender, label: litRow?.title ?? "" }
-                              : undefined,
-                            here: "messages" as const,
-                          }
-                        : litRow
-                          ? unopenedSubject(litRow, newSender ?? undefined, excludedDone)
-                          : null;
-                    if (subject) openMovePicker(subject, false);
-                  }}
-                />
+                <Suspense fallback={null}>
+                  <PersonPane
+                    page={page}
+                    topic={topic}
+                    asSent={asSent}
+                    replyAll={replyAll}
+                    left={left}
+                    hidden={excludedDone}
+                    arrival={arrival?.person === selectedId ? arrival : null}
+                    loading={person.isPlaceholderData}
+                    pending={gotIt.pending}
+                    ackLoading={gotIt.loading}
+                    onBack={clearSelection}
+                    onTopic={(thread) => {
+                      topicsHint.dismiss();
+                      if (selectedId) select(selectedId, { topic: thread });
+                    }}
+                    onToggleAsSent={(id) => setAsSent((open) => (open === id ? null : id))}
+                    onReplyAllChange={setReplyAllOverride}
+                    onReply={() => openReply(replyAll)}
+                    onGotIt={startGotIt}
+                    onGotItFocus={() => setGotItNeeded(true)}
+                    topicsHint={
+                      topicsHint.hint ? (
+                        <AnchoredHint hint={topicsHint.hint} onDismiss={topicsHint.dismiss} />
+                      ) : undefined
+                    }
+                    gotItHint={
+                      gotItHint.hint ? (
+                        <AnchoredHint hint={gotItHint.hint} onDismiss={gotItHint.dismiss} />
+                      ) : undefined
+                    }
+                    onUndoGotIt={gotIt.undo}
+                    onDone={() => done("pointer")}
+                    onTodo={() => void makeTodo()}
+                    onMoveToMode={() => {
+                      const theirs =
+                        conversation?.messages.findLast((message) => !message.from_me) ??
+                        conversation?.messages.at(-1);
+                      const subject =
+                        theirs && conversation
+                          ? {
+                              messageId: theirs.message_id,
+                              label: conversation.subject || "(no subject)",
+                              senderLabel: theirs.from.name || theirs.from.email,
+                              newSender: newSender
+                                ? { question: newSender, label: litRow?.title ?? "" }
+                                : undefined,
+                              here: "messages" as const,
+                            }
+                          : litRow
+                            ? unopenedSubject(litRow, newSender ?? undefined, excludedDone)
+                            : null;
+                      if (subject) openMovePicker(subject, false);
+                    }}
+                  />
+                </Suspense>
               </div>
             ) : person.isError ? (
               <PageError

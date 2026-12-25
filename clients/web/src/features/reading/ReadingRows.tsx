@@ -78,6 +78,7 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
       onMouseDown={() => handlers.onPoint(item.item_key)}
       lead={<Newspaper aria-hidden className="size-4 shrink-0 text-text-3" strokeWidth={1.75} />}
       primary={item.title}
+      wrap="phone"
       secondary={
         item.source_filed_at ? (
           <>
@@ -111,12 +112,14 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
           <RowVerb
             keys={shownShortcut("reading.read")}
             label="read"
+            className="max-sm:hidden"
             testId="reading-read"
             onClick={() => handlers.onRead(item.item_key)}
           />
           <RowVerb
             keys={shownShortcut("reading.later")}
             label="read later"
+            short="later"
             testId="reading-later"
             onClick={() => handlers.onLater(item.item_key)}
           />
@@ -181,6 +184,7 @@ export const ReadingLinkRow = memo(function ReadingLinkRow({
       }}
       lead={<ChevronRight aria-hidden className="size-4 shrink-0 text-text-3" strokeWidth={1.75} />}
       primary={link.title}
+      wrap="phone"
       secondary={link.blurb || undefined}
       renderMain={readLink(link.item_key, handlers, link.title)}
       trail={
@@ -201,11 +205,13 @@ export const ReadingLinkRow = memo(function ReadingLinkRow({
           <RowVerb
             keys={shownShortcut("reading.read")}
             label="read"
+            className="max-sm:hidden"
             onClick={() => handlers.onRead(link.item_key)}
           />
           <RowVerb
             keys={shownShortcut("reading.later")}
             label="read later"
+            short="later"
             onClick={() => handlers.onLater(link.item_key)}
           />
         </>

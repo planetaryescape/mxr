@@ -195,7 +195,7 @@ export function PersonPane(props: PersonPaneProps) {
                   type="button"
                   data-testid="composer"
                   onClick={props.onReply}
-                  className="flex w-full items-center gap-2 rounded-none border border-rule bg-ink-lamp px-4 py-2.5 text-left text-sm text-text-2 hover:border-text-3"
+                  className="flex w-full items-center gap-2 rounded-xl border border-rule bg-ink-lamp px-4 py-2.5 text-left text-sm text-text-2 hover:border-text-3"
                 >
                   <MessageSquareReply className="size-4 shrink-0" aria-hidden />
                   {draft ? (

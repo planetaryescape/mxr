@@ -20,6 +20,8 @@ import {
 } from "@/lib/workspaceOwner";
 import { OFFLINE_HEADER } from "@/pwa/offlineReads";
 
+import { fetchWithFirstReads } from "./firstReads";
+
 export { BridgeRequestError, BridgeUnauthorizedError as UnauthorizedError } from "mxr-sdk";
 
 export class DaemonUnavailableError extends Error {
@@ -60,9 +62,19 @@ function toAppError(error: Error): Error {
   return error;
 }
 
+let leaving = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => (leaving = true));
+  window.addEventListener("pageshow", () => (leaving = false));
+}
+
+const send: typeof globalThis.fetch = (input, init) =>
+  fetchWithFirstReads(input, leaving ? { ...init, keepalive: true } : init);
+
 function connect(target: string, tracker: WorkspaceTracker): MxrClient<true> {
   return createMxrClient({
     baseUrl: target,
+    fetch: send,
     autoLocalToken: false,
     token: ({ forceRefresh }) =>
       forceRefresh ? tryLocalHandshake() : (getToken() ?? tryLocalHandshake()),

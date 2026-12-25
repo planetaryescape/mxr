@@ -1,7 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ArrivalsRoute, ARRIVAL_VIEWS, type ArrivalView } from "@/features/arrivals/ArrivalsRoute";
-import { ARRIVAL_BUCKETS, type ArrivalBucket } from "@/features/arrivals/types";
+import { ArrivalsRoute } from "@/features/arrivals/ArrivalsRoute";
+import {
+  ARRIVAL_BUCKETS,
+  ARRIVAL_VIEWS,
+  type ArrivalBucket,
+  type ArrivalView,
+} from "@/features/arrivals/types";
 import { optionalEnum, optionalString } from "@/lib/searchParams";
 
 interface ArrivalsSearch {

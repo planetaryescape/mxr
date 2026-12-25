@@ -191,6 +191,15 @@ export function isOverlayKey(action: Pick<DefinedAction, "scopes">): boolean {
   return scopes.length > 0 && scopes.every((scope) => !isScope(scope));
 }
 
+export function isBoundKey(token: string, mac: boolean): boolean {
+  for (const action of indexActions.values()) {
+    if (isOverlayKey(action)) continue;
+    const keys = mac ? [...(action.keys ?? []), ...(action.mac_keys ?? [])] : (action.keys ?? []);
+    if (keys.some((key) => key === token || key.startsWith(`${token} `))) return true;
+  }
+  return false;
+}
+
 export function definedOverlayKeys(id: string, mac: boolean): string[] {
   const action = indexActions.get(id);
   if (!action?.keys?.length) {

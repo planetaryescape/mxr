@@ -3,16 +3,13 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Bookmark,
-  BookOpenText,
   Check,
   ExternalLink,
-  FileText,
   Highlighter,
   Loader2,
   MailX,
-  Shuffle,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Segmented } from "@/components/Segmented";
@@ -52,9 +49,9 @@ import {
 import { HighlightToolbar, NoteComposer } from "./HighlightToolbar";
 import { ReaderArticle, useReaderHtml } from "./ReaderArticle";
 import { PARAGRAPH_ATTRIBUTE, paragraphAtTop, selectionParagraph } from "./paragraphAnchor";
+import { ReaderMore } from "./ReaderMore";
 import { ReaderSettingsMenu } from "./ReaderSettingsMenu";
 import { readingRootProps, useAppTheme } from "./readerAppearance";
-import { ReadingUnsubscribeDialog } from "./ReadingDialogs";
 import {
   editionEntries,
   READING_LIST_SEARCH,
@@ -83,6 +80,10 @@ import { OtherAccountLine } from "@/features/thread/OtherAccountLine";
 
 import type { ReadingEdition } from "./api";
 import { useKeymapVersion } from "@/state/keymapStore";
+import { lazyNamed, loader } from "@/lib/lazyNamed";
+
+const loadDialogs = loader(() => import("./ReadingDialogs"));
+const ReadingUnsubscribeDialog = lazyNamed(loadDialogs, "ReadingUnsubscribeDialog");
 
 const REPORT_EVERY_MS = 10_000;
 const FITS_READ_AFTER_MS = 8_000;
@@ -352,8 +353,6 @@ function Reader({ detail }: { detail: ReadingDetail }) {
             </span>
           )}
           <ReaderSettingsMenu />
-          {/* The reading keys keep their words; the rarer verbs are icons named
-              in their tooltip, so the bar fits the reading column. */}
           <span className="ml-auto flex flex-wrap items-center gap-1">
             <ToolButton
               label="Read later"
@@ -383,35 +382,21 @@ function Reader({ detail }: { detail: ReadingDetail }) {
               icon={Highlighter}
               onClick={highlight}
             />
-            <ToolButton
-              label={original ? "Cleaned" : "Original"}
-              keys={shownShortcut("reading.reader-original")}
-              iconOnly
-              icon={FileText}
-              hint={original ? "Back to the cleaned layout" : "Show the sender's layout"}
-              onClick={toggleOriginal}
-            />
-            <ToolButton
-              testId="reader-marginalia"
-              label={sentTo ? "In Marginalia" : "Marginalia"}
-              keys={shownShortcut("reading.reader-marginalia")}
-              iconOnly
-              icon={BookOpenText}
-              hint={
-                sentTo
-                  ? "Open it in Marginalia"
-                  : "Send it to Marginalia and open it there: its text goes to Marginalia"
-              }
-              onClick={openMarginalia}
-            />
-            <ToolButton
-              testId="reader-move-mode"
-              label="Move"
-              keys={shownShortcut("modes.move")}
-              iconOnly
-              icon={Shuffle}
-              hint="Move email or sender to another mode"
-              onClick={() =>
+            <span className="contents max-sm:hidden">
+              <ToolButton
+                testId="reader-unsubscribe"
+                label="Unsubscribe"
+                keys={shownShortcut("reading.reader-unsubscribe")}
+                icon={MailX}
+                onClick={() => setUnsubscribing(true)}
+              />
+            </span>
+            <ReaderMore
+              original={original}
+              sentTo={Boolean(sentTo)}
+              onOriginal={toggleOriginal}
+              onMarginalia={openMarginalia}
+              onMove={() =>
                 openMovePicker({
                   messageId: item.message_id,
                   label: item.title || "(no subject)",
@@ -419,13 +404,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
                   here: "reading",
                 })
               }
-            />
-            <ToolButton
-              testId="reader-unsubscribe"
-              label="Unsubscribe"
-              keys={shownShortcut("reading.reader-unsubscribe")}
-              icon={MailX}
-              onClick={() => setUnsubscribing(true)}
+              onUnsubscribe={() => setUnsubscribing(true)}
             />
           </span>
         </ReaderToolbar>
@@ -567,7 +546,9 @@ function Reader({ detail }: { detail: ReadingDetail }) {
         )}
       </div>
       {unsubscribing ? (
-        <ReadingUnsubscribeDialog source={source} onClose={() => setUnsubscribing(false)} />
+        <Suspense fallback={null}>
+          <ReadingUnsubscribeDialog source={source} onClose={() => setUnsubscribing(false)} />
+        </Suspense>
       ) : null}
     </div>
   );

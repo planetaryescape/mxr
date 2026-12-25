@@ -5,7 +5,7 @@ import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { READING_KEEP, READING_LATER, readingNotNow } from "@/features/mail-actions/notNow";
 import { Link, Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { Bookmark } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { PageEmpty, PageError } from "@/components/PageParts";
@@ -43,7 +43,6 @@ import {
   type ReadingItem,
   type ReadingSource,
 } from "./api";
-import { LetGoAllDialog, ReadingUnsubscribeDialog } from "./ReadingDialogs";
 import { ReadingIssueRow, ReadingLinkRow, type RowHandlers } from "./ReadingRows";
 import {
   editionEntries,
@@ -67,6 +66,11 @@ import { PageFrame } from "@/components/PageFrame";
 import { SectionHeading } from "@/components/SectionHeading";
 import { listMotions } from "@/features/modes/listMotions";
 import { useKeymapVersion } from "@/state/keymapStore";
+import { lazyNamed, loader } from "@/lib/lazyNamed";
+
+const loadDialogs = loader(() => import("./ReadingDialogs"));
+const ReadingUnsubscribeDialog = lazyNamed(loadDialogs, "ReadingUnsubscribeDialog");
+const LetGoAllDialog = lazyNamed(loadDialogs, "LetGoAllDialog");
 
 export const EDITION_KEY = (scope: string) => [...READING_KEY, "edition", scope] as const;
 
@@ -163,16 +167,18 @@ function Edition({ status, view }: { status: ReturnType<typeof useEdition>; view
           finished={finished}
         />
       ) : null}
-      {dialog?.kind === "unsubscribe" ? (
-        <ReadingUnsubscribeDialog source={dialog.source} onClose={() => setDialog(null)} />
-      ) : null}
-      {dialog?.kind === "let-go-all" ? (
-        <LetGoAllDialog
-          threadIds={dialog.threadIds}
-          titles={dialog.titles}
-          onClose={() => setDialog(null)}
-        />
-      ) : null}
+      <Suspense fallback={null}>
+        {dialog?.kind === "unsubscribe" ? (
+          <ReadingUnsubscribeDialog source={dialog.source} onClose={() => setDialog(null)} />
+        ) : null}
+        {dialog?.kind === "let-go-all" ? (
+          <LetGoAllDialog
+            threadIds={dialog.threadIds}
+            titles={dialog.titles}
+            onClose={() => setDialog(null)}
+          />
+        ) : null}
+      </Suspense>
     </>
   );
 }
@@ -315,6 +321,7 @@ function Bands({
   });
   const linkHint = useHint("reading", "reading.link", {
     ready: onEdition && current?.kind === "link",
+    at: current?.key,
   });
   const closeHint = useActiveHintDismiss();
 
@@ -646,9 +653,7 @@ function Bands({
                         via={via.current}
                         handlers={handlers}
                         hint={
-                          linkHint.hint &&
-                          current?.kind === "link" &&
-                          current.key === link.item_key ? (
+                          linkHint.hint && linkHint.at === link.item_key ? (
                             <AnchoredHint hint={linkHint.hint} onDismiss={linkHint.dismiss} />
                           ) : undefined
                         }

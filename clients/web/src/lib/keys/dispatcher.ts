@@ -7,6 +7,7 @@ import { isMacPlatform, tokenFromEvent, type KeyToken } from "./chord";
 import { isCharacterKey } from "@/state/keymapStore";
 
 import { isComposingKey } from "./composition";
+import { keepEarlyKeys, mayRunLate, type EarlyKeys } from "./earlyKeys";
 import { focusActivePane } from "./focusPane";
 
 export const SEQUENCE_TIMEOUT_MS = 4000;
@@ -56,6 +57,7 @@ export interface DispatcherOptions {
   onMoved?: (action: Action, key: string | null) => void;
   isSuspended?: () => boolean;
   singleKeysOff?: () => boolean;
+  early?: EarlyKeys;
   mac?: boolean;
 }
 
@@ -76,6 +78,8 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   let buffer: KeyToken[] = [];
   let timer: ReturnType<typeof setTimeout> | null = null;
   let deferred: (() => void) | null = null;
+  const early = options.early;
+  const keeper = early ? keepEarlyKeys(early) : null;
 
   const setPending = (tokens: KeyToken[]) => {
     buffer = tokens;
@@ -90,6 +94,10 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   };
 
   const fire = (binding: Binding, ctx: ActionContext) => {
+    if (keeper?.isReplaying() && !mayRunLate(binding.action)) {
+      keeper.drop();
+      return;
+    }
     if (binding.moved) {
       options.onMoved?.(binding.action, binding.movedTo ?? binding.action.shortcut ?? null);
     } else {
@@ -136,6 +144,10 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       return;
     }
     if (buffer.length === 0 && options.singleKeysOff?.() && isCharacterKey(token)) return;
+    if (early && !early.ready()) {
+      if (!EDITING_CHORDS.has(token) && !BROWSER_RESERVED.has(token)) keeper?.keep(event, token);
+      return;
+    }
 
     const ctx = options.context();
     const scopes = ctx.scopes;
@@ -194,13 +206,18 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   const onFocusIn = (event: FocusEvent) => {
     if (ownsKeyboard(event.target)) clear();
   };
+  const onPointerDown = () => {
+    keeper?.drop();
+    clear();
+  };
   target.addEventListener("focusin", onFocusIn);
-  target.addEventListener("pointerdown", clear);
+  target.addEventListener("pointerdown", onPointerDown);
   target.addEventListener("blur", clear);
   return () => {
+    keeper?.drop();
     target.removeEventListener("keydown", onKeyDown);
     target.removeEventListener("focusin", onFocusIn);
-    target.removeEventListener("pointerdown", clear);
+    target.removeEventListener("pointerdown", onPointerDown);
     target.removeEventListener("blur", clear);
     clear();
   };

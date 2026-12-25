@@ -159,3 +159,6 @@ export function isMode(bucket: ArrivalBucket): bucket is ModeId {
 }
 
 export const SENDER_MODES: readonly ModeId[] = ["messages", "updates", "reading"];
+
+export const ARRIVAL_VIEWS = ["visit", "today", "week", "not_sure", "corrections"] as const;
+export type ArrivalView = (typeof ARRIVAL_VIEWS)[number];

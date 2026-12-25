@@ -17,6 +17,11 @@ Paths are relative to the repository root.
 **Rejected**: Command+Shift+M. It is "Move to" in Mail and "switch profile" in Chrome, and a global shortcut would steal it from every app.
 **Where**: `clients/desktop/src-tauri/src/shortcut.rs`, `default_shortcut`, `chosen`
 
+### The desktop shell gives the keyboard back to the page after a window style change
+**Chosen**: On macOS, `tao` gives the keyboard to its own empty view each time the window style changes: when the title bar changes, and when the window leaves full screen. No shortcut then works until you click in the page. The shell hands the keyboard back on the main dispatch queue, because `tao` queues the full screen change there first.
+**Rejected**: Focusing the page straight from the resize event, which runs before the queued style change and is undone by it.
+**Where**: `clients/desktop/src-tauri/src/native.rs`, `focus_page`
+
 ### Desktop never logs the web URL or stderr from `mxr web`
 **Chosen**: stderr can carry the one-time URL, so it is dropped and never logged.
 **Rejected**: Logging it for diagnosis.
@@ -258,6 +263,11 @@ The recovery button lives in the top bar, above the area used for toasts. The di
 **Chosen**: Cache only the read URL, never bearer-token headers, only reads needed to reopen a conversation (never auth, drafts or actions). A token change deletes cached reads directly because the page may have no worker yet. A read finishing after sign-out cannot recreate the private cache. Old HTML is not kept per URL because hashed assets may be gone; offline navigations return the current precached shell.
 **Rejected**: Caching per-URL HTML; keeping reads across accounts.
 **Where**: `clients/web/src/pwa/service-worker.ts`; `pwa/offlineReads.ts`
+
+### The Mac app takes a page update by itself until you touch the page
+**Chosen**: When the page finds a newer copy of itself, the Mac app loads it at once if nobody has pressed a key, clicked or scrolled since the page opened. After that it asks, because a reload loses what you were doing. A browser always asks, because an update reloads every open tab and another tab may hold a half-written reply.
+**Rejected**: Asking every time, which made people press Update again right after they updated the Mac app; updating without a question in browsers.
+**Where**: `clients/web/src/pwa/offerUpdate.ts`
 
 ### Remote bridge links need explicit consent and never carry the local token
 **Chosen**: A `#remote=` fragment on any page may only point the app at another bridge after the user consents; a remote link brings its own token or none.

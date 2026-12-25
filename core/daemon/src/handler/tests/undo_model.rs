@@ -10,13 +10,22 @@ use tokio::sync::Notify;
 
 type Labels = BTreeSet<String>;
 
+const BESIDE: &str = "-beside";
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Answer {
     Good,
     Refused,
+    RefusedOnce,
     NotReached,
     Lost,
     DaemonStops { after_the_change: bool },
+}
+
+impl Answer {
+    fn refuses(self) -> bool {
+        matches!(self, Self::Refused | Self::RefusedOnce)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,15 +58,27 @@ struct Mail {
     starred: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Folders,
+    InPlace,
+    InGroups,
+}
+
 struct Server {
     account: AccountId,
     in_place: bool,
+    in_groups: bool,
     mail: StdMutex<Vec<Mail>>,
     thread: StdMutex<String>,
     known: StdMutex<Vec<String>>,
     next_uid: AtomicUsize,
     answer: StdMutex<Answer>,
     daemon_stops: Notify,
+}
+
+fn beside(name: &str) -> String {
+    format!("{name}{BESIDE}")
 }
 
 fn labels(names: &[&str]) -> Labels {
@@ -100,7 +121,11 @@ impl Server {
     }
 
     fn synced(&self, mail: &Mail) -> mxr_core::SyncedMessage {
-        let thread = self.thread.lock().unwrap().clone();
+        let thread = if mail.name.ends_with(BESIDE) {
+            mail.name.clone()
+        } else {
+            self.thread.lock().unwrap().clone()
+        };
         let mut envelope = crate::test_fixtures::TestEnvelopeBuilder::new()
             .account_id(self.account.clone())
             .provider_id(self.address(mail))
@@ -193,6 +218,10 @@ impl Server {
         match answer {
             Answer::Good => self.change(message, mutation),
             Answer::Refused => Err(MxrError::Refused("not on this server".into())),
+            Answer::RefusedOnce => {
+                *self.answer.lock().unwrap() = Answer::Good;
+                Err(MxrError::Refused("not on this server".into()))
+            }
             Answer::NotReached => Err(MxrError::Provider("connection refused".into())),
             Answer::Lost => {
                 self.change(message, mutation)?;
@@ -235,6 +264,29 @@ impl mxr_core::MailSyncProvider for Server {
 
     fn mutates_labels_in_place(&self) -> bool {
         self.in_place
+    }
+
+    fn label_group_limit(&self) -> usize {
+        if self.in_groups {
+            50
+        } else {
+            1
+        }
+    }
+
+    async fn apply_mutation_classified(
+        &self,
+        id: &str,
+        mutation: &Mutation,
+    ) -> Result<(), mxr_core::MutationFailure> {
+        self.apply_mutation(id, mutation)
+            .await
+            .map_err(|error| match error {
+                MxrError::Refused(_) | MxrError::Conflict(_) => {
+                    mxr_core::MutationFailure::NotAccepted(error)
+                }
+                error => mxr_core::MutationFailure::Unknown(error),
+            })
     }
 
     async fn authenticate(&mut self) -> Result<(), MxrError> {
@@ -432,10 +484,11 @@ impl Model {
         .unwrap()
     }
 
-    async fn new(in_place: bool) -> Self {
+    async fn new(kind: Kind) -> Self {
         let server = Arc::new(Server {
             account: AccountId::from_provider_id("model", "model@example.com"),
-            in_place,
+            in_place: kind != Kind::Folders,
+            in_groups: kind == Kind::InGroups,
             mail: StdMutex::default(),
             thread: StdMutex::default(),
             known: StdMutex::default(),
@@ -473,6 +526,9 @@ impl Model {
         self.server.mail.lock().unwrap().clear();
         self.server.thread.lock().unwrap().clone_from(&name);
         self.server.receive(name.clone());
+        if self.server.in_groups {
+            self.server.receive(beside(&name));
+        }
         self.name = name;
         self.replies = 0;
         self.told = Self::untouched();
@@ -559,7 +615,10 @@ impl Model {
     }
 
     fn request(&self, change: Change) -> Request {
-        let message_ids = vec![self.server.message_id(&self.name)];
+        let mut message_ids = vec![self.server.message_id(&self.name)];
+        if self.server.in_groups {
+            message_ids.push(self.server.message_id(&beside(&self.name)));
+        }
         let work = vec!["Work".to_string()];
         let mutation = match change {
             Change::Done => {
@@ -656,14 +715,32 @@ impl Model {
         }
     }
 
+    async fn offered(&self, undo: &str) -> Option<mxr_store::UndoEntrySnapshot> {
+        let id = self.server.message_id(&self.name);
+        let entry = self.state.store.read_undo_entry(undo).await.unwrap()?;
+        entry
+            .snapshots
+            .into_iter()
+            .find(|snapshot| snapshot.message_id == id)
+    }
+
     async fn change(&mut self, change: Change, answer: Answer) -> Result<(), String> {
         let waited = self.waiting().await > 0;
+        let id = self.server.message_id(&self.name);
+        let this_waited = self.state.store.queued_push(&id).await.unwrap().is_some();
+        let there = self.server.look(&self.name);
         self.may_be_in_inbox |= self.answer_lost && change == Change::Done;
         self.may_be_in_inbox |= change == Change::Move("INBOX");
         let request = self.ask(self.request(change));
         let response = self.answered(answer, request).await;
-        if waited && answer == Answer::Refused && change != Change::Done {
+        if waited && answer.refuses() && change != Change::Done {
             self.waiting_changes_were_refused();
+            if this_waited && answer == Answer::RefusedOnce {
+                let (labels, read, starred) = there;
+                self.told.labels = Some(labels);
+                self.told.read = Some(read);
+                self.told.starred = Some(starred);
+            }
         }
         let (undo, worked) = match response {
             None => {
@@ -684,11 +761,26 @@ impl Model {
             }
             Some(Response::Ok {
                 data: ResponseData::MutationResult { result },
+            }) if self.server.in_groups => {
+                let offered = match &result.mutation_id {
+                    Some(undo) => self.offered(undo).await,
+                    None => None,
+                };
+                let worked = offered.as_ref().is_some_and(|snapshot| !snapshot.uncertain);
+                (result.mutation_id.filter(|_| offered.is_some()), worked)
+            }
+            Some(Response::Ok {
+                data: ResponseData::MutationResult { result },
             }) => (result.mutation_id, result.succeeded == 1),
             Some(other) => return Err(format!("{change:?} answered {other:?}")),
         };
         if !worked && answer == Answer::Good && !self.answer_lost {
             return Err(format!("{change:?} failed on a server that works"));
+        }
+        if this_waited && answer == Answer::NotReached && change != Change::Done && undo.is_some() {
+            return Err(format!(
+                "{change:?} was never tried, and mxr offers its undo"
+            ));
         }
         let before = self.told.clone();
         if worked {
@@ -718,7 +810,7 @@ impl Model {
             mutation_id: self.made[at].undo.clone(),
         });
         let response = self.answered(answer, request).await;
-        if waited && answer == Answer::Refused {
+        if waited && answer.refuses() {
             self.waiting_changes_were_refused();
         }
         let parts = self.made[at].change.parts();
@@ -740,6 +832,9 @@ impl Model {
             }
             Some(_) => {
                 self.told.forget(parts);
+                if self.offered(&self.made[at].undo).await.is_none() {
+                    self.made.remove(at);
+                }
                 return Ok(());
             }
             None => {
@@ -784,7 +879,7 @@ impl Model {
                 mxr_protocol::DaemonEvent::MutationReconciliationFailed { error_summary, .. }
             ) if error_summary.contains("your mail shows what the server has"))
         });
-        if finished && answer == Answer::Refused {
+        if finished && answer.refuses() {
             self.waiting_changes_were_refused();
         }
         if told_equal && !self.answer_lost {
@@ -884,8 +979,9 @@ impl Dice {
     }
 
     fn answer(&mut self) -> Answer {
-        match self.roll(12) {
+        match self.roll(14) {
             0 => Answer::Refused,
+            4 | 5 => Answer::RefusedOnce,
             1 => Answer::NotReached,
             2 => Answer::Lost,
             3 => Answer::DaemonStops {
@@ -912,8 +1008,9 @@ impl Dice {
             }
             6 | 7 => Step::Change(Change::Read(self.roll(2) == 0), self.answer()),
             8 => Step::Change(Change::Star(self.roll(2) == 0), self.answer()),
-            9 | 10 => Step::Send(match self.roll(5) {
+            9 | 10 => Step::Send(match self.roll(6) {
                 0 => Answer::Refused,
+                4 => Answer::RefusedOnce,
                 1 => Answer::NotReached,
                 2 => Answer::Lost,
                 3 => Answer::DaemonStops {
@@ -935,7 +1032,7 @@ const SEEDS: [u64; 4] = [0x6d78_725f, 0x756e_646f, 0x646f_6e65, 0x7379_6e63];
 const SEQUENCES_PER_SEED: usize = 12;
 
 fn once_wrong() -> Vec<Vec<Step>> {
-    use Answer::{Good, Lost, NotReached, Refused};
+    use Answer::{Good, Lost, NotReached, Refused, RefusedOnce};
     let done = Step::Change(Change::Done, Good);
     let to_work = |answer| Step::Change(Change::Move("Work"), answer);
     let undo = |newest, answer| Step::Undo { newest, answer };
@@ -943,6 +1040,7 @@ fn once_wrong() -> Vec<Vec<Step>> {
         vec![done, to_work(Good), undo(0, Good)],
         vec![done, Step::Change(Change::Read(false), Good), undo(0, Good)],
         vec![done, to_work(NotReached), undo(0, Good)],
+        vec![done, to_work(RefusedOnce), undo(0, Good)],
         vec![
             done,
             Step::Change(Change::Label(true), Good),
@@ -983,10 +1081,10 @@ fn once_wrong() -> Vec<Vec<Step>> {
     ]
 }
 
-async fn known_sequences_agree(in_place: bool) -> Option<String> {
-    let mut model = Model::new(in_place).await;
+async fn known_sequences_agree(kind: Kind) -> Option<String> {
+    let mut model = Model::new(kind).await;
     let mut known = once_wrong();
-    if in_place {
+    if kind != Kind::Folders {
         let star = Step::Change(Change::StarAsLabel(true), Answer::Good);
         let undo = Step::Undo {
             newest: 0,
@@ -1003,12 +1101,14 @@ async fn known_sequences_agree(in_place: bool) -> Option<String> {
     (!wrong.is_empty()).then(|| wrong.join("\n"))
 }
 
-async fn first_disagreement(in_place: bool, seed: u64) -> Option<String> {
-    let mut model = Model::new(in_place).await;
+async fn first_disagreement(kind: Kind, seed: u64) -> Option<String> {
+    let mut model = Model::new(kind).await;
     let mut dice = Dice(seed);
     for sequence in 0..SEQUENCES_PER_SEED {
         let length = 3 + dice.roll(6);
-        let mut steps: Vec<Step> = (0..length).map(|_| dice.step(in_place)).collect();
+        let mut steps: Vec<Step> = (0..length)
+            .map(|_| dice.step(kind != Kind::Folders))
+            .collect();
         let name = format!("mail-{sequence}");
         let Err(mut why) = model.run(name.clone(), &steps).await else {
             continue;
@@ -1028,9 +1128,9 @@ async fn first_disagreement(in_place: bool, seed: u64) -> Option<String> {
     None
 }
 
-async fn server_store_and_person_agree(in_place: bool) {
-    let running = SEEDS.map(|seed| tokio::spawn(first_disagreement(in_place, seed)));
-    let mut wrong: Vec<String> = known_sequences_agree(in_place).await.into_iter().collect();
+async fn server_store_and_person_agree(kind: Kind) {
+    let running = SEEDS.map(|seed| tokio::spawn(first_disagreement(kind, seed)));
+    let mut wrong: Vec<String> = known_sequences_agree(kind).await.into_iter().collect();
     for finished in running {
         wrong.extend(finished.await.unwrap());
     }
@@ -1039,10 +1139,15 @@ async fn server_store_and_person_agree(in_place: bool) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_folder_account_agrees_after_any_order_of_changes_and_undos() {
-    server_store_and_person_agree(false).await;
+    server_store_and_person_agree(Kind::Folders).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_in_place_account_agrees_after_any_order_of_changes_and_undos() {
-    server_store_and_person_agree(true).await;
+    server_store_and_person_agree(Kind::InPlace).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_account_with_grouped_calls_agrees_after_any_order_of_changes_and_undos() {
+    server_store_and_person_agree(Kind::InGroups).await;
 }

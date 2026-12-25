@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.395](https://github.com/planetaryescape/mxr/compare/v0.6.394...v0.6.395) (2026-12-25)
+
+
+### Features
+
+* offer your own Google app beside mxr's when you add Gmail ([#1467](https://github.com/planetaryescape/mxr/issues/1467)) ([294fbad](https://github.com/planetaryescape/mxr/commit/294fbad7f3d4c1b7db27b89346325776dca570c2))
+
+
+### Bug Fixes
+
+* save a new account without waiting for mail indexing ([#1468](https://github.com/planetaryescape/mxr/issues/1468)) ([9cfe61b](https://github.com/planetaryescape/mxr/commit/9cfe61b05149633ebde7c7a92ccdc6de64084977))
+
+## [0.6.394](https://github.com/planetaryescape/mxr/compare/v0.6.393...v0.6.394) (2026-12-25)
+
+
+### Bug Fixes
+
+* say when Linux is missing libdbus and complete the privacy policy ([#1465](https://github.com/planetaryescape/mxr/issues/1465)) ([d4164dc](https://github.com/planetaryescape/mxr/commit/d4164dc76bd13314030891a6a34af263d9311ff6))
+* stop the Mac app asking to restart for an update it already has ([#1466](https://github.com/planetaryescape/mxr/issues/1466)) ([18a89aa](https://github.com/planetaryescape/mxr/commit/18a89aae893d2624d8a32896445e85abf4338192))
+
 ## [0.6.393](https://github.com/planetaryescape/mxr/compare/v0.6.392...v0.6.393) (2026-12-24)
 
 

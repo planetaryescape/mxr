@@ -13,6 +13,25 @@ The checked-in workflow is [.github/workflows/ci.yml](../../.github/workflows/ci
 It uses change detection so docs-only, web-only, and Rust-heavy changes do not
 pay the same CI cost. `workflow_dispatch` marks every lane as changed.
 
+A push to `main` does not repeat suites that its pull request already passed.
+`scripts/ci_reuse_pr_run.sh` clears a push's lanes when all of these are true:
+
+- the commit is the merge of a pull request
+- one successful CI run on the head of that pull request tested exactly the files
+  that `main` now has. A run tests a temporary merge commit. GitHub records that
+  commit because `ci.yml` calls another workflow of this repository, so `ci.yml`
+  must keep at least one such call
+- that run started in the last 24 hours and passed every job in the push's lanes.
+  A draft run, which skips the heavy suites, does not count. The time limit keeps
+  the dependency audits recent
+- nothing that decides the build cache keys changed, because pull requests can
+  only reuse the caches that `main` saves. That covers Cargo manifests, lockfiles,
+  toolchain files and `.cargo` settings, apart from mxr's own version, and also
+  `ci.yml`, the Rust cache action and the Raycast extension's Swift packages
+
+In every other case, including a GitHub API error, the push runs its lanes in
+full. The always-on checks below run on every push.
+
 Always-on checks:
 
 - secret scan over checked-in files and Git history
@@ -26,10 +45,15 @@ workspace's nextest run with `semantic-local`, a nextest run of `mxr` and
 checks, and MSRV checks when the expensive lane is enabled. The full-set
 classifier eval runs only when the code that decides a graded answer changes
 (`scripts/ci_change_scope.sh`). Because `.cargo/config.toml` sets
-`target-dir = "target-cli"`, every root-workspace `Swatinem/rust-cache@v2` step
-sets `workspaces: ". -> target-cli"` (`". -> target-cli/llvm-cov-target"` for
-Coverage) and `save-if: ${{ github.ref == 'refs/heads/main' }}`, enforced by
-`scripts/ci_workflow_test.sh`.
+`target-dir = "target-cli"`, every root-workspace job
+restores its cache with `./.github/actions/rust-cache`, enforced by
+`scripts/ci_workflow_test.sh`. The action saves only on `main` and hides
+`[workspace.package].version` while `Swatinem/rust-cache` computes its key. Until
+25 December 2026 each release changed that version, so every Rust cache got a new
+key and was saved again, about 9 GB each time under GitHub's 10 GB limit.
+`Test (fast / no semantic)` and Classifier Eval share one cache, because the
+eval compiles a subset of the same units. SDK Conformance Suite, Blood SDK and
+Build E2E Daemon share another, because all three build `cargo build -p mxr`.
 
 Web-affecting changes run npm audit, typecheck, lint, unit tests, and a focused
 Playwright smoke against a real mxr daemon.
@@ -726,7 +750,8 @@ the tag (for example `v0.5.47`) matches `workspace.package.version` in
 
 ```
 1. Developer merges a PR with conventional commits (at least one feat:/fix:) to main
-2. CI runs on main: secret scan, release gate scripts, and changed Rust/web/docs lanes
+2. CI runs on main: secret scan, release gate scripts, and any changed Rust/web/docs
+   lanes that the PR did not already pass on the same files
 3. release-please.yml opens or updates the release PR (version bump in
    Cargo.toml, Cargo.lock, manifest, CHANGELOG.md)
 4. Developer merges the release PR (gh pr merge --squash --admin)

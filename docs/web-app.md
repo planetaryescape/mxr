@@ -386,7 +386,8 @@ for motion), implement the command in the view's controller, done.
   numbers come from `bulkProgressStore`, so an update never raises a toast
   again; two batches share the toast. All except Archive, Route and Snooze run
   as daemon mutation jobs;
-  Undo reverses every chunk. The daemon keeps a job's undo for 15 minutes
+  Undo sends every chunk, for at most 14 minutes (`UNDO_RUN_MS`), and says if
+  a part was not restored. The daemon keeps a job's undo for 15 minutes
   (`JOB_UNDO_WINDOW_SECS`), so the client's 60 s decides only when an undo may
   start. Snooze undoes by waking the messages.
 - `u` (or `z`) undoes the newest action for 60 s. The daemon records undo for

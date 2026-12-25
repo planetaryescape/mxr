@@ -425,8 +425,8 @@ each.
   large changes run at once, one toast shows a bar for each. You can close the
   toast; the change continues. If part of the change fails, the toast says how
   many messages changed and how many did not, and **Undo** reverses the ones
-  that changed. Start **Undo** within a minute. It then runs until the whole
-  change is reversed. mxr can reverse a part for 15 minutes after the change.
+  that changed. Start **Undo** within a minute. It then has 14 minutes to
+  reverse the change. If a part was not reversed, the toast says so.
 - **Search for text you select.** Select words in an email or on a page, then
   choose **Search** beside them or press `/`. The search box opens with those
   words. Two or more words search as an exact phrase.

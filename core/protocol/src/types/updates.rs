@@ -16,7 +16,7 @@ use super::{DeliveryItemData, ModeDoneOutcomeData};
 pub mod updates_copy {
     pub const HEADER: &str = "Notifications gathered twice a day. Read the digest, then let go.";
     pub const NEVER_HAD_ANY: &str = "Notifications from services and apps land here and are gathered into a digest at 08:00 and 16:30. Anything that needs you, like a failed payment, shows first with a suggested to-do.";
-    /// Filled by code: "Nothing new since 08:00. Next digest at 16:30."
+    /// Filled by code: "Nothing new since 16:30. Next digest at 08:00 tomorrow."
     pub const CLEAR_FOR_NOW: &str = "Nothing new since {cut}. Next digest at {next}.";
     pub const ABOUT: &str = "Notices gathers notifications into a digest at 08:00 and 16:30, one line per source, like your bank or GitHub, with what changed first. Anything that needs you sits at the top with a suggested to-do that t adds, so you can read this and let it go.";
     pub const LANDS_HERE: &str = "Notifications from services and apps: builds, parcels, sign-in alerts, statements, reports and receipts.";
@@ -332,6 +332,7 @@ pub struct UpdatesCutData {
     pub title: String,
     pub previous_at: chrono::DateTime<chrono::Utc>,
     pub next_at: chrono::DateTime<chrono::Utc>,
+    /// "16:30", with the day when it is not today: "08:00 tomorrow".
     pub next_label: String,
     /// Every cut of the day, from `notices.cuts`: ["08:00", "16:30"].
     pub cuts: Vec<String>,
@@ -381,7 +382,7 @@ pub struct UpdatesDigestData {
     pub changed: Vec<UpdateLineData>,
     pub routine: Vec<UpdateLineData>,
     pub since: UpdatesSinceData,
-    /// "4 from muted sources, 2 from changes-only sources not shown."
+    /// "4 notices from muted sources not shown."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden_line: Option<String>,
     /// "3 expired since you last looked."
@@ -391,10 +392,14 @@ pub struct UpdatesDigestData {
     /// With `expired: true`: every expired update still in the mode.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expired: Vec<UpdateExpiredData>,
-    /// What letting go of this digest would do: "Let go of 31 updates from
-    /// 12 sources; 2 also in Todos stay there."
+    /// What letting go of this digest would do: "Let go of 31 notices from
+    /// 12 sources." Counts what the digest shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub let_go_line: Option<String>,
+    /// What `let_go_line` leaves out: "It also clears 1 that this page does
+    /// not show. 2 are in Todos too and stay there."
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub let_go_detail: Option<String>,
     /// Pass back to `LetGoDigest` so it acts only on what was shown.
     pub selection_token: String,
     /// Set when the digest is empty: the never-had-any or the clear line.
@@ -411,8 +416,13 @@ pub struct UpdatesDigestData {
 pub struct UpdatesLetGoData {
     pub dry_run: bool,
     pub cut_at: chrono::DateTime<chrono::Utc>,
-    /// "Let go of 31 updates from 12 sources; 2 also in Todos stay there."
+    /// "Let go of 31 notices from 12 sources." Counts what the digest shows.
     pub line: String,
+    /// What `line` leaves out: "It also clears 1 that this page does not
+    /// show. 2 are in Todos too and stay there."
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Every message it clears, `hidden_count` included.
     pub message_count: u32,
     pub source_count: u32,
     /// Of those, hidden from the digest by tuning or past their window.

@@ -200,7 +200,7 @@ pub(crate) async fn record_location_labels_and_replace_tx(
     Ok((effective_label_ids, location_count as usize))
 }
 
-async fn sync_location_labels_after_local_mutation_tx(
+pub(crate) async fn sync_location_labels_after_local_mutation_tx(
     conn: &mut sqlx::SqliteConnection,
     message_id: &MessageId,
     label_ids: &[LabelId],

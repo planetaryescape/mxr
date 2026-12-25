@@ -61,6 +61,7 @@ pub(super) struct ComposedDesk {
     pub rows: Vec<DeskRowData>,
     pub turn_keys: TurnKeys,
     pub screener_senders: Vec<(AccountId, String)>,
+    pub lane_threads: HashSet<ThreadId>,
     elsewhere: DeskElsewhereData,
     last_from_people_at: Option<DateTime<Utc>>,
     accounts: usize,
@@ -95,6 +96,7 @@ pub(super) async fn compose_desk(
     let mut rows = Vec::new();
     let mut turn_keys = TurnKeys::default();
     let mut screener_senders = Vec::new();
+    let mut lane_threads = HashSet::new();
     let mut elsewhere = DeskElsewhereData::default();
     let mut last_from_people_at: Option<DateTime<Utc>> = None;
     let mut desks = futures::stream::iter(accounts.iter().cloned())
@@ -106,6 +108,7 @@ pub(super) async fn compose_desk(
     while let Some((account, desk)) = desks.try_next().await? {
         rows.extend(desk.rows);
         turn_keys.extend(desk.turn_keys);
+        lane_threads.extend(desk.lane_threads);
         screener_senders.extend(
             desk.screener_senders
                 .into_iter()
@@ -125,6 +128,7 @@ pub(super) async fn compose_desk(
         rows: dedupe_by_precedence(rows),
         turn_keys,
         screener_senders,
+        lane_threads,
         elsewhere,
         last_from_people_at,
         accounts: accounts.len(),
@@ -240,6 +244,7 @@ struct AccountDesk {
     rows: Vec<DeskRowData>,
     turn_keys: TurnKeys,
     screener_senders: HashSet<String>,
+    lane_threads: HashSet<ThreadId>,
     elsewhere: DeskElsewhereData,
     last_from_people_at: Option<DateTime<Utc>>,
 }
@@ -300,6 +305,11 @@ async fn account_desk(
         lanes.rows.iter().map(|draft| &draft.row),
     );
     let screener_senders = std::mem::take(&mut lanes.screener_senders);
+    let lane_threads = lanes
+        .rows
+        .iter()
+        .map(|draft| draft.row.thread_id.clone())
+        .collect();
     let mut rows: Vec<(DeskRowData, Option<PaceDirection>)> = lanes
         .rows
         .drain(..)
@@ -413,6 +423,7 @@ async fn account_desk(
         rows,
         turn_keys,
         screener_senders,
+        lane_threads,
         elsewhere: lanes.elsewhere,
         last_from_people_at: lanes.last_from_people_at,
     })

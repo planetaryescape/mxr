@@ -230,7 +230,34 @@ User presses Z on a message
 
 When snooze wakes, the message reappears in both mxr and Gmail's web UI. This is critical for inbox-zero workflows — the state must be consistent across clients.
 
-For folder-backed providers, archive/restore style mutations should reconcile through provider sync instead of optimistic local label edits. That keeps store/search aligned with provider truth even when a move materializes as delete+create.
+## Changes made in a mode reach the mail server from a queue
+
+Done in Messages, Notices or Newsletters, and letting go of a digest, are
+local-first:
+
+1. One SQLite transaction writes the labels, the read flags, the Done marks,
+   the undo record and one queued change per message. A reader sees all of it
+   or none of it, and a crash loses nothing.
+2. The request answers.
+3. [The push loop](../../core/daemon/src/handler/provider_push.rs) sends the
+   queue to the mail server. It takes the account's provider lock for a few
+   messages at a time, so a sync or another change does not wait for a whole
+   digest. A failed change stays in the queue and is sent again after 30
+   seconds, then less often, up to every 5 minutes. A rate limit holds that
+   account for as long as the server asked.
+
+The queue lives in `mutation_jobs` with kind `provider_push`, one row for each
+message. A later mode change to the same message merges into the waiting row.
+Any other change to that message sends the waiting row first.
+
+A sync can still download the old labels while a change waits. At the end of
+each pass, before the views refresh, the daemon writes the waiting changes
+over what the sync stored. A finished item does not come back.
+
+If the mail server refuses a change because the message is gone, the queue
+drops it and records a warning event. The local change stays.
+
+For folder-backed providers, archive/restore style mutations should reconcile through provider sync instead of optimistic local label edits. That keeps store/search aligned with provider truth even when a move materializes as delete+create. A mode change on these accounts marks the messages Done at once and moves them when the queue reaches the server.
 
 ## Attachment handling
 

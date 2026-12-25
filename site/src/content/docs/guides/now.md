@@ -275,7 +275,7 @@ mxr modes done --mode notices --sender notifications@github.com --account ACCOUN
 ```
 
 `E` on the Notices card previews what letting go of the digest does ("Let go
-of 11 updates from 4 sources; 1 also in Todos stays there.") and lets go of
+of 11 notices from 4 sources. 1 is in Todos too and stays there.") and lets go of
 exactly that set when you confirm. See
 [Notices](/guides/notices/#let-go-of-the-digest-in-one-key).
 

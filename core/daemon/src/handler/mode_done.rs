@@ -1,19 +1,20 @@
 use super::mode_rules::{due_detail, handoff_copy, provider_name, Handoff, StillIn};
 use super::modes::{mark_name, place_threads, threads_by_account, without_done, Placement};
-use super::mutations::{apply_mutation_batch, UNDO_WINDOW_SECS};
+use super::mutations::{mutation_log_entry, reindex_messages_in_search, UNDO_WINDOW_SECS};
 use super::places::placed_inbox;
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::{DateTime, Local, Utc};
-use mxr_core::id::{AccountId, MessageId, ThreadId};
-use mxr_core::MessageFlags;
+use mxr_core::id::{AccountId, LabelId, MessageId, ThreadId};
+use mxr_core::{Envelope, MessageFlags};
 use mxr_protocol::{
-    AccountMutationResultData, ModeDoneOutcomeData, ModeDoneSenderData, ModeKindData,
-    MutationCommand, ResponseData, SenderKindData,
+    ModeDoneOutcomeData, ModeDoneSenderData, ModeKindData, MutationCommand, ResponseData,
+    SenderKindData,
 };
 use mxr_store::{
-    CommitmentPrior, CommitmentStatus, DeskDismissal, DeskUndo, ModeDoneMark, TodoRecord,
-    TodoState, TodoTickPrior, UndoEntry, UndoEntrySnapshot, UndoableMutationKind,
+    CommitmentPrior, CommitmentStatus, DeskDismissal, DeskUndo, MailChange, MessageChange,
+    ModeDoneMark, ProviderPush, TodoRecord, TodoState, TodoTickPrior, UndoEntry, UndoEntrySnapshot,
+    UndoableMutationKind,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -391,111 +392,80 @@ fn plan_one(
 
 async fn run(state: &AppState, mut plans: Vec<Plan>) -> HandlerResult {
     let mutation_id = uuid::Uuid::now_v7().to_string();
-    let archive_ids: Vec<MessageId> = plans
-        .iter()
-        .filter(|plan| plan.error.is_none())
-        .flat_map(|plan| plan.archive.iter().cloned())
-        .collect();
-
-    let mut snapshots: Vec<UndoEntrySnapshot> = Vec::new();
-    let mut changed: HashSet<MessageId> = HashSet::new();
-    let mut account_errors: HashMap<AccountId, String> = HashMap::new();
-    let mut batch_error: Option<String> = None;
-    if !archive_ids.is_empty() {
-        let cmd = MutationCommand::ReadAndArchive {
-            message_ids: archive_ids,
-        };
-        match Box::pin(apply_mutation_batch(state, &cmd, &mutation_id, None)).await {
-            Ok(batch) => {
-                changed.extend(batch.changed.iter().map(|s| s.message_id.clone()));
-                snapshots.extend(batch.changed);
-                snapshots.extend(batch.failed);
-                for AccountMutationResultData {
-                    account_id, error, ..
-                } in batch.accounts
-                {
-                    if let Some(error) = error {
-                        account_errors.entry(account_id).or_insert(error);
-                    }
-                }
-            }
-            Err(error) => {
-                tracing::warn!(%error, "mode done archive failed");
-                batch_error = Some(error.to_string());
-            }
-        }
-    }
-
-    for plan in plans.iter_mut().filter(|plan| plan.error.is_none()) {
-        if plan.archive.iter().all(|id| changed.contains(id)) {
-            continue;
-        }
-        let why = plan
-            .account_id
-            .as_ref()
-            .and_then(|account| account_errors.get(account))
-            .or(batch_error.as_ref())
-            .map_or("not every message could be archived", String::as_str);
-        plan.error = Some(format!("{why}; run done again to retry"));
-    }
+    let archived = archive_changes(state, &mut plans).await?;
 
     let mut desk = DeskUndo::default();
-    let mut put_away_failed = false;
-    if let Err(error) = Box::pin(put_away(state, &mut plans, &mut desk)).await {
-        put_away_failed = true;
-        tracing::warn!(%error, "mode done could not record its marks or to-dos");
-        for plan in plans.iter_mut().filter(|plan| plan.error.is_none()) {
-            plan.error = Some(format!("couldn't mark it done ({error}); run done again"));
-        }
+    if let Err(error) = tick_todos(state, &mut plans, &mut desk).await {
+        fail_open(&mut plans, &error.to_string());
     }
 
-    if !put_away_failed {
-        let done_threads: Vec<ThreadId> = plans
-            .iter()
-            .filter(|plan| plan.error.is_none())
-            .map(|plan| plan.thread_id.clone())
-            .collect();
-        if let Err(error) = state
-            .store
-            .dismiss_importance_for_threads(&done_threads, Utc::now())
-            .await
-        {
-            tracing::warn!(%error, "could not dismiss breakthrough importance for done threads");
-        }
-    }
-
-    let mut changed_accounts: HashSet<AccountId> = snapshots
-        .iter()
-        .map(|snapshot| snapshot.account_id.clone())
+    let open: HashSet<&ThreadId> = open_plans(&plans).map(|plan| &plan.thread_id).collect();
+    let marks: Vec<ModeDoneMark> = open_plans(&plans)
+        .filter_map(|plan| plan.mark.clone())
         .collect();
-
-    let (mutation_id, undo_unavailable) = if snapshots.is_empty() && desk.is_empty() {
-        (None, false)
-    } else {
+    let keys: Vec<(AccountId, ThreadId, String)> = marks
+        .iter()
+        .map(|mark| {
+            (
+                mark.account_id.clone(),
+                mark.thread_id.clone(),
+                mark.mode.clone(),
+            )
+        })
+        .collect();
+    let (messages, snapshots): (Vec<MessageChange>, Vec<UndoEntrySnapshot>) = archived
+        .into_iter()
+        .filter(|(thread, ..)| open.contains(thread))
+        .map(|(_, change, snapshot)| (change, snapshot))
+        .unzip();
+    let dismissed_threads = open.into_iter().cloned().collect();
+    let touched: Vec<MessageId> = messages.iter().map(|m| m.message_id.clone()).collect();
+    let ticked_only = desk.clone();
+    desk.mode_done = state.store.mode_done_priors(&keys).await?;
+    let undo_with = |desk: DeskUndo, snapshots: Vec<UndoEntrySnapshot>| {
         let now = Utc::now().timestamp();
-        let entry = UndoEntry {
+        (!snapshots.is_empty() || !desk.is_empty()).then(|| UndoEntry {
             mutation_id: mutation_id.clone(),
             kind: UndoableMutationKind::ModeDone,
             snapshots,
             desk: (!desk.is_empty()).then_some(desk),
             applied_at: now,
             expires_at: now + UNDO_WINDOW_SECS,
-        };
-        match state.store.write_undo_entry(&entry).await {
-            Ok(()) => (Some(mutation_id), false),
-            Err(error) => {
-                tracing::warn!(%error, "failed to write the mode done undo entry");
-                (None, true)
+        })
+    };
+    let change = MailChange {
+        messages,
+        marks,
+        dismissed_threads,
+        undo: undo_with(desk, snapshots),
+        ..Default::default()
+    };
+    let mut undoable = change.undo.is_some();
+    let mut undo_unavailable = false;
+    if let Err(error) = state.store.apply_mail_change(&change).await {
+        tracing::warn!(%error, "mode done could not be saved");
+        fail_open(&mut plans, &error.to_string());
+        undoable = false;
+        if let Some(entry) = undo_with(ticked_only, Vec::new()) {
+            match state.store.write_undo_entry(&entry).await {
+                Ok(()) => undoable = true,
+                Err(error) => {
+                    tracing::warn!(%error, "failed to write the mode done undo entry");
+                    undo_unavailable = true;
+                }
             }
         }
-    };
+    } else if !touched.is_empty() {
+        if let Err(error) = reindex_messages_in_search(state, &touched).await {
+            tracing::warn!(%error, "search reindex failed; the messages stay marked for the next one");
+        }
+        state.notify_provider_push();
+    }
 
-    changed_accounts.extend(
-        plans
-            .iter()
-            .filter(|plan| put_away_failed || plan.error.is_none())
-            .filter_map(|plan| plan.account_id.clone()),
-    );
+    let changed_accounts: HashSet<AccountId> = plans
+        .iter()
+        .filter_map(|plan| plan.account_id.clone())
+        .collect();
     for account in &changed_accounts {
         super::arrivals::modes_changed(state, account);
     }
@@ -510,34 +480,138 @@ async fn run(state: &AppState, mut plans: Vec<Plan>) -> HandlerResult {
     Ok(ResponseData::ModeDone {
         items: plans.iter().map(Plan::outcome).collect(),
         dry_run: false,
-        mutation_id,
+        mutation_id: undoable.then_some(mutation_id),
         undo_unavailable,
     })
 }
 
-async fn put_away(
+fn open_plans(plans: &[Plan]) -> impl Iterator<Item = &Plan> {
+    plans.iter().filter(|plan| plan.error.is_none())
+}
+
+fn fail_open(plans: &mut [Plan], why: &str) {
+    for plan in plans.iter_mut().filter(|plan| plan.error.is_none()) {
+        plan.error = Some(format!("couldn't mark it done ({why}); run done again"));
+    }
+}
+
+async fn archive_changes(
+    state: &AppState,
+    plans: &mut [Plan],
+) -> Result<Vec<(ThreadId, MessageChange, UndoEntrySnapshot)>, HandlerError> {
+    let ids: Vec<MessageId> = open_plans(plans)
+        .flat_map(|plan| plan.archive.iter().cloned())
+        .collect();
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let stored: HashMap<MessageId, Envelope> = state
+        .store
+        .list_envelopes_by_ids(&ids)
+        .await?
+        .into_iter()
+        .map(|envelope| (envelope.id.clone(), envelope))
+        .collect();
+    let mut inboxes: HashMap<AccountId, Result<Inbox, String>> = HashMap::new();
+    for envelope in stored.values() {
+        if !inboxes.contains_key(&envelope.account_id) {
+            let inbox = Inbox::of(state, &envelope.account_id).await?;
+            inboxes.insert(envelope.account_id.clone(), inbox);
+        }
+    }
+    let mut changes = Vec::with_capacity(ids.len());
+    for plan in plans.iter_mut().filter(|plan| plan.error.is_none()) {
+        let planned: Result<Vec<_>, String> = plan
+            .archive
+            .iter()
+            .map(|id| {
+                let envelope = stored
+                    .get(id)
+                    .ok_or_else(|| "a message in it was deleted".to_string())?;
+                let inbox = inboxes[&envelope.account_id]
+                    .as_ref()
+                    .map_err(Clone::clone)?;
+                Ok((
+                    plan.thread_id.clone(),
+                    inbox.archive(envelope),
+                    snapshot(envelope),
+                ))
+            })
+            .collect();
+        match planned {
+            Ok(planned) => changes.extend(planned),
+            Err(why) => plan.error = Some(format!("{why}; run done again to retry")),
+        }
+    }
+    Ok(changes)
+}
+
+struct Inbox {
+    local: Option<LabelId>,
+    remote: String,
+}
+
+impl Inbox {
+    async fn of(
+        state: &AppState,
+        account: &AccountId,
+    ) -> Result<Result<Self, String>, HandlerError> {
+        let provider = match state.get_provider(Some(account)) {
+            Ok(provider) => provider,
+            Err(error) => return Ok(Err(format!("account unavailable: {error}"))),
+        };
+        let labels = state.store.list_labels_by_account(account).await?;
+        let found = super::LabelRefs::IdsOrNames
+            .find(&labels, "INBOX")
+            .filter(|_| provider.mutates_labels_in_place());
+        Ok(Ok(Self {
+            local: found.map(|label| label.id.clone()),
+            remote: found.map_or_else(|| "INBOX".to_string(), |label| label.provider_id.clone()),
+        }))
+    }
+
+    fn archive(&self, envelope: &Envelope) -> MessageChange {
+        MessageChange {
+            message_id: envelope.id.clone(),
+            account_id: envelope.account_id.clone(),
+            read: Some(true),
+            starred: None,
+            add: Vec::new(),
+            remove: self.local.iter().cloned().collect(),
+            log: Some(mutation_log_entry(
+                &MutationCommand::ReadAndArchive {
+                    message_ids: Vec::new(),
+                },
+                envelope,
+            )),
+            push: Some(ProviderPush {
+                message_id: envelope.id.clone(),
+                account_id: envelope.account_id.clone(),
+                provider_id: envelope.provider_id.clone(),
+                read: Some(true),
+                add: Vec::new(),
+                remove: vec![self.remote.clone()],
+            }),
+        }
+    }
+}
+
+fn snapshot(envelope: &Envelope) -> UndoEntrySnapshot {
+    UndoEntrySnapshot {
+        message_id: envelope.id.clone(),
+        account_id: envelope.account_id.clone(),
+        provider_id: envelope.provider_id.clone(),
+        prior_flags_bits: envelope.flags.bits(),
+        prior_label_provider_ids: envelope.label_provider_ids.clone(),
+        uncertain: false,
+    }
+}
+
+async fn tick_todos(
     state: &AppState,
     plans: &mut [Plan],
     desk: &mut DeskUndo,
 ) -> Result<(), HandlerError> {
-    let marks: Vec<ModeDoneMark> = plans
-        .iter()
-        .filter(|plan| plan.error.is_none())
-        .filter_map(|plan| plan.mark.clone())
-        .collect();
-    let keys: Vec<(AccountId, ThreadId, String)> = marks
-        .iter()
-        .map(|mark| {
-            (
-                mark.account_id.clone(),
-                mark.thread_id.clone(),
-                mark.mode.clone(),
-            )
-        })
-        .collect();
-    desk.mode_done = state.store.mode_done_priors(&keys).await?;
-    state.store.mark_mode_done(&marks).await?;
-
     let now = Utc::now();
     for plan in plans.iter_mut().filter(|plan| plan.error.is_none()) {
         if plan.todos.is_empty() {

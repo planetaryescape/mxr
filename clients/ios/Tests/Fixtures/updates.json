@@ -165,7 +165,8 @@
     "generated_at": "2026-12-17T00:51:36.982378481Z",
     "header": "Notifications gathered twice a day. Read the digest, then let go.",
     "headline": "18 need a look, 12 changed. 4530 routine from 61 sources.",
-    "let_go_line": "Let go of 14754 updates from 52 sources, 533 of them not shown (tuned or expired); 3 also in Todos stay there.",
+    "let_go_detail": "It also clears 533 that this page does not show. 3 are in Todos too and stay there.",
+    "let_go_line": "Let go of 14228 notices from 50 sources.",
     "message_count": 14228,
     "muted_total": 0,
     "needs_a_look": [

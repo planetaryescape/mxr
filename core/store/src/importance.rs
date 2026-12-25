@@ -186,6 +186,33 @@ fn decode_importance(row: &sqlx::sqlite::SqliteRow) -> Result<MessageImportance,
     })
 }
 
+pub(crate) async fn dismiss_importance_for_threads_on(
+    conn: &mut sqlx::SqliteConnection,
+    thread_ids: &[ThreadId],
+    now: DateTime<Utc>,
+) -> Result<u64, sqlx::Error> {
+    if thread_ids.is_empty() {
+        return Ok(0);
+    }
+    let result = sqlx::query(
+        "UPDATE message_importance
+         SET dismissed_at = ?2, updated_at = ?2
+         WHERE (
+             thread_id IN (SELECT value FROM json_each(?1))
+             OR message_id IN (
+                 SELECT id FROM messages
+                 WHERE thread_id IN (SELECT value FROM json_each(?1))
+             )
+         )
+           AND dismissed_at IS NULL",
+    )
+    .bind(thread_ids_json(thread_ids)?)
+    .bind(now.timestamp())
+    .execute(conn)
+    .await?;
+    Ok(result.rows_affected())
+}
+
 impl Store {
     pub async fn list_importance_candidates(
         &self,
@@ -466,26 +493,8 @@ impl Store {
         thread_ids: &[ThreadId],
         now: DateTime<Utc>,
     ) -> Result<u64, sqlx::Error> {
-        if thread_ids.is_empty() {
-            return Ok(0);
-        }
-        let result = sqlx::query(
-            "UPDATE message_importance
-             SET dismissed_at = ?2, updated_at = ?2
-             WHERE (
-                 thread_id IN (SELECT value FROM json_each(?1))
-                 OR message_id IN (
-                     SELECT id FROM messages
-                     WHERE thread_id IN (SELECT value FROM json_each(?1))
-                 )
-             )
-               AND dismissed_at IS NULL",
-        )
-        .bind(thread_ids_json(thread_ids)?)
-        .bind(now.timestamp())
-        .execute(self.writer())
-        .await?;
-        Ok(result.rows_affected())
+        let mut conn = self.writer().acquire().await?;
+        dismiss_importance_for_threads_on(&mut conn, thread_ids, now).await
     }
 
     pub async fn dismiss_importance_for_messages(

@@ -96,7 +96,8 @@ pub(super) fn let_go_preview(threads: &[ThreadId]) -> mxr_sdk::types::UpdatesLet
     mxr_sdk::types::UpdatesLetGoData {
         dry_run: true,
         cut_at: chrono::Utc::now(),
-        line: format!("Let go of {} updates from 2 sources.", threads.len()),
+        line: format!("Let go of {} notices from 2 sources.", threads.len()),
+        detail: None,
         message_count: u32::try_from(threads.len()).unwrap(),
         source_count: 2,
         hidden_count: 0,

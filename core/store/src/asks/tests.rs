@@ -563,3 +563,84 @@ async fn asks_llm_candidates_use_contact_and_thread_input_indexes_without_scanni
         "must not full-scan assessment_effective_thread_inputs: {steps:#?}"
     );
 }
+
+#[tokio::test]
+async fn known_answers_are_kept_through_a_label_change_and_dropped_when_the_mail_changes() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let inbox = mxr_core::Label {
+        id: mxr_core::LabelId::from_scoped_provider_id(&account.id, "fake", "INBOX"),
+        account_id: account.id.clone(),
+        name: "Inbox".into(),
+        kind: mxr_core::LabelKind::System,
+        color: None,
+        provider_id: "INBOX".into(),
+        unread_count: 0,
+        total_count: 0,
+        role: Some(mxr_core::Role::Inbox),
+    };
+    store.upsert_label(&inbox).await.unwrap();
+    let message = TestEnvelopeBuilder::new()
+        .account_id(account.id.clone())
+        .build();
+    store
+        .upsert_envelope_with_direction(&message, MessageDirection::Inbound)
+        .await
+        .unwrap();
+    let labels = |ids: Vec<mxr_core::LabelId>| {
+        let store = &store;
+        let message = &message;
+        async move {
+            store
+                .set_message_labels(&message.id, &ids, mxr_core::types::EventSource::User)
+                .await
+                .unwrap();
+        }
+    };
+    labels(vec![inbox.id.clone()]).await;
+    let revisions = store
+        .assessment_thread_revisions(&account.id, std::slice::from_ref(&message.thread_id))
+        .await
+        .unwrap();
+    let ask = answer(&account.id, &message);
+    assert!(store
+        .save_assessment_facets(&account.id, &revisions, &[], std::slice::from_ref(&ask))
+        .await
+        .unwrap());
+
+    let ids = [message.id.clone()];
+    let asks = || async {
+        store
+            .assessment_facets_for_messages(&account.id, &ids)
+            .await
+            .unwrap()
+            .1
+            .len()
+    };
+    let kept = || {
+        store
+            .facets
+            .known(
+                store.change_feed().facet_inputs(),
+                &asks_context_token().unwrap(),
+                &account.id,
+                &ids,
+            )
+            .len()
+    };
+    assert_eq!(asks().await, 1);
+    assert_eq!(kept(), 1);
+
+    labels(Vec::new()).await;
+    assert_eq!(kept(), 1, "leaving the inbox changes no answer");
+    assert_eq!(asks().await, 1);
+
+    sqlx::query("UPDATE messages SET subject = 'new input' WHERE id = ?")
+        .bind(message.id.as_str())
+        .execute(store.writer())
+        .await
+        .unwrap();
+    assert_eq!(kept(), 0);
+    assert_eq!(asks().await, 0, "the old answer is for the old mail");
+}

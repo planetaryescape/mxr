@@ -4975,6 +4975,10 @@ pub(crate) fn updates_let_go_outcome(
             applied_at: std::time::Instant::now(),
         });
     let mut copy = crate::ui::sanitize::one_line(&result.line);
+    if let Some(detail) = &result.detail {
+        copy.push(' ');
+        copy.push_str(&crate::ui::sanitize::one_line(detail));
+    }
     if undo.is_some() {
         copy.push_str(" u to undo");
     } else if result.undo_unavailable {

@@ -870,7 +870,7 @@ this), `signal` (`routine`, `changed`, `new_source`, `anomaly`,
 
 ```text
 + Updates ----------------------------------------------------------------------------+
-| This morning's digest · 08:00 · 31 updates from 12 sources    [Let go of all  A]    |
+| This morning's digest · 08:00 · 31 notices from 12 sources    [Let go of all  A]    |
 | NEEDS A LOOK                                                                        |
 | ! Google        New sign-in from Chrome on Windows, Lisbon, 06:12   already in To do |
 | ! Stripe        Payout of R 4,210.00 failed: bank declined          [This needs me t]|
@@ -895,8 +895,8 @@ reads bright and semibold; opening or peeking calms it to `--text-2` without
 letting it go. New content makes it unseen again. Google's SRE book is the
 model: only actionable
 alerts may interrupt, the rest belongs on a dashboard that shows state. `A`
-lets go of the cut with a dry-run preview ("Let go of 31 updates from 12
-sources; 2 also in To do stay there"), `e` lets go of one source (it asks
+lets go of the cut with a dry-run preview ("Let go of 31 notices from 12
+sources. 2 are in Todos too and stay there."), `e` lets go of one source (it asks
 first only above 20 emails, D195), `t` hands
 to To do, `K` tunes a source (mute, changes only, breakthrough, never
 summarise).
@@ -1345,7 +1345,8 @@ and its key line is no longer shown on its own.
 - Never had any: "Notifications from services and apps land here and are
   gathered into a digest at 08:00 and 16:30. Anything that needs you, like
   a failed payment, shows first with a suggested to-do."
-- Clear for now: "Nothing new since 08:00. Next digest at 16:30."
+- Clear for now: "Nothing new since 08:00. Next digest at 16:30." The next
+  digest names its day when it is not today: "Next digest at 08:00 tomorrow."
 - About (`?` and `mxr modes explain updates`): "Updates gathers
   notifications into a digest at 08:00 and 16:30, one line per source,
   like your bank or GitHub, with what changed first. Anything that needs
@@ -1412,7 +1413,7 @@ This builds on "The first run classifies newest first" and adds no step.
    Your last two weeks, sorted
    Messages   14 people, 3 waiting on you        People you talk with
    To do       6 things, 2 to act on this week   What email asked you to do
-   Updates    31 updates from 12 sources         Notifications, twice a day
+   Updates    31 notices from 12 sources         Notifications, twice a day
    Reading     9 issues from 7 newsletters       Newsletters, when you like
    Archive   412 records                         Receipts, orders, bookings
    Already over, so not shown: 50 past invites, 63 quiet parcels.

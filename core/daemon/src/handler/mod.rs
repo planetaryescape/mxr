@@ -101,6 +101,7 @@ mod mode_done;
 mod mode_guide;
 mod mode_marks;
 mod mode_rules;
+mod mode_undo;
 mod modes;
 pub(crate) mod mutations;
 mod neural_mode;
@@ -111,6 +112,8 @@ mod owed;
 pub(crate) mod places;
 mod platform;
 mod promises;
+mod provider_call;
+pub(crate) mod provider_push;
 mod rail;
 pub(crate) mod reading;
 mod reading_item_key;
@@ -135,6 +138,7 @@ mod runtime;
 mod safety_llm;
 mod safety_timing;
 mod screener;
+mod search_reindex;
 pub(crate) mod selection_jobs;
 pub(crate) mod send_recovery;
 mod sender_context;
@@ -161,6 +165,7 @@ pub(crate) mod todos;
 mod triage;
 mod turn_units;
 mod undo_policy;
+mod undo_restore;
 mod unsubscribe_plan;
 mod update_schedule;
 pub(crate) mod updates;
@@ -224,6 +229,7 @@ pub(crate) fn evict_idle_caches(state: &AppState) {
     mail_kind::evict_idle_authored_cache();
     neural_mode::evict_idle();
     neural_parcel::evict_idle();
+    state.store.evict_facets();
     {
         let mut reply_cache = state.reply_context_cache.lock();
         reply_cache.clear();
@@ -2995,7 +3001,8 @@ pub(crate) async fn apply_snooze(
         .into_iter()
         .collect();
     let provider = state.get_provider(Some(&envelope.account_id))?;
-    let _provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
+    let provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
+    provider_push::settle(state, provider.as_ref(), &provider_guard, message_id).await?;
     let snooze_mutation_id = uuid::Uuid::now_v7().to_string();
     provider
         .apply_mutation(
@@ -3059,7 +3066,14 @@ pub(crate) async fn restore_snoozed_message(
         .collect();
 
     let provider = state.get_provider(Some(&snoozed.account_id))?;
-    let _provider_guard = state.acquire_provider_operation(&snoozed.account_id).await;
+    let provider_guard = state.acquire_provider_operation(&snoozed.account_id).await;
+    provider_push::settle(
+        state,
+        provider.as_ref(),
+        &provider_guard,
+        &snoozed.message_id,
+    )
+    .await?;
     let wake_mutation_id = uuid::Uuid::now_v7().to_string();
     provider
         .apply_mutation(

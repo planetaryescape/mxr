@@ -28,6 +28,7 @@ pub(super) struct NowSnapshot {
     pub next_surface: Option<TodoNextData>,
     pub inbox: InboxModes,
     pub digest: UpdatesDigestData,
+    pub quiet: u32,
 }
 
 impl NowSnapshot {
@@ -41,35 +42,6 @@ impl NowSnapshot {
 }
 
 pub(super) async fn snapshot<Tz: TimeZone>(
-    state: &AppState,
-    account_id: Option<&AccountId>,
-    accounts: &[AccountId],
-    now: DateTime<Utc>,
-    tz: &Tz,
-) -> Result<Arc<NowSnapshot>, HandlerError>
-where
-    Tz::Offset: std::fmt::Display,
-{
-    snapshot_inner(state, account_id, accounts, now, tz).await
-}
-
-pub(super) async fn rail_snapshot<Tz: TimeZone>(
-    state: &AppState,
-    account_id: Option<&AccountId>,
-    accounts: &[AccountId],
-    now: DateTime<Utc>,
-    tz: &Tz,
-) -> Result<(Arc<NowSnapshot>, u32), HandlerError>
-where
-    Tz::Offset: std::fmt::Display,
-{
-    let snapshot = snapshot_inner(state, account_id, accounts, now, tz).await?;
-    let quiet =
-        super::modes::quiet_count(state, snapshot.inbox.people_threads.clone(), now).await?;
-    Ok((snapshot, quiet))
-}
-
-async fn snapshot_inner<Tz: TimeZone>(
     state: &AppState,
     account_id: Option<&AccountId>,
     accounts: &[AccountId],
@@ -125,6 +97,7 @@ where
         todo_records,
         inbox_and_digest,
     )?;
+    let quiet = super::modes::quiet_count(state, &inbox, &desk.lane_threads, now).await?;
     let records = records
         .into_iter()
         .filter(|record| record.relevant_until.is_none_or(|until| until >= now))
@@ -141,6 +114,7 @@ where
         next_surface: bands.next_surface,
         inbox,
         digest,
+        quiet,
     });
     state.mode_cache.remember_snapshot(
         account_id,
@@ -522,6 +496,7 @@ fn updates_card(digest: &UpdatesDigestData) -> Option<NowUpdatesCardData> {
         more_line,
         selection_token: digest.selection_token.clone(),
         let_go_line: digest.let_go_line.clone(),
+        let_go_detail: digest.let_go_detail.clone(),
     })
 }
 

@@ -46,7 +46,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
   DUE
   ☐  Pay invoice 2847 · $15,000                     due Fri  ▤      Mon
   UPDATES
-  ◔  2 updates from 2 sources in the 16:30 digest                     g u
+  ◔  2 notices from 2 sources in the 16:30 digest                     g u
   ───────────────────────────────────────────────────────────────────────
   Not now: 1 to read this week
 ```
@@ -112,7 +112,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
 ```
   UPDATES
   Notifications, gathered twice a day. Read, then let go.            16:30 digest
-  2 updates from 2 sources                                       A let go of all
+  2 notices from 2 sources                                       A let go of all
   ───────────────────────────────────────────────────────────────────────
 ▌ ◔ GitHub         Build #489 failed at integration        Space peek  e let go  ⋯
   ◔ Linear         3 issues assigned to you                     12:40

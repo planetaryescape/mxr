@@ -981,7 +981,7 @@ would write, from the same rows:
 {
   "cut": { "at": "2026-10-06T15:30:00Z", "label": "16:30", "title": "Yesterday afternoon's digest",
            "previous_at": "2026-10-06T07:00:00Z", "next_at": "2026-10-07T07:00:00Z",
-           "next_label": "08:00", "cuts": ["08:00", "16:30"] },
+           "next_label": "08:00 tomorrow", "cuts": ["08:00", "16:30"] },
   "headline": "8 need a look, 6 changed. 149 routine from 5 sources.",
   "message_count": 171,
   "source_count": 12,
@@ -994,9 +994,10 @@ would write, from the same rows:
                  "delta": { "raw": "21.3 km", "previous_raw": "19.0 km", "change": 12.105263157894742,
                             "text": "up 12% on last week" } } ],
   "routine": [ { "source_key": "vercel.com", "fact": "Deployment succeeded for acme-web", "count": 4 } ],
-  "since": { "label": "arriving for 08:00", "message_count": 17, "source_count": 3, "lines": [] },
+  "since": { "label": "arriving for 08:00 tomorrow", "message_count": 17, "source_count": 3, "lines": [] },
   "selection_token": "cb3d3cd1e8b7ff66",
-  "let_go_line": "Let go of 213 updates from 13 sources, 42 of them not shown (tuned or expired); 6 also in Todos stay there."
+  "let_go_line": "Let go of 171 notices from 12 sources.",
+  "let_go_detail": "It also clears 42 that this page does not show. 6 are in Todos too and stay there."
 }
 ```
 

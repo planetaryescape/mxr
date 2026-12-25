@@ -224,29 +224,60 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     count_phrase(super::display_count::count(n), one, many)
 }
 
-pub(super) fn let_go_line(
-    messages: usize,
-    sources: usize,
-    hidden: usize,
-    in_todo: usize,
-) -> String {
-    let mut line = format!(
-        "Let go of {} from {}",
-        plural(messages, "update", "updates"),
-        plural(sources, "source", "sources")
-    );
-    if hidden > 0 {
-        line.push_str(&format!(", {hidden} of them not shown (tuned or expired)"));
+pub(super) struct LetGoText {
+    pub line: String,
+    pub detail: Option<String>,
+}
+
+pub(super) fn let_go_text(shown: u32, sources: u32, hidden: usize, in_todo: usize) -> LetGoText {
+    let notices = |n: usize| plural(n, "notice", "notices");
+    let mut exceptions = Vec::new();
+    let line = if shown == 0 {
+        format!(
+            "Let go of {} that this page does not show.",
+            notices(hidden)
+        )
+    } else {
+        if hidden > 0 {
+            exceptions.push(format!(
+                "It also clears {hidden} that this page does not show."
+            ));
+        }
+        let from = if sources == 0 {
+            String::new()
+        } else {
+            format!(" from {}", count_phrase(sources, "source", "sources"))
+        };
+        format!(
+            "Let go of {}{from}.",
+            count_phrase(shown, "notice", "notices")
+        )
+    };
+    match in_todo {
+        0 => {}
+        1 => exceptions.push("1 is in Todos too and stays there.".to_string()),
+        n => exceptions.push(format!("{n} are in Todos too and stay there.")),
     }
-    if in_todo > 0 {
-        line.push_str(&format!(
-            "; {} also in Todos {} there",
-            in_todo,
-            if in_todo == 1 { "stays" } else { "stay" }
-        ));
+    LetGoText {
+        line,
+        detail: (!exceptions.is_empty()).then(|| exceptions.join(" ")),
     }
-    line.push('.');
-    line
+}
+
+fn next_cut_label<Tz: TimeZone>(next: DateTime<Utc>, now: DateTime<Utc>, tz: &Tz) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let time = time_label(next, tz);
+    let day = next.with_timezone(tz).date_naive();
+    let today = now.with_timezone(tz).date_naive();
+    if day == today {
+        time
+    } else if today.succ_opt() == Some(day) {
+        format!("{time} tomorrow")
+    } else {
+        format!("{time} on {}", super::todo_view::day_label(next, tz))
+    }
 }
 
 fn setting_of(
@@ -1037,7 +1068,8 @@ where
     let reference = inputs.scope.cut.map_or(now, |cut| cut.min(now));
     let window = inputs.cuts.window(reference, tz);
     let cut_label = time_label(window.at, tz);
-    let next_label = time_label(window.next, tz);
+    let next_time = time_label(window.next, tz);
+    let next_label = next_cut_label(window.next, now, tz);
     let todo_by_thread: HashMap<&ThreadId, &TodoRecord> = inputs
         .todos
         .iter()
@@ -1164,7 +1196,7 @@ where
 
     let since_ctx = LineContext {
         inputs,
-        digest_label: &next_label,
+        digest_label: &next_time,
         todo_by_thread: &todo_by_thread,
     };
     let since_count = since_scored.len();
@@ -1199,15 +1231,15 @@ where
         (0, 0) => None,
         (m, 0) => Some(format!(
             "{} from muted sources not shown.",
-            plural(m, "update", "updates")
+            plural(m, "notice", "notices")
         )),
         (0, c) => Some(format!(
             "{} from changes-only sources not shown.",
-            plural(c, "routine update", "routine updates")
+            plural(c, "routine notice", "routine notices")
         )),
         (m, c) => Some(format!(
             "{} from muted sources and {c} routine from changes-only sources not shown.",
-            plural(m, "update", "updates")
+            plural(m, "notice", "notices")
         )),
     };
     let since_last_look = inputs.last_seen.map_or(0, |seen| {
@@ -1253,6 +1285,20 @@ where
         .filter(|row| row.setting == UpdateSourceSettingData::Muted.as_str())
         .count();
 
+    let message_count = super::display_count::count(message_count);
+    let source_count = super::display_count::count(source_count);
+    let (let_go_line, let_go_detail) = if selection.message_ids.is_empty() {
+        (None, None)
+    } else {
+        let text = let_go_text(
+            message_count,
+            source_count,
+            selection.hidden,
+            selection.in_todo,
+        );
+        (Some(text.line), text.detail)
+    };
+
     let digest = UpdatesDigestData {
         generated_at: now,
         header: updates_copy::HEADER.to_string(),
@@ -1266,8 +1312,8 @@ where
             cuts: inputs.cuts.labels(),
         },
         headline,
-        message_count: super::display_count::count(message_count),
-        source_count: super::display_count::count(source_count),
+        message_count,
+        source_count,
         since: UpdatesSinceData {
             label: format!("arriving for {next_label}"),
             message_count: super::display_count::count(since_count),
@@ -1282,14 +1328,8 @@ where
             .then(|| format!("{since_last_look} expired since you last looked.")),
         expired_count: super::display_count::count(since_last_look),
         expired: expired_list,
-        let_go_line: (!selection.message_ids.is_empty()).then(|| {
-            let_go_line(
-                selection.message_ids.len(),
-                selection.source_count,
-                selection.hidden,
-                selection.in_todo,
-            )
-        }),
+        let_go_line,
+        let_go_detail,
         selection_token: selection.token.clone(),
         empty_state,
         source_total: super::display_count::count(all_sources.len()),

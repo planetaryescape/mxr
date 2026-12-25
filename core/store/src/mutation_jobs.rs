@@ -165,7 +165,8 @@ impl super::Store {
     /// capped at `limit`.
     pub async fn list_mutation_jobs(&self, limit: i64) -> Result<Vec<String>, sqlx::Error> {
         let rows = sqlx::query(
-            r#"SELECT data_json FROM mutation_jobs WHERE kind != 'recoverable_archive'
+            r#"SELECT data_json FROM mutation_jobs
+               WHERE kind NOT IN ('recoverable_archive', 'provider_push')
                ORDER BY started_at DESC, job_id DESC
                LIMIT ?1"#,
         )
@@ -180,7 +181,8 @@ impl super::Store {
     pub async fn list_unfinished_mutation_jobs(&self) -> Result<Vec<String>, sqlx::Error> {
         let rows = sqlx::query(
             r#"SELECT data_json FROM mutation_jobs
-               WHERE kind != 'recoverable_archive' AND status IN ('queued', 'running')
+               WHERE kind NOT IN ('recoverable_archive', 'provider_push')
+                 AND status IN ('queued', 'running')
                ORDER BY started_at, job_id"#,
         )
         .fetch_all(self.reader())
@@ -202,9 +204,10 @@ impl super::Store {
     pub async fn prune_mutation_jobs(&self, keep: i64) -> Result<(), sqlx::Error> {
         sqlx::query(
             r#"DELETE FROM mutation_jobs
-               WHERE kind != 'recoverable_archive' AND status NOT IN ('queued', 'running') AND job_id NOT IN (
+               WHERE kind NOT IN ('recoverable_archive', 'provider_push')
+                 AND status NOT IN ('queued', 'running') AND job_id NOT IN (
                    SELECT job_id FROM mutation_jobs
-                   WHERE kind != 'recoverable_archive'
+                   WHERE kind NOT IN ('recoverable_archive', 'provider_push')
                    ORDER BY started_at DESC, job_id DESC
                    LIMIT ?1
                )"#,

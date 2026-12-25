@@ -812,6 +812,7 @@ mod owned_addresses;
 mod places;
 mod platform_and_export;
 mod projection_diagnostics;
+mod provider_push;
 mod reading;
 mod record_subscriptions;
 mod records;

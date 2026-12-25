@@ -1828,7 +1828,7 @@ impl MxrMcpServer {
 
     #[tool(
         name = "mxr_updates_let_go_preview",
-        description = "Preview letting go of the latest Notices digest, or of one source in it: how many updates from how many sources would leave Notices, which threads, and which stay because Todos holds them. Read-only; the user lets go from the CLI (`mxr notices let-go`) or the apps."
+        description = "Preview letting go of the latest Notices digest, or of one source in it: how many notices from how many sources would leave Notices, which threads, and which stay because Todos holds them. Read-only; the user lets go from the CLI (`mxr notices let-go`) or the apps."
     )]
     pub async fn updates_let_go_preview(
         &self,

@@ -10,6 +10,7 @@
 
 use crate::{decode_id, decode_json, decode_timestamp, trace_query};
 use chrono::{DateTime, Utc};
+use futures::TryStreamExt;
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_core::types::{Address, MessageFlags, UnsubscribeMethod};
 use sqlx::Row;
@@ -210,16 +211,49 @@ impl super::Store {
         account_id: &AccountId,
         since: DateTime<Utc>,
     ) -> Result<Vec<DeskMessage>, sqlx::Error> {
-        let future_cutoff = Utc::now().timestamp() + 86_400;
-        self.desk_messages_where(
-            account_id,
+        let started_at = Instant::now();
+        let hidden_flags = i64::from((MessageFlags::TRASH | MessageFlags::SPAM).bits());
+        let mut tx = self.reader().begin().await?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(desk_messages_sql(
+            RECENT_THREADS,
             Evidence::PendingAndTimers,
-            "SELECT DISTINCT thread_id FROM messages
-             WHERE account_id = ?1 AND date >= ?3 AND date <= ?4",
-            |query| query.bind(since.timestamp()).bind(future_cutoff),
-            "desk.thread_messages",
-        )
-        .await
+        )))
+        .bind(account_id.as_str())
+        .bind(hidden_flags)
+        .bind(since.timestamp())
+        .bind(Utc::now().timestamp() + 86_400)
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut messages = Vec::with_capacity(rows.len());
+        let mut sent = Vec::with_capacity(rows.len());
+        let mut wanted = HashMap::new();
+        for row in &rows {
+            let message = desk_message_from_row(row)?;
+            if row.try_get("wants_evidence")? {
+                wanted.insert(message.id.clone(), messages.len());
+            }
+            sent.push(row.try_get::<bool, _>("sent")?);
+            messages.push(message);
+        }
+        drop(rows);
+        mark_thread_correspondence(&mut messages, &sent);
+        let ids: Vec<&MessageId> = wanted.keys().collect();
+        let sql = evidence_sql();
+        for chunk in ids.chunks(crate::SQLITE_BIND_CHUNK) {
+            let mut bodies = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
+                .bind(account_id.as_str())
+                .bind(crate::encode_json(&chunk)?)
+                .fetch(&mut *tx);
+            while let Some(row) = bodies.try_next().await? {
+                let id: MessageId = decode_id(row.try_get::<&str, _>("id")?)?;
+                if let Some(message) = wanted.get(&id).and_then(|at| messages.get_mut(*at)) {
+                    message.evidence = crate::body::evidence_from_row(&row)?;
+                }
+            }
+        }
+        tx.commit().await?;
+        trace_query("desk.thread_messages", started_at, messages.len());
+        Ok(messages)
     }
 
     /// Messages history only needs threads that can contain correspondence.
@@ -321,39 +355,8 @@ impl super::Store {
             .bind(hidden_flags);
         let rows = bind(query).fetch_all(self.reader()).await?;
         let messages = rows
-            .into_iter()
-            .map(|row| {
-                let unsubscribe = row
-                    .try_get::<Option<String>, _>("unsubscribe_method")?
-                    .as_deref()
-                    .map(decode_json::<UnsubscribeMethod>)
-                    .transpose()?
-                    .unwrap_or(UnsubscribeMethod::None);
-                Ok(DeskMessage {
-                    id: decode_id(row.try_get::<&str, _>("id")?)?,
-                    seq: row.try_get("seq")?,
-                    thread_id: decode_id(row.try_get::<&str, _>("thread_id")?)?,
-                    direction: row.try_get("direction")?,
-                    date: decode_timestamp(row.try_get("date")?)?,
-                    flags: MessageFlags::from_bits_truncate(row.try_get::<i64, _>("flags")? as u32),
-                    from: Address {
-                        name: row.try_get("from_name")?,
-                        email: row.try_get("from_email")?,
-                    },
-                    to: decode_json(row.try_get::<&str, _>("to_addrs")?)?,
-                    cc: decode_json(row.try_get::<&str, _>("cc_addrs")?)?,
-                    bcc: decode_json(row.try_get::<&str, _>("bcc_addrs")?)?,
-                    subject: row.try_get("subject")?,
-                    evidence: crate::body::evidence_from_row(&row)?,
-                    list_id: row.try_get("list_id")?,
-                    unsubscribe,
-                    in_inbox: row.try_get("in_inbox")?,
-                    trashed: row.try_get("trashed")?,
-                    snoozed: row.try_get("snoozed")?,
-                    is_invite: row.try_get("is_invite")?,
-                    is_delivery: row.try_get("is_delivery")?,
-                })
-            })
+            .iter()
+            .map(desk_message_from_row)
             .collect::<Result<Vec<_>, sqlx::Error>>()?;
         trace_query(operation, started_at, messages.len());
         Ok(messages)
@@ -644,6 +647,58 @@ impl super::Store {
     }
 }
 
+const RECENT_THREADS: &str = "SELECT DISTINCT thread_id FROM messages
+             WHERE account_id = ?1 AND date >= ?3 AND date <= ?4";
+
+fn desk_message_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<DeskMessage, sqlx::Error> {
+    let unsubscribe = row
+        .try_get::<Option<String>, _>("unsubscribe_method")?
+        .as_deref()
+        .map(decode_json::<UnsubscribeMethod>)
+        .transpose()?
+        .unwrap_or(UnsubscribeMethod::None);
+    Ok(DeskMessage {
+        id: decode_id(row.try_get::<&str, _>("id")?)?,
+        seq: row.try_get("seq")?,
+        thread_id: decode_id(row.try_get::<&str, _>("thread_id")?)?,
+        direction: row.try_get("direction")?,
+        date: decode_timestamp(row.try_get("date")?)?,
+        flags: MessageFlags::from_bits_truncate(row.try_get::<i64, _>("flags")? as u32),
+        from: Address {
+            name: row.try_get("from_name")?,
+            email: row.try_get("from_email")?,
+        },
+        to: decode_json(row.try_get::<&str, _>("to_addrs")?)?,
+        cc: decode_json(row.try_get::<&str, _>("cc_addrs")?)?,
+        bcc: decode_json(row.try_get::<&str, _>("bcc_addrs")?)?,
+        subject: row.try_get("subject")?,
+        evidence: crate::body::evidence_from_row(row)?,
+        list_id: row.try_get("list_id")?,
+        unsubscribe,
+        in_inbox: row.try_get("in_inbox")?,
+        trashed: row.try_get("trashed")?,
+        snoozed: row.try_get("snoozed")?,
+        is_invite: row.try_get("is_invite")?,
+        is_delivery: row.try_get("is_delivery")?,
+    })
+}
+
+fn mark_thread_correspondence(messages: &mut [DeskMessage], sent: &[bool]) {
+    let mut sent_in_thread: HashMap<ThreadId, usize> = HashMap::new();
+    for (message, sent) in messages.iter().zip(sent) {
+        if *sent {
+            *sent_in_thread.entry(message.thread_id.clone()).or_default() += 1;
+        }
+    }
+    for (message, sent) in messages.iter_mut().zip(sent) {
+        let in_thread = sent_in_thread
+            .get(&message.thread_id)
+            .copied()
+            .unwrap_or_default();
+        message.evidence.thread_correspondence = in_thread > usize::from(*sent);
+    }
+}
+
 /// The per-message desk read over a thread selection (`active_threads`,
 /// a statement returning `thread_id`s). Shared with the query-plan test.
 #[derive(Clone, Copy)]
@@ -653,40 +708,30 @@ enum Evidence {
     None,
 }
 
-fn desk_messages_sql(active_threads: &str, evidence_mode: Evidence) -> String {
-    let gate = if matches!(evidence_mode, Evidence::PendingAndTimers) {
-        format!(
-            "NOT EXISTS (SELECT 1 FROM mail_assessments home
-                JOIN assessment_effective_thread_inputs inputs
-                    ON inputs.account_id = m.account_id AND inputs.thread_id = m.thread_id
-                WHERE home.message_id = m.id AND home.policy_version = '{policy}'
-                    AND home.input_revision = inputs.effective_revision)
-              OR EXISTS (SELECT 1 FROM messages timed
-                WHERE timed.account_id = m.account_id AND timed.thread_id = m.thread_id
-                    AND (EXISTS (SELECT 1 FROM message_flags flag WHERE flag.message_id = timed.id AND flag.reply_later = 1)
-                        OR EXISTS (SELECT 1 FROM auto_reminders reminder WHERE reminder.sent_message_id = timed.id)))",
-            policy = mxr_core::assessment::CLASSIFIER_POLICY_VERSION
-        )
-    } else {
-        "1".to_string()
-    };
-    let evidence = if !matches!(evidence_mode, Evidence::None) {
-        let sent_flag = mxr_core::types::MessageFlags::SENT.bits();
-        format!(
-            r#"EXISTS (SELECT 1 FROM messages sent WHERE sent.account_id = m.account_id
-                    AND sent.thread_id = m.thread_id AND (sent.direction = 'outbound'
-                        OR (sent.direction != 'inbound' AND ((sent.flags & {sent_flag}) != 0
-                            OR EXISTS (SELECT 1 FROM account_addresses own
-                            WHERE own.account_id = sent.account_id AND lower(own.email) = lower(sent.from_email)))))
+fn sent_by_you(alias: &str) -> String {
+    format!(
+        "({alias}.direction = 'outbound'
+            OR ({alias}.direction != 'inbound' AND (({alias}.flags & {sent_flag}) != 0
+                OR EXISTS (SELECT 1 FROM account_addresses own
+                    WHERE own.account_id = {alias}.account_id
+                        AND lower(own.email) = lower({alias}.from_email)))))",
+        sent_flag = MessageFlags::SENT.bits()
+    )
+}
+
+fn full_evidence_columns() -> String {
+    format!(
+        r#"EXISTS (SELECT 1 FROM messages sent WHERE sent.account_id = m.account_id
+                    AND sent.thread_id = m.thread_id AND {sent}
                     AND sent.id != m.id) AS evidence_thread_correspondence,
-                CASE WHEN {gate} THEN (SELECT json_object('list_id', json_extract(metadata_json, '$.list_id'),
+                (SELECT json_object('list_id', json_extract(metadata_json, '$.list_id'),
                     'raw_headers', substr(json_extract(metadata_json, '$.raw_headers'), 1, 131072))
-                    FROM bodies WHERE message_id = m.id) END AS evidence_metadata,
-                CASE WHEN {gate} THEN (SELECT substr(text_plain, 1, 8192) FROM bodies WHERE message_id = m.id) END AS evidence_text,
-                CASE WHEN {gate} THEN {page} END AS evidence_page,
-                CASE WHEN {gate} THEN {files} END AS evidence_files,
+                    FROM bodies WHERE message_id = m.id) AS evidence_metadata,
+                (SELECT substr(text_plain, 1, 8192) FROM bodies WHERE message_id = m.id) AS evidence_text,
+                {page} AS evidence_page,
+                {files} AS evidence_files,
                 {same_domain} AS evidence_same_domain,
-                CASE WHEN {gate} THEN COALESCE(
+                COALESCE(
                     (SELECT substr(pb.text_plain, 1, 8192) FROM messages previous JOIN bodies pb ON pb.message_id = previous.id
                         WHERE previous.account_id = m.account_id AND previous.thread_id = m.thread_id
                         AND previous.id != m.id
@@ -696,18 +741,63 @@ fn desk_messages_sql(active_threads: &str, evidence_mode: Evidence) -> String {
                     (SELECT substr(pb.text_plain, 1, 8192) FROM messages previous JOIN bodies pb ON pb.message_id = previous.id
                         WHERE previous.account_id = m.account_id AND previous.thread_id = m.thread_id
                         AND (previous.date < m.date OR (previous.date = m.date AND previous.id < m.id))
-                          ORDER BY previous.date DESC, previous.id DESC LIMIT 1)) END AS evidence_previous_text"#,
-            page = crate::body::EVIDENCE_PAGE,
-            files = crate::body::EVIDENCE_FILES,
-            same_domain = crate::body::EVIDENCE_SAME_DOMAIN
-        )
-    } else {
+                          ORDER BY previous.date DESC, previous.id DESC LIMIT 1)) AS evidence_previous_text"#,
+        sent = sent_by_you("sent"),
+        page = crate::body::EVIDENCE_PAGE,
+        files = crate::body::EVIDENCE_FILES,
+        same_domain = crate::body::EVIDENCE_SAME_DOMAIN
+    )
+}
+
+fn no_evidence_columns(same_domain: &str) -> String {
+    format!(
         "0 AS evidence_thread_correspondence, NULL AS evidence_metadata,
-         NULL AS evidence_page, NULL AS evidence_files, 0 AS evidence_same_domain, NULL AS evidence_text, NULL AS evidence_previous_text"
-            .to_string()
+         NULL AS evidence_page, NULL AS evidence_files, {same_domain} AS evidence_same_domain,
+         NULL AS evidence_text, NULL AS evidence_previous_text"
+    )
+}
+
+fn evidence_sql() -> String {
+    format!(
+        "SELECT m.id, m.in_reply_to AS evidence_reply, {}
+            FROM json_each(?2) wanted CROSS JOIN messages m ON m.id = wanted.value
+            WHERE m.account_id = ?1",
+        full_evidence_columns()
+    )
+}
+
+fn desk_messages_sql(active_threads: &str, evidence_mode: Evidence) -> String {
+    let (settled, evidence) = match evidence_mode {
+        Evidence::Full => (String::new(), full_evidence_columns()),
+        Evidence::None => (String::new(), no_evidence_columns("0")),
+        Evidence::PendingAndTimers => (
+            ", revisions AS MATERIALIZED (
+                SELECT inputs.thread_id, inputs.effective_revision
+                FROM active CROSS JOIN assessment_effective_thread_inputs inputs
+                    ON inputs.account_id = ?1 AND inputs.thread_id = active.thread_id),
+             timed AS MATERIALIZED (
+                SELECT later.thread_id FROM message_flags flag
+                CROSS JOIN messages later ON later.id = flag.message_id
+                WHERE flag.reply_later = 1 AND later.account_id = ?1
+                UNION SELECT reminded.thread_id FROM auto_reminders reminder
+                CROSS JOIN messages reminded ON reminded.id = reminder.sent_message_id
+                WHERE reminded.account_id = ?1)"
+                .to_string(),
+            format!(
+                "{none}, {sent} AS sent,
+                 (NOT EXISTS (SELECT 1 FROM mail_assessments home
+                    JOIN revisions ON revisions.thread_id = m.thread_id
+                    WHERE home.message_id = m.id AND home.policy_version = '{policy}'
+                        AND home.input_revision = revisions.effective_revision)
+                  OR m.thread_id IN (SELECT thread_id FROM timed)) AS wants_evidence",
+                none = no_evidence_columns(crate::body::EVIDENCE_SAME_DOMAIN),
+                sent = sent_by_you("m"),
+                policy = mxr_core::assessment::CLASSIFIER_POLICY_VERSION
+            ),
+        ),
     };
     format!(
-        r#"WITH active AS ({active_threads})
+        r#"WITH active AS MATERIALIZED ({active_threads}){settled}
             SELECT
                 m.rowid AS seq, m.id, m.thread_id, m.direction, m.date, m.flags,
                 m.from_email, m.from_name, m.to_addrs, m.cc_addrs, m.bcc_addrs, m.subject,

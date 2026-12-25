@@ -170,10 +170,11 @@ fn binding(envelope: &Envelope, item: &ArchiveItemData, inbox: &str) -> bool {
 const ALREADY_MOVED: &str = "An earlier change already took it out of Inbox";
 
 fn in_inbox(envelope: &Envelope, inbox: &str) -> bool {
-    envelope
-        .label_provider_ids
-        .iter()
-        .any(|label| label == inbox)
+    names_inbox(&envelope.label_provider_ids, inbox)
+}
+
+fn names_inbox(labels: &[String], inbox: &str) -> bool {
+    labels.iter().any(|label| label == inbox)
 }
 
 async fn inbox_id(state: &AppState, account_id: &AccountId) -> Result<String, sqlx::Error> {

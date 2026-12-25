@@ -2236,7 +2236,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_change_the_server_did_not_confirm_is_an_error() {
-        for command in ["UID STORE", "UID EXPUNGE", " EXPUNGE"] {
+        for command in ["UID STORE", "X-GM-LABELS", "UID EXPUNGE", " EXPUNGE"] {
             for answer in [
                 Some("OK done"),
                 Some("NO [CANNOT] not here"),
@@ -2262,6 +2262,12 @@ mod tests {
 
                 let result = match command {
                     "UID STORE" => session.uid_store("7", "+FLAGS (\\Seen)").await,
+                    "X-GM-LABELS" => {
+                        let work = GmailLabelToken::User("Work".into());
+                        session
+                            .uid_store_gmail_labels("7", GmailLabelStoreOp::Add, &[work])
+                            .await
+                    }
                     "UID EXPUNGE" => session.uid_expunge("7").await,
                     _ => session.expunge().await,
                 };

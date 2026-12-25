@@ -1,6 +1,6 @@
 use super::mode_rules::{due_detail, handoff_copy, provider_name, Handoff, StillIn};
 use super::modes::{mark_name, place_threads, threads_by_account, without_done, Placement};
-use super::mutations::{mutation_log_entry, UNDO_WINDOW_SECS};
+use super::mutations::{mutation_log_entry, undo_snapshot, UNDO_WINDOW_SECS};
 use super::places::placed_inbox;
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
@@ -531,7 +531,7 @@ async fn archive_changes(
                 Ok((
                     plan.thread_id.clone(),
                     inbox.archive(envelope),
-                    snapshot(envelope),
+                    undo_snapshot(envelope),
                 ))
             })
             .collect();
@@ -590,18 +590,6 @@ impl Inbox {
                 back_to: None,
             }),
         }
-    }
-}
-
-fn snapshot(envelope: &Envelope) -> UndoEntrySnapshot {
-    UndoEntrySnapshot {
-        message_id: envelope.id.clone(),
-        account_id: envelope.account_id.clone(),
-        provider_id: envelope.provider_id.clone(),
-        prior_flags_bits: envelope.flags.bits(),
-        prior_label_provider_ids: envelope.label_provider_ids.clone(),
-        uncertain: false,
-        waiting: None,
     }
 }
 

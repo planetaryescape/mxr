@@ -30,28 +30,15 @@ pub(super) async fn restore_snapshot(
 
     let undo_mutation_id = uuid::Uuid::now_v7().to_string();
 
-    if kind == UndoableMutationKind::Star {
-        restore_flag(
-            state,
-            provider,
-            &undo_mutation_id,
-            snapshot,
-            &current.provider_id,
-            current.flags,
-            mxr_core::MessageFlags::STARRED,
-        )
-        .await?;
-        return Ok(());
-    }
-
     let labels = state
         .store
         .list_labels_by_account(&snapshot.account_id)
         .await
         .map_err(|e| SnapshotError::Other(e.to_string()))?;
     let inbox = inbox_provider_id(&labels);
-    let (mut to_add, to_remove) = label_changes(kind, snapshot, &current, &inbox);
-    if provider.mutates_labels_in_place() {
+    let in_place = provider.mutates_labels_in_place();
+    let (mut to_add, to_remove) = label_changes(kind, snapshot, &current, &inbox, in_place);
+    if in_place {
         name_archive_too(&mut to_add, snapshot, &labels, &inbox);
     }
 
@@ -98,29 +85,95 @@ pub(super) async fn restore_snapshot(
             .map_err(SnapshotError::Other)?;
     }
 
-    if restores_read(kind) {
-        let refreshed = state
-            .store
-            .get_envelope(&snapshot.message_id)
-            .await
-            .map_err(|e| SnapshotError::Other(e.to_string()))?;
-        let (flag_provider_id, flag_current_flags) = match refreshed {
-            Some(env) => (env.provider_id, env.flags),
-            None => (current.provider_id.clone(), current.flags),
-        };
-        restore_flag(
-            state,
-            provider,
-            &undo_mutation_id,
-            snapshot,
-            &flag_provider_id,
-            flag_current_flags,
-            mxr_core::MessageFlags::READ,
-        )
-        .await?;
+    let flags = flags_to_restore(kind, snapshot);
+    if flags.is_empty() {
+        return Ok(());
+    }
+    let refreshed = state
+        .store
+        .get_envelope(&snapshot.message_id)
+        .await
+        .map_err(|e| SnapshotError::Other(e.to_string()))?;
+    let (flag_provider_id, flag_current_flags) = match refreshed {
+        Some(env) => (env.provider_id, env.flags),
+        None => (current.provider_id.clone(), current.flags),
+    };
+    for flag in [MessageFlags::READ, MessageFlags::STARRED] {
+        if flags.contains(flag) {
+            restore_flag(
+                state,
+                provider,
+                &undo_mutation_id,
+                snapshot,
+                &flag_provider_id,
+                flag_current_flags,
+                flag,
+            )
+            .await?;
+        }
     }
 
     Ok(())
+}
+
+fn flags_to_restore(kind: UndoableMutationKind, snapshot: &UndoEntrySnapshot) -> MessageFlags {
+    let named = MessageFlags::from_bits_truncate(snapshot.flags_named_as_labels);
+    named
+        | match kind {
+            UndoableMutationKind::Star => MessageFlags::STARRED,
+            UndoableMutationKind::SetRead
+            | UndoableMutationKind::ReadAndArchive
+            | UndoableMutationKind::DeskDone
+            | UndoableMutationKind::ModeDone => MessageFlags::READ,
+            UndoableMutationKind::Archive
+            | UndoableMutationKind::Trash
+            | UndoableMutationKind::Spam
+            | UndoableMutationKind::Labels
+            | UndoableMutationKind::Deferral
+            | UndoableMutationKind::Highlight => MessageFlags::empty(),
+        }
+}
+
+pub(super) fn repeats_a_flag(label: &str) -> bool {
+    matches!(label, "UNREAD" | "STARRED")
+}
+
+fn label_changes(
+    kind: UndoableMutationKind,
+    snapshot: &UndoEntrySnapshot,
+    current: &Envelope,
+    inbox: &str,
+    in_place: bool,
+) -> (Vec<String>, Vec<String>) {
+    if matches!(
+        kind,
+        UndoableMutationKind::Star | UndoableMutationKind::SetRead
+    ) {
+        return (Vec::new(), Vec::new());
+    }
+    let missing_from = |labels: &[String], others: &[String]| -> Vec<String> {
+        let mut missing: Vec<String> = labels
+            .iter()
+            .filter(|label| !others.contains(label))
+            .cloned()
+            .collect();
+        missing.sort_unstable();
+        missing.dedup();
+        missing
+    };
+    let prior = &snapshot.prior_label_provider_ids;
+    let mut to_add = missing_from(prior, &current.label_provider_ids);
+    let mut to_remove = missing_from(&current.label_provider_ids, prior);
+    if snapshot.uncertain {
+        let (may_remove, may_add) = uncertain_label_changes(kind, prior, inbox);
+        to_add.extend(missing_from(&may_remove, &to_add));
+        to_remove.extend(missing_from(&may_add, &to_remove));
+    }
+    if in_place {
+        to_add.retain(|label| !repeats_a_flag(label));
+        to_remove.retain(|label| !repeats_a_flag(label));
+    }
+    (to_add, to_remove)
 }
 
 async fn restore_flag(
@@ -312,21 +365,20 @@ fn reverse_edit(
     labels: &[Label],
     inbox: &str,
 ) -> GroupEdit {
-    if kind == UndoableMutationKind::Star {
-        return GroupEdit {
-            starred: flag_change(snapshot, current.flags, MessageFlags::STARRED),
-            ..GroupEdit::default()
-        };
-    }
-    let (mut add, remove) = label_changes(kind, snapshot, current, inbox);
+    let (mut add, remove) = label_changes(kind, snapshot, current, inbox, true);
     name_archive_too(&mut add, snapshot, labels, inbox);
+    let flags = flags_to_restore(kind, snapshot);
+    let restored = |flag| {
+        flags
+            .contains(flag)
+            .then(|| flag_change(snapshot, current.flags, flag))
+            .flatten()
+    };
     GroupEdit {
         add,
         remove,
-        read: restores_read(kind)
-            .then(|| flag_change(snapshot, current.flags, MessageFlags::READ))
-            .flatten(),
-        starred: None,
+        read: restored(MessageFlags::READ),
+        starred: restored(MessageFlags::STARRED),
     }
 }
 
@@ -344,16 +396,6 @@ fn missing(snapshot: &UndoEntrySnapshot) -> SnapshotError {
     ))
 }
 
-const fn restores_read(kind: UndoableMutationKind) -> bool {
-    matches!(
-        kind,
-        UndoableMutationKind::SetRead
-            | UndoableMutationKind::ReadAndArchive
-            | UndoableMutationKind::DeskDone
-            | UndoableMutationKind::ModeDone
-    )
-}
-
 fn flag_change(
     snapshot: &UndoEntrySnapshot,
     current: MessageFlags,
@@ -361,41 +403,6 @@ fn flag_change(
 ) -> Option<bool> {
     let prior = MessageFlags::from_bits_truncate(snapshot.prior_flags_bits).contains(flag);
     (prior != current.contains(flag) || snapshot.uncertain).then_some(prior)
-}
-
-fn label_changes(
-    kind: UndoableMutationKind,
-    snapshot: &UndoEntrySnapshot,
-    current: &Envelope,
-    inbox: &str,
-) -> (Vec<String>, Vec<String>) {
-    let missing_from = |labels: &[String], others: &[String]| -> Vec<String> {
-        let mut missing: Vec<String> = labels
-            .iter()
-            .filter(|label| !others.contains(label))
-            .cloned()
-            .collect();
-        missing.sort_unstable();
-        missing.dedup();
-        missing
-    };
-    let prior = &snapshot.prior_label_provider_ids;
-    let mut to_add = missing_from(prior, &current.label_provider_ids);
-    let mut to_remove = missing_from(&current.label_provider_ids, prior);
-    if snapshot.uncertain {
-        let (may_remove, may_add) = uncertain_label_changes(kind, prior, inbox);
-        for label in may_remove {
-            if !to_add.contains(&label) {
-                to_add.push(label);
-            }
-        }
-        for label in may_add {
-            if !to_remove.contains(&label) {
-                to_remove.push(label);
-            }
-        }
-    }
-    (to_add, to_remove)
 }
 
 fn name_archive_too(

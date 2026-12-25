@@ -1,5 +1,5 @@
 use crate::mail_change::{recount_on, write_message, MessageChange};
-use crate::mode_done::{put_back_marks_on, ModeDonePrior};
+use crate::mode_done::{lower_marks_on, ModeDonePrior};
 use crate::{decode_id, decode_json, encode_json};
 use chrono::{DateTime, Utc};
 use mxr_core::id::{AccountId, LabelId, MessageId};
@@ -333,7 +333,7 @@ async fn end_push_on(
         PushEnd::Sent(wanted) => Ok(write_message(conn, wanted, now).await?.changed),
         PushEnd::Gone => Ok(false),
         PushEnd::Refused { read_sent } => {
-            put_back_marks_on(conn, &queued.stored.before.marks).await?;
+            lower_marks_on(conn, &queued.stored.before.marks).await?;
             let taken_back = queued.take_back(*read_sent);
             Ok(write_message(conn, &taken_back, now).await?.changed)
         }

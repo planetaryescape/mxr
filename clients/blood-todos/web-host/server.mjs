@@ -72,8 +72,7 @@ const cleanMxrStderr = (raw) => {
 
 const FIX_COMMAND_ARGS = {
   'mxr status': ['status'],
-  'mxr daemon start': ['daemon', 'start'],
-  'mxr daemon restart': ['daemon', 'restart'],
+  'mxr restart': ['restart'],
   'mxr doctor': ['doctor'],
   'mxr todos --format json': ['todos', '--format', 'json'],
   'mxr now --format json': ['now', '--format', 'json'],
@@ -201,7 +200,7 @@ const diagnoseLoadFailure = async (commandLabel, rawErr) => {
         eyebrow: 'RESTART REQUIRED',
         cause: `Connected to ${target} (${ver || health}), which needs a daemon restart.`,
         next_step: 'Restart the mxr daemon, then press R.',
-        fix_command: 'mxr daemon restart',
+        fix_command: 'mxr restart',
         technical,
       }
     }
@@ -242,7 +241,7 @@ const diagnoseLoadFailure = async (commandLabel, rawErr) => {
       eyebrow: 'MXR DAEMON STOPPED',
       cause: 'No local mxr daemon is listening on this machine.',
       next_step: 'Start the local mxr daemon, then press R to retry.',
-      fix_command: 'mxr daemon start',
+      fix_command: 'mxr restart',
       technical,
     }
   }

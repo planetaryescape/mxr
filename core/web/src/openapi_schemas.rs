@@ -8,10 +8,10 @@ use mxr_protocol::{
     AccountDiscoveryData, AccountOperationResult, AccountSummaryData, AccountSyncStatus,
     AttachmentFile, AuthSessionData, CalDavConnectionData, CalDavStatusData, CalDavWriteData,
     CalendarEventData, CalendarInviteData, CalendarInviteResponsePreview,
-    CalendarInviteResponseResult, DeliveryData, DeliveryScanSummary, DoctorReport,
-    FeatureHealthReport, JobData, LlmConfigData, LlmStatusSnapshot, MutationResultData,
-    RuleFormData, ScheduledSendData, SearchAggregationRow, SuggestedRecipientData,
-    SyncAccountResult, SyncTarget, UnsubscribePurgeResultData,
+    CalendarInviteResponseResult, CompanionAppData, DeliveryData, DeliveryScanSummary,
+    DoctorReport, FeatureHealthReport, JobData, LlmConfigData, LlmStatusSnapshot,
+    MutationResultData, RuleFormData, ScheduledSendData, SearchAggregationRow,
+    SuggestedRecipientData, SyncAccountResult, SyncTarget, UnsubscribePurgeResultData,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -637,6 +637,12 @@ pub(crate) struct AccountOperationResponse {
 #[allow(dead_code)]
 pub(crate) struct AccountDiscoveryResponse {
     pub discovery: AccountDiscoveryData,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[allow(dead_code)]
+pub(crate) struct CompanionAppsResponse {
+    pub apps: Vec<CompanionAppData>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]

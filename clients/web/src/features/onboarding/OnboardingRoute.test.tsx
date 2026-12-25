@@ -22,6 +22,11 @@ const api = vi.hoisted(() => ({
   upsertAccount: vi.fn<(account: unknown) => Promise<unknown>>(),
 }));
 
+const apps = vi.hoisted(() => ({
+  fetchCompanionApps: vi.fn<() => Promise<unknown>>(),
+  installCompanionApp: vi.fn<(app: string) => Promise<unknown>>(),
+}));
+
 const open = vi.fn<(...args: unknown[]) => unknown>();
 
 vi.mock("@tanstack/react-router", () => ({
@@ -32,6 +37,8 @@ vi.mock("@/features/accounts/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/accounts/api")>()),
   ...api,
 }));
+
+vi.mock("@/features/apps/api", () => apps);
 
 vi.mock("sonner", () => ({
   toast: {
@@ -278,6 +285,30 @@ describe("password sign-in", () => {
         send: expect.objectContaining({ host: "mail.gmx.net", port: 587, tls_mode: "starttls" }),
       }),
     );
+  });
+
+  test("other mxr apps are offered only after the account works", async () => {
+    api.testAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    api.upsertAccount.mockResolvedValue({ result: { ok: true, summary: "ok" } });
+    apps.fetchCompanionApps.mockResolvedValue({
+      apps: [
+        {
+          id: "email_todos",
+          name: "Email To-Dos",
+          description: "Tasks from your email.",
+          state: "not_installed",
+          guide_url: "https://mxr.sh/guides/email-todos-app/",
+        },
+      ],
+    });
+    enterWith("jane@gmx.de", found);
+    fireEvent.change(await screen.findByLabelText(/^password$/i), { target: { value: "pw" } });
+    expect(apps.fetchCompanionApps).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /^connect$/i }));
+
+    expect(await screen.findByRole("button", { name: /install: email to-dos/i })).toBeVisible();
+    expect(screen.getByRole("button", { name: /open now/i })).toBeEnabled();
+    expect(apps.installCompanionApp).not.toHaveBeenCalled();
   });
 
   test("a changed port drops the security mode found for the old port", async () => {

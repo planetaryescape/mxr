@@ -5260,6 +5260,63 @@
       ],
       "type": "string"
     },
+    "CompanionAppData": {
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "guide_url": {
+          "type": "string"
+        },
+        "id": {
+          "$ref": "#/$defs/CompanionAppIdData"
+        },
+        "name": {
+          "type": "string"
+        },
+        "problem": {
+          "description": "Why the last install failed and what to do next.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/CompanionAppStateData"
+        },
+        "store_url": {
+          "description": "Set when only this store can install the app. Open it instead of\nsending `InstallCompanionApp`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "state",
+        "guide_url"
+      ],
+      "type": "object"
+    },
+    "CompanionAppIdData": {
+      "enum": [
+        "email_todos",
+        "raycast"
+      ],
+      "type": "string"
+    },
+    "CompanionAppStateData": {
+      "enum": [
+        "not_installed",
+        "installing",
+        "installed",
+        "failed"
+      ],
+      "type": "string"
+    },
     "ComposeProposalData": {
       "description": "What the writing help proposes. Nothing changes the draft until the user\naccepts it with `ApplyComposeProposal`.",
       "properties": {
@@ -20013,6 +20070,38 @@
           "properties": {
             "cmd": {
               "enum": [
+                "ListCompanionApps"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "app": {
+              "$ref": "#/$defs/CompanionAppIdData"
+            },
+            "cmd": {
+              "enum": [
+                "InstallCompanionApp"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "app",
+            "cmd"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "cmd": {
+              "enum": [
                 "DisableAccountConfig"
               ],
               "type": "string"
@@ -30431,6 +30520,27 @@
         },
         {
           "properties": {
+            "apps": {
+              "items": {
+                "$ref": "#/$defs/CompanionAppData"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "CompanionApps"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "apps",
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
             "kind": {
               "enum": [
                 "AuthSession"
@@ -39811,7 +39921,7 @@
   "framing": "4-byte big-endian unsigned length prefix + UTF-8 JSON IpcMessage",
   "max_frame_bytes": 16777216,
   "min_compatible_protocol_version": 36,
-  "protocol_version": 40,
+  "protocol_version": 41,
   "title": "mxr Daemon IPC Wire Protocol",
   "transports": [
     "uds",

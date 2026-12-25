@@ -27,6 +27,9 @@ If your canonical mxr daemon runs on another computer (for example, a Linux desk
 
 ## Install from the Raycast Store
 
+If you already use mxr on this Mac, **Settings → Apps** in mxr has a button that
+opens the store page.
+
 1. Open [mxr in the Raycast Store](https://www.raycast.com/bhekanik/mxr) and click
    **Install Extension**.
 2. Open the mxr Mac app. If you use the CLI, run `mxr status` in Terminal.

@@ -828,6 +828,7 @@ pub struct AppState {
     pub(crate) sweep_gate: crate::handler::places::SweepGate,
     /// Conversations waiting for a list-row gist (`GetThreadGists`).
     pub(crate) gist_queue: crate::handler::thread_gists::GistQueue,
+    pub(crate) companion_apps: crate::companion_apps::CompanionApps,
     /// The in-app assistant's running turns and its tools.
     pub(crate) assistant: crate::assistant::AssistantRuntime,
     runtime: RwLock<ProviderRuntime>,
@@ -1249,6 +1250,7 @@ impl AppState {
             compose_proposals: Default::default(),
             sweep_gate: Default::default(),
             gist_queue: Default::default(),
+            companion_apps: Default::default(),
             assistant: Default::default(),
             runtime: RwLock::new(ProviderRuntime {
                 providers: provider_setup.providers,
@@ -3034,6 +3036,7 @@ impl AppState {
             compose_proposals: Default::default(),
             sweep_gate: Default::default(),
             gist_queue: Default::default(),
+            companion_apps: Default::default(),
             assistant: Default::default(),
             runtime: RwLock::new(ProviderRuntime {
                 providers,
@@ -3150,6 +3153,7 @@ impl AppState {
             compose_proposals: Default::default(),
             sweep_gate: Default::default(),
             gist_queue: Default::default(),
+            companion_apps: Default::default(),
             assistant: Default::default(),
             runtime: RwLock::new(ProviderRuntime {
                 providers: HashMap::new(),
@@ -3314,6 +3318,7 @@ impl AppState {
                 compose_proposals: Default::default(),
                 sweep_gate: Default::default(),
                 gist_queue: Default::default(),
+                companion_apps: Default::default(),
                 assistant: Default::default(),
                 runtime: RwLock::new(ProviderRuntime {
                     providers,

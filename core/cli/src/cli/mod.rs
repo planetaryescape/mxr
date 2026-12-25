@@ -1483,6 +1483,13 @@ pub enum Command {
         #[arg(long, value_enum, global = true)]
         format: Option<OutputFormat>,
     },
+    /// See and install the other mxr apps this computer can run
+    Apps {
+        #[command(subcommand)]
+        action: Option<AppsAction>,
+        #[arg(long, value_enum, global = true)]
+        format: Option<OutputFormat>,
+    },
     /// Run diagnostics
     Doctor {
         #[arg(long)]

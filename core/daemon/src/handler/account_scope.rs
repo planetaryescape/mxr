@@ -501,6 +501,8 @@ fn request_scope(req: &Request) -> RequestScope<'_> {
         Request::ListAccounts
         | Request::ListAccountsConfig
         | Request::DiscoverAccountSettings { .. }
+        | Request::ListCompanionApps
+        | Request::InstallCompanionApp { .. }
         | Request::DraftEvalQuick
         | Request::CreateCategory { .. }
         | Request::PreviewCategoryName { .. }

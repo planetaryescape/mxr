@@ -71,6 +71,8 @@ mxr makes network requests for the following:
   choose to add or delete an event.
 - GitHub, where the Mac app looks for a new version each time it starts and
   downloads it when there is one. The request carries no mail.
+- GitHub, when you choose to install Email To-Dos. mxr downloads the installer and
+  the app from there. The requests carry no mail.
 - Apple's push notification service. The iPhone app registers with Apple when you
   allow notifications. mxr sends alerts through Apple only if you add your own
   Apple push key. See [phone notifications](https://mxr.sh/privacy/#phone-notifications).

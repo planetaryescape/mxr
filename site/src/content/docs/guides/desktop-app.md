@@ -40,6 +40,20 @@ If you have no accounts, mxr opens **Set up your email**.
    For other mail, enter your password and select **Connect**. iCloud Mail, Fastmail and some others need an app password.
 3. On **First sync**, select **Open Now** to read mail while mxr syncs. To add another mailbox, select **Manage accounts** and then **Add account**.
 
+## Add more mxr apps
+
+The **First sync** page also lists other mxr apps that this Mac can run. You
+do not need them, and mxr installs nothing until you choose it. To see the
+list again, open **Settings → Apps**.
+
+| App | Shown on | What the button does |
+| --- | --- | --- |
+| [Email To-Dos](/guides/email-todos-app/) | Macs with Apple silicon | mxr downloads the latest release from GitHub, checks it and installs it in Applications |
+| [mxr for Raycast](/guides/raycast/) | Macs that have Raycast | Opens the Raycast Store, where you select **Install Extension** |
+
+An app that you already have shows **Installed**. If an install fails, the
+list says why and what to do next.
+
 ## Find mail and check sync
 
 Press `/` to search across synced mail. Try `is:unread`, then press

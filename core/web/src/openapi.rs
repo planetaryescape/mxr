@@ -85,7 +85,7 @@ use utoipa::{
         compose_session_attachment, compose_session_discard, rules_list, rule_detail, rule_form,
         rule_history, rule_dry_run, rule_upsert, rule_upsert_form, rule_delete, rule_treatment, rule_categories, category_why,
         saved_searches_list, saved_searches_create, saved_searches_delete, saved_searches_update,
-        saved_searches_run, accounts_list, accounts_config, account_discover, account_test,
+        saved_searches_run, accounts_list, accounts_config, account_discover, companion_apps_list, companion_app_install, account_test,
         account_upsert, account_set_default, account_remove, account_disable, account_identity,
         account_addresses_list, account_addresses_add, account_addresses_remove,
         account_addresses_primary, auth_session_start, auth_session_get,
@@ -277,6 +277,7 @@ use utoipa::{
         AccountsListResponse,
         AccountOperationResponse,
         AccountDiscoveryResponse,
+        CompanionAppsResponse,
         AuthSessionResponse,
         CollaboratorSuggestionsResponse,
         ComposeSessionSendResponse,
@@ -3312,6 +3313,20 @@ fn account_test() {}
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn account_discover() {}
+
+#[utoipa::path(get, path = "/api/v1/platform/apps", summary = "List the other mxr apps this computer can run",
+    responses((status = 200, description = "Each app and whether it is installed", body = CompanionAppsResponse),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn companion_apps_list() {}
+
+#[utoipa::path(post, path = "/api/v1/platform/apps/install", summary = "Start installing another mxr app",
+    request_body = crate::request_types::InstallCompanionAppRequest,
+    responses((status = 200, description = "Every app, with the chosen one installing. List the apps to follow it", body = CompanionAppsResponse),
+              (status = 400, description = "This computer cannot install the app from mxr"),
+              (status = 401, description = "Missing or invalid bridge token")))]
+#[allow(dead_code)]
+fn companion_app_install() {}
 
 #[utoipa::path(post, path = "/api/v1/platform/accounts/upsert", summary = "Create or update account",
     request_body = mxr_protocol::AccountConfigData,

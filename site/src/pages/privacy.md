@@ -208,7 +208,7 @@ Local search, reading, and core mailbox operations do not require a hosted AI se
 
 ## Third-Party Services
 
-mxr does not integrate with third-party analytics, advertising, or tracking services. The services it contacts are the mail providers and optional AI or model providers you configure, plus Hugging Face for embedding model downloads, the mail settings lookup described above, GitHub for Mac app updates, and Apple if you allow notifications in the iPhone app. Remote images and unsubscribe requests also go to whatever hosts a message names; those destinations come from the sender, and mxr does not integrate with them.
+mxr does not integrate with third-party analytics, advertising, or tracking services. The services it contacts are the mail providers and optional AI or model providers you configure, plus Hugging Face for embedding model downloads, the mail settings lookup described above, GitHub for Mac app updates and for Email To-Dos if you install it from mxr, and Apple if you allow notifications in the iPhone app. Remote images and unsubscribe requests also go to whatever hosts a message names; those destinations come from the sender, and mxr does not integrate with them.
 
 ## Data Deletion
 

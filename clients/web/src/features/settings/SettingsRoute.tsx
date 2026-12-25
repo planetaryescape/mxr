@@ -10,6 +10,7 @@ import {
   Info,
   KeyRound,
   Keyboard,
+  LayoutGrid,
   Mic,
   Palette,
   Pencil,
@@ -36,6 +37,7 @@ import { FactList, PageEmpty } from "@/components/PageParts";
 import { Page, pageTabClass } from "@/components/Page";
 import { Row } from "@/components/Row";
 import { Button } from "@/components/ui/button";
+import { SettingsApps } from "@/features/apps/AppList";
 import { fetchAdminStatus } from "@/features/diagnostics/api";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useScrollFade } from "@/hooks/useScrollFade";
@@ -148,6 +150,13 @@ const SECTIONS: SectionDef[] = [
         <Link to="/accounts">Manage accounts</Link>
       </Button>
     ),
+  },
+  {
+    id: "apps",
+    label: "Apps",
+    description: "Other mxr apps for this computer.",
+    icon: LayoutGrid,
+    render: () => <SettingsApps />,
   },
   {
     id: "about",

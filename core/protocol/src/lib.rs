@@ -43,6 +43,9 @@
 //!
 //! Protocol 40 adds `DiscoverAccountSettings`, which works out how to sign
 //! in to a mailbox from its address.
+//!
+//! Protocol 41 adds `ListCompanionApps` and `InstallCompanionApp`, the other
+//! mxr apps this computer can run.
 
 mod archive;
 mod codec;
@@ -70,7 +73,7 @@ pub use types::*;
 /// capability that older protocol versions cannot provide; additive fields
 /// stay decodable across versions via serde defaults. New enum variants require
 /// a bump because older peers reject unknown variants.
-pub const IPC_PROTOCOL_VERSION: u32 = 40;
+pub const IPC_PROTOCOL_VERSION: u32 = 41;
 pub const MIN_COMPATIBLE_IPC_PROTOCOL_VERSION: u32 = 36;
 
 pub const fn is_ipc_protocol_compatible(

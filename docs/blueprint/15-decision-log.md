@@ -2012,3 +2012,23 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: A person in a Mac app does not have a terminal open. Starting without asking would undo a stop that the person chose.
 
 **Trade-offs accepted**: A browser tab still shows the command, because a web page cannot start a program.
+
+## D227: The finishing sound is offered once, when a list is first finished
+
+**Chosen**: Sound stays off until the person turns it on. The first time a list is finished, the page asks "Hear a soft sound when you finish something?" with **Turn on** and **No thanks**. Either answer ends the question on that device.
+
+**Considered**: Sound on from the start. A setting only, as before.
+
+**Why**: Finishing something should feel good, and a setting that nobody finds does not help. A mail app that makes a sound without asking is a surprise in an office.
+
+**Trade-offs accepted**: The answer is kept on each device, so a second computer asks again.
+
+## D228: Undo still works after the page reloads
+
+**Chosen**: The page keeps the last mail change that can be undone until its minute ends. After a reload, `u` undoes it. If undo is waiting for a large change to finish, the browser asks before it closes the page.
+
+**Considered**: Showing the toast again after a reload.
+
+**Why**: mxr can undo the change for a minute, but the page forgot it. Before this, closing the page dropped an undo that the person had asked for.
+
+**Trade-offs accepted**: Only mail changes are kept. An undo of a setting or a sender choice still ends with the page.

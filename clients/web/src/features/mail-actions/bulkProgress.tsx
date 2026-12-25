@@ -15,6 +15,10 @@ export interface BulkProgress {
 
 let sequence = 0;
 
+function warnBeforeLeaving(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+}
+
 export function startBulkProgress(title: string, total: number, onUndo?: () => void): BulkProgress {
   const id = (sequence += 1);
   const { toastId, batches } = useBulkProgress.getState();
@@ -36,6 +40,7 @@ export function startBulkProgress(title: string, total: number, onUndo?: () => v
     start: () => change(() => ({ running: true })),
     undoWhenDone: () => {
       if (finished) return;
+      window.addEventListener("beforeunload", warnBeforeLeaving);
       change(() => ({ undoing: true }));
       show(shown, useBulkProgress.getState().batches);
     },
@@ -52,6 +57,9 @@ export function startBulkProgress(title: string, total: number, onUndo?: () => v
       finished = true;
       const left = useBulkProgress.getState().batches.filter((batch) => batch.id !== id);
       useBulkProgress.setState({ toastId: left.length > 0 ? shown : null, batches: left });
+      if (!left.some((batch) => batch.undoing)) {
+        window.removeEventListener("beforeunload", warnBeforeLeaving);
+      }
       const open = toast.getToasts();
       if (!open.some((item) => item.id === shown)) return null;
       if (left.length > 0) {

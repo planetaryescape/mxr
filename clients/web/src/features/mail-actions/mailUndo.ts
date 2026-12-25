@@ -13,6 +13,7 @@ import { snapshotLists, type RestoreLists } from "./listSnapshot";
 import { beginMailChange, invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { asNotice, UndoDetail, type UndoNotice } from "./undoNotice";
+import { forgetUndo, recallUndo, rememberUndo } from "./undoMemory";
 import { toneFor, type Verb } from "./verbFeedback";
 
 export const UNDO_WINDOW_MS = 60_000;
@@ -108,6 +109,7 @@ export function claimUndo({ touchesMail = true } = {}): UndoClaim {
     return undo ? undo() : false;
   };
   if (touchesMail) restores.set(run, snapshotLists());
+  forgetUndo();
   useUndo.getState().recordUndo(run);
   return {
     run,
@@ -168,6 +170,7 @@ export function announceSuccess(
     reverse ?? (action === "snooze" ? (expiresAt) => wakeSnoozed(ids, expiresAt) : null),
     claim,
     mutationId ?? undefined,
+    response.result?.undo_ids,
   );
 }
 
@@ -189,6 +192,7 @@ export function keepPartialUndo(
     ? registerUndo(reverse, {
         claim,
         mutationId: response.result?.mutation_id ?? undefined,
+        undoIds: response.result?.undo_ids,
         restoreSnapshot: true,
       })
     : null;
@@ -197,13 +201,14 @@ export function keepPartialUndo(
 interface UndoRegistration {
   claim?: () => Promise<boolean>;
   mutationId?: string;
+  undoIds?: readonly string[];
   toastId?: string;
   restoreSnapshot?: boolean;
 }
 
 export function registerUndo(
   reverse: UndoReverse,
-  { claim, mutationId, toastId, restoreSnapshot }: UndoRegistration,
+  { claim, mutationId, undoIds = [], toastId, restoreSnapshot }: UndoRegistration,
 ): () => Promise<boolean> {
   const expiresAt = undoDeadline();
   const restore = claim && restoreSnapshot ? restores.get(claim) : undefined;
@@ -213,6 +218,7 @@ export function registerUndo(
     if (ran) return false;
     if (isOpen() && refuseWhileDaemonDown("undo")) return false;
     ran = true;
+    if (useUndo.getState().lastUndo === undo) forgetUndo();
     useUndo.getState().retireUndo(undo);
     if (!isOpen()) {
       if (toastId !== undefined) toast.dismiss(toastId);
@@ -228,8 +234,21 @@ export function registerUndo(
   };
   if (!claim || useUndo.getState().lastUndo === claim) {
     useUndo.getState().recordUndo(undo, mutationId, expiresAt);
+    rememberUndo(mutationId ? [mutationId] : undoIds, expiresAt);
   }
   return undo;
+}
+
+export function resumeUndo(): void {
+  const kept = recallUndo();
+  if (!kept || useUndo.getState().lastUndo) return;
+  const undo = async () => {
+    if (refuseWhileDaemonDown("undo")) return false;
+    forgetUndo();
+    useUndo.getState().retireUndo(undo);
+    return undoAll(kept.ids, kept.expiresAt);
+  };
+  useUndo.getState().recordUndo(undo, kept.ids.at(-1), kept.expiresAt);
 }
 
 function showUndoing(toastId: string): void {
@@ -273,6 +292,7 @@ export function offerUndo(
   reverse: UndoReverse | null,
   claim: () => Promise<boolean>,
   mutationId?: string,
+  undoIds?: readonly string[],
 ): (() => Promise<boolean>) | null {
   const show = toast[toneFor(kind)];
   const { title, detail } = asNotice(message);
@@ -286,6 +306,7 @@ export function offerUndo(
   const undo = registerUndo(reverse, {
     claim,
     mutationId,
+    undoIds,
     toastId: id,
     restoreSnapshot: true,
   });

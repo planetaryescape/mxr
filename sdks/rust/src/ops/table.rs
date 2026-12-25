@@ -760,7 +760,7 @@ operations! {
     RunSavedSearch {
         required { name: String [into] }
         optional { account_id: types::AccountId }
-        default { limit: u32 = 50 }
+        default { limit: u32 = 50, offset: u32 = 0 }
     } -> replies::SearchResults {
         types::Reply::SearchResults { results, total, has_more, next_offset, explain, limit, degraded } => replies::SearchResults { results, total, has_more, next_offset, explain, limit, degraded },
     }

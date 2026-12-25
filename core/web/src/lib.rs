@@ -68,10 +68,10 @@ use base64::Engine as _;
 use chrome::{ack_mutation, ack_request, build_bridge_chrome, load_mailbox_selection};
 use chrono::{DateTime, Utc};
 use envelope_list::{
-    attachment_search_rows, dedupe_search_results_by_thread, format_date_full, format_date_label,
-    format_relative_label, group_envelopes, group_row_views, list_bodies_by_message_ids,
-    list_envelopes_by_message_ids, mailbox_message_rows, mailbox_thread_rows,
-    message_row_view_with_labels, reorder_envelopes, thread_reader_mode,
+    attachment_search_rows, format_date_full, format_date_label, format_relative_label,
+    group_envelopes, group_row_views, list_bodies_by_message_ids, list_envelopes_by_message_ids,
+    mailbox_message_rows, mailbox_thread_rows, message_row_view_with_labels, reorder_envelopes,
+    thread_reader_mode,
 };
 use mail_views::{
     MailboxCounts, MailboxPage, MailboxResponse, SearchPage, ThreadContextView, ThreadResponse,
@@ -261,13 +261,15 @@ async fn mailbox(
     } else {
         None
     };
-    let (lens_label, counts, mut rows, row_envelopes, page_size, degraded) = match thread_page {
+    let (lens_label, counts, mut rows, row_envelopes, page_size, degraded, more) = match thread_page
+    {
         Some(page) => (
             page.lens_label,
             page.counts,
             page.rows,
             page.row_envelopes,
             page.thread_count as u32,
+            None,
             None,
         ),
         None => {
@@ -311,6 +313,7 @@ async fn mailbox(
                 mailbox.envelopes,
                 page_size,
                 mailbox.degraded,
+                mailbox.has_more,
             )
         }
     };
@@ -324,9 +327,10 @@ async fn mailbox(
             | MailboxLensKind::Starred
             | MailboxLensKind::Label
             | MailboxLensKind::Category
+            | MailboxLensKind::SavedSearch
     ) || (lens.kind == MailboxLensKind::Subscription
         && lens.sender_email.is_some());
-    let has_more = supports_pagination && page_size == query.limit;
+    let has_more = supports_pagination && more.unwrap_or(page_size == query.limit);
     let next_offset = has_more.then(|| query.offset.saturating_add(query.limit));
     Ok(Json(MailboxResponse {
         shell: chrome.shell,
@@ -629,17 +633,16 @@ async fn search(
             limit: _,
             degraded,
         } => {
-            let effective_results = if thread_scope {
-                dedupe_search_results_by_thread(results)
-            } else {
-                results
-            };
             let response_total = if thread_scope {
-                effective_results.len() as u32
+                results
+                    .iter()
+                    .map(|result| &result.thread_id)
+                    .collect::<HashSet<_>>()
+                    .len() as u32
             } else {
                 total
             };
-            let message_ids = effective_results
+            let message_ids = results
                 .iter()
                 .map(|result| result.message_id.clone())
                 .collect::<Vec<_>>();

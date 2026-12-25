@@ -241,11 +241,11 @@ async fn thread_envelopes(
 }
 
 /// One row per matched message's thread, in the order given. The row shows
-/// the message that matched, and its `message_ids` list the whole
-/// conversation, so an action on the row covers what the row counts. Search
-/// leaves trashed and spam mail out, so those messages are not targets,
-/// unless the match is itself in the trash or in spam: then the targets are
-/// the ones there with it.
+/// the first message that matched. Its `message_ids` are what an action on
+/// the row covers, and its count and unread mark describe those messages: the
+/// ones that sit where a match sits, so mail in the trash or in spam joins
+/// only when a match is there too. A draft joins only when it matched. When an
+/// account's labels are unknown, the row covers the matches alone.
 pub(crate) async fn matched_thread_rows(
     socket_path: &Path,
     account_id: Option<&AccountId>,
@@ -290,6 +290,10 @@ pub(crate) async fn matched_thread_rows(
     let page_envelopes = envelopes_by_id.values().cloned().collect::<Vec<_>>();
     let catalog = LabelCatalog::load(socket_path, &page_envelopes, known_labels).await;
 
+    let mut hits = HashMap::<&ThreadId, Vec<&Envelope>>::new();
+    for envelope in matched {
+        hits.entry(&envelope.thread_id).or_default().push(envelope);
+    }
     let mut seen = HashSet::new();
     let mut rows = matched
         .iter()
@@ -298,7 +302,12 @@ pub(crate) async fn matched_thread_rows(
             let Some(thread) = threads.get(&envelope.thread_id) else {
                 let mut row = message_row_view(envelope);
                 row.kind = "thread";
-                row.message_ids = Some(vec![envelope.id.to_string()]);
+                row.message_ids = Some(
+                    hits[&envelope.thread_id]
+                        .iter()
+                        .map(|hit| hit.id.to_string())
+                        .collect(),
+                );
                 return (envelope.date, row);
             };
             let members = thread
@@ -306,18 +315,27 @@ pub(crate) async fn matched_thread_rows(
                 .iter()
                 .filter_map(|id| envelopes_by_id.get(id))
                 .collect::<Vec<_>>();
-            let place = catalog.trash_and_spam(envelope);
+            let matches = &hits[&envelope.thread_id];
+            let places = matches
+                .iter()
+                .map(|hit| catalog.trash_and_spam(hit))
+                .collect::<HashSet<_>>();
             let targets = members
                 .iter()
                 .copied()
                 .filter(|member| {
-                    member.id == envelope.id || catalog.trash_and_spam(member) == place
+                    matches.iter().any(|hit| hit.id == member.id)
+                        || catalog.knows(member)
+                            && !catalog.is_draft(member)
+                            && places.contains(&catalog.trash_and_spam(member))
                 })
                 .collect::<Vec<_>>();
-            (
-                envelope.date,
-                conversation_row(thread, &members, &targets, envelope),
-            )
+            let mut row = conversation_row(thread, &members, &targets, envelope);
+            row.message_count = Some(targets.len() as u32);
+            row.unread = targets
+                .iter()
+                .any(|target| !target.flags.contains(MessageFlags::READ));
+            (envelope.date, row)
         })
         .collect::<Vec<_>>();
     annotate_row_labels(&mut rows, &page_envelopes, &catalog);

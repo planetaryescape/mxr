@@ -606,6 +606,7 @@ async fn run_saved_search(
         Request::RunSavedSearch {
             name: body.name,
             limit: body.limit,
+            offset: 0,
             account_id: None,
         },
     )

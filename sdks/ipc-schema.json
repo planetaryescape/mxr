@@ -21264,6 +21264,11 @@
             },
             "name": {
               "type": "string"
+            },
+            "offset": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
             }
           },
           "required": [

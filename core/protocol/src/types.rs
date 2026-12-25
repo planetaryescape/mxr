@@ -1266,6 +1266,8 @@ pub enum Request {
         name: String,
         limit: u32,
         #[serde(default)]
+        offset: u32,
+        #[serde(default)]
         account_id: Option<AccountId>,
     },
 

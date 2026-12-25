@@ -56,6 +56,7 @@ pub(super) async fn send_rows(
     let mut synced = false;
     let mut ended = Vec::new();
     let mut refused = Vec::new();
+    let mut unconfirmed = Vec::new();
     let mut stopped = None;
     for queued in started {
         let (error, read_sent) = match attempt(state, provider, &queued.push, &mut synced).await {
@@ -71,6 +72,16 @@ pub(super) async fn send_rows(
             Attempt::Failed { error, read_sent } => (error, read_sent),
         };
         let mut verdict = verdict(&error);
+        let (summary, told) = match verdict {
+            Verdict::Later => (
+                "The mail server never confirmed a change made here; it is not sent again",
+                &mut unconfirmed,
+            ),
+            _ => (
+                "The mail server did not take a change made here",
+                &mut refused,
+            ),
+        };
         let mut strikes = queued.strikes(None);
         if matches!(verdict, Verdict::Later) && counts_as_a_strike(&error) {
             strikes = queued.strikes(last_synced(state, &queued).await?);
@@ -90,14 +101,8 @@ pub(super) async fn send_rows(
                 ended.push((queued, PushEnd::Gone));
             }
             Verdict::Refused => {
-                report(
-                    state,
-                    &queued,
-                    "The mail server did not take a change made here",
-                    &error,
-                )
-                .await;
-                refused.push(error.to_string());
+                report(state, &queued, summary, &error).await;
+                told.push(error.to_string());
                 let end = if queued.push.back_to.is_some() {
                     PushEnd::Gone
                 } else {
@@ -133,7 +138,15 @@ pub(super) async fn send_rows(
     if changed_here {
         reindex_waiting(state).await;
     }
-    tell_refused(state, &refused);
+    tell(state, &refused, |what| {
+        format!("the mail server did not take {what}, so your mail shows what the server has")
+    });
+    tell(state, &unconfirmed, |what| {
+        format!(
+            "the mail server did not confirm {what}, so mxr stopped sending it and the server \
+             may not match what you see here"
+        )
+    });
     Ok(stopped)
 }
 
@@ -291,11 +304,11 @@ async fn report(state: &AppState, queued: &QueuedPush, summary: &str, error: &Mx
     }
 }
 
-fn tell_refused(state: &AppState, refused: &[String]) {
-    let Some(error) = refused.first() else {
+fn tell(state: &AppState, errors: &[String], summary: impl Fn(&str) -> String) {
+    let Some(error) = errors.first() else {
         return;
     };
-    let what = match refused.len() {
+    let what = match errors.len() {
         1 => "a change".to_string(),
         count => format!("{count} changes"),
     };
@@ -303,9 +316,7 @@ fn tell_refused(state: &AppState, refused: &[String]) {
         state,
         DaemonEvent::MutationReconciliationFailed {
             client_correlation_id: format!("provider-push:{}", uuid::Uuid::now_v7()),
-            error_summary: format!(
-                "the mail server did not take {what}, so your mail shows what the server has: {error}"
-            ),
+            error_summary: format!("{}: {error}", summary(&what)),
         },
     );
 }

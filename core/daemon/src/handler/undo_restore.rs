@@ -1,8 +1,8 @@
 use super::label_group::{GroupEdit, GroupError, LabelGroup, NotReady};
 use super::provider_call::is_gone;
-use super::{inbox_provider_id, reconcile_label_mutation, LabelRefs};
+use super::{archive_held_before, inbox_provider_id, reconcile_label_mutation, LabelRefs};
 use crate::state::AppState;
-use mxr_core::{AccountId, Envelope, MessageFlags, MessageId};
+use mxr_core::{AccountId, Envelope, Label, MessageFlags, MessageId};
 use mxr_store::{UndoEntrySnapshot, UndoableMutationKind};
 use std::collections::HashMap;
 
@@ -50,7 +50,10 @@ pub(super) async fn restore_snapshot(
         .await
         .map_err(|e| SnapshotError::Other(e.to_string()))?;
     let inbox = inbox_provider_id(&labels);
-    let (to_add, to_remove) = label_changes(kind, snapshot, &current, &inbox);
+    let (mut to_add, to_remove) = label_changes(kind, snapshot, &current, &inbox);
+    if provider.mutates_labels_in_place() {
+        name_archive_too(&mut to_add, snapshot, &labels, &inbox);
+    }
 
     if !to_add.is_empty() || !to_remove.is_empty() {
         let target_provider_id = if provider.mutates_labels_in_place() || to_remove.is_empty() {
@@ -267,7 +270,7 @@ async fn restore_group(
     for (index, (snapshot, ready)) in snapshots.iter().zip(&ready).enumerate() {
         results.push(match ready {
             Ok(current) => {
-                let edit = reverse_edit(kind, snapshot, current, &inbox);
+                let edit = reverse_edit(kind, snapshot, current, &group.labels, &inbox);
                 by_edit.entry(edit).or_default().push((index, current));
                 Ok(())
             }
@@ -306,6 +309,7 @@ fn reverse_edit(
     kind: UndoableMutationKind,
     snapshot: &UndoEntrySnapshot,
     current: &Envelope,
+    labels: &[Label],
     inbox: &str,
 ) -> GroupEdit {
     if kind == UndoableMutationKind::Star {
@@ -314,7 +318,8 @@ fn reverse_edit(
             ..GroupEdit::default()
         };
     }
-    let (add, remove) = label_changes(kind, snapshot, current, inbox);
+    let (mut add, remove) = label_changes(kind, snapshot, current, inbox);
+    name_archive_too(&mut add, snapshot, labels, inbox);
     GroupEdit {
         add,
         remove,
@@ -391,6 +396,22 @@ fn label_changes(
         }
     }
     (to_add, to_remove)
+}
+
+fn name_archive_too(
+    add: &mut Vec<String>,
+    snapshot: &UndoEntrySnapshot,
+    labels: &[Label],
+    inbox: &str,
+) {
+    if !add.iter().any(|label| label == inbox) {
+        return;
+    }
+    if let Some(archive) = archive_held_before(labels, &snapshot.prior_label_provider_ids) {
+        if !add.contains(&archive.provider_id) {
+            add.push(archive.provider_id.clone());
+        }
+    }
 }
 
 fn uncertain_label_changes(

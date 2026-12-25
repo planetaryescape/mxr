@@ -7,6 +7,9 @@
 )]
 
 pub mod config;
+mod copy_once;
+#[cfg(test)]
+mod copy_once_tests;
 mod cursor;
 #[cfg(test)]
 mod delta_pagination_tests;
@@ -1271,6 +1274,7 @@ impl ImapProvider {
 
     async fn move_selected_message(
         session: &mut dyn session::ImapSession,
+        mailbox: &str,
         uid: &str,
         target_folder: &str,
         capabilities: &ImapCapabilities,
@@ -1284,10 +1288,7 @@ impl ImapProvider {
             if !capabilities.uidplus {
                 return Err(Self::unsupported_move_error());
             }
-            session
-                .uid_copy(uid, target_folder)
-                .await
-                .map_err(mxr_core::error::MxrError::from)?;
+            copy_once::copy_once(session, mailbox, uid, target_folder).await?;
             Self::delete_selected_message(session, uid, capabilities).await?;
         }
 
@@ -3275,20 +3276,19 @@ impl ImapProvider {
                 .as_deref()
                 .filter(|folder| !Self::mailbox_names_match(folder, mailbox))
             {
-                Self::move_selected_message(session, uid_str, target, capabilities).await?;
+                Self::move_selected_message(session, mailbox, uid_str, target, capabilities)
+                    .await?;
             } else {
                 return Err(mxr_core::MxrError::Unsupported(format!(
                     "Cannot remove message from IMAP folder '{mailbox}' without a destination folder; use Trash to delete"
                 )));
             }
         } else if remove_current_mailbox && add_folders.len() == 1 {
-            Self::move_selected_message(session, uid_str, &add_folders[0], capabilities).await?;
+            Self::move_selected_message(session, mailbox, uid_str, &add_folders[0], capabilities)
+                .await?;
         } else {
             for folder in &add_folders {
-                session
-                    .uid_copy(uid_str, folder)
-                    .await
-                    .map_err(mxr_core::error::MxrError::from)?;
+                copy_once::copy_once(session, mailbox, uid_str, folder).await?;
             }
 
             if remove_current_mailbox {
@@ -3532,7 +3532,14 @@ impl ImapProvider {
             return Ok(());
         }
 
-        Self::move_selected_message(&mut *session, &uid_str, &trash_folder, &capabilities).await?;
+        Self::move_selected_message(
+            &mut *session,
+            &mailbox,
+            &uid_str,
+            &trash_folder,
+            &capabilities,
+        )
+        .await?;
 
         let _ = session.logout().await;
 

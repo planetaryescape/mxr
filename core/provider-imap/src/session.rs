@@ -663,6 +663,16 @@ impl RealImapSession {
 }
 
 impl RealImapSession {
+    async fn run_to_ok(&mut self, what: &str, command: &str) -> Result<()> {
+        bounded(what, COMMAND_TIMEOUT, async {
+            self.session
+                .run_command_and_check_ok(command)
+                .await
+                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
+        })
+        .await
+    }
+
     async fn uid_search_within(
         &mut self,
         query: &str,
@@ -1155,15 +1165,8 @@ impl ImapSession for RealImapSession {
     }
 
     async fn uid_store(&mut self, uid_set: &str, flags: &str) -> Result<()> {
-        let stream = bounded("UID STORE dispatch", COMMAND_TIMEOUT, async {
-            self.session
-                .uid_store(uid_set, flags)
-                .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
-        let _ = collect_bounded("UID STORE", COMMAND_TIMEOUT, stream).await?;
-        Ok(())
+        self.run_to_ok("UID STORE", &format!("UID STORE {uid_set} {flags}"))
+            .await
     }
 
     async fn uid_store_gmail_labels(
@@ -1186,13 +1189,7 @@ impl ImapSession for RealImapSession {
             })
             .collect();
         let command = format_uid_store_gmail_labels_command(uid_set, op, &encoded_labels)?;
-        bounded("UID STORE X-GM-LABELS", COMMAND_TIMEOUT, async {
-            self.session
-                .run_command_and_check_ok(&command)
-                .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await
+        self.run_to_ok("UID STORE X-GM-LABELS", &command).await
     }
 
     async fn uid_copy(&mut self, uid_set: &str, mailbox: &str) -> Result<()> {
@@ -1289,27 +1286,12 @@ impl ImapSession for RealImapSession {
     }
 
     async fn uid_expunge(&mut self, uid_set: &str) -> Result<()> {
-        let stream = bounded("UID EXPUNGE dispatch", COMMAND_TIMEOUT, async {
-            self.session
-                .uid_expunge(uid_set)
-                .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
-        let _ = collect_bounded("UID EXPUNGE", COMMAND_TIMEOUT, stream).await?;
-        Ok(())
+        self.run_to_ok("UID EXPUNGE", &format!("UID EXPUNGE {uid_set}"))
+            .await
     }
 
     async fn expunge(&mut self) -> Result<()> {
-        let stream = bounded("EXPUNGE dispatch", COMMAND_TIMEOUT, async {
-            self.session
-                .expunge()
-                .await
-                .map_err(|e| ImapProviderError::protocol_detail(e.to_string()))
-        })
-        .await?;
-        let _ = collect_bounded("EXPUNGE", COMMAND_TIMEOUT, stream).await?;
-        Ok(())
+        self.run_to_ok("EXPUNGE", "EXPUNGE").await
     }
 
     async fn list_folders(&mut self) -> Result<Vec<FolderInfo>> {
@@ -1614,7 +1596,23 @@ pub mod mock {
                 .fetch_queues_by_mailbox
                 .get_mut(&mailbox)
                 .and_then(VecDeque::pop_front)
-                .unwrap_or_else(|| Ok(Vec::new()))
+                .unwrap_or_else(|| {
+                    if query != crate::copy_once::COPY_IDENTITY {
+                        return Ok(Vec::new());
+                    }
+                    Ok(vec![FetchedMessage {
+                        uid: uid_set.parse().unwrap(),
+                        flags: Vec::new(),
+                        envelope: None,
+                        body: None,
+                        header: Some(b"Subject: here\r\n\r\n".to_vec()),
+                        size: Some(70),
+                        internal_date: None,
+                        gmail_labels: Vec::new(),
+                        gmail_msg_id: None,
+                        gmail_thread_id: None,
+                    }])
+                })
         }
 
         async fn uid_search(&mut self, query: &str) -> Result<Vec<u32>> {
@@ -2200,6 +2198,81 @@ mod tests {
             err.contains("UID SEARCH timed out"),
             "unexpected error: {err}"
         );
+    }
+
+    /// Answers every command with a tagged OK, except those that contain
+    /// `broken`: they get `answer`, or a closed connection when there is none.
+    fn spawn_server_that_fails(broken: &'static str, answer: Option<&'static str>) -> u16 {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let Ok((mut tcp, _)) = listener.accept() else {
+                return;
+            };
+            let mut lines = std::io::BufReader::new(tcp.try_clone().unwrap());
+            if tcp.write_all(b"* OK ready\r\n").is_err() {
+                return;
+            }
+            let mut line = String::new();
+            while matches!(lines.read_line(&mut line), Ok(n) if n > 0) {
+                let tag = line.split_whitespace().next().unwrap_or("a").to_string();
+                let status = match (line.contains(broken), answer) {
+                    (true, None) => return,
+                    (true, Some(answer)) => answer,
+                    (false, _) => "OK done",
+                };
+                if tcp
+                    .write_all(format!("{tag} {status}\r\n").as_bytes())
+                    .is_err()
+                {
+                    return;
+                }
+                line.clear();
+            }
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn a_change_the_server_did_not_confirm_is_an_error() {
+        for command in ["UID STORE", "UID EXPUNGE", " EXPUNGE"] {
+            for answer in [
+                Some("OK done"),
+                Some("NO [CANNOT] not here"),
+                Some("BAD what"),
+                None,
+            ] {
+                let config = ImapConfig::new(
+                    "127.0.0.1".into(),
+                    spawn_server_that_fails(command, answer),
+                    "user".into(),
+                    "mxr/test".into(),
+                    true,
+                    false,
+                )
+                .with_password("secret".into());
+                let mut session = RealImapSession {
+                    session: RealImapSessionFactory::new(config)
+                        .open_authenticated_session()
+                        .await
+                        .unwrap(),
+                    utf8_accept_enabled: false,
+                };
+
+                let result = match command {
+                    "UID STORE" => session.uid_store("7", "+FLAGS (\\Seen)").await,
+                    "UID EXPUNGE" => session.uid_expunge("7").await,
+                    _ => session.expunge().await,
+                };
+
+                assert_eq!(
+                    result.is_ok(),
+                    answer == Some("OK done"),
+                    "{command} answered with {answer:?}: {result:?}"
+                );
+            }
+        }
     }
 
     #[test]

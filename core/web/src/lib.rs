@@ -5489,6 +5489,8 @@ async fn trigger_semantic_reindex(
 }
 
 #[cfg(test)]
+mod test_stream;
+#[cfg(test)]
 mod tests;
 
 #[derive(Deserialize, utoipa::ToSchema)]

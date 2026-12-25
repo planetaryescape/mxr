@@ -8,6 +8,7 @@
 
 mod engine;
 pub mod links;
+mod waiting;
 pub use engine::{ProgressSink, SyncEngine, SyncOutcome, SyncProgress};
 
 #[cfg(test)]
@@ -2721,5 +2722,129 @@ mod tests {
             !changed_ids.contains(&fresh_thread),
             "threads_changed must not emit a tombstone for the discarded incoming thread id"
         );
+    }
+
+    #[tokio::test]
+    async fn a_sync_never_stores_the_old_state_of_a_message_with_a_waiting_change() {
+        for labels_in_place in [true, false] {
+            let store = Arc::new(Store::in_memory().await.unwrap());
+            let engine = SyncEngine::new(store.clone(), in_memory_search());
+            let account_id = AccountId::new();
+            store
+                .insert_account(&test_account(account_id.clone()))
+                .await
+                .unwrap();
+            let id = MessageId::new();
+            let as_the_server_has_it = || {
+                scripted_synced(ScriptedMessage {
+                    account_id: &account_id,
+                    id: id.clone(),
+                    provider_id: "INBOX:1",
+                    thread_id: ThreadId::from_provider_id("waiting", "invoice"),
+                    subject: "Invoice",
+                    from_email: "maya@example.com",
+                    message_id_header: Some("<invoice@example.com>"),
+                    in_reply_to: None,
+                    flags: MessageFlags::empty(),
+                    label_provider_ids: &["INBOX", "Work"],
+                    date: chrono::Utc::now(),
+                })
+            };
+            let batch = || SyncBatch {
+                upserted: vec![],
+                deleted_provider_ids: vec![],
+                label_changes: vec![],
+                flag_updates: vec![],
+                next_cursor: SyncCursor::from_bytes(b"next".to_vec()),
+                has_more: false,
+                threads_changed: vec![],
+                remaining_estimate: None,
+            };
+            let provider = ScriptedSyncProvider {
+                account_id: account_id.clone(),
+                native_threading: labels_in_place,
+                labels: vec![
+                    scripted_label(&account_id, "Inbox", "INBOX", Some(Role::Inbox)),
+                    scripted_label(&account_id, "Work", "Work", None),
+                    scripted_label(&account_id, "Later", "Later", None),
+                ],
+                batches: std::sync::Mutex::new(
+                    [
+                        SyncBatch {
+                            upserted: vec![as_the_server_has_it()],
+                            ..batch()
+                        },
+                        SyncBatch {
+                            upserted: vec![as_the_server_has_it()],
+                            ..batch()
+                        },
+                        SyncBatch {
+                            label_changes: vec![LabelChange {
+                                provider_message_id: "INBOX:1".into(),
+                                added_labels: vec!["INBOX".into(), "UNREAD".into(), "Later".into()],
+                                removed_labels: vec![],
+                            }],
+                            ..batch()
+                        },
+                        SyncBatch {
+                            flag_updates: vec![FlagUpdate {
+                                provider_message_id: "INBOX:1".into(),
+                                flags: MessageFlags::STARRED,
+                                keywords: vec![],
+                            }],
+                            ..batch()
+                        },
+                    ]
+                    .into(),
+                ),
+            };
+            engine.sync_account(&provider).await.unwrap();
+            let push = mxr_store::ProviderPush {
+                message_id: id.clone(),
+                account_id: account_id.clone(),
+                read: Some(true),
+                add: vec![],
+                remove: vec!["INBOX".into()],
+                back_to: None,
+            };
+            store
+                .apply_mail_change(&mxr_store::MailChange {
+                    messages: vec![mxr_store::MessageChange {
+                        message_id: id.clone(),
+                        account_id: account_id.clone(),
+                        read: Some(true),
+                        starred: None,
+                        add: vec![],
+                        remove: if labels_in_place {
+                            vec![provider.labels[0].id.clone()]
+                        } else {
+                            vec![]
+                        },
+                        log: None,
+                        push: Some(push),
+                    }],
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+
+            for report in ["message", "label change", "flag update"] {
+                engine.sync_account(&provider).await.unwrap();
+                let stored = store.get_envelope(&id).await.unwrap().unwrap();
+                let case = format!("{report}, labels in place {labels_in_place}");
+                assert!(stored.flags.contains(MessageFlags::READ), "{case}");
+                assert_eq!(
+                    stored.label_provider_ids.contains(&"INBOX".to_string()),
+                    !labels_in_place,
+                    "{case}: a folder server still holds it in the Inbox"
+                );
+            }
+            let stored = store.get_envelope(&id).await.unwrap().unwrap();
+            assert!(
+                stored.label_provider_ids.contains(&"Later".to_string())
+                    && stored.flags.contains(MessageFlags::STARRED),
+                "what the waiting change says nothing about still comes in"
+            );
+        }
     }
 }

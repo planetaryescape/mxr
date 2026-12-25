@@ -601,6 +601,7 @@ fn snapshot(envelope: &Envelope) -> UndoEntrySnapshot {
         prior_flags_bits: envelope.flags.bits(),
         prior_label_provider_ids: envelope.label_provider_ids.clone(),
         uncertain: false,
+        waiting: None,
     }
 }
 

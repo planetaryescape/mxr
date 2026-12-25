@@ -79,6 +79,13 @@ pub(super) async fn restore_mail(
         }
         let guard = state.acquire_provider_operation(account).await;
         for snapshot in snapshots {
+            if let Some(earlier) = &snapshot.waiting {
+                if stored.contains_key(&snapshot.message_id) {
+                    change.earlier_pushes.push(earlier.clone());
+                    outcome.restored.push(snapshot.message_id.clone());
+                    continue;
+                }
+            }
             match state.store.queued_push(&snapshot.message_id).await? {
                 Some(waiting) if waiting.tried => {
                     change.messages.push(undo_when_sent(snapshot));
@@ -175,6 +182,8 @@ fn put_back(snapshot: &UndoEntrySnapshot, envelope: &Envelope, labels: &[Label])
     let inbox = super::LabelRefs::IdsOrNames
         .find(labels, "INBOX")
         .map(|label| &label.id);
+    let archive = super::archive_held_before(labels, &snapshot.prior_label_provider_ids)
+        .map(|label| &label.id);
     let gained: Vec<&Label> = labels.iter().filter(|l| had(l) && !has(l)).collect();
     let lost: Vec<&Label> = labels.iter().filter(|l| has(l) && !had(l)).collect();
     let names = |labels: &[&Label]| -> Vec<String> {
@@ -187,7 +196,7 @@ fn put_back(snapshot: &UndoEntrySnapshot, envelope: &Envelope, labels: &[Label])
     push_add.extend(
         labels
             .iter()
-            .filter(|label| Some(&label.id) == inbox && had(label) && has(label))
+            .filter(|label| [inbox, archive].contains(&Some(&label.id)) && had(label) && has(label))
             .map(|label| label.provider_id.clone()),
     );
     let starred = |labels: &[&Label]| {

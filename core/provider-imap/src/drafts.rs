@@ -59,7 +59,7 @@ fn normalize_bare_message_id(value: &str) -> String {
         .to_string()
 }
 
-fn imap_quoted_search_value(value: &str) -> mxr_core::provider::Result<String> {
+pub(crate) fn imap_quoted_search_value(value: &str) -> mxr_core::provider::Result<String> {
     if value.is_empty() || value.chars().any(char::is_control) {
         return Err(mxr_core::MxrError::Provider(
             "IMAP draft search token must be non-empty and contain no control characters"

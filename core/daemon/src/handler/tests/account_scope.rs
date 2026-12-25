@@ -166,6 +166,7 @@ async fn seed(fx: &Fixture, account: &mxr_core::AccountId, tag: &str) -> Owned {
                 prior_flags_bits: 0,
                 prior_label_provider_ids: vec!["INBOX".into()],
                 uncertain: false,
+                waiting: None,
             }],
             desk: None,
             applied_at: Utc::now().timestamp(),

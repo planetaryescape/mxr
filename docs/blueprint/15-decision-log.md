@@ -1815,7 +1815,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D207: The sidebar holds search and new message, and a list shares the page with what you open
 
-**Chosen**: There is no top bar. Search and New message are at the top of the sidebar, and the account menu is above them. On a wide window, an open item takes a little more than half of the page and its list takes the rest. You can drag the divider. Todos always shows the selected to-do beside the list, with its facts, the sentence from the email and its actions. Messages, Inbox and the other mail lists use the full width until you open something: nothing opens by itself (D195), and moving with `j` and `k` opens nothing while the conversation is closed.
+**Chosen**: There is no top bar. Search and New message are at the top of the sidebar, and the account menu is above them. On a wide window, the list and an open item each take half of the page. You can drag the divider. Todos always shows the selected to-do beside the list, with its facts, the sentence from the email and its actions. Messages, Inbox and the other mail lists use the full width until you open something: nothing opens by itself (D195), and moving with `j` and `k` opens nothing while the conversation is closed.
 
 **Considered**: A top bar with search, assistant and compose; a list of 36% of the page; opening the first conversation on a wide window, which was built and then removed because D195 rules it out.
 
@@ -1825,7 +1825,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D208: A toast names the item, shows at once, and sits over the list
 
-**Chosen**: A toast appears when you act, not when the daemon replies. It names what changed ("Archived: Lease renewal, Sam Okafor"), and says on a second line what else happened. It has Undo with `u`, and a thin bar that shows the time left. When the daemon refuses, the row comes back and an error says so. When the reply is lost, a warning says "Not sure that was saved", because the change may have landed. A let go shows the sentence from its preview. Toasts sit at the bottom left of the page, over the list, and move away from the selected row. This replaces the place and the wording in D140. One toast at a time, 5 seconds or 8 with Undo, stays.
+**Chosen**: A toast appears when you act, not when the daemon replies. It names what changed ("Archived: Lease renewal, Sam Okafor"), and says on a second line what else happened. It has Undo with `u`, and a thin bar that shows the time left. When the daemon refuses, the row comes back and an error says so. When the reply is lost, a warning says "Not sure that was saved", because the change may have landed. A let go shows the sentence from its preview. Toasts sit at the bottom left of the page, over the list, and move away from the selected row. This replaces the place and the wording in D140. One toast at a time, 5 seconds or 8 with Undo, stays. Only an error is a filled block; a warning has a coloured icon.
 
 **Considered**: Waiting for the reply, which took up to 5 seconds on a large let go; "Archived 1 message"; the bottom right corner, where the toast covered the reply actions.
 
@@ -1995,7 +1995,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D225: Escape closes a new message from anywhere in it
 
-**Chosen**: Escape in the message text saves the draft and closes the window. If vim keys are on, Escape stays with vim. An open list of suggestions takes Escape first.
+**Chosen**: Escape in the message text saves the draft and closes the window. A reply below an email does the same. If vim keys are on, Escape stays with vim. An open list of suggestions takes Escape first.
 
 **Considered**: Escape only from the address and subject fields, as before.
 
@@ -2115,13 +2115,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D237: A tip waits for the click to finish
 
-**Chosen**: A tip can appear only after a key press, or 0.3 seconds after the mouse button or finger is lifted. A tip that is already on the page does not move while the button is down. On a touch screen, each tip has its own words, with "tap" in place of a key.
+**Chosen**: A tip can appear only after a key press, or 0.3 seconds after the mouse button or finger is lifted. It appears at the foot of the page, so it never moves a row (D251). On a touch screen, each tip has its own words, with "tap" in place of a key.
 
 **Considered**: A tip that floats above the page. It would cover the rows that it explains.
 
 **Why**: The tip appeared when the button went down. It moved the rows, so the release landed on another row and the first click did nothing.
 
-**Trade-offs accepted**: The tip appears slightly later.
+**Trade-offs accepted**: The tip appears slightly later, and further from the row that it explains.
 
 ## D238: Only a mouse that moves chooses a row
 
@@ -2205,7 +2205,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D246: The page asks for its first mail before its code has loaded
 
-**Chosen**: The small script that chooses the code for a page also sends that page's first requests. The app then uses those answers. Now, Todos, Messages, the Inbox and an email opened from it do this.
+**Chosen**: The small script that chooses the code for a page also sends that page's first requests. The app then uses those answers. Now, Todos, Messages, the Inbox and an email opened from it do this. The app waits up to 60 milliseconds for those answers, so that it draws the page once.
 
 **Considered**: Waiting for the main file, as before. Putting the mail in the HTML.
 
@@ -2225,7 +2225,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D248: A reply that nobody wrote in is not a draft
 
-**Chosen**: mxr removes a reply when the person closes it, or closes the tab, and has not changed it.
+**Chosen**: mxr removes a reply when the person closes it, or closes the tab, and has not changed it. It keeps the reply if another window has the same one open.
 
 **Considered**: Keeping each reply that was opened.
 
@@ -2233,9 +2233,9 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 **Trade-offs accepted**: The choice of Reply or Reply all is lost with it.
 
-## D249: One filled button on a page
+## D249: One filled button for each task
 
-**Chosen**: Compose is the only button with the full accent colour. Done, on an open to-do, has the colour of a selected row.
+**Chosen**: On a mail page, Compose is the only button with the full accent colour. Done, on an open to-do, has the colour of a selected row. A page with a task of its own, such as setup, an empty Rules page or a reply in Focus, has one filled button for that task. A choice between two texts has none.
 
 **Considered**: A filled Done button.
 
@@ -2252,3 +2252,143 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The page now draws before the key list has loaded, so a fast first `j` did nothing. A late `e` could archive an email that was not on the screen when the key was pressed.
 
 **Trade-offs accepted**: In the first moments, an early `e` does nothing. Kept keys expire after three seconds.
+
+## D251: Nothing on a page moves a row under the mouse
+
+**Chosen**: A tip shows at the foot of the page. The buttons of a two-line row show over the row, so its height stays the same. "Maybe cc" shows below the text of the email, not above its fields.
+
+**Considered**: Space kept above the list for a tip. It would be empty almost always.
+
+**Why**: On Todos, a row grew when the mouse entered it, and the click missed the tick box. A tip above the list moved every row by about 50 pixels.
+
+**Trade-offs accepted**: The buttons cover the end of the row while the mouse is on it.
+
+## D252: Only list mail counts as an issue
+
+**Chosen**: "Unsubscribe and clear" lets go of mail that the sender sent to a list. A personal email from the same address stays. Newsletters counts issues in the same way. When nothing from the address is list mail, all of it counts, as before.
+
+**Considered**: A second question about the personal emails.
+
+**Why**: A shop's delivery problem or a reply from a writer can come from the newsletter's address. The dialog said "12 issues" and archived those too.
+
+**Trade-offs accepted**: A sender that marks only some of its newsletters as list mail leaves the others in the inbox.
+
+## D253: Subscriptions says "read"
+
+**Chosen**: Subscriptions counts an email as read when it is marked as read or was opened in Newsletters.
+
+**Considered**: Counting only what was opened in mxr, as the Newsletters reader does. It starts at zero for mail that was read in another app.
+
+**Why**: The page said "You have not opened mail from any of them" to a person who had just opened an issue.
+
+**Trade-offs accepted**: Mail that was marked as read without being opened counts as read.
+
+## D254: An open tab takes over a waiting send
+
+**Chosen**: When the tab that counts down a send closes, a tab that is already open shows the countdown and its Undo.
+
+**Considered**: Only the next new tab, as in D247.
+
+**Why**: Undo said "Nothing to undo" while an email still waited to go.
+
+**Trade-offs accepted**: None that a person sees.
+
+## D255: On a phone, Focus shows the email first
+
+**Chosen**: On a narrow screen, the email fills the page and a reply bar is below it. The writing area opens when you tap it. A long menu opens as a sheet from the bottom, with rows of 44 pixels.
+
+**Considered**: The desktop order, with the writing area open.
+
+**Why**: The page opened at the empty reply, with the email above the screen.
+
+**Trade-offs accepted**: Replying takes one more tap on a phone.
+
+## D256: Text whose draft is gone goes into a new draft
+
+**Chosen**: When another window deleted the draft that an editor has open, the editor saves its text as a new draft and continues. When the message was already sent, the editor says so. It never sends it again by itself, and it offers "Keep as a new draft". Closing the editor keeps the text the same way.
+
+**Considered**: An error with a Retry button, as before.
+
+**Why**: Retry could never work, so the person could not save what they had typed.
+
+**Trade-offs accepted**: Files attached to the old draft must be added again.
+
+## D257: Each waiting message has its own countdown
+
+**Chosen**: The browser remembers each waiting send by its draft. After a reload or a closed tab, all of them come back with their own countdown.
+
+**Considered**: One remembered send, as in D247.
+
+**Why**: With two tabs, the second send replaced the first, and the first lost its Undo.
+
+**Trade-offs accepted**: None that a person sees.
+
+## D258: The page asks once more after its early requests
+
+**Chosen**: One second after the first connection, the page asks again for the mail it had asked for early (D246).
+
+**Considered**: Trusting the early answers until the next event.
+
+**Why**: Mail that arrived between the early answer and the connection stayed hidden until something else changed.
+
+**Trade-offs accepted**: One more small request on each start.
+
+## D259: The code for one kind of email loads with that email
+
+**Chosen**: The page that opens an email loads the HTML view only for HTML mail, and the link finder only for plain text. Links in plain text turn on a moment after the text shows. When the first page is ready, mxr loads both for the next emails.
+
+**Considered**: Loading both before the first text, as before.
+
+**Why**: On a slow connection they delayed the first text of an opened email by about 0.15 seconds.
+
+**Trade-offs accepted**: On a slow connection, the first HTML email shows its heading about 0.15 seconds before its text.
+
+## D260: A reply shows Discard and Send without more steps
+
+**Chosen**: "Discard draft" is in the menu beside Attach in a reply. When the reply opens, the page scrolls until Send is in view.
+
+**Considered**: Discard only in the menu behind the recipients, as before.
+
+**Why**: Nobody could find Discard in a reply, and Send opened below the edge of the window.
+
+**Trade-offs accepted**: None.
+
+## D261: Search and Records start their lists higher
+
+**Chosen**: On a wide list, Search puts the search box, the kind of search and Filters on one line, and drops the sentence under a typed search. Records puts its kinds directly under its box. "Coming up" and "Recent changes" follow the kinds, and show only when nothing is filtered.
+
+**Considered**: Moving "Coming up" to the side pane.
+
+**Why**: The first email in Search was 249 px down the page. In Records, "Coming up" stood above the filter that it did not follow, so a person who chose Bills still saw a trip.
+
+**Trade-offs accepted**: A person who filters Records does not see what is coming up until they choose All.
+
+## D262: Amber means that something needs a look, and a star is not amber
+
+**Chosen**: A star is filled with the secondary text colour. Amber is for warnings only.
+
+**Considered**: Keeping the yellow star of other mail apps.
+
+**Why**: A starred email is one that the person marked. In amber it looked like a problem.
+
+**Trade-offs accepted**: A star stands out less in a long list.
+
+## D263: No text is smaller than 12 px, and a page uses at most five sizes
+
+**Chosen**: The 11 px step is now 12 px. The title of an open to-do uses the page title size (20 px).
+
+**Considered**: Keeping 11 px for key chips.
+
+**Why**: Todos showed seven sizes and Records showed six.
+
+**Trade-offs accepted**: Key chips are slightly wider.
+
+## D264: The assistant does not reopen over a page
+
+**Chosen**: Where the assistant covers the page (under 1024 px wide), a reload starts with it closed. The conversation is kept. Beside the page, on a wide window, it comes back open as before.
+
+**Considered**: Remembering the open state at every width.
+
+**Why**: On a phone, every link opened behind the assistant until the person closed it.
+
+**Trade-offs accepted**: On a phone, a person opens the assistant again after a reload.

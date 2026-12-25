@@ -229,6 +229,12 @@ the CLI prints its path. Browser conflicts preserve the current text and the
 session file. Read the current saved draft and resolve the two versions before
 trying again; there is no automatic overwrite retry.
 
+A draft that is no longer there has its own codes. `draft_sent` means that the
+message was sent. `draft_not_found` means that the draft was deleted. The bridge
+answers `draft_gone` (410) when only the browser's session file is missing. The
+browser then puts the text on the screen into a new draft. It does not send the
+message again.
+
 Browser autosave keeps one `DraftId` across save, daemon restart and reopen.
 Its private session metadata carries the canonical draft and revision, retaining
 reply headers, HTML body constraints and inline assets. Linked-provider edits,

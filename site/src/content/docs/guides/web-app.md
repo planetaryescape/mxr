@@ -334,9 +334,10 @@ button at the top of the page; there is no second one.
 type what you remember, like "lisbon booking ref", and the answer card shows the field, where it came
 from and whether it is checked, with `y` to copy it, `Enter` for the PDF and
 `o` for the email. When no record matches, the card says so and shows what
-`mxr ask` found in all your mail. Below are the "Coming up" strip, "Recent changes", kind
-segmented control (Receipts, Orders, Trips, Bills, Documents), filters (`g f`) and the
-ledger by month with totals. Select a record for its card on the right: every
+`mxr ask` found in all your mail. Below are the kinds (Receipts, Orders, Trips, Bills,
+Documents, Subscriptions) and the filters (`g f`). Then come "Coming up" and
+"Recent changes", which show only when nothing is filtered, and the ledger by month
+with totals. Select a record for its card on the right: every
 field with its source on hover, the word "unchecked" beside a field mxr isn't sure of,
 its documents and the emails it came from. `,` fixes a field or marks the
 card checked, `X` says it isn't a record, `p` opens the issuer's page, `{` and

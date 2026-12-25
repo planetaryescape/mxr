@@ -71,8 +71,8 @@ The computer's own font (D205): San Francisco on a Mac, Segoe UI on Windows. Fig
 
 | Role | Class | Size / line height | Weight | Used for |
 |---|---|---|---|---|
-| Display | `type-display` | 26 / 32 | 700 | The title of an open item. |
-| Title | `type-title` | 20 / 26 | 650 | Page titles; sheet and dialog titles. |
+| Display | `type-display` | 26 / 32 | 700 | Large figures on Analytics. |
+| Title | `type-title` | 20 / 26 | 650 | Page titles, the title of an open item, sheet and dialog titles. |
 | Heading | `type-heading` | 15 / 20 | 600 | Section headings inside a page, a person's name on their page. |
 | Body | `type-body` | 14 / 20 | 400 | Row lines, controls, menus, the assistant's answer. |
 | Reading | `type-reading` | 16 / 26 | 400 | Email text in reader mode, newsletter text, model-written prose, compose. Measure 64 to 70ch. |
@@ -97,7 +97,7 @@ Today's `--text-*` steps stay as the scale under the roles.
 ## Spacing and layout
 
 - **Base:** 4px. Named steps: `--space-row-x: 16px` (row padding), `--space-gutter: 24px` (between list and reader), `--space-page-x: clamp(16px, 3vw, 40px)`, `--space-section: 24px` (between sections in a list).
-- **Shell:** sidebar 232px (collapsed 56), page header 60, status bar 28, assistant 400 (320 to 720, D122). A list beside an open item starts at 42% of the page, with a divider that you can drag (D207).
+- **Shell:** sidebar 232px (collapsed 56), page header 60, status bar 28, assistant 400 (320 to 720, D122). A list beside an open item starts at half of the page, with a divider that you can drag (D207).
 - **Frames:** list column max 72rem centred on wide screens; reader page measure 64 to 70ch inside a max 61.25rem column (#297).
 - **Work rhythm rows (D125):** compact 44px, regular 52px, comfortable 60px, each with one primary and at most one secondary line. Today's 34/56/72 tokens are replaced; 34px can't hold a secondary line at 14px.
 

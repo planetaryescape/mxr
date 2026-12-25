@@ -24,7 +24,7 @@
   "clients/web/src/features/assistant/ReadoutRows.tsx": 1,
   "clients/web/src/features/assistant/Steps.tsx": 1,
   "clients/web/src/features/command-palette/CommandPalette.tsx": 1,
-  "clients/web/src/features/compose/ComposeHost.tsx": 6,
+  "clients/web/src/features/compose/ComposeHost.tsx": 3,
   "clients/web/src/features/compose/DraftProvenanceLine.tsx": 1,
   "clients/web/src/features/desk/DeskRow.tsx": 2,
   "clients/web/src/features/focus/FocusRoute.tsx": 1,

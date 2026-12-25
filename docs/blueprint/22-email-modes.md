@@ -45,7 +45,7 @@ why below.
 |---|---|---|---|---|
 | Now | At most ten items in four fixed sections | Act in the item's mode | Opened first, each session | "Clear. The next to-do surfaces Mon 09:00." |
 | Messages | A person, with their topics (threads) inside | Reply, got it, done here | On arrival, two or three visits a day | "Nobody is waiting on you." |
-| Todos (`todo`) | An instruction (verb + object) on a runway to its act-by date | Do it (one labelled button), tick off | Once a morning, a weekly look ahead on Mondays | "Nothing needs you. Next: renew car insurance shows up Mon 19 Oct." While older to-dos or possible emails wait: "Nothing is due now. 4 older to-dos and 9 emails might need you." |
+| Todos (`todo`) | An instruction (verb + object) on a runway to its act-by date | Do it (one labelled button), tick off | Once a morning, a weekly look ahead on Mondays | "Nothing needs you. Renew car insurance comes up on Mon 19 Oct." While older to-dos or possible emails wait: "Nothing is due now. 4 older to-dos and 9 emails might need you." |
 | Notices (`updates`) | A source line in a briefing; a tracker for things with state | Let go of the digest | Two fixed cuts a day (08:00, 16:30) | "Nothing new since 08:00. Next digest at 16:30." |
 | Newsletters (`reading`) | A readable item (an issue, or each link in a digest) | Read, later, let go | When the user chooses; no notifications | "Nothing new since Tuesday. Later has 4 things saved." |
 | Records (`archive`) | A record (receipt, order, booking, invoice, trip) | Ask, copy, open the document | On demand, plus "coming up" when a record's date nears | None: records stay |
@@ -1278,7 +1278,7 @@ test checks it). A hint shared by two modes has one id and one seen state.
 
 | Id | Mode | Anchored to | Hint |
 |---|---|---|---|
-| `now.from_mode` | Now | The first row (its reason shows in the status bar) | "Each row comes from a mode; Enter opens it there." |
+| `now.from_mode` | Now | The first row (its reason shows in the status bar) | "Each row comes from a mode, such as Messages or Todos; Enter opens it there." |
 | `done_here` | Now, Messages | The toast after the first `e` on a conversation (TUI: the status line) | "Done here (e) clears it from this page. If it also has a to-do, that stays in Todos." |
 | `updates.let_go` | Now, Updates | The first "Let go of this digest" button; in the TUI, the Updates card row on Now and the first line in Updates | "A lets go of this digest only; new mail arrives in the next one." |
 | `updates.suggestion` | Updates | The first suggested to-do in Needs a look | "Nothing becomes a to-do on its own; t adds this one to To do." |
@@ -1340,7 +1340,7 @@ and its key line is no longer shown on its own.
 - Never had any: "When an email asks you to pay, sign, reply by a date or
   confirm something, it shows up here as one line: what to do and when to
   act. Press `t` on any email to add one yourself."
-- Clear for now: "Nothing needs you. Next: renew car insurance shows up Mon
+- Clear for now: "Nothing needs you. Renew car insurance comes up on Mon
   19 Oct." Never said while older to-dos, possible emails or undated to-dos
   wait. Then: "Nothing is due now. 4 older to-dos and 9 emails might need
   you. 2 to-dos have no date."

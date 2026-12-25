@@ -244,11 +244,14 @@ async function settleWithinLimit(
   const { signal } = limit;
   const startLimit = () => window.setTimeout(() => limit.abort(), ARCHIVE_WAIT_LIMIT_MS);
   let timer = startLimit();
-  let answered = 0;
+  let lastStates = "";
   function restartLimitOnProgress(receipt: ArchiveOperation): void {
-    const now = receipt.items.filter((item) => item.state !== "pending").length;
-    if (now <= answered || signal.aborted) return;
-    answered = now;
+    const states = receipt.items
+      .map((item) => item.state)
+      .filter((state) => state !== "pending")
+      .join();
+    if (states === lastStates || signal.aborted) return;
+    lastStates = states;
     window.clearTimeout(timer);
     timer = startLimit();
   }
@@ -299,7 +302,7 @@ async function settleWithinLimit(
         () =>
           new ArchiveUnsettledError(
             receipt,
-            answered > 0 ? `after ${waited} with no progress` : `after ${waited}`,
+            lastStates ? `after ${waited} with no progress` : `after ${waited}`,
           ),
       );
     } catch (error) {

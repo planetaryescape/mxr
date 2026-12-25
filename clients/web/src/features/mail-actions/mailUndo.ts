@@ -16,7 +16,7 @@ import { asNotice, UndoDetail, type UndoNotice } from "./undoNotice";
 import { toneFor, type Verb } from "./verbFeedback";
 
 export const UNDO_WINDOW_MS = 60_000;
-const UNDO_RUN_MS = 10 * 60_000;
+const UNDO_RUN_MS = 14 * 60_000;
 const SLOW_UNDO_MS = 500;
 export type UndoReverse = (expiresAt: number) => Promise<boolean>;
 

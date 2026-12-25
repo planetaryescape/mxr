@@ -425,8 +425,8 @@ each.
   large changes run at once, one toast shows a bar for each. You can close the
   toast; the change continues. If part of the change fails, the toast says how
   many messages changed and how many did not, and **Undo** reverses the ones
-  that changed. Start **Undo** within a minute; it then reverses the whole
-  change, however long that takes.
+  that changed. Start **Undo** within a minute. It then runs until the whole
+  change is reversed. mxr can reverse a part for 15 minutes after the change.
 - **Search for text you select.** Select words in an email or on a page, then
   choose **Search** beside them or press `/`. The search box opens with those
   words. Two or more words search as an exact phrase.
@@ -769,7 +769,7 @@ decision, however old.
 `/sender/<email>` opens one person's page. It shows how many emails you have
 swapped, how many conversations wait for your answer, how fast you usually
 reply, open promises, and recent emails. It uses your first account. With a
-language model set up, **Write a summary** adds a short written summary. While
+language model set up, **Recipient briefing** adds a short written summary. While
 you read an email, **Sender** opens the same facts beside it.
 
 ## Deliveries page

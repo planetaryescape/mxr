@@ -300,14 +300,14 @@ pub(crate) async fn matched_thread_rows(
         .filter(|envelope| seen.insert(envelope.thread_id.clone()))
         .map(|envelope| {
             let Some(thread) = threads.get(&envelope.thread_id) else {
+                let matches = &hits[&envelope.thread_id];
                 let mut row = message_row_view(envelope);
                 row.kind = "thread";
-                row.message_ids = Some(
-                    hits[&envelope.thread_id]
-                        .iter()
-                        .map(|hit| hit.id.to_string())
-                        .collect(),
-                );
+                row.message_ids = Some(matches.iter().map(|hit| hit.id.to_string()).collect());
+                row.message_count = Some(matches.len() as u32);
+                row.unread = matches
+                    .iter()
+                    .any(|hit| !hit.flags.contains(MessageFlags::READ));
                 return (envelope.date, row);
             };
             let members = thread

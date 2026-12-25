@@ -64,15 +64,20 @@ function Results({
   total,
   failAfter = Infinity,
   filtering = false,
+  scopeKey = "search|receipt",
+  onPage,
 }: {
   pageSize: number;
   total: number;
   failAfter?: number;
   filtering?: boolean;
+  scopeKey?: string;
+  onPage?: () => void;
 }) {
   const [loaded, setLoaded] = useState(Math.min(pageSize, total));
   const reached = useRef(loaded);
   const loadMore = async (): Promise<LoadedPage> => {
+    onPage?.();
     await new Promise((resolve) => setTimeout(resolve));
     if (reached.current >= failAfter) return { failed: true, hasMore: true };
     reached.current = Math.min(total, reached.current + pageSize);
@@ -82,7 +87,7 @@ function Results({
   return (
     <MailboxList
       groups={[{ id: "all", label: "Results", rows: rowsUpTo(loaded) }]}
-      scopeKey="search|receipt"
+      scopeKey={scopeKey}
       label="receipt"
       empty={null}
       hasMore={loaded < total}
@@ -143,6 +148,25 @@ test("a page that will not load leaves a true count, not a claim of all", async 
   pick(/Select all/);
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("200 selected"));
   expect(screen.getByRole("checkbox", { name: "Select all" })).toBePartiallyChecked();
+});
+
+test("leaving the page stops the loading", async () => {
+  const onPage = vi.fn<() => void>();
+  const view = show(<Results pageSize={100} total={900} onPage={onPage} />);
+  pick(/Select all/);
+  expect(onPage).toHaveBeenCalledOnce();
+  view.unmount();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(onPage).toHaveBeenCalledOnce();
+});
+
+test("another search that opens while the rest loads starts with nothing selected", async () => {
+  const view = render(<Results pageSize={100} total={900} />, { wrapper: TooltipProvider });
+  pick(/Select all/);
+  view.rerender(<Results pageSize={100} total={900} scopeKey="search|invoice" />);
+  expect(useSelection.getState().ids.size).toBe(0);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(useSelection.getState().ids.size).toBe(0);
 });
 
 test("one selection stops at the limit", async () => {

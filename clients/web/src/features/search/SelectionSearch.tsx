@@ -54,9 +54,7 @@ export function watchSelectedText(notify: (selected: SelectedText | null) => voi
   const show = () => {
     const selected = readSelectedText();
     const next = selected && !selected.hasOwnMenu ? selected : null;
-    const key = next
-      ? `${next.text}:${Math.round(next.rect.top)}:${Math.round(next.rect.left)}`
-      : "";
+    const key = next ? [next.text, ...edges(next.rect)].join(":") : "";
     if (key === shown) return;
     shown = key;
     notify(next);
@@ -76,7 +74,8 @@ export function watchSelectedText(notify: (selected: SelectedText | null) => voi
     checksWithoutText = text ? 0 : checksWithoutText + 1;
     if (text === lastText) show();
     lastText = text;
-    if (checksWithoutText > FRAME_CHECKS_WITHOUT_TEXT) stopFrameCheck();
+    const inFrame = document.activeElement instanceof HTMLIFrameElement;
+    if (checksWithoutText > FRAME_CHECKS_WITHOUT_TEXT && !inFrame) stopFrameCheck();
   };
   const enteredFrame = () => {
     checksWithoutText = 0;
@@ -95,6 +94,10 @@ export function watchSelectedText(notify: (selected: SelectedText | null) => voi
     window.removeEventListener("resize", show);
     window.removeEventListener("blur", enteredFrame);
   };
+}
+
+function edges(rect: DOMRect): number[] {
+  return [rect.top, rect.left, rect.right, rect.bottom].map(Math.round);
 }
 
 function onScreen(rect: DOMRect): boolean {

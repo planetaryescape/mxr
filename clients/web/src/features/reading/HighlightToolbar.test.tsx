@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { ReadingHighlight } from "./api";
 import { HighlightToolbar } from "./HighlightToolbar";
+import { useModals } from "@/state/modalStore";
 
 const verbs = vi.hoisted(() => ({
   highlightSelection: vi.fn<(...args: unknown[]) => Promise<boolean>>().mockResolvedValue(true),
@@ -99,5 +100,13 @@ describe("HighlightToolbar", () => {
       fireEvent.click(screen.getByTestId("highlight-note-save"));
     });
     expect(verbs.editHighlightNote).toHaveBeenCalledWith("m:0", "own", "");
+  });
+
+  test.each(["inside", "own", "theirs"])("Search is offered on %s text", (place) => {
+    setup();
+    const text = screen.getByTestId(place);
+    select(text);
+    fireEvent.click(screen.getByRole("button", { name: /^Search/ }));
+    expect(useModals.getState().searchPaletteText).toBe(`"${text.textContent}"`);
   });
 });

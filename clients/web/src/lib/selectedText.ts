@@ -7,6 +7,7 @@ export interface SelectedText {
 }
 
 const LONGEST_SEARCH = 120;
+const SEARCH_OPERATOR = /^(and|or|not|around)$/i;
 const NOT_READING_TEXT = "input, textarea, [contenteditable=true], [role=dialog], [role=toolbar]";
 export const OWN_SELECTION_MENU = "data-selection-menu";
 
@@ -21,7 +22,8 @@ export function searchForSelection(selected: string): string {
     flat.length > LONGEST_SEARCH
       ? flat.slice(0, flat.lastIndexOf(" ", LONGEST_SEARCH) + 1 || LONGEST_SEARCH).trim()
       : flat;
-  return /^[\p{L}\p{N}]+$/u.test(text) ? text : `"${text}"`;
+  const oneWord = /^[\p{L}\p{N}]+$/u.test(text) && !SEARCH_OPERATOR.test(text);
+  return oneWord ? text : `"${text}"`;
 }
 
 const LETTERS_AT_END = /[\p{L}\p{N}]+$/u;

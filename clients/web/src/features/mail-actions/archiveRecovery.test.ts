@@ -310,6 +310,28 @@ describe("Archive wait limit", () => {
     expect(toast.warning).not.toHaveBeenCalled();
   });
 
+  test("a check that settles an unknown message counts as movement", async () => {
+    const bridge = fakeBridge();
+    let states: Array<ArchiveOperation["items"][number]["state"]> = ["unknown", "unknown"];
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      running: states.includes("unknown"),
+      items: reviewed.items.map((item, index) => ({ ...item, state: states[index]! })),
+    });
+    useFakeWaits();
+
+    const archive = performMailAction("archive", ["m-1", "m-2"]);
+    await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS - 1_000);
+    states = ["completed", "unknown"];
+    await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS - 1_000);
+    states = ["completed", "completed"];
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    await expect(archive).resolves.toMatchObject({ ok: true });
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
   test("a large Archive shows one progress toast that counts up", async () => {
     const bridge = fakeBridge();
     const ids = Array.from({ length: 400 }, (_, index) => `m-${index}`);

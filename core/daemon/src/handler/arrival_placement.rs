@@ -10,6 +10,7 @@ use mxr_protocol::{DaemonEvent, KindRuleData};
 use mxr_store::{ArrivalPlacement, DeskMessage};
 use std::collections::{HashMap, HashSet};
 pub(super) const PLACE_BATCH: u32 = 400;
+const READ_PLACE_BATCH: u32 = 100;
 const PEOPLE_AND_TODOS_EVENT_LIMIT: usize = 50;
 const PEOPLE_AND_TODOS_WINDOW_HOURS: i64 = 24;
 const NOT_SURE_COPIED_KNOWN: &str = "copied_known";
@@ -263,21 +264,56 @@ pub(super) async fn place_all(
     Ok(sorted)
 }
 
+#[derive(Default)]
+struct Placed {
+    count: u32,
+    ids: Vec<MessageId>,
+    being_written: Vec<MessageId>,
+}
+
+/// Places everything that waits. For the background passes, which have time.
 pub(crate) async fn place_pending(
     state: &AppState,
     account_id: &AccountId,
 ) -> Result<u32, HandlerError> {
     let _sorting = state.rule_mutation_gate.lock().await;
     let started = std::time::Instant::now();
-    let mut placed = 0u32;
-    let mut placed_ids: Vec<MessageId> = Vec::new();
+    let mut placed = Placed::default();
+    place_batches(state, account_id, PLACE_BATCH, &mut placed).await?;
+    announce_placed(state, account_id, started, placed).await
+}
+
+/// Places what it can within `wait`, so a page can show new mail at once. The
+/// pass after each sync and the reconciler place the rest.
+pub(super) async fn place_for_read(
+    state: &AppState,
+    account_id: &AccountId,
+    wait: std::time::Duration,
+) -> Result<u32, HandlerError> {
+    let deadline = tokio::time::Instant::now() + wait;
+    let Ok(_sorting) = tokio::time::timeout_at(deadline, state.rule_mutation_gate.lock()).await
+    else {
+        return Ok(0);
+    };
+    let started = std::time::Instant::now();
+    let mut placed = Placed::default();
+    let placing = place_batches(state, account_id, READ_PLACE_BATCH, &mut placed);
+    if let Ok(done) = tokio::time::timeout_at(deadline, placing).await {
+        done?;
+    }
+    announce_placed(state, account_id, started, placed).await
+}
+
+async fn place_batches(
+    state: &AppState,
+    account_id: &AccountId,
+    batch: u32,
+    placed: &mut Placed,
+) -> Result<(), HandlerError> {
     loop {
-        let pending = state
-            .store
-            .pending_arrivals(account_id, PLACE_BATCH)
-            .await?;
+        let pending = state.store.pending_arrivals(account_id, batch).await?;
         if pending.is_empty() {
-            break;
+            return Ok(());
         }
         let mut sent: Vec<MessageId> = Vec::new();
         let mut wanted: Vec<(MessageId, ThreadId, bool)> = Vec::new();
@@ -293,32 +329,49 @@ pub(crate) async fn place_pending(
         let sorted = place_all(state, account_id, &wanted).await?;
         sent.extend(sorted.sent);
         let dropped = state.store.delete_arrivals(&sent).await?;
+        placed.being_written = sorted
+            .placements
+            .iter()
+            .map(|placement| placement.message_id.clone())
+            .collect();
         let written = state
             .store
             .set_arrival_placements(&sorted.placements, Utc::now())
             .await?;
-        placed_ids.extend(
-            sorted
-                .placements
-                .iter()
-                .map(|placement| placement.message_id.clone()),
-        );
-        placed = placed.saturating_add(u32::try_from(written).unwrap_or(u32::MAX));
+        placed.ids.append(&mut placed.being_written);
+        placed.count = placed
+            .count
+            .saturating_add(u32::try_from(written).unwrap_or(u32::MAX));
         if written == 0 && dropped == 0 {
-            break;
+            return Ok(());
         }
     }
-    if placed > 0 {
+}
+
+async fn announce_placed(
+    state: &AppState,
+    account_id: &AccountId,
+    started: std::time::Instant,
+    mut placed: Placed,
+) -> Result<u32, HandlerError> {
+    if !placed.being_written.is_empty() {
+        let rows = state.store.arrivals_by_ids(&placed.being_written).await?;
+        for row in rows.into_iter().filter(|row| row.mode.is_some()) {
+            placed.count = placed.count.saturating_add(1);
+            placed.ids.push(row.message_id);
+        }
+    }
+    if placed.count > 0 {
         tracing::info!(
             account = %account_id,
-            placed,
+            placed = placed.count,
             elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
             "arrivals placed"
         );
         modes_changed(state, account_id);
-        people_and_todos_arrived(state, account_id, &placed_ids).await?;
+        people_and_todos_arrived(state, account_id, &placed.ids).await?;
     }
-    Ok(placed)
+    Ok(placed.count)
 }
 
 async fn people_and_todos_arrived(

@@ -1558,3 +1558,49 @@ async fn people_and_todos_are_announced_once_and_a_newsletter_is_not() {
     );
     assert_eq!(chip(&fx, &old.id).await.0, ArrivalBucketData::Messages);
 }
+
+#[tokio::test]
+async fn a_read_that_cannot_wait_leaves_the_mail_for_the_next_pass_and_announces_it_once() {
+    let fx = Fixture::new().await;
+    let mut events = fx.state.event_tx.subscribe();
+    let person = inbound(&fx, "maya@team.example", false).await;
+    let wait = std::time::Duration::from_millis(20);
+
+    let sorting = fx.state.rule_mutation_gate.lock().await;
+    let behind_a_sort =
+        crate::handler::arrival_placement::place_for_read(&fx.state, &fx.account, wait)
+            .await
+            .unwrap();
+    drop(sorting);
+    assert_eq!(behind_a_sort, 0);
+
+    let writing = fx.state.store.writer().begin().await.unwrap();
+    let behind_a_write =
+        crate::handler::arrival_placement::place_for_read(&fx.state, &fx.account, wait)
+            .await
+            .unwrap();
+    drop(writing);
+    assert_eq!(behind_a_write, 0);
+    assert!(events.try_recv().is_err());
+
+    for _ in 0..2 {
+        crate::handler::arrival_placement::place_for_read(
+            &fx.state,
+            &fx.account,
+            std::time::Duration::from_secs(60),
+        )
+        .await
+        .unwrap();
+    }
+    let mut announced = Vec::new();
+    while let Ok(message) = events.try_recv() {
+        if let mxr_protocol::IpcPayload::Event(mxr_protocol::DaemonEvent::PeopleAndTodosArrived {
+            items,
+            ..
+        }) = message.payload
+        {
+            announced.extend(items.into_iter().map(|item| item.message_id));
+        }
+    }
+    assert_eq!(announced, vec![person.id.clone()]);
+}

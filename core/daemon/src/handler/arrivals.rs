@@ -15,7 +15,8 @@ use std::collections::HashMap;
 use super::arrival_item::{bucket_of, item};
 pub(crate) use super::arrival_placement::place_pending;
 pub(super) use super::arrival_placement::{modes_changed, place_message};
-use super::arrival_placement::{place_all, PLACE_BATCH};
+use super::arrival_placement::{place_all, place_for_read, PLACE_BATCH};
+use super::assessments::READ_SORT_WAIT;
 use super::mail_kind;
 pub(crate) const ARRIVAL_MODES_MAX: usize = 200;
 const SAME_VISIT_SECS: i64 = 60;
@@ -283,7 +284,7 @@ where
     let started = std::time::Instant::now();
     let accounts = scoped_accounts(state, account_id).await?;
     for account in &accounts {
-        place_pending(state, account).await?;
+        place_for_read(state, account, READ_SORT_WAIT).await?;
     }
     let since = match open_since.filter(|_| !mark_seen) {
         Some(open) => open.clamp(now - Duration::hours(24), now),

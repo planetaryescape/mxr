@@ -175,6 +175,9 @@ pub struct FakeProvider {
     /// `MXR_FAKE_MUTATION_DELAY_MS`: how long each mutation call takes, as a
     /// round trip to a mail server does.
     mutation_delay: std::time::Duration,
+    /// `MXR_FAKE_PAGE_DELAY_MS`: how long the mail server takes to answer with
+    /// each page after the first.
+    page_delay: std::time::Duration,
     page_size: usize,
     /// `MXR_FAKE_SPOOL_DIR`: messages and failures an end-to-end test
     /// drops in from outside the daemon (`spool`).
@@ -402,7 +405,11 @@ impl FakeProvider {
                 "MXR_FAKE_MUTATION_DELAY_MS",
                 0,
             )),
-            page_size: SYNC_PAGE_SIZE,
+            page_delay: std::time::Duration::from_millis(number_from_env(
+                "MXR_FAKE_PAGE_DELAY_MS",
+                0,
+            )),
+            page_size: number_from_env("MXR_FAKE_PAGE_SIZE", SYNC_PAGE_SIZE),
             spool: spool::Spool::from_env(),
         }
     }
@@ -702,7 +709,10 @@ impl MailSyncProvider for FakeProvider {
             0
         } else {
             match page_offset(cursor) {
-                Some(offset) => offset,
+                Some(offset) => {
+                    tokio::time::sleep(self.page_delay).await;
+                    offset
+                }
                 None => {
                     return Ok(SyncBatch {
                         upserted: self

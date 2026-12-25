@@ -249,7 +249,11 @@ async fn projection_outbox_survives_restart_and_rejects_same_fingerprint_new_gen
         .execute(store.writer())
         .await
         .unwrap();
-    assert!(!store.acknowledge_asks_projection(&ticket).await.unwrap());
+    assert!(store
+        .acknowledge_asks_projections(std::slice::from_ref(&ticket))
+        .await
+        .unwrap()
+        .is_empty());
     let revisions = store
         .assessment_thread_revisions(&account.id, std::slice::from_ref(&message.thread_id))
         .await
@@ -258,15 +262,29 @@ async fn projection_outbox_survives_restart_and_rejects_same_fingerprint_new_gen
         .save_assessment_facets(&account.id, &revisions, &[], std::slice::from_ref(&ask))
         .await
         .unwrap();
-    assert!(!store.acknowledge_asks_projection(&ticket).await.unwrap());
+    assert!(store
+        .acknowledge_asks_projections(std::slice::from_ref(&ticket))
+        .await
+        .unwrap()
+        .is_empty());
     let current = store
         .pending_asks_projections(&account.id)
         .await
         .unwrap()
         .remove(0);
     assert!(current.revision > ticket.revision);
-    assert!(store.acknowledge_asks_projection(&current).await.unwrap());
-    assert!(!store.acknowledge_asks_projection(&current).await.unwrap());
+    assert_eq!(
+        store
+            .acknowledge_asks_projections(&[ticket, current.clone()])
+            .await
+            .unwrap(),
+        std::collections::HashSet::from([message.id.clone()])
+    );
+    assert!(store
+        .acknowledge_asks_projections(&[current])
+        .await
+        .unwrap()
+        .is_empty());
     store
         .save_assessment_facets(&account.id, &revisions, &[], &[ask])
         .await
@@ -304,6 +322,7 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
         (2, "nothing", false, mxr_core::MessageFlags::empty()),
         (3, "not_sure", false, mxr_core::MessageFlags::TRASH),
         (4, "not_sure", false, mxr_core::MessageFlags::empty()),
+        (5, "not_sure", false, mxr_core::MessageFlags::empty()),
     ] {
         let mut message = TestEnvelopeBuilder::new()
             .account_id(account.id.clone())
@@ -316,6 +335,7 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
         messages.push(message);
         readings.push((reading, pending_body));
     }
+    let owners = messages[5].id.clone();
     let threads: Vec<_> = messages.iter().map(|m| m.thread_id.clone()).collect();
     let revisions = store
         .assessment_thread_revisions(&account.id, &threads)
@@ -328,6 +348,7 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
             let mut ask = answer(&account.id, message);
             ask.pending_body = *pending_body;
             ask.units = vec![unit("nothing"), unit(reading)];
+            ask.facts.owner_authored = message.id == owners;
             ask
         })
         .collect();

@@ -212,9 +212,9 @@ pub(super) async fn fresh_stored(
 /// How long a read may wait for a sort. A sync can hold the one writer for
 /// several seconds. A test must not depend on how busy the computer is.
 #[cfg(not(test))]
-const READ_SORT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+pub(super) const READ_SORT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 #[cfg(test)]
-const READ_SORT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+pub(super) const READ_SORT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// A read sorts the few conversations that arrived since the last pass, so it
 /// can show new mail at once. After the first sync there are thousands. Each
@@ -803,8 +803,7 @@ async fn replay_projections_at(
     if !state.config_snapshot().todos_enabled() {
         return Ok((0, mxr_todo::pass::PassSummary::default()));
     }
-    let mut acknowledged = 0;
-    let mut projected = mxr_todo::pass::PassSummary::default();
+    let mut handled = Vec::new();
     let mut failure = None;
     for ticket in state.store.pending_asks_projections(account).await? {
         match mxr_todo::pass::project_stored_ask(
@@ -817,10 +816,7 @@ async fn replay_projections_at(
             Ok(mut summary) => {
                 summary.created +=
                     super::alert_todos::project_payment_ask(state, &ticket.message_id, now).await?;
-                if state.store.acknowledge_asks_projection(&ticket).await? {
-                    acknowledged += 1;
-                    projected.add(&summary);
-                }
+                handled.push((ticket, summary));
             }
             Err(error) => {
                 tracing::warn!(message = %ticket.message_id, %error, "stored asks projection remains queued");
@@ -828,10 +824,18 @@ async fn replay_projections_at(
             }
         }
     }
+    let (tickets, summaries): (Vec<_>, Vec<_>) = handled.into_iter().unzip();
+    let acknowledged = state.store.acknowledge_asks_projections(&tickets).await?;
+    let mut projected = mxr_todo::pass::PassSummary::default();
+    for (ticket, summary) in tickets.iter().zip(&summaries) {
+        if acknowledged.contains(&ticket.message_id) {
+            projected.add(summary);
+        }
+    }
     if let Some(error) = failure {
         return Err(error);
     }
-    Ok((acknowledged, projected))
+    Ok((acknowledged.len(), projected))
 }
 
 #[cfg(test)]

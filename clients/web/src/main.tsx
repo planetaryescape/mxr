@@ -3,12 +3,12 @@ import { loadServedKeymap } from "@/lib/actions/servedKeymap";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
-import { toast } from "sonner";
 
 import App from "@/App";
 import { listenForInstallPrompt } from "@/features/install/installPrompt";
 import { bootstrapFromHash } from "@/lib/tokenStorage";
 import { getActiveQueryClient } from "@/lib/queryClient";
+import { offerUpdate, watchFirstTouch } from "@/pwa/offerUpdate";
 import {
   applyDensityAttribute,
   applyContrastAttribute,
@@ -38,14 +38,11 @@ useUiPrefs.subscribe((state, prev) => {
   if (state.contrast !== prev.contrast) applyContrastAttribute(state.contrast);
 });
 
+const touched = watchFirstTouch();
 const updateApp = registerSW({
   immediate: true,
   onNeedRefresh() {
-    toast("An mxr update is ready", {
-      description: "Reload when you have finished editing.",
-      duration: Infinity,
-      action: { label: "Update", onClick: () => void updateApp(true) },
-    });
+    offerUpdate(() => void updateApp(true), touched);
   },
 });
 if ("serviceWorker" in navigator) {

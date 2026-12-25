@@ -1,3 +1,4 @@
+import { targetName } from "@/features/mail-actions/undoNotice";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -191,10 +192,16 @@ export function ThreadReader({
     if (!before || loadingEarlier) return;
     setLoadingEarlier(true);
     prependAnchor.current = scrollRef.current
-      ? { height: scrollRef.current.scrollHeight, top: scrollRef.current.scrollTop }
+      ? {
+          height: scrollRef.current.scrollHeight,
+          top: scrollRef.current.scrollTop,
+        }
       : null;
     try {
-      const page = await fetchThread(threadId, { before, limit: THREAD_PAGE_SIZE });
+      const page = await fetchThread(threadId, {
+        before,
+        limit: THREAD_PAGE_SIZE,
+      });
       setFocusIndex((index) => index + page.messages.length);
       setOlderPages((pages) => [...pages, page]);
     } catch (error) {
@@ -211,7 +218,10 @@ export function ThreadReader({
     if (!after || loadingLater) return;
     setLoadingLater(true);
     try {
-      const page = await fetchThread(threadId, { after, limit: THREAD_PAGE_SIZE });
+      const page = await fetchThread(threadId, {
+        after,
+        limit: THREAD_PAGE_SIZE,
+      });
       setNewerPages((pages) => [...pages, page]);
     } catch (error) {
       toast.error("Couldn't load newer messages", {
@@ -234,12 +244,17 @@ export function ThreadReader({
   const context = useQuery(threadContextQuery(threadId));
   const [inlineContextAtMount] = useState(() => hasContextDetails(context.data));
   const policy = llmPolicyKey(llm.data?.status);
-  const gist = useQuery({ ...threadGistQuery(threadId, policy), enabled: llm.enabled });
+  const gist = useQuery({
+    ...threadGistQuery(threadId, policy),
+    enabled: llm.enabled,
+  });
   const longThread = useMemo(() => isLongThread(data), [data]);
   const resolve = useMutation({
     mutationFn: resolveCommitment,
     onSuccess: (_result, commitmentId) => {
-      void queryClient.invalidateQueries({ queryKey: threadContextKey(threadId) });
+      void queryClient.invalidateQueries({
+        queryKey: threadContextKey(threadId),
+      });
       showResolvedToast("Promise marked done", commitmentId, () =>
         queryClient.invalidateQueries({ queryKey: threadContextKey(threadId) }),
       );
@@ -322,7 +337,7 @@ export function ThreadReader({
   const archiveAndAdvance = (
     direction: 1 | -1,
     run: () => ReturnType<typeof performMailAction> = () =>
-      performMailAction("archive", target().messageIds),
+      performMailAction("archive", target().messageIds, { name: targetName(target()) }),
   ) => {
     if (archivePending.current) return;
     archivePending.current = true;
@@ -373,7 +388,10 @@ export function ThreadReader({
     pageUp: () => scrollBy(-page()),
     top: () => scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" }),
     bottom: () =>
-      scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" }),
+      scrollRef.current?.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: "smooth",
+      }),
     nextMessage: () => focusMessage(focusIndex + 1),
     prevMessage: () => focusMessage(focusIndex - 1),
     toggleMessage: () => {
@@ -504,7 +522,7 @@ export function ThreadReader({
       aria-label={`Conversation: ${data.thread.subject || "no subject"}`}
       data-thread-id={data.thread.id}
       tabIndex={-1}
-      className="@container flex min-h-0 min-w-0 flex-1 flex-col border-l border-t border-border/70 bg-surface shadow-[inset_0_1px_0_rgb(255_255_255_/_0.06)] outline-none"
+      className="@container flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none"
       data-active-pane={readerFocused ? "true" : undefined}
       onMouseDown={() => setActivePane("reader")}
     >
@@ -558,7 +576,7 @@ export function ThreadReader({
           {link ? (
             <p
               data-testid="todo-link-note"
-              className="mx-5 mt-4 border-l-2 border-primary pl-3 text-sm text-foreground/90"
+              className="type-body mx-5 mt-4 rounded-lg bg-card px-3.5 py-2.5 text-text-1"
             >
               From Todos: {link.title}. The link it is about is marked below
               {link.domain ? `, and goes to ${link.domain}` : ""}. Check it before you follow it.
@@ -602,7 +620,7 @@ export function ThreadReader({
               message={message}
               body={bodies.get(message.id)}
               expanded={expanded.has(message.id)}
-              focused={readerFocused && index === focusIndex}
+              focused={readerFocused && messages.length > 1 && index === focusIndex}
               view={view}
               showQuotes={showQuotes}
               showSignature={showSignature}
@@ -650,12 +668,13 @@ export function ThreadReader({
                 ? () => {
                     const primary = target().primary;
                     if (!primary) return;
-                    useComposeUi
-                      .getState()
-                      .openCompose(
-                        { ...replyIntent(primary.id, "single"), openAssist: true },
-                        "inline",
-                      );
+                    useComposeUi.getState().openCompose(
+                      {
+                        ...replyIntent(primary.id, "single"),
+                        openAssist: true,
+                      },
+                      "inline",
+                    );
                   }
                 : undefined
             }

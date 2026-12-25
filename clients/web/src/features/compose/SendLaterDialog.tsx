@@ -80,7 +80,7 @@ export function SendLaterDialog({
                 <span className="grid gap-0.5">
                   <span className="text-xs font-medium">{preset.label}</span>
                   {choice ? (
-                    <span className="font-mono text-2xs text-muted-foreground tabular-nums">
+                    <span className="text-xs tabular-nums text-muted-foreground">
                       {describeChoice(choice)}
                     </span>
                   ) : null}

@@ -272,7 +272,7 @@ export function RecipientField({
                       {suggestion.name || suggestion.email}
                     </div>
                     {suggestion.name ? (
-                      <div className="truncate font-mono text-2xs text-muted-foreground">
+                      <div className="truncate text-xs tabular-nums text-muted-foreground">
                         {suggestion.email}
                       </div>
                     ) : null}

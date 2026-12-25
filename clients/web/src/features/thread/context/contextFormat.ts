@@ -73,7 +73,10 @@ export function promiseViews(context: ThreadContext, now = new Date()): PromiseV
     const who = ownerLabel(owner);
     const unverified = commitment.date_unverified ? " (date unverified)" : "";
     const due = commitment.by_when ? `, due ${dayLabel(commitment.by_when, now)}${unverified}` : "";
-    return { id: commitment.id, text: `${who} promised: ${commitment.what}${due}` };
+    return {
+      id: commitment.id,
+      text: `${who} promised: ${commitment.what}${due}`,
+    };
   });
 }
 

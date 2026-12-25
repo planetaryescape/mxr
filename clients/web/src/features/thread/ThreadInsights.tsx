@@ -21,7 +21,7 @@ export function ThreadSummaryAccordion({
   onExpandedChange: (expanded: boolean) => void;
 }) {
   return (
-    <section className="mb-4 border border-rule bg-surface">
+    <section className="mb-4 rounded-lg bg-card">
       <button
         type="button"
         className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
@@ -30,7 +30,7 @@ export function ThreadSummaryAccordion({
       >
         <span className="flex min-w-0 items-center gap-2">
           <FileText className="size-4 shrink-0 text-signal" />
-          <span className="type-heading">AI overview</span>
+          <span className="type-heading">Summary</span>
           {/* The summary says which model wrote it, not where it ran. */}
           {summary.model ? <ModelMark model={summary.model} className="truncate" /> : null}
         </span>
@@ -63,7 +63,7 @@ export function ThreadSummaryAccordion({
 
 export function ThreadSummaryLoading() {
   return (
-    <section className="type-body mb-4 border border-rule-soft bg-surface px-4 py-3 text-text-3">
+    <section className="type-body mb-4 rounded-lg bg-card px-4 py-3 text-text-3">
       <span className="flex items-center gap-2">
         <RefreshCw className="size-3.5 animate-spin" />
         Summarizing thread…

@@ -1,5 +1,16 @@
 import { Link, Navigate } from "@tanstack/react-router";
-import { Rows3, SquareStack } from "lucide-react";
+import {
+  Archive,
+  Bookmark,
+  FolderOpen,
+  type LucideIcon,
+  Rows3,
+  Send,
+  ShieldAlert,
+  SquareStack,
+  Star,
+  Trash2,
+} from "lucide-react";
 import { useMemo } from "react";
 
 import { syncNow } from "./actions";
@@ -16,6 +27,21 @@ import { useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
 import { formatRelative, plural } from "@/lib/format";
 import { useConnectionStore } from "@/state/connectionStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+
+const EMPTY_ICONS: Record<string, LucideIcon> = {
+  sent: Send,
+  starred: Star,
+  trash: Trash2,
+  spam: ShieldAlert,
+  archive: Archive,
+};
+
+const EMPTY_BODIES: Record<string, string> = {
+  sent: "Emails you send show up here.",
+  starred: "Star an email to keep it here.",
+  trash: "Emails you delete show up here.",
+  spam: "Nothing was marked as spam.",
+};
 
 const PAGE_MAILBOXES: Record<string, string> = {
   snoozed: "/snoozed",
@@ -131,8 +157,8 @@ const SYSTEM_PURPOSE = new Map([
   ["sent", "Mail you sent."],
   ["drafts", "Messages you started and haven't sent."],
   ["archive", "Mail you're done with. Search finds it."],
-  ["spam", "Mail the provider marked as spam."],
-  ["trash", "Deleted mail, until the provider empties it."],
+  ["spam", "Mail your mail service marked as spam."],
+  ["trash", "Deleted mail, until your mail service empties it."],
 ]);
 
 function lensPurpose(lens: MailLens): string {
@@ -195,11 +221,12 @@ function EmptyLens({ lens }: { lens: MailLens }) {
   return (
     <PageEmpty
       framed
+      icon={lens.section === "saved" ? Bookmark : (EMPTY_ICONS[lens.key] ?? FolderOpen)}
       title={`Nothing in ${lens.label}`}
       body={
         lens.section === "saved"
           ? "No conversations match this saved search right now."
-          : "No conversations here yet."
+          : (EMPTY_BODIES[lens.key] ?? "No conversations here yet.")
       }
     />
   );

@@ -103,7 +103,7 @@ export function SendConfirmDialog({
             <SafetyVerdictBadge report={safetyReport} failed={Boolean(safetyCheckError)} />
           </AlertDialogTitle>
           <AlertDialogDescription>
-            From <span className="font-mono text-foreground">{fromAddress}</span>
+            From <span className="tabular-nums text-foreground">{fromAddress}</span>
           </AlertDialogDescription>
         </AlertDialogHeader>
 

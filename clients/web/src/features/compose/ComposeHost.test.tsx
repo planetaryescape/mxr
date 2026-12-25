@@ -501,6 +501,25 @@ describe("ComposeHost never loses typing on the way out", () => {
 
     await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
     expect(savedSubjects()).toEqual(["Quarterly plan v2"]);
+    expect(toasts.success).toHaveBeenCalledWith("Saved as draft");
+  });
+
+  test("a message with nothing typed leaves no draft and says nothing", async () => {
+    api.startComposeSession.mockResolvedValue(
+      session({
+        revision: undefined,
+        bodyMarkdown: "",
+        frontmatter: { to: "", cc: "", bcc: "", subject: "", from: "me@example.com", attach: [] },
+      }),
+    );
+    renderHost();
+    openNewMessage();
+    await screen.findByLabelText("Subject");
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    expect(savedSubjects()).toEqual([]);
+    expect(api.discardComposeSession).toHaveBeenCalledTimes(1);
+    expect(toasts.success).not.toHaveBeenCalled();
   });
 
   test("a failed save on close keeps the composer open with the text", async () => {

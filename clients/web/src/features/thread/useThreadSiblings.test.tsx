@@ -8,7 +8,9 @@ import type { ReaderNav } from "@/features/mailbox/readerNav";
 
 import { NO_NEXT, useThreadSiblings } from "./useThreadSiblings";
 
-vi.mock("sonner", () => ({ toast: { info: vi.fn<(message: string) => void>() } }));
+vi.mock("sonner", () => ({
+  toast: { info: vi.fn<(message: string) => void>() },
+}));
 
 afterEach(() => vi.clearAllMocks());
 
@@ -51,7 +53,9 @@ test("Next on the last loaded conversation opens the first one of the next page"
 
   const second = nav(["a", "b", "c"]);
   rerender({ value: second, id: "b" });
-  expect(second.open).toHaveBeenCalledExactlyOnceWith("c", { focusReader: true });
+  expect(second.open).toHaveBeenCalledExactlyOnceWith("c", {
+    focusReader: true,
+  });
 });
 
 test("a page that fails to load is asked for once, and the wait for it ends", () => {

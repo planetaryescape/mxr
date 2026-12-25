@@ -428,6 +428,8 @@ export function ComposeEditorPanel({
               />
             ) : (
               <CodeMirrorComposeEditor
+                key={editorPreference}
+                vimKeys={editorPreference === "codemirror-vim"}
                 focusNonce={controller.editorFocusNonce}
                 value={draft.bodyMarkdown}
                 onChange={controller.updateBody}

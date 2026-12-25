@@ -16,7 +16,10 @@ export function useThreadSummary(data: ThreadResponse) {
     onSuccess: (result) => {
       const next = normalizeThreadSummary(result);
       if (next) setSummary(next);
-      else toast.error("Summary failed", { description: "The daemon returned no summary." });
+      else
+        toast.error("Summary failed", {
+          description: "The daemon returned no summary.",
+        });
     },
     onError: (error) => toast.error("Summary failed", { description: error.message }),
   });

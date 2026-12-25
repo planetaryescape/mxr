@@ -48,7 +48,7 @@ export function ContextBlock({
     <section
       aria-label="Context"
       data-testid="thread-context"
-      className="mx-5 mb-2 mt-4 max-w-[var(--reading-measure)] border-l border-signal/50 pl-4"
+      className="mx-5 mb-1 mt-3 max-w-[var(--reading-measure)]"
     >
       {gist.reserved ? (
         <GistSlot
@@ -104,11 +104,7 @@ export function ContextChip({
         </Chip>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 max-w-[calc(100vw-2rem)] p-3">
-        <section
-          aria-label="Context details"
-          data-testid="thread-context-popover"
-          className="border-l border-signal/50 pl-3"
-        >
+        <section aria-label="Context details" data-testid="thread-context-popover">
           <ContextDetails
             facts={facts}
             promises={promises}
@@ -155,7 +151,7 @@ function ContextDetails({
                   disabled={resolving}
                   onClick={() => onResolvePromise(promise.id)}
                   aria-label={`Mark done: ${promise.text}`}
-                  className="mt-0.5 shrink-0 rounded-sm text-text-3 opacity-60 hover:text-text-1 hover:opacity-100 focus-visible:opacity-100 disabled:opacity-30"
+                  className="-my-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-text-2 hover:bg-subtle hover:text-text-1 disabled:opacity-50"
                 >
                   <Check className="size-3.5" />
                 </button>

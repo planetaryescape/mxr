@@ -139,7 +139,7 @@ export function FromControl({
         {soleChip ? <AccountMark identity={soleChip} size="header" /> : null}
         <span className="min-w-0 truncate text-xs">{sole.name || sole.email}</span>
         <span
-          className="min-w-0 truncate font-mono text-2xs text-muted-foreground sm:max-w-[220px]"
+          className="min-w-0 truncate text-xs tabular-nums text-muted-foreground sm:max-w-[220px]"
           title={senderAddress}
         >
           {senderAddress}

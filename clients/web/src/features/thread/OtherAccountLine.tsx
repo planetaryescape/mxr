@@ -7,12 +7,12 @@ export function OtherAccountLine({ accountId }: { accountId: string }) {
   const accounts = useAccountIdentities();
   const account = accounts.accountsById.get(accountId);
   const elsewhere = scope !== null && scope !== accountId;
-  if (!account) return null;
+  if (!account || !(accounts.several || elsewhere)) return null;
   const identity = accounts.byId.get(accountId);
   return (
     <p
       data-testid="other-account-line"
-      className="reader-band flex items-center gap-2 border-b border-border py-1.5 text-2xs text-muted-foreground"
+      className="reader-band type-meta flex items-center gap-2 border-b border-rule-soft py-1.5 text-text-2"
     >
       {identity ? <AccountMark identity={identity} size="header" /> : null}
       <span>

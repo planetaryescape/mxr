@@ -275,7 +275,7 @@ function TriageChip({ verdict, reason }: { verdict: string; reason?: string | nu
   const normalized = verdict.toUpperCase();
   if (normalized === "FYI") {
     return (
-      <Chip title={reason ?? "Triage: FYI"} className="font-mono">
+      <Chip title={reason ?? "Triage: FYI"} className="tabular-nums">
         {normalized}
       </Chip>
     );
@@ -284,7 +284,7 @@ function TriageChip({ verdict, reason }: { verdict: string; reason?: string | nu
     <span
       title={reason ?? `Triage: ${normalized}`}
       className={cn(
-        "shrink-0 rounded-sm px-1 font-mono text-2xs font-semibold leading-4",
+        "shrink-0 rounded-sm px-1 text-xs font-semibold leading-4",
         normalized === "ACTION" && "bg-destructive/15 text-destructive",
         normalized === "ROUTINE" && "bg-muted text-muted-foreground",
       )}

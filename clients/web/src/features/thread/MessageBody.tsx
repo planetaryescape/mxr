@@ -269,8 +269,8 @@ export function standaloneHtmlDocument(html: string, allowRemoteImages: boolean)
 }
 
 function frameCsp(allowRemoteImages: boolean): string {
-  const images = allowRemoteImages ? "data: blob: https: http:" : "data: blob:";
-  return `default-src 'none'; img-src ${images}; style-src 'unsafe-inline'; font-src data:`;
+  const images = allowRemoteImages ? "data: blob: https:" : "data: blob:";
+  return `default-src 'none'; img-src ${images}; style-src 'unsafe-inline'; font-src data:; upgrade-insecure-requests`;
 }
 
 const PAPER_BACKGROUND = "#f1eee9";

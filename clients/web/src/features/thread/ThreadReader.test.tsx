@@ -20,7 +20,9 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   Link: ({ children }: { children: ReactNode }) => <a href="/m/inbox">{children}</a>,
   useNavigate: () => vi.fn<() => void>(),
-  useRouter: () => ({ history: { location: { pathname: "/m/inbox/thread-1" } } }),
+  useRouter: () => ({
+    history: { location: { pathname: "/m/inbox/thread-1" } },
+  }),
   useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
     select({ location: { pathname: "/m/inbox/thread-1", search: {} } }),
 }));
@@ -208,10 +210,18 @@ describe("ThreadReader auto-read", () => {
     try {
       useMailboxPane.getState().setActivePane("mailbox");
       const { showThread } = renderSplitPane(readFirst);
-      const arrival = { ...row("new"), thread_id: readFirst.thread.id, unread: false };
+      const arrival = {
+        ...row("new"),
+        thread_id: readFirst.thread.id,
+        unread: false,
+      };
       const updated = {
         ...readFirst,
-        thread: { ...readFirst.thread, message_count: 2, message_ids: ["m1", arrival.id] },
+        thread: {
+          ...readFirst.thread,
+          message_count: 2,
+          message_ids: ["m1", arrival.id],
+        },
         messages: [...readFirst.messages, arrival],
       };
       showThread(updated);
@@ -232,13 +242,55 @@ describe("ThreadReader auto-read", () => {
   });
 
   test.each([
-    { pane: "mailbox", key: "I", read: true, settleEarly: false, startsRead: false },
-    { pane: "mailbox", key: "U", read: false, settleEarly: false, startsRead: false },
-    { pane: "reader", key: "I", read: true, settleEarly: false, startsRead: false },
-    { pane: "reader", key: "U", read: false, settleEarly: false, startsRead: false },
-    { pane: "mailbox", key: "U", read: false, settleEarly: true, startsRead: false },
-    { pane: "mailbox", key: "U", read: false, settleEarly: true, startsRead: true },
-    { pane: "reader", key: "U", read: false, settleEarly: true, startsRead: true },
+    {
+      pane: "mailbox",
+      key: "I",
+      read: true,
+      settleEarly: false,
+      startsRead: false,
+    },
+    {
+      pane: "mailbox",
+      key: "U",
+      read: false,
+      settleEarly: false,
+      startsRead: false,
+    },
+    {
+      pane: "reader",
+      key: "I",
+      read: true,
+      settleEarly: false,
+      startsRead: false,
+    },
+    {
+      pane: "reader",
+      key: "U",
+      read: false,
+      settleEarly: false,
+      startsRead: false,
+    },
+    {
+      pane: "mailbox",
+      key: "U",
+      read: false,
+      settleEarly: true,
+      startsRead: false,
+    },
+    {
+      pane: "mailbox",
+      key: "U",
+      read: false,
+      settleEarly: true,
+      startsRead: true,
+    },
+    {
+      pane: "reader",
+      key: "U",
+      read: false,
+      settleEarly: true,
+      startsRead: true,
+    },
   ] as const)(
     "runs only the explicit $key from $pane (early reply: $settleEarly, starts read: $startsRead)",
     async ({ pane, key, read, settleEarly, startsRead }) => {
@@ -260,7 +312,10 @@ describe("ThreadReader auto-read", () => {
         useMailboxPane.getState().setActivePane(pane);
         const { showThread } = renderSplitPane(startsRead ? readFirst : first);
         await act(async () => {
-          fireEvent.keyDown(document.activeElement ?? document.body, { key, shiftKey: true });
+          fireEvent.keyDown(document.activeElement ?? document.body, {
+            key,
+            shiftKey: true,
+          });
         });
         expect(mailbox.markReadMessages.mock.calls).toEqual([[["m1"], read]]);
 
@@ -278,7 +333,10 @@ describe("ThreadReader auto-read", () => {
         act(() => useMailboxPane.getState().setActivePane("mailbox"));
         showThread(next);
         await act(async () => {
-          fireEvent.keyDown(document.activeElement ?? document.body, { key: "U", shiftKey: true });
+          fireEvent.keyDown(document.activeElement ?? document.body, {
+            key: "U",
+            shiftKey: true,
+          });
         });
         await act(() => vi.advanceTimersByTimeAsync(2_000));
         expect(mailbox.markReadMessages.mock.calls).toEqual([

@@ -515,8 +515,13 @@ export function useComposeSession(
     window.setTimeout(() => bccInputRef.current?.focus(), 0);
   }
 
+  function nothingToKeep(): boolean {
+    const current = draftRef.current;
+    return Boolean(current && !dirty && current.revision == null && !current.recoverySourcePath);
+  }
+
   function requestDiscard() {
-    if (dirty || draftRef.current?.revision != null || draftRef.current?.recoverySourcePath) {
+    if (!nothingToKeep()) {
       setDiscardConfirmOpen(true);
       return;
     }
@@ -563,8 +568,19 @@ export function useComposeSession(
   }
 
   async function requestClose() {
+    const current = draftRef.current;
+    if (current && nothingToKeep()) {
+      autosave.markSessionFinished();
+      forgetActiveDraft(intent.key, current.binding);
+      options.onClose?.();
+      await discardSession
+        .mutateAsync({ draftPath: current.draftPath, revision: current.revision })
+        .catch(() => undefined);
+      return;
+    }
     try {
       await saveCurrentDraft();
+      if (current) toast.success("Saved as draft");
     } catch (error) {
       toast.error("Draft not saved, composer kept open", {
         description: errorMessage(error),

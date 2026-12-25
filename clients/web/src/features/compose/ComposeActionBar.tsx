@@ -53,6 +53,12 @@ interface ComposeActionBarProps {
   onOpenSignatures: () => void;
 }
 
+const EDITOR_CHOICES: readonly (readonly [ComposeEditor, string])[] = [
+  ["markdown", "Plain text"],
+  ["tiptap", "Rich text"],
+  ["codemirror-vim", "Vim keys"],
+];
+
 export function ComposeActionBar({
   onSend,
   onSendLater,
@@ -77,7 +83,7 @@ export function ComposeActionBar({
         <Button type="button" onClick={onSend} disabled={busy} className="gap-2">
           <Send className="size-4" />
           Send
-          <kbd className="ml-0.5 rounded-sm max-sm:hidden border border-primary-foreground/25 bg-primary-foreground/10 px-1 py-0.5 font-mono text-2xs leading-none">
+          <kbd className="ml-0.5 rounded-sm max-sm:hidden border border-primary-foreground/25 bg-primary-foreground/10 px-1 py-0.5 text-xs tabular-nums leading-none">
             ⌘↵
           </kbd>
         </Button>
@@ -143,14 +149,12 @@ export function ComposeActionBar({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-52">
             <DropdownMenuLabel>Editor</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={() => onEditorChange("tiptap")}>
-              {editorPreference === "tiptap" ? <Check className="size-3.5" /> : null}
-              Rich text
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onEditorChange("codemirror-vim")}>
-              {editorPreference === "codemirror-vim" ? <Check className="size-3.5" /> : null}
-              Markdown
-            </DropdownMenuItem>
+            {EDITOR_CHOICES.map(([editor, name]) => (
+              <DropdownMenuItem key={editor} onSelect={() => onEditorChange(editor)}>
+                {name}
+                {editorPreference === editor ? <Check className="ml-auto size-3.5" /> : null}
+              </DropdownMenuItem>
+            ))}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onOpenSnippets}>Insert snippet…</DropdownMenuItem>
             <DropdownMenuItem onSelect={onOpenSignatures}>Insert signature…</DropdownMenuItem>
@@ -206,7 +210,7 @@ function RemindPresetItems({
         }}
       >
         {preset.label}
-        <DropdownMenuShortcut className="font-mono tracking-normal tabular-nums">
+        <DropdownMenuShortcut className="tabular-nums tracking-normal">
           {choice ? describeChoice(choice) : failed ? "Unavailable" : "…"}
         </DropdownMenuShortcut>
       </DropdownMenuItem>

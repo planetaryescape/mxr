@@ -83,7 +83,7 @@ function SegmentView({
             ? "Show quoted text (Q shows all)"
             : "Show signature (S shows all)"
         }
-        className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-2xs text-muted-foreground hover:border-border-strong hover:text-foreground"
+        className="my-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-0.5 text-xs tabular-nums text-muted-foreground hover:border-border-strong hover:text-foreground"
       >
         <MoreHorizontal className="size-3.5" />
         {label}
@@ -106,7 +106,7 @@ function SegmentView({
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="mt-1 font-mono text-2xs text-muted-foreground hover:text-foreground"
+          className="mt-1 text-xs tabular-nums text-muted-foreground hover:text-foreground"
         >
           Hide {segment.kind === "quote" ? "quoted text" : "signature"}
         </button>
@@ -133,7 +133,10 @@ function Paragraphs({
 }) {
   const { tidy, range } = useMemo(() => {
     const cleaned = text.replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
-    return { tidy: cleaned, range: highlight ? findQuote(cleaned, highlight) : null };
+    return {
+      tidy: cleaned,
+      range: highlight ? findQuote(cleaned, highlight) : null,
+    };
   }, [text, highlight]);
   return (
     <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">

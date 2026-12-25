@@ -11,12 +11,7 @@ import type { MessageGroupView, MessageRowView } from "./types";
 import { DaemonUnavailableError } from "@/api/client";
 import { ModeFrame } from "@/components/ModeFrame";
 import { PageEmpty, PageError, PageSkeleton } from "@/components/PageParts";
-import {
-  FramePanesContext,
-  PageFrame,
-  READER_TOOLBAR_HEIGHT,
-  type PageAction,
-} from "@/components/PageFrame";
+import { FramePanesContext, PageFrame, type PageAction } from "@/components/PageFrame";
 import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
@@ -118,7 +113,7 @@ export function ListWithReader({
   }, []);
   const hideList = threadOpen && (singlePane || readerLayout === "full");
   const split = threadOpen && !hideList;
-  const panes = useMemo(() => ({ split, inset: READER_TOOLBAR_HEIGHT }), [split]);
+  const panes = useMemo(() => ({ split }), [split]);
   const pane = useSplitPane("mail-list", LIST_PANE_SIZE, { active: split });
 
   useEffect(() => {
@@ -259,7 +254,7 @@ export function ListWithReader({
                     placeholder="Filter loaded conversations by sender, subject or snippet"
                     className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                   />
-                  <span className="shrink-0 font-mono text-2xs text-muted-foreground tabular-nums">
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                     {filter ? `${shownCount} of ${loadedCount}` : ""}
                   </span>
                   {filter.trim() ? (

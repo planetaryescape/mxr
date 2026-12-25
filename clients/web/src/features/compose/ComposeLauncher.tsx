@@ -156,18 +156,18 @@ export function ComposeLauncher() {
                     <span className="block truncate font-medium">
                       {contact.display_name || contact.email}
                     </span>
-                    <span className="block truncate font-mono text-2xs text-muted-foreground">
+                    <span className="block truncate text-xs tabular-nums text-muted-foreground">
                       {contact.email}
                     </span>
                   </span>
-                  <span className="shrink-0 font-mono text-2xs text-muted-foreground">Tab</span>
+                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">Tab</span>
                 </button>
               ))}
             </div>
           ) : null}
         </div>
         <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
-          <div className="font-mono text-2xs text-muted-foreground">
+          <div className="text-xs tabular-nums text-muted-foreground">
             Enter {isToStep ? "next" : "compose"} · Esc cancel
           </div>
           <div className="flex items-center gap-2">

@@ -43,7 +43,9 @@ function parcel(changes: Partial<Delivery> = {}): Delivery {
 }
 
 function open(messageId: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     <QueryClientProvider client={client}>
       <ParcelsProvider>
@@ -67,7 +69,9 @@ describe("the parcel in an open email", () => {
   it("shows the stage, the courier and the numbers in each email of the parcel", async () => {
     apiFetchMock.mockResolvedValue({ deliveries: [parcel()] });
     open("m2");
-    const card = await screen.findByRole("region", { name: "Parcel in this email" });
+    const card = await screen.findByRole("region", {
+      name: "Parcel in this email",
+    });
     expect(card).toHaveTextContent("Northside Lamps · Royal Mail");
     expect(card).toHaveTextContent("Out for delivery");
     expect(card).toHaveTextContent("48210");
@@ -89,7 +93,12 @@ describe("the parcel in an open email", () => {
 
   it("links to the courier's page when only a tracking link is known", async () => {
     apiFetchMock.mockResolvedValue({
-      deliveries: [parcel({ tracking_number: null, tracking_url: "https://track.example/2" })],
+      deliveries: [
+        parcel({
+          tracking_number: null,
+          tracking_url: "https://track.example/2",
+        }),
+      ],
     });
     open("m1");
     expect(await screen.findByRole("link", { name: "Track" })).toHaveAttribute(
@@ -100,7 +109,9 @@ describe("the parcel in an open email", () => {
   });
 
   it("names the courier once when the courier sent the email", async () => {
-    apiFetchMock.mockResolvedValue({ deliveries: [parcel({ merchant: "Evri", carrier: "evri" })] });
+    apiFetchMock.mockResolvedValue({
+      deliveries: [parcel({ merchant: "Evri", carrier: "evri" })],
+    });
     open("m1");
     expect(await screen.findByText("Your parcel · Evri")).toBeVisible();
   });

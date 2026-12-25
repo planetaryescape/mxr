@@ -25,8 +25,14 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
     try {
       const result =
         action === "open"
-          ? await openAttachment({ messageId: resolvedMessageId, attachmentId: attachment.id })
-          : await downloadAttachment({ messageId: resolvedMessageId, attachmentId: attachment.id });
+          ? await openAttachment({
+              messageId: resolvedMessageId,
+              attachmentId: attachment.id,
+            })
+          : await downloadAttachment({
+              messageId: resolvedMessageId,
+              attachmentId: attachment.id,
+            });
       toast.success(result.opened ? "Opening attachment" : "Attachment downloaded", {
         description:
           action === "open" && !result.opened
@@ -53,7 +59,7 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
       <Paperclip className="size-3 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
         <div className="truncate font-medium text-foreground">{filename}</div>
-        <div className="font-mono text-2xs text-muted-foreground">
+        <div className="text-xs tabular-nums text-muted-foreground">
           {attachment.mime_type || "unknown"} · {formatBytes(attachment.size_bytes ?? 0)}
         </div>
       </div>

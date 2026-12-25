@@ -83,6 +83,7 @@ export function ThreadHeader({
 }: ThreadHeaderProps) {
   useKeymapVersion();
   const people = data.thread.participants.map((person) => person.name?.trim() || person.email);
+  const showPeople = people.length > 2;
   return (
     <header className="shrink-0 bg-background">
       <ReaderToolbar>
@@ -105,7 +106,7 @@ export function ThreadHeader({
           <span className="type-meta ml-1 whitespace-nowrap text-text-3">
             {position.index + 1} of {position.total}
             {position.more ? "+" : ""}
-            <span className="max-sm:sr-only">
+            <span className="sr-only">
               {" "}
               {position.total === 1 && !position.more ? "conversation" : "conversations"}
             </span>
@@ -153,7 +154,7 @@ export function ThreadHeader({
         eyebrow={plural(data.thread.message_count, "message")}
         title={data.thread.subject || "(no subject)"}
         purpose={
-          people.length > 0
+          showPeople
             ? `${people.slice(0, 4).join(", ")}${people.length > 4 ? ` and ${people.length - 4} more` : ""}`
             : undefined
         }
@@ -215,6 +216,7 @@ function ViewSwitch({ view }: { view: ReaderView }) {
       keys={{
         formatted: shownShortcut("reader.view-html"),
         reader: shownShortcut("reader.view-reader"),
+        plain: shownShortcut(view === "reader" ? "reader.view-reader" : "reader.view-html"),
       }}
       onChange={(id) => {
         const option = VIEWS.find((candidate) => candidate.id === id);
@@ -237,9 +239,25 @@ interface MoreItem {
 function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
   return [
     { label: "Reply", command: "reply", action: "mail.reply", icon: Reply },
-    { label: "Reply all", command: "replyAll", action: "mail.reply-all", icon: ReplyAll },
-    { label: "Forward", command: "forward", action: "mail.forward", icon: Forward, divider: true },
-    { label: "Move to mode…", command: "moveToMode", action: "modes.move", icon: Shuffle },
+    {
+      label: "Reply all",
+      command: "replyAll",
+      action: "mail.reply-all",
+      icon: ReplyAll,
+    },
+    {
+      label: "Forward",
+      command: "forward",
+      action: "mail.forward",
+      icon: Forward,
+      divider: true,
+    },
+    {
+      label: "Move to mode…",
+      command: "moveToMode",
+      action: "modes.move",
+      icon: Shuffle,
+    },
     {
       label: "Move sender…",
       command: "moveSender",
@@ -254,21 +272,37 @@ function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
       icon: Star,
     },
     { label: "Labels…", command: "label", action: "mail.label", icon: Tag },
-    { label: "Mark unread", command: "markUnread", action: "mail.mark-unread", icon: Mail },
+    {
+      label: "Mark unread",
+      command: "markUnread",
+      action: "mail.mark-unread",
+      icon: Mail,
+    },
     {
       label: "Mark read and archive",
       command: "readArchive",
       action: "mail.read-archive",
       icon: Archive,
     },
-    { label: "Move to label…", command: "move", action: "mail.move", icon: ArrowRightCircle },
+    {
+      label: "Move to label…",
+      command: "move",
+      action: "mail.move",
+      icon: ArrowRightCircle,
+    },
     {
       label: "Reply later at a time…",
       command: "replyLater",
       icon: CornerDownRight,
       divider: true,
     },
-    { label: "Move to Trash", command: "trash", action: "mail.trash", icon: Trash2, danger: true },
+    {
+      label: "Move to Trash",
+      command: "trash",
+      action: "mail.trash",
+      icon: Trash2,
+      danger: true,
+    },
     {
       label: "Mark as spam",
       command: "spam",
@@ -284,7 +318,12 @@ function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
       divider: true,
     },
     { label: "Summarize", command: "summarize", icon: TextQuote },
-    { label: "Thread briefing", command: "briefing", action: "mail.briefing", icon: FileText },
+    {
+      label: "Thread briefing",
+      command: "briefing",
+      action: "mail.briefing",
+      icon: FileText,
+    },
     { label: "Who is this sender?", command: "whois", icon: UserSearch },
     {
       label: "Sender profile",
@@ -292,7 +331,12 @@ function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
       action: "mail.sender-profile",
       icon: UserRound,
     },
-    { label: "Draft a reply", command: "draftAssist", icon: PenLine, divider: true },
+    {
+      label: "Draft a reply",
+      command: "draftAssist",
+      icon: PenLine,
+      divider: true,
+    },
     {
       label: state.full ? "Show the list" : "Full width",
       command: "fullscreen",
@@ -300,9 +344,24 @@ function moreItems(state: { starred: boolean; full: boolean }): MoreItem[] {
       icon: state.full ? Minimize2 : Maximize2,
     },
     { label: "Links", command: "links", action: "mail.links", icon: LinkIcon },
-    { label: "Attachments", command: "attachments", action: "mail.attachments", icon: Paperclip },
-    { label: "Export as Markdown", command: "exportThread", action: "mail.export", icon: Download },
-    { label: "Raw headers", command: "headers", action: "reader.headers", icon: FileText },
+    {
+      label: "Attachments",
+      command: "attachments",
+      action: "mail.attachments",
+      icon: Paperclip,
+    },
+    {
+      label: "Export as Markdown",
+      command: "exportThread",
+      action: "mail.export",
+      icon: Download,
+    },
+    {
+      label: "Raw headers",
+      command: "headers",
+      action: "reader.headers",
+      icon: FileText,
+    },
     {
       label: "Open original in a new tab",
       command: "openOriginal",

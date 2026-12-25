@@ -17,7 +17,9 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   Link: ({ children }: { children: ReactNode }) => <a href="/m/inbox">{children}</a>,
   useNavigate: () => vi.fn<() => void>(),
-  useRouter: () => ({ history: { location: { pathname: "/m/inbox/thread-1" } } }),
+  useRouter: () => ({
+    history: { location: { pathname: "/m/inbox/thread-1" } },
+  }),
   useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
     select({ location: { pathname: "/m/inbox/thread-1", search: {} } }),
 }));
@@ -25,7 +27,9 @@ vi.mock("@/features/llm/useLlmStatus", () => ({
   llmPolicyKey: () => "off",
   useLlmStatus: () => ({ enabled: false, data: undefined }),
 }));
-const bridge = vi.hoisted(() => ({ apiFetch: vi.fn<(path: string) => Promise<unknown>>() }));
+const bridge = vi.hoisted(() => ({
+  apiFetch: vi.fn<(path: string) => Promise<unknown>>(),
+}));
 vi.mock("@/api/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/client")>()),
   ...(await import("@/test/bridge")).mockBridge(bridge.apiFetch),
@@ -96,7 +100,15 @@ const todoMembership: ThreadModes = {
   thread_id: "thread-1",
   subject: "Contract renewal",
   in_inbox: true,
-  modes: [{ mode: "todo", name: "Todos", key: "g t", also_in: "Also in Todos", reason: "" }],
+  modes: [
+    {
+      mode: "todo",
+      name: "Todos",
+      key: "g t",
+      also_in: "Also in Todos",
+      reason: "",
+    },
+  ],
 };
 
 function renderPane(queryClient = createQueryClient()) {
@@ -218,7 +230,9 @@ describe("ThreadPane", () => {
     expect(screen.getByText(/The renewal terms are attached/)).toBeInTheDocument();
     expect(screen.queryByLabelText("Loading conversation")).toBeNull();
 
-    await replies.release(CONTEXT, { context: { account_id: "acct", thread_id: "thread-1" } });
+    await replies.release(CONTEXT, {
+      context: { account_id: "acct", thread_id: "thread-1" },
+    });
     expect(screen.queryByTestId("thread-context-chip")).toBeNull();
     expect(screen.queryByTestId("thread-context")).toBeNull();
   });

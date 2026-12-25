@@ -1,4 +1,5 @@
-import { ChevronDown, MoreHorizontal, Palette, Reply, ReplyAll, Forward, Star } from "lucide-react";
+import { rowName } from "@/features/mail-actions/undoNotice";
+import { ChevronDown, MoreHorizontal, Reply, ReplyAll, Forward, Star } from "lucide-react";
 import { forwardRef, useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -78,6 +79,7 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
   const sender = parseAddress(message.sender_detail ?? message.sender);
   const name = message.sender || sender.name || sender.email || "Unknown sender";
   const email = message.sender_detail ?? sender.email ?? "";
+  const appearance = useEmailAppearance(sender.email);
 
   if (!expanded) {
     return (
@@ -90,7 +92,7 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
         className={cn("group relative border-b border-rule-soft", focused && "bg-ink-lamp")}
       >
         {focused ? (
-          <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-signal" />
+          <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 bg-signal" />
         ) : null}
         <button
           type="button"
@@ -126,11 +128,9 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
       data-testid="thread-message"
       data-message-id={message.id}
       data-focused={focused || undefined}
-      className={cn("relative border-b border-rule-soft", focused && "bg-ink-lamp/50")}
+      className="relative border-b border-rule-soft"
     >
-      {focused ? (
-        <span aria-hidden className="absolute inset-y-0 left-0 w-[3px] bg-signal" />
-      ) : null}
+      {focused ? <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 bg-signal" /> : null}
       {/* Below sm the header is a grid: the arrival takes its own line under the
           sender and address, so the name never shares a line with it. From sm up
           it is one row, as before. */}
@@ -143,7 +143,7 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
                 {name}
               </span>
               {email && email !== name ? (
-                <span className="truncate font-mono text-2xs text-muted-foreground">{email}</span>
+                <span className="truncate text-xs tabular-nums text-muted-foreground">{email}</span>
               ) : null}
             </span>
           </button>
@@ -152,7 +152,7 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
         <time
           dateTime={message.date}
           title={formatLongDate(message.date)}
-          className="shrink-0 whitespace-nowrap font-mono text-2xs text-text-2 tabular-nums max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-start sm:-mr-1"
+          className="shrink-0 whitespace-nowrap text-xs tabular-nums text-text-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-start sm:-mr-1"
         >
           <Received value={message.date} />
         </time>
@@ -160,7 +160,9 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
           <MessageAction
             label={message.starred ? "Unstar message" : "Star message"}
             onClick={() =>
-              void performMailAction(message.starred ? "unstar" : "star", [message.id])
+              void performMailAction(message.starred ? "unstar" : "star", [message.id], {
+                name: rowName(message),
+              })
             }
           >
             <Star
@@ -178,7 +180,11 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
           >
             <Reply className="size-3.5 text-muted-foreground" />
           </MessageAction>
-          <MessageMenu message={message} onShowHeaders={onShowHeaders} />
+          <MessageMenu
+            message={message}
+            onShowHeaders={onShowHeaders}
+            appearance={view === "formatted" && body?.text_html ? appearance : undefined}
+          />
         </span>
       </header>
 
@@ -198,10 +204,11 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
           onAllowRemote={onAllowRemote}
           onShowFormatted={onShowFormatted}
           senderEmail={sender.email}
+          theme={appearance.theme}
         />
         {attachments.length > 0 ? (
           <div className="mt-4">
-            <div className="mb-2 font-mono text-2xs uppercase tracking-wider text-muted-foreground">
+            <div className="mb-2 text-xs font-semibold text-muted-foreground">
               {plural(attachments.length, "attachment")}
             </div>
             <div className="grid gap-2 @2xl:grid-cols-2">
@@ -220,6 +227,42 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
   );
 });
 
+interface EmailAppearance {
+  theme: EmailHtmlTheme;
+  messageOverride: EmailHtmlTheme | null;
+  senderEmail: string | null;
+  hasSenderOverride: boolean;
+  choose: (theme: EmailHtmlTheme | null) => void;
+  remember: (theme: ExplicitEmailHtmlTheme) => void;
+  resetSender: () => void;
+}
+
+function useEmailAppearance(senderEmail: string | null): EmailAppearance {
+  const standard = useUiPrefs((s) => s.emailHtmlTheme);
+  const overrides = useUiPrefs((s) => s.emailHtmlSenderOverrides);
+  const setForSender = useUiPrefs((s) => s.setEmailHtmlThemeForSender);
+  const forgetForSender = useUiPrefs((s) => s.forgetEmailHtmlThemeForSender);
+  const [messageOverride, setMessageOverride] = useState<EmailHtmlTheme | null>(null);
+  const senderTheme = emailHtmlThemeForSender(overrides, senderEmail);
+  return {
+    theme: messageOverride ?? senderTheme ?? standard,
+    messageOverride,
+    senderEmail,
+    hasSenderOverride: senderTheme !== undefined,
+    choose: setMessageOverride,
+    remember: (theme) => {
+      if (!senderEmail) return;
+      setForSender(senderEmail, theme);
+      setMessageOverride(null);
+    },
+    resetSender: () => {
+      if (!senderEmail) return;
+      forgetForSender(senderEmail);
+      setMessageOverride(null);
+    },
+  };
+}
+
 export function MessageContent({
   message,
   body,
@@ -232,6 +275,7 @@ export function MessageContent({
   onAllowRemote,
   onShowFormatted,
   senderEmail,
+  theme,
 }: {
   message: MessageRowView;
   body?: MessageBodyView;
@@ -244,12 +288,9 @@ export function MessageContent({
   onAllowRemote: () => void;
   onShowFormatted: () => void;
   senderEmail: string | null;
+  theme?: EmailHtmlTheme;
 }) {
-  const emailHtmlTheme = useUiPrefs((s) => s.emailHtmlTheme);
-  const emailHtmlSenderOverrides = useUiPrefs((s) => s.emailHtmlSenderOverrides);
-  const setEmailHtmlThemeForSender = useUiPrefs((s) => s.setEmailHtmlThemeForSender);
-  const forgetEmailHtmlThemeForSender = useUiPrefs((s) => s.forgetEmailHtmlThemeForSender);
-  const [messageThemeOverride, setMessageThemeOverride] = useState<EmailHtmlTheme | null>(null);
+  const standardTheme = useEmailAppearance(senderEmail).theme;
   const trustedSenders = useUiPrefs((s) => s.remoteImageSenders);
   const allowSender = useUiPrefs((s) => s.allowRemoteImagesFrom);
   const [showHtmlQuote, setShowHtmlQuote] = useState(false);
@@ -260,8 +301,6 @@ export function MessageContent({
   );
   const senderTrusted = senderEmail ? trustedSenders.includes(senderEmail.toLowerCase()) : false;
   const allowRemote = remoteAllowed || senderTrusted;
-  const senderTheme = emailHtmlThemeForSender(emailHtmlSenderOverrides, senderEmail);
-  const effectiveHtmlTheme = messageThemeOverride ?? senderTheme ?? emailHtmlTheme;
 
   if (!body) {
     return (
@@ -290,29 +329,10 @@ export function MessageContent({
     return (
       <div>
         {privacy}
-        {html ? (
-          <EmailAppearanceMenu
-            theme={effectiveHtmlTheme}
-            messageOverride={messageThemeOverride}
-            senderEmail={senderEmail}
-            hasSenderOverride={senderTheme !== undefined}
-            onChoose={setMessageThemeOverride}
-            onRemember={(theme) => {
-              if (!senderEmail) return;
-              setEmailHtmlThemeForSender(senderEmail, theme);
-              setMessageThemeOverride(null);
-            }}
-            onResetSender={() => {
-              if (!senderEmail) return;
-              forgetEmailHtmlThemeForSender(senderEmail);
-              setMessageThemeOverride(null);
-            }}
-          />
-        ) : null}
         <MessageBody
           html={rendered}
           allowRemoteImages={allowRemote}
-          theme={effectiveHtmlTheme}
+          theme={theme ?? standardTheme}
           highlight={askQuote}
           highlightLink={highlightLink}
           onInteract={() => useMailboxPane.getState().setActivePane("reader")}
@@ -321,7 +341,7 @@ export function MessageContent({
           <button
             type="button"
             onClick={() => setShowHtmlQuote((value) => !value)}
-            className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-0.5 font-mono text-2xs text-muted-foreground hover:border-border-strong hover:text-foreground"
+            className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2 py-0.5 text-xs tabular-nums text-muted-foreground hover:border-border-strong hover:text-foreground"
           >
             <MoreHorizontal className="size-3.5" />
             {showHtmlQuote ? "Hide quoted text" : "Show quoted text"}
@@ -338,7 +358,7 @@ export function MessageContent({
   if (!text.trim()) {
     return html ? (
       <p className="text-sm text-muted-foreground">
-        This message has no text version. Press <span className="font-mono">H</span> for the
+        This message has no text version. Press <span className="tabular-nums">H</span> for the
         formatted view.
       </p>
     ) : (
@@ -360,75 +380,42 @@ export function MessageContent({
   );
 }
 
-function EmailAppearanceMenu({
-  theme,
-  messageOverride,
-  senderEmail,
-  hasSenderOverride,
-  onChoose,
-  onRemember,
-  onResetSender,
-}: {
-  theme: EmailHtmlTheme;
-  messageOverride: EmailHtmlTheme | null;
-  senderEmail: string | null;
-  hasSenderOverride: boolean;
-  onChoose: (theme: EmailHtmlTheme | null) => void;
-  onRemember: (theme: ExplicitEmailHtmlTheme) => void;
-  onResetSender: () => void;
-}) {
-  const choice = messageOverride ?? "inherit";
+function EmailAppearanceItems({ appearance }: { appearance: EmailAppearance }) {
+  const { messageOverride, senderEmail, hasSenderOverride } = appearance;
   return (
-    <div className="mb-1 flex items-center justify-end">
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="xs" aria-label={`Email appearance: ${theme}`}>
-            <Palette className="size-3.5" />
-            Appearance
-            <ChevronDown className="size-3" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
-          <DropdownMenuLabel>Email appearance</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={choice}
-            onValueChange={(value) => {
-              if (value === "inherit") {
-                onChoose(null);
-              } else if (value === "auto" || value === "dark" || value === "original") {
-                onChoose(value);
-              }
-            }}
-          >
-            <DropdownMenuRadioItem value="inherit">Use sender/default</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="auto">Auto for this message</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="original">
-              Original for this message
-            </DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="dark">Dark for this message</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-          {senderEmail ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel className="max-w-full truncate font-normal text-muted-foreground">
-                Remember for {senderEmail}
-              </DropdownMenuLabel>
-              <DropdownMenuItem onSelect={() => onRemember("original")}>
-                Always show Original
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onRemember("dark")}>
-                Always use Dark
-              </DropdownMenuItem>
-              {hasSenderOverride ? (
-                <DropdownMenuItem onSelect={onResetSender}>
-                  Reset sender preference
-                </DropdownMenuItem>
-              ) : null}
-            </>
+    <>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel>Email colours</DropdownMenuLabel>
+      <DropdownMenuRadioGroup
+        value={messageOverride ?? "inherit"}
+        onValueChange={(value) => {
+          if (value === "inherit") appearance.choose(null);
+          else if (value === "auto" || value === "dark" || value === "original")
+            appearance.choose(value);
+        }}
+      >
+        <DropdownMenuRadioItem value="inherit">Usual</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="auto">Match the app</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="original">As sent</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
+      {senderEmail ? (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => appearance.remember("original")}>
+            Always as sent for this sender
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => appearance.remember("dark")}>
+            Always dark for this sender
+          </DropdownMenuItem>
+          {hasSenderOverride ? (
+            <DropdownMenuItem onSelect={appearance.resetSender}>
+              Forget this sender's setting
+            </DropdownMenuItem>
           ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </div>
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -447,19 +434,19 @@ function Recipients({
     all.length === 0 ? "undisclosed recipients" : all.slice(0, 3).map(shortName).join(", ");
   const more = all.length > 3 ? ` and ${all.length - 3} more` : "";
   return (
-    <span className="mt-0.5 block text-xs text-muted-foreground">
+    <span className="type-meta block text-text-2">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-0.5 text-left hover:text-foreground"
+        className="inline-flex min-h-6 items-center gap-0.5 text-left hover:text-foreground"
       >
         to {summary}
         {more}
         <ChevronDown className={cn("size-3 transition-transform", open && "rotate-180")} />
       </button>
       {open ? (
-        <span className="mt-1 grid grid-cols-[3rem_1fr] gap-x-2 gap-y-0.5 font-mono text-2xs">
+        <span className="mt-1 grid grid-cols-[3rem_1fr] gap-x-2 gap-y-0.5 text-xs tabular-nums">
           <AddressRow label="to" list={to} />
           <AddressRow label="cc" list={cc} />
           <AddressRow label="bcc" list={bcc} />
@@ -509,9 +496,11 @@ function MessageAction({
 function MessageMenu({
   message,
   onShowHeaders,
+  appearance,
 }: {
   message: MessageRowView;
   onShowHeaders: () => void;
+  appearance?: EmailAppearance;
 }) {
   const open = (mode: "single" | "all" | "forward") =>
     useComposeUi.getState().openCompose(replyIntent(message.id, mode), "inline");
@@ -522,7 +511,7 @@ function MessageMenu({
           <MoreHorizontal className="size-3.5 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
+      <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuItem onSelect={() => open("single")}>
           <Reply className="size-3.5" /> Reply
         </DropdownMenuItem>
@@ -534,11 +523,16 @@ function MessageMenu({
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
-          onSelect={() => void performMailAction(message.unread ? "read" : "unread", [message.id])}
+          onSelect={() =>
+            void performMailAction(message.unread ? "read" : "unread", [message.id], {
+              name: rowName(message),
+            })
+          }
         >
           Mark {message.unread ? "read" : "unread"} from here
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onShowHeaders}>Raw headers</DropdownMenuItem>
+        {appearance ? <EmailAppearanceItems appearance={appearance} /> : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

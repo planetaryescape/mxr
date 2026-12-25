@@ -1,3 +1,4 @@
+import { rowName } from "@/features/mail-actions/undoNotice";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   useCallback,
@@ -486,13 +487,13 @@ export function MailboxList({
     notePointerUse(QUICK_ACTION_IDS[action](row));
     switch (action) {
       case "archive":
-        void performMailAction("archive", ids);
+        void performMailAction("archive", ids, { name: rowName(row) });
         break;
       case "trash":
-        void performMailAction("trash", ids);
+        void performMailAction("trash", ids, { name: rowName(row) });
         break;
       case "toggleRead":
-        void performMailAction(row.unread ? "read" : "unread", ids);
+        void performMailAction(row.unread ? "read" : "unread", ids, { name: rowName(row) });
         break;
       case "toggleStar":
         toggleStar(targetFromRows([row], "list"));
@@ -642,11 +643,11 @@ export function MailboxList({
           </div>
         </ModeChipScope>
         {hasMore || loadingMore ? (
-          <div className="px-4 py-3 text-center font-mono text-2xs text-muted-foreground">
+          <div className="px-4 py-3 text-center text-xs tabular-nums text-muted-foreground">
             {loadingMore ? "Loading more…" : ""}
           </div>
         ) : rows.length > 20 ? (
-          <div className="px-4 py-4 text-center font-mono text-2xs text-muted-foreground">
+          <div className="px-4 py-4 text-center text-xs tabular-nums text-muted-foreground">
             End of list
           </div>
         ) : null}
@@ -666,7 +667,7 @@ function GroupHeader({ group, airy }: { group: MessageGroupView; airy: boolean }
     <div
       role="presentation"
       className={cn(
-        "flex items-end gap-2 bg-background pl-7 pr-4 font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground",
+        "flex items-end gap-2 bg-background pl-7 pr-4 text-xs font-semibold text-muted-foreground",
         airy ? "h-[40px] pl-7 pr-5 pb-1.5" : "h-[30px] border-b border-border/60 pb-1",
       )}
     >

@@ -22,6 +22,7 @@ interface CodeMirrorComposeEditorProps {
   onDiscard: () => void;
   onClose?: () => void;
   autoFocus?: boolean;
+  vimKeys?: boolean;
   quiet?: boolean;
   inline?: boolean;
   onSelectionChange?: (selection: { from: number; to: number } | null) => void;
@@ -112,6 +113,7 @@ export function CodeMirrorComposeEditor({
   onDiscard,
   onClose,
   autoFocus = false,
+  vimKeys = false,
   quiet = false,
   inline = false,
   onSelectionChange,
@@ -130,7 +132,7 @@ export function CodeMirrorComposeEditor({
   const initialSpansRef = useRef(modelSpans ?? []);
   const callbacksRef = useRef({ onChange, onSave, onSend, onDiscard, onClose, onSelectionChange });
   callbacksRef.current = { onChange, onSave, onSend, onDiscard, onClose, onSelectionChange };
-  const [vimMode, setVimMode] = useState("normal");
+  const [vimMode, setVimMode] = useState("insert");
   const [echoes] = useState(createEditorEchoes);
 
   useEffect(() => {
@@ -181,8 +183,7 @@ export function CodeMirrorComposeEditor({
           ),
           basicSetup,
           markdown(),
-          vimCursorTheme,
-          vim(),
+          vimKeys ? [vimCursorTheme, vim()] : [],
           tokenTheme,
           inlineLayout.of(initialInlineRef.current ? inlineTheme : []),
           editableLayout.of([
@@ -224,7 +225,8 @@ export function CodeMirrorComposeEditor({
       event.preventDefault();
       view.dispatch(view.state.replaceSelection(String(event.detail)), { userEvent: "input.type" });
     });
-    const cm = getCM(view);
+    const cm = vimKeys ? getCM(view) : null;
+    if (cm) Vim.handleKey(cm, "i", "user");
     cm?.on("vim-mode-change", (event: { mode: string; subMode?: string }) => {
       setVimMode(event.subMode ? `${event.mode} ${event.subMode}` : event.mode);
     });
@@ -233,7 +235,7 @@ export function CodeMirrorComposeEditor({
       view.destroy();
       viewRef.current = null;
     };
-  }, [autoFocus, echoes, editableLayout, inlineLayout]);
+  }, [autoFocus, echoes, editableLayout, inlineLayout, vimKeys]);
 
   useLayoutEffect(() => {
     const view = viewRef.current;
@@ -273,7 +275,7 @@ export function CodeMirrorComposeEditor({
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <div ref={hostRef} className="min-h-0 flex-1" />
-      {quiet ? (
+      {!vimKeys ? null : quiet ? (
         <span
           aria-live="polite"
           data-testid="vim-mode"

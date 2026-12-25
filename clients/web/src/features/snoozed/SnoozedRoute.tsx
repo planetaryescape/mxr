@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { AlarmClockOff } from "lucide-react";
+import { AlarmClock, AlarmClockOff } from "lucide-react";
 import { toast } from "sonner";
 
 import { invalidateMailQueries } from "@/features/mail-actions/mailMutations";
@@ -12,6 +12,8 @@ import { formatChord } from "@/lib/keys/chord";
 import type { MessageRowView } from "@/features/mailbox/types";
 import { formatLongDate, formatRelative, plural } from "@/lib/format";
 import { useKeymapVersion } from "@/state/keymapStore";
+
+import { SnoozedTodos, useSnoozedTodos } from "./SnoozedTodos";
 
 export function snoozedEmptyBody(): string {
   const key = shownShortcut("mail.snooze");
@@ -55,6 +57,7 @@ const LENS = { kind: "other" } as const;
 export function SnoozedRoute() {
   useKeymapVersion();
   const snoozed = useQuery({ queryKey: ["snoozed"], queryFn: fetchSnoozed });
+  const todos = useSnoozedTodos();
   const rows = toRows(snoozed.data?.snoozed ?? []);
   const groups = useProjectedGroups(
     rows.length > 0 ? [{ id: "snoozed", label: "Waking soonest first", rows }] : [],
@@ -72,7 +75,8 @@ export function SnoozedRoute() {
     <ListWithReader
       basePath="/snoozed"
       title="Snoozed"
-      purpose="Mail you sent away until later."
+      purpose="Mail and to-dos you sent away until later."
+      toolbar={todos.length > 0 ? <SnoozedTodos todos={todos} /> : undefined}
       meta={rows.length > 0 ? plural(rows.length, "conversation") : null}
       groups={groups}
       scopeKey="snoozed"
@@ -83,7 +87,14 @@ export function SnoozedRoute() {
         describe: (row) => `Wake ${row.subject} now`,
         run: (row) => wake.mutate(row.message_ids?.length ? row.message_ids : [row.id]),
       }}
-      empty={<PageEmpty framed title="Nothing snoozed" body={snoozedEmptyBody()} />}
+      empty={
+        <PageEmpty
+          framed
+          icon={AlarmClock}
+          title={todos.length > 0 ? "No snoozed mail" : "Nothing snoozed"}
+          body={snoozedEmptyBody()}
+        />
+      }
     />
   );
 }

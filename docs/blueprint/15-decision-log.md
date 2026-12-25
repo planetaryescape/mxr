@@ -1784,3 +1784,23 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: On 30 days of one person's inbox the first version marked 222 of 966 emails, and 152 threads stood in Needs attention at once. The prompt asked for anything "you would regret missing", so routine sign-in notices, terms updates and codes qualified. Nothing ended an alert, so a code that lasted 15 minutes was still there a month later. The email modes design already says that each item has a relevance window and that a rule change must not flood a screen ([blueprint 22](22-email-modes.md)). With this rule the same 966 emails give 46 alerts before repeats and ended alerts are removed, and 2 stand at once. The 1,000 emails before them, which nobody used to tune the prompt, give 17.
 
 **Trade-offs accepted**: A routine "new sign-in" notice no longer interrupts, even when the sign-in is not yours. It stays in Notices. The prompt was tuned on one mailbox, so another can score differently. `eval_judge_on_exported_mail` in `importance_watch.rs` repeats the measurement on exported mail.
+
+## D215: A sentence never claims more than mxr knows
+
+**Chosen**: Todos and Now say "Nothing needs you" only when no open, older, possible or undated to-do waits. Otherwise they say what does: "Nothing is due now. 4 older to-dos and 9 emails might need you." A question you asked someone is never stored as a promise they made. The Notices page, its let-go sentence and Now count only the notices on the page, and hidden ones are counted apart. A digest time names its day unless it is today. In Records, what already happened (a new price, a missed charge) sits under "Recent changes", not "Coming up". Words from inside the code, such as "schema.org markup" and "No rule decided", become plain ones.
+
+**Considered**: Keeping the short, cheerful lines and adding the counts somewhere else on the page. Counting hidden notices in the main number.
+
+**Why**: One false "Nothing needs you" is enough to stop someone trusting the page, and then they read every email again.
+
+**Trade-offs accepted**: The lines are longer. `message_count` in the let-go answer still includes the hidden notices, because the web and iPhone apps read 0 as "nothing to do".
+
+## D216: Lowercase h, j, k and l only navigate
+
+**Chosen**: In every view of the web and terminal apps, lowercase `h`, `j`, `k` and `l` do the same as the arrow keys. Labels moves from `l` to `T`. Skip in Focus & reply moves from `j` to `n`. In the terminal export picker, JSON is `s` and LLM context is `c`. Capitals keep their jobs. The old Labels and skip keys say where they moved until 0.6.424.
+
+**Considered**: Keeping `l` for labels because Gmail uses it.
+
+**Why**: A key that moves the cursor in one view and changes mail in the next is easy to press by mistake.
+
+**Trade-offs accepted**: People who know `l` from Gmail must learn `T`.

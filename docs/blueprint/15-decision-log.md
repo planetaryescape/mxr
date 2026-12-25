@@ -2055,7 +2055,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D231: Opening Now does not wait for all new mail to be sorted
 
-**Chosen**: A page that needs sorted mail sorts it first only when 100 conversations or fewer are waiting, and waits half a second at most. When more wait, the page answers at once with what is sorted. The background sorter takes the Inbox newest first, and the page updates as it goes.
+**Chosen**: A page that needs sorted mail sorts it first only when 100 conversations or fewer are waiting, and waits half a second at most. When more wait, the page answers at once with what is sorted. Arrivals sorts for half a second at most too. The background sorter takes the Inbox newest first, and the page updates as it goes.
 
 **Considered**: Sorting everything first, as before. Letting each page sort for a short time: every page then waited in line behind the background sorter, and Now still took 5 to 15 seconds.
 
@@ -2112,3 +2112,143 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: Drawing the frame takes about 0.2 seconds on a slow computer, and the request waited for it. The first mail now shows in about 2.5 seconds on a slow phone profile, not 2.7.
 
 **Trade-offs accepted**: The other pages still ask when they are drawn.
+
+## D237: A tip waits for the click to finish
+
+**Chosen**: A tip can appear only after a key press, or 0.3 seconds after the mouse button or finger is lifted. A tip that is already on the page does not move while the button is down. On a touch screen, each tip has its own words, with "tap" in place of a key.
+
+**Considered**: A tip that floats above the page. It would cover the rows that it explains.
+
+**Why**: The tip appeared when the button went down. It moved the rows, so the release landed on another row and the first click did nothing.
+
+**Trade-offs accepted**: The tip appears slightly later.
+
+## D238: Only a mouse that moves chooses a row
+
+**Chosen**: In the search box, the address field, the list of links and the assistant's history, the row under the mouse is chosen only when the mouse moves.
+
+**Considered**: Choosing the row whenever it appears under the mouse, as before.
+
+**Why**: Results appear under a mouse that nobody touched. Enter then opened that email, not the search that the person typed.
+
+**Trade-offs accepted**: The first small movement of the mouse is needed before the row under it lights up.
+
+## D239: A reply that nobody wrote leaves no draft
+
+**Chosen**: mxr deletes a reply draft when the person closes it or leaves it with no text, no attachment and no change since it opened. It says nothing. A reply that the person saved on purpose stays.
+
+**Considered**: Keeping each opened reply, as before.
+
+**Why**: Drafts filled with empty replies that hid the real ones.
+
+**Trade-offs accepted**: mxr must ask the engine to delete the draft each time someone looks at a reply and leaves.
+
+## D240: A reply opens below the email it answers
+
+**Chosen**: When the email is open beside the list, `r` opens the reply below it, wherever the focus is. The reply opens in its own window only when that email is not open.
+
+**Considered**: A separate window for a reply that starts from the list.
+
+**Why**: The window covered the email that the person was answering.
+
+**Trade-offs accepted**: None.
+
+## D241: Activity names the email
+
+**Chosen**: Each line in Activity gives the subject and the sender, and "and 4 more" for a larger change. mxr looks the name up when the page opens and does not store it in the log. An undo is its own action and names what it undid. Opening a reply is not an action.
+
+**Considered**: Storing the subject in the log. Erased details would then stay in a second place.
+
+**Why**: "Archived" without a name does not help anyone find what they changed.
+
+**Trade-offs accepted**: A line has no name after its email is gone.
+
+## D242: On a phone, the email toolbar shows only what fits
+
+**Chosen**: On a phone the toolbar has Close, Archive, Snooze, the context and More, each at least 44 pixels high. The next and previous email and the way the email is shown are in More.
+
+**Considered**: Making every button smaller.
+
+**Why**: More ran off the screen, and it holds the actions that have no button.
+
+**Trade-offs accepted**: The next email takes two taps.
+
+## D243: Two texts for one draft are a choice, not a retry
+
+**Chosen**: When another window saved other text in the same draft, the composer says so and gives two choices: "Keep this text" or "Open the saved draft". Save never replaces the other text. After the person opens the saved draft, they can go back to their own text. Close no longer says "Saved as draft" when it saved nothing.
+
+**Considered**: Retry, as before, which could never work. Joining the two texts automatically.
+
+**Why**: The only way out was in a menu, and the message on close was false.
+
+**Trade-offs accepted**: "Keep this text" replaces the text from the other window. If that window is still open, it keeps its own text and gets the same choice.
+
+## D244: A large change continues on the page after a reload
+
+**Chosen**: The tab remembers a change to 50 or more emails while it runs. After a reload, the page shows the progress again, hides the emails that are leaving, and offers Undo at the end. mxr sends a large snooze one email at a time from the page, so the browser asks before the person leaves.
+
+**Considered**: Asking before every reload.
+
+**Why**: The change continued in the engine, but the page showed nothing and Undo was gone.
+
+**Trade-offs accepted**: Another tab does not show the progress. If the page reloads before the engine has answered the first request, the page does not know about the change.
+
+## D245: All Mail leaves out Trash and Spam
+
+**Chosen**: The All Mail list and its counts leave out emails in Trash and Spam. An action on a conversation in All Mail does not touch its messages in Trash or Spam.
+
+**Considered**: Showing them with a mark.
+
+**Why**: Search already leaves them out. The same email was in All Mail and missing from a search.
+
+**Trade-offs accepted**: The check runs when the list is read, so a conversation keeps its place by its newest message even when that message is in Trash.
+
+## D246: The page asks for its first mail before its code has loaded
+
+**Chosen**: The small script that chooses the code for a page also sends that page's first requests. The app then uses those answers. Now, Todos, Messages, the Inbox and an email opened from it do this.
+
+**Considered**: Waiting for the main file, as before. Putting the mail in the HTML.
+
+**Why**: On a slow connection the main file takes two seconds, and the requests started only after it.
+
+**Trade-offs accepted**: The script repeats a few request addresses that the app also builds. A test compares the two. When they differ, the app sends its own request, so the only cost is a request that nothing uses.
+
+## D247: A waiting send moves to the next tab
+
+**Chosen**: If the tab closes in the ten seconds before a message goes out, the next mxr tab shows the countdown and Undo again. A browser lock makes sure that only one tab does this.
+
+**Considered**: The countdown in the same tab only (D229).
+
+**Why**: The engine keeps the message for some seconds more, and Undo was only in Drafts.
+
+**Trade-offs accepted**: Browser locks need a secure address. On a plain http address other than this computer, only a reload brings the countdown back.
+
+## D248: A reply that nobody wrote in is not a draft
+
+**Chosen**: mxr removes a reply when the person closes it, or closes the tab, and has not changed it.
+
+**Considered**: Keeping each reply that was opened.
+
+**Why**: Drafts filled with empty replies.
+
+**Trade-offs accepted**: The choice of Reply or Reply all is lost with it.
+
+## D249: One filled button on a page
+
+**Chosen**: Compose is the only button with the full accent colour. Done, on an open to-do, has the colour of a selected row.
+
+**Considered**: A filled Done button.
+
+**Why**: Two filled buttons on Todos competed, and neither was clearly first.
+
+**Trade-offs accepted**: Done is quieter than on the phone app.
+
+## D250: Keys pressed while the page starts are kept
+
+**Chosen**: The web app keeps keys pressed before its key list has loaded, then runs them in order. It runs only keys that move, open, search or start an email. A key that changes mail, such as `e`, is dropped with every key after it.
+
+**Considered**: Loading the key list before the page draws, which delays the first page. Running every kept key.
+
+**Why**: The page now draws before the key list has loaded, so a fast first `j` did nothing. A late `e` could archive an email that was not on the screen when the key was pressed.
+
+**Trade-offs accepted**: In the first moments, an early `e` does nothing. Kept keys expire after three seconds.

@@ -45,7 +45,7 @@
   "clients/web/src/features/places/PlaceLayout.tsx": 1,
   "clients/web/src/features/places/SweepDialog.tsx": 1,
   "clients/web/src/features/reading/HighlightToolbar.test.tsx": 1,
-  "clients/web/src/features/reading/ReadingReader.tsx": 6,
+  "clients/web/src/features/reading/ReadingReader.tsx": 5,
   "clients/web/src/features/rules/RuleEditorRoute.test.tsx": 1,
   "clients/web/src/features/search/SearchPalette.tsx": 1,
   "clients/web/src/features/search/SearchToolbar.tsx": 2,

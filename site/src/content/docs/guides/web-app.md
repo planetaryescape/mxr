@@ -38,7 +38,7 @@ mxr demo --messages 2000 --no-tui
 mxr web --auto-port
 ```
 
-Look for **DEMO** in the top bar. Press `/` and type `is:unread`.
+Look for **DEMO** at the top of the sidebar, or of the page on a phone. Press `/` and type `is:unread`.
 Press `⌘Enter` on Mac or `Ctrl+Enter` on Linux for all results.
 To run the same search from the terminal, use
 `mxr search "is:unread" --format json --limit 10`.
@@ -292,8 +292,8 @@ every width; on a phone the sections stack under it. See
 [Read Notices as a briefing](/guides/notices/).
 
 Rows stay quiet until you are on them. On every list (Now, Messages, Todos,
-Notices, Newsletters, Records and the Inbox) one row is lit, a lighter surface
-with a thin cyan line on its leading edge. The first row is lit when a page
+Notices, Newsletters, Records and the Inbox) one row is lit, with a soft blue
+background. The first row is lit when a page
 opens, and a lit row opens nothing. `j` and `k` move it at once, a click moves
 it with a short fade. The lit row's keys ("r reply", "e done") take the
 place of its marks on the same line, and its time stays after them, so no row
@@ -304,9 +304,8 @@ whole key list is one `?` away; whatever doesn't fit drops off the end a whole
 verb at a time, and the reason shortens with an ellipsis first (hover it for
 the full text). Touch layouts show no key chips. Why the lit row is there shows in the status
 bar: "4m ago · Here because: Maya wrote to you 22h ago". On a phone, which
-has no status bar, the reason is on the person's page. Unread rows have a thin
-bar in the margin and a heavier name, and the bar steps aside while the row
-is lit. A to-do's due date turns amber on the day it is due and after.
+has no status bar, the reason is on the person's page. Unread rows have
+bold, brighter text; read rows are lighter and a little grey. A to-do's due date turns amber on the day it is due and after.
 
 The address bar keeps what you have selected: the row in Todos, Notices,
 Newsletters and Now, Notices' open peek, Records' filter, question, record and
@@ -324,7 +323,7 @@ and the Mail, Views, Tools and Labels groups, so Settings, the Screener,
 Drafts, Snoozed and every label are a tap away. The lit tab always matches the
 page: Notices, Records, the Inbox, a conversation in a label and every tool
 page light More. Escape or any tap on a link closes the sheet. Search is the
-field in the top bar; there is no second one.
+button at the top of the page; there is no second one.
 
 ## Records
 
@@ -364,7 +363,7 @@ messages may be archived. The web app offers no **Undo** after this warning.
 While that operation is still running, or its submission has no answer, an
 Archive that includes one of its messages does not start.
 
-If the action loses its response, choose **Archive recovery** in the top bar.
+If the action loses its response, choose **Archive recovery** at the top of the sidebar.
 On a phone, look for **Recovery** or the Archive icon. The button shows how many
 operations need recovery. If the button shows a warning icon, open the dialog
 for the error details. Choose **Query outcome** for the operation. Use
@@ -541,8 +540,8 @@ what still works, and offers the one action that can help: **Try again** for a
 failure a retry can fix, **Copy start command** when mxr isn't running, **Open
 token settings** when this browser isn't recognised, and **Go to Inbox** for a
 conversation or item that can't be found. The raw error is under **Details**.
-When mxr isn't running, the banner under the top bar carries **Copy start
-command**, and the page doesn't repeat it.
+When mxr isn't running, a strip above the page says how old the mail on screen
+is and carries **Copy start command**. The page doesn't repeat it.
 
 An empty Messages with nobody listed uses the whole page, and Records' empty
 page links to the Inbox and says how to file an email by hand.
@@ -556,9 +555,10 @@ was, once per mode per day, followed by where the work is next ("Next: 3 in
 Todos"). A change the assistant makes, or mail that arrives while the page is
 open, shows on its rows as a thin underline that fades in under a second.
 
-A toast says what happened in a line, with **Undo** when the change can be
-undone. There is one at a time, in the bottom right corner (top right in
-Focus), clear of the row you are on. It goes after 5 seconds, or 8 with
+A toast shows as soon as you act and names what changed ("Archived: Lease
+renewal, Sam Okafor"), with **Undo** when the change can be undone. There is
+one at a time, at the bottom left over the list (top right in Focus), clear of
+the row you are on. It goes after 5 seconds, or 8 with
 Undo. With **Settings > Appearance > Motion** on **Reduced** (or your system
 set to reduce motion) rows leave at once, panels only fade and the shore is
 skipped.
@@ -600,8 +600,8 @@ to the sheet or go fullscreen. A sheet is modal:
 Tab stays inside it, `Esc` saves the draft and leaves (inside the Markdown
 editor `Esc` stays with vim, so use `:q`), and focus goes back to where you
 were. On a phone it covers the whole screen. New messages start in the To
-field and replies in the body. The editor is Markdown with vim keys by
-default. **Writing options** changes Rich text or Markdown for this draft only;
+field and replies in the body. The editor is Markdown with normal typing by
+default; choose **Vim keys** in Settings if you want them. **Writing options** changes Rich text or Markdown for this draft only;
 **Settings → Compose** remains the default for new drafts. Snippets are in
 Writing options; signatures fold under the message body. Send timing and reply
 actions are in More send options.

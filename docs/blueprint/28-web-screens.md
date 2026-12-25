@@ -31,7 +31,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
 └────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-**Intent.** The shell is the room: darkest ink, secondary text, and nothing that moves. The eye never starts here. Counts appear only on modes that are work (Now, Messages, To do; D095). The breadcrumb names the page in the product's nouns, from the route's title, not its URL slug (fixing "LLM" against "Language model"). The top bar's three buttons are the only icon-led controls outside the rail. When the daemon is down, the shell doesn't change shape; one banner appears under the top bar (D131).
+**Intent.** The shell is the room: darkest ink, secondary text, and nothing that moves. The eye never starts here. Counts appear only on modes that are work (Now, Messages, To do; D095). The breadcrumb names the page in the product's nouns, from the route's title, not its URL slug (fixing "LLM" against "Language model"). There is no top bar: Search and New message are at the top of the sidebar (D207). When the daemon is down, a strip appears above the page (D209).
 
 ## Now
 
@@ -82,7 +82,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
 └──────────────────────────────────────────────┴──────────────────────────────────────────────┘
 ```
 
-**Intent.** iMessage's shape (D112): people on the left, the conversation as a page on the right. The eye lands on the first Your-turn person, then on the open conversation's newest message in the reading voice. The first row is lit and nothing opens until asked (BK, 2026-10-09; D195). The person's page has one Title (their name), one purpose line (the relationship in one sentence), a compact topic control naming the selected subject, then the conversation. The latest message opens in full at its start. A folded People disclosure expands through the reading area and scrolls long address lists internally; message info retains message-specific roles. Reply mode is explicit, and the live draft's populated audience and sending identity appear when writing opens. Done folds recipient editing again; an empty To field offers Add recipient. Leaving the conversation saves an open reply and closes it; the person's row shows `Draft:` in the accent colour with the start of the reply, and opening the row resumes it inline (D187).
+**Intent.** iMessage's shape (D112): people on the left, the conversation as a page on the right. Until you open someone, the list has the full width (D207). The eye lands on the first Your-turn person, then on the open conversation's newest message in the reading voice. The first row is lit and nothing opens until asked (BK, 2026-10-09; D195). The person's page has one Title (their name), one purpose line (the relationship in one sentence), a compact topic control naming the selected subject, then the conversation. The latest message opens in full at its start. A folded People disclosure expands through the reading area and scrolls long address lists internally; message info retains message-specific roles. Reply mode is explicit, and the live draft's populated audience and sending identity appear when writing opens. Done folds recipient editing again; an empty To field offers Add recipient. Leaving the conversation saves an open reply and closes it; the person's row shows `Draft:` in the accent colour with the start of the reply, and opening the row resumes it inline (D187).
 
 **The lit row** shows the verbs in its trail, and for a new sender the keep-or-move choice with keys (`1` to `4`) in place of the verbs; the status bar gives the reason.
 
@@ -101,7 +101,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
   LATER · 3                                                              ›
 ```
 
-**Intent.** A to-do list first (BK, 2026-10-09: "I'm used to todo checkmark being on the left side ... clearly visible that it's a check box"). The title is the thing to do, not the subject; the due date sits in the trail in `--cue` when it is today or past. The eye lands on the first task's title. The checkbox is Body-sized (16px), not the 32px of today.
+**Intent.** A to-do list first (BK, 2026-10-09: "I'm used to todo checkmark being on the left side ... clearly visible that it's a check box"). The title is the thing to do, not the subject; the due date sits in the trail in `--cue` when it is today or past. The eye lands on the first task's title. The checkbox is Body-sized (16px), not the 32px of today. The selected to-do's facts, the sentence from the email and its actions show beside the list on a wide window (D207).
 
 **From today (`04-todo`):** the unexplained `⊙` icon and progress bar go (a relevancy window that matters is shown as words: "due Fri", "by Fri"). "Open email" stops being a bordered button on every row; it is `o` on the lit row. "from you" appears consistently in the secondary line. The legend under the list goes to the status strip, and "e tick off" and "Space tick off" become one verb, "done", with `Space` (and `e` as an alias in `?`).
 
@@ -212,7 +212,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
                                   └──────────────────────────────────────────────┘
 ```
 
-**Intent.** "compose page is about writing the email" (BK, 2026-05-11). The sheet sits on the overlay surface over a scrim, so writing and reading are clearly different states. The editor takes the height, and Send is the page's one filled button. The vim mode line appears only when vim mode is on. "Draft for me" is one quiet row with its key, and its output is marked as model text until edited.
+**Intent.** "compose page is about writing the email" (BK, 2026-05-11). The sheet sits on the overlay surface over a scrim, so writing and reading are clearly different states. The editor takes the height, and Send is the page's one filled button. A new email opens in a plain editor; vim keys, and their mode line, are a choice in Settings (D210). "Draft for me" is one quiet row with its key, and its output is marked as model text until edited.
 
 **Replaced by [34](34-composer.md) (D161, 2026-10-22)** for replies, Draft for me and the controls: a reply opens inline under the message, help is one line that returns a proof, and the sparkle above goes (D141). A new message keeps this sheet.
 

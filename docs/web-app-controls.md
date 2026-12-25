@@ -44,8 +44,8 @@ overlay ink over a scrim) with Notices, Records, Inbox and the rail's four
 groups, so every destination is reachable. The lit tab always matches the page:
 Notices, Records, Inbox, a conversation in the inbox, every tool page and
 Settings light More. The sheet traps focus, closes on Esc and on any
-navigation, and the page's keys stay under it while it is open. The top bar's
-search is the only search field.
+navigation, and the page's keys stay under it while it is open. The Search
+button at the top of the page is the only search field.
 
 ## Page states
 
@@ -58,7 +58,7 @@ beyond the one action it names.
 | Empty | Top-aligned in the content column: a heading for what isn't here, one line naming the next useful place ("Next: 3 in Todos"). A mode may use its 24px glyph; no other icon. | The action that fills the page, if there is one (Check for mail). |
 | Loading | The page's own `Row`s with placeholder bars, drawn only after 150 ms. | None. |
 | Error | A heading in plain words, a line saying what still works, and the raw error under Details. | Try again (a retry can help), Copy start command (mxr isn't running), Copy update command (protocol mismatch), Open token settings (this browser isn't recognised), Go to Inbox (a bad or unknown id). Never Try again for a lookup that can't succeed. |
-| Offline | Cached content stays. One banner under the top bar: "mxr isn't running. Showing what was loaded at 21:04." The rail keeps every item. | Copy start command (`mxr restart`). |
+| Offline | Cached content stays. One strip above the page: "mxr isn't running. Showing mail as of 21:04." It takes its own row (D209). The sidebar keeps every item. | Copy start command (`mxr restart`). |
 
 `e2e/daemon-stopped.spec.ts` holds the offline state.
 
@@ -170,16 +170,17 @@ row. Per-sender Sweep, Move sender and Unsubscribe show next to what they act on
 
 ## Toasts
 
-D140: a toast confirms what happened and offers Undo; it is not a place for
+D208: a toast confirms what happened and offers Undo; it is not a place for
 decisions. Rules the app holds:
 
 - One at a time. A new toast replaces the one before; the activity log keeps
   them all.
-- Bottom right, above the status bar or the phone's tab bar; top right in
-  Focus, where the composer sits at the bottom. When the lit row is under the
-  toast's corner it takes the other corner, so it never covers the lit row.
-- One line saying what happened ("Ticked off: Fix payment"), with an `Undo u`
-  button when the change can be undone. No "Press u to undo" second line.
+- Bottom left of the page, over the list and above the status bar or the
+  phone's tab bar; top right in Focus, where the composer sits at the bottom.
+  When the lit row is under it, the toast takes another corner.
+- It shows when you act, before the daemon replies, and names the item ("Done:
+  Fix payment"). A second line says what else happened. An `Undo u` button and
+  a bar for the time left show when the change can be undone.
 - Gone after 5 seconds, or 8 with Undo. Hovering or tabbing into it pauses the
   timer. `u` still undoes after the toast is gone, for as long as the undo
   lives.

@@ -963,6 +963,8 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 
 ## D126: Recursive with all its axes, and a type scale that is actually used
 
+**Replaced 2026-12-24**: the font and the sizes, by D205; the use of type roles stays.
+
 **Chosen**: The app loads Recursive's full variable font (`@fontsource-variable/recursive/full.css`, about 305 KB for Latin, served locally and cached by the PWA) instead of `mono.css` (about 73 KB, `wght` and `MONO` only), so the reading voice can use the `CASL` axis DESIGN.md describes. Six roles replace ad hoc sizes: display 28px (page titles on wide screens, the reader title), title 20px, heading 15px semibold, body 14px, reading 16px (`CASL` 0.3), meta 12px mono, and eyebrow 11px mono caps with one tracking value (0.08em). `scripts/check-type-scale.mjs` gains a check that pages use the role classes, not raw scale steps, for titles and headings. Details in [27](27-web-design-system.md#type).
 
 **Considered**: Keeping `mono.css` and adding `casl.css` (two font files and two faces for one family); switching families (DESIGN.md forbids Inter-class defaults and the brand is Recursive); leaving the scale and fixing pages one by one (the 2026-10-14 pass did this and hierarchy stayed flat).
@@ -972,6 +974,8 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 **Trade-offs accepted**: A larger first load of the font on a fresh install. Spike S2 measures it and checks for layout shift.
 
 ## D127: Square by default, round only for people and dots
+
+**Replaced 2026-12-24**: by D206.
 
 **Chosen**: Surfaces, panes, rows and the reader page have square corners. Controls (buttons, inputs, segmented controls, chips, menus) use a 3px radius. Only avatars, unread dots and count badges are round. Archive's round filter pills become the shared square segmented control.
 
@@ -1095,6 +1099,8 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 
 ## D139: Four themes from one generator, Midnight first
 
+**Replaced 2026-12-24**: the Midnight and Light colours, by D205; the generator stays.
+
 **Chosen**: Midnight stays the default, with Light, Paper and Eclipse. All four are generated from three inputs each (base, accent, contrast) in OKLCH, as Linear did, so a new theme is three values. Every theme is checked at the same widths in the design gate. Paper stops using its accent for unread and badges (they read as error red today). Editor themes (BK's April list: catppuccin, gruvbox, nightfox, kanagawa) wait for Q4.
 
 **Considered**: Hand-tuned variables per theme (510 lines in `tokens.css` today); adding editor themes now.
@@ -1104,6 +1110,8 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 **Trade-offs accepted**: The generator must reproduce today's Midnight closely enough that it doesn't feel like a different app; S3 checks it.
 
 ## D140: Toasts confirm and undo, one at a time, in one corner
+
+**Replaced 2026-12-24**: the place and the wording, by D208; one toast at a time stays.
 
 **Chosen**: Toasts stay bottom-right (top-right in Focus, where the composer sits at the bottom), one at a time; a new toast replaces the old one. They say what happened and offer Undo when the change can be undone, auto-dismiss after 5 seconds (8 with Undo) and never cover the lit row. Errors that need a decision are not toasts.
 
@@ -1784,3 +1792,63 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: On 30 days of one person's inbox the first version marked 222 of 966 emails, and 152 threads stood in Needs attention at once. The prompt asked for anything "you would regret missing", so routine sign-in notices, terms updates and codes qualified. Nothing ended an alert, so a code that lasted 15 minutes was still there a month later. The email modes design already says that each item has a relevance window and that a rule change must not flood a screen ([blueprint 22](22-email-modes.md)). With this rule the same 966 emails give 46 alerts before repeats and ended alerts are removed, and 2 stand at once. The 1,000 emails before them, which nobody used to tune the prompt, give 17.
 
 **Trade-offs accepted**: A routine "new sign-in" notice no longer interrupts, even when the sign-in is not yours. It stays in Notices. The prompt was tuned on one mailbox, so another can score differently. `eval_judge_on_exported_mail` in `importance_watch.rs` repeats the measurement on exported mail.
+
+## D205: The desktop and web apps use the computer's own font, and colour is quiet
+
+**Chosen**: The app uses the system font (San Francisco on a Mac, Segoe UI on Windows). Fixed-width type is only for codes, addresses in raw headers and the vim editor. There are seven type roles, from 12px to 26px, and no capitals style. Midnight is a neutral near-black with one blue for selection and links. Light is a white page with a light grey sidebar. A filled button uses a deeper blue, `--action`, so it does not shout. The selected row has its own colour, `--selection`. Amber means money, a star or a warning. An avatar has one neutral colour. This replaces the font part of D126 and the Midnight and Light colours of D139.
+
+**Considered**: Keeping Recursive and its mono labels; keeping navy and cyan; one colour per person.
+
+**Why**: The review of 24 December 2026 found 5 to 7 text sizes on each screen, and fixed-width type on 39 of 96 text items on Now. The strongest button on Notices was the one that clears everything. Avatar colours looked like status colours. The iOS app and the email to-do app already use the system font and neutral surfaces, and BK preferred both. Without the web font, a new browser downloads 182 KB less.
+
+**Trade-offs accepted**: The app shares less of its look with the website, which keeps Recursive. The TUI keeps its own palette.
+
+## D206: Controls, rows and panels have soft corners
+
+**Chosen**: Controls use a 6px radius, rows 8px, panels 10px and dialogs 14px. `scripts/check-shape.mjs` holds the scale. Round shapes stay for people, dots and counts. This replaces D127.
+
+**Considered**: Square surfaces with 3px controls, as D127 had.
+
+**Why**: The app now runs in a Mac window beside native apps, and square full-width bars made it look like a web page in a frame. BK asked for square corners in March 2026 for a terminal look; the later work on the iOS and to-do apps moved away from that look.
+
+**Trade-offs accepted**: It goes against the March request. It is one set of tokens, so it can go back in one edit.
+
+## D207: The sidebar holds search and new message, and a list shares the page with what you open
+
+**Chosen**: There is no top bar. Search and New message are at the top of the sidebar, and the account menu is above them. On a wide window, an open item takes a little more than half of the page and its list takes the rest. You can drag the divider. Todos always shows the selected to-do beside the list, with its facts, the sentence from the email and its actions. Messages, Inbox and the other mail lists use the full width until you open something: nothing opens by itself (D195), and moving with `j` and `k` opens nothing while the conversation is closed.
+
+**Considered**: A top bar with search, assistant and compose; a list of 36% of the page; opening the first conversation on a wide window, which was built and then removed because D195 rules it out.
+
+**Why**: The top bar used 48px on each page for three buttons. The review found that Messages left most of the page blank. In the email to-do app, BK asked for the facts and the actions beside the list, so that a to-do can be done without opening the email.
+
+**Trade-offs accepted**: The assistant opens from its key, the palette and the sidebar, not from a button on every page.
+
+## D208: A toast names the item, shows at once, and sits over the list
+
+**Chosen**: A toast appears when you act, not when the daemon replies. It names what changed ("Archived: Lease renewal, Sam Okafor"), and says on a second line what else happened. It has Undo with `u`, and a thin bar that shows the time left. When the daemon refuses, the row comes back and an error says so. When the reply is lost, a warning says "Not sure that was saved", because the change may have landed. A let go shows the sentence from its preview. Toasts sit at the bottom left of the page, over the list, and move away from the selected row. This replaces the place and the wording in D140. One toast at a time, 5 seconds or 8 with Undo, stays.
+
+**Considered**: Waiting for the reply, which took up to 5 seconds on a large let go; "Archived 1 message"; the bottom right corner, where the toast covered the reply actions.
+
+**Why**: The review could not tell from "Archived 1 message" which message went. A person who acts by key needs the confirmation before the next key.
+
+**Trade-offs accepted**: For a moment, the toast says that something is done while the daemon still works on it. The counts in the sidebar are dimmed until the change is confirmed.
+
+## D209: When mxr stops, the page says so in its own row and keeps the mail
+
+**Chosen**: A strip at the top of the page says "mxr isn't running. Showing mail as of 14:32." and how to start it. It takes its own row and does not float over the page. The status bar does not show a "fresh" mark while mxr is stopped. A page whose code did not load shows a message and tries again when mxr is back; before, the whole app went blank. Pages keep the mail that they already loaded and show an error page only when they have nothing. This replaces the floating banner in [27](27-web-design-system.md#states).
+
+**Considered**: The banner that covered the page header; a full-page error.
+
+**Why**: The floating banner hid the page title and its buttons. The green mark was false while mxr was stopped.
+
+**Trade-offs accepted**: The page moves down by one row when mxr stops and up again when it returns.
+
+## D210: A new email opens in a plain editor
+
+**Chosen**: The default editor is Markdown with normal typing. Vim keys are a choice in Settings > Compose. A browser that already used the vim editor keeps it, and it now starts ready to type. Closing a new message with nothing typed keeps no draft. Closing one with text says "Saved as draft".
+
+**Considered**: Keeping vim keys as the default.
+
+**Why**: The editor opened in a command mode, so the first typed words were lost for anyone who does not use vim (R1-03 in the review of 24 December 2026).
+
+**Trade-offs accepted**: A vim user on a new browser must set the option once.

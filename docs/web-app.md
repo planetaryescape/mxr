@@ -110,7 +110,7 @@ The socket starts before the handshake finishes on a first visit, so
 ## Desktop shell
 
 `clients/desktop/` is a Tauri 2 shell for macOS. It is a window around this app,
-not a second app: it bundles no frontend and no daemon, and it has no updater.
+not a second app: it bundles no frontend and no daemon.
 It is outside the root Cargo workspace (own `[workspace]`, `Cargo.lock` and
 target dir) so workspace CI never builds tauri.
 
@@ -119,21 +119,33 @@ target dir) so workspace CI never builds tauri.
   and loads the one URL it prints (never logged). No `mxr`, a failure or 15s
   without a URL shows `ui/down.html`, a single inline-CSS page with the
   command to start the daemon and a Try again link.
-- Shortcut: Control+Option+Command+M (override with `MXR_DESKTOP_SHORTCUT`)
-  focuses the window and navigates it to `/compose/new`, the deep link above,
+- Shortcut: Control+Option+Command+M by default. A choice saved with
+  `window.mxrDesktop.setShortcut` wins over `MXR_DESKTOP_SHORTCUT`, which wins
+  over the default. It focuses the window and navigates it to `/compose/new`, the deep link above,
   so it opens the same composer as `c`. Do not rename or break that route; the
   shell depends on it (`e2e/compose-send.spec.ts`).
 - One instance (`tauri-plugin-single-instance`), window size and position
   restored (`tauri-plugin-window-state`). Closing hides the window; Command+Q
   quits.
 - Trust boundary: no capabilities and no `invoke` handler, so no page gets
-  Tauri IPC. `on_navigation` allows only the bridge origin it was given and
+  Tauri IPC. `src-tauri/src/page/bridge.js` runs in the main frame before the
+  app and defines `window.mxrDesktop`. It asks the shell for a fixed list of
+  things through a navigation that the shell refuses and reads. Each request
+  carries a token that changes at every launch. `on_navigation` allows only the bridge origin it was given and
   the down page; other `http(s)` and `mailto:` links open in the default
   browser through the opener plugin, and `target=_blank` never opens a window.
   Try again is a navigation the shell intercepts, not a command. The opener
   plugin is not registered, only its `open_url` function is used: the plugin
   injects a script that turns `target=_blank` clicks into IPC calls, which the
   shell denies, so links would do nothing.
+- Title bar: the shell sets `data-desktop="macos"` on `<html>` and
+  `data-desktop-fullscreen="true"` in full screen. The web CSS answers with
+  `--desktop-titlebar: overlay`. Without that answer, as with an older remote
+  bridge, the shell shows the standard title bar and removes the attribute.
+- Dock badge: the `now` badge from `mxr modes rail --format json`, read every
+  minute, on focus and after `window.mxrDesktop.refreshBadge()`.
+- Updates: the shell installs an update but restarts only after **Restart
+  now**, and only when the page has no unsaved work.
 - Attachments: the page saves them with a blob and `<a download>`, which
   WKWebView only follows with a download handler. `on_download` accepts
   downloads that came from the bridge origin and writes them to `~/Downloads`

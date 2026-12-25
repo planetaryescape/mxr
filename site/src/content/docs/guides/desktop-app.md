@@ -77,25 +77,45 @@ Open tabs and retained drafts stay attached to their original workspace.
 
 ## The menu bar
 
-- **View** includes Command palette (⌘K), Show or hide the assistant (⌘.),
-  Keyboard help and Enter Full Screen.
-- **Go** includes Go to Now, Todos, Go to Inbox, Go to Trash, Rules,
-  Settings and Diagnostics.
-- **Message** includes Reply, Reply all, Forward, Archive, Not now…, Move to…, Move
-  to label…, Star or unstar, Mark read, Mark unread and Move to Trash.
+- **mxr** has Settings… (⌘,) and Check for Updates….
+- **File** has New Message (⌘N), Sync now and Close Window (⌘W).
+- **Edit** has the text commands, Search mail and Filter this list.
+- **View** has Command palette (⌘K), Show or hide the assistant (⌘.), Reader
+  View, Formatted View, Full-width reader and Enter Full Screen.
+- **Go** has every place and tool, such as Go to Now, Todos and Rules.
+- **Message** has Reply, Reply all, Forward, Done, Not now…, Add to Todos,
+  Archive, the move, star, read, unsubscribe and spam commands, Move to Trash
+  and Undo last action.
+- **Help** has Keyboard help and mxr Documentation.
 
-The menus come from the same key definition as the web app and the TUI, and
-a command does exactly what its key does. It acts on what is open or lit, asks
-for the same confirmation, and says so when it has nothing to act on there.
-Only the palette and the assistant have menu shortcuts. The single keys (`e`,
-`r`, `g i`) work in the window as they do in a browser, and the Edit menu keeps
+The menus come from the same key definition as the web app and the TUI. A
+command acts on what is open or lit, asks for the same confirmation as its key,
+and says so when it has nothing to act on.
+
+On macOS 14 or later, each command shows its key beside its title. `e` means
+press `e`. `g i` means press `g`, then `i`. If you change a key in
+`keys.toml`, the menu shows the new one the next time the app opens. These
+single keys work in the mail window, not while you type. The Edit menu keeps
 ⌘Z, ⌘A and the other text shortcuts for typing.
 
 To give a menu command a shortcut of your own, open **System Settings →
 Keyboard → Keyboard Shortcuts → App Shortcuts**, add one for mxr, and type the
 command's title exactly as the menu shows it, such as `Archive` or
-`Go to Inbox`. Each title is the action's name in the key definition, so it
-stays the same when you change the action's keys.
+`Go to Inbox`. The title stays the same when you change the action's keys.
+
+## The Dock badge
+
+The badge on the Dock icon counts the people who are waiting for you and the
+to-dos that are due now, for all accounts. It is the same number as **Now** in
+the sidebar. There is no badge when nothing needs you. The badge stays up to
+date while the window is closed.
+
+## The title bar
+
+The window has no separate title bar. Drag the top of the window to move it,
+and double-click there to zoom or minimise, as set in **System Settings →
+Desktop & Dock**. If a remote host runs an older mxr web app, the window shows
+the standard title bar instead.
 
 ## New message from anywhere
 
@@ -103,19 +123,26 @@ Press Control+Option+Command+M in any app. mxr comes forward and opens a new
 message over whatever you were looking at, so closing it with Esc puts you
 back where you were.
 
-To pick another key, set `MXR_DESKTOP_SHORTCUT` before launching, for
-example `MXR_DESKTOP_SHORTCUT=super+shift+m`. If the combination is taken by
-another app, the window still works without it.
+You can pick another shortcut in **Settings**. Use at least two of Control,
+Option, Shift and Command. mxr keeps your choice when you quit. If another app
+already has the shortcut, mxr says so and keeps the old one.
+
+You can also set `MXR_DESKTOP_SHORTCUT` before launching, for example
+`MXR_DESKTOP_SHORTCUT=super+shift+m`. A shortcut that you pick in the app wins.
 
 ## Automatic updates
 
 At startup, mxr checks `latest.json` on GitHub Releases. It downloads and
-installs signed updates in the background. Select **Restart mxr** to use
-the new version, or quit with `⌘Q` and reopen the app later. Closing the
-window only hides it.
+installs signed updates in the background. To check at any time, select
+**mxr → Check for Updates…**.
 
-To check manually, select **mxr → Check for Updates…**. If an update is
-available, mxr installs it and restarts immediately.
+mxr never restarts on its own. When an update is installed, select **Restart
+now** to use it, or **Later** to keep working. If you have a draft open, mxr
+saves it before the restart. If it cannot save the draft, it does not restart.
+To see the choice again after **Later**, select **Check for Updates…**. You can
+also quit with `⌘Q` and reopen the app. Closing the window only hides it.
+
+After the restart, mxr says which version is running.
 
 If you installed via Homebrew, you can also update with `brew upgrade --cask mxr-desktop`.
 
@@ -132,8 +159,9 @@ shows how to restart it.
 The window only shows the web app it got from `mxr web` and its own down
 page. Links to other sites open in your default browser. Attachments you
 download save to your Downloads folder, and an existing file is never
-overwritten. The app grants no Tauri commands to any page, so the web app and
-the mail it renders can't call into the shell.
+overwritten. The app grants no Tauri commands to any page. The web app can ask
+the shell for a few fixed things, such as moving the window or changing the
+new-message shortcut. The mail it shows can't.
 
 ## Still works in a browser
 

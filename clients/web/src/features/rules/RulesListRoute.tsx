@@ -108,7 +108,7 @@ export function RulesListRoute() {
           title="No rules yet"
           body="A rule sorts, labels or archives new mail for you. You see what it would change before you save it."
           action={
-            <Button size="sm" asChild>
+            <Button size="sm" variant="outline" asChild>
               <Link to="/rules/$id" params={{ id: "new" }}>
                 Create a rule
               </Link>

@@ -30,6 +30,12 @@ export function activeChip(filter: RecordFilter): KindChip["id"] | null {
   return KIND_CHIPS.find((chip) => sameKinds(chip.kinds, filter.kinds ?? []))?.id ?? null;
 }
 
+export function isWholeLedger(filter: RecordFilter): boolean {
+  return Object.values(filter).every(
+    (value) => value == null || (Array.isArray(value) && value.length === 0),
+  );
+}
+
 export function monthKey(record: RecordData): string | null {
   if (!record.date) return null;
   const date = new Date(record.date);

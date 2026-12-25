@@ -8,6 +8,7 @@ import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { Tip } from "@/components/Tip";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
 import { rowAge, rowPerson } from "@/features/desk/deskCopy";
+import { waitLabel } from "@/features/messages/messagesView";
 import { dueFace, URGENCY_CLASS, type Urgency } from "@/features/todo/todoFacts";
 import { rowParty } from "@/features/todo/todoRows";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
@@ -118,7 +119,9 @@ export const PersonRow = memo(function PersonRow({
   useKeymapVersion();
   const row = item.person.row;
   const who = rowPerson(row);
-  const age = useClockLabel((now) => rowAge(row, now).label);
+  const age = useClockLabel((now) =>
+    row.lane === "due" ? rowAge(row, now).label : waitLabel(row.since, now),
+  );
   const subject = row.subject.trim();
   const newSender = item.person.new_sender;
   return (

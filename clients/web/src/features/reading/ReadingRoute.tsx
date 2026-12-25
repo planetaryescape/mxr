@@ -12,7 +12,7 @@ import { PageEmpty, PageError } from "@/components/PageParts";
 import { ReadingSkeleton } from "@/features/modes/ModeSkeletons";
 import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { NextPlace } from "@/features/modes/NextPlace";
@@ -623,7 +623,7 @@ function Bands({
               </SectionHeading>
             ) : null}
             {band.band === "fading" && fadingHint.hint ? (
-              <AnchoredHint
+              <PageHint
                 hint={fadingHint.hint}
                 onDismiss={fadingHint.dismiss}
                 className="mx-5 mb-2"
@@ -654,7 +654,7 @@ function Bands({
                         handlers={handlers}
                         hint={
                           linkHint.hint && linkHint.at === link.item_key ? (
-                            <AnchoredHint hint={linkHint.hint} onDismiss={linkHint.dismiss} />
+                            <PageHint hint={linkHint.hint} onDismiss={linkHint.dismiss} />
                           ) : undefined
                         }
                       />

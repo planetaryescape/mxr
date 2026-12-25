@@ -13,7 +13,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { PageEmpty, PageError } from "@/components/PageParts";
 import { useReaderNav } from "@/features/mailbox/readerNav";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { useThreadModesMap } from "@/features/modes/membership";
@@ -54,7 +54,14 @@ import {
 } from "./archiveVerbs";
 import { filterFromSearch, searchFromFilter, type ArchiveSearch } from "./archiveSearch";
 import { FacetsPanel } from "./FacetsPanel";
-import { activeChip, answerList, groupByMonth, KIND_CHIPS, stepYear } from "./ledger";
+import {
+  activeChip,
+  answerList,
+  groupByMonth,
+  isWholeLedger,
+  KIND_CHIPS,
+  stepYear,
+} from "./ledger";
 import { AnswerCard, LedgerRow, MatchesHeader, RecordCard } from "./RecordParts";
 import { SubscriptionCard, SubscriptionsList } from "./Subscriptions";
 import { subscriptionAmountCopy } from "./subscriptionRows";
@@ -541,6 +548,7 @@ function Ledger({
   );
   const memberships = useThreadModesMap(memberThreads).data;
   const chip = activeChip(filter);
+  const wholeLedger = !showingSubscriptions && isWholeLedger(filter);
 
   if (ledger.total === 0) {
     return (
@@ -702,7 +710,7 @@ function Ledger({
                 />
                 {answerHint.hint ? (
                   <div className="mx-5">
-                    <AnchoredHint hint={answerHint.hint} onDismiss={answerHint.dismiss} />
+                    <PageHint hint={answerHint.hint} onDismiss={answerHint.dismiss} />
                   </div>
                 ) : null}
               </>
@@ -713,24 +721,7 @@ function Ledger({
             {/* A listed query is not narrowed by the ledger's chips and filters. */}
             {list ? null : (
               <>
-                <div className="@container mx-5">
-                  <div className="grid gap-x-6 @lg:grid-cols-2 [&>:only-child]:col-span-full">
-                    <Moments
-                      title="Coming up"
-                      testId="coming-up"
-                      moments={ledger.coming_up}
-                      opener={openMoment}
-                    />
-                    <Moments
-                      title="Recent changes"
-                      testId="recent-changes"
-                      moments={ledger.recent ?? []}
-                      opener={openMoment}
-                    />
-                  </div>
-                </div>
-
-                <div className="mx-5 mt-4 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <div className="mx-5 mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <Segmented
                     label="Kind"
                     className="max-w-full flex-wrap"
@@ -748,6 +739,24 @@ function Ledger({
                   />
                   {singlePane ? null : filters}
                 </div>
+                {wholeLedger ? (
+                  <div className="@container mx-5">
+                    <div className="grid gap-x-6 @lg:grid-cols-2 [&>:only-child]:col-span-full">
+                      <Moments
+                        title="Coming up"
+                        testId="coming-up"
+                        moments={ledger.coming_up}
+                        opener={openMoment}
+                      />
+                      <Moments
+                        title="Recent changes"
+                        testId="recent-changes"
+                        moments={ledger.recent ?? []}
+                        opener={openMoment}
+                      />
+                    </div>
+                  </div>
+                ) : null}
                 {showingSubscriptions ? (
                   subscriptions.data ? (
                     <SubscriptionsList
@@ -835,7 +844,7 @@ function Ledger({
                         <Fragment key={record.id}>
                           {row}
                           <li className="mx-5">
-                            <AnchoredHint hint={recordHint.hint} onDismiss={recordHint.dismiss} />
+                            <PageHint hint={recordHint.hint} onDismiss={recordHint.dismiss} />
                           </li>
                         </Fragment>
                       );
@@ -921,9 +930,9 @@ function Moments({
 }) {
   if (moments.length === 0) return null;
   return (
-    <section aria-label={title} data-testid={testId} className="mt-4 min-w-0">
+    <section aria-label={title} data-testid={testId} className="mt-3 min-w-0">
       <SectionHeading>{title}</SectionHeading>
-      <ul className="type-body mt-1 text-text-1">
+      <ul className="type-body text-text-1">
         {moments.map((moment) => {
           const open = opener(moment);
           return (

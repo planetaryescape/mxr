@@ -89,7 +89,7 @@ export function TodoDetail({
             <KindIcon aria-hidden className="size-3.5" />
             {kindLabel}
           </p>
-          <h2 data-testid="todo-detail-title" className="type-display text-balance text-text-1">
+          <h2 data-testid="todo-detail-title" className="type-title text-balance text-text-1">
             {todo.title}
           </h2>
           {todo.amount || dueText ? (

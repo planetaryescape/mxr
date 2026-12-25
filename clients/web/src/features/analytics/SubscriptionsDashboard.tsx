@@ -27,7 +27,7 @@ import { useHeldPending } from "@/hooks/useDelayedPending";
 type Sort = "low-open" | "volume" | "recent";
 
 const SORTS: { id: Sort; label: string }[] = [
-  { id: "low-open", label: "Least opened" },
+  { id: "low-open", label: "Least read" },
   { id: "volume", label: "Most mail" },
   { id: "recent", label: "Newest" },
 ];
@@ -158,16 +158,16 @@ function openRate(row: SubscriptionSummary): number {
 
 function mailLine(row: SubscriptionSummary): string {
   const mail = plural(row.message_count, "email");
-  return row.opened_count > 0 ? `${mail}, ${row.opened_count.toLocaleString()} opened` : mail;
+  return row.opened_count > 0 ? `${mail}, ${row.opened_count.toLocaleString()} read` : mail;
 }
 
 function sendersLine(rows: SubscriptionSummary[]): string {
   const senders = plural(rows.length, "sender");
-  const unopened = rows.filter((row) => row.opened_count === 0).length;
-  if (unopened === 0) return senders;
-  if (rows.length === 1) return `${senders}. You have not opened its mail.`;
-  if (unopened === rows.length) return `${senders}. You have not opened mail from any of them.`;
-  return `${senders}. You have not opened mail from ${unopened.toLocaleString()} of them.`;
+  const unread = rows.filter((row) => row.opened_count === 0).length;
+  if (unread === 0) return senders;
+  if (rows.length === 1) return `${senders}. You have not read its mail.`;
+  if (unread === rows.length) return `${senders}. You have not read mail from any of them.`;
+  return `${senders}. You have not read mail from ${unread.toLocaleString()} of them.`;
 }
 
 function sortSubscriptions(rows: SubscriptionSummary[], sort: Sort) {

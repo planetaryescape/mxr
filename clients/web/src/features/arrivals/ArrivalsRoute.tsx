@@ -178,7 +178,7 @@ export function ArrivalsRoute({
       {listEnabled ? (
         <div className="shrink-0 border-b border-rule-soft py-2">
           <ModeFrame width="list" className="px-5">
-            <div className="overflow-x-auto [scrollbar-width:none]">
+            <div className="scroll-fade-x overflow-x-auto [scrollbar-width:none]">
               <Segmented
                 label="Filter by mode"
                 className="w-max"

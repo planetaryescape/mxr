@@ -144,7 +144,7 @@ export const DeskRow = memo(function DeskRow({
           {row.starred ? (
             <Star
               aria-hidden
-              className="mr-1.5 inline size-3 -translate-y-px fill-star text-star"
+              className="mr-1.5 inline size-3 -translate-y-px fill-text-2 text-text-2"
             />
           ) : null}
           {age.label}

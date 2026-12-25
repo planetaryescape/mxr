@@ -1,5 +1,3 @@
-import { plural } from "@/lib/format";
-
 const WORDS: Record<string, string> = {
   "mail.archive": "Archived",
   "mail.trash": "Moved to Trash",
@@ -90,10 +88,8 @@ export function describeSource(source: string): string {
 
 export function describeContext(context: unknown): string {
   if (typeof context !== "object" || context === null) return "";
-  const { query, count, subject, name } = context as Record<string, unknown>;
-  if (typeof query === "string" && query) {
-    return typeof count === "number" ? `"${query}", ${plural(count, "result")}` : `"${query}"`;
-  }
+  const { query, subject, name } = context as Record<string, unknown>;
+  if (typeof query === "string" && query) return `"${query}"`;
   if (typeof subject === "string") return subject;
   return typeof name === "string" ? name : "";
 }

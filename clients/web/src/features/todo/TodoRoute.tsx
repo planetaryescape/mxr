@@ -12,7 +12,7 @@ import { NextPlace } from "@/features/modes/NextPlace";
 import { PageEmpty, PageError } from "@/components/PageParts";
 import { TodoSkeleton } from "@/features/modes/ModeSkeletons";
 import { useReaderNav } from "@/features/mailbox/readerNav";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { ModeFrame } from "@/components/ModeFrame";
@@ -498,7 +498,7 @@ function Bands({
         onOpenResolution={openResolutionEmail}
         hint={
           item === firstRow && runwayHint.hint ? (
-            <AnchoredHint hint={runwayHint.hint} onDismiss={runwayHint.dismiss} />
+            <PageHint hint={runwayHint.hint} onDismiss={runwayHint.dismiss} />
           ) : undefined
         }
       />
@@ -540,7 +540,7 @@ function Bands({
               </Link>
             </p>
             {catchupHint.hint ? (
-              <AnchoredHint hint={catchupHint.hint} onDismiss={catchupHint.dismiss} />
+              <PageHint hint={catchupHint.hint} onDismiss={catchupHint.dismiss} />
             ) : null}
           </div>
         ) : null}

@@ -10,6 +10,7 @@ import { invalidateMailQueries } from "@/features/mail-actions/mailMutations";
 import { fetchThread } from "@/features/mailbox/api";
 import { fetchReplyQueue } from "@/features/reply-queue/api";
 import { threadContextQuery } from "@/features/thread/context/api";
+import { STACKED_QUERY } from "@/hooks/useMediaQuery";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
 import {
@@ -140,6 +141,7 @@ export function useFocusSession(lane?: "owed", start?: string) {
     const intent = focusReplyIntent(current);
     intentThreads.current.set(intent.key, current.threadId);
     if (useComposeUi.getState().intent?.key === intent.key) return;
+    if (window.matchMedia(STACKED_QUERY).matches) return;
     useComposeUi.getState().openCompose({ ...intent, opensItself: true }, "inline");
   }, [current]);
 

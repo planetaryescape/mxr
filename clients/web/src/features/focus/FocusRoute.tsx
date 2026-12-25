@@ -16,6 +16,7 @@ import { useReplaceSearch } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { stripKeys } from "@/lib/actions/definition";
 import { runPointerCommand } from "@/lib/actions/keyHints";
+import { cn } from "@/lib/utils";
 import { useScopeController } from "@/lib/keys/controllers";
 import { ownsKeyboard } from "@/lib/keys/dispatcher";
 import { isComposingKey } from "@/lib/keys/overlayKeys";
@@ -201,8 +202,18 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
           onLeave={leave}
         />
       ) : (
-        <div className="grid min-h-0 flex-1 grid-rows-[auto_auto] overflow-y-auto md:grid-cols-2 md:grid-rows-1 md:overflow-hidden">
-          <section aria-label="Conversation" className="min-w-0 md:min-h-0 md:overflow-y-auto">
+        <div
+          className={cn(
+            "grid min-h-0 flex-1 md:grid-cols-2 md:grid-rows-1 md:overflow-hidden",
+            replyOpen
+              ? "grid-rows-[auto_auto] overflow-y-auto"
+              : "grid-rows-[minmax(0,1fr)_auto] overflow-hidden",
+          )}
+        >
+          <section
+            aria-label="Conversation"
+            className={cn("min-w-0 md:min-h-0 md:overflow-y-auto", !replyOpen && "overflow-y-auto")}
+          >
             {current ? (
               <>
                 <div className="px-5 pt-4">
@@ -239,7 +250,11 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
                 </button>
               ) : null}
             </div>
-            <FocusKeys disabled={!current} run={(command) => runPointerCommand("focus", command)} />
+            <FocusKeys
+              disabled={!current}
+              replying={replyOpen}
+              run={(command) => runPointerCommand("focus", command)}
+            />
           </section>
         </div>
       )}
@@ -247,11 +262,15 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
   );
 }
 
+const WITHOUT_A_REPLY: ReadonlySet<string> = new Set(["skip", "done", "snooze"]);
+
 function FocusKeys({
   disabled,
+  replying,
   run,
 }: {
   disabled: boolean;
+  replying: boolean;
   run: (command: "send" | "skip" | "done" | "snooze" | "remind" | "draft") => void;
 }) {
   const keys = [
@@ -262,13 +281,14 @@ function FocusKeys({
     ["remind", "Send, remind if no reply"],
     ["draft", "Draft in your voice"],
   ] as const;
+  const shown = replying ? keys : keys.filter(([command]) => WITHOUT_A_REPLY.has(command));
   return (
     <div
       role="toolbar"
       aria-label="Move through the queue"
       className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-t border-border px-3 py-2"
     >
-      {keys.map(([command, label]) => (
+      {shown.map(([command, label]) => (
         <button
           key={command}
           type="button"

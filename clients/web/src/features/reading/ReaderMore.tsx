@@ -1,6 +1,7 @@
 import {
   BookOpenText,
   FileText,
+  Highlighter,
   MailX,
   MoreHorizontal,
   Shuffle,
@@ -32,6 +33,7 @@ interface ReaderChoice {
 export function ReaderMore({
   original,
   sentTo,
+  onHighlight,
   onOriginal,
   onMarginalia,
   onMove,
@@ -39,6 +41,7 @@ export function ReaderMore({
 }: {
   original: boolean;
   sentTo: boolean;
+  onHighlight: () => void;
   onOriginal: () => void;
   onMarginalia: () => void;
   onMove: () => void;
@@ -46,6 +49,13 @@ export function ReaderMore({
 }) {
   useKeymapVersion();
   const choices: ReaderChoice[] = [
+    {
+      id: "reading.reader-highlight",
+      label: "Highlight the paragraph at the top",
+      icon: Highlighter,
+      run: onHighlight,
+      phoneOnly: true,
+    },
     {
       id: "reading.reader-original",
       label: original ? "Show the cleaned layout" : "Show the sender's layout",

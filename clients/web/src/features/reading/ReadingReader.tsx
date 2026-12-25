@@ -150,7 +150,6 @@ function Reader({ detail }: { detail: ReadingDetail }) {
   const display = useUiPrefs((state) => state.readingDisplay);
   const rootProps = readingRootProps(display, useAppTheme());
   const left = minutesLeft(words, progress, detail.pace_wpm);
-  useEngagement(item.item_key, columnRef, setProgress);
 
   const back = useCallback(
     () =>
@@ -164,6 +163,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
     () => qc.invalidateQueries({ queryKey: [...READING_KEY, "item", item.item_key] }),
     [qc, item.item_key],
   );
+  useEngagement(item.item_key, columnRef, setProgress, refresh);
 
   const openArticle = useCallback(async () => {
     if (!hasArticle) return;
@@ -348,7 +348,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
             />
           ) : null}
           {view === "article" && !article ? null : (
-            <span data-testid="minutes-left" className="type-meta px-2 text-text-3">
+            <span data-testid="minutes-left" className="type-meta px-2 text-text-3 max-sm:hidden">
               {left > 0 ? `${left} min left` : "Read to the end"}
             </span>
           )}
@@ -358,6 +358,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
               label="Read later"
               keys={shownShortcut("reading.reader-later")}
               icon={Bookmark}
+              wordOnPhone
               onClick={() =>
                 void putOnLater(
                   item.item_key,
@@ -371,18 +372,19 @@ function Reader({ detail }: { detail: ReadingDetail }) {
               label="Let go"
               keys={shownShortcut("reading.reader-let-go")}
               icon={Check}
+              wordOnPhone
               onClick={() => {
                 void letGo([item.thread_id], item.title);
                 next();
               }}
             />
-            <ToolButton
-              label="Highlight"
-              keys={shownShortcut("reading.reader-highlight")}
-              icon={Highlighter}
-              onClick={highlight}
-            />
             <span className="contents max-sm:hidden">
+              <ToolButton
+                label="Highlight"
+                keys={shownShortcut("reading.reader-highlight")}
+                icon={Highlighter}
+                onClick={highlight}
+              />
               <ToolButton
                 testId="reader-unsubscribe"
                 label="Unsubscribe"
@@ -394,6 +396,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
             <ReaderMore
               original={original}
               sentTo={Boolean(sentTo)}
+              onHighlight={highlight}
               onOriginal={toggleOriginal}
               onMarginalia={openMarginalia}
               onMove={() =>
@@ -856,6 +859,7 @@ function useEngagement(
   itemKey: string,
   column: React.RefObject<HTMLDivElement | null>,
   onProgress: (progress: number) => void,
+  onOpened: () => void,
 ) {
   const furthest = useRef(0);
   const since = useRef(Date.now());
@@ -872,7 +876,8 @@ function useEngagement(
     };
     let readMs = 0;
     measure();
-    void recordEngagement({ itemKey, opened: true, progress: furthest.current }).catch(
+    void recordEngagement({ itemKey, opened: true, progress: furthest.current }).then(
+      onOpened,
       () => undefined,
     );
     since.current = Date.now();
@@ -904,5 +909,5 @@ function useEngagement(
       document.removeEventListener("visibilitychange", onVisibility);
       report();
     };
-  }, [column, itemKey, onProgress]);
+  }, [column, itemKey, onOpened, onProgress]);
 }

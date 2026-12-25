@@ -15,7 +15,7 @@ import { conversationNotNow } from "@/features/mail-actions/notNow";
 import { ensureThread, targetFromThread } from "@/features/mail-actions/target";
 import { PageEmpty, PageError } from "@/components/PageParts";
 import { MessagesSkeleton } from "@/features/modes/ModeSkeletons";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { withDoneHereHint } from "@/features/hints/doneHereHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
@@ -88,7 +88,7 @@ const PersonPane = lazyNamed(loadPersonPane, "PersonPane");
 
 const MESSAGES_SPLIT_QUERY = "(min-width: 768px)";
 const PEOPLE_PANE_SIZE = {
-  defaultSize: "42%",
+  defaultSize: "50%",
   minSize: "20rem",
   maxSize: "40rem",
 };
@@ -962,12 +962,12 @@ function MessagesBody({
                     onGotItFocus={() => setGotItNeeded(true)}
                     topicsHint={
                       topicsHint.hint ? (
-                        <AnchoredHint hint={topicsHint.hint} onDismiss={topicsHint.dismiss} />
+                        <PageHint hint={topicsHint.hint} onDismiss={topicsHint.dismiss} />
                       ) : undefined
                     }
                     gotItHint={
                       gotItHint.hint ? (
-                        <AnchoredHint hint={gotItHint.hint} onDismiss={gotItHint.dismiss} />
+                        <PageHint hint={gotItHint.hint} onDismiss={gotItHint.dismiss} />
                       ) : undefined
                     }
                     onUndoGotIt={gotIt.undo}

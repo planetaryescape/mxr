@@ -5,7 +5,7 @@ import { useId, useState } from "react";
 
 import { Received } from "@/components/When";
 import { fetchThread } from "@/features/mailbox/api";
-import { MessageBody } from "@/features/thread/MessageBody";
+import { HtmlMessage } from "@/features/thread/HtmlMessage";
 import { joinWrappedLines } from "@/features/thread/wrappedLines";
 import { emailHtmlThemeForSender, useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -214,7 +214,7 @@ function AsSent({
   return (
     <div data-testid="as-sent" className="w-full rounded-md border border-border">
       {body.text_html ? (
-        <MessageBody html={body.text_html} theme={theme} />
+        <HtmlMessage html={body.text_html} theme={theme} />
       ) : (
         <pre className="whitespace-pre-wrap p-3 font-sans text-sm leading-6">
           {body.text_plain ?? ""}

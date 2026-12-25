@@ -22,9 +22,10 @@ import { fetchAccounts } from "@/features/accounts/api";
 import { llmStatusQuery } from "@/features/llm/useLlmStatus";
 import { useNewMessageNotifier } from "@/features/notifications/useNewMessageNotifier";
 import { chimeSettingsQuery } from "@/features/sound/api";
-import { resumeSend } from "@/features/compose/session/resumeSend";
+import { resumeSend, takeOverSends } from "@/features/compose/session/resumeSend";
 import { resumeBulkActions } from "@/features/mail-actions/mailMutations";
 import { resumeUndo } from "@/features/mail-actions/mailUndo";
+import { HINT_PLACE_ID } from "@/features/hints/PageHint";
 import { installSoundFeedback } from "@/features/sound/feedback";
 import { useDesktopBadge, useDesktopMenu } from "@/hooks/useDesktopMenu";
 import { useKeepTypedWhileOpening } from "@/features/compose/typedWhileOpening";
@@ -42,6 +43,8 @@ import { useModals } from "@/state/modalStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { lazyNamed, loader } from "@/lib/lazyNamed";
 import { SelectionSearch } from "@/features/search/SelectionSearch";
+import { loadMessageBody } from "@/features/thread/HtmlMessage";
+import { loadLinkFinder } from "@/features/thread/linkFinder";
 import { afterFirstData } from "@/lib/pageCode";
 import { routeTitleForPath } from "@/lib/routePresentation";
 
@@ -67,6 +70,8 @@ function usePreloadOverlays(): void {
   const queryClient = useQueryClient();
   useEffect(() => {
     const preload = () => {
+      void loadMessageBody();
+      void loadLinkFinder();
       void loadPalette();
       void loadSearchPalette();
       void loadMailDialogs();
@@ -97,6 +102,7 @@ export function AppShell() {
   useEffect(() => resumeUndo(), []);
   useEffect(() => resumeBulkActions(), []);
   useEffect(() => resumeSend(queryClient), [queryClient]);
+  useEffect(() => takeOverSends(queryClient), [queryClient]);
   useEffect(() => installKeyHints(), []);
   const sidebarCollapsed = useUiPrefs((s) => s.sidebarCollapsed);
   const narrow = useMediaQuery(NARROW_SHELL_QUERY);
@@ -265,6 +271,7 @@ export function AppShell() {
                     <ErrorBoundary resetKey={path}>
                       <Outlet />
                     </ErrorBoundary>
+                    <div id={HINT_PLACE_ID} className="shrink-0 px-5 py-2 empty:hidden" />
                   </main>
                   {rightRail ? (
                     <aside className="app-shell-rightrail" aria-label="Context">

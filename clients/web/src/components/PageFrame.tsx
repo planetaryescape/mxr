@@ -118,7 +118,10 @@ export function PageFrame({
         {purpose || (!tabs && freshness) ? (
           <div className="flex items-baseline justify-between gap-4">
             {purpose ? (
-              <p data-testid={purposeTestId} className="type-body line-clamp-2 min-w-0 text-text-2">
+              <p
+                data-testid={purposeTestId}
+                className="type-body line-clamp-3 min-w-0 text-text-2 sm:line-clamp-2"
+              >
                 {purpose}
               </p>
             ) : null}
@@ -137,7 +140,7 @@ export function PageFrame({
         {tabs ? (
           <div className="mt-2 flex h-8 pointer-coarse:h-11 shrink-0 items-end justify-between gap-4">
             <div
-              className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
+              className="min-w-0 flex-1 scroll-fade-x overflow-x-auto [scrollbar-width:none]"
               data-choice-controls
               onKeyDown={(event) => {
                 if (

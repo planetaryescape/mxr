@@ -388,6 +388,7 @@ const PersonRow = memo(function PersonRow({
               nameFrom="list-or-touch"
               keys={shownShortcut("messages.reply")}
               label="reply"
+              className="pointer-coarse:hidden"
               ariaLabel={`Reply to ${row.title}`}
               onClick={() => onReply(row.id)}
             />

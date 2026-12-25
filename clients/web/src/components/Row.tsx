@@ -50,6 +50,9 @@ const WRAP_ROW = {
   phone: "h-(--row-height) max-sm:h-auto max-sm:min-h-(--row-height) max-sm:py-1.5",
 } as const;
 
+const VERBS_OVER =
+  "pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:right-full pointer-fine:pl-6 pointer-fine:[mask-image:linear-gradient(to_right,transparent,black_1.25rem)]";
+
 export const Row = memo(function Row({
   lit,
   via = "key",
@@ -78,6 +81,7 @@ export const Row = memo(function Row({
   const identity = useRowAccountMark(accountId);
   const primaryTone = rowPrimaryTone(unread);
   const wrapping = wrap === "phone" ? "phone" : wrap ? "always" : "never";
+  const over = wrapping === "always";
   const secondaryTone = unread ? "text-text-1" : "text-text-2";
   const text = (
     <>
@@ -129,12 +133,19 @@ export const Row = memo(function Row({
         {leadControl ? lead : null}
         {renderMain ? renderMain(text, MAIN) : <div className={MAIN}>{text}</div>}
         {trail || verbs || time || identity ? (
-          <div className="type-meta flex max-sm:max-w-[60%] shrink-0 items-center text-text-3">
+          <div
+            className={cn(
+              "type-meta flex max-sm:max-w-[60%] shrink-0 items-center text-text-3",
+              over && "relative",
+            )}
+          >
             {trail ? (
               <div
                 className={cn(
                   "flex min-w-0 items-center gap-2.5 max-sm:overflow-hidden",
-                  verbs && "pointer-fine:group-hover/row:hidden group-focus-within/row:hidden",
+                  verbs &&
+                    !over &&
+                    "pointer-fine:group-hover/row:hidden group-focus-within/row:hidden",
                   verbs && lit && "pointer-coarse:hidden",
                   verbs && !verbsOnTouch && "pointer-coarse:@max-xl/list:flex!",
                 )}
@@ -147,6 +158,8 @@ export const Row = memo(function Row({
               <div
                 className={cn(
                   "min-w-0 items-center gap-1 text-text-2 max-sm:overflow-hidden",
+                  over && VERBS_OVER,
+                  over && (lit ? "bg-selection" : "bg-background"),
                   "hidden pointer-fine:group-hover/row:flex group-focus-within/row:flex",
                   lit && "pointer-coarse:flex",
                   !verbsOnTouch && "pointer-coarse:@max-xl/list:hidden!",

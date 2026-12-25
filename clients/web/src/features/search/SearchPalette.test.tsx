@@ -83,7 +83,7 @@ describe("SearchPalette", () => {
   test("a typed search still lists the email that is open", async () => {
     router.params = { threadId: "thread-1" };
     renderWithQueryClient(<SearchPalette />);
-    const input = await screen.findByRole("textbox", { name: "Search mail" });
+    const input = await screen.findByRole("combobox", { name: "Search mail" });
     fireEvent.change(input, { target: { value: "invoice" } });
 
     expect(await screen.findByRole("option", { name: /Subject 1/ })).toBeTruthy();
@@ -91,7 +91,7 @@ describe("SearchPalette", () => {
 
   test("a mouse that rests where the results appear does not choose one", async () => {
     renderWithQueryClient(<SearchPalette />);
-    const input = await screen.findByRole("textbox", { name: "Search mail" });
+    const input = await screen.findByRole("combobox", { name: "Search mail" });
     fireEvent.change(input, { target: { value: "invoice" } });
     const first = await screen.findByRole("option", { name: /Subject 1/ });
 
@@ -105,7 +105,7 @@ describe("SearchPalette", () => {
 
   test("a mouse that moves over a result chooses it", async () => {
     renderWithQueryClient(<SearchPalette />);
-    const input = await screen.findByRole("textbox", { name: "Search mail" });
+    const input = await screen.findByRole("combobox", { name: "Search mail" });
     fireEvent.change(input, { target: { value: "invoice" } });
     const second = await screen.findByRole("option", { name: /Subject 2/ });
 
@@ -117,7 +117,7 @@ describe("SearchPalette", () => {
   test("opens the selected modal result with arrow keys", async () => {
     renderWithQueryClient(<SearchPalette />);
 
-    const input = await screen.findByRole("textbox", { name: "Search mail" });
+    const input = await screen.findByRole("combobox", { name: "Search mail" });
     fireEvent.change(input, { target: { value: "invoice" } });
 
     expect(await screen.findByText("Subject 1")).toBeVisible();

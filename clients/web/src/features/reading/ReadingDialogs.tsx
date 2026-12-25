@@ -14,6 +14,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { commitUnsubscribePreview, unsubscribeAndClearSender } from "@/features/mailbox/api";
+import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
+import type { UndoNotice } from "@/features/mail-actions/undoNotice";
 import { doneModeRequest } from "@/features/modes/modeDone";
 import {
   announceUnsubscribePage,
@@ -29,6 +31,20 @@ import { announceMovedOverlayKey, optionLetter, pressedOverlayKey } from "@/lib/
 import { useKeymapVersion } from "@/state/keymapStore";
 
 const IRREVERSIBLE = "This can't be undone from mxr; you'd resubscribe on their site.";
+
+function announceCleared(message: string | UndoNotice, mutationId: string | null | undefined) {
+  const claim = claimUndo();
+  claim.settle(
+    offerUndo(
+      "archive",
+      message,
+      `unsubscribe-${mutationId}`,
+      mutationId ? (expiresAt, toastId) => performUndo(mutationId, expiresAt, toastId) : null,
+      claim.run,
+      mutationId ?? undefined,
+    ),
+  );
+}
 
 export function ReadingUnsubscribeDialog({
   source,
@@ -69,15 +85,22 @@ export function ReadingUnsubscribeDialog({
         toast.error(`Couldn't unsubscribe from ${source.name}`, { description: result.error });
       } else if (result && page) {
         if (archive && result.archived_count > 0) {
-          toast.success(`Let go of ${plural(result.archived_count, "issue")} from ${source.name}`);
+          announceCleared(
+            `Let go of ${plural(result.archived_count, "issue")} from ${source.name}`,
+            result.mutation_id,
+          );
         }
         announceUnsubscribePage(source.name, page, opened);
-      } else {
-        toast.success(
-          archive && result && result.archived_count > 0
-            ? `Unsubscribed from ${source.name} and let go of ${plural(result.archived_count, "issue")}`
-            : `Unsubscribed from ${source.name}`,
+      } else if (archive && result && result.archived_count > 0) {
+        announceCleared(
+          {
+            title: `Unsubscribed from ${source.name} and let go of ${plural(result.archived_count, "issue")}`,
+            detail: "Undo brings the issues back. You stay unsubscribed.",
+          },
+          result.mutation_id,
         );
+      } else {
+        toast.success(`Unsubscribed from ${source.name}`);
       }
       await refreshReading();
       onClose();

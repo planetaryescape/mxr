@@ -719,11 +719,10 @@ svg.low-tide {
 /*
  * Toasts (D208): a confirmation sits on the overlay surface in the first text
  * tier, with a small status-coloured icon and a quiet Undo; the page's loudest
- * thing is never the thing you just did. Sonner's rich colours stay on for
- * warning and error only, mapped to the theme's solid tone and that tone's
- * foreground (AA in every theme; sonner's own light defaults are 3.1:1), and
- * their Undo inverts the pair so it keeps the same contrast. Success and info
- * take the normal pair, so no filled block. Neutral changes with an undo are
+ * thing is never the thing you just did. Only an error is a filled block, in
+ * the theme's solid tone and that tone's foreground (AA in every theme;
+ * sonner's own light defaults are 3.1:1), and its Undo inverts the pair so it
+ * keeps the same contrast. Success, info and warning take the normal pair. Neutral changes with an undo are
  * info.
  */
 :root [data-sonner-toaster][data-sonner-theme] {
@@ -737,9 +736,9 @@ svg.low-tide {
   --info-bg: var(--normal-bg);
   --info-border: var(--normal-border);
   --info-text: var(--normal-text);
-  --warning-bg: var(--warning);
-  --warning-border: var(--warning);
-  --warning-text: var(--warning-foreground);
+  --warning-bg: var(--normal-bg);
+  --warning-border: var(--normal-border);
+  --warning-text: var(--normal-text);
   --error-bg: var(--destructive);
   --error-border: var(--destructive);
   --error-text: var(--destructive-foreground);
@@ -755,6 +754,9 @@ svg.low-tide {
 :root [data-sonner-toast][data-type="success"] [data-icon] {
   color: var(--success);
 }
+:root [data-sonner-toast][data-type="warning"] [data-icon] {
+  color: var(--warning);
+}
 :root [data-sonner-toast][data-type="info"] [data-icon] {
   color: var(--text-2);
 }
@@ -767,10 +769,6 @@ svg.low-tide {
 }
 :root [data-sonner-toast][data-styled="true"] [data-button]:hover {
   background: var(--accent);
-}
-:root [data-sonner-toast][data-rich-colors="true"][data-type="warning"] [data-button] {
-  background: var(--warning-text);
-  color: var(--warning-bg);
 }
 :root [data-sonner-toast][data-rich-colors="true"][data-type="error"] [data-button] {
   background: var(--error-text);
@@ -913,5 +911,77 @@ html[data-desktop="macos"]:not([data-desktop-fullscreen]) {
 
   & [data-window-size] {
     top: var(--desktop-titlebar-h);
+  }
+}
+
+/*
+ * On a phone a long menu opens as a sheet from the bottom edge. The menu
+ * library sets its place with inline styles, so these need to win over them.
+ */
+@media (max-width: 639px) {
+  [data-radix-popper-content-wrapper]:has(> [data-phone-sheet]) {
+    inset: auto 0 0 !important;
+    min-width: 0 !important;
+    transform: none !important;
+
+    &::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      background-color: var(--scrim);
+    }
+
+    & > [data-phone-sheet] {
+      position: relative;
+      width: 100%;
+      max-height: 80dvh;
+      padding: 0.5rem 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+      border-width: 1px 0 0;
+      border-radius: 0.75rem 0.75rem 0 0;
+      transform-origin: bottom;
+    }
+  }
+}
+
+/*
+ * A strip that scrolls sideways fades at the edge that hides more of it. A
+ * browser without scroll timelines shows the strip without the fade.
+ */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-fade-x {
+  0% {
+    --fade-start: 0px;
+    --fade-end: 2rem;
+  }
+  10%,
+  90% {
+    --fade-start: 2rem;
+    --fade-end: 2rem;
+  }
+  100% {
+    --fade-start: 2rem;
+    --fade-end: 0px;
+  }
+}
+@supports (animation-timeline: scroll(self inline)) {
+  .scroll-fade-x {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--fade-start),
+      black calc(100% - var(--fade-end)),
+      transparent
+    );
+    animation: scroll-fade-x linear both;
+    animation-timeline: scroll(self inline);
   }
 }

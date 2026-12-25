@@ -13,7 +13,7 @@ import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
 import { PageEmpty, PageError } from "@/components/PageParts";
 import { NowSkeleton } from "@/features/modes/ModeSkeletons";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { withDoneHereHint } from "@/features/hints/doneHereHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
@@ -331,9 +331,7 @@ function NowBody({ now }: { now: Now }) {
         : item.kind === "updates" && letGoHint.hint
           ? letGoHint
           : null;
-    return active?.hint ? (
-      <AnchoredHint hint={active.hint} onDismiss={active.dismiss} />
-    ) : undefined;
+    return active?.hint ? <PageHint hint={active.hint} onDismiss={active.dismiss} /> : undefined;
   };
   const rowState = (item: NowItem) => ({
     index: position.get(item.key) ?? 0,

@@ -84,6 +84,7 @@ export const LedgerRow = memo(function LedgerRow({
       aria-current={lit ? "true" : undefined}
       lit={lit}
       via={via}
+      wrap="phone"
       onClick={() => onSelect(record)}
       onDoubleClick={() => onOpen(record)}
       lead={
@@ -102,13 +103,13 @@ export const LedgerRow = memo(function LedgerRow({
       }
       secondary={secondary || undefined}
       trail={
-        <>
+        <span className="flex items-center gap-2.5 max-sm:hidden">
           <ModeMarks modes={otherModes(modes, "archive")} />
           {record.reference ? (
             <span className="hidden max-w-[10rem] truncate @2xl:inline">{record.reference}</span>
           ) : null}
           {record.pdf ? <span>PDF</span> : null}
-        </>
+        </span>
       }
       time={<span className="tabular-nums">{formatShortDate(record.date)}</span>}
       verbs={

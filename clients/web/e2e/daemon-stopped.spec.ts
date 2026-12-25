@@ -93,7 +93,9 @@ test("with the daemon stopped, loaded mail stays readable and keys move; archive
 
     const before = requests.length;
     await page.waitForTimeout(5_000);
-    expect(requests.length - before).toBeLessThanOrEqual(4);
+    const whileStopped = requests.slice(before);
+    expect(await pageWasNotReloaded(page)).toBe(true);
+    expect(whileStopped.length, whileStopped.join("\n")).toBeLessThanOrEqual(4);
 
     await restartDaemon();
     restarted = true;

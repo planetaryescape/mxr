@@ -42,11 +42,6 @@ const UNIT: Record<Scope, string> = {
   attachments: "attachment",
   triage: "result",
 };
-const MODE_PURPOSE: Record<SearchMode, string> = {
-  lexical: "Mail with these words.",
-  hybrid: "Mail with these words, or words that mean the same.",
-  semantic: "Mail that means this, whatever its words.",
-};
 const SEARCH_LENS = { kind: "search" } as const;
 
 export function SearchResultsRoute() {
@@ -202,7 +197,7 @@ export function SearchResultsRoute() {
         preserveSearch
         selectAllLabel="Select all results"
         title={q.trim() || "Search"}
-        purpose={q.trim() ? MODE_PURPOSE[mode] : "Find mail by words or by meaning."}
+        purpose={q.trim() ? undefined : "Find mail by words or by meaning."}
         meta={
           q && results.isSuccess
             ? `${counted}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "message")} read by the assistant` : ""}`

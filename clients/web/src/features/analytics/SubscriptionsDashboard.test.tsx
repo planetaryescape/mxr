@@ -35,16 +35,16 @@ function show(...subscriptions: SubscriptionSummary[]) {
   );
 }
 
-test("mail nobody opened is said once, and each row gives its own numbers", async () => {
+test("mail nobody read is said once, and each row gives its own numbers", async () => {
   show(sender("alpha", 11, 0), sender("beta", 3, 2));
   expect(await screen.findByText("11 emails · News from alpha")).toBeVisible();
-  expect(screen.getByText("3 emails, 2 opened · News from beta")).toBeVisible();
-  expect(screen.getByText("2 senders. You have not opened mail from 1 of them.")).toBeVisible();
+  expect(screen.getByText("3 emails, 2 read · News from beta")).toBeVisible();
+  expect(screen.getByText("2 senders. You have not read mail from 1 of them.")).toBeVisible();
 });
 
-test("a list with no opened mail says so", async () => {
+test("a list with no read mail says so", async () => {
   show(sender("alpha", 1, 0), sender("beta", 3, 0));
   expect(
-    await screen.findByText("2 senders. You have not opened mail from any of them."),
+    await screen.findByText("2 senders. You have not read mail from any of them."),
   ).toBeVisible();
 });

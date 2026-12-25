@@ -14,6 +14,7 @@ import { When } from "@/components/When";
 import { useHoverChoice } from "@/hooks/useHoverChoice";
 import { shownShortcut } from "@/lib/actions/definition";
 import { useKeymapVersion } from "@/state/keymapStore";
+import { formatChord } from "@/lib/keys/chord";
 import { isComposingKey } from "@/lib/keys/composition";
 import { focusActivePane } from "@/lib/keys/focusPane";
 import { runReplaceableQuery } from "@/lib/requestCoordinator";
@@ -70,6 +71,7 @@ export function SearchPalette() {
   const found = suggestions.data?.groups.flatMap((group) => group.rows).slice(0, 8) ?? [];
   const rows =
     selected && query === selected ? found.filter((row) => row.thread_id !== reading) : found;
+  const listed = query.trim().length > 1 && !suggestions.isLoading && rows.length > 0;
   const activeRowId = activeIndex >= 0 ? `search-palette-result-${activeIndex}` : undefined;
 
   useEffect(() => {
@@ -159,7 +161,10 @@ export function SearchPalette() {
             }}
             placeholder="Search your mail"
             aria-label="Search mail"
-            aria-controls="search-palette-results"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={listed}
+            aria-controls={listed ? "search-palette-results" : undefined}
             aria-activedescendant={activeRowId}
             className="h-12 !border-0 bg-transparent px-0 text-sm !outline-none !ring-0 !ring-offset-0 shadow-none focus:outline-none focus-visible:!outline-none focus-visible:!ring-0 focus-visible:!ring-offset-0"
           />
@@ -172,8 +177,13 @@ export function SearchPalette() {
             </div>
           ) : suggestions.isLoading ? (
             <div className="px-3 py-8 text-center type-meta text-text-2">Searching…</div>
-          ) : rows.length > 0 ? (
-            <div id="search-palette-results" className="grid gap-1" role="listbox">
+          ) : listed ? (
+            <div
+              id="search-palette-results"
+              className="grid gap-1"
+              role="listbox"
+              aria-label="Emails found"
+            >
               {rows.map((row, index) => (
                 <button
                   key={row.id}
@@ -219,8 +229,12 @@ export function SearchPalette() {
 
         <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2 type-meta text-text-2">
           <span className="pointer-coarse:hidden">
-            {activeRowId ? "Enter opens this email" : "Enter searches all mail"} · ↑ ↓ choose · Esc
-            close
+            {activeRowId
+              ? "Enter opens this email · "
+              : query.trim()
+                ? "Enter searches all mail · "
+                : null}
+            {listed ? "↑ ↓ choose · " : null}Esc close
           </span>
           <Button
             type="button"
@@ -230,7 +244,9 @@ export function SearchPalette() {
             disabled={!query.trim()}
           >
             Search all mail
-            {allKey ? <KeyChip className="pointer-coarse:hidden">{allKey}</KeyChip> : null}
+            {allKey ? (
+              <KeyChip className="pointer-coarse:hidden">{formatChord(allKey)}</KeyChip>
+            ) : null}
           </Button>
         </div>
       </DialogContent>

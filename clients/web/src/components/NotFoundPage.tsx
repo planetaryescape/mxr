@@ -13,7 +13,7 @@ export function NotFoundPage() {
         body="The link may be from an older version of mxr."
         action={
           <div className="flex gap-2">
-            <Button size="sm" asChild>
+            <Button size="sm" variant="outline" asChild>
               <Link to="/now">Go to Now</Link>
             </Button>
             <Button size="sm" variant="ghost" asChild>

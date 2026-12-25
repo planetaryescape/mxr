@@ -41,7 +41,10 @@ export function Composer({
   };
 
   return (
-    <form onSubmit={submit} className="border border-rule bg-ink-room focus-within:border-signal">
+    <form
+      onSubmit={submit}
+      className="overflow-hidden rounded-md border border-rule bg-ink-room focus-within:border-signal"
+    >
       <textarea
         ref={input}
         aria-label="Message the assistant"

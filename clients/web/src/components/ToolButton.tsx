@@ -25,6 +25,7 @@ export function ToolButton({
   testId,
   hint,
   iconOnly = false,
+  wordOnPhone = false,
   disabled,
 }: {
   icon?: LucideIcon;
@@ -34,6 +35,7 @@ export function ToolButton({
   testId?: string;
   hint?: string;
   iconOnly?: boolean;
+  wordOnPhone?: boolean;
   disabled?: boolean;
 }) {
   return (
@@ -51,7 +53,11 @@ export function ToolButton({
           className={cn(TOOL_BUTTON_CLASS, iconOnly && ICON_ONLY)}
         >
           {Icon ? <Icon aria-hidden className="size-4" strokeWidth={1.75} /> : null}
-          {iconOnly ? null : Icon ? <span className="max-sm:sr-only">{label}</span> : label}
+          {iconOnly ? null : Icon ? (
+            <span className={wordOnPhone ? undefined : "max-sm:sr-only"}>{label}</span>
+          ) : (
+            label
+          )}
         </Button>
       </TooltipTrigger>
       <TooltipContent>{named(hint ?? label, keys)}</TooltipContent>

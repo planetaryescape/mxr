@@ -9,6 +9,8 @@ import {
 } from "@/features/mail-actions/mailQueryInvalidation";
 import { shellKey } from "@/features/mailbox/api";
 import { useDaemonEvents } from "@/hooks/useDaemonEvents";
+import { endFirstReads } from "@/api/firstReads";
+import { daemonEvents } from "@/lib/ws";
 import { readAgainAfterGap } from "@/lib/daemonAvailability";
 import { clearOfflineReadCache } from "@/lib/offlineCache";
 import { useConnectionStore, type SyncProgress } from "@/state/connectionStore";
@@ -16,6 +18,7 @@ import { useLanding } from "@/state/landingStore";
 
 const CLEAR_SYNC_PROGRESS_DELAY_MS = 1_000;
 const SHELL_EVENT_SPREAD_MS = 250;
+const AFTER_FIRST_READS_MS = 1_000;
 const pendingShellInvalidation = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
 
 function invalidateShellSoon(qc: QueryClient): void {
@@ -38,6 +41,17 @@ export function useDaemonEventInvalidation(): void {
     };
     document.addEventListener("visibilitychange", catchUp);
     return () => document.removeEventListener("visibilitychange", catchUp);
+  }, [qc]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = daemonEvents.onStatus((status) => {
+      if (status.state === "connected" && endFirstReads())
+        timer = setTimeout(() => onMailChangedEvent(qc), AFTER_FIRST_READS_MS);
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
   }, [qc]);
   useDaemonEvents(
     useCallback(

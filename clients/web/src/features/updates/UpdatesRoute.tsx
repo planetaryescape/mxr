@@ -16,7 +16,7 @@ import { answerPendingSenderAsk } from "@/features/arrivals/moves";
 import { moveCommands, updateMoveSubject } from "@/features/arrivals/moveSubjects";
 import { useThreadModesMap } from "@/features/modes/membership";
 import { requestRowGists, useGistEpoch } from "@/features/gists/rowGists";
-import { AnchoredHint } from "@/features/hints/AnchoredHint";
+import { PageHint } from "@/features/hints/PageHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide } from "@/features/modes/api";
 import { ModeFrame } from "@/components/ModeFrame";
@@ -236,7 +236,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
         : line.id === firstLine?.id && sourceHint.hint
           ? sourceHint
           : null;
-    return shown?.hint ? <AnchoredHint hint={shown.hint} onDismiss={shown.dismiss} /> : null;
+    return shown?.hint ? <PageHint hint={shown.hint} onDismiss={shown.dismiss} /> : null;
   };
   const { dismiss: dismissSuggestionHint } = suggestionHint;
   const { dismiss: dismissSourceHint } = sourceHint;
@@ -514,7 +514,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
           ) : null}
           {latestCode ? <LatestCode code={latestCode} /> : null}
           {letGoHint.hint ? (
-            <AnchoredHint className="mx-5" hint={letGoHint.hint} onDismiss={dismissLetGoHint} />
+            <PageHint className="mx-5" hint={letGoHint.hint} onDismiss={dismissLetGoHint} />
           ) : null}
 
           {!hasLines ? (

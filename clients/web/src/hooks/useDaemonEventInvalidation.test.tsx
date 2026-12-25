@@ -17,6 +17,19 @@ vi.mock("@/hooks/useDaemonEvents", () => ({
   },
 }));
 
+const live = vi.hoisted(() => ({
+  listeners: new Set<(status: { state: string }) => void>(),
+}));
+vi.mock("@/lib/ws", () => ({
+  daemonEvents: {
+    onStatus: (listener: (status: { state: string }) => void) => {
+      live.listeners.add(listener);
+      listener({ state: "connecting" });
+      return () => live.listeners.delete(listener);
+    },
+  },
+}));
+
 const toastMock = vi.hoisted(() => ({
   error: vi.fn<typeof import("sonner").toast.error>(),
   info: vi.fn<typeof import("sonner").toast.info>(),
@@ -58,6 +71,28 @@ function setup() {
 }
 
 describe("useDaemonEventInvalidation", () => {
+  test("asks once more after answers that came before the live connection", async () => {
+    vi.useFakeTimers();
+    window.mxrFirstReads = new Map();
+    const { invalidates } = setup();
+    const connect = () => live.listeners.forEach((listener) => listener({ state: "connected" }));
+    expect(invalidates(["mailbox"])).toBe(false);
+    connect();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(invalidates(["mailbox"])).toBe(true);
+    expect(window.mxrFirstReads).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  test("does not ask again when no answer came early", async () => {
+    vi.useFakeTimers();
+    const { invalidates } = setup();
+    live.listeners.forEach((listener) => listener({ state: "connected" }));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(invalidates(["mailbox"])).toBe(false);
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     events.handler = undefined;
     toastMock.error.mockClear();

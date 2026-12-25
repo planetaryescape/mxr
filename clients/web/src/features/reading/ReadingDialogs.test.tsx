@@ -121,6 +121,7 @@ describe("ReadingUnsubscribeDialog", () => {
         ...linked.result!,
         status: "open_page",
         archived_count: 12,
+        mutation_id: "let-go",
         preview_token: null,
       },
     });
@@ -133,7 +134,10 @@ describe("ReadingUnsubscribeDialog", () => {
         "Opened the unsubscribe page for Weekly Digest. Finish there.",
       ),
     );
-    expect(toast.success).toHaveBeenCalledWith("Let go of 12 issues from Weekly Digest");
+    expect(toast.info).toHaveBeenCalledWith(
+      "Let go of 12 issues from Weekly Digest",
+      expect.objectContaining({ action: expect.anything() }),
+    );
     expect(toast.error).not.toHaveBeenCalled();
     open.mockRestore();
   });

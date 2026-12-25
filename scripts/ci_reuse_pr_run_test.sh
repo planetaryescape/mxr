@@ -68,7 +68,8 @@ write_jobs() {
 write_runs() {
   printf '%s\n' "$@" | jq -s '{workflow_runs: map({id: ., created_at: (now | todate), referenced_workflows: [
     {path: "other/repo/.github/workflows/shared.yml@main", sha: "othersha"},
-    {path: "example/repo/.github/workflows/part.yml@refs/pull/7/merge", sha: "merge\(.)"}]})}' >"$FAKE/runs"
+    {path: "example/repo/.github/workflows/pinned.yml@v1", sha: "mergepinned", ref: "refs/tags/v1"},
+    {path: "example/repo/.github/workflows/part.yml@merge\(.)", sha: "merge\(.)", ref: "refs/pull/7/merge"}]})}' >"$FAKE/runs"
 }
 light=('success|cargo deny' 'success|Architecture Boundaries' 'success|Adapter Skeleton Example'
   'success|Transport Skeleton Example' 'success|Rust SDK Package' 'success|Format' 'success|Clippy'
@@ -78,7 +79,8 @@ web=('success|TypeScript SDK (mxr-sdk)' 'success|Raycast Typecheck and Tests' 's
 reset_api() {
   rm -f "$FAKE"/*
   jq -n --arg sha "$sha" '[{number: 7, merge_commit_sha: $sha, merged_at: "2026-01-01", head: {sha: "headsha"}}]' >"$FAKE/pulls"
-  jq -n --arg tree "$(git rev-parse "$sha^{tree}")" '{tree: {sha: $tree}}' | tee "$FAKE/commit-merge11" >"$FAKE/commit-merge12"
+  jq -n --arg tree "$(git rev-parse "$sha^{tree}")" '{tree: {sha: $tree}}' |
+    tee "$FAKE/commit-merge11" "$FAKE/commit-mergepinned" >"$FAKE/commit-merge12"
   write_runs 11
   write_jobs 11 "${light[@]}" "${heavy[@]}" "${web[@]}" 'skipped|Web E2E' 'skipped|Classifier Eval (full set)'
 }

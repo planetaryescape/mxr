@@ -101,7 +101,8 @@ read -r number head <<<"$pull"
 
 runs="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=${head}" \
   --jq '.workflow_runs[] | select(.created_at > (now - 86400 | todate)) | .id as $id
-    | .referenced_workflows[] | select(.path | startswith("'"${repo}"'/.github/workflows/")) | "\($id) \(.sha)"')" ||
+    | [.referenced_workflows[] | select((.path | startswith("'"${repo}"'/.github/workflows/"))
+        and ((.ref // "") | test("^refs/pull/[0-9]+/merge$")))][0] | select(. != null) | "\($id) \(.sha)"')" ||
   run_everything "GitHub did not return the pull request's runs"
 
 main_tree="$(git rev-parse "${sha}^{tree}")"

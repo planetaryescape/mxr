@@ -7,6 +7,7 @@ import { plural } from "@/lib/format";
 import { findQuote } from "./context/askQuote";
 import { LINK_MARK_ATTRIBUTE, sameLink } from "./linkHighlight";
 import { normalizeSegments, splitMessageText, type Segment } from "./textSegments";
+import { joinWrappedLines } from "./wrappedLines";
 
 export function MessageText({
   text,
@@ -69,7 +70,13 @@ function SegmentView({
 }) {
   const [open, setOpen] = useState(false);
   if (segment.kind === "text") {
-    return <Paragraphs text={segment.text} highlight={highlight} highlightLink={highlightLink} />;
+    return (
+      <Paragraphs
+        text={plain ? segment.text : joinWrappedLines(segment.text)}
+        highlight={highlight}
+        highlightLink={highlightLink}
+      />
+    );
   }
   const expanded = forceOpen || open;
   const label = segment.kind === "quote" ? `${plural(segment.lines, "quoted line")}` : "Signature";
@@ -99,7 +106,7 @@ function SegmentView({
       }
     >
       <Paragraphs
-        text={plain ? segment.text : stripQuoteMarks(segment.text)}
+        text={plain ? segment.text : joinWrappedLines(stripQuoteMarks(segment.text))}
         highlightLink={highlightLink}
       />
       {!forceOpen ? (

@@ -1,5 +1,6 @@
 import { formatWhen } from "@/lib/format";
 import type { UndoNotice } from "@/features/mail-actions/undoNotice";
+import { findQuote } from "@/features/thread/context/askQuote";
 import { nextAfterRemoval } from "@/lib/listAdvance";
 
 import type { ConversationMessage, MessagesData, MessagesRow, MessagesTopic } from "./api";
@@ -117,7 +118,7 @@ export function letterLead(message: ConversationMessage) {
     return { lead: message.text, hidden: 0 };
   }
   const ask = message.ask_quote;
-  const asked = ask ? blocks.findIndex((block) => block.includes(ask)) : -1;
+  const asked = ask ? blocks.findIndex((block) => findQuote(block, ask) !== null) : -1;
   if (asked >= 0) return { lead: blocks[asked] ?? "", hidden: blocks.length - 1 };
   const first = blocks[0] ?? "";
   const greeting = first.length <= GREETING_MAX_CHARS && first.endsWith(",") && blocks.length > 1;
@@ -135,12 +136,12 @@ export interface TextPart {
 
 export function splitAsk(text: string, ask: string | null | undefined): TextPart[] {
   if (!ask) return [{ at: 0, text, ask: false }];
-  const at = text.indexOf(ask);
-  if (at < 0) return [{ at: 0, text, ask: false }];
+  const range = findQuote(text, ask);
+  if (!range) return [{ at: 0, text, ask: false }];
   return [
-    { at: 0, text: text.slice(0, at), ask: false },
-    { at, text: ask, ask: true },
-    { at: at + ask.length, text: text.slice(at + ask.length), ask: false },
+    { at: 0, text: text.slice(0, range.start), ask: false },
+    { at: range.start, text: text.slice(range.start, range.end), ask: true },
+    { at: range.end, text: text.slice(range.end), ask: false },
   ].filter((part) => part.text.length > 0);
 }
 

@@ -76,6 +76,31 @@ describe("ConversationView", () => {
     expect(latest).not.toHaveTextContent("Read all 3 paragraphs");
   });
 
+  test("a request that the sender's program wrapped is marked as one piece", () => {
+    const wrapped: Conversation = {
+      ...conversation,
+      messages: [
+        {
+          ...conversation.messages[0]!,
+          text: "Thanks for the draft that you sent over this morning. Could you check the new\nprices with legal before Friday? I will send the rest after that.",
+          ask_quote: "Could you check the new\nprices with legal before Friday?",
+          only_quoted: false,
+          layout: "letter",
+          paragraphs: 1,
+        },
+      ],
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ConversationView conversation={wrapped} asSent={null} onToggleAsSent={() => {}} />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByTestId("ask-quote").textContent).toBe(
+      "Could you check the new prices with legal before Friday?",
+    );
+  });
+
   test("a quote-only message says so and offers the message as sent", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>

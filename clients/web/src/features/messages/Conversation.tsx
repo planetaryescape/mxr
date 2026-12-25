@@ -6,6 +6,7 @@ import { useId, useState } from "react";
 import { Received } from "@/components/When";
 import { fetchThread } from "@/features/mailbox/api";
 import { MessageBody } from "@/features/thread/MessageBody";
+import { joinWrappedLines } from "@/features/thread/wrappedLines";
 import { emailHtmlThemeForSender, useUiPrefs } from "@/state/uiPrefsStore";
 
 import { AddressDisclosure } from "./AddressDisclosure";
@@ -68,9 +69,10 @@ function MessageItem({
 }) {
   const [expandedOverride, setExpandedOverride] = useState<boolean | null>(null);
   const bodyId = useId();
-  const { lead, hidden } = letterLead(message);
+  const text = joinWrappedLines(message.text);
+  const { lead, hidden } = letterLead({ ...message, text });
   const expanded = expandedOverride ?? latest;
-  const shown = expanded || hidden === 0 ? message.text : lead;
+  const shown = expanded || hidden === 0 ? text : lead;
   const mine = message.from_me;
   return (
     <li

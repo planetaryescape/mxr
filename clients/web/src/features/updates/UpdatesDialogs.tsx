@@ -24,7 +24,13 @@ import { updateMoveSubject } from "@/features/arrivals/moveSubjects";
 import { cn } from "@/lib/utils";
 
 import { letGoRequest, type UpdateLine, type UpdateSetting } from "./api";
-import { displaySourceName, SETTING_LABEL, SETTINGS } from "./digestView";
+import {
+  displaySourceName,
+  letGoDetail,
+  letGoQuestion,
+  SETTING_LABEL,
+  SETTINGS,
+} from "./digestView";
 import type { LetGoSelection } from "./updatesVerbs";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 
@@ -70,13 +76,13 @@ export function LetGoAllDialog({
       >
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {result ? `${result.line.replace(/\.$/, "")}?` : "Counting what to let go…"}
+            {result ? letGoQuestion(result) : "Counting what to let go…"}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {preview.isError
               ? `Preview failed: ${preview.error.message}`
               : result
-                ? "Mail that arrived after the cut stays. Undo puts it all back."
+                ? letGoDetail(result)
                 : "Checking which emails this covers."}
           </AlertDialogDescription>
         </AlertDialogHeader>

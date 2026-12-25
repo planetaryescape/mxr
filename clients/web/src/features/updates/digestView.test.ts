@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { digestRows, openableLink, trackLabel } from "./digestView";
+import { digestRows, letGoDetail, letGoQuestion, openableLink, trackLabel } from "./digestView";
 import { digestFixture, lineFixture } from "./testing";
 
 describe("the digest's layout", () => {
@@ -58,5 +58,24 @@ describe("a row's facts", () => {
     expect(trackLabel(parcel(-1))).toBeNull();
     expect(trackLabel(parcel(1.5))).toBeNull();
     expect(trackLabel(lineFixture())).toBeNull();
+  });
+});
+
+describe("the question before you let go", () => {
+  const counts = { message_count: 75, source_count: 31, hidden_count: 1, in_todo_count: 3 };
+
+  test("asks about what the page shows, and names the rest below", () => {
+    expect(letGoQuestion(counts)).toBe("Let go of 74 notices from 31 sources?");
+    expect(letGoDetail(counts)).toBe(
+      "1 hidden notice will go too. 3 emails are also in Todos and will stay there. Mail that arrived after this digest stays. Undo puts it all back.",
+    );
+  });
+
+  test("when every notice is hidden, says so once", () => {
+    const hidden = { message_count: 2, source_count: 0, hidden_count: 2, in_todo_count: 0 };
+    expect(letGoQuestion(hidden)).toBe("Let go of 2 hidden notices?");
+    expect(letGoDetail(hidden)).toBe(
+      "Mail that arrived after this digest stays. Undo puts it all back.",
+    );
   });
 });

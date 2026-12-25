@@ -1,6 +1,13 @@
 import { plural } from "@/lib/format";
 
-import type { UpdateLine, UpdateLink, UpdateSection, UpdateSetting, UpdatesDigest } from "./api";
+import type {
+  UpdateLine,
+  UpdateLink,
+  UpdateSection,
+  UpdateSetting,
+  UpdatesDigest,
+  UpdatesLetGo,
+} from "./api";
 
 export const SECTION_TITLE: Record<UpdateSection, string> = {
   needs_a_look: "Needs a look",
@@ -226,4 +233,31 @@ export function trailingItem(line: UpdateLine, shown = line.fact): TrailingItem 
     return { kind: "count", text: plural(line.count, "email") };
   }
   return null;
+}
+
+type LetGoCounts = Pick<
+  UpdatesLetGo,
+  "message_count" | "source_count" | "hidden_count" | "in_todo_count"
+>;
+
+export function letGoQuestion(counts: LetGoCounts): string {
+  const shown = counts.message_count - counts.hidden_count;
+  return shown > 0
+    ? `Let go of ${plural(shown, "notice")} from ${plural(counts.source_count, "source")}?`
+    : `Let go of ${plural(counts.hidden_count, "hidden notice")}?`;
+}
+
+export function letGoDetail(counts: LetGoCounts): string {
+  const { hidden_count: hidden, in_todo_count: inTodos } = counts;
+  return [
+    hidden > 0 && counts.message_count > hidden
+      ? `${plural(hidden, "hidden notice")} will go too.`
+      : "",
+    inTodos > 0
+      ? `${plural(inTodos, "email is", "emails are")} also in Todos and will stay there.`
+      : "",
+    "Mail that arrived after this digest stays. Undo puts it all back.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
+import { inReaderClock } from "@/lib/readerClock";
 
 type Schemas = components["schemas"];
 export type ThreadModes = Schemas["ThreadModesData"];
@@ -58,6 +59,14 @@ export function useThreadModesMap(threadIds: readonly string[]) {
   });
 }
 
+function inReaderTimes(entry: ThreadModes["modes"][number]): ThreadModes["modes"][number] {
+  return {
+    ...entry,
+    reason: inReaderClock(entry.reason, entry.clock_times),
+    also_in: inReaderClock(entry.also_in, entry.clock_times),
+  };
+}
+
 export function otherModes(modes: ThreadModes | null | undefined, here: ModeKind | null) {
-  return modes?.modes.filter((entry) => entry.mode !== here) ?? [];
+  return modes?.modes.filter((entry) => entry.mode !== here).map(inReaderTimes) ?? [];
 }

@@ -8,6 +8,7 @@ import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { Button } from "@/components/ui/button";
 import { openMovePicker } from "@/features/arrivals/moves";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
+import { inReaderClock } from "@/lib/readerClock";
 
 import type { RecordAnswer, RecordAnswerList, RecordData, RecordField } from "./api";
 import { matchSpan, provenanceLine } from "./ledger";
@@ -71,7 +72,8 @@ export const LedgerRow = memo(function LedgerRow({
 }) {
   useKeymapVersion();
   const what = record.title ?? record.kind_label;
-  const secondary = [what, record.stage_line, record.detail_line].filter(Boolean).join(" · ");
+  const detail = record.detail_line && inReaderClock(record.detail_line, record.clock_times);
+  const secondary = [what, record.stage_line, detail].filter(Boolean).join(" · ");
   return (
     <Row
       accountId={record.account_id}
@@ -199,7 +201,9 @@ export function RecordCard({
         {fields.map((field) => (
           <CardLine key={field.field} label={field.label}>
             <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
-              <span className="tabular-nums text-text-1">{field.value}</span>
+              <span className="tabular-nums text-text-1">
+                {inReaderClock(field.value, record.clock_times)}
+              </span>
               {field.field === "reference" || field.field === "amount" ? (
                 <Tip label={withKey("Copy", copyAction(field.field))}>
                   <button

@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 import type { Todo } from "./api";
 import { TodoDetail } from "./TodoDetail";
-import { dueFace, URGENCY_CLASS, type Urgency } from "./todoFacts";
+import { dueFace, URGENCY_CLASS, whenLabel, type Urgency } from "./todoFacts";
 import { rowSecondary, type Band } from "./todoRows";
 import { useTodoHidden } from "./todoVerbs";
 import { useKeymapVersion } from "@/state/keymapStore";
@@ -130,7 +130,7 @@ export const TodoRow = memo(function TodoRow({
           {dueText ? (
             <span
               data-testid="todo-when"
-              title={todo.when_label}
+              title={whenLabel(todo)}
               className={done ? "text-text-3" : URGENCY_CLASS[urgency]}
             >
               {dueText}

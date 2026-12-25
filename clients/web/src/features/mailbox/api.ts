@@ -1,5 +1,6 @@
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
+import { inReaderClock } from "@/lib/readerClock";
 export { downloadAttachment, openAttachment } from "./attachmentTransfer";
 export type { AttachmentActionResult } from "./attachmentTransfer";
 
@@ -487,10 +488,19 @@ function requestUndoMutation(mutationId: string, expiresAt?: number) {
   });
 }
 
-export function fetchSnoozePresets(timeZone: string): Promise<{ presets: SnoozePreset[] }> {
-  return mxr().get("/api/v1/mail/actions/snooze/presets", {
-    params: { query: { time_zone: timeZone } },
-  });
+function presetInReaderClock(preset: SnoozePreset): SnoozePreset {
+  const { description, wakeAt } = preset;
+  const clock = description?.match(/\d{2}:\d{2}$/)?.[0];
+  if (!description || !clock || !wakeAt) return preset;
+  return { ...preset, description: inReaderClock(description, [{ text: clock, at: wakeAt }]) };
+}
+
+export async function fetchSnoozePresets(timeZone: string): Promise<{ presets: SnoozePreset[] }> {
+  const answer: { presets: SnoozePreset[] } = await mxr().get(
+    "/api/v1/mail/actions/snooze/presets",
+    { params: { query: { time_zone: timeZone } } },
+  );
+  return { presets: answer.presets.map(presetInReaderClock) };
 }
 
 export function snoozeMessage(input: { messageId: string; until: string }): Promise<unknown> {

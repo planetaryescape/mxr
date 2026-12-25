@@ -1,7 +1,9 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type Ref } from "react";
 
 import { KeyChip } from "@/components/KeyChip";
+import { formatTime } from "@/lib/format";
 import { isComposingKey } from "@/lib/keys/composition";
+import { inReaderClock } from "@/lib/readerClock";
 import { cn } from "@/lib/utils";
 
 import { describeChoice, type TimeChoice } from "./api";
@@ -193,7 +195,7 @@ export function NaturalTimeInput({
                     : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
               >
-                {choice.label}
+                {inReaderClock(choice.label, [{ text: choice.time_label, at: choice.at }])}
                 <KeyChip className="h-4 px-1">{index + 1}</KeyChip>
               </button>
             );
@@ -232,7 +234,7 @@ function ResolutionLine({
         data-assumed={timeAssumed || undefined}
         className={timeAssumed ? "text-muted-foreground" : "font-medium text-foreground"}
       >
-        {choice.time_label}
+        {formatTime(new Date(choice.at))}
       </span>
       <span className="text-muted-foreground"> · {choice.relative_label}</span>
       {choice.note ? <span className="block text-muted-foreground">{choice.note}</span> : null}

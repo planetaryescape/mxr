@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import type { TodoRunway } from "./api";
@@ -23,6 +23,9 @@ test("a page with an email that might need you never says nothing is here", () =
     {
       thread_id: "thread-1",
       subject: "Can you check this?",
+      sender_name: "Dana Reyes",
+      sender_email: "dana@example.com",
+      date: "2026-01-05T10:00:00Z",
       asks: {
         message_id: "message-1",
         units: [],
@@ -38,6 +41,8 @@ test("a page with an email that might need you never says nothing is here", () =
   expect(screen.getByRole("region", { name: "Might need you" })).toHaveTextContent(
     /^Might need you 1/,
   );
+  fireEvent.click(screen.getByTestId("might-need-you-toggle"));
+  expect(screen.getByText(/^Dana Reyes · /)).toBeVisible();
 });
 
 test("a page with nothing at all says what lands here", () => {

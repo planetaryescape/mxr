@@ -17,6 +17,7 @@ import { useKeymapVersion } from "@/state/keymapStore";
 import type { Todo, TodoField } from "./api";
 import { MicrosoftTodoAction } from "./MicrosoftTodoAction";
 import { PaymentDetails } from "./PaymentDetails";
+import { whenLabel } from "./todoFacts";
 import { fieldLabel, linkLine, orderedFields } from "./todoRows";
 import {
   dueDate,
@@ -144,7 +145,7 @@ export function TodoDetail({
           {todo.due_at ? (
             <time dateTime={todo.due_at}>{dueDate(todo.due_at)}</time>
           ) : (
-            <span className="text-text-2">{todo.when_label || "No date"}</span>
+            <span className="text-text-2">{whenLabel(todo) || "No date"}</span>
           )}
         </Fact>
         {quote && todo.why.includes(quote) ? null : (

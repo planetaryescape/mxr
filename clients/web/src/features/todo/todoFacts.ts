@@ -5,6 +5,7 @@ import {
   formatLongWeekday,
   startOfDay,
 } from "@/lib/format";
+import { inReaderClock } from "@/lib/readerClock";
 import {
   CalendarCheck,
   CircleCheck,
@@ -88,11 +89,15 @@ export function isPastDue(todo: Todo, until: string): boolean {
   return due ? new Date(until).getTime() > new Date(due).getTime() : false;
 }
 
+export function whenLabel(todo: Todo): string {
+  return inReaderClock(todo.when_label, todo.clock_times);
+}
+
 function deadlineFace(todo: Todo, now: Date): DueFace {
   const value = todo.due_at ?? todo.act_by_at;
   if (!value) {
     return todo.when_label && todo.when_label !== "no date"
-      ? { text: todo.when_label, urgency: "later" }
+      ? { text: whenLabel(todo), urgency: "later" }
       : { text: "", urgency: "none" };
   }
   const due = new Date(value);

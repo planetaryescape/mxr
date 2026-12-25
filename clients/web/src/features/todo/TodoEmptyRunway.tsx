@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { openMovePicker } from "@/features/arrivals/moves";
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
+import { formatReceived } from "@/lib/format";
 import type { TodoRunway } from "./api";
 
 type UncertaintyProps = {
@@ -43,6 +44,12 @@ export function TodoUncertainty({ items, onOpenSource }: UncertaintyProps) {
               >
                 {item.subject || "Open the source email"}
               </button>
+              {item.sender_name || item.sender_email ? (
+                <p className="type-meta text-text-2">
+                  {item.sender_name || item.sender_email}
+                  {item.date ? <> · {formatReceived(item.date)}</> : null}
+                </p>
+              ) : null}
               {item.asks.units
                 .filter((unit) => unit.answer === "not_sure")
                 .map((unit) => (

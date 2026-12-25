@@ -169,7 +169,7 @@ export function formatRelative(value: string | Date | null | undefined, now = ne
   for (const [unit, size] of units) {
     if (Math.abs(seconds) >= size) return rtf.format(Math.round(seconds / size), unit);
   }
-  return "just now";
+  return seconds > 5 ? "in less than a minute" : "just now";
 }
 
 export interface ParsedAddress {

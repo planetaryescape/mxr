@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useParams } from "@tanstack/react-router";
 import { Mail, Search } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -58,7 +58,10 @@ export function SearchPalette() {
     staleTime: 15_000,
   });
 
-  const rows = suggestions.data?.groups.flatMap((group) => group.rows).slice(0, 8) ?? [];
+  const reading = useParams({ strict: false, select: (params) => params.threadId });
+  const found = suggestions.data?.groups.flatMap((group) => group.rows).slice(0, 8) ?? [];
+  const rows =
+    selected && query === selected ? found.filter((row) => row.thread_id !== reading) : found;
   const activeRowId = activeIndex >= 0 ? `search-palette-result-${activeIndex}` : undefined;
 
   useEffect(() => {
@@ -197,7 +200,9 @@ export function SearchPalette() {
             <div className="px-3 py-8 text-center type-meta text-text-2">
               {daemonDown
                 ? "mxr isn't running. Your search works again when it is back."
-                : "No match yet. Press Enter to search all your mail."}
+                : found.length > 0
+                  ? "Only the email you are reading has this text."
+                  : "No match yet. Press Enter to search all your mail."}
             </div>
           )}
         </div>

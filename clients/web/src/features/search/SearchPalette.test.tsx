@@ -11,6 +11,7 @@ import { useModals } from "@/state/modalStore";
 
 const router = vi.hoisted(() => ({
   navigate: vi.fn<(options: unknown) => Promise<void>>(),
+  params: {} as { threadId?: string },
 }));
 
 const api = vi.hoisted(() => ({
@@ -19,6 +20,8 @@ const api = vi.hoisted(() => ({
 
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => router.navigate,
+  useParams: ({ select }: { select: (params: { threadId?: string }) => unknown }) =>
+    select(router.params),
 }));
 
 vi.mock("@/features/search/api", () => ({
@@ -64,7 +67,26 @@ describe("SearchPalette", () => {
 
   afterEach(() => {
     vi.clearAllMocks();
-    useModals.setState({ searchPaletteOpen: false });
+    useModals.setState({ searchPaletteOpen: false, searchPaletteText: null });
+    router.params = {};
+  });
+
+  test("a search for selected text leaves out the email it was selected in", async () => {
+    router.params = { threadId: "thread-1" };
+    useModals.getState().openSearchPalette("invoice");
+    renderWithQueryClient(<SearchPalette />);
+
+    expect(await screen.findByRole("option", { name: /Subject 2/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /Subject 1/ })).toBeNull();
+  });
+
+  test("a typed search still lists the email that is open", async () => {
+    router.params = { threadId: "thread-1" };
+    renderWithQueryClient(<SearchPalette />);
+    const input = await screen.findByRole("textbox", { name: "Search mail" });
+    fireEvent.change(input, { target: { value: "invoice" } });
+
+    expect(await screen.findByRole("option", { name: /Subject 1/ })).toBeTruthy();
   });
 
   test("opens the selected modal result with arrow keys", async () => {

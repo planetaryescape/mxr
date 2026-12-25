@@ -1,5 +1,6 @@
-use super::{reindex_waiting, sync_now};
+use super::{reassert_waiting, reindex_waiting, sync_now};
 use crate::handler::folder_copy::copy_in;
+use crate::handler::mailbox::keep_stored_sent_flag;
 use crate::handler::provider_call::{is_gone, PROVIDER_MUTATION_TIMEOUT};
 use crate::handler::LabelRefs;
 use crate::state::AppState;
@@ -138,6 +139,9 @@ pub(super) async fn send_rows(
     if changed_here {
         reindex_waiting(state).await;
     }
+    if provider.mutates_labels_in_place() {
+        show_what_the_server_has(state, provider, &ended).await;
+    }
     tell(state, &refused, |what| {
         format!("the mail server did not take {what}, so your mail shows what the server has")
     });
@@ -148,6 +152,54 @@ pub(super) async fn send_rows(
         )
     });
     Ok(stopped)
+}
+
+async fn show_what_the_server_has(
+    state: &AppState,
+    provider: &dyn MailSyncProvider,
+    ended: &[(QueuedPush, PushEnd)],
+) {
+    let refused: Vec<&QueuedPush> = ended
+        .iter()
+        .filter(|(_, end)| matches!(end, PushEnd::Refused { .. }))
+        .map(|(queued, _)| queued)
+        .collect();
+    for queued in &refused {
+        if let Err(error) = read_again(state, provider, &queued.push).await {
+            tracing::warn!(message_id = %queued.push.message_id, %error,
+                "could not read a message again after the mail server refused a change to it");
+            break;
+        }
+    }
+    if !refused.is_empty() {
+        reassert_waiting(state, provider).await;
+    }
+}
+
+async fn read_again(
+    state: &AppState,
+    provider: &dyn MailSyncProvider,
+    push: &ProviderPush,
+) -> Result<(), MxrError> {
+    let stored = state
+        .store
+        .get_envelope(&push.message_id)
+        .await
+        .map_err(|error| MxrError::Store(error.to_string()))?;
+    let Some(stored) = stored else {
+        return Ok(());
+    };
+    let fetched = tokio::time::timeout(
+        PROVIDER_MUTATION_TIMEOUT,
+        provider.fetch_message(&stored.provider_id),
+    )
+    .await
+    .map_err(|_| MxrError::Provider("no answer".into()))??;
+    let Some(mut fetched) = fetched.filter(|fetched| fetched.envelope.id == stored.id) else {
+        return Ok(());
+    };
+    keep_stored_sent_flag(&mut fetched.envelope, &stored);
+    state.sync_engine.persist_synced_message(&fetched).await
 }
 
 async fn attempt(

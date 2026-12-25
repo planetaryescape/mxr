@@ -2799,7 +2799,7 @@ async fn select_message(
         return Ok(());
     };
     let there = session
-        .uid_fetch(uid_str, "(UID RFC822.SIZE BODY.PEEK[HEADER])")
+        .uid_fetch(uid_str, "(UID INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER])")
         .await
         .map_err(mxr_core::error::MxrError::from)?;
     if there
@@ -5561,11 +5561,18 @@ mod tests {
             size: Some(size),
             ..uid_only(42)
         };
-        let nameless = |size: u32| FetchedMessage {
-            header: Some(b"\r\n".to_vec()),
+        let described = |from: &str, subject: &str, day: u32, size: u32| FetchedMessage {
+            header: Some(
+                format!(
+                    "From: {from}\r\nSubject: {subject}\r\n\
+                     Date: Mon, {day} Jan 2024 12:00:00 +0000\r\n\r\n"
+                )
+                .into_bytes(),
+            ),
             size: Some(size),
             ..uid_only(42)
         };
+        let nameless = |size: u32| described("maya@example.com", "Invoice", 1, size);
         for (stored_name, on_server, still_there) in [
             (
                 Some("<Invoice@example.com>"),
@@ -5581,6 +5588,21 @@ mod tests {
             (Some("<Invoice@example.com>"), vec![], false),
             (None, vec![nameless(70)], true),
             (None, vec![nameless(71)], false),
+            (
+                None,
+                vec![described("maya@example.com", "Holiday", 1, 70)],
+                false,
+            ),
+            (
+                None,
+                vec![described("maya@example.com", "Invoice", 2, 70)],
+                false,
+            ),
+            (
+                None,
+                vec![described("noor@example.com", "Invoice", 1, 70)],
+                false,
+            ),
             (None, vec![named("<holiday@example.com>", 70)], false),
         ] {
             let mut message = parse::imap_fetch_to_synced_message(

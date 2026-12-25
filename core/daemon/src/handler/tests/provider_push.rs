@@ -414,9 +414,12 @@ async fn a_folder_backed_account_moves_the_message_when_the_server_does() {
     assert!(!in_inbox(&copies[0]), "{copies:?}");
 }
 
-async fn archive(fx: &Fixture, message: &Envelope) -> mxr_protocol::ArchiveOperationData {
+pub(super) async fn review_and_archive(
+    state: &Arc<AppState>,
+    message_id: &mxr_core::MessageId,
+) -> mxr_protocol::ArchiveOperationData {
     let ResponseData::ArchiveWorkspace { workspace } =
-        crate::handler::archive_recovery::workspace(&fx.state)
+        crate::handler::archive_recovery::workspace(state)
             .await
             .unwrap()
     else {
@@ -428,17 +431,17 @@ async fn archive(fx: &Fixture, message: &Envelope) -> mxr_protocol::ArchiveOpera
         operation_id: uuid::Uuid::now_v7().to_string(),
     };
     let mutation = MutationCommand::Archive {
-        message_ids: vec![message.id.clone()],
+        message_ids: vec![message_id.clone()],
     };
     let ResponseData::ArchiveOperation { operation } =
-        crate::handler::archive_recovery::preview(&fx.state, &identity, &mutation)
+        crate::handler::archive_recovery::preview(state, &identity, &mutation)
             .await
             .unwrap()
     else {
         panic!("a review");
     };
     crate::handler::archive_recovery::submit(
-        fx.state.clone(),
+        state.clone(),
         mxr_protocol::ClientKind::Cli,
         &identity,
         &operation.review_id,
@@ -449,7 +452,7 @@ async fn archive(fx: &Fixture, message: &Envelope) -> mxr_protocol::ArchiveOpera
     tokio::time::timeout(WAIT, async {
         loop {
             let ResponseData::ArchiveOperation { operation } =
-                crate::handler::archive_recovery::get(&fx.state, &identity)
+                crate::handler::archive_recovery::get(state, &identity)
                     .await
                     .unwrap()
             else {
@@ -473,7 +476,7 @@ async fn archive_after_an_undo_stays_archived_on_the_mail_server() {
     undo(&fx, &run).await;
     assert_eq!(waiting(&fx).await, 1, "the undo has not been sent");
 
-    let outcome = archive(&fx, &notices[0]).await;
+    let outcome = review_and_archive(&fx.state, &notices[0].id).await;
     assert_eq!(
         outcome.items[0].state,
         mxr_protocol::ArchiveItemStateData::Completed
@@ -485,4 +488,92 @@ async fn archive_after_an_undo_stays_archived_on_the_mail_server() {
             if removed == &["INBOX".to_string()]
     ));
     assert!(!in_inbox(&stored(&fx, &notices[0].id).await));
+}
+
+async fn done_since(fx: &Fixture, mail: &[Envelope]) -> Vec<bool> {
+    let marks = fx.state.store.mode_done_marks(&fx.account, "messages");
+    let marks = marks.await.unwrap();
+    mail.iter()
+        .map(|message| marks.contains_key(&message.thread_id))
+        .collect()
+}
+
+#[tokio::test]
+async fn an_undo_takes_the_done_off_only_the_mail_that_came_back() {
+    undo_part_of_a_done(Fixture::new().await).await;
+}
+
+#[tokio::test]
+async fn an_undo_in_groups_takes_the_done_off_only_the_mail_that_came_back() {
+    let fx = Fixture::new().await;
+    fx.fake.group_label_changes(1000);
+    undo_part_of_a_done(fx).await;
+}
+
+async fn undo_part_of_a_done(fx: Fixture) {
+    let mail = notices(&fx, 3).await;
+    fx.state
+        .store
+        .set_message_labels(&mail[2].id, &[], EventSource::User)
+        .await
+        .unwrap();
+    let ResponseData::MutationResult { result } = request(
+        &fx,
+        Request::Mutation {
+            mutation: MutationCommand::Trash {
+                message_ids: mail.iter().map(|message| message.id.clone()).collect(),
+            },
+            client_correlation_id: None,
+        },
+    )
+    .await
+    else {
+        panic!("expected a mutation result");
+    };
+    let marks: Vec<_> = mail
+        .iter()
+        .map(|message| mxr_store::ModeDoneMark {
+            account_id: message.account_id.clone(),
+            thread_id: message.thread_id.clone(),
+            mode: "messages".into(),
+            through: mxr_store::DeskDismissal {
+                through_date: message.date.timestamp(),
+                through_id: *message.id.as_uuid(),
+                through_count: 1,
+                covered: None,
+            },
+        })
+        .collect();
+    fx.state.store.mark_mode_done(&marks).await.unwrap();
+    let undo = Request::UndoMutation {
+        mutation_id: result.mutation_id.expect("an undo id"),
+    };
+    let ask = |payload| {
+        let message = IpcMessage {
+            expected_workspace: None,
+            id: 1,
+            source: ::mxr_protocol::ClientKind::default(),
+            payload: IpcPayload::Request(payload),
+        };
+        let state = fx.state.clone();
+        async move { handle_request(&state, &message).await.payload }
+    };
+
+    fx.fake.fail_mutations_of(Some(&mail[1].provider_id));
+    let partly = ask(undo.clone()).await;
+    let IpcPayload::Response(Response::Error { message, .. }) = partly else {
+        panic!("one message was refused: {partly:?}");
+    };
+    assert!(
+        message.contains("restored 2, 1 failed and can be retried"),
+        "{message}"
+    );
+    assert_eq!(done_since(&fx, &mail).await, [false, true, true]);
+
+    fx.fake.fail_mutations_of(None);
+    let IpcPayload::Response(Response::Ok { .. }) = ask(undo).await else {
+        panic!("the rest should come back");
+    };
+    assert!(in_inbox(&stored(&fx, &mail[1].id).await));
+    assert_eq!(done_since(&fx, &mail).await, [false, false, true]);
 }

@@ -5,10 +5,25 @@ use crate::state::AppState;
 use mxr_core::{AccountId, Envelope, Label, MessageFlags, MessageId};
 use mxr_store::{UndoEntrySnapshot, UndoableMutationKind};
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
 pub(super) enum SnapshotError {
     Irreversible(String),
     Other(String),
+}
+
+pub(super) struct Attempt {
+    pub outcome: Result<(), SnapshotError>,
+    pub to_inbox: bool,
+}
+
+impl Attempt {
+    fn failed(snapshot: &UndoEntrySnapshot, message: &str) -> Self {
+        Self {
+            outcome: Err(SnapshotError::Other(message.to_string())),
+            to_inbox: snapshot.was_going_to_inbox,
+        }
+    }
 }
 
 pub(super) async fn restore_snapshot(
@@ -17,6 +32,27 @@ pub(super) async fn restore_snapshot(
     provider_guard: &tokio::sync::OwnedMutexGuard<()>,
     kind: UndoableMutationKind,
     snapshot: &UndoEntrySnapshot,
+) -> Attempt {
+    let mut to_inbox = snapshot.was_going_to_inbox;
+    let outcome = restore(
+        state,
+        provider,
+        provider_guard,
+        kind,
+        snapshot,
+        &mut to_inbox,
+    )
+    .await;
+    Attempt { outcome, to_inbox }
+}
+
+async fn restore(
+    state: &AppState,
+    provider: &dyn mxr_core::MailSyncProvider,
+    provider_guard: &tokio::sync::OwnedMutexGuard<()>,
+    kind: UndoableMutationKind,
+    snapshot: &UndoEntrySnapshot,
+    to_inbox: &mut bool,
 ) -> Result<(), SnapshotError> {
     super::provider_push::settle(state, provider, provider_guard, &snapshot.message_id)
         .await
@@ -30,28 +66,16 @@ pub(super) async fn restore_snapshot(
 
     let undo_mutation_id = uuid::Uuid::now_v7().to_string();
 
-    if kind == UndoableMutationKind::Star {
-        restore_flag(
-            state,
-            provider,
-            &undo_mutation_id,
-            snapshot,
-            &current.provider_id,
-            current.flags,
-            mxr_core::MessageFlags::STARRED,
-        )
-        .await?;
-        return Ok(());
-    }
-
     let labels = state
         .store
         .list_labels_by_account(&snapshot.account_id)
         .await
         .map_err(|e| SnapshotError::Other(e.to_string()))?;
     let inbox = inbox_provider_id(&labels);
-    let (mut to_add, to_remove) = label_changes(kind, snapshot, &current, &inbox);
-    if provider.mutates_labels_in_place() {
+    *to_inbox |= goes_back_to_inbox(kind, snapshot, &current, &inbox);
+    let in_place = provider.mutates_labels_in_place();
+    let (mut to_add, to_remove) = label_changes(kind, snapshot, &current, &inbox, in_place);
+    if in_place {
         name_archive_too(&mut to_add, snapshot, &labels, &inbox);
     }
 
@@ -98,29 +122,111 @@ pub(super) async fn restore_snapshot(
             .map_err(SnapshotError::Other)?;
     }
 
-    if restores_read(kind) {
-        let refreshed = state
-            .store
-            .get_envelope(&snapshot.message_id)
-            .await
-            .map_err(|e| SnapshotError::Other(e.to_string()))?;
-        let (flag_provider_id, flag_current_flags) = match refreshed {
-            Some(env) => (env.provider_id, env.flags),
-            None => (current.provider_id.clone(), current.flags),
-        };
-        restore_flag(
-            state,
-            provider,
-            &undo_mutation_id,
-            snapshot,
-            &flag_provider_id,
-            flag_current_flags,
-            mxr_core::MessageFlags::READ,
-        )
-        .await?;
+    let flags = flags_to_restore(kind, snapshot);
+    if flags.is_empty() {
+        return Ok(());
+    }
+    let refreshed = state
+        .store
+        .get_envelope(&snapshot.message_id)
+        .await
+        .map_err(|e| SnapshotError::Other(e.to_string()))?;
+    let (flag_provider_id, flag_current_flags) = match refreshed {
+        Some(env) => (env.provider_id, env.flags),
+        None => (current.provider_id.clone(), current.flags),
+    };
+    for flag in [MessageFlags::READ, MessageFlags::STARRED] {
+        if flags.contains(flag) {
+            restore_flag(
+                state,
+                provider,
+                &undo_mutation_id,
+                snapshot,
+                &flag_provider_id,
+                flag_current_flags,
+                flag,
+            )
+            .await?;
+        }
     }
 
     Ok(())
+}
+
+fn goes_back_to_inbox(
+    kind: UndoableMutationKind,
+    snapshot: &UndoEntrySnapshot,
+    current: &Envelope,
+    inbox: &str,
+) -> bool {
+    let named = |labels: &[String]| labels.iter().any(|label| label == inbox);
+    moves_mail(kind)
+        && named(&snapshot.prior_label_provider_ids)
+        && !named(&current.label_provider_ids)
+}
+
+const fn moves_mail(kind: UndoableMutationKind) -> bool {
+    !matches!(
+        kind,
+        UndoableMutationKind::Star | UndoableMutationKind::SetRead
+    )
+}
+
+fn flags_to_restore(kind: UndoableMutationKind, snapshot: &UndoEntrySnapshot) -> MessageFlags {
+    let named = MessageFlags::from_bits_truncate(snapshot.flags_named_as_labels);
+    named
+        | match kind {
+            UndoableMutationKind::Star => MessageFlags::STARRED,
+            UndoableMutationKind::SetRead
+            | UndoableMutationKind::ReadAndArchive
+            | UndoableMutationKind::DeskDone
+            | UndoableMutationKind::ModeDone => MessageFlags::READ,
+            UndoableMutationKind::Archive
+            | UndoableMutationKind::Trash
+            | UndoableMutationKind::Spam
+            | UndoableMutationKind::Labels
+            | UndoableMutationKind::Deferral
+            | UndoableMutationKind::Highlight => MessageFlags::empty(),
+        }
+}
+
+pub(super) fn repeats_a_flag(label: &str) -> bool {
+    matches!(label, "UNREAD" | "STARRED")
+}
+
+fn label_changes(
+    kind: UndoableMutationKind,
+    snapshot: &UndoEntrySnapshot,
+    current: &Envelope,
+    inbox: &str,
+    in_place: bool,
+) -> (Vec<String>, Vec<String>) {
+    if !moves_mail(kind) {
+        return (Vec::new(), Vec::new());
+    }
+    let missing_from = |labels: &[String], others: &[String]| -> Vec<String> {
+        let mut missing: Vec<String> = labels
+            .iter()
+            .filter(|label| !others.contains(label))
+            .cloned()
+            .collect();
+        missing.sort_unstable();
+        missing.dedup();
+        missing
+    };
+    let prior = &snapshot.prior_label_provider_ids;
+    let mut to_add = missing_from(prior, &current.label_provider_ids);
+    let mut to_remove = missing_from(&current.label_provider_ids, prior);
+    if snapshot.uncertain {
+        let (may_remove, may_add) = uncertain_label_changes(kind, prior, inbox);
+        to_add.extend(missing_from(&may_remove, &to_add));
+        to_remove.extend(missing_from(&may_add, &to_remove));
+    }
+    if in_place {
+        to_add.retain(|label| !repeats_a_flag(label));
+        to_remove.retain(|label| !repeats_a_flag(label));
+    }
+    (to_add, to_remove)
 }
 
 async fn restore_flag(
@@ -185,31 +291,67 @@ async fn restore_flag(
     stored.map_err(|e| SnapshotError::Other(e.to_string()))
 }
 
-/// Restores the messages of one account, in groups when the provider has a
-/// grouped call. Answers one result for each snapshot, in order.
 pub(super) async fn restore_account(
     state: &AppState,
     provider: &dyn mxr_core::MailSyncProvider,
     account_id: &AccountId,
     kind: UndoableMutationKind,
     snapshots: &[&UndoEntrySnapshot],
-) -> Vec<Result<(), SnapshotError>> {
-    let mut results = Vec::with_capacity(snapshots.len());
+    done_given: Option<&RangeInclusive<i64>>,
+) -> Vec<Attempt> {
     if snapshots.len() > 1 {
         match LabelGroup::open(state, provider, account_id, LabelRefs::IdsOrNames).await {
-            Ok(Some(group)) => return restore_in_groups(&group, account_id, kind, snapshots).await,
+            Ok(Some(group)) => {
+                return restore_in_groups(&group, account_id, kind, snapshots, done_given).await
+            }
             Ok(None) => {}
             Err(error) => {
-                let failed = |_: &&UndoEntrySnapshot| Err(SnapshotError::Other(error.to_string()));
-                return snapshots.iter().map(failed).collect();
+                let message = error.to_string();
+                return snapshots
+                    .iter()
+                    .map(|snapshot| Attempt::failed(snapshot, &message))
+                    .collect();
             }
         }
     }
+    let mut attempts = Vec::with_capacity(snapshots.len());
     for snapshot in snapshots {
         let guard = state.acquire_provider_operation(account_id).await;
-        results.push(restore_snapshot(state, provider, &guard, kind, snapshot).await);
+        let attempt = restore_snapshot(state, provider, &guard, kind, snapshot).await;
+        lift_done(
+            state,
+            done_given,
+            &[*snapshot],
+            std::slice::from_ref(&attempt),
+        )
+        .await;
+        attempts.push(attempt);
     }
-    results
+    attempts
+}
+
+async fn lift_done(
+    state: &AppState,
+    done_given: Option<&RangeInclusive<i64>>,
+    snapshots: &[&UndoEntrySnapshot],
+    attempts: &[Attempt],
+) {
+    let Some(given) = done_given else {
+        return;
+    };
+    let back: Vec<MessageId> = snapshots
+        .iter()
+        .zip(attempts)
+        .filter(|(_, attempt)| attempt.to_inbox && attempt.outcome.is_ok())
+        .map(|(snapshot, _)| snapshot.message_id.clone())
+        .collect();
+    if let Err(error) = state
+        .store
+        .lift_done_marks(&back, *given.start(), *given.end())
+        .await
+    {
+        tracing::warn!(%error, "undo: mail that went back to the Inbox may still show as done");
+    }
 }
 
 async fn restore_in_groups(
@@ -217,38 +359,37 @@ async fn restore_in_groups(
     account_id: &AccountId,
     kind: UndoableMutationKind,
     snapshots: &[&UndoEntrySnapshot],
-) -> Vec<Result<(), SnapshotError>> {
-    let mut results = Vec::with_capacity(snapshots.len());
+    done_given: Option<&RangeInclusive<i64>>,
+) -> Vec<Attempt> {
+    let mut attempts = Vec::with_capacity(snapshots.len());
     let mut rate_limited: Option<String> = None;
     for chunk in snapshots.chunks(group.size) {
+        let failed = |message: &str| -> Vec<Attempt> {
+            chunk
+                .iter()
+                .map(|snapshot| Attempt::failed(snapshot, message))
+                .collect()
+        };
         if let Some(message) = &rate_limited {
-            results.extend(
-                chunk
-                    .iter()
-                    .map(|_| Err(SnapshotError::Other(message.clone()))),
-            );
+            attempts.extend(failed(message));
             continue;
         }
-        match restore_group(group, account_id, kind, chunk).await {
+        match restore_group(group, account_id, kind, chunk, done_given).await {
             Ok(restored) => {
-                results.extend(restored.results);
+                attempts.extend(restored.attempts);
                 rate_limited = restored.rate_limited;
             }
-            Err(error) => results.extend(
-                chunk
-                    .iter()
-                    .map(|_| Err(SnapshotError::Other(error.to_string()))),
-            ),
+            Err(error) => attempts.extend(failed(&error.to_string())),
         }
     }
     if let Err(error) = group.state.store.recalculate_label_counts(account_id).await {
         tracing::warn!(%error, %account_id, "undo could not refresh label counts");
     }
-    results
+    attempts
 }
 
 struct GroupRestored {
-    results: Vec<Result<(), SnapshotError>>,
+    attempts: Vec<Attempt>,
     rate_limited: Option<String>,
 }
 
@@ -257,6 +398,7 @@ async fn restore_group(
     account_id: &AccountId,
     kind: UndoableMutationKind,
     snapshots: &[&UndoEntrySnapshot],
+    done_given: Option<&RangeInclusive<i64>>,
 ) -> Result<GroupRestored, sqlx::Error> {
     let guard = group.state.acquire_provider_operation(account_id).await;
     let ids: Vec<MessageId> = snapshots
@@ -265,24 +407,27 @@ async fn restore_group(
         .collect();
     let ready = group.ready(&guard, &ids).await?;
     let inbox = inbox_provider_id(&group.labels);
-    let mut results: Vec<Result<(), SnapshotError>> = Vec::with_capacity(snapshots.len());
+    let mut attempts: Vec<Attempt> = Vec::with_capacity(snapshots.len());
     let mut by_edit: HashMap<GroupEdit, Vec<(usize, &Envelope)>> = HashMap::new();
     for (index, (snapshot, ready)) in snapshots.iter().zip(&ready).enumerate() {
-        results.push(match ready {
+        let mut to_inbox = snapshot.was_going_to_inbox;
+        let outcome = match ready {
             Ok(current) => {
+                to_inbox |= goes_back_to_inbox(kind, snapshot, current, &inbox);
                 let edit = reverse_edit(kind, snapshot, current, &group.labels, &inbox);
                 by_edit.entry(edit).or_default().push((index, current));
                 Ok(())
             }
             Err(NotReady::Missing) => Err(missing(snapshot)),
             Err(NotReady::HeldBack(reason)) => Err(SnapshotError::Other(reason.clone())),
-        });
+        };
+        attempts.push(Attempt { outcome, to_inbox });
     }
     let mut rate_limited: Option<String> = None;
     for (edit, messages) in by_edit {
         if let Some(message) = &rate_limited {
             for (index, _) in messages {
-                results[index] = Err(SnapshotError::Other(message.clone()));
+                attempts[index].outcome = Err(SnapshotError::Other(message.clone()));
             }
             continue;
         }
@@ -296,11 +441,12 @@ async fn restore_group(
             if let Err(GroupError::RateLimited { message, .. }) = &answer {
                 rate_limited = Some(message.clone());
             }
-            results[index] = answer.map_err(classify_group_error);
+            attempts[index].outcome = answer.map_err(classify_group_error);
         }
     }
+    lift_done(group.state, done_given, snapshots, &attempts).await;
     Ok(GroupRestored {
-        results,
+        attempts,
         rate_limited,
     })
 }
@@ -312,21 +458,20 @@ fn reverse_edit(
     labels: &[Label],
     inbox: &str,
 ) -> GroupEdit {
-    if kind == UndoableMutationKind::Star {
-        return GroupEdit {
-            starred: flag_change(snapshot, current.flags, MessageFlags::STARRED),
-            ..GroupEdit::default()
-        };
-    }
-    let (mut add, remove) = label_changes(kind, snapshot, current, inbox);
+    let (mut add, remove) = label_changes(kind, snapshot, current, inbox, true);
     name_archive_too(&mut add, snapshot, labels, inbox);
+    let flags = flags_to_restore(kind, snapshot);
+    let restored = |flag| {
+        flags
+            .contains(flag)
+            .then(|| flag_change(snapshot, current.flags, flag))
+            .flatten()
+    };
     GroupEdit {
         add,
         remove,
-        read: restores_read(kind)
-            .then(|| flag_change(snapshot, current.flags, MessageFlags::READ))
-            .flatten(),
-        starred: None,
+        read: restored(MessageFlags::READ),
+        starred: restored(MessageFlags::STARRED),
     }
 }
 
@@ -344,16 +489,6 @@ fn missing(snapshot: &UndoEntrySnapshot) -> SnapshotError {
     ))
 }
 
-const fn restores_read(kind: UndoableMutationKind) -> bool {
-    matches!(
-        kind,
-        UndoableMutationKind::SetRead
-            | UndoableMutationKind::ReadAndArchive
-            | UndoableMutationKind::DeskDone
-            | UndoableMutationKind::ModeDone
-    )
-}
-
 fn flag_change(
     snapshot: &UndoEntrySnapshot,
     current: MessageFlags,
@@ -361,41 +496,6 @@ fn flag_change(
 ) -> Option<bool> {
     let prior = MessageFlags::from_bits_truncate(snapshot.prior_flags_bits).contains(flag);
     (prior != current.contains(flag) || snapshot.uncertain).then_some(prior)
-}
-
-fn label_changes(
-    kind: UndoableMutationKind,
-    snapshot: &UndoEntrySnapshot,
-    current: &Envelope,
-    inbox: &str,
-) -> (Vec<String>, Vec<String>) {
-    let missing_from = |labels: &[String], others: &[String]| -> Vec<String> {
-        let mut missing: Vec<String> = labels
-            .iter()
-            .filter(|label| !others.contains(label))
-            .cloned()
-            .collect();
-        missing.sort_unstable();
-        missing.dedup();
-        missing
-    };
-    let prior = &snapshot.prior_label_provider_ids;
-    let mut to_add = missing_from(prior, &current.label_provider_ids);
-    let mut to_remove = missing_from(&current.label_provider_ids, prior);
-    if snapshot.uncertain {
-        let (may_remove, may_add) = uncertain_label_changes(kind, prior, inbox);
-        for label in may_remove {
-            if !to_add.contains(&label) {
-                to_add.push(label);
-            }
-        }
-        for label in may_add {
-            if !to_remove.contains(&label) {
-                to_remove.push(label);
-            }
-        }
-    }
-    (to_add, to_remove)
 }
 
 fn name_archive_too(

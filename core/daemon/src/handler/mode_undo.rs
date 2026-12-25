@@ -1,4 +1,4 @@
-use super::undo_restore::{restore_snapshot, SnapshotError};
+use super::undo_restore::{repeats_a_flag, restore_snapshot, SnapshotError};
 use super::HandlerError;
 use crate::state::AppState;
 use mxr_core::id::{AccountId, MessageId};
@@ -95,6 +95,13 @@ pub(super) async fn restore_mail(
                     change.messages.push(read_as_before(snapshot));
                 }
                 None => {
+                    if !change.mark_priors.is_empty() {
+                        let marks = MailChange {
+                            mark_priors: std::mem::take(&mut change.mark_priors),
+                            ..Default::default()
+                        };
+                        state.store.apply_mail_change(&marks).await?;
+                    }
                     move_back(
                         state,
                         provider.as_ref(),
@@ -125,7 +132,8 @@ async fn move_back(
     snapshot: &UndoEntrySnapshot,
     outcome: &mut Restored,
 ) {
-    match restore_snapshot(state, provider, guard, entry.kind, snapshot).await {
+    let attempt = restore_snapshot(state, provider, guard, entry.kind, snapshot).await;
+    match attempt.outcome {
         Ok(()) => {
             outcome.restored.push(snapshot.message_id.clone());
             outcome.moved_on_server.push(snapshot.message_id.clone());
@@ -184,8 +192,13 @@ fn put_back(snapshot: &UndoEntrySnapshot, envelope: &Envelope, labels: &[Label])
         .map(|label| &label.id);
     let archive = super::archive_held_before(labels, &snapshot.prior_label_provider_ids)
         .map(|label| &label.id);
-    let gained: Vec<&Label> = labels.iter().filter(|l| had(l) && !has(l)).collect();
-    let lost: Vec<&Label> = labels.iter().filter(|l| has(l) && !had(l)).collect();
+    let real = || {
+        labels
+            .iter()
+            .filter(|label| !repeats_a_flag(&label.provider_id))
+    };
+    let gained: Vec<&Label> = real().filter(|l| had(l) && !has(l)).collect();
+    let lost: Vec<&Label> = real().filter(|l| has(l) && !had(l)).collect();
     let names = |labels: &[&Label]| -> Vec<String> {
         labels
             .iter()
@@ -199,17 +212,7 @@ fn put_back(snapshot: &UndoEntrySnapshot, envelope: &Envelope, labels: &[Label])
             .filter(|label| [inbox, archive].contains(&Some(&label.id)) && had(label) && has(label))
             .map(|label| label.provider_id.clone()),
     );
-    let starred = |labels: &[&Label]| {
-        labels
-            .iter()
-            .any(|label| label.provider_id.eq_ignore_ascii_case("STARRED"))
-    };
     MessageChange {
-        starred: if starred(&gained) {
-            Some(true)
-        } else {
-            starred(&lost).then_some(false)
-        },
         add: gained.iter().map(|label| label.id.clone()).collect(),
         remove: lost.iter().map(|label| label.id.clone()).collect(),
         push: Some(ProviderPush {

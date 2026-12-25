@@ -33,6 +33,7 @@ struct Mailbox {
     trouble: StdMutex<Trouble>,
     strays: StdMutex<Vec<String>>,
     moves: AtomicUsize,
+    received: chrono::DateTime<chrono::Utc>,
 }
 
 fn header(name: &str) -> String {
@@ -65,6 +66,7 @@ impl Mailbox {
             trouble: StdMutex::new(Trouble::None),
             strays: StdMutex::new(Vec::new()),
             moves: AtomicUsize::new(0),
+            received: chrono::Utc::now(),
         }
     }
 
@@ -119,17 +121,29 @@ impl Mailbox {
             .unwrap()
             .iter()
             .map(|mail| {
-                let id = message_id(&self.account, mail.name);
+                let nameless = mail.name.starts_with("nameless");
+                let legacy =
+                    mail.name.starts_with("legacy") && self.known.lock().unwrap().is_empty();
+                let id = if nameless || legacy {
+                    MessageId::from_scoped_provider_id(
+                        &self.account,
+                        "imap",
+                        &format!("{}:{}", mail.folder, mail.uid),
+                    )
+                } else {
+                    message_id(&self.account, mail.name)
+                };
                 let mut envelope = crate::test_fixtures::TestEnvelopeBuilder::new()
                     .account_id(self.account.clone())
                     .provider_id(format!("{}:{}", mail.folder, mail.uid))
                     .subject(mail.name)
+                    .date(self.received)
                     .sender_address("Maya", "maya@example.com")
                     .recipient_address(Some("User"), "folder-queue@example.com")
                     .build();
                 envelope.id = id.clone();
                 envelope.thread_id = ThreadId::from_provider_id("folder-queue", mail.thread);
-                envelope.message_id_header = Some(header(mail.name));
+                envelope.message_id_header = (!nameless).then(|| header(mail.name));
                 envelope.flags = if mail.read {
                     MessageFlags::READ
                 } else {
@@ -163,10 +177,9 @@ impl Mailbox {
         let named = mail
             .iter_mut()
             .find(|mail| format!("{}:{}", mail.folder, mail.uid) == provider_id);
-        let wanted = expected.and_then(|envelope| envelope.message_id_header.clone());
-        let found = match (named, wanted) {
+        let found = match (named, expected) {
             (Some(found), None) => found,
-            (Some(found), Some(wanted)) if header(found.name) == wanted => found,
+            (Some(found), Some(wanted)) if found.name == wanted.subject => found,
             (_, Some(_)) => {
                 return Err(MxrError::Conflict(format!(
                     "{provider_id} names another message now"
@@ -184,6 +197,7 @@ impl Mailbox {
                     return Err(MxrError::Provider("connection reset by peer".into()));
                 }
             }
+            Mutation::SetStarred { .. } => {}
             Mutation::ModifyLabels { add, remove, .. } => {
                 match trouble {
                     Trouble::RefusesMoves => {
@@ -842,4 +856,189 @@ fn read_change(account: &AccountId, id: &MessageId) -> mxr_store::MessageChange 
             back_to: None,
         }),
     }
+}
+
+fn changes_to(message: &MessageId) -> Vec<MutationCommand> {
+    let message_ids = vec![message.clone()];
+    vec![
+        MutationCommand::Move {
+            message_ids: message_ids.clone(),
+            target_label: "Work".into(),
+        },
+        MutationCommand::ModifyLabels {
+            message_ids: message_ids.clone(),
+            add: vec!["Work".into()],
+            remove: vec!["Archive".into()],
+        },
+        MutationCommand::SetRead {
+            message_ids: message_ids.clone(),
+            read: false,
+        },
+        MutationCommand::Star {
+            message_ids: message_ids.clone(),
+            starred: true,
+        },
+        MutationCommand::ReadAndArchive { message_ids },
+    ]
+}
+
+async fn change(fx: &Folders, mutation: MutationCommand) -> mxr_protocol::MutationResultData {
+    match fx
+        .ask(Request::Mutation {
+            mutation,
+            client_correlation_id: None,
+        })
+        .await
+    {
+        Response::Ok {
+            data: ResponseData::MutationResult { result },
+        } => result,
+        other => panic!("expected a result, got {other:?}"),
+    }
+}
+
+async fn assert_done(fx: &Folders, why: &str) {
+    assert_eq!(
+        fx.mailbox.on_server("invoice"),
+        ("Archive".into(), true),
+        "{why}"
+    );
+    let stored = fx.stored("invoice").await;
+    assert_eq!(stored.label_provider_ids, ["Archive"], "{why}");
+    assert!(stored.flags.contains(MessageFlags::READ), "{why}");
+    assert_eq!(fx.marked_done().await, 1, "{why}");
+}
+
+#[tokio::test]
+async fn undo_of_a_change_made_after_a_done_keeps_the_done() {
+    for sent_before in [false, true] {
+        let account = AccountId::from_provider_id("imap", "folder-queue@example.com");
+        for mutation in changes_to(&message_id(&account, "invoice")) {
+            let why = format!("sent before: {sent_before}, {mutation:?}");
+            let fx = Folders::with(&["invoice"]).await;
+            fx.done("invoice").await;
+            if sent_before {
+                send_waiting_in(&fx.state).await;
+            }
+            let undo = change(&fx, mutation).await.mutation_id.expect(&why);
+            let undone = fx.undo(undo).await;
+            assert!(matches!(undone, Response::Ok { .. }), "{why}: {undone:?}");
+            send_waiting_in(&fx.state).await;
+            assert_done(&fx, &why).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_change_that_waits_behind_an_unsent_done_offers_no_undo_when_it_fails() {
+    let account = AccountId::from_provider_id("imap", "folder-queue@example.com");
+    for mutation in changes_to(&message_id(&account, "invoice")) {
+        let why = format!("{mutation:?}");
+        let fx = Folders::with(&["invoice"]).await;
+        fx.mailbox.set(Trouble::Offline);
+        fx.done("invoice").await;
+        let result = change(&fx, mutation).await;
+        assert_eq!(result.succeeded, 0, "{why}");
+        assert_eq!(result.mutation_id, None, "{why}");
+        assert_eq!(fx.waiting().await, 1, "{why}");
+        fx.mailbox.set(Trouble::None);
+        send_waiting_in(&fx.state).await;
+        assert_done(&fx, &why).await;
+    }
+}
+
+#[tokio::test]
+async fn an_archive_review_that_a_done_already_did_offers_no_undo() {
+    let fx = Folders::with(&["invoice"]).await;
+    fx.done("invoice").await;
+    let outcome =
+        super::provider_push::review_and_archive(&fx.state, &message_id(&fx.account, "invoice"))
+            .await;
+    assert_eq!(
+        outcome.items[0].state,
+        mxr_protocol::ArchiveItemStateData::Completed
+    );
+    let undo = fx.state.store.read_undo_entry(&outcome.mutation_id).await;
+    assert!(undo.unwrap().is_none());
+    assert_done(&fx, "after the review").await;
+}
+
+impl Folders {
+    async fn all_stored(&self) -> Vec<(String, MessageId, Vec<String>)> {
+        let mut stored: Vec<_> = self
+            .state
+            .store
+            .list_envelopes_by_account(&self.account, 20, 0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|envelope| (envelope.subject, envelope.id, envelope.label_provider_ids))
+            .collect();
+        stored.sort_by(|left, right| left.0.cmp(&right.0));
+        stored
+    }
+}
+
+#[tokio::test]
+async fn a_done_never_moves_to_another_message_when_one_has_no_message_id() {
+    for (changed, other) in [
+        ("nameless invoice", "nameless holiday"),
+        ("nameless invoice", "holiday"),
+        ("invoice", "nameless holiday"),
+    ] {
+        for synced_first in [true, false] {
+            let why = format!("{changed}, {other}, synced first: {synced_first}");
+            let fx = Folders::with(&[changed, other]).await;
+            fx.done(changed).await;
+            fx.mailbox.renumber(&[(changed, 2), (other, 1)]);
+            if synced_first {
+                fx.sync().await;
+                provider_push::reassert_waiting(&fx.state, fx.mailbox.as_ref()).await;
+            }
+            send_waiting_in(&fx.state).await;
+            fx.sync().await;
+            send_waiting_in(&fx.state).await;
+            assert_eq!(
+                fx.mailbox.on_server(other),
+                ("INBOX".into(), false),
+                "{why}"
+            );
+            assert_eq!(
+                fx.mailbox.on_server(changed),
+                ("Archive".into(), true),
+                "{why}"
+            );
+            let stored = fx.all_stored().await;
+            let subjects: Vec<&str> = stored.iter().map(|(name, ..)| name.as_str()).collect();
+            let mut expected = [changed, other];
+            expected.sort_unstable();
+            assert_eq!(subjects, expected, "{why}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_message_without_a_message_id_stays_the_same_message_in_an_ordinary_sync() {
+    let fx = Folders::with(&["nameless invoice", "nameless holiday"]).await;
+    let before = fx.all_stored().await;
+    fx.sync().await;
+    for mail in fx.mailbox.mail.lock().unwrap().iter_mut() {
+        mail.read = true;
+    }
+    fx.sync().await;
+    assert_eq!(fx.all_stored().await, before);
+    for (name, id, _) in &before {
+        let stored = fx.state.store.get_envelope(id).await.unwrap().unwrap();
+        assert!(stored.flags.contains(MessageFlags::READ), "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_sync_keeps_a_waiting_done_on_a_message_stored_under_an_older_id() {
+    let fx = Folders::with(&["legacy invoice"]).await;
+    let older = MessageId::from_scoped_provider_id(&fx.account, "imap", "INBOX:1");
+    fx.done("legacy invoice").await;
+    fx.sync().await;
+    let stored = fx.state.store.get_envelope(&older).await.unwrap().unwrap();
+    assert!(stored.flags.contains(MessageFlags::READ));
 }

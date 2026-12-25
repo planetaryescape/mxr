@@ -10,7 +10,7 @@ import { releaseHeldSend, rememberComposeBinding, sendComposeSession } from "../
 import { showSendCountdown } from "../SendCountdown";
 import { errorMessage } from "./composeDraft";
 
-const KEY = "mxr.pendingSend";
+const KEY = "mxr.pendingSend.";
 const LATE_MS = 20_000;
 
 export interface PendingSend {
@@ -25,33 +25,55 @@ export interface PendingSend {
 }
 
 const lockName = (draftId: string) => `mxr.pending-send.${draftId}`;
-const letGo = new Map<string, () => void>();
+interface Hold {
+  send: PendingSend;
+  release: (() => void) | null;
+}
+
+const holds = new Map<string, Hold>();
 
 function shared(): Storage {
   return navigator.locks ? window.localStorage : window.sessionStorage;
 }
 
-function holdUntilForgotten(draftId: string): Promise<void> {
-  return new Promise((resolve) => letGo.set(draftId, resolve));
-}
-
-export function rememberPendingSend(send: PendingSend): void {
+function keep(send: PendingSend): void {
   try {
-    shared().setItem(KEY, JSON.stringify(send));
+    shared().setItem(KEY + send.draftId, JSON.stringify(send));
   } catch {
     return;
   }
-  if (letGo.has(send.draftId)) return;
-  void navigator.locks?.request(lockName(send.draftId), () => holdUntilForgotten(send.draftId));
+}
+
+function holdUntilForgotten(hold: Hold): Promise<void> {
+  return new Promise((resolve) => {
+    hold.release = resolve;
+  });
+}
+
+export function rememberPendingSend(send: PendingSend): void {
+  const held = holds.get(send.draftId);
+  if (held) held.send = send;
+  if (held || !navigator.locks) {
+    keep(send);
+    return;
+  }
+  const hold: Hold = { send, release: null };
+  holds.set(send.draftId, hold);
+  void navigator.locks.request(lockName(send.draftId), () => {
+    if (holds.get(send.draftId) !== hold) return undefined;
+    return holdUntilForgotten(hold);
+  });
+  keep(send);
 }
 
 export function forgetPendingSend(draftId: string): void {
-  letGo.get(draftId)?.();
-  letGo.delete(draftId);
   try {
-    if (recallPendingSend()?.draftId === draftId) shared().removeItem(KEY);
+    shared().removeItem(KEY + draftId);
   } catch {
     return;
+  } finally {
+    holds.get(draftId)?.release?.();
+    holds.delete(draftId);
   }
 }
 
@@ -68,28 +90,70 @@ function isPendingSend(value: unknown): value is PendingSend {
   );
 }
 
-function recallPendingSend(): PendingSend | null {
+function recallPendingSend(draftId: string): PendingSend | null {
   try {
-    const kept: unknown = JSON.parse(shared().getItem(KEY) ?? "null");
-    return isPendingSend(kept) ? kept : null;
+    const kept: unknown = JSON.parse(shared().getItem(KEY + draftId) ?? "null");
+    return isPendingSend(kept) && kept.draftId === draftId ? kept : null;
   } catch {
     return null;
   }
 }
 
-export function resumeSend(queryClient: QueryClient): void {
-  const send = recallPendingSend();
-  if (!send || useUndo.getState().pendingSendCancel) return;
-  if (!navigator.locks) {
-    countDownAgain(queryClient, send);
-    return;
+function waitingDraftIds(): string[] {
+  try {
+    const storage = shared();
+    return Array.from({ length: storage.length }, (_, at) => storage.key(at) ?? "")
+      .filter((key) => key.startsWith(KEY))
+      .map((key) => key.slice(KEY.length));
+  } catch {
+    return [];
   }
-  void navigator.locks.request(lockName(send.draftId), { ifAvailable: true }, (lock) => {
-    if (!lock || recallPendingSend()?.operationId !== send.operationId) return undefined;
-    const held = holdUntilForgotten(send.draftId);
-    countDownAgain(queryClient, send);
-    return held;
-  });
+}
+
+export function resumeSend(queryClient: QueryClient): void {
+  for (const draftId of waitingDraftIds()) {
+    if (navigator.locks) {
+      void navigator.locks.request(lockName(draftId), { ifAvailable: true }, (lock) =>
+        lock ? carryOn(queryClient, draftId) : undefined,
+      );
+      continue;
+    }
+    const send = recallPendingSend(draftId);
+    if (send && !useUndo.getState().pendingSendCancel) countDownAgain(queryClient, send);
+  }
+}
+
+export function takeOverSends(queryClient: QueryClient): () => void {
+  if (!navigator.locks) return () => undefined;
+  const queued = new Set<string>();
+  const stop = new AbortController();
+  const onStorage = (event: StorageEvent) => {
+    if (!event.key?.startsWith(KEY) || !event.newValue) return;
+    const draftId = event.key.slice(KEY.length);
+    if (queued.has(draftId)) return;
+    queued.add(draftId);
+    navigator.locks
+      .request(lockName(draftId), { signal: stop.signal }, () => {
+        queued.delete(draftId);
+        return carryOn(queryClient, draftId);
+      })
+      .catch(() => queued.delete(draftId));
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    stop.abort();
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function carryOn(queryClient: QueryClient, draftId: string): Promise<void> | undefined {
+  const send = recallPendingSend(draftId);
+  if (!send) return undefined;
+  const hold: Hold = { send, release: null };
+  const held = holdUntilForgotten(hold);
+  holds.set(send.draftId, hold);
+  countDownAgain(queryClient, send);
+  return held;
 }
 
 function countDownAgain(queryClient: QueryClient, send: PendingSend): void {

@@ -109,6 +109,8 @@ export interface ComposeController extends DraftAssistController {
   requestClose: () => Promise<void>;
   retrySave: () => void;
   keepThisText: () => void;
+  sentElsewhere: boolean;
+  keepAsNewDraft: () => void;
   addFiles: (files: FileList | File[]) => Promise<void>;
   uploadProgress: ComposeUploadProgress[];
   removeAttachment: (path: string) => void;

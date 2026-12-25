@@ -8,6 +8,7 @@ import {
   MoreHorizontal,
   Paperclip,
   Send,
+  Trash2,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -49,11 +50,17 @@ interface ComposeActionBarProps {
   dirty: boolean;
   saveError: string | null;
   onRetrySave: () => void;
-  twoTexts?: { keepThis: () => void; openSaved: () => void };
+  choices?: readonly TextChoice[];
   editorPreference: ComposeEditor;
   onEditorChange: (editor: ComposeEditor) => void;
   onOpenSnippets: () => void;
   onOpenSignatures: () => void;
+  onDiscard?: () => void;
+}
+
+export interface TextChoice {
+  label: string;
+  onChoose: () => void;
 }
 
 const EDITOR_CHOICES: readonly (readonly [ComposeEditor, string])[] = [
@@ -75,15 +82,16 @@ export function ComposeActionBar({
   dirty,
   saveError,
   onRetrySave,
-  twoTexts,
+  choices,
   editorPreference,
   onEditorChange,
   onOpenSnippets,
   onOpenSignatures,
+  onDiscard,
 }: ComposeActionBarProps) {
   return (
     <footer className="shrink-0 border-t border-rule">
-      {twoTexts ? (
+      {choices ? (
         <div className="border-b border-rule">
           <div
             role="alert"
@@ -94,18 +102,18 @@ export function ComposeActionBar({
               {saveError ?? OTHER_TEXT_SAVED}
             </span>
             <span className="flex shrink-0 gap-2">
-              <Button type="button" size="sm" onClick={twoTexts.keepThis} disabled={busy}>
-                Keep this text
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={twoTexts.openSaved}
-                disabled={busy}
-              >
-                Open the saved draft
-              </Button>
+              {choices.map(({ label, onChoose }) => (
+                <Button
+                  key={label}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onChoose}
+                  disabled={busy}
+                >
+                  {label}
+                </Button>
+              ))}
             </span>
           </div>
         </div>
@@ -189,10 +197,24 @@ export function ComposeActionBar({
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={onOpenSnippets}>Insert snippet…</DropdownMenuItem>
             <DropdownMenuItem onSelect={onOpenSignatures}>Insert signature…</DropdownMenuItem>
+            {onDiscard ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={busy}
+                  onSelect={onDiscard}
+                  className="text-destructive focus:text-destructive"
+                >
+                  <Trash2 className="size-3.5" />
+                  Discard draft
+                  <DropdownMenuShortcut>⌘⌫</DropdownMenuShortcut>
+                </DropdownMenuItem>
+              </>
+            ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="ml-auto flex min-w-0 max-w-full items-center gap-3">
-          {twoTexts ? null : saveError ? (
+          {choices ? null : saveError ? (
             <span role="alert" className="flex min-w-0 items-center gap-1.5">
               <span
                 className="line-clamp-2 min-w-0 text-xs font-medium text-destructive"

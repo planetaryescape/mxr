@@ -37,6 +37,7 @@ import {
   type ComposeDraftState,
   type ComposeIntent,
 } from "./composeDraft";
+import { SentElsewhereError } from "./goneDraft";
 import { holdInDaemon, type Released } from "./heldSend";
 import { forgetPendingSend, rememberPendingSend } from "./resumeSend";
 import { emitSendEvent } from "./sendEvents";
@@ -57,6 +58,7 @@ interface ComposeSendInput {
   draftRef: MutableRefObject<ComposeDraftState | null>;
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   saveCurrentDraft: () => Promise<ComposeSession | undefined>;
+  carryOnIfGone?: (error: unknown) => Promise<boolean>;
   isCurrentDraftSaved: (current: ComposeDraftState) => boolean;
   markSessionFinished: () => void;
   markSendAttempted: () => void;
@@ -79,6 +81,7 @@ export function useComposeSend({
   draftRef,
   setDraft,
   saveCurrentDraft,
+  carryOnIfGone,
   isCurrentDraftSaved,
   markSessionFinished,
   markSendAttempted,
@@ -204,10 +207,25 @@ export function useComposeSend({
     void runSendPipeline();
   }
 
+  async function saveBefore(step: "send" | "schedule"): Promise<boolean> {
+    try {
+      await saveCurrentDraft();
+      return true;
+    } catch (error) {
+      if (error instanceof SentElsewhereError) {
+        toast.error("Already sent", { description: "Another window sent this message." });
+        return false;
+      }
+      toast.error(`Save before ${step} failed`, { description: errorMessage(error) });
+      return true;
+    }
+  }
+
   async function runSendPipeline() {
-    await saveCurrentDraft().catch((error: Error) => {
-      toast.error("Save before send failed", { description: error.message });
-    });
+    if (!(await saveBefore("send"))) {
+      releaseSendLock();
+      return;
+    }
     const current = draftRef.current;
     if (!current || !isCurrentDraftSaved(current)) {
       releaseSendLock();
@@ -236,6 +254,13 @@ export function useComposeSend({
       setSendConfirmOpen(true);
     } catch (error) {
       setSafetyReport(null);
+      if (await carryOnIfGone?.(error)) {
+        const next = draftRef.current;
+        if (next && next.draftId !== current.draftId && isCurrentDraftSaved(next))
+          void runSendPipeline();
+        else releaseSendLock();
+        return;
+      }
       setSafetyCheckError(errorMessage(error));
       setSendConfirmOpen(true);
     } finally {
@@ -267,9 +292,7 @@ export function useComposeSend({
   }
 
   async function runScheduleSend(at: Date, label?: string) {
-    await saveCurrentDraft().catch((error: Error) => {
-      toast.error("Save before schedule failed", { description: error.message });
-    });
+    if (!(await saveBefore("schedule"))) return;
     const current = draftRef.current;
     if (!current || !isCurrentDraftSaved(current)) {
       toast.error(current?.recoverySourcePath ? "Not sent yet" : "Draft changed while saving", {

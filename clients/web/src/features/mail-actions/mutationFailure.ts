@@ -6,7 +6,7 @@ import { requestAccountReauth } from "@/features/accounts/reauthRequest";
 import type { AccountMutationResult, MutationResponse } from "@/features/mailbox/types";
 import { getRuntimeNavigate } from "@/lib/actions/runtime";
 import { plural } from "@/lib/format";
-import { failureTitle, partialFailureTitle } from "./actionPastTense";
+import { doneTitle, failureTitle, partialFailureTitle } from "./actionPastTense";
 import { ArchiveUnsettledError } from "./archiveUnsettled";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 
@@ -76,11 +76,13 @@ export function announceFailure(
     return;
   }
   const account = reauthableAccount(error);
-  const result = failedResponse(error)?.result;
+  const response = failedResponse(error);
+  const result = response?.result;
   const partial = Boolean(result && result.succeeded > 0);
   const total = result?.requested || requested;
+  const partialTitle = response?.unsure ? doneTitle : partialFailureTitle;
   const title = partial
-    ? partialFailureTitle(
+    ? partialTitle(
         action,
         payload,
         `${result!.succeeded} of ${plural(result!.requested, "message")}`,

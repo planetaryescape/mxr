@@ -16,6 +16,7 @@ import {
   forgetActiveDraft,
   loadInitialComposeSession,
   UnownedPrivateDraftError,
+  readActiveDraft,
   rememberActiveDraft,
 } from "./session/activeDrafts";
 import {
@@ -39,9 +40,16 @@ import { handleComposeShortcut } from "./session/composeShortcuts";
 import { useCollaboratorSuggestions } from "./session/useCollaboratorSuggestions";
 import { useComposeAttachments } from "./session/useComposeAttachments";
 import { useComposeAutofocus } from "./session/useComposeAutofocus";
+import {
+  discardDraftOrItsTrace,
+  replaceGoneDraft,
+  savedDraftIsGone,
+  SentElsewhereError,
+} from "./session/goneDraft";
 import { useComposeAutosave } from "./session/useComposeAutosave";
 import { useComposeSend, type ComposeSessionOptions } from "./session/useComposeSend";
 import { useDraftAssist } from "./session/useDraftAssist";
+import { useOpenElsewhere } from "./session/useOpenElsewhere";
 import { mapModelSpans, NO_SPANS } from "./assist/modelSpans";
 import { useDraftSaveActions } from "./session/useDraftSaveActions";
 import { useSenderAccounts } from "./session/useSenderAccounts";
@@ -78,8 +86,9 @@ export function useComposeSession(
   const canonicalReopenRef = useRef(false);
   const audienceOperationRef = useRef(0);
   const audienceOperationLockedRef = useRef(false);
+  const [opening] = useState(() => crypto.randomUUID());
   const sessionQuery = useQuery({
-    queryKey: ["compose-session", intent.key],
+    queryKey: ["compose-session", intent.key, opening],
     queryFn: () => loadInitialComposeSession(intent, canonicalReopenRef.current),
     retry: false,
     staleTime: Infinity,
@@ -129,9 +138,12 @@ export function useComposeSession(
       dropUntouched(current);
       return true;
     },
+    replaceGone: (current, evenIfSent) => replaceGoneDraft(current, intent, evenIfSent),
   });
+  const openElsewhere = useOpenElsewhere(draft?.draftId);
   const {
     saveCurrentDraft,
+    carryOnIfGone,
     isCurrentDraftSaved,
     lastSavedFingerprintRef,
     lastSavedAt,
@@ -147,6 +159,7 @@ export function useComposeSession(
     draftRef,
     setDraft,
     saveCurrentDraft,
+    carryOnIfGone,
     isCurrentDraftSaved,
     markSessionFinished: autosave.markSessionFinished,
     markSendAttempted: () => setSendAttempted(true),
@@ -165,6 +178,7 @@ export function useComposeSession(
       setDraft,
       setDirty,
       saveCurrentDraft,
+      carryOnIfGone,
       isCurrentDraftSaved,
       lastSavedFingerprintRef,
       setSaveError,
@@ -172,8 +186,7 @@ export function useComposeSession(
       focusEditor: assist.focusEditor,
     });
   const discardSession = useMutation({
-    mutationFn: ({ draftPath, revision }: { draftPath: string; revision?: number | null }) =>
-      discardComposeSession(draftPath, revision),
+    mutationFn: discardDraftOrItsTrace,
   });
 
   useEffect(() => {
@@ -525,6 +538,7 @@ export function useComposeSession(
   }
 
   function dropUntouched(untouched: ComposeDraftState) {
+    if (openElsewhere()) return;
     forgetActiveDraft(intent.key, untouched.binding);
     void discardComposeSession(untouched.draftPath, untouched.revision)
       .then(() => queryClient.invalidateQueries({ queryKey: ["drafts"] }))
@@ -556,10 +570,7 @@ export function useComposeSession(
     const current = draftRef.current;
     if (!current) return;
     try {
-      await discardSession.mutateAsync({
-        draftPath: current.draftPath,
-        revision: current.revision,
-      });
+      await discardSession.mutateAsync(current);
     } catch (error) {
       toast.error("Discard failed", { description: errorMessage(error) });
       return;
@@ -601,20 +612,53 @@ export function useComposeSession(
     }
     const alreadyApart = Boolean(current?.recoverySourcePath);
     try {
-      await saveCurrentDraft();
-      if (draftRef.current?.recoverySourcePath) {
+      const saved = await saveCurrentDraft();
+      const latest = draftRef.current;
+      if (latest && !saved && !alreadyApart && !latest.recoverySourcePath) {
+        options.onClose?.();
+        await tellHowItWasLeft(latest);
+        return;
+      }
+      const gone = latest && alreadyApart && (await savedDraftIsGone(latest));
+      if (gone && latest.recoverySourcePath) await keepAndTell();
+      else if (latest?.recoverySourcePath) {
         if (!alreadyApart) return;
         toast.info("Your text is kept, but the saved draft has other text", {
           description: "Open the draft to choose which one to keep.",
         });
       } else if (current) toast.success("Saved as draft");
     } catch (error) {
-      toast.error("Draft not saved, composer kept open", {
-        description: errorMessage(error),
-      });
-      return;
+      const kept =
+        error instanceof SentElsewhereError &&
+        (await keepAndTell().then(
+          () => true,
+          () => false,
+        ));
+      if (!kept) {
+        toast.error("Draft not saved, composer kept open", { description: errorMessage(error) });
+        return;
+      }
     }
     options.onClose?.();
+  }
+
+  async function tellHowItWasLeft(unchanged: ComposeDraftState) {
+    if (!(await savedDraftIsGone(unchanged))) toast.success("Saved as draft");
+    else if (readActiveDraft(intent.key)?.snapshot?.draftId === unchanged.draftId)
+      forgetActiveDraft(intent.key, unchanged.binding);
+  }
+
+  async function keepAndTell() {
+    await autosave.keepAsNewDraft();
+    toast.success("Your text is in a new draft", {
+      description: "The draft it came from is gone.",
+    });
+  }
+
+  function keepAsNewDraft() {
+    keepAndTell().catch((error: unknown) =>
+      toast.error("Save failed", { description: errorMessage(error) }),
+    );
   }
 
   function retrySave() {
@@ -733,6 +777,8 @@ export function useComposeSession(
     requestClose,
     retrySave,
     keepThisText,
+    sentElsewhere: autosave.sentElsewhere,
+    keepAsNewDraft,
     addFiles: attachments.addFiles,
     uploadProgress: attachments.uploadProgress,
     removeAttachment,

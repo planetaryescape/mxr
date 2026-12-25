@@ -376,6 +376,7 @@ export async function archiveMessagesRecoverably(
   return {
     ok: incomplete.length === 0,
     error,
+    unsure: incomplete.some((item) => item.state !== "not_executed"),
     result: {
       requested: outcome.items.length,
       succeeded,

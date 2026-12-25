@@ -70,6 +70,10 @@ vi.mock("./api", () => ({
   uploadComposeAttachment: api.uploadComposeAttachment,
 }));
 
+vi.mock("@/features/llm/useLlmStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/llm/useLlmStatus")>()),
+  useLlmStatus: () => ({ enabled: true }),
+}));
 vi.mock("./tiptap/TiptapComposeEditor", async () => ({
   TiptapComposeEditor: (await import("./testing/EditorStub")).EditorStub,
 }));

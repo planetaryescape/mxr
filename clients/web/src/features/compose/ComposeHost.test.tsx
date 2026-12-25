@@ -121,6 +121,10 @@ function MockEditor({
     </div>
   );
 }
+vi.mock("@/features/llm/useLlmStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/llm/useLlmStatus")>()),
+  useLlmStatus: () => ({ enabled: true }),
+}));
 vi.mock("./tiptap/TiptapComposeEditor", () => ({ TiptapComposeEditor: MockEditor }));
 vi.mock("./codemirror/CodeMirrorComposeEditor", () => ({ CodeMirrorComposeEditor: MockEditor }));
 
@@ -627,6 +631,160 @@ describe("ComposeHost never loses typing on the way out", () => {
       "Your text is kept, but the saved draft has other text",
       expect.anything(),
     );
+  });
+
+  describe("a draft that is gone", () => {
+    const missing = (status: number, code: string) =>
+      new BridgeRequestError(status, "This draft was closed in another window", code);
+    const savedPaths = () =>
+      api.updateComposeSession.mock.calls.map(
+        ([input]) => (input as { draftPath: string }).draftPath,
+      );
+    const openReply = async (code: string) => {
+      api.startComposeSession
+        .mockResolvedValueOnce(session({ draftIntent: "reply", kind: "reply", bodyMarkdown: "" }))
+        .mockResolvedValue(
+          session({
+            draftIntent: "reply",
+            kind: "reply",
+            bodyMarkdown: "",
+            draftId: "draft-2",
+            draftPath: "/tmp/mxr-second.md",
+          }),
+        );
+      api.updateComposeSession.mockImplementation(async (input) => {
+        const { draftPath, body } = input as { draftPath: string; body: string };
+        if (draftPath !== "/tmp/mxr-second.md") throw missing(410, "draft_gone");
+        return session({ draftPath, draftId: "draft-2", revision: 2, bodyMarkdown: body });
+      });
+      api.restoreComposeSession.mockRejectedValue(missing(404, code));
+      renderHost();
+      act(() => {
+        useComposeUi
+          .getState()
+          .openCompose(
+            { key: "compose:reply:m1", title: "Reply", kind: "reply", messageId: "m1" },
+            "overlay",
+          );
+      });
+      fireEvent.change(await screen.findByRole("textbox", { name: "Message body" }), {
+        target: { value: "My answer" },
+      });
+    };
+    const save = () => fireEvent.keyDown(screen.getByLabelText("To"), { key: "s", ctrlKey: true });
+
+    test("goes on in a new draft with the text on the screen", async () => {
+      await openReply("draft_not_found");
+      save();
+      await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Draft saved locally"));
+      expect(savedPaths()).toEqual(["/tmp/mxr-compose.md", "/tmp/mxr-second.md"]);
+      expect(api.startComposeSession).toHaveBeenLastCalledWith("reply", "m1", undefined);
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveValue("My answer");
+      expect(toasts.error).not.toHaveBeenCalled();
+    });
+
+    test("says it was sent, sends nothing again, and keeps the text as a new draft", async () => {
+      await openReply("draft_sent");
+      save();
+      const keep = await screen.findByRole("button", { name: "Keep as a new draft" });
+      expect(screen.getByText(/already sent/)).toBeVisible();
+
+      fireEvent.click(screen.getByRole("button", { name: "Editor send hotkey" }));
+      await waitFor(() =>
+        expect(toasts.error).toHaveBeenCalledWith("Already sent", expect.anything()),
+      );
+      expect(api.checkComposeSafety).not.toHaveBeenCalled();
+      expect(api.sendComposeSession).not.toHaveBeenCalled();
+
+      fireEvent.click(keep);
+      await waitFor(() => expect(savedPaths()).toContain("/tmp/mxr-second.md"));
+      await waitFor(() => expect(keep).not.toBeInTheDocument());
+      expect(screen.getByRole("textbox", { name: "Message body" })).toHaveValue("My answer");
+    });
+
+    test("closing after it was sent keeps the text in a new draft", async () => {
+      await openReply("draft_sent");
+      fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+      await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+      expect(savedPaths()).toContain("/tmp/mxr-second.md");
+      expect(toasts.success).toHaveBeenCalledWith("Your text is in a new draft", expect.anything());
+    });
+  });
+
+  test("closing a saved reply that was not changed does not wait for the server", async () => {
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "Saved" }));
+    let answer: ((value: ComposeSessionResponse) => void) | undefined;
+    api.restoreComposeSession.mockReturnValue(
+      new Promise<ComposeSessionResponse>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderHost();
+    act(() => {
+      useComposeUi
+        .getState()
+        .openCompose({ key: "compose:reply:m1", title: "Reply", kind: "reply" }, "overlay");
+    });
+    await screen.findByLabelText("To");
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await waitFor(() => expect(screen.queryByLabelText("To")).not.toBeInTheDocument());
+    expect(toasts.success).not.toHaveBeenCalled();
+    answer?.(session({ kind: "reply", bodyMarkdown: "Saved" }));
+    await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Saved as draft"));
+  });
+
+  test("an empty reply that another window has open is not deleted", async () => {
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+    const otherWindow = new BroadcastChannel("mxr.openDrafts");
+    otherWindow.addEventListener("message", ({ data }: MessageEvent<{ kind: string }>) => {
+      if (data.kind === "open")
+        // eslint-disable-next-line unicorn/require-post-message-target-origin -- a BroadcastChannel has no target origin
+        otherWindow.postMessage({ draftId: "draft-1", editor: "other", kind: "here" });
+    });
+    renderHost();
+    act(() => {
+      useComposeUi
+        .getState()
+        .openCompose({ key: "compose:reply:m1", title: "Reply", kind: "reply" }, "overlay");
+    });
+    await screen.findByLabelText("To");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await waitFor(() => expect(screen.queryByLabelText("To")).not.toBeInTheDocument());
+    otherWindow.close();
+    expect(api.discardComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("Escape closes a reply below the email and keeps the text", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+    api.updateComposeSession.mockResolvedValue(
+      session({ kind: "reply", revision: 2, bodyMarkdown: "Half an answer" }),
+    );
+    const slot = document.createElement("div");
+    slot.id = "inline-composer-slot";
+    slot.scrollIntoView = () => undefined;
+    document.body.append(slot);
+    renderHost();
+    act(() => {
+      useComposeUi
+        .getState()
+        .openCompose({ key: "compose:reply:m1", title: "Reply", kind: "reply" }, "inline");
+    });
+    const body = await screen.findByRole("textbox", { name: "Message body" });
+    fireEvent.change(body, { target: { value: "Half an answer" } });
+    fireEvent.keyDown(body, { key: "Escape" });
+    await waitFor(() => expect(body).not.toBeInTheDocument());
+    slot.remove();
+    vi.unstubAllGlobals();
+    expect(api.updateComposeSession.mock.calls[0]?.[0]).toMatchObject({ body: "Half an answer" });
+    expect(toasts.success).toHaveBeenCalledWith("Saved as draft");
   });
 
   test("a failed save on close keeps the composer open with the text", async () => {

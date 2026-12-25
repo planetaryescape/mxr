@@ -184,7 +184,7 @@ export function CodeMirrorComposeEditor({
             }),
           ),
           basicSetup,
-          markdown(),
+          markdown({ completeHTMLTags: false }),
           vimKeys ? [vimTheme, vim()] : [],
           tokenTheme,
           inlineLayout.of(initialInlineRef.current ? inlineTheme : []),

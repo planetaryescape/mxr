@@ -1,7 +1,7 @@
 import { Tip } from "@/components/Tip";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Maximize2, Minimize2, PictureInPicture2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { PageError } from "@/components/PageParts";
@@ -15,7 +15,9 @@ import { htmlDraftRefusal, HtmlDraftNotice } from "./HtmlDraftNotice";
 import { useComposeUi, type ComposeSurface } from "./composeUiStore";
 import { isComposeActionChord } from "./session/composeShortcuts";
 import { useTypedWhileOpening } from "./typedWhileOpening";
-import { useComposeSession, type ComposeIntent } from "./useComposeSession";
+import { useComposeSession, type ComposeController, type ComposeIntent } from "./useComposeSession";
+
+const SETTLE_MS = 1500;
 
 export function ComposeHost() {
   const intent = useComposeUi((s) => s.intent);
@@ -115,8 +117,16 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   }, [failed, sessionLoading]);
   useEffect(() => {
     if (!slot) return;
-    const frame = requestAnimationFrame(() => slot.scrollIntoView({ block: "nearest" }));
-    return () => cancelAnimationFrame(frame);
+    const show = () => slot.scrollIntoView({ block: "nearest" });
+    const frame = requestAnimationFrame(show);
+    const growth = new ResizeObserver(show);
+    growth.observe(slot);
+    const settled = setTimeout(() => growth.disconnect(), SETTLE_MS);
+    return () => {
+      cancelAnimationFrame(frame);
+      growth.disconnect();
+      clearTimeout(settled);
+    };
   }, [slot, sessionLoading]);
 
   const htmlDraft = htmlDraftRefusal(controller.sessionError);
@@ -147,13 +157,22 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     <ComposeEditorPanel controller={controller} inline={inThread} />
   ) : null;
 
+  function closeInline(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.nativeEvent.isComposing || !(event.target instanceof Node)) return;
+    if (!event.currentTarget.contains(event.target)) return;
+    event.stopPropagation();
+    if (event.defaultPrevented || escapeStaysInside(event.target, controller)) return;
+    event.preventDefault();
+    void controller.requestClose().then(focusPaneIfNothingHasIt);
+  }
+
   const chrome = (
     <div
       data-compose-surface
       className={cn(
         "flex min-h-0 flex-col overflow-hidden border border-rule",
         inThread
-          ? "min-h-[320px] rounded-xl bg-background"
+          ? "rounded-xl bg-background sm:min-h-[320px]"
           : "h-full bg-ink-overlay shadow-2xl sm:rounded-2xl",
       )}
       onKeyDown={(event) => {
@@ -162,7 +181,9 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           setSurface(
             surface === "fullscreen" ? (inlineAvailable ? "inline" : "overlay") : "fullscreen",
           );
+          return;
         }
+        if (inThread && event.key === "Escape") closeInline(event);
       }}
     >
       <div className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-rule px-5">
@@ -237,24 +258,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           }}
           onInteractOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
-            const target = event.target instanceof Element ? event.target : null;
-            if (
-              target?.closest("[data-vim-keys] .cm-editor, [aria-expanded='true']") ||
-              target?.closest(".cm-editor")?.querySelector(".cm-tooltip, .cm-panel")
-            ) {
-              event.preventDefault();
-              return;
-            }
-            // Esc never destroys: on a proof it keeps the user's text, on the help
-            // line it closes the line. Radix runs this in capture, before either
-            // sees the key, so it has to be handled here.
-            if (controller.proofOpen) {
-              event.preventDefault();
-              controller.keepMine();
-            } else if (controller.helpOpen) {
-              event.preventDefault();
-              controller.closeHelp();
-            }
+            if (escapeStaysInside(event.target, controller)) event.preventDefault();
           }}
           data-window-size={fullscreen ? "" : undefined}
           className={cn(
@@ -275,6 +279,24 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
+}
+
+function escapeStaysInside(origin: EventTarget | null, controller: ComposeController): boolean {
+  const target = origin instanceof Element ? origin : null;
+  if (
+    target?.closest("[data-vim-keys] .cm-editor, [aria-expanded='true']") ||
+    target?.closest(".cm-editor")?.querySelector(".cm-tooltip, .cm-panel")
+  )
+    return true;
+  if (controller.proofOpen) {
+    controller.keepMine();
+    return true;
+  }
+  if (controller.helpOpen) {
+    controller.closeHelp();
+    return true;
+  }
+  return false;
 }
 
 function focusPaneIfNothingHasIt() {

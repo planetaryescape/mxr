@@ -27,9 +27,10 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useLlmStatus } from "@/features/llm/useLlmStatus";
 import { cn } from "@/lib/utils";
 import { useUiPrefs } from "@/state/uiPrefsStore";
-import { ComposeActionBar } from "./ComposeActionBar";
+import { ComposeActionBar, type TextChoice } from "./ComposeActionBar";
 import { ComposeIssueSummary } from "./ComposeIssueSummary";
 import { ComposeTopBar, FromControl } from "./ComposeTopBar";
 import { DraftHelpLine } from "./DraftHelpLine";
@@ -62,6 +63,19 @@ const REMIND_DIALOG_PRESETS = [
   { label: "Next monday 9am", input: "next monday 9am" },
 ] as const;
 
+function textChoices(controller: ComposeController): readonly TextChoice[] | undefined {
+  if (controller.sentElsewhere)
+    return [{ label: "Keep as a new draft", onChoose: controller.keepAsNewDraft }];
+  if (!controller.draft?.recoverySourcePath) return undefined;
+  return [
+    { label: "Keep this text", onChoose: controller.keepThisText },
+    {
+      label: "Open the saved draft",
+      onChoose: () => void controller.handleRefreshClick(),
+    },
+  ];
+}
+
 export function ComposeEditorPanel({
   controller,
   inline = false,
@@ -69,6 +83,7 @@ export function ComposeEditorPanel({
   controller: ComposeController;
   inline?: boolean;
 }) {
+  const canWrite = useLlmStatus().enabled;
   useKeymapVersion();
   const editorPreference = useUiPrefs((state) => {
     const key = controller.draft?.draftId ?? controller.draft?.draftPath ?? controller.intent.key;
@@ -245,23 +260,6 @@ export function ComposeEditorPanel({
                   </Button>
                 </div>
               ) : null}
-              {controller.collaboratorSuggestions.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-1.5 px-1 pb-1 text-2xs text-muted-foreground">
-                  <span>Maybe cc:</span>
-                  {controller.collaboratorSuggestions.map((suggestion) => (
-                    <button
-                      key={suggestion.email}
-                      type="button"
-                      className="rounded-sm border border-border bg-muted/40 px-2 py-0.5 text-2xs text-foreground hover:border-primary/50 hover:bg-muted"
-                      title={suggestion.reason}
-                      aria-label={`Add ${suggestion.email} to Cc`}
-                      onClick={() => controller.addCc(suggestion.email)}
-                    >
-                      {suggestion.display_name || suggestion.email}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
               <RecipientField
                 label="To"
                 value={draft.frontmatter.to}
@@ -340,6 +338,7 @@ export function ComposeEditorPanel({
       )}
 
       <DraftHelpLine
+        offered={canWrite}
         open={controller.helpOpen}
         onOpen={controller.openHelp}
         onClose={controller.closeHelp}
@@ -366,7 +365,7 @@ export function ComposeEditorPanel({
         aria-label="Message body"
         className={
           inline
-            ? "relative min-h-[320px] flex-none overflow-visible"
+            ? "relative min-h-40 flex-none overflow-visible sm:min-h-[320px]"
             : "relative min-h-0 flex-1 overflow-hidden"
         }
         onKeyDownCapture={(event) => {
@@ -461,6 +460,26 @@ export function ComposeEditorPanel({
         ) : null}
       </div>
 
+      {controller.collaboratorSuggestions.length > 0 ? (
+        <div className={cn("shrink-0 border-t border-border", inline && "max-sm:hidden")}>
+          <div className="mx-auto flex w-full max-w-[860px] flex-wrap items-center gap-1.5 px-5 py-1.5 text-2xs text-muted-foreground">
+            <span>Maybe cc:</span>
+            {controller.collaboratorSuggestions.map((suggestion) => (
+              <button
+                key={suggestion.email}
+                type="button"
+                className="rounded-sm border border-border bg-muted/40 px-2 py-0.5 text-2xs text-foreground hover:border-primary/50 hover:bg-muted"
+                title={suggestion.reason}
+                aria-label={`Add ${suggestion.email} to Cc`}
+                onClick={() => controller.addCc(suggestion.email)}
+              >
+                {suggestion.display_name || suggestion.email}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <Collapsible
         open={controller.signatureFoldOpen}
         onOpenChange={controller.setSignatureFoldOpen}
@@ -534,18 +553,12 @@ export function ComposeEditorPanel({
         dirty={controller.dirty}
         saveError={controller.saveError}
         onRetrySave={controller.retrySave}
-        twoTexts={
-          draft.recoverySourcePath
-            ? {
-                keepThis: controller.keepThisText,
-                openSaved: () => void controller.handleRefreshClick(),
-              }
-            : undefined
-        }
+        choices={textChoices(controller)}
         editorPreference={editorPreference}
         onEditorChange={(editor) => setComposeEditorForDraft(draftEditorKey, editor)}
         onOpenSnippets={() => controller.setSnippetPickerOpen(true)}
         onOpenSignatures={() => controller.setSignaturePickerOpen(true)}
+        onDiscard={folded ? controller.requestDiscard : undefined}
       />
 
       <input

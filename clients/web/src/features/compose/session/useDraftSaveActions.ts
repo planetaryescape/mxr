@@ -22,6 +22,7 @@ import {
   OTHER_TEXT_SAVED,
   type ComposeIntent,
 } from "./composeDraft";
+import { SentElsewhereError } from "./goneDraft";
 
 const CHANGED_ELSEWHERE = "draft_revision_conflict";
 
@@ -31,6 +32,7 @@ interface DraftSaveActionsInput {
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   setDirty: Dispatch<SetStateAction<boolean>>;
   saveCurrentDraft: () => Promise<unknown>;
+  carryOnIfGone?: (error: unknown) => Promise<boolean>;
   isCurrentDraftSaved: (draft: ComposeDraftState) => boolean;
   setSaveError: Dispatch<SetStateAction<string | null>>;
   setLastSavedAt: Dispatch<SetStateAction<Date | null>>;
@@ -44,6 +46,7 @@ export function useDraftSaveActions({
   setDraft,
   setDirty,
   saveCurrentDraft,
+  carryOnIfGone,
   isCurrentDraftSaved,
   setSaveError,
   setLastSavedAt,
@@ -109,13 +112,12 @@ export function useDraftSaveActions({
     try {
       await saveCurrentDraft();
       const current = draftRef.current;
-      if (
-        !current ||
+      if (!current) return;
+      const moved =
         current.draftId !== target.draftId ||
         composeQueueKey(current.draftPath, current.recoverySourcePath) !==
-          composeQueueKey(target.draftPath, target.recoverySourcePath)
-      )
-        return;
+          composeQueueKey(target.draftPath, target.recoverySourcePath);
+      if (moved && !isCurrentDraftSaved(current)) return;
       if (current.recoverySourcePath) {
         const response = await requestCoordinator.queueComposeLatest(
           composeQueueKey(current.draftPath, current.recoverySourcePath),
@@ -165,6 +167,7 @@ export function useDraftSaveActions({
         return;
       }
     } catch (error) {
+      if (error instanceof SentElsewhereError || (await carryOnIfGone?.(error))) return;
       toast.error("Save failed", { description: errorMessage(error) });
       return;
     }
@@ -258,6 +261,7 @@ export function useDraftSaveActions({
       setSaveError(null);
       setLastSavedAt(new Date());
     } catch (error) {
+      if (await carryOnIfGone?.(error)) return;
       toast.error("Couldn't open the saved draft", { description: errorMessage(error) });
       return;
     }

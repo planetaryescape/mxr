@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { BridgeRequestError } from "@/api/client";
 import { runLatestUndo, useUndo } from "@/state/undoStore";
 import { releaseHeldSend, sendComposeSession } from "../api";
-import { rememberPendingSend, resumeSend } from "./resumeSend";
+import { forgetPendingSend, rememberPendingSend, resumeSend, takeOverSends } from "./resumeSend";
 
 vi.mock("../api", () => ({
   releaseHeldSend: vi.fn<typeof import("../api").releaseHeldSend>(),
@@ -32,13 +32,13 @@ vi.mock("sonner", () => ({
 
 const reload = () => resumeSend(new QueryClient());
 
-function sendIn(milliseconds: number): void {
+function sendIn(milliseconds: number, draftId = "draft"): void {
   rememberPendingSend({
-    draftPath: "/tmp/draft.md",
-    draftId: "draft",
+    draftPath: `/tmp/${draftId}.md`,
+    draftId,
     accountId: "account",
     expectedRevision: 4,
-    operationId: "draft:4",
+    operationId: `${draftId}:4`,
     binding: {
       target: window.location.origin,
       workspace: { workspace_id: "owner", recovery_generation: "generation" },
@@ -60,9 +60,19 @@ beforeEach(() => {
   >);
 });
 afterEach(() => {
+  forgetPendingSend("draft");
+  forgetPendingSend("second");
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+const heardByOtherTabs = () =>
+  window.dispatchEvent(
+    new StorageEvent("storage", {
+      key: "mxr.pendingSend.draft",
+      newValue: localStorage.getItem("mxr.pendingSend.draft"),
+    }),
+  );
 
 describe("a send that was waiting when the page reloaded", () => {
   test("goes out when its own countdown ends, not when the engine's longer hold does", async () => {
@@ -118,19 +128,44 @@ describe("a send that was waiting when the page reloaded", () => {
 });
 
 describe("a send that was waiting when its tab closed", () => {
-  const taken = new Set<string>();
+  type Grant = (lock: object | null) => unknown;
+  let owner = new Map<string, number>();
+  let waiting: { name: string; grant: Grant }[] = [];
+  let turn = 0;
+
+  async function give(name: string, grant: Grant): Promise<void> {
+    turn += 1;
+    const mine = turn;
+    owner.set(name, mine);
+    await grant({ name });
+    if (owner.get(name) === mine) letNextIn(name);
+  }
+
+  function letNextIn(name: string): void {
+    owner.delete(name);
+    const next = waiting.find((queued) => queued.name === name);
+    waiting = waiting.filter((queued) => queued !== next);
+    if (next) void give(name, next.grant);
+  }
+
+  function closeTab(): void {
+    const held = Array.from(owner.keys());
+    held.forEach(letNextIn);
+  }
 
   function shareLocks(): void {
-    taken.clear();
+    owner = new Map();
+    waiting = [];
     vi.stubGlobal("navigator", {
       ...navigator,
       locks: {
-        request: async (name: string, ...rest: unknown[]) => {
-          const run = rest.at(-1) as (lock: object | null) => unknown;
-          if (taken.has(name)) return run(null);
-          taken.add(name);
-          await run({ name });
-          taken.delete(name);
+        request: (name: string, ...rest: unknown[]) => {
+          const grant = rest.at(-1) as Grant;
+          const options = rest.length > 1 ? (rest[0] as { ifAvailable?: boolean }) : {};
+          if (!owner.has(name)) return give(name, grant);
+          if (options.ifAvailable) return Promise.resolve(grant(null));
+          waiting.push({ name, grant });
+          return Promise.resolve();
         },
       },
     });
@@ -139,12 +174,37 @@ describe("a send that was waiting when its tab closed", () => {
   test("gets its countdown and Undo back in the next tab", async () => {
     shareLocks();
     sendIn(6_000);
-    taken.clear();
+    closeTab();
     reload();
     expect(toast).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(6_000);
     expect(sendComposeSession).toHaveBeenCalledOnce();
-    expect(taken.size).toBe(0);
+    expect(owner.size).toBe(0);
+  });
+
+  test("is stored at once, so a tab that closes straight after Send loses nothing", async () => {
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      locks: { request: () => new Promise(() => undefined) },
+    });
+    sendIn(6_000);
+    shareLocks();
+    reload();
+    expect(toast).toHaveBeenCalledOnce();
+  });
+
+  test("keeps its own countdown when another tab sends too", async () => {
+    shareLocks();
+    sendIn(6_000);
+    sendIn(6_000, "second");
+    closeTab();
+    reload();
+    expect(toast).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(vi.mocked(sendComposeSession).mock.calls.map(([path]) => path)).toEqual([
+      "/tmp/draft.md",
+      "/tmp/second.md",
+    ]);
   });
 
   test("stays with its own tab while that tab is open", async () => {
@@ -154,5 +214,33 @@ describe("a send that was waiting when its tab closed", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(toast).not.toHaveBeenCalled();
     expect(sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("moves to a tab that was already open, once its own tab closes", async () => {
+    shareLocks();
+    const stop = takeOverSends(new QueryClient());
+    sendIn(6_000);
+    heardByOtherTabs();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(toast).not.toHaveBeenCalled();
+    closeTab();
+    expect(toast).toHaveBeenCalledOnce();
+    expect(runLatestUndo()).toBe("send");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(sendComposeSession).not.toHaveBeenCalled();
+    expect(owner.size).toBe(0);
+    stop();
+  });
+
+  test("shows nothing in the other tab when its own tab finishes it", async () => {
+    shareLocks();
+    const stop = takeOverSends(new QueryClient());
+    sendIn(6_000);
+    heardByOtherTabs();
+    forgetPendingSend("draft");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(toast).not.toHaveBeenCalled();
+    expect(owner.size).toBe(0);
+    stop();
   });
 });

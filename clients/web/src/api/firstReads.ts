@@ -21,6 +21,12 @@ function takeFirstRead(url: string, init: RequestInit | undefined): Promise<Resp
   return fresh && token === `Bearer ${read.token}` ? read.answer : undefined;
 }
 
+export function endFirstReads(): boolean {
+  const asked = window.mxrFirstReads !== undefined;
+  delete window.mxrFirstReads;
+  return asked;
+}
+
 export const fetchWithFirstReads: typeof globalThis.fetch = async (input, init) => {
   const early = typeof input === "string" ? takeFirstRead(input, init) : undefined;
   const response = await early?.catch(() => undefined);

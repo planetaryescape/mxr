@@ -509,6 +509,27 @@ describe("Archive wait limit", () => {
     expect(bridge.count("/preview")).toBe(2);
   });
 
+  test("a partial outcome that nobody confirmed does not say the rest failed", async () => {
+    const bridge = fakeBridge();
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      items: reviewed.items.map((item, index) => ({
+        ...item,
+        state: index === 0 ? "completed" : "unknown",
+      })),
+    });
+
+    await performMailAction("archive", ["m-1", "m-2"]);
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Archived 1 of 2 messages",
+      expect.objectContaining({
+        description: expect.stringContaining("1 message may have changed"),
+      }),
+    );
+  });
+
   test("a partial outcome inside the limit still offers Undo", async () => {
     const bridge = fakeBridge();
     let answers = 0;

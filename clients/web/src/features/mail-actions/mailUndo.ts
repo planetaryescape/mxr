@@ -46,7 +46,11 @@ export async function performUndo(
     const message = error instanceof Error ? error.message : String(error);
     const retry = (until: number) => performUndo(mutationId, until);
     if (!isRetryableUndo(message) || !offerRetry(retry, message, undoDeadline(), mutationId)) {
-      toast.error("Undo failed", { description: message });
+      toast.error("Undo failed", {
+        description: isRetryableUndo(message)
+          ? message
+          : "This change was already undone, or it is too late to undo it.",
+      });
     }
     await invalidateMailQueries().catch(() => undefined);
     return false;

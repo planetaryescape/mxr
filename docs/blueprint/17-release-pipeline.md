@@ -79,6 +79,14 @@ release as a draft until every asset is attached. `desktop.yml` keeps
 succeed without `TAURI_SIGNING_PRIVATE_KEY`, and calls `desktop-signed.yml` on
 manual dispatch without `cli_artifact` to test shell changes without publishing.
 
+The version reaches the desktop shell through `TAURI_CONFIG`, which
+`tauri::generate_context!` reads inside a proc macro. sccache cannot see that
+read, so the release Macs reused the shell compiled for 0.6.389 in the releases
+after it. The updater compared that old version with `latest.json` and offered
+the same update at every start. `lib.rs` now names `TAURI_CONFIG` with
+`option_env!`, which makes it part of the cache key. "Verify the signature" runs
+`mxr-desktop --version` from the DMG and fails when it differs from the release.
+
 The macOS CLI signing and notarisation steps in `release.yml` read the same
 `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `KEYCHAIN_PASSWORD`,
 `APPLE_SIGNING_IDENTITY`, `APPLE_API_ISSUER`, `APPLE_API_KEY`, and

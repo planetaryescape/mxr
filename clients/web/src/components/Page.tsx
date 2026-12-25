@@ -5,10 +5,8 @@ import { PageFrame, type PageAction } from "@/components/PageFrame";
 import { cn } from "@/lib/utils";
 import { SectionHeading } from "@/components/SectionHeading";
 import { choiceIndex } from "@/lib/keys/choiceNavigation";
-import { KeyChip } from "@/components/KeyChip";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { useScopeController } from "@/lib/keys/controllers";
-import { shownShortcut } from "@/lib/actions/definition";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 export function Page({
@@ -58,7 +56,6 @@ export function Page({
         }
       : {},
   );
-  const controlsKey = shownShortcut("page.controls");
   const max =
     width === "narrow" ? "max-w-[44rem]" : width === "full" ? "max-w-none" : "max-w-[72rem]";
   return (
@@ -76,18 +73,12 @@ export function Page({
         primary={primary}
         overflow={overflow}
         tabs={tabs}
-        tabsShortcut={tabs ? controlsKey : undefined}
         freshness={freshness}
         width={width === "default" ? "list" : width}
       />
       <div className="min-h-0 flex-1 overflow-y-auto" tabIndex={-1}>
         <div className={cn("mx-auto w-full px-5 py-5", max, className)}>
-          {toolbar ? (
-            <div className="mb-4 flex flex-wrap items-center gap-2">
-              {toolbar}
-              {!tabs && controlsKey ? <KeyChip>{controlsKey}</KeyChip> : null}
-            </div>
-          ) : null}
+          {toolbar ? <div className="mb-4 flex flex-wrap items-center gap-2">{toolbar}</div> : null}
           {children}
         </div>
       </div>

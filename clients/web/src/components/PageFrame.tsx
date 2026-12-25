@@ -13,7 +13,6 @@ import {
 import { cn } from "@/lib/utils";
 import { usePublishPageTitle } from "@/state/pageTitleStore";
 import { choiceIndex } from "@/lib/keys/choiceNavigation";
-import { KeyChip } from "@/components/KeyChip";
 
 export interface PageAction {
   label: string;
@@ -40,7 +39,6 @@ export interface PageFrameProps {
   primary?: ReactNode;
   overflow?: readonly PageAction[];
   tabs?: ReactNode;
-  tabsShortcut?: string;
   freshness?: ReactNode;
   width?: FrameWidth;
   wrapTitle?: boolean;
@@ -62,7 +60,6 @@ export function PageFrame({
   primary,
   overflow,
   tabs,
-  tabsShortcut,
   freshness,
   width = "list",
   wrapTitle = false,
@@ -165,11 +162,6 @@ export function PageFrame({
             >
               {tabs}
             </div>
-            {tabsShortcut ? (
-              <span className="shrink-0 pb-1">
-                <KeyChip>{tabsShortcut}</KeyChip>
-              </span>
-            ) : null}
             {freshness ? (
               <div className="type-meta hidden shrink-0 pb-2 text-text-3 sm:block">{freshness}</div>
             ) : null}

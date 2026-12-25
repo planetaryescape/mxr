@@ -16,7 +16,10 @@ export function ModelMenu() {
   if (!models) return <PlainMark />;
 
   const current = models.choices.find((choice) => choice.id === models.current);
-  const name = current?.label ?? availability?.model ?? models.current ?? null;
+  const name =
+    availability?.available === false
+      ? null
+      : (current?.label ?? availability?.model ?? models.current ?? null);
   const leavesMachine = current ? current.cloud : availability?.leaves_machine;
   const modelId = current?.id ?? availability?.model;
   const where =
@@ -30,7 +33,7 @@ export function ModelMenu() {
       <DropdownMenuTrigger
         aria-label={name ? `Model: ${name}. Change it` : "Choose a model"}
         title={
-          modelId && leavesMachine !== undefined
+          name && modelId && leavesMachine !== undefined
             ? leavesMachine
               ? `${modelId} runs off this machine: your messages and the mail it reads go to its provider`
               : `${modelId} runs on this machine: nothing leaves it`

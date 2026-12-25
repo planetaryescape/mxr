@@ -28,6 +28,7 @@ export interface RowProps extends Omit<ComponentPropsWithoutRef<"li">, "children
   trail?: ReactNode;
   time?: ReactNode;
   verbs?: ReactNode;
+  verbsOnTouch?: boolean;
   renderMain?: (content: ReactNode, className: string) => ReactNode;
   hint?: ReactNode;
   accountId?: string | null;
@@ -53,6 +54,7 @@ export const Row = memo(function Row({
   trail,
   time,
   verbs,
+  verbsOnTouch = true,
   renderMain,
   hint,
   accountId,
@@ -133,6 +135,7 @@ export const Row = memo(function Row({
                   "flex min-w-0 items-center gap-2.5 max-sm:overflow-hidden",
                   verbs && "pointer-fine:group-hover/row:hidden group-focus-within/row:hidden",
                   verbs && lit && "pointer-coarse:hidden",
+                  verbs && !verbsOnTouch && "pointer-coarse:@max-xl/list:flex!",
                 )}
               >
                 {trail}
@@ -145,6 +148,7 @@ export const Row = memo(function Row({
                   "min-w-0 items-center gap-1 text-text-2 max-sm:overflow-hidden",
                   "hidden pointer-fine:group-hover/row:flex group-focus-within/row:flex",
                   lit && "pointer-coarse:flex",
+                  !verbsOnTouch && "pointer-coarse:@max-xl/list:hidden!",
                 )}
               >
                 {verbs}

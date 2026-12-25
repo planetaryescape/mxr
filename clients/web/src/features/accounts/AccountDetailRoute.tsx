@@ -463,7 +463,12 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
             ) : null}
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="destructive" size="sm" disabled={remove.isPending}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-danger hover:text-danger"
+                  disabled={remove.isPending}
+                >
                   <Trash2 className="size-3" />
                   Remove account
                 </Button>

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 export function NotFoundPage() {
   const path = useRouterState({ select: (state) => state.location.pathname });
   return (
-    <Page title="Not found" eyebrow="404">
+    <Page title="Not found">
       <PageEmpty
         title={`Nothing at ${path}`}
         body="The link may be from an older version of mxr."

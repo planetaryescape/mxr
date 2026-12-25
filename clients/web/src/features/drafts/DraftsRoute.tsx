@@ -98,6 +98,7 @@ export function DraftsRoute() {
       description="Messages you started. Open one to keep writing."
       primary={
         <Button
+          variant="outline"
           size="sm"
           onClick={() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay")}
         >

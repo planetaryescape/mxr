@@ -20,6 +20,8 @@ pub struct MailChange {
     pub dismissed_threads: Vec<ThreadId>,
     pub cancelled_pushes: Vec<MessageId>,
     pub undo: Option<UndoEntry>,
+    /// Leave the label counts for the caller to refresh, once for many changes.
+    pub counts_later: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -48,7 +50,9 @@ impl super::Store {
         if let Some(entry) = &change.undo {
             write_undo_entry_on(&mut tx, entry).await?;
         }
-        recount_labels_on(&mut tx, accounts).await?;
+        if !change.counts_later {
+            recount_labels_on(&mut tx, accounts).await?;
+        }
         tx.commit().await
     }
 }

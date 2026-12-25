@@ -5,14 +5,16 @@ use super::draft_content::{
 pub(super) use super::draft_content::{get_draft, send_command_hash};
 use super::draft_sender::{account_owned_addresses, reply_from_default};
 pub(crate) use super::draft_sender::{resolve_from_address, resolve_send_from};
+use super::label_group::{GroupEdit, GroupError, LabelGroup, NotReady};
 use super::provider_call::{rate_limit_wait, PROVIDER_MUTATION_TIMEOUT};
 pub(crate) use super::search_reindex::drain_search_reindex_pending;
 pub(super) use super::search_reindex::reindex_messages_in_search;
 use super::sent_mail::reply_parent_thread_id;
-use super::undo_restore::{restore_snapshot, SnapshotError};
+use super::undo_restore::{restore_account, SnapshotError};
 use super::{
     apply_snooze, build_reply_references, get_or_render_reply_context,
     reconcile_label_mutation_deferred, restore_snoozed_message, HandlerError, HandlerResult,
+    LabelRefs,
 };
 use crate::state::AppState;
 use lettre::message::Mailbox;
@@ -962,15 +964,69 @@ async fn apply_mutation_batch_with(
             _ => None,
         };
 
+        let refs = if resolved.is_some() {
+            LabelRefs::ProviderIds
+        } else {
+            LabelRefs::IdsOrNames
+        };
+        let group = if check.is_none() && envelopes.len() > 1 {
+            LabelGroup::open(state, provider.as_ref(), &account_id, refs).await?
+        } else {
+            None
+        };
+        if let Some(group) = group {
+            let edit = group_edit(cmd, &group.labels, resolved);
+            let mut left = envelopes.len();
+            for chunk in envelopes.chunks(group.size) {
+                left -= chunk.len();
+                let outcome =
+                    change_group(&group, &account_id, mutation_id, cmd, &edit, chunk).await;
+                account_result.succeeded += outcome.changed.len() as u32;
+                touched_ids.extend(outcome.changed.iter().map(|s| s.message_id.clone()));
+                touched_ids.extend(outcome.unclear.iter().map(|s| s.message_id.clone()));
+                if undoable {
+                    succeeded_snapshots.extend(outcome.changed);
+                    failed_snapshots.extend(outcome.unclear);
+                }
+                let failed = outcome.failures.len();
+                if let Some(retry_after_secs) = outcome.retry_after_secs {
+                    if mode.is_job() && failed == 0 {
+                        let untried = envelopes[envelopes.len() - left..].iter();
+                        let stop = rate_limit.get_or_insert_with(|| RateLimitStop {
+                            retry_after_secs,
+                            unprocessed: Vec::new(),
+                        });
+                        stop.retry_after_secs = stop.retry_after_secs.max(retry_after_secs);
+                        stop.unprocessed.extend(outcome.rate_limited);
+                        stop.unprocessed.extend(untried.map(|e| e.id.clone()));
+                        break;
+                    }
+                }
+                let refused = outcome.rate_limited.len();
+                if failed + refused > 0 {
+                    account_result.error = outcome
+                        .failures
+                        .first()
+                        .map_or(outcome.rate_limit_message, |failure| {
+                            Some(failure.error.clone())
+                        });
+                    if mode.is_job() {
+                        account_result.failed += failed as u32;
+                        account_result.skipped += (refused + left) as u32;
+                        failures.extend(outcome.failures);
+                    } else {
+                        account_result.skipped += (failed + refused + left) as u32;
+                    }
+                    break;
+                }
+            }
+            label_changed_in.insert(account_id.clone());
+            accounts.push(account_result);
+            continue;
+        }
+
         for (index, envelope) in envelopes.iter().enumerate() {
-            let snapshot = undoable.then(|| UndoEntrySnapshot {
-                message_id: envelope.id.clone(),
-                account_id: envelope.account_id.clone(),
-                provider_id: envelope.provider_id.clone(),
-                prior_flags_bits: envelope.flags.bits(),
-                prior_label_provider_ids: envelope.label_provider_ids.clone(),
-                uncertain: false,
-            });
+            let snapshot = undoable.then(|| undo_snapshot(envelope));
 
             let applied = match check.as_deref_mut() {
                 None if resolved.is_none() => {
@@ -1106,6 +1162,161 @@ async fn apply_mutation_batch_with(
         rate_limit,
         stale_label_counts,
     })
+}
+
+fn undo_snapshot(envelope: &Envelope) -> UndoEntrySnapshot {
+    UndoEntrySnapshot {
+        message_id: envelope.id.clone(),
+        account_id: envelope.account_id.clone(),
+        provider_id: envelope.provider_id.clone(),
+        prior_flags_bits: envelope.flags.bits(),
+        prior_label_provider_ids: envelope.label_provider_ids.clone(),
+        uncertain: false,
+    }
+}
+
+#[derive(Default)]
+struct GroupOutcome {
+    changed: Vec<UndoEntrySnapshot>,
+    unclear: Vec<UndoEntrySnapshot>,
+    failures: Vec<JobFailureData>,
+    rate_limited: Vec<mxr_core::MessageId>,
+    retry_after_secs: Option<u64>,
+    rate_limit_message: Option<String>,
+}
+
+async fn change_group(
+    group: &LabelGroup<'_>,
+    account_id: &mxr_core::AccountId,
+    mutation_id: &str,
+    cmd: &MutationCommand,
+    edit: &GroupEdit,
+    envelopes: &[Envelope],
+) -> GroupOutcome {
+    let guard = group.state.acquire_provider_operation(account_id).await;
+    let ids: Vec<mxr_core::MessageId> = envelopes.iter().map(|e| e.id.clone()).collect();
+    let mut outcome = GroupOutcome::default();
+    let mut current = Vec::with_capacity(ids.len());
+    let ready = match group.ready(&guard, &ids).await {
+        Ok(ready) => ready,
+        Err(error) => {
+            outcome
+                .failures
+                .extend(ids.into_iter().map(|message_id| JobFailureData {
+                    message_id,
+                    error: error.to_string(),
+                }));
+            return outcome;
+        }
+    };
+    for (id, ready) in ids.iter().zip(ready) {
+        let error = match ready {
+            Ok(envelope) => {
+                current.push(envelope);
+                continue;
+            }
+            Err(NotReady::Missing) => format!("Message not found: {id}"),
+            Err(NotReady::HeldBack(reason)) => reason,
+        };
+        outcome.failures.push(JobFailureData {
+            message_id: id.clone(),
+            error,
+        });
+    }
+    let targets: Vec<_> = current
+        .iter()
+        .map(|envelope| (envelope, Some(mutation_log_entry(cmd, envelope))))
+        .collect();
+    let results = group.change(&guard, mutation_id, edit, &targets).await;
+    for (envelope, result) in current.iter().zip(results) {
+        let error = match result {
+            Ok(()) => {
+                outcome.changed.push(undo_snapshot(envelope));
+                continue;
+            }
+            Err(GroupError::RateLimited {
+                retry_after_secs,
+                message,
+            }) => {
+                outcome.retry_after_secs = outcome.retry_after_secs.max(Some(retry_after_secs));
+                outcome.rate_limit_message = Some(message);
+                outcome.rate_limited.push(envelope.id.clone());
+                continue;
+            }
+            Err(GroupError::Refused(error)) => error,
+            Err(GroupError::Unknown(error)) => {
+                outcome.unclear.push(UndoEntrySnapshot {
+                    uncertain: true,
+                    ..undo_snapshot(envelope)
+                });
+                error
+            }
+        };
+        outcome.failures.push(JobFailureData {
+            message_id: envelope.id.clone(),
+            error,
+        });
+    }
+    outcome
+}
+
+fn group_edit(
+    cmd: &MutationCommand,
+    labels: &[mxr_core::types::Label],
+    resolved: Option<&ResolvedLabelEdit>,
+) -> GroupEdit {
+    match cmd {
+        MutationCommand::Archive { .. } => GroupEdit::labels(&[], &["INBOX"]),
+        MutationCommand::ReadAndArchive { .. } => GroupEdit {
+            read: Some(true),
+            ..GroupEdit::labels(&[], &["INBOX"])
+        },
+        MutationCommand::Trash { .. } => GroupEdit::labels(&["TRASH"], &["INBOX"]),
+        MutationCommand::Spam { .. } => GroupEdit::labels(&["SPAM"], &["INBOX"]),
+        MutationCommand::Star { starred, .. } => GroupEdit {
+            starred: Some(*starred),
+            ..GroupEdit::default()
+        },
+        MutationCommand::SetRead { read, .. } => GroupEdit {
+            read: Some(*read),
+            ..GroupEdit::default()
+        },
+        MutationCommand::ModifyLabels { add, remove, .. } => match resolved {
+            Some(edit) => GroupEdit {
+                add: edit.add.clone(),
+                remove: edit.remove.clone(),
+                ..GroupEdit::default()
+            },
+            None => GroupEdit {
+                add: resolve_to_provider_ids(labels, add),
+                remove: resolve_to_provider_ids(labels, remove),
+                ..GroupEdit::default()
+            },
+        },
+        MutationCommand::Move { target_label, .. } => GroupEdit {
+            add: resolve_to_provider_ids(labels, std::slice::from_ref(target_label)),
+            ..GroupEdit::labels(&[], &["INBOX"])
+        },
+        MutationCommand::Route {
+            to_label,
+            from_queue_label,
+            archive,
+            ..
+        } => GroupEdit {
+            add: resolve_to_provider_ids(labels, std::slice::from_ref(to_label)),
+            remove: resolve_to_provider_ids(labels, &route_leaves(from_queue_label, *archive)),
+            read: archive.then_some(true),
+            starred: None,
+        },
+    }
+}
+
+fn route_leaves(from_queue_label: &str, archive: bool) -> Vec<String> {
+    let mut leaves = vec![from_queue_label.to_string()];
+    if archive && !from_queue_label.eq_ignore_ascii_case("INBOX") {
+        leaves.push("INBOX".to_string());
+    }
+    leaves
 }
 
 const fn changes_labels(cmd: &MutationCommand) -> bool {
@@ -1794,17 +2005,15 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
                 continue;
             }
         };
-        for snapshot in snapshots {
-            let provider_guard = state.acquire_provider_operation(&account_id).await;
-            let outcome = restore_snapshot(
-                state,
-                provider.as_ref(),
-                &provider_guard,
-                entry.kind,
-                snapshot,
-            )
-            .await;
-            drop(provider_guard);
+        let outcomes = restore_account(
+            state,
+            provider.as_ref(),
+            &account_id,
+            entry.kind,
+            &snapshots,
+        )
+        .await;
+        for (snapshot, outcome) in snapshots.into_iter().zip(outcomes) {
             match outcome {
                 Ok(()) => {
                     restored += 1;
@@ -1834,6 +2043,13 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
             let detail = last_error.unwrap_or_else(|| "no messages restored".into());
             return Err(undo_irreversible(irreversible, &detail).into());
         }
+        if irreversible > 0 {
+            let detail = last_error.unwrap_or_default();
+            return Err(format!(
+                "undo: partly done: restored {restored}, {irreversible} cannot be restored ({detail})"
+            )
+            .into());
+        }
         return Ok(ResponseData::Ack);
     }
 
@@ -1846,7 +2062,10 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
             ..entry
         })
         .await?;
-    let detail = last_error.unwrap_or_default();
+    let mut detail = last_error.unwrap_or_default();
+    if irreversible > 0 {
+        detail = format!("{irreversible} more cannot be restored; {detail}");
+    }
     Err(format!(
         "undo: partly done: restored {restored}, {failed} failed and can be retried with the same undo ({detail})"
     )
@@ -2375,11 +2594,8 @@ async fn apply_mutation_under_guard(
                 .await
                 .map_err(|e| e.to_string())?;
             let resolved_add = resolve_to_provider_ids(&labels, std::slice::from_ref(to_label));
-            let mut remove_refs = vec![from_queue_label.clone()];
-            if *archive && !from_queue_label.eq_ignore_ascii_case("INBOX") {
-                remove_refs.push("INBOX".to_string());
-            }
-            let resolved_remove = resolve_to_provider_ids(&labels, &remove_refs);
+            let resolved_remove =
+                resolve_to_provider_ids(&labels, &route_leaves(from_queue_label, *archive));
             apply_one_mutation(
                 state,
                 provider,

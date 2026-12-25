@@ -564,22 +564,24 @@ impl FakeProvider {
                 .is_some_and(|id| mutation.provider_message_id() == id)
     }
 
-    fn accept_mutation(&self, mutation: &Mutation) -> Result<(), MxrError> {
-        {
-            let mut limited = self
-                .rate_limited_mutations
-                .lock()
-                .expect("fake provider rate limit mutex should not be poisoned");
-            if limited.0 > 0 {
-                limited.0 -= 1;
-            } else if limited.1 > 0 {
-                limited.1 -= 1;
-                return Err(MxrError::RateLimited {
-                    retry_after_secs: limited.2,
-                    detail: Some("fake".into()),
-                });
-            }
+    fn check_rate_limit(&self) -> Result<(), MxrError> {
+        let mut limited = self
+            .rate_limited_mutations
+            .lock()
+            .expect("fake provider rate limit mutex should not be poisoned");
+        if limited.0 > 0 {
+            limited.0 -= 1;
+        } else if limited.1 > 0 {
+            limited.1 -= 1;
+            return Err(MxrError::RateLimited {
+                retry_after_secs: limited.2,
+                detail: Some("fake".into()),
+            });
         }
+        Ok(())
+    }
+
+    fn accept_mutation(&self, mutation: &Mutation) -> Result<(), MxrError> {
         if matches!(mutation, Mutation::ModifyLabels { .. })
             && self.label_changes_fail.load(Ordering::SeqCst)
         {
@@ -804,6 +806,7 @@ impl MailSyncProvider for FakeProvider {
         mutation: &Mutation,
     ) -> Result<(), MxrError> {
         tokio::time::sleep(self.mutation_delay).await;
+        self.check_rate_limit()?;
         self.accept_mutation(mutation)
     }
 
@@ -823,9 +826,22 @@ impl MailSyncProvider for FakeProvider {
             .lock()
             .expect("fake provider label group mutex should not be poisoned")
             .push(provider_message_ids.len());
+        let limited = self.check_rate_limit().err();
         provider_message_ids
             .iter()
             .map(|provider_message_id| {
+                if let Some(MxrError::RateLimited {
+                    retry_after_secs,
+                    detail,
+                }) = &limited
+                {
+                    return Err(mxr_core::MutationFailure::NotAccepted(
+                        MxrError::RateLimited {
+                            retry_after_secs: *retry_after_secs,
+                            detail: detail.clone(),
+                        },
+                    ));
+                }
                 let mutation = Mutation::ModifyLabels {
                     provider_message_id: provider_message_id.clone(),
                     add: add.to_vec(),

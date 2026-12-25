@@ -777,6 +777,7 @@ mod assistant;
 mod assistant_models;
 mod backfill_on_demand;
 mod body_and_invites;
+mod bulk_groups;
 mod categories;
 mod category_rules;
 mod classify_eval;

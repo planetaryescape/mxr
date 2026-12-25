@@ -100,6 +100,10 @@ pub trait MailSyncProvider: Send + Sync {
     /// Apply one label change to many messages. Answers one outcome per id, in
     /// the order given. As in [`Self::apply_mutation_classified`], only proof
     /// of non-acceptance may answer `NotAccepted`.
+    ///
+    /// Read, starred, trash and spam travel here as labels too, so a provider
+    /// with a grouped call must take the references `UNREAD`, `STARRED`,
+    /// `TRASH`, `SPAM` and `INBOX`.
     async fn modify_labels_together(
         &self,
         mutation_id: &str,

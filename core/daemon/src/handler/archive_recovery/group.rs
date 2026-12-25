@@ -1,6 +1,6 @@
 use super::{binding, job_key, load, HandlerError, ItemState};
+use crate::handler::label_group::{self, Outcome};
 use crate::handler::mutations::mutation_log_entry;
-use crate::handler::provider_call::PROVIDER_MUTATION_TIMEOUT;
 use crate::handler::{provider_push, search_reindex, LabelRefs};
 use crate::state::AppState;
 use mxr_core::{AccountId, Envelope, LabelId, MailSyncProvider, MessageId, MutationFailure};
@@ -10,13 +10,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::OwnedMutexGuard;
 
-const MOST: usize = 50;
 const INBOX: &str = "INBOX";
 const STALE: &str = "Review is stale: message ownership, provider identity or Inbox membership changed; review again";
 const ALREADY_OUTSIDE: &str = "Already outside Inbox at review; no provider effect needed";
 const INTENT: &str = "Dispatch intent retained; provider completion is unproved. Query this operation; do not submit a new one";
 
-type Outcome = Result<(), MutationFailure>;
 type Settled = Vec<(MessageId, (ItemState, Option<String>))>;
 
 /// Archives the messages of one account several at a time, for a provider
@@ -26,6 +24,7 @@ pub(super) struct Group<'a> {
     identity: &'a ArchiveIdentityData,
     provider: Arc<dyn MailSyncProvider>,
     inbox: LabelId,
+    size: usize,
 }
 
 impl<'a> Group<'a> {
@@ -36,9 +35,8 @@ impl<'a> Group<'a> {
     ) -> Result<Option<Self>, HandlerError> {
         let provider = state
             .sync_provider_for_account(account_id)
-            .filter(|provider| provider.mutates_labels_in_place())
-            .filter(|provider| provider.label_group_limit() > 1);
-        let Some(provider) = provider else {
+            .and_then(|provider| label_group::size(provider.as_ref()).map(|size| (provider, size)));
+        let Some((provider, size)) = provider else {
             return Ok(None);
         };
         let labels = state.store.list_labels_by_account(account_id).await?;
@@ -50,11 +48,12 @@ impl<'a> Group<'a> {
             identity,
             provider,
             inbox,
+            size,
         }))
     }
 
     pub(super) fn size(&self) -> usize {
-        self.provider.label_group_limit().min(MOST)
+        self.size
     }
 
     pub(super) async fn archive(
@@ -152,19 +151,14 @@ impl<'a> Group<'a> {
 
     async fn send(&self, mutation_id: &str, items: &[ArchiveItemData]) -> Vec<Outcome> {
         let provider_ids: Vec<String> = items.iter().map(|item| item.provider_id.clone()).collect();
-        let remove = [INBOX.to_string()];
-        let call = self
-            .provider
-            .modify_labels_together(mutation_id, &provider_ids, &[], &remove);
-        let mut outcomes = tokio::time::timeout(PROVIDER_MUTATION_TIMEOUT, call)
-            .await
-            .unwrap_or_default();
-        outcomes.resize_with(items.len(), || {
-            Err(MutationFailure::Unknown(mxr_core::MxrError::Provider(
-                "the mail server gave no answer".into(),
-            )))
-        });
-        outcomes
+        label_group::send(
+            self.provider.as_ref(),
+            mutation_id,
+            &provider_ids,
+            &[],
+            &[INBOX.to_string()],
+        )
+        .await
     }
 
     async fn record(

@@ -83,6 +83,7 @@ mod job_activity;
 mod job_records;
 pub(crate) mod job_recovery;
 mod keymap;
+mod label_group;
 mod llm_routes;
 pub(crate) mod local_read;
 mod mail_kind;
@@ -2658,40 +2659,36 @@ fn is_flag_only_label_ref(reference: &str) -> bool {
     )
 }
 
+fn system_flag_effects(add: &[String], remove: &[String]) -> (Option<bool>, Option<bool>) {
+    let mut read = None;
+    let mut starred = None;
+    for (references, wanted) in [(remove, false), (add, true)] {
+        for reference in references {
+            match reference.to_ascii_uppercase().as_str() {
+                "READ" | "SEEN" => read = Some(wanted),
+                "UNREAD" => read = Some(!wanted),
+                "STARRED" | "FLAGGED" => starred = Some(wanted),
+                _ => {}
+            }
+        }
+    }
+    (read, starred)
+}
+
 async fn apply_local_system_flag_effects(
     state: &AppState,
     message_id: &mxr_core::MessageId,
     add: &[String],
     remove: &[String],
 ) -> Result<(), sqlx::Error> {
-    let mut read_override: Option<bool> = None;
-    let mut starred_override: Option<bool> = None;
-
-    for reference in remove {
-        match reference.to_ascii_uppercase().as_str() {
-            "READ" | "SEEN" => read_override = Some(false),
-            "UNREAD" => read_override = Some(true),
-            "STARRED" | "FLAGGED" => starred_override = Some(false),
-            _ => {}
-        }
-    }
-
-    for reference in add {
-        match reference.to_ascii_uppercase().as_str() {
-            "READ" | "SEEN" => read_override = Some(true),
-            "UNREAD" => read_override = Some(false),
-            "STARRED" | "FLAGGED" => starred_override = Some(true),
-            _ => {}
-        }
-    }
-
-    if let Some(read) = read_override {
+    let (read, starred) = system_flag_effects(add, remove);
+    if let Some(read) = read {
         state
             .store
             .set_read(message_id, read, mxr_core::EventSource::User)
             .await?;
     }
-    if let Some(starred) = starred_override {
+    if let Some(starred) = starred {
         state
             .store
             .set_starred(message_id, starred, mxr_core::EventSource::User)

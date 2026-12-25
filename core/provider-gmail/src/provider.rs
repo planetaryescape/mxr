@@ -673,6 +673,21 @@ impl GmailProvider {
     }
 }
 
+fn same_error(error: &MxrError) -> MxrError {
+    match error {
+        MxrError::RateLimited {
+            retry_after_secs,
+            detail,
+        } => MxrError::RateLimited {
+            retry_after_secs: *retry_after_secs,
+            detail: detail.clone(),
+        },
+        MxrError::ProviderAuth(reason) => MxrError::ProviderAuth(reason.clone()),
+        MxrError::Provider(reason) => MxrError::Provider(reason.clone()),
+        other => MxrError::Provider(other.to_string()),
+    }
+}
+
 fn proves_no_effect(error: &GmailError) -> bool {
     matches!(
         error,
@@ -883,9 +898,9 @@ impl MailSyncProvider for GmailProvider {
                 Ok(()) => outcomes.extend(ids.iter().map(|_| Ok(()))),
                 Err(error) => {
                     let refused = proves_no_effect(&error);
-                    let reason = error.to_string();
+                    let error = MxrError::from(error);
                     outcomes.extend(ids.iter().map(|_| {
-                        let error = MxrError::Provider(reason.clone());
+                        let error = same_error(&error);
                         Err(if refused {
                             MutationFailure::NotAccepted(error)
                         } else {
@@ -2357,9 +2372,13 @@ END:VCALENDAR\r\n";
             .modify_labels_together("mutation", &ids, &[], &["INBOX".into()])
             .await;
         assert_eq!(outcomes.len(), 2);
-        assert!(outcomes
-            .iter()
-            .all(|outcome| matches!(outcome, Err(MutationFailure::NotAccepted(_)))));
+        assert!(outcomes.iter().all(|outcome| matches!(
+            outcome,
+            Err(MutationFailure::NotAccepted(MxrError::RateLimited {
+                retry_after_secs: 30,
+                ..
+            }))
+        )));
 
         let unclear = GmailError::Api {
             status: 503,

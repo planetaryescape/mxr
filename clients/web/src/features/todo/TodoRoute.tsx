@@ -25,6 +25,7 @@ import { pickSearch, useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { getRuntimeNavigate } from "@/lib/actions/runtime";
 import { plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
@@ -153,13 +154,17 @@ function Runway({
 }
 
 function TodoHeader({ runway, guide }: { runway?: TodoRunway; guide?: ModeGuide }) {
-  const settling = useSettling("todo");
+  const settling = useSettling("todo")["aria-busy"];
   return (
     <PageFrame
       title="Todos"
       purpose={
         runway?.headline ? (
-          <span data-testid="todo-headline" {...settling}>
+          <span
+            data-testid="todo-headline"
+            aria-busy={settling}
+            className={settling ? "invisible" : undefined}
+          >
             {runway.headline}
           </span>
         ) : (
@@ -462,6 +467,9 @@ function Bands({
     return { byBand: grouped, position: positions };
   }, [items]);
   const { now: nowItems, coming: comingItems, whenever: wheneverItems, done: doneItems } = byBand;
+  const othersWait =
+    runway.catchup_count + (runway.might_need_you?.length ?? 0) + runway.whenever.length > 0;
+  const clearUnconfirmed = nowItems.length === 0 && runway.now.length > 0 && othersWait;
   const neverHadAny = !hasItems && runway.done_this_week.length === 0 && runway.catchup_count === 0;
   const finished = useLowTide(
     "todo",
@@ -523,14 +531,13 @@ function Bands({
         {runway.catchup_count > 0 ? (
           <div className="mx-5 mt-3">
             <p data-testid="catchup-line" className="type-body text-text-2">
-              {plural(runway.catchup_count, "older to-do")} might need you.{" "}
               <Link
                 to="/todos"
                 search={{ view: "catchup" }}
                 onClick={catchupHint.dismiss}
                 className="text-text-1 underline decoration-border-strong underline-offset-4 hover:decoration-primary"
               >
-                Go through them
+                Go through {plural(runway.catchup_count, "older to-do")}
               </Link>
             </p>
             {catchupHint.hint ? (
@@ -546,7 +553,11 @@ function Bands({
               {nowItems.map(row)}
             </ul>
           ) : (
-            <div data-testid="todo-empty" className="mx-5 py-2">
+            <div
+              data-testid="todo-empty"
+              aria-busy={clearUnconfirmed || undefined}
+              className={cn("mx-5 py-2", clearUnconfirmed && "invisible")}
+            >
               {finished ? (
                 <PageEmpty
                   moment={<FinishingMoment />}

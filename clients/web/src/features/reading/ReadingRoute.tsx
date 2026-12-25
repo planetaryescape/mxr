@@ -28,6 +28,7 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
 import { shownShortcut, stripKeys, withKey } from "@/lib/actions/definition";
+import { hasKeyboard } from "@/lib/actions/keyHints";
 import { formatChord } from "@/lib/keys/chord";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useThreadModesMap } from "@/features/modes/membership";
@@ -93,7 +94,7 @@ export function sourceOf(edition: ReadingEdition | undefined, item: ReadingItem)
 
 function laterHow(): string {
   const key = shownShortcut("reading.later");
-  return key ? `Press ${formatChord(key)} on` : "Choose Later on";
+  return key && hasKeyboard() ? `Press ${formatChord(key)} on` : "Choose Read later on";
 }
 
 export function ReadingRoute({ view }: { view?: "later" }) {
@@ -198,7 +199,7 @@ function EditionHeader({
   const anything = (edition?.bands.length ?? 0) > 0;
   return (
     <PageFrame
-      title={view === "later" ? "Later" : "Newsletters"}
+      title={view === "later" ? "Read later" : "Newsletters"}
       purpose={
         view === "later"
           ? "What you kept to read. It never fades."
@@ -218,14 +219,14 @@ function EditionHeader({
           <Link
             to="/newsletters"
             search={{ view: "later" }}
-            title={withKey("Later", "reading.later-shelf")}
+            title={withKey("Read later", "reading.later-shelf")}
             aria-keyshortcuts={shownShortcut("reading.later-shelf")}
             data-testid="later-count"
             aria-current={view === "later" ? "page" : undefined}
             className={pageTabClass(view === "later")}
           >
             <Bookmark aria-hidden className="mr-1 inline size-3.5" />
-            Later
+            Read later
             {later > 0 ? <span className="type-meta ml-1 text-text-3">{later}</span> : null}
           </Link>
         </nav>
@@ -275,7 +276,7 @@ function Bands({
     () =>
       view === "later"
         ? edition.later.length > 0
-          ? [{ band: "earlier" as const, label: "Later", items: edition.later }]
+          ? [{ band: "earlier" as const, label: "Read later", items: edition.later }]
           : []
         : visibleBands(edition, hidden),
     [edition, hidden, view],
@@ -546,8 +547,8 @@ function Bands({
         <PageEmpty
           framed
           glyph="reading"
-          title="Nothing on Later"
-          body={`${laterHow()} an item or a link to keep it here. Later never fades, and a link's article is saved so it reads offline.`}
+          title="Nothing to read later"
+          body={`${laterHow()} an item or a link to keep it here. Items here never fade, and a link's article is saved so it reads offline.`}
         />
       );
     }
@@ -571,7 +572,7 @@ function Bands({
                 search={{ view: "later" }}
                 className="text-sm underline decoration-border-strong underline-offset-4 hover:decoration-primary"
               >
-                Open Later
+                Open Read later
               </Link>
             ) : undefined
           }

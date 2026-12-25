@@ -21,7 +21,7 @@ export type RowQuickAction = "archive" | "trash" | "toggleRead" | "toggleStar" |
 
 const QUICK_VERBS: readonly { action: RowQuickAction; id: string; label: string }[] = [
   { action: "archive", id: "mail.archive", label: "archive" },
-  { action: "snooze", id: "mail.snooze", label: "not now" },
+  { action: "snooze", id: "mail.snooze", label: "snooze" },
   { action: "toggleStar", id: "mail.star", label: "star" },
 ];
 
@@ -191,13 +191,14 @@ export const MailboxRow = memo(function MailboxRow({
           {when || row.date_label}
         </time>
       }
+      verbsOnTouch={Boolean(rowAction)}
       verbs={
         rowAction || !readOnly ? (
           <>
             {rowAction ? (
               <RowVerb
                 plain
-                nameFrom="list"
+                nameFrom="list-or-touch"
                 keys={shownShortcut("list.row-action")}
                 label={rowAction.label}
                 title={rowAction.describe(row)}
@@ -213,6 +214,7 @@ export const MailboxRow = memo(function MailboxRow({
                   <RowVerb
                     plain
                     nameFrom="list"
+                    className="pointer-coarse:@max-xl/list:hidden"
                     key={verb.action}
                     keys={shownShortcut(verb.id)}
                     label={verb.action === "toggleStar" && row.starred ? "unstar" : verb.label}

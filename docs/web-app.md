@@ -382,7 +382,7 @@ for motion), implement the command in the view's controller, done.
   unfiltered list. After a full batch of 1,000 it remembers the last row taken,
   and the next Select all starts after it. Clearing the selection forgets that
   row, unless a mail action ran since.
-- Batches of 200 or more show one progress toast (`bulkProgress.tsx`). Its
+- Batches of 50 or more show one progress toast (`bulkProgress.tsx`). Its
   numbers come from `bulkProgressStore`, so an update never raises a toast
   again; two batches share the toast. All except Archive, Route and Snooze run
   as daemon mutation jobs;
@@ -462,7 +462,7 @@ for motion), implement the command in the view's controller, done.
   (`marksForView`), because each view and Marginalia number paragraphs
   differently; any other highlight marks its first match.
 - The article is fetched only on `L` or the Article tab, or on `M` for a digest link whose article isn't saved (Marginalia needs it first), after the toast
-  names the site; Later in `b`'s Not-now picker saves a link and then fetches
+  names the site; Read later in `b`'s Snooze picker saves a link and then fetches
   it so it reads offline.
 - Scopes `reading` and `reading-reader` in `lib/actions`; swipe right is
   Later and left is let go on phones.

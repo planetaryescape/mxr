@@ -1865,7 +1865,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D212: A large change shows one toast with a progress bar
 
-**Chosen**: A change to 200 or more messages shows one toast from start to finish: a title, a bar and a count, then the result with Undo in the same toast. Changes that run at the same time share the toast, with a bar for each. Another toast can pass in front without closing it. You have a minute to start Undo after the change ends. An undo that has started works through every part. mxr can undo a part for 15 minutes after the change, so the undo stops after 14 minutes and says if a part was not restored. A part that fails for a reason that can pass, such as a lost connection, gets **Retry**. After Archive, the toast says how many messages were already archived. A page reload asks first while a change still waits for its turn.
+**Chosen**: A change to 50 or more messages shows one toast from start to finish: a title, a bar and a count, then the result with Undo in the same toast. Changes that run at the same time share the toast, with a bar for each. Another toast can pass in front without closing it. You have a minute to start Undo after the change ends. You can also ask for Undo while the change still runs: it starts when the change ends. An undo that has started works through every part. mxr can undo a part for 15 minutes after the change, so the undo stops after 14 minutes and says if a part was not restored. A part that fails for a reason that can pass, such as a lost connection, gets **Retry**. After Archive, the toast says how many messages were already archived. A page reload asks first while a change still waits for its turn.
 
 **Considered**: One toast for each change; a page for background work only.
 
@@ -1982,3 +1982,23 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: Coming back to mxr after a break was the slowest moment of the day, and most of the time nothing had changed.
 
 **Trade-offs accepted**: A label that depends on the time, such as "2h", can be old for a moment.
+
+## D224: Putting something off is called Snooze everywhere
+
+**Chosen**: `b` is **Snooze** in mail, Messages, Newsletters and Todos. The first choice has no time, and its name says what it does: **Reply later** in mail, **Read later** in Newsletters. Two choices that fall on the same time show once. A snoozed to-do keeps its due date beside the day it comes back, and a time after the due date says so. This renames D173's "Not now" and "Later".
+
+**Considered**: Keeping "Not now" for the act and "Snoozed" for the page.
+
+**Why**: One act had five names: not now, later, schedule, pick a day and snooze. "Later" was also the reply queue and the newsletter shelf. BK's own word for it is snooze.
+
+**Trade-offs accepted**: The iPhone app says "Not now" in two places until its next change. "Not now" stays as the answer that turns down an offer.
+
+## D225: Escape closes a new message from anywhere in it
+
+**Chosen**: Escape in the message text saves the draft and closes the window. If vim keys are on, Escape stays with vim. An open list of suggestions takes Escape first.
+
+**Considered**: Escape only from the address and subject fields, as before.
+
+**Why**: The same key closed the window from one field and did nothing in another. The draft is saved first, so nothing is lost.
+
+**Trade-offs accepted**: A person who presses Escape by habit must open the draft again.

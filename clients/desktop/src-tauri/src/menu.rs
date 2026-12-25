@@ -503,7 +503,7 @@ mod tests {
                 "Reply all",
                 "Forward",
                 "Done",
-                "Not now…",
+                "Snooze…",
                 "Add to Todos",
                 "Archive",
                 "Move to…",

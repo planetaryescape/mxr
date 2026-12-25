@@ -70,7 +70,25 @@ function dayWords(date: Date, now: Date): string {
 
 export function dueFace(todo: Todo, now: Date): DueFace {
   const snoozed = todo.scheduled_for ? new Date(todo.scheduled_for) : null;
-  if (snoozed && snoozed > now) return { text: `Back ${dayWords(snoozed, now)}`, urgency: "later" };
+  if (snoozed && snoozed > now) {
+    const back = `Back ${dayWords(snoozed, now)}`;
+    const due = deadlineFace(todo, now);
+    if (due.urgency === "none") return { text: back, urgency: "later" };
+    const missed = isPastDue(todo, snoozed.toISOString());
+    return {
+      text: `${due.text} · ${back}`,
+      urgency: missed && due.urgency === "later" ? "soon" : due.urgency,
+    };
+  }
+  return deadlineFace(todo, now);
+}
+
+export function isPastDue(todo: Todo, until: string): boolean {
+  const due = todo.due_at ?? todo.act_by_at;
+  return due ? new Date(until).getTime() > new Date(due).getTime() : false;
+}
+
+function deadlineFace(todo: Todo, now: Date): DueFace {
   const value = todo.due_at ?? todo.act_by_at;
   if (!value) {
     return todo.when_label && todo.when_label !== "no date"

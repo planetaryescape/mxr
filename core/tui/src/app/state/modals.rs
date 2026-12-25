@@ -55,21 +55,21 @@ pub enum NotNowTarget {
 impl NotNowTarget {
     pub fn later_label(&self) -> Option<&'static str> {
         match self {
-            Self::Mail { .. } => Some("Later (no time): reply later"),
-            Self::Conversation { waiting: false, .. } => Some("Later (no time): reply later"),
+            Self::Mail { .. } => Some("Reply later (no time)"),
+            Self::Conversation { waiting: false, .. } => Some("Reply later (no time)"),
             Self::Conversation { waiting: true, .. } | Self::Todo { .. } => None,
             Self::Reading {
                 on_later: false, ..
-            } => Some("Later (no time): save for later"),
-            Self::Reading { on_later: true, .. } => Some("Take it off Later"),
+            } => Some("Read later (no time)"),
+            Self::Reading { on_later: true, .. } => Some("Take it off Read later"),
         }
     }
 
     pub fn title(&self) -> &'static str {
         match self {
-            Self::Todo { .. } => " Not now: schedule ",
-            Self::Conversation { waiting: true, .. } => " Not now: bring back if nobody replies ",
-            _ => " Not now ",
+            Self::Todo { .. } => " Snooze ",
+            Self::Conversation { waiting: true, .. } => " Snooze: bring back if nobody replies ",
+            _ => " Snooze ",
         }
     }
 }

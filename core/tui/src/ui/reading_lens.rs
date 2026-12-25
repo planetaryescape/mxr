@@ -34,7 +34,7 @@ const LIST_KEYS: &[(&str, &str)] = &[
     ("reading.unsubscribe", "unsubscribe"),
     ("reading.let-go-all", "let go all"),
     ("reading.edition", "edition"),
-    ("reading.later-shelf", "Later"),
+    ("reading.later-shelf", "Read later"),
     ("reading.highlights", "highlights"),
     ("reading.marginalia", "Marginalia"),
     ("shell.help", "keys"),

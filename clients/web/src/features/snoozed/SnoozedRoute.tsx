@@ -8,6 +8,7 @@ import { fetchSnoozed, unsnoozeMessage, type SnoozedEntry } from "@/features/mai
 import { ListWithReader } from "@/features/mailbox/ListWithReader";
 import { PageEmpty } from "@/components/PageParts";
 import { shownShortcut } from "@/lib/actions/definition";
+import { hasKeyboard } from "@/lib/actions/keyHints";
 import { formatChord } from "@/lib/keys/chord";
 import type { MessageRowView } from "@/features/mailbox/types";
 import { formatLongDate, formatRelative, plural } from "@/lib/format";
@@ -17,7 +18,7 @@ import { SnoozedTodos, useSnoozedTodos } from "./SnoozedTodos";
 
 export function snoozedEmptyBody(): string {
   const key = shownShortcut("mail.snooze");
-  return `${key ? `Press ${formatChord(key)} on` : "Snooze"} a conversation to send it away until later.`;
+  return `${key && hasKeyboard() ? `Press ${formatChord(key)} on` : "Snooze"} a conversation to send it away until later.`;
 }
 
 function toRows(entries: SnoozedEntry[]): MessageRowView[] {
@@ -39,10 +40,10 @@ function toRows(entries: SnoozedEntry[]): MessageRowView[] {
         provider_id: "",
         sender: first.sender ?? "",
         subject: first.subject ?? "(no subject)",
-        snippet: `Back ${formatRelative(first.wake_at)} (${formatLongDate(first.wake_at)})`,
+        snippet: `Back ${formatRelative(first.wake_at)}`,
         date: first.wake_at,
         date_label: "",
-        date_full: first.wake_at,
+        date_full: formatLongDate(first.wake_at),
         date_relative: "",
         unread: sorted.some((entry) => entry.unread),
         starred: false,

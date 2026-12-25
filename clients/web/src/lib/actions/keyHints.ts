@@ -65,7 +65,7 @@ const nextTime = createNextTime({
   now: () => Date.now(),
 });
 
-function hasKeyboard(): boolean {
+export function hasKeyboard(): boolean {
   return !window.matchMedia("(pointer: coarse)").matches;
 }
 

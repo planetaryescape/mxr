@@ -42,14 +42,16 @@ import {
   scheduleRow,
 } from "./todoVerbs";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
+import { isPastDue } from "./todoFacts";
 
 export function TodoScheduleDialog({ todo, onClose }: { todo: Todo; onClose: () => void }) {
   return (
     <NotNowDialog
       picker={{
-        title: "Schedule",
-        description: `${todo.title} shows up then.${todo.due_at ? " The due date stays as it is." : ""}`,
-        timeVerb: "Schedule",
+        title: "Snooze",
+        description: `${todo.title} comes back at the time you pick.${todo.due_at ? " The due date stays as it is." : ""}`,
+        warn: (until) => (isPastDue(todo, until) ? "After it is due" : undefined),
+        timeVerb: "Snooze",
         at: (at, label) => scheduleRow(todo, at, label),
       }}
       onClose={onClose}

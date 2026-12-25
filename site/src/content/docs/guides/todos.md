@@ -236,7 +236,7 @@ mxr todos snooze TODO_ID "in 3d"
 ```
 
 Scheduling changes when the task appears; it leaves the due date intact.
-In the TUI and on the web, press `b` (Not now) and pick a time to schedule
+In the TUI and on the web, press `b` (Snooze) and pick a time to snooze
 the selected task. The common times take one key:
 
 | Key | The task comes back |

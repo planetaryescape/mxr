@@ -145,7 +145,7 @@ mxr drafts delete DRAFT_ID
 In `mxr web`, **Drafts** in the sidebar opens this same local list, shows sync
 state badges, and offers retry actions, conflict resolution (`Keep local`
 applies immediately; `Keep remote` and `Discard local` open a confirmation
-dialog), preview-confirmed deletion, and **Save to server draft** for an
+dialog), preview-confirmed deletion, and **Save to your mail service** for an
 immediate push.
 
 In the TUI, open the command palette (`:`) and choose **Drafts**.

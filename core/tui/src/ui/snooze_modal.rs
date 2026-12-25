@@ -93,7 +93,7 @@ pub fn draw(
     let title = panel
         .target
         .as_ref()
-        .map_or(" Not now ", NotNowTarget::title);
+        .map_or(" Snooze ", NotNowTarget::title);
     let block = Block::bordered()
         .title(title)
         .border_type(BorderType::Rounded)
@@ -120,7 +120,7 @@ pub fn draw(
             let (key, label, muted) = match rows.row(index) {
                 NotNowRow::Later => (
                     "\u{21b5}".to_string(),
-                    later_label.unwrap_or("Later").to_string(),
+                    later_label.unwrap_or("Reply later").to_string(),
                     false,
                 ),
                 NotNowRow::Preset(preset) => {

@@ -277,7 +277,7 @@ function Actions({
         aria-label="Do it later"
         className="flex flex-wrap items-center gap-x-1 gap-y-1"
       >
-        <span className="type-body mr-1.5 text-text-2">Later</span>
+        <span className="type-body mr-1.5 text-text-2">Snooze</span>
         {snoozeChoices(new Date())
           .filter((choice) => choices.includes(choice.id))
           .map((choice) => (
@@ -297,7 +297,7 @@ function Actions({
           variant="ghost"
           onClick={() => openMailDialog({ kind: "todo-schedule", todo })}
         >
-          Pick a day
+          Pick a time
           <ActionKey id="todo.schedule" />
         </Button>
       </div>

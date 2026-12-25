@@ -83,7 +83,7 @@ Open tabs and retained drafts stay attached to their original workspace.
 - **View** has Command palette (⌘K), Show or hide the assistant (⌘.), Reader
   View, Formatted View, Full-width reader and Toggle Full Screen.
 - **Go** has every place and tool, such as Go to Now, Todos and Rules.
-- **Message** has Reply, Reply all, Forward, Done, Not now…, Add to Todos,
+- **Message** has Reply, Reply all, Forward, Done, Snooze…, Add to Todos,
   Archive, the move, star, read, unsubscribe and spam commands, Move to Trash
   and Undo last action.
 - **Help** has Keyboard help and mxr Documentation.

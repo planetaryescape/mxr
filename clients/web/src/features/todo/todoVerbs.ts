@@ -19,6 +19,7 @@ import { browserTimeZone } from "@/features/time/api";
 import { formatLongDate, plural } from "@/lib/format";
 import { foldsFor, type LeaveVia } from "@/lib/leaving";
 import { getActiveQueryClient } from "@/lib/queryClient";
+import { isPastDue } from "./todoFacts";
 
 import {
   createTodo,
@@ -113,6 +114,7 @@ async function withUndo(
   } catch (error) {
     claim.settle(null);
     announceChangeFailure(options.failure, error);
+    if (options.ids) useTodoHidden.getState().show(options.ids);
     return null;
   } finally {
     await refreshTodos({ guide: verb === "todo-done" });
@@ -182,11 +184,13 @@ async function tickOffOnce(todo: Todo, how: LeaveVia): Promise<void> {
     await markDone([todo], how);
     return;
   }
+  if (refuseWhileDaemonDown("mark it done")) return;
   startLeaving([todo.id], how);
   try {
-    await markModeDone("todo", [threadId], { todoIds: [todo.id], name: todo.title });
+    const done = await markModeDone("todo", [threadId], { todoIds: [todo.id], name: todo.title });
+    const refreshed = refreshTodos({ guide: true });
+    if (done) await refreshed;
   } finally {
-    await refreshTodos({ guide: true });
     useTodoHidden.getState().show([todo.id]);
   }
 }
@@ -251,26 +255,28 @@ export async function restoreTodos(todos: readonly Todo[]): Promise<void> {
 }
 
 export function scheduleRow(todo: Todo, at: string, label: string) {
-  if (refuseWhileDaemonDown("schedule it")) return;
+  if (refuseWhileDaemonDown("snooze it")) return;
   const previous = todo.scheduled_for ?? null;
+  const late = isPastDue(todo, at) ? ", after it is due" : "";
+  const said = `Snoozed until ${label}${late}: ${todo.title}`;
   return withUndo("todo-schedule", () => scheduleTodo(todo.id, at), {
-    message: () => `Scheduled for ${label}: ${todo.title}`,
-    pending: `Scheduled for ${label}: ${todo.title}`,
+    message: () => said,
+    pending: said,
     reverse: () => undoBy((expiresAt) => scheduleTodo(todo.id, previous, expiresAt)),
-    failure: "Couldn't schedule it",
+    failure: "Couldn't snooze it",
   });
 }
 
 export type LaterPreset = "tonight" | "tomorrow" | "in_3_days" | "monday";
 
 export async function putOff(todo: Todo, id: LaterPreset): Promise<void> {
-  if (refuseWhileDaemonDown("schedule it")) return;
+  if (refuseWhileDaemonDown("snooze it")) return;
   let preset: SnoozePreset | undefined;
   try {
     const { presets } = await fetchSnoozePresets(browserTimeZone());
     preset = presets.find((candidate) => candidate.id === id);
   } catch (error) {
-    toast.error("Couldn't schedule it", { description: errorText(error) });
+    toast.error("Couldn't snooze it", { description: errorText(error) });
     return;
   }
   const wake = preset?.wakeAt;
@@ -279,7 +285,7 @@ export async function putOff(todo: Todo, id: LaterPreset): Promise<void> {
   } else if (id === "tonight") {
     await scheduleRow(todo, "tomorrow evening", "tomorrow evening");
   } else {
-    toast.error("Couldn't schedule it", { description: "That time isn't available." });
+    toast.error("Couldn't snooze it", { description: "That time isn't available." });
   }
 }
 

@@ -114,7 +114,7 @@ Waiting on and New from people lanes. See the
 one conversation at a time: the desk's You owe lane, then the reply-later
 queue. It shows why the conversation is here and its newest message from
 them. `r` writes the reply in `$EDITOR`, and Send in the review moves on to
-the next one; `n` skips, `e` is Done, `b` is Not now and `d` drafts in your
+the next one; `n` skips, `e` is Done, `b` is Snooze and `d` drafts in your
 voice; sending with a reminder is in the palette. `Esc` or `q` goes back to where you
 opened it ([Reply to everyone you owe](/guides/focus-and-reply/#in-the-tui)).
 The keys are in the [keybindings reference](/reference/keybindings/#focus--reply).
@@ -317,15 +317,15 @@ them too.
   still blocks sending until they are filled.
 - Bulk confirmation
 - Attachment modal
-- Not now (`b`): **Later** with no time first, then the presets on `1`–`5`,
+- Snooze (`b`): **Reply later** with no time first, then the presets on `1`–`5`,
   then a **Custom…** entry that opens a text prompt with a live preview of
   the resolved time, using the same
-  [time phrases](/reference/time-phrases/) as `mxr snooze --until`. Later is
-  the reply queue in mail and Messages and the Later shelf in Newsletters; a time
+  [time phrases](/reference/time-phrases/) as `mxr snooze --until`. The first choice
+  is the reply queue in mail and Messages and **Read later** in Newsletters; a time
   snoozes the email, takes a Messages conversation off until then, or
   schedules a to-do. In Todos, `v` (this evening), `m` (tomorrow), `d` (in 3
   days) and `w` (next week) schedule at once, without the picker. `j` and `k`, the arrows, or `Ctrl-n` and `Ctrl-p` move,
-  as in the web app's Not now. `Z` says where it went until 0.6.197.
+  as in the web app's Snooze. `Z` says where it went until 0.6.197.
 - Move to (`X`): a lowercase letter moves this email to a mode, a capital
   moves the sender, and the mode it is in now says "here now"; on Now it
   also answers a Not-sure question and a new sender's question (`D` blocks). `T` and the new-sender digits say where

@@ -356,7 +356,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
               in their tooltip, so the bar fits the reading column. */}
           <span className="ml-auto flex flex-wrap items-center gap-1">
             <ToolButton
-              label="Later"
+              label="Read later"
               keys={shownShortcut("reading.reader-later")}
               icon={Bookmark}
               onClick={() =>
@@ -424,7 +424,6 @@ function Reader({ detail }: { detail: ReadingDetail }) {
               testId="reader-unsubscribe"
               label="Unsubscribe"
               keys={shownShortcut("reading.reader-unsubscribe")}
-              iconOnly
               icon={MailX}
               onClick={() => setUnsubscribing(true)}
             />

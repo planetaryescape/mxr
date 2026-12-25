@@ -42,6 +42,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
@@ -116,7 +118,7 @@ export function ThreadHeader({
         {/*
           Persistent controls, each earning its place: Close, previous and
           next move through the queue (used on every thread); Archive is the
-          most frequent verb; Not now is deferral, a first-class verb; the
+          most frequent verb; Snooze is deferral, a first-class verb; the
           view switch shows which view is on. Everything else lives in More,
           with its key, and in the command palette. Reply sits at the end of
           the thread (ReplyField), where reading ends.
@@ -129,7 +131,7 @@ export function ThreadHeader({
         />
         <IconAction
           icon={Clock}
-          label="Not now"
+          label="Snooze"
           keys={shownShortcut("mail.snooze")}
           command="snooze"
         />
@@ -208,22 +210,53 @@ const VIEWS: { id: ReaderView; label: string; command: string }[] = [
 
 function ViewSwitch({ view }: { view: ReaderView }) {
   useKeymapVersion();
+  const keys = {
+    formatted: shownShortcut("reader.view-html"),
+    reader: shownShortcut("reader.view-reader"),
+    plain: shownShortcut(view === "reader" ? "reader.view-reader" : "reader.view-html"),
+    [view]: undefined,
+  };
+  const choose = (id: string) => {
+    const option = VIEWS.find((candidate) => candidate.id === id);
+    if (option && view !== option.id) runPointerCommand("reader", option.command);
+  };
+  const current = VIEWS.find((option) => option.id === view)?.label;
   return (
-    <Segmented
-      label="Message view"
-      value={view}
-      options={VIEWS.map((option) => [option.id, option.label])}
-      keys={{
-        formatted: shownShortcut("reader.view-html"),
-        reader: shownShortcut("reader.view-reader"),
-        plain: shownShortcut(view === "reader" ? "reader.view-reader" : "reader.view-html"),
-      }}
-      onChange={(id) => {
-        const option = VIEWS.find((candidate) => candidate.id === id);
-        if (option && view !== option.id) runPointerCommand("reader", option.command);
-      }}
-      className="mr-1 hidden @xl:inline-flex"
-    />
+    <>
+      <Segmented
+        label="Message view"
+        value={view}
+        options={VIEWS.map((option) => [option.id, option.label])}
+        keys={keys}
+        onChange={choose}
+        className="mr-1 hidden @xl:inline-flex"
+      />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={`Message view: ${current}`}
+            className="@xl:hidden"
+          >
+            {current}
+            <ChevronDown aria-hidden className="size-3.5" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuRadioGroup value={view} onValueChange={choose}>
+            {VIEWS.map((option) => (
+              <DropdownMenuRadioItem key={option.id} value={option.id}>
+                {option.label}
+                {keys[option.id] ? (
+                  <DropdownMenuShortcut>{formatChord(keys[option.id]!)}</DropdownMenuShortcut>
+                ) : null}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }
 

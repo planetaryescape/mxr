@@ -14,6 +14,7 @@ export interface NotNowPicker {
   title: string;
   description: string;
   later?: { label: string; hint: string; run: () => Promise<unknown> | void };
+  warn?: (until: string) => string | undefined;
   timeVerb: string;
   at: (until: string, label: string) => Promise<unknown> | void;
 }
@@ -53,8 +54,8 @@ async function leaveReplyQueue(messageId: string): Promise<boolean> {
 }
 
 const REPLY_LATER = {
-  label: "Later",
-  hint: "No time: it joins your reply queue now",
+  label: "Reply later",
+  hint: "No time: it stays here and joins Reply later",
 } as const;
 
 function snooze(messageIds: string[], until: string, label: string, name: string) {
@@ -93,10 +94,8 @@ export function messageNotNow({
   onLater?: () => void;
 }): NotNowPicker {
   return {
-    title: "Not now",
-    description: replyLaterId
-      ? `Pick a time and ${subject} leaves the inbox until then. Later keeps it here, in your reply queue.`
-      : `${subject} leaves the inbox and comes back then.`,
+    title: "Snooze",
+    description: `${subject} leaves the inbox and comes back at the time you pick.`,
     later: replyLaterId
       ? {
           ...REPLY_LATER,
@@ -126,23 +125,23 @@ export function conversationNotNow({
   waiting: boolean;
 }): NotNowPicker {
   return {
-    title: waiting ? "Bring back if nobody replies" : "Not now",
+    title: waiting ? "Bring back if nobody replies" : "Snooze",
     description: waiting
       ? `${subject} leaves Waiting on and comes back then, unless someone replies.`
-      : `${subject} leaves the desk and comes back to You owe and your reply queue then.`,
+      : `${subject} leaves the desk and comes back to You owe and Reply later then.`,
     later:
       !waiting && messageId ? { ...REPLY_LATER, run: () => replyLaterNow(messageId) } : undefined,
-    timeVerb: "Set",
+    timeVerb: "Snooze",
     at: (until, label) => deferThreadsAt([threadId], until, label),
   };
 }
 
 export const READING_LATER = {
-  label: "Later",
-  hint: "No time: it stays on your Later shelf",
+  label: "Read later",
+  hint: "No time: it stays on your Read later shelf",
 } as const;
 export const READING_KEEP = {
-  label: "Keep it on Later",
+  label: "Keep it on Read later",
   hint: "No time: it stays on the shelf",
 } as const;
 
@@ -156,8 +155,8 @@ export function readingNotNow({
   later: { label: string; hint: string; run: () => Promise<unknown> | void };
 }): NotNowPicker {
   return {
-    title: "Not now",
-    description: `${title}: keep it for later, or let the email come back at a time.`,
+    title: "Snooze",
+    description: `${title}: keep it to read later, or pick a time for the email to come back.`,
     later,
     timeVerb: "Snooze",
     at: (until, label) => snooze([messageId], until, label, title),

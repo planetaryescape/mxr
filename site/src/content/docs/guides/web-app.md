@@ -420,7 +420,7 @@ each.
 - **See what is still in the Inbox.** In search, saved searches, labels, Starred
   and All Mail, a conversation that is in the Inbox says **Inbox** beside its
   time. The word goes when you archive, snooze or move it.
-- **Follow a large change.** A change to 200 or more messages shows one toast
+- **Follow a large change.** A change to 50 or more messages shows one toast
   with a progress bar and a count. The same toast then offers **Undo**. If two
   large changes run at once, one toast shows a bar for each. You can close the
   toast; the change continues. If part of the change fails, the toast says how
@@ -700,7 +700,7 @@ that needs a look (**on this computer**, **saving**, **not saved online** or
 **two versions**), and offers another try
 and a choice between two versions (**Keep this version** acts at once;
 **Use the other version** asks first) from the list and compose editor
-banner. **Save to server draft** remains available for an immediate push.
+banner. **Save to your mail service** remains available for an immediate push.
 
 ## Search
 

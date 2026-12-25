@@ -96,7 +96,7 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
       trail={
         <>
           {item.on_later ? (
-            <Bookmark aria-label="On Later" className="size-3.5" strokeWidth={1.75} />
+            <Bookmark aria-label="On Read later" className="size-3.5" strokeWidth={1.75} />
           ) : null}
           <ModeMarks modes={otherModes(modes, "reading")} />
         </>
@@ -116,7 +116,7 @@ export const ReadingIssueRow = memo(function ReadingIssueRow({
           />
           <RowVerb
             keys={shownShortcut("reading.later")}
-            label="later"
+            label="read later"
             testId="reading-later"
             onClick={() => handlers.onLater(item.item_key)}
           />
@@ -186,7 +186,7 @@ export const ReadingLinkRow = memo(function ReadingLinkRow({
       trail={
         <>
           {link.on_later ? (
-            <Bookmark aria-label="On Later" className="size-3.5" strokeWidth={1.75} />
+            <Bookmark aria-label="On Read later" className="size-3.5" strokeWidth={1.75} />
           ) : null}
           {link.article_cached ? (
             <ExternalLink aria-label="Article saved" className="size-3.5" strokeWidth={1.75} />
@@ -205,7 +205,7 @@ export const ReadingLinkRow = memo(function ReadingLinkRow({
           />
           <RowVerb
             keys={shownShortcut("reading.later")}
-            label="later"
+            label="read later"
             onClick={() => handlers.onLater(link.item_key)}
           />
         </>

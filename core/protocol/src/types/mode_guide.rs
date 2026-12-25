@@ -315,7 +315,7 @@ const MESSAGES_KEYS: &[(&str, &str)] = &[
     ("messages.got-it", "got it"),
     ("messages.done", "done here"),
     ("messages.to-do", "make it a to-do"),
-    ("messages.reply-later", "not now"),
+    ("messages.reply-later", "snooze"),
     ("messages.pin", "pin"),
     ("messages.new-topic", "new topic"),
     ("messages.prev-topic", "previous topic"),

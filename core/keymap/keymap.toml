@@ -919,12 +919,12 @@ name = "MoveToLabel"
 keys = ["v"]
 contexts = ["list", "reader", "search", "search-preview"]
 
-# Not now (D173): one picker, "Later (no time)" first, then times. Later
+# Snooze (D173, D224): one picker, "Reply later (no time)" first, then times. Later
 # is the untimed reply later; a time snoozes.
 [[action]]
 id = "mail.snooze"
-label = "Not now…"
-short_label = "Not now"
+label = "Snooze…"
+short_label = "Snooze"
 description = "Later with no time, or snooze until a time"
 group = "Mail"
 scopes = ["list", "reader", "now", "sidebar"]
@@ -947,7 +947,7 @@ name = "Unsubscribe"
 keys = ["D"]
 contexts = ["list", "reader", "search", "search-preview"]
 
-# Reply later at a typed time; `b` (Not now) holds the untimed one.
+# Reply later at a typed time; `b` (Snooze) holds the untimed one.
 [[action]]
 id = "mail.reply-later"
 label = "Reply later…"
@@ -2130,8 +2130,8 @@ contexts = ["focus"]
 
 [[action]]
 id = "focus.snooze"
-label = "Not now…"
-short_label = "Not now"
+label = "Snooze…"
+short_label = "Snooze"
 group = "Compose"
 scopes = ["focus"]
 keys = ["b"]
@@ -2276,8 +2276,8 @@ contexts = ["todo"]
 
 [[action]]
 id = "todo.schedule"
-label = "Not now: schedule…"
-short_label = "Schedule"
+label = "Snooze…"
+short_label = "Snooze"
 group = "Triage"
 scopes = ["todo"]
 keys = ["b"]
@@ -2289,7 +2289,7 @@ contexts = ["todo"]
 
 [[action]]
 id = "todo.later-evening"
-label = "Not now: this evening"
+label = "Snooze: this evening"
 short_label = "This evening"
 group = "Triage"
 scopes = ["todo"]
@@ -2303,7 +2303,7 @@ contexts = ["todo"]
 
 [[action]]
 id = "todo.later-tomorrow"
-label = "Not now: tomorrow"
+label = "Snooze: tomorrow"
 short_label = "Tomorrow"
 group = "Triage"
 scopes = ["todo"]
@@ -2317,7 +2317,7 @@ contexts = ["todo"]
 
 [[action]]
 id = "todo.later-days"
-label = "Not now: in 3 days"
+label = "Snooze: in 3 days"
 short_label = "In 3 days"
 group = "Triage"
 scopes = ["todo"]
@@ -2331,7 +2331,7 @@ contexts = ["todo"]
 
 [[action]]
 id = "todo.later-week"
-label = "Not now: next week"
+label = "Snooze: next week"
 short_label = "Next week"
 group = "Triage"
 scopes = ["todo"]
@@ -2874,8 +2874,8 @@ contexts = ["reading", "reading-reader"]
 
 [[action]]
 id = "reading.later"
-label = "Not now: later or snooze…"
-short_label = "Later"
+label = "Snooze or read later…"
+short_label = "Snooze"
 group = "Read"
 scopes = ["reading"]
 keys = ["b"]
@@ -2981,8 +2981,8 @@ contexts = ["reading", "reading-reader"]
 
 [[action]]
 id = "reading.later-shelf"
-label = "Later"
-short_label = "Later"
+label = "Read later"
+short_label = "Read later"
 description = "What you kept with b; Later never fades"
 group = "Read"
 scopes = ["reading", "reading-reader"]
@@ -3070,8 +3070,8 @@ palette_only = true
 
 [[action]]
 id = "reading.reader-later"
-label = "Not now: later or snooze…"
-short_label = "Later"
+label = "Snooze or read later…"
+short_label = "Snooze"
 group = "Read"
 scopes = ["reading-reader"]
 keys = ["b"]
@@ -3439,8 +3439,8 @@ contexts = ["messages"]
 
 [[action]]
 id = "messages.reply-later"
-label = "Not now: reply later…"
-short_label = "Not now"
+label = "Snooze or reply later…"
+short_label = "Snooze"
 group = "Triage"
 scopes = ["messages"]
 keys = ["b"]

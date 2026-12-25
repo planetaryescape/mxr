@@ -176,14 +176,14 @@ This is the whole single-key namespace for mail, Now and the five modes. Source 
 | `s` | Star / pin | Star (mail); pin a person (Messages); pin a source (Updates) | G, 22 | `p` pin (Updates, place); Focus skip moves to `n` |
 | `I` / `U` | Mark read / unread | Mail | G | Reading reader's `I` (issue) becomes a tab |
 | `l` | Into the lit row | Opens the row, as the right arrow does | V | Labels moves to `T` |
-| `T` / `v` | Label / move to label | Mail. In To do, `v` is Not now: this evening (rule 1's exception) | mxr, G | `l` labels |
+| `T` / `v` | Label / move to label | Mail. In To do, `v` is Snooze: this evening (rule 1's exception) | mxr, G | `l` labels |
 | `x` / `V` / `*` | Select one / range / by pattern | Every list, the modes included | G, V | — |
 | `u` (and `z`) | Undo | Everywhere; `z` is Gmail's alias in both clients | V, G | TUI `z z` retires |
 | `t` | Make it a to-do | Mail, Now, Messages, Updates ("needs me"), Reading, Archive | 22 (Gmail `Shift+T`) | — |
 | `X` | Take it out of this mode | Picker: lowercase letter moves the email, capital moves the sender, `Enter` means "not here" with no destination | 22 | `T` pass to mode merges in; Not-sure `m x u r e` and new-sender `1`–`4` answer through `X` |
 | `p` | The person or issuer behind this | Sender profile, person page, issuer page | 22 | — |
 | `P` | This sender, always | Mode, never/always, lead time, mute, never summarise | rule 4 | `K` sender menu and tune; `W` whois joins the person page |
-| `b` | Not now | One picker: "Later (no time)" first, then times. Reply later (Messages), read later (Reading), snooze (mail, Now), schedule (To do). To do also has the four common times on `v`, `m`, `d` and `w` | G | `Z` snooze and schedule merge in (D173) |
+| `b` | Snooze | One picker: "Reply later" or "Read later" (no time) first, then times. Reply later (Messages), read later (Reading), snooze (mail, Now, To do). To do also has the four common times on `v`, `m`, `d` and `w` | G | `Z` snooze and schedule merge in (D173) |
 | `,` | Correct what mxr extracted | To-do fields, record fields, mark a record checked | 22 | Archive `v` checked and To do `v` details merge in |
 | `.` | Got it | Messages | 22 | — |
 | `>` | Quote the selection into the reply | Messages, reader | 22 | — |
@@ -192,9 +192,9 @@ This is the whole single-key namespace for mail, Now and the five modes. Source 
 | `B` | Brief me | Thread briefing and summary, one verb | A | Reading `B` Later shelf becomes a tab |
 | `D` | Unsubscribe | With evidence and a preview | A | Assistant `D` delete moves to `#` |
 | `A` `L` `R` `H` `M` `S` `Q` `F` | Another part of this email | Attachments, links (and the article or tracker page), reading layout, HTML, remote images, signatures, quoted text, full width | A, rule 4 | Vim viewport `H` `M` `L` retire; To do's `M` and `S` (Microsoft To Do) move to the palette |
-| `m` | Mark read and archive | Mail. In To do, Not now: tomorrow (rule 1's exception) | mxr | — |
-| `w` | Wake: bring it back now | Snoozed: back in the inbox now. Reply queue: out of the queue. It undoes a Not now (`b`), and `b` sets it again. In To do, Not now: next week (rule 1's exception) | mxr | The web desk's `w` (Done) moves to `e` |
-| `d` | Draft in your voice | Focus. In To do, Not now: in 3 days (rule 1's exception) | mxr | — |
+| `m` | Mark read and archive | Mail. In To do, Snooze: tomorrow (rule 1's exception) | mxr | — |
+| `w` | Wake: bring it back now | Snoozed: back in the inbox now. Reply queue: out of the queue. It undoes a snooze (`b`), and `b` sets it again. In To do, Snooze: next week (rule 1's exception) | mxr | The web desk's `w` (Done) moves to `e` |
+| `d` | Draft in your voice | Focus. In To do, Snooze: in 3 days (rule 1's exception) | mxr | — |
 | `C` `W` `Z` | Free | Kept free for verbs that earn a key | — | — |
 | `1`–`9` | The Nth visible option | A mode's tabs (To do: Runway, Catch-up, Expired; Reading: Edition, Later, Highlights); picker options; snooze presets | HEY | Global screen digits `1`–`7` move to `g` |
 | `/` | Search here | Search; Archive's ask box | G | — |
@@ -554,7 +554,7 @@ D163 to D173 are recorded in [15-decision-log.md](15-decision-log.md). In summar
 | D170 | Single-key shortcuts can be turned off and remapped in both clients (WCAG 2.1.4), with layout, IME and terminal rules enforced by lint |
 | D171 | Retired keys show where their action went for two releases and never run it |
 | D172 | Keys move in four rungs, and the first two change no key |
-| D173 | Not now is one verb on Gmail's `b`: a picker with Later (no time) first, then times; `Z` is freed |
+| D173 | Not now is one verb on Gmail's `b`: a picker with Later (no time) first, then times; `Z` is freed. D224 renames it Snooze |
 
 ## Open questions
 

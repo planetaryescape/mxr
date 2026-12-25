@@ -1,6 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 
+import { useConnectionStore } from "@/state/connectionStore";
 import { useUndo } from "@/state/undoStore";
+import * as mailUndo from "@/features/mail-actions/mailUndo";
 import * as modeDone from "@/features/modes/modeDone";
 
 import { todoFixture } from "./testing";
@@ -22,7 +24,7 @@ vi.mock("./api", async (importOriginal) => ({
   setTodoState: (...args: unknown[]) => setTodoState(...args),
 }));
 
-const { putOff, tickOff, useTodoHidden } = await import("./todoVerbs");
+const { putOff, scheduleRow, tickOff, useTodoHidden } = await import("./todoVerbs");
 
 afterEach(() => {
   scheduleTodo.mockReset();
@@ -82,4 +84,28 @@ test("This evening means tomorrow evening once the evening hour has passed", asy
 
   await putOff(todo, "monday");
   expect(scheduleTodo).toHaveBeenCalledTimes(1);
+});
+
+test("a to-do ticked off while mxr is stopped stays on the list", async () => {
+  const request = vi.spyOn(modeDone, "markModeDone").mockResolvedValue(true);
+  const todo = todoFixture();
+  useConnectionStore.getState().setState({ daemonDown: true });
+  try {
+    await tickOff(todo);
+  } finally {
+    useConnectionStore.getState().setState({ daemonDown: false });
+  }
+  expect(request).not.toHaveBeenCalled();
+  expect(useTodoHidden.getState().hidden.has(todo.id)).toBe(false);
+  expect(useTodoHidden.getState().leaving.has(todo.id)).toBe(false);
+});
+
+test("a snooze past the due date says so in its toast", async () => {
+  const todo = todoFixture({ due_at: "2026-12-26T09:00:00Z" });
+  scheduleTodo.mockResolvedValue({ changed: [todo], summary: "" });
+  const said = vi.spyOn(mailUndo, "offerUndo");
+  await scheduleRow(todo, "2026-12-28T08:00:00Z", "Mon 28 Dec, 08:00");
+  expect(said.mock.calls[0]?.[1]).toBe(
+    `Snoozed until Mon 28 Dec, 08:00, after it is due: ${todo.title}`,
+  );
 });

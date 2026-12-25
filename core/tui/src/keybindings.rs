@@ -489,7 +489,7 @@ fn action_display_name(action: &str) -> String {
         "mark_read" => "Mark Read".into(),
         "mark_unread" => "Mark Unread".into(),
         "unsubscribe" => "Unsubscribe".into(),
-        "snooze" => "Not now".into(),
+        "snooze" => "Snooze".into(),
         "visual_line_mode" => "Visual Line Mode".into(),
         "toggle_fullscreen" => "Full View".into(),
         "toggle_select" => "Toggle Select".into(),

@@ -251,7 +251,7 @@ In the mail list and the reader. Mail verbs act on the selected conversations or
 | `U` | Mark unread |
 | `T` | Labels… |
 | `v` | Move to label… |
-| `b` | Not now… |
+| `b` | Snooze… |
 | `D` | Unsubscribe… |
 | `t` | Make a to-do from this |
 | `r` | Reply |
@@ -335,7 +335,7 @@ Places, labels and saved searches, on the left.
 |-----|--------|
 | `/` | Search mail |
 | `u`, `z` | Undo last action |
-| `b` | Not now… |
+| `b` | Snooze… |
 | `A` | Attachments |
 | `i a` | Accept invite |
 | `i m` | Maybe (invite) |
@@ -375,7 +375,7 @@ The front page the TUI opens on. Acting on a row does it in that row's own mode.
 | `/` | Search mail |
 | `c` | Compose |
 | `u`, `z` | Undo last action |
-| `b` | Not now… |
+| `b` | Snooze… |
 | `Home`, `g g` | First conversation |
 | `End`, `G` | Last conversation |
 | `Ctrl+d`, `PageDown` | Half page down |
@@ -417,7 +417,7 @@ People as rows with their topics inside. See [Messages](/guides/messages/).
 | `.` | Got it: a short thanks, after a countdown |
 | `e` | Done here |
 | `t` | Make it a to-do… |
-| `b` | Not now: reply later… |
+| `b` | Snooze or reply later… |
 | `s` | Pin or unpin this person |
 | `c` | New topic with this person |
 | `{` | Previous topic |
@@ -449,11 +449,11 @@ See [Todos](/guides/todos/).
 | `↑`, `k` | Previous |
 | `Enter` | Do it: what the row's button says |
 | `e` | Done |
-| `b` | Not now: schedule… |
-| `v` | Not now: this evening |
-| `m` | Not now: tomorrow |
-| `d` | Not now: in 3 days |
-| `w` | Not now: next week |
+| `b` | Snooze… |
+| `v` | Snooze: this evening |
+| `m` | Snooze: tomorrow |
+| `d` | Snooze: in 3 days |
+| `w` | Snooze: next week |
 | `,` | Edit what mxr read… |
 | `X` | Correct to-do |
 | `o` | Open the email it came from |
@@ -558,7 +558,7 @@ The [edition](/guides/newsletters/). Mail keys such as archive, star and reply d
 | `↑`, `k` | Previous |
 | `Enter` | Read |
 | `L` | Fetch the linked article |
-| `b` | Not now: later or snooze… |
+| `b` | Snooze or read later… |
 | `e` | Let go |
 | `D` | Unsubscribe… |
 | `R` | Read in the sender's layout |
@@ -566,7 +566,7 @@ The [edition](/guides/newsletters/). Mail keys such as archive, star and reply d
 | `o` | Open the email as sent |
 | `P` | This sender here: move to… |
 | `1` | Edition |
-| `2` | Later |
+| `2` | Read later |
 | `3` | Highlights |
 | `O` | Open in Marginalia |
 | `Esc` | Dismiss the hint |
@@ -589,7 +589,7 @@ One item from the edition, open.
 | `Ctrl+u` | Half page up |
 | `Enter` | Read |
 | `L` | Fetch the linked article |
-| `b` | Not now: later or snooze… |
+| `b` | Snooze or read later… |
 | `e` | Let go |
 | `D` | Unsubscribe… |
 | `R` | Read in the sender's layout |
@@ -597,7 +597,7 @@ One item from the edition, open.
 | `o` | Open the email as sent |
 | `P` | This sender here: move to… |
 | `1` | Edition |
-| `2` | Later |
+| `2` | Read later |
 | `3` | Highlights |
 | `O` | Open in Marginalia |
 | `"` | Highlight the paragraph at the top, or the selection |
@@ -646,7 +646,7 @@ The records lens, with the answer box focused.
 | `u`, `z` | Undo last action |
 | `n` | Skip for now |
 | `e` | Done, no reply needed |
-| `b` | Not now… |
+| `b` | Snooze… |
 | `d` | Draft in your voice |
 | `r` | Back to the reply |
 | `Esc`, `q` | Leave focus mode |
@@ -1127,7 +1127,7 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `d`, `D` | Move the sender to Screened out |
 | `a`, `A` | Automatic: let the rules decide |
 
-#### Not now
+#### Snooze
 
 `b` opens it on Later; the digits pick the presets.
 
@@ -1141,7 +1141,7 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `Enter` | Run the highlighted option |
 | `1`–`5` | Pick that time |
 
-#### Not now: a time of your own
+#### Snooze: a time of your own
 
 Letters type the time, read as you type.
 
@@ -1721,7 +1721,7 @@ In the mail list they act on the selection or the row under the cursor; in the r
 | `U` | Mark unread |  |
 | `T` | Labels… |  |
 | `v` | Move to label… |  |
-| `b` | Not now… |  |
+| `b` | Snooze… |  |
 | `D` | Unsubscribe… |  |
 | `t` | Make a to-do from this |  |
 | `r` | Reply |  |
@@ -1814,7 +1814,7 @@ Keys for the mail list and the reader reach them from here, as in the TUI: mail 
 
 | Key | Action | Note |
 |-----|--------|------|
-| `b` | Not now… |  |
+| `b` | Snooze… |  |
 | `A` | Attachments |  |
 | `i a` | Accept invite |  |
 | `i m` | Maybe (invite) |  |
@@ -1870,7 +1870,7 @@ One conversation at a time. In the reply, ⌘Enter sends and moves on; Tab out o
 | `⌘Enter / Ctrl+Enter` | Send and next |  |
 | `n` | Skip for now | Goes to the end of the queue |
 | `e` | Done, no reply needed |  |
-| `b` | Not now… |  |
+| `b` | Snooze… |  |
 | `d` | Draft in your voice |  |
 | `r` | Back to the reply |  |
 | `Esc`, `q` | Leave focus mode |  |
@@ -1918,7 +1918,7 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `.` | Got it: a short thanks, after a countdown | Shows the exact text and counts down; u cancels before it sends |
 | `e` | Done here |  |
 | `t` | Make it a to-do… |  |
-| `b` | Not now: reply later… |  |
+| `b` | Snooze or reply later… |  |
 | `s` | Pin or unpin this person |  |
 | `c` | New topic with this person |  |
 | `{` | Previous topic |  |
@@ -1944,11 +1944,11 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `k`, `ArrowUp` | Previous |  |
 | `Enter` | Do it: what the row's button says | The TUI opens the source email; the web opens it or a reply for a promise. Links stay in the email. |
 | `e` | Done |  |
-| `b` | Not now: schedule… |  |
-| `v` | Not now: this evening | `v` is Move to label in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
-| `m` | Not now: tomorrow | `m` is Mark read and archive in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
-| `d` | Not now: in 3 days | `d` is Draft in your voice in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
-| `w` | Not now: next week | `w` is Wake in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
+| `b` | Snooze… |  |
+| `v` | Snooze: this evening | `v` is Move to label in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
+| `m` | Snooze: tomorrow | `m` is Mark read and archive in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
+| `d` | Snooze: in 3 days | `d` is Draft in your voice in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
+| `w` | Snooze: next week | `w` is Wake in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
 | `,` | Edit what mxr read… |  |
 | `X` | Correct to-do |  |
 | `o` | Open the email it came from |  |
@@ -2034,7 +2034,7 @@ Newsletters as an edition. `b`, `e`, `D` and `A` work on the item or link under 
 | `k`, `ArrowUp` | Previous |  |
 | `Enter` | Read |  |
 | `L` | Fetch the linked article |  |
-| `b` | Not now: later or snooze… |  |
+| `b` | Snooze or read later… |  |
 | `e` | Let go |  |
 | `D` | Unsubscribe… | Shows the evidence and the method first; nothing is sent until you confirm |
 | `R` | Read in the sender's layout |  |
@@ -2042,7 +2042,7 @@ Newsletters as an edition. `b`, `e`, `D` and `A` work on the item or link under 
 | `o` | Open the email as sent |  |
 | `P` | This sender here: move to… |  |
 | `1` | Edition |  |
-| `2` | Later |  |
+| `2` | Read later |  |
 | `3` | Highlights |  |
 | `O` | Open in Marginalia |  |
 | `Esc` | Dismiss the hint |  |
@@ -2054,12 +2054,12 @@ One item in a 66-character column. The article is fetched only on `L` or the Art
 | Key | Action | Note |
 |-----|--------|------|
 | `1` | Edition |  |
-| `2` | Later |  |
+| `2` | Read later |  |
 | `3` | Highlights |  |
 | `j`, `ArrowDown` | Scroll down |  |
 | `k`, `ArrowUp` | Scroll up |  |
 | `L` | Article or issue: switch between them |  |
-| `b` | Not now: later or snooze… |  |
+| `b` | Snooze or read later… |  |
 | `e` | Let go and go back |  |
 | `n` | Next item |  |
 | `R` | Sender's layout or cleaned |  |
@@ -2288,7 +2288,7 @@ Letters type into its filter, and `Enter` ticks or unticks a category; Preview s
 | `d`, `D` | Move the sender to Screened out |  |
 | `a`, `A` | Automatic: let the rules decide |  |
 
-#### Not now
+#### Snooze
 
 `b` opens it on Later. Letters type a time of your own.
 

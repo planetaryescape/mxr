@@ -219,7 +219,7 @@ export const VERB_FEEDBACK: Record<Verb, VerbFeedback> = {
     actions: ["mail.reply-later"],
     alsoFrom: "Enter with no time in its dialog",
     optimistic: "Nothing moves; the conversation joins the reply queue.",
-    pastTense: "Added to your reply queue",
+    pastTense: "Added to Reply later",
     tone: "info",
     sound: null,
     undo: "reverse-request",
@@ -339,7 +339,7 @@ export const VERB_FEEDBACK: Record<Verb, VerbFeedback> = {
     ],
     optimistic:
       "Nothing moves until a time is chosen, or one key chooses it; then the row moves to that day.",
-    pastTense: "Scheduled",
+    pastTense: "Snoozed",
     tone: "info",
     sound: null,
     undo: "reverse-request",
@@ -362,8 +362,8 @@ export const VERB_FEEDBACK: Record<Verb, VerbFeedback> = {
   },
   "reading-later": {
     actions: ["reading.later"],
-    optimistic: "The item shows as saved and stays on the Later shelf until you take it off.",
-    pastTense: "Saved to Later",
+    optimistic: "The item shows as saved and stays on the Read later shelf until you take it off.",
+    pastTense: "Saved to Read later",
     tone: "success",
     sound: null,
     undo: "reverse-request",

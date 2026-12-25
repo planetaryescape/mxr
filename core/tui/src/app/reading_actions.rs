@@ -299,7 +299,7 @@ impl App {
             if later {
                 "Saving to Later...".into()
             } else {
-                "Taking it off Later...".into()
+                "Taking it off Read later...".into()
             },
         );
         if later && link {

@@ -258,7 +258,7 @@ function FocusKeys({
     ["send", "Send and next"],
     ["skip", "Skip"],
     ["done", "Done, no reply needed"],
-    ["snooze", "Not now"],
+    ["snooze", "Snooze"],
     ["remind", "Send, remind if no reply"],
     ["draft", "Draft in your voice"],
   ] as const;

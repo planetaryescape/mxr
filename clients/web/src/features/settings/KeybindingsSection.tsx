@@ -17,6 +17,7 @@ import {
   type ShortcutHint,
   type ShortcutSection,
 } from "@/lib/actions";
+import { OpenShortcutRow } from "@/features/desktop/OpenShortcutRow";
 import { applyServedKeymap } from "@/lib/actions/servedKeymap";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { isComposingKey } from "@/lib/keys/composition";
@@ -100,6 +101,7 @@ export function KeybindingsSection() {
           toggle.mutate({ kind: "single_keys", on });
         }}
       />
+      <OpenShortcutRow />
       <SettingRow
         label="Change a shortcut"
         description="Use the pencil beside it. The change applies here and in the terminal app. Press ? on any page to see the shortcuts that work there."

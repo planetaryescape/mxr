@@ -53,7 +53,7 @@
   ].join(",");
 
   function titleBarHeight() {
-    var value = parseFloat(getComputedStyle(root).getPropertyValue("--shell-topbar-h"));
+    var value = parseFloat(getComputedStyle(root).getPropertyValue("--desktop-titlebar-h"));
     return Number.isFinite(value) ? value : 48;
   }
 

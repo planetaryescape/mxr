@@ -1,7 +1,10 @@
+import { desktopApp } from "@/features/desktop/desktopApp";
+
 export interface SettingEntry {
   section: string;
   label: string;
   words?: string;
+  only?: "desktop";
 }
 
 export const SETTINGS: readonly SettingEntry[] = [
@@ -35,6 +38,12 @@ export const SETTINGS: readonly SettingEntry[] = [
     section: "keybindings",
     label: "Single-key shortcuts",
     words: "keyboard hotkeys turn off speech input accidental",
+  },
+  {
+    section: "keybindings",
+    label: "Open mxr from any app",
+    words: "global hotkey system wide shortcut summon mac",
+    only: "desktop",
   },
   {
     section: "keybindings",
@@ -155,7 +164,7 @@ export function findSettings(
       });
     }
     for (const entry of SETTINGS) {
-      if (entry.section !== section.id) continue;
+      if (entry.section !== section.id || (entry.only && !desktopApp())) continue;
       const score = rank(terms, entry.label, `${section.label} ${entry.words ?? ""}`);
       if (score === null) continue;
       found.push({

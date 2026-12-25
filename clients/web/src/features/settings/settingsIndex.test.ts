@@ -24,6 +24,20 @@ test("a setting's own name comes before settings that only mention it", () => {
   expect(first("theme")?.label).toBe("Theme");
 });
 
+test("a setting that only the Mac app has is found only there", () => {
+  const labels = () => findSettings("global hotkey", SECTIONS).map((match) => match.label);
+  expect(labels()).not.toContain("Open mxr from any app");
+  window.mxrDesktop = {
+    platform: "macos",
+    version: "1",
+    getShortcut: async () => null,
+    setShortcut: async () => null,
+    refreshBadge: () => undefined,
+  };
+  expect(labels()).toContain("Open mxr from any app");
+  delete window.mxrDesktop;
+});
+
 test("finds nothing for an empty query or an unknown word", () => {
   expect(findSettings("  ", SECTIONS)).toEqual([]);
   expect(findSettings("zzzxqv", SECTIONS)).toEqual([]);

@@ -251,6 +251,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
               controller.closeHelp();
             }
           }}
+          data-window-size={fullscreen ? "" : undefined}
           className={cn(
             "fixed z-40 flex flex-col outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0",
             overlayMotion,

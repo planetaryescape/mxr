@@ -1912,3 +1912,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: A key that moves the cursor in one view and changes mail in the next is easy to press by mistake.
 
 **Trade-offs accepted**: People who know `l` from Gmail must learn `T`.
+
+## D217: The Mac app gives its page four fixed requests, and the page draws under the window buttons
+
+**Chosen**: The page can ask the Mac app for a fixed list of things: move the window, refresh the Dock badge, and read or change the shortcut that opens mxr. Each request is a navigation that the app refuses and reads, with a token made for that launch. No page gets access to Tauri. The window has no separate title bar: the page keeps the top left corner clear, and any empty space in the top 48px moves the window. If the page does not say it can do that, the app uses a normal title bar. The shortcut in Settings > Keyboard > Open mxr from any app wins over `MXR_DESKTOP_SHORTCUT`, and needs two of ⌃ ⌥ ⇧ ⌘. Single keys show in the menus as badges, because a real menu shortcut would take the key while you type.
+
+**Considered**: Giving the page Tauri's own commands; a normal title bar above the page; single keys as real menu shortcuts.
+
+**Why**: The page shows other people's email, so it must not reach the computer. The normal title bar used a row for one word and made the app look like a browser window.
+
+**Trade-offs accepted**: With the window buttons in view, the collapsed sidebar is 88px wide, not 56px.

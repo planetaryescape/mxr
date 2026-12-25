@@ -884,3 +884,36 @@ svg.low-tide {
     }
   }
 }
+
+/*
+ * The Mac app draws its close, minimise and zoom buttons over the page.
+ * These rules keep that corner clear; the app falls back to a normal title
+ * bar when `--desktop-titlebar` is not `overlay`.
+ */
+html[data-desktop="macos"] {
+  --desktop-titlebar: overlay;
+  --desktop-titlebar-h: 48px;
+}
+
+html[data-desktop="macos"]:not([data-desktop-fullscreen]) {
+  --shell-sidebar-collapsed-w: 88px;
+
+  & .app-shell-sidebar {
+    padding-top: var(--desktop-titlebar-h);
+  }
+
+  @media (min-width: 640px) {
+    & [data-from-left] {
+      padding-top: var(--desktop-titlebar-h);
+    }
+  }
+
+  & header.app-shell-topbar,
+  & header:not(.app-shell-topbar):has(+ #main) {
+    padding-left: 88px;
+  }
+
+  & [data-window-size] {
+    top: var(--desktop-titlebar-h);
+  }
+}

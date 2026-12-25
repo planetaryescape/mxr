@@ -23,7 +23,7 @@ import { llmStatusQuery } from "@/features/llm/useLlmStatus";
 import { useNewMessageNotifier } from "@/features/notifications/useNewMessageNotifier";
 import { chimeSettingsQuery } from "@/features/sound/api";
 import { installSoundFeedback } from "@/features/sound/feedback";
-import { useDesktopMenu } from "@/hooks/useDesktopMenu";
+import { useDesktopBadge, useDesktopMenu } from "@/hooks/useDesktopMenu";
 import { useKeepTypedWhileOpening } from "@/features/compose/typedWhileOpening";
 import { useKeyDispatcher } from "@/hooks/useKeyDispatcher";
 import { NARROW_SHELL_QUERY, PHONE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
@@ -160,6 +160,7 @@ export function AppShell() {
   const mountLauncher = useOnceTrue(launcherOpen);
   useNewMessageEvent();
   useDesktopMenu();
+  useDesktopBadge();
   const mountCompose = useOnceTrue(composing);
   const mountDialogs = useOnceTrue(mailDialog);
   const mountHelp = useOnceTrue(helpOpen);

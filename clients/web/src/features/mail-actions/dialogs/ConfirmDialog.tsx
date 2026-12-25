@@ -20,6 +20,10 @@ const VERB: Partial<Record<MailAction, string>> = {
   spam: "Mark as spam",
   move: "Move",
   snooze: "Snooze",
+  read: "Mark as read",
+  unread: "Mark as unread",
+  star: "Star",
+  unstar: "Remove star",
 };
 
 export function ConfirmDialog({
@@ -41,7 +45,7 @@ export function ConfirmDialog({
       <AlertDialogContent yesNo>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {verb} {plural(target.conversations, "conversation")}?
+            {confirmTitle(action, verb, plural(target.conversations, "conversation"))}
           </AlertDialogTitle>
           <AlertDialogDescription>
             {plural(target.messageIds.length, "message")} will change. You can undo for about a
@@ -80,4 +84,13 @@ export function ConfirmDialog({
       </AlertDialogContent>
     </AlertDialog>
   );
+}
+
+function confirmTitle(action: MailAction, verb: string, mail: string): string {
+  if (action === "read") return `Mark ${mail} as read?`;
+  if (action === "unread") return `Mark ${mail} as unread?`;
+  if (action === "spam") return `Mark ${mail} as spam?`;
+  if (action === "trash") return `Move ${mail} to Trash?`;
+  if (action === "unstar") return `Remove the star from ${mail}?`;
+  return `${verb} ${mail}?`;
 }

@@ -49,7 +49,9 @@ const toast = vi.hoisted(() => ({
   error: vi.fn<(message: string, options?: ToastOptions) => void>(),
   warning: vi.fn<(message: string, options?: ToastOptions) => void>(),
   info: vi.fn<(message: string, options?: ToastOptions) => void>(),
+  loading: vi.fn<(message: string, options?: ToastOptions) => void>(),
   dismiss: vi.fn<(id?: string | number) => void>(),
+  getToasts: vi.fn<() => { id: string | number }[]>(() => []),
 }));
 vi.mock("sonner", () => ({ toast }));
 

@@ -1,0 +1,15 @@
+import { create } from "zustand";
+
+export interface BulkBatch {
+  id: number;
+  title: string;
+  completed: number;
+  total: number;
+}
+
+interface BulkProgressState {
+  toastId: string | null;
+  batches: readonly BulkBatch[];
+}
+
+export const useBulkProgress = create<BulkProgressState>(() => ({ toastId: null, batches: [] }));

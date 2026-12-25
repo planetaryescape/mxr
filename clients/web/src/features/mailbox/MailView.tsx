@@ -101,7 +101,12 @@ function LensView({ lens }: { lens: MailLens }) {
       status={mailbox}
       hasMore={mailbox.hasNextPage}
       loadingMore={mailbox.isFetchingNextPage}
-      onLoadMore={() => void mailbox.fetchNextPage()}
+      onLoadMore={() =>
+        mailbox.fetchNextPage({ cancelRefetch: false }).then((page) => ({
+          failed: page.isFetchNextPageError,
+          hasMore: page.hasNextPage,
+        }))
+      }
       queueLabel={lens.section === "labels" ? lens.labelName : undefined}
       rowGists={lens.key === "inbox" || lens.section === "labels"}
       modeChips={lens.key === "inbox"}

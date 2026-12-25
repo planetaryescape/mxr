@@ -41,6 +41,7 @@ vi.mock("@/features/mailbox/api", async (importOriginal) => ({
 vi.mock("./archiveRecovery", () => ({ archiveMessagesRecoverably: api.archiveMessages }));
 
 interface ToastOptions {
+  id?: string | number;
   description?: string;
   action?: { label: ReactNode; onClick: () => void };
 }
@@ -275,7 +276,7 @@ describe("undo", () => {
       const restored = vi.spyOn(qc, "setQueryData");
       await vi.advanceTimersByTimeAsync(60_000);
       if (source === "keyboard") runLatestUndo();
-      else toast.info.mock.calls[0]?.[1]?.action?.onClick();
+      else toast.info.mock.calls.at(-1)?.[1]?.action?.onClick();
       await vi.advanceTimersByTimeAsync(0);
 
       expect(useUndo.getState().lastUndo).toBeNull();
@@ -393,6 +394,28 @@ describe("undo", () => {
     expect(useUndo.getState().lastUndo).toBeNull();
   });
 
+  test("the toast names the item at once, and the same toast becomes the answer", async () => {
+    const answer = deferred<MutationResponse>();
+    api.archiveMessages.mockReturnValue(answer.promise);
+    const pending = performMailAction("archive", ["a-1"], { name: "Contract renewal, Samir" });
+    expect(toast.info).toHaveBeenCalledTimes(1);
+    expect(toast.info.mock.calls[0]?.[0]).toBe("Archived: Contract renewal, Samir");
+    answer.resolve(ok(1, "mut-named"));
+    await pending;
+    expect(toast.info).toHaveBeenCalledTimes(2);
+    const ids = toast.info.mock.calls.map(([, options]) => options?.id);
+    expect(new Set(ids).size).toBe(1);
+  });
+
+  test("a refused change takes back the toast that announced it", async () => {
+    api.archiveMessages.mockRejectedValue(new Error("the mail server refused"));
+    await performMailAction("archive", ["a-1"], { name: "Contract renewal, Samir" });
+    const announced = toast.info.mock.calls[0]?.[1]?.id;
+    expect(announced).toBeDefined();
+    expect(toast.dismiss).toHaveBeenCalledWith(announced);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
   test("Undo from the toast reverses the mutation and refreshes search results too", async () => {
     api.archiveMessages.mockResolvedValue(ok(2, "mut-9"));
     api.undoMutation.mockResolvedValue({ ok: true });
@@ -401,7 +424,7 @@ describe("undo", () => {
     qc.setQueryData(SEARCH_KEY, { groups: [] });
     expect(qc.getQueryState(SEARCH_KEY)?.isInvalidated).toBe(false);
 
-    const [, options] = toast.info.mock.calls[0]!;
+    const [, options] = toast.info.mock.calls.at(-1)!;
     options?.action?.onClick();
 
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Undone"));
@@ -457,7 +480,7 @@ describe("undo", () => {
     refetch.mockResolvedValueOnce(page([row("b")]));
     await performMailAction("archive", ["a-1", "a-2"]);
     expect(renderedInbox().map((item) => item.id)).toEqual(["b"]);
-    const action = toast.info.mock.calls[0]?.[1]?.action;
+    const action = toast.info.mock.calls.at(-1)?.[1]?.action;
     const undo = useUndo.getState().lastUndo;
     if (!action) throw new Error("Archive did not offer an Undo action");
     expect(undo).toBeTypeOf("function");

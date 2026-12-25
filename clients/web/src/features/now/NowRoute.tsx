@@ -19,7 +19,9 @@ import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { useThreadModesMap } from "@/features/modes/membership";
 import { newSenderNote } from "@/features/modes/NewSenderChips";
-import { doneToast, markModeDone, NONE_HIDDEN, useModeDone } from "@/features/modes/modeDone";
+import { useSettling } from "@/features/modes/settling";
+import { itemName } from "@/features/mail-actions/undoNotice";
+import { doneNotice, markModeDone, NONE_HIDDEN, useModeDone } from "@/features/modes/modeDone";
 import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { tickOff } from "@/features/todo/todoVerbs";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
@@ -53,7 +55,7 @@ import { SectionHeading } from "@/components/SectionHeading";
 import { listMotions } from "@/features/modes/listMotions";
 import { useKeymapVersion } from "@/state/keymapStore";
 
-const MORE_LINK = "hover:text-text-1 hover:underline";
+const MORE_LINK = "hover:text-text-1 hover:underline pointer-coarse:leading-[44px]";
 
 const FOLD_MS = 120;
 
@@ -96,14 +98,9 @@ export function NowRoute() {
       className="mode-page flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none"
     >
       <NowHeader now={phase === "ready" ? now.data : undefined} guide={guide.data} />
-      {phase === "ready" && now.data ? (
-        <ModeFrame width="wide">
-          <ArrivalsSection nowWaiting={now.data.item_count > 0} />
-        </ModeFrame>
-      ) : null}
       {phase !== "ready" ? (
         <NowSkeleton shown={phase === "skeleton"} />
-      ) : now.isError ? (
+      ) : now.isError && !now.data ? (
         <PageError
           framed
           title="Couldn't load Now"
@@ -119,17 +116,21 @@ export function NowRoute() {
 
 function NowHeader({ now, guide }: { now?: Now; guide?: ModeGuide }) {
   const headline = now && now.item_count > 0 ? now.headline : null;
+  const settling = useSettling("now");
   return (
-    <>
-      <PageFrame width="wide" title="Now" purpose={guide?.header ?? now?.header} />
-      {headline ? (
-        <ModeFrame width="wide">
-          <p data-testid="now-headline" className="type-heading mx-5 mt-3 text-balance text-text-1">
+    <PageFrame
+      width="focus"
+      title="Now"
+      purpose={
+        headline ? (
+          <span data-testid="now-headline" {...settling}>
             {headline}
-          </p>
-        </ModeFrame>
-      ) : null}
-    </>
+          </span>
+        ) : (
+          (guide?.header ?? now?.header)
+        )
+      }
+    />
   );
 }
 
@@ -182,7 +183,9 @@ function NowBody({ now }: { now: Now }) {
     ready: firstWhy !== undefined,
     alone: items.length === 1,
   });
-  const letGoHint = useHint("now", "updates.let_go", { ready: current?.kind === "updates" });
+  const letGoHint = useHint("now", "updates.let_go", {
+    ready: current?.kind === "updates",
+  });
   const { dismiss: dismissFromMode } = fromMode;
   const { dismiss: dismissLetGo } = letGoHint;
   const closeHint = useActiveHintDismiss();
@@ -201,14 +204,21 @@ function NowBody({ now }: { now: Now }) {
       via.current = how;
       if (how === "pointer" && item.kind !== "updates") fold(item.key);
       switch (item.kind) {
-        case "person":
-          void markModeDone("messages", [item.threadId], { message: withDoneHereHint(doneToast) });
+        case "person": {
+          const name = itemName(item.person.row.subject, rowPerson(item.person.row));
+          void markModeDone("messages", [item.threadId], {
+            name,
+            message: withDoneHereHint((outcomes) => doneNotice(outcomes, name)),
+          });
           return;
+        }
         case "todo":
           void tickOff(item.todo.todo);
           return;
         case "reading":
-          void markModeDone("reading", [item.threadId]);
+          void markModeDone("reading", [item.threadId], {
+            name: itemName(item.pick.subject, item.pick.sender_name),
+          });
           return;
         case "updates":
           dismissLetGo();
@@ -341,7 +351,7 @@ function NowBody({ now }: { now: Now }) {
 
   return (
     <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pb-6">
-      <ModeFrame width="wide">
+      <ModeFrame width="focus">
         {!now.first_run.complete ? (
           <p data-testid="now-first-run" className="mx-5 mt-3 text-sm text-muted-foreground">
             Sorting your mail, newest first. Now fills in within a few minutes.
@@ -356,20 +366,23 @@ function NowBody({ now }: { now: Now }) {
             >
               Needs attention
             </SectionHeading>
-            <ul className="mx-5 mb-3 divide-y divide-rule-soft rounded-md border border-rule-soft bg-ink-lamp">
+            <ul className="mx-2 mb-2 grid gap-0.5">
               {breakthroughs.map((item) => {
                 const who = item.sender_name || item.sender_email;
                 return (
-                  <li key={item.message_id} className="flex items-start justify-between gap-2">
+                  <li
+                    key={item.message_id}
+                    className="flex items-start justify-between gap-2 rounded-lg hover:bg-subtle"
+                  >
                     <Link
                       to="/m/$mailbox/$threadId"
                       params={{ mailbox: "inbox", threadId: item.thread_id }}
-                      className="flex min-w-0 flex-1 items-start justify-between gap-3 px-3.5 py-2.5 hover:bg-ink-fill/60"
+                      className="flex min-w-0 flex-1 items-start justify-between gap-3 px-3 py-2"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <span className="truncate text-sm font-semibold text-text-1">{who}</span>
-                          <span className="type-meta shrink-0 uppercase text-cue">
+                          <span className="type-meta shrink-0 font-medium text-cue">
                             {item.level === "urgent" ? "Urgent" : "Important"}
                           </span>
                         </div>
@@ -480,6 +493,7 @@ function NowBody({ now }: { now: Now }) {
             ) : null}
           </div>
         </ModeColumns>
+        <ArrivalsSection nowWaiting />
         {now.not_now ? (
           <p data-testid="now-not-now" className="type-meta mx-5 mt-5 text-text-3">
             <Link to="/newsletters" className="hover:text-text-1 hover:underline">
@@ -492,9 +506,9 @@ function NowBody({ now }: { now: Now }) {
             <Link
               to="/m/$mailbox"
               params={{ mailbox: "inbox" }}
-              className="hover:text-text-1 hover:underline"
+              className="inline-flex items-center hover:text-text-1 hover:underline pointer-coarse:min-h-11"
             >
-              Everything else in Inbox: {unaccounted.unread_count} unread
+              {unaccounted.unread_count} more unread in Inbox
               {unaccounted.sample_senders && unaccounted.sample_senders.length > 0
                 ? ` (${unaccounted.sample_senders.join(", ")})`
                 : ""}
@@ -517,34 +531,39 @@ function NowEmpty({ now, finished }: { now: Now; finished: boolean }) {
   }
   const unaccounted = now.unaccounted;
   return (
-    <PageEmpty
-      framed
-      glyph={finished ? undefined : "now"}
-      moment={finished ? <FinishingMoment /> : undefined}
-      title={now.empty_state ?? "Clear."}
-      body={
-        <>
-          {unaccounted && unaccounted.unread_count > 0 ? (
-            <>
-              <Link
-                to="/m/$mailbox"
-                params={{ mailbox: "inbox" }}
-                className="underline hover:text-text-1"
-              >
-                {unaccounted.unread_count} other unread{" "}
-                {unaccounted.unread_count === 1 ? "email waits" : "emails wait"} in Inbox
-              </Link>
-              {unaccounted.sample_senders && unaccounted.sample_senders.length > 0
-                ? ` (${unaccounted.sample_senders.join(", ")}). `
-                : ". "}
-            </>
-          ) : (
-            <>
-              New mail still arrives in the inbox: <ActionKey id="nav.inbox" />.
-            </>
-          )}
-        </>
-      }
-    />
+    <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+      <PageEmpty
+        framed
+        glyph={finished ? undefined : "now"}
+        moment={finished ? <FinishingMoment /> : undefined}
+        title={now.empty_state ?? "Clear."}
+        body={
+          <>
+            {unaccounted && unaccounted.unread_count > 0 ? (
+              <>
+                <Link
+                  to="/m/$mailbox"
+                  params={{ mailbox: "inbox" }}
+                  className="underline hover:text-text-1"
+                >
+                  {unaccounted.unread_count} other unread{" "}
+                  {unaccounted.unread_count === 1 ? "email waits" : "emails wait"} in Inbox
+                </Link>
+                {unaccounted.sample_senders && unaccounted.sample_senders.length > 0
+                  ? ` (${unaccounted.sample_senders.join(", ")}). `
+                  : ". "}
+              </>
+            ) : (
+              <>
+                New mail still arrives in the inbox: <ActionKey id="nav.inbox" />.
+              </>
+            )}
+          </>
+        }
+      />
+      <ModeFrame width="focus">
+        <ArrivalsSection nowWaiting={false} />
+      </ModeFrame>
+    </div>
   );
 }

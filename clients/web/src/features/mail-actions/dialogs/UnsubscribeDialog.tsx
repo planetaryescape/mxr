@@ -116,7 +116,7 @@ export function UnsubscribeDialog({
       >
         <DialogHeader>
           <DialogTitle>Unsubscribe from {sender.name ?? address}?</DialogTitle>
-          <DialogDescription className="font-mono text-2xs">{address}</DialogDescription>
+          <DialogDescription className="text-xs tabular-nums">{address}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-2">
           <button

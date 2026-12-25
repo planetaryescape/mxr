@@ -185,7 +185,7 @@ export function NotNowDialog({ picker, onClose }: { picker: NotNowPicker; onClos
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-medium">{presetLabel(preset)}</span>
                     {presetWhen(preset) ? (
-                      <span className="block font-mono text-2xs text-muted-foreground">
+                      <span className="block text-xs tabular-nums text-muted-foreground">
                         {presetWhen(preset)}
                       </span>
                     ) : null}

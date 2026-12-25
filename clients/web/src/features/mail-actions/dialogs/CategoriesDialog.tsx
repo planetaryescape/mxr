@@ -296,7 +296,7 @@ export function CategoriesDialog({
                       </span>
                       <span className="min-w-0 flex-1 truncate">{category.name}</span>
                       {changed ? (
-                        <span className="font-mono text-2xs text-primary">
+                        <span className="text-xs tabular-nums text-primary">
                           {current === "all" ? "+ add" : "− remove"}
                         </span>
                       ) : null}

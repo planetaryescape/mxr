@@ -1,7 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight, CircleHelp } from "lucide-react";
+import { useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { plural } from "@/lib/format";
 
 import { useArrivalsQuery } from "./api";
 import { countLink, lineParts, linkedCounts, shownLine } from "./arrivalLine";
@@ -21,62 +23,46 @@ export function ArrivalsView({
   arrivals: Arrivals;
   nowWaiting: boolean;
 }) {
-  const notSureCount = Math.max(
-    arrivals.not_sure?.length ?? 0,
-    arrivals.not_sure_pending_total ?? 0,
-  );
-  const received = arrivals.counts.filter((count) => count.count > 0).map((count) => count.label);
+  const [open, setOpen] = useState(false);
+  const questions = arrivals.not_sure ?? [];
+  const waiting = Math.max(questions.length, arrivals.not_sure_pending_total ?? 0);
+  const provisional = arrivals.classification_report?.fallback ?? 0;
   return (
-    <div className="shrink-0 border-b border-rule-soft px-5 py-2">
-      <details data-testid="arrivals" className="group/arrivals">
-        <summary
-          data-testid="arrivals-summary"
-          className="type-meta flex cursor-pointer list-none items-start gap-1.5 text-text-3 outline-none marker:hidden focus-visible:ring-2 focus-visible:ring-signal [&::-webkit-details-marker]:hidden"
-        >
-          <ChevronRight
-            aria-hidden
-            className="mt-0.5 size-3 shrink-0 group-open/arrivals:rotate-90"
-            strokeWidth={1.75}
-          />
-          <span className="min-w-0">
-            {arrivals.total > 0
-              ? [`Since ${arrivals.since_label}: ${arrivals.total} arrived`, ...received].join(
-                  " · ",
-                )
-              : arrivals.line}
-            {notSureCount > 0 ? (
-              <span className="text-cue">
-                {` · ${notSureCount} ${notSureCount === 1 ? "email needs" : "emails need"} sorting`}
-              </span>
-            ) : null}
-          </span>
-        </summary>
-        <div className="space-y-1 pb-1 pt-2">
-          <ArrivalsLine arrivals={arrivals} nowWaiting={nowWaiting} />
-          {arrivals.track_record ? (
-            <p data-testid="arrivals-track-record" className="text-xs text-muted-foreground">
-              {arrivals.track_record}
-            </p>
-          ) : null}
-          {arrivals.classification_report && arrivals.classification_report.fallback > 0 ? (
-            <div className="type-meta text-text-3" data-testid="classification-report">
-              <p>
-                {arrivals.classification_report.fallback} emails placed provisionally
-                {arrivals.classification_report.truncated ? " in this sample" : ""}.
+    <section aria-label="New mail" data-testid="arrivals" className="mx-5 mt-5">
+      <button
+        type="button"
+        aria-expanded={open}
+        data-testid="arrivals-summary"
+        onClick={() => setOpen(!open)}
+        className="type-eyebrow inline-flex min-h-7 pointer-coarse:min-h-11 items-center gap-1.5 text-left text-text-2 hover:text-text-1"
+      >
+        {waiting > 0
+          ? `Help sort ${waiting} ${waiting === 1 ? "email" : "emails"}`
+          : arrivals.total > 0
+            ? `${plural(arrivals.total, "new email")} since ${arrivals.since_label}`
+            : "New mail"}
+        <ChevronRight aria-hidden className={open ? "size-3.5 rotate-90" : "size-3.5"} />
+      </button>
+      {open ? (
+        <div className="grid gap-3 pt-1">
+          <NotSureSection questions={questions} hint={arrivals.not_sure_hint ?? undefined} />
+          <div className="grid gap-1">
+            <ArrivalsLine arrivals={arrivals} nowWaiting={nowWaiting} />
+            {arrivals.track_record ? (
+              <p data-testid="arrivals-track-record" className="type-meta text-text-2">
+                {arrivals.track_record}
               </p>
-              {arrivals.classification_report.pending_body > 0 ? (
-                <p>{arrivals.classification_report.pending_body} need more of the email.</p>
-              ) : null}
-            </div>
-          ) : null}
+            ) : null}
+            {provisional > 0 ? (
+              <p data-testid="classification-report" className="type-meta text-text-2">
+                {plural(provisional, "email")} may move once mxr has read more of{" "}
+                {provisional === 1 ? "it" : "them"}.
+              </p>
+            ) : null}
+          </div>
         </div>
-      </details>
-      <NotSureSection
-        questions={arrivals.not_sure ?? []}
-        heading={arrivals.not_sure_line ?? undefined}
-        hint={arrivals.not_sure_hint ?? undefined}
-      />
-    </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -92,7 +78,7 @@ export function ArrivalsLine({
   return (
     <p
       data-testid="arrivals-line"
-      className="flex flex-wrap items-baseline gap-x-1 text-xs text-muted-foreground"
+      className="flex flex-wrap items-baseline gap-x-1 type-meta text-text-2"
     >
       <span>
         {parts.map((part) =>
@@ -126,11 +112,7 @@ export function ArrivalsLine({
         >
           <CircleHelp className="size-3.5" />
         </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          data-testid="arrivals-never-bury"
-          className="text-xs leading-snug"
-        >
+        <PopoverContent align="start" data-testid="arrivals-never-bury" className="type-body">
           {arrivals.never_bury}
         </PopoverContent>
       </Popover>

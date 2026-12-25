@@ -3,10 +3,12 @@ import { toast } from "sonner";
 import { deferThreadsAt, deskLaneOf } from "@/features/desk/deskLater";
 import { setReplyLater } from "@/features/reply-queue/api";
 
+import { announceChangeFailure } from "./changeFailure";
 import { performMailAction } from "./mailMutations";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
+import { claimUndo, offerUndo } from "./mailUndo";
 import type { MailTarget } from "./target";
-import { toneFor, VERB_FEEDBACK } from "./verbFeedback";
+import { VERB_FEEDBACK } from "./verbFeedback";
 
 export interface NotNowPicker {
   title: string;
@@ -17,21 +19,37 @@ export interface NotNowPicker {
 }
 
 export async function replyLaterNow(messageId: string): Promise<void> {
+  const claim = claimUndo();
   try {
     await setReplyLater(messageId, true);
   } catch (error) {
-    toast.error("Reply later failed", {
-      description: error instanceof Error ? error.message : String(error),
-    });
+    claim.settle(null);
+    announceChangeFailure("Couldn't add it to your reply queue", error);
     return;
   }
-  void invalidateMailQueries();
-  toast[toneFor("reply-later")](VERB_FEEDBACK["reply-later"].pastTense, {
-    action: {
-      label: "Undo",
-      onClick: () => void setReplyLater(messageId, false).then(() => invalidateMailQueries()),
-    },
-  });
+  claim.settle(
+    offerUndo(
+      "reply-later",
+      VERB_FEEDBACK["reply-later"].pastTense,
+      `reply-later-${messageId}`,
+      () => leaveReplyQueue(messageId),
+      claim.run,
+    ),
+  );
+  await invalidateMailQueries().catch(() => undefined);
+}
+
+async function leaveReplyQueue(messageId: string): Promise<boolean> {
+  try {
+    await setReplyLater(messageId, false);
+    toast.success("Undone");
+    return true;
+  } catch (error) {
+    announceChangeFailure("Undo failed", error);
+    return false;
+  } finally {
+    await invalidateMailQueries().catch(() => undefined);
+  }
 }
 
 const REPLY_LATER = {
@@ -39,8 +57,8 @@ const REPLY_LATER = {
   hint: "No time: it joins your reply queue now",
 } as const;
 
-function snooze(messageIds: string[], until: string, label: string) {
-  return performMailAction("snooze", messageIds, { until, payload: { untilLabel: label } });
+function snooze(messageIds: string[], until: string, label: string, name: string) {
+  return performMailAction("snooze", messageIds, { name, until, payload: { untilLabel: label } });
 }
 
 export function mailNotNow(
@@ -76,7 +94,9 @@ export function messageNotNow({
 }): NotNowPicker {
   return {
     title: "Not now",
-    description: `${subject} leaves the inbox and comes back then.`,
+    description: replyLaterId
+      ? `Pick a time and ${subject} leaves the inbox until then. Later keeps it here, in your reply queue.`
+      : `${subject} leaves the inbox and comes back then.`,
     later: replyLaterId
       ? {
           ...REPLY_LATER,
@@ -89,7 +109,7 @@ export function messageNotNow({
     timeVerb: "Snooze",
     at: (until, label) => {
       onSnoozed?.();
-      return snooze(messageIds, until, label);
+      return snooze(messageIds, until, label, subject);
     },
   };
 }
@@ -140,6 +160,6 @@ export function readingNotNow({
     description: `${title}: keep it for later, or let the email come back at a time.`,
     later,
     timeVerb: "Snooze",
-    at: (until, label) => snooze([messageId], until, label),
+    at: (until, label) => snooze([messageId], until, label, title),
   };
 }

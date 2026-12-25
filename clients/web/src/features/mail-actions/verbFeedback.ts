@@ -316,7 +316,7 @@ export const VERB_FEEDBACK: Record<Verb, VerbFeedback> = {
     actions: ["todo.done"],
     alsoFrom: "the check on a Todos row, e on a Now row under Due soon",
     optimistic: "The row folds up and joins Done this week.",
-    pastTense: "Ticked off",
+    pastTense: "Done",
     tone: "success",
     sound: "archived",
     undo: "daemon-mutation",

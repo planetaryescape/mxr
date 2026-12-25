@@ -122,8 +122,11 @@ export async function answerLater(itemKey: string, keep: boolean): Promise<void>
   }
 }
 
-export async function letGo(threadIds: readonly string[]): Promise<boolean> {
-  const done = await markModeDone("reading", threadIds, { onUndone: () => void refreshReading() });
+export async function letGo(threadIds: readonly string[], name?: string): Promise<boolean> {
+  const done = await markModeDone("reading", threadIds, {
+    name,
+    onUndone: () => void refreshReading(),
+  });
   await refreshReading();
   return done;
 }

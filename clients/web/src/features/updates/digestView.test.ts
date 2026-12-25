@@ -17,6 +17,22 @@ describe("the digest's layout", () => {
   });
 });
 
+test("the count drops as soon as a source is let go, before the daemon answers", () => {
+  const digest = digestFixture();
+  const gone = digest.routine[0]!;
+  const before = digestRows(digest, { routineOpen: false }).shown;
+  const { shown, routine } = digestRows(digest, {
+    routineOpen: false,
+    hidden: new Set([gone.id]),
+  });
+  expect(before).toEqual({ sources: digest.source_count, messages: digest.message_count });
+  expect(shown).toEqual({
+    sources: before.sources - 1,
+    messages: before.messages - gone.count,
+  });
+  expect(routine.sources).toBe(digest.routine.length - 1);
+});
+
 describe("what a line offers", () => {
   test("a line that needs you never opens a link", () => {
     const link = { url: "https://myaccount.google.com/", domain: "google.com" };

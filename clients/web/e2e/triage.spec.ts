@@ -56,7 +56,7 @@ test("keyboard-only triage: open, archive-and-advance, find it in All Mail, undo
   await expect(page).not.toHaveURL(openedUrl);
   await expect(page).toHaveURL(/\/m\/inbox\/[^/]+$/);
   await expect(rowById(page, first!)).toHaveCount(0);
-  await expect(page.getByText(/^Archived \d+ messages?$/)).toBeVisible();
+  await expect(page.getByText(/^Archived: /)).toBeVisible();
 
   await pressSequence(page, "g", "a");
   await expect(page).toHaveURL(/\/m\/archive$/);

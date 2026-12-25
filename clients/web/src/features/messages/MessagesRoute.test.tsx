@@ -483,17 +483,22 @@ test("switching account never shows the previous account's rows", async () => {
 const litRow = () =>
   screen.getAllByTestId("listed-row").find((listed) => listed.dataset.lit === "true")?.textContent;
 
-test("the first person is lit and nothing opens until asked", async () => {
+test.each([
+  { window: "a wide window", wide: true },
+  { window: "a narrow window", wide: false },
+])("$window: the first person is lit and nothing opens until asked", async ({ wide }) => {
+  layout.wide = wide;
   const a = row("person:a", [topic("a-live")]);
   const b = row("person:b", [topic("b-live")]);
   client.setQueryData(listKey, listOf(a, b));
   http.send.mockImplementation(async (path) => {
     const url = new URL(path, "http://synthetic.local");
     if (url.pathname.endsWith("/people")) return { messages: listOf(a, b) };
-    throw new Error(`Unexpected synthetic request: ${path}`);
+    return { page: personPage(a, "a-live") };
   });
   const router = await mountMessages("/messages?turn=mine");
   await waitFor(() => expect(litRow()).toBe("person:a"));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ turn: "mine" }));
   expect(router.state.location.search).not.toHaveProperty("person");
   expect(screen.queryByTestId("person-page")).toBeNull();
 });
@@ -532,6 +537,7 @@ test("Done on the lit row with nothing open moves the light to the next person",
     posts.push(options?.body?.thread_ids ?? []);
     return answer.promise;
   });
+  layout.wide = false;
   const router = await mountMessages("/messages?turn=mine");
   fireEvent.click(await screen.findByRole("button", { name: "Done with person:a" }));
   await waitFor(() => expect(litRow()).toBe("person:b"));

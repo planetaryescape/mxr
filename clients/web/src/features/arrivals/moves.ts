@@ -41,7 +41,11 @@ function knownMode(messageId: string): ModeId | undefined {
 export function openMovePicker(subject: MoveSubject, sender = false): void {
   if (refuseWhileDaemonDown(sender ? "move the sender" : "move it")) return;
   const here = subject.here ?? knownMode(subject.messageId);
-  openMailDialog({ kind: "move-to-mode", subject: { ...subject, here }, sender });
+  openMailDialog({
+    kind: "move-to-mode",
+    subject: { ...subject, here },
+    sender,
+  });
 }
 
 interface SenderAskState {
@@ -66,7 +70,11 @@ export function answerPendingSenderAsk(): boolean {
 export async function alwaysForSender(outcome: MoveOutcome): Promise<MoveOutcome | null> {
   useSenderAsk.getState().set(null);
   toast.dismiss(toastId(outcome));
-  return performMove({ messageId: outcome.message_id, mode: outcome.to, sender: true });
+  return performMove({
+    messageId: outcome.message_id,
+    mode: outcome.to,
+    sender: true,
+  });
 }
 
 export async function performMove(
@@ -142,7 +150,10 @@ export function announceMove(
     description: hint ?? undefined,
     action: { label: createElement(UndoLabel), onClick: () => void undo() },
     cancel: ask
-      ? { label: "Always for this sender", onClick: () => void alwaysForSender(outcome) }
+      ? {
+          label: "Always for this sender",
+          onClick: () => void alwaysForSender(outcome),
+        }
       : undefined,
     onDismiss: clearAsk,
     onAutoClose: clearAsk,

@@ -25,7 +25,6 @@ import { useMarkRowSeen } from "@/features/modes/rowSeen";
 import { formatLongDate, initials, plural } from "@/lib/format";
 import { safeWebUrl } from "@/lib/safeUrl";
 import { shownShortcut, withKey } from "@/lib/actions/definition";
-import { cn } from "@/lib/utils";
 
 import type { UpdateLine } from "./api";
 import {
@@ -182,7 +181,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
                 type="button"
                 data-testid="update-code"
                 aria-label={`Copy code ${line.code}`}
-                className="type-meta ml-3 rounded border border-border px-1.5 font-mono tracking-wider text-text-1 hover:bg-muted"
+                className="type-meta ml-3 rounded border border-border px-1.5 tabular-nums tracking-wider text-text-1 hover:bg-muted"
                 onClick={(event) => {
                   event.stopPropagation();
                   if (line.code) copyCode(line.code, lineSender(name, line.sender_email));
@@ -192,27 +191,28 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               </button>
             </Tip>
           ) : null}
+        </>
+      }
+      secondary={
+        <>
           <span
             data-testid="update-fact"
             data-gist={gist ? "true" : undefined}
             title={line.fact}
-            className={cn("ml-3 text-text-2", delivered && "text-text-3")}
+            className={delivered ? "text-text-2" : "text-text-1"}
           >
             {fact}
             {track && !trackStands ? (
               <span className="type-meta ml-2 text-text-3">{track}</span>
             ) : null}
           </span>
+          {line.source_filed_at ? (
+            <span className="type-meta ml-2 text-text-3 max-sm:hidden">
+              <SourceFiled value={line.source_filed_at} />
+            </span>
+          ) : null}
         </>
       }
-      secondary={
-        line.source_filed_at ? (
-          <span className="hidden sm:inline">
-            <SourceFiled value={line.source_filed_at} />
-          </span>
-        ) : undefined
-      }
-      secondaryDesktopOnly
       trail={
         trailing || otherModes(modes, "updates").length > 0 ? (
           <span className="inline-flex items-center gap-2">
@@ -279,6 +279,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               <Button
                 variant="ghost"
                 size="icon-xs"
+                className="pointer-coarse:size-11"
                 aria-label={`More actions for ${name}`}
                 data-testid="update-more"
                 onClick={(event) => event.stopPropagation()}
@@ -390,7 +391,7 @@ function SourceMark({ name }: { name: string }) {
   return (
     <span
       aria-hidden
-      className="type-meta grid size-7 shrink-0 place-items-center bg-ink-lamp text-text-2"
+      className="type-meta grid size-7 shrink-0 place-items-center rounded-md bg-muted text-text-2"
     >
       {initials(name)}
     </span>
@@ -420,7 +421,7 @@ function TrailingValue({
             event.stopPropagation();
             onNeedsMe();
           }}
-          className="text-text-2 hover:text-text-1"
+          className="text-text-2 hover:text-text-1 pointer-coarse:h-11"
         >
           Add to Todos?
         </Button>

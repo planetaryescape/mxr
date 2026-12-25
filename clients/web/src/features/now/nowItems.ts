@@ -3,10 +3,25 @@ import { formatTime } from "@/lib/format";
 
 import type { Now, NowPerson, NowReadingPick, NowTodo, NowUpdatesCard } from "./api";
 
-export type PersonItem = { kind: "person"; key: string; threadId: string; person: NowPerson };
-export type TodoItem = { kind: "todo"; key: string; threadId: string | null; todo: NowTodo };
+export type PersonItem = {
+  kind: "person";
+  key: string;
+  threadId: string;
+  person: NowPerson;
+};
+export type TodoItem = {
+  kind: "todo";
+  key: string;
+  threadId: string | null;
+  todo: NowTodo;
+};
 export type CardItem = { kind: "updates"; key: string; card: NowUpdatesCard };
-export type PickItem = { kind: "reading"; key: string; threadId: string; pick: NowReadingPick };
+export type PickItem = {
+  kind: "reading";
+  key: string;
+  threadId: string;
+  pick: NowReadingPick;
+};
 export type NowItem = PersonItem | TodoItem | CardItem | PickItem;
 
 export function nowItems(now: Now | undefined, hidden: HiddenByMode): NowItem[] {
@@ -32,7 +47,12 @@ export function nowItems(now: Now | undefined, hidden: HiddenByMode): NowItem[] 
   if (now.reading) {
     const threadId = now.reading.thread_id;
     if (!hidden.reading.has(threadId)) {
-      items.push({ kind: "reading", key: `reading:${threadId}`, threadId, pick: now.reading });
+      items.push({
+        kind: "reading",
+        key: `reading:${threadId}`,
+        threadId,
+        pick: now.reading,
+      });
     }
   }
   return items;
@@ -67,7 +87,10 @@ export function itemTarget(item: NowItem, { email = false } = {}): ItemTarget {
     case "reading": {
       if (email) return { to: `/newsletters/${encodeURIComponent(item.threadId)}` };
       const key = issueItemKey(item.pick.message_id);
-      return { to: `/newsletters/item/${encodeURIComponent(key)}`, search: { row: key } };
+      return {
+        to: `/newsletters/item/${encodeURIComponent(key)}`,
+        search: { row: key },
+      };
     }
   }
 }

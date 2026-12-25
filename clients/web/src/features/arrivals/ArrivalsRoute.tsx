@@ -272,11 +272,7 @@ function NotSurePanel({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
       <ModeFrame width="list">
-        <NotSureSection
-          questions={questions}
-          heading={arrivals.data?.not_sure_line ?? undefined}
-          hint={arrivals.data?.not_sure_hint ?? undefined}
-        />
+        <NotSureSection questions={questions} hint={arrivals.data?.not_sure_hint ?? undefined} />
       </ModeFrame>
     </div>
   );

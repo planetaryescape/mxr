@@ -3,8 +3,16 @@ import { create } from "zustand";
 
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
+import { announceChangeFailure } from "@/features/mail-actions/changeFailure";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
-import { claimUndo, offerUndo, performUndo, registerUndo } from "@/features/mail-actions/mailUndo";
+import {
+  announcePending,
+  claimUndo,
+  offerUndo,
+  performUndo,
+  registerUndo,
+} from "@/features/mail-actions/mailUndo";
+import type { UndoNotice } from "@/features/mail-actions/undoNotice";
 import { soundFor } from "@/features/mail-actions/verbFeedback";
 import { playSound } from "@/features/sound/player";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
@@ -95,19 +103,30 @@ export function doneModeRequest(
   });
 }
 
-export function doneToast(done: readonly ModeDoneOutcome[]): string {
+const afterFirstSentence = (copy: string) =>
+  copy
+    .split(/(?<=\.)\s+/)
+    .slice(1)
+    .join(" ");
+
+export function doneTitle(count: number, name?: string): string {
+  return name ? `Done: ${name}` : `Done with ${plural(count, "conversation")}`;
+}
+
+export function doneNotice(done: readonly ModeDoneOutcome[], name?: string): UndoNotice {
   const [first] = done;
-  if (!first) return "";
-  if (done.length === 1) return first.copy;
-  const same = done.every((item) => item.copy === first.copy);
-  const count = plural(done.length, "conversation");
-  return same ? `${count}: ${first.copy}` : `Done with ${count}.`;
+  const same = done.every((item) => item.copy === first?.copy);
+  return {
+    title: doneTitle(done.length, done.length === 1 ? name : undefined),
+    detail: (first && same && afterFirstSentence(first.copy)) || undefined,
+  };
 }
 
 export interface ModeDoneOptions extends DoneScope {
   onUndone?: () => void;
   via?: LeaveVia;
-  message?: (done: readonly ModeDoneOutcome[]) => string;
+  name?: string;
+  message?: (done: readonly ModeDoneOutcome[]) => UndoNotice;
 }
 
 const pendingTodoIds = new Set<string>();
@@ -138,6 +157,7 @@ export async function markModeDone(
   useModeDone.getState().hide(mode, unique);
   if (options.via && foldsFor(options.via)) useModeDone.getState().fold(mode, unique);
   const claim = claimUndo();
+  announcePending("mode-done", doneTitle(Math.max(1, unique.length), options.name), claim);
   try {
     const result = await doneModeRequest(
       mode,
@@ -166,7 +186,7 @@ export async function markModeDone(
       claim.settle(
         offerUndo(
           "mode-done",
-          (options.message ?? doneToast)(done),
+          options.message?.(done) ?? doneNotice(done, options.name),
           `mode-done-${mutationId ?? `${mode}-${unique.join(",")}`}`,
           reverse,
           claim.run,
@@ -187,9 +207,8 @@ export async function markModeDone(
     return failed.length === 0;
   } catch (error) {
     claim.settle(null);
-    toast.error("Couldn't mark it done", {
-      description: error instanceof Error ? error.message : String(error),
-    });
+    announceChangeFailure("Couldn't mark it done", error);
+    await refreshModes();
     return false;
   } finally {
     todoIds?.forEach((id) => pendingTodoIds.delete(id));

@@ -1,7 +1,8 @@
+import { toast } from "sonner";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { letGoRequest, type UpdateLine, type UpdatesLetGo } from "./api";
-import { letGoSmallSource, useUpdatesHidden } from "./updatesVerbs";
+import { letGoSmallSource, letGoSource, useUpdatesHidden } from "./updatesVerbs";
 
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -62,4 +63,16 @@ test("a source that turns out to be large is put back and asked about", async ()
   expect(ask).toHaveBeenCalledOnce();
   const { leaving, hidden } = useUpdatesHidden.getState();
   expect([...leaving, ...hidden]).toEqual([]);
+});
+
+test("letting go says what goes before the daemon answers", async () => {
+  let answer!: (result: UpdatesLetGo) => void;
+  vi.mocked(letGoRequest).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  const preview = previewOf(74);
+  const done = letGoSource(line, "cut", preview);
+  await Promise.resolve();
+  const shown = [toast.success, toast.info, toast].flatMap((show) => vi.mocked(show).mock.calls);
+  expect(shown.map(([title]) => title)).toEqual([preview.line]);
+  answer({ ...preview, mutation_id: "mutation" });
+  await done;
 });

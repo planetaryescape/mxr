@@ -20,7 +20,7 @@ export function LetGoDigestDialog({
       onOpenChange={onOpenChange}
       account={account}
       cut={card.since}
-      onConfirm={(selectionToken) => void letGo({ account, cut: card.since, selectionToken }, [])}
+      onConfirm={(selection) => void letGo({ account, cut: card.since, selection }, [])}
     />
   );
 }

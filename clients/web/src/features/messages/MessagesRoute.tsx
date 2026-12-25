@@ -29,7 +29,8 @@ import type { LeaveVia } from "@/lib/leaving";
 import { useLitReason } from "@/state/litReasonStore";
 import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
-import { doneToast, markModeDone, useModeDone } from "@/features/modes/modeDone";
+import { itemName } from "@/features/mail-actions/undoNotice";
+import { doneNotice, markModeDone, useModeDone } from "@/features/modes/modeDone";
 import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { openMovePicker } from "@/features/arrivals/moves";
 import { moveCommands } from "@/features/arrivals/moveSubjects";
@@ -66,7 +67,7 @@ import {
   afterDone,
   type Arrival,
   cursorRows,
-  doneLine,
+  withNext,
   newTopicAddress,
   openThreads,
   rowForThread,
@@ -82,8 +83,8 @@ import { useKeymapVersion } from "@/state/keymapStore";
 
 const MESSAGES_SPLIT_QUERY = "(min-width: 768px)";
 const PEOPLE_PANE_SIZE = {
-  defaultSize: "22rem",
-  minSize: "16rem",
+  defaultSize: "42%",
+  minSize: "20rem",
   maxSize: "40rem",
 };
 
@@ -141,7 +142,7 @@ export function MessagesRoute({
       tabIndex={-1}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none"
     >
-      {messages.isError ? (
+      {messages.isError && !messages.data ? (
         <>
           <MessagesHeader search={search} guide={guide.data} />
           <PageError
@@ -285,7 +286,9 @@ function MessagesBody({
     return () => clearTimeout(timer);
   }, [arrival]);
   const [replyAllOverride, setReplyAllOverride] = useState<boolean | null>(null);
+  const cursorMoves = useRef(new Set<string>());
   useEffect(() => {
+    if (search.person && cursorMoves.current.delete(search.person)) return;
     setPageOpen(Boolean(search.person || threadId));
   }, [search.person, threadId]);
   const replyAll = replyAllOverride ?? conversation?.composer.reply_all ?? false;
@@ -307,6 +310,7 @@ function MessagesBody({
         replace: true,
       });
       if (options.open) setPageOpen(true);
+      else if (id !== search.person) cursorMoves.current.add(id);
     },
     [navigate, search],
   );
@@ -410,8 +414,9 @@ function MessagesBody({
   // nothing else re-rendering (the daemon stopped) they would stay empty.
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const split = useMediaQuery(MESSAGES_SPLIT_QUERY);
-  const pane = useSplitPane("messages", PEOPLE_PANE_SIZE, { active: split });
-  const frames = useMemo(() => ({ split: split && pageOpen, inset: 0 }), [pageOpen, split]);
+  const beside = split && pageOpen;
+  const pane = useSplitPane("messages", PEOPLE_PANE_SIZE, { active: beside });
+  const frames = useMemo(() => ({ split: beside }), [beside]);
   const selectedBand = selected?.band;
   useEffect(() => {
     if (!selectedId) return;
@@ -544,7 +549,7 @@ function MessagesBody({
         hidden: excludedDone,
       });
       const what =
-        next.kind === "topic" ? { subject: conversation.subject } : { person: page.row.title };
+        next.kind === "topic" ? itemName(conversation.subject, page.row.title) : page.row.title;
       const from = selectedId;
       setSettled((prev) => (prev.has(thread) ? prev : new Set([...prev, thread])));
       const nextTopic =
@@ -565,10 +570,10 @@ function MessagesBody({
       else if (next.kind === "person") advanceTo(next.row.id, nextTopic);
       else clearSelection();
       const account = useUiPrefs.getState().accountScope;
-      const label = "subject" in what ? what.subject : what.person;
       void markModeDone("messages", [thread], {
         via: how,
-        message: withDoneHereHint((outcomes) => doneLine(what, doneToast(outcomes), next)),
+        name: what,
+        message: withDoneHereHint((outcomes) => withNext(doneNotice(outcomes, what), next)),
         onUndone: () => {
           setSettled((prev) => {
             if (!prev.has(thread)) return prev;
@@ -585,7 +590,7 @@ function MessagesBody({
             advanceTo(from, thread);
             return;
           }
-          toast.info(`Restored: ${label}`, {
+          toast.info(`Restored: ${what}`, {
             action: {
               label: "Open",
               onClick: () => {
@@ -635,15 +640,14 @@ function MessagesBody({
       if (!row || !thread) return;
       const leaving = row.topics.find((candidate) => candidate.thread_id === thread);
       const last = open.size === 1;
-      const what = last || !leaving ? { person: row.title } : { subject: leaving.subject };
+      const what = last || !leaving ? row.title : itemName(leaving.subject, row.title);
       const forget = () =>
         setSettled((prev) => new Set([...prev].filter((candidate) => candidate !== thread)));
       setSettled((prev) => new Set([...prev, thread]));
       void markModeDone("messages", [thread], {
         via: how,
-        message: withDoneHereHint((outcomes) =>
-          doneLine(what, doneToast(outcomes), { kind: "none" }),
-        ),
+        name: what,
+        message: withDoneHereHint((outcomes) => doneNotice(outcomes, what)),
         onUndone: forget,
       }).then((succeeded) => {
         if (!succeeded) forget();
@@ -735,7 +739,8 @@ function MessagesBody({
   };
   const newSender = litRow ? memberships?.get(firstThread(litRow))?.new_sender : undefined;
   useLitReason(litRow?.why, newSender ? newSenderNote() : null, litRow?.account_id);
-  usePageKeys(stripKeys(selectedId ? "messages" : litId ? "messages.lit" : "messages.empty"));
+  const opened = pageOpen && selectedId !== null;
+  usePageKeys(stripKeys(opened ? "messages" : litId ? "messages.lit" : "messages.empty"));
   useShortcutScope("messages", true);
   useScopeController("messages", {
     down: () => move(1),
@@ -763,10 +768,10 @@ function MessagesBody({
         (currentTopic ?? topicTrigger)?.focus();
       });
     },
-    reply: () => (selectedId ? openReply(replyAll) : litId && replyTo(litId, null)),
-    replyAll: () => (selectedId ? openReply(true) : litId && replyTo(litId, true)),
+    reply: () => (opened ? openReply(replyAll) : litId && replyTo(litId, null)),
+    replyAll: () => (opened ? openReply(true) : litId && replyTo(litId, true)),
     gotIt: startGotIt,
-    done: () => (selectedId || !litId ? done("key") : doneUnopened(litId, "key")),
+    done: () => (opened || !litId ? done("key") : doneUnopened(litId, "key")),
     makeTodo: () => void makeTodo(),
     replyLater: () => void replyLater(),
     pin: () => void pin(),
@@ -867,7 +872,7 @@ function MessagesBody({
         onAdvance={advanceTo}
         onEmpty={clearSelection}
       />
-      <ResizablePanelGroup className="min-h-0 flex-1" {...pane.groupProps}>
+      <ResizablePanelGroup className="relative min-h-0 flex-1" {...pane.groupProps}>
         <ResizablePanel
           id="messages-people"
           hidden={!split && pageOpen}
@@ -908,10 +913,17 @@ function MessagesBody({
             )}
           </div>
         </ResizablePanel>
-        {split ? <ResizableHandle aria-label="Resize people list" {...pane.handleProps} /> : null}
+        {split ? (
+          <ResizableHandle
+            aria-label="Resize people list"
+            data-parked={!beside || undefined}
+            {...pane.handleProps}
+          />
+        ) : null}
         {split || pageOpen ? (
           <ResizablePanel
             id="messages-conversation"
+            data-parked={!pageOpen || undefined}
             {...pane.otherPanelProps}
             className="flex min-h-0 min-w-0"
           >
@@ -985,12 +997,6 @@ function MessagesBody({
               />
             ) : selectedId ? (
               <div className="flex-1" aria-busy="true" />
-            ) : allRows.length > 0 || loading ? (
-              <PageEmpty
-                framed
-                title="Choose a conversation"
-                body="Select someone from the list to open their conversations."
-              />
             ) : null}
           </ResizablePanel>
         ) : null}

@@ -2,7 +2,12 @@ import { toast } from "sonner";
 import { create } from "zustand";
 
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
-import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
+import {
+  announcePending,
+  claimUndo,
+  offerUndo,
+  performUndo,
+} from "@/features/mail-actions/mailUndo";
 import { soundFor } from "@/features/mail-actions/verbFeedback";
 import { refreshModes } from "@/features/modes/modeDone";
 import { NOW_KEY } from "@/features/now/api";
@@ -71,12 +76,13 @@ function errorText(error: unknown): string {
 
 export const LET_GO_ASKS_ABOVE = 20;
 
-type Selected = string | (() => Promise<string | null>);
+export type LetGoSelection = Pick<UpdatesLetGo, "selection_token" | "line">;
+type Selected = LetGoSelection | (() => Promise<LetGoSelection | null>);
 
 const inFlightLetGo = new Set<string>();
 
 export async function letGo(
-  input: Omit<LetGoInput, "dryRun" | "selectionToken"> & { selectionToken: Selected },
+  { selection, ...input }: Omit<LetGoInput, "dryRun" | "selectionToken"> & { selection: Selected },
   lineIds: readonly string[],
 ): Promise<UpdatesLetGo | null> {
   if (refuseWhileDaemonDown("let go")) return null;
@@ -87,13 +93,15 @@ export async function letGo(
   let settled = false;
   let claimed: ReturnType<typeof claimUndo> | null = null;
   try {
-    const selectionToken =
-      typeof input.selectionToken === "string"
-        ? input.selectionToken
-        : await input.selectionToken();
-    if (selectionToken === null) return null;
+    const selected = typeof selection === "function" ? await selection() : selection;
+    if (selected === null) return null;
     claimed = claimUndo();
-    const result = await letGoRequest({ ...input, selectionToken, dryRun: false });
+    announcePending("digest-let-go", selected.line, claimed);
+    const result = await letGoRequest({
+      ...input,
+      selectionToken: selected.selection_token,
+      dryRun: false,
+    });
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
       ? async (expiresAt: number) => {
@@ -137,10 +145,8 @@ export async function letGo(
   }
 }
 
-export function letGoSource(line: UpdateLine, cut: string, selectionToken: Selected) {
-  return letGo({ account: line.account_id, cut, sourceKey: line.source_key, selectionToken }, [
-    line.id,
-  ]);
+export function letGoSource(line: UpdateLine, cut: string, selection: Selected) {
+  return letGo({ account: line.account_id, cut, sourceKey: line.source_key, selection }, [line.id]);
 }
 
 export function letGoSmallSource(line: UpdateLine, cut: string, ask: () => void) {
@@ -152,7 +158,7 @@ export function letGoSmallSource(line: UpdateLine, cut: string, ask: () => void)
       dryRun: true,
     });
     if (preview.message_count <= LET_GO_ASKS_ABOVE) {
-      return preview.selection_token;
+      return preview;
     }
     ask();
     return null;

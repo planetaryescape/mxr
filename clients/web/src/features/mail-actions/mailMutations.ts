@@ -7,7 +7,13 @@ import { useSelection } from "@/state/selectionStore";
 import { runAction } from "./mailActionRequests";
 import { JOB_THRESHOLD, jobCommand, runAsJob } from "./mailMutationJobs";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
-import { announceSuccess, claimUndo, keepPartialUndo } from "./mailUndo";
+import {
+  announcePending,
+  announceSuccess,
+  claimUndo,
+  keepPartialUndo,
+  successMessage,
+} from "./mailUndo";
 import { announceFailure, assertCompleted, failedResponse } from "./mutationFailure";
 
 export type { MailAction, MailActionPayload };
@@ -16,6 +22,7 @@ export { performUndo } from "./mailUndo";
 
 export interface MailMutationOptions {
   payload?: MailActionPayload;
+  name?: string;
   silent?: boolean;
   until?: string;
 }
@@ -48,15 +55,25 @@ export async function performMailAction(
     .add({ id: opId, action, messageIds: new Set(ids), payload: options.payload });
   if (isDestructive(action)) useSelection.getState().clear();
   const claim = options.silent ? null : claimUndo();
+  const command = jobCommand(action, ids, options.payload);
+  const asJob = action !== "archive" && command && ids.length >= JOB_THRESHOLD;
+  if (claim && !asJob) {
+    announcePending(
+      action,
+      successMessage(action, ids.length, options.payload, options.name),
+      claim,
+    );
+  }
 
   try {
-    const command = jobCommand(action, ids, options.payload);
-    const response =
-      action !== "archive" && command && ids.length >= JOB_THRESHOLD
-        ? await runAsJob(action, command, ids.length, options.payload)
-        : await requestCoordinator.enqueueMutation(() => runAction(action, ids, options));
+    const response = asJob
+      ? await runAsJob(action, command, ids.length, options.payload)
+      : await requestCoordinator.enqueueMutation(() => runAction(action, ids, options));
     assertCompleted(response, ids.length);
-    if (claim) claim.settle(announceSuccess(action, ids, response, claim.run, options.payload));
+    if (claim)
+      claim.settle(
+        announceSuccess(action, ids, response, claim.run, options.payload, options.name),
+      );
     if (!options.silent) playMailActionSound(action);
     await invalidateMailQueries().catch(() => undefined);
     return { ok: true, response };

@@ -9,6 +9,7 @@ import { PageEmpty, PageError } from "@/components/PageParts";
 import { UpdatesSkeleton } from "@/features/modes/ModeSkeletons";
 import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
+import { useSettling } from "@/features/modes/settling";
 import { NextPlace } from "@/features/modes/NextPlace";
 import { useReaderNav } from "@/features/mailbox/readerNav";
 import { answerPendingSenderAsk } from "@/features/arrivals/moves";
@@ -26,6 +27,7 @@ import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
@@ -67,6 +69,7 @@ import {
   LET_GO_ASKS_ABOVE,
   letGoSmallSource,
   letGoSource,
+  type LetGoSelection,
   needsMe,
   sweepSource,
   togglePinSource,
@@ -116,7 +119,7 @@ function Briefing({ status }: { status: ReturnType<typeof useDigest> }) {
       </>
     );
   }
-  if (status.isError) {
+  if (status.isError && !data) {
     return (
       <>
         {plainHeader}
@@ -141,6 +144,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const params = useParams({ strict: false }) as { threadId?: string };
   const activePane = useMailboxPane((s) => s.activePane);
   const hidden = useUpdatesHidden((s) => s.hidden);
+  const settling = useSettling("updates");
   const [routineOpen, setRoutineOpen] = useState(false);
   const [cursorId, setCursorId] = useSearchParam("row");
   const [peekId, setPeekId] = useSearchParam("peek");
@@ -148,10 +152,12 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const via = useRef<LampVia>("key");
   const [letGoLineOf, setLetGoLineOf] = useState<UpdateLine | null>(null);
   const [tuning, setTuning] = useState<UpdateLine | null>(null);
-  const { rows, bySection, routine } = useMemo(
-    () => digestRows(digest, { routineOpen, hidden }),
-    [digest, routineOpen, hidden],
-  );
+  const {
+    rows,
+    bySection,
+    routine,
+    shown: totals,
+  } = useMemo(() => digestRows(digest, { routineOpen, hidden }), [digest, routineOpen, hidden]);
   const memberThreads = useMemo(
     () =>
       [
@@ -205,6 +211,8 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
 
   const hasLines = rows.length > 0 || routine.sources > 0;
   const finished = useLowTide("updates", false, hasLines, { daily: true });
+  const emptyTitle =
+    digest.empty_state ?? (digest.message_count > 0 ? `The ${cutLabel(digest)} is clear.` : null);
   const firstSuggestion = rows.find((row) => row.line.todo_suggestion && !row.line.in_todo)?.line;
   const firstLine = rows[0]?.line;
   const alone = rows.length === 1;
@@ -321,15 +329,16 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     (line: UpdateLine, setting: SuggestedSetting) => void tuneSource(line, setting),
     [],
   );
-  const commitLetGoAll = (selectionToken: string) => {
+  const commitLetGoAll = (selection: LetGoSelection) => {
     if (letGoLineOf) {
-      void letGoSource(letGoLineOf, digest.cut.at, selectionToken);
+      void letGoSource(letGoLineOf, digest.cut.at, selection);
       advancePast(letGoLineOf);
       return;
     }
+    if (!routineOpen) useUpdatesHidden.getState().hide(digest.routine.map((line) => line.id));
     void letGo(
-      { account, cut: digest.cut.at, selectionToken },
-      rows.map((row) => row.line.id),
+      { account, cut: digest.cut.at, selection },
+      [...digest.needs_a_look, ...digest.changed, ...digest.routine].map((line) => line.id),
     );
   };
 
@@ -467,9 +476,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
         purpose={subtitle}
         freshness={cutLabel(digest)}
         primary={
-          digest.let_go_line ? (
+          digest.let_go_line && hasLines ? (
             <Button
               size="sm"
+              variant="ghost"
+              className="text-text-2"
               data-testid="updates-let-go-all"
               aria-keyshortcuts={shownShortcut("updates.let-go-all")}
               onClick={() => {
@@ -485,25 +496,31 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
       />
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto pb-6">
         <ModeFrame>
-          <p data-testid="updates-cut" className="type-meta mx-5 mt-3 text-text-2">
-            {cutLine(digest)}
-          </p>
+          {hasLines ? (
+            <p
+              data-testid="updates-cut"
+              aria-busy={settling["aria-busy"]}
+              className={cn("type-meta mx-5 mt-3 text-text-2", settling.className)}
+            >
+              {cutLine(totals)}
+            </p>
+          ) : null}
           {latestCode ? <LatestCode code={latestCode} /> : null}
           {letGoHint.hint ? (
             <AnchoredHint className="mx-5" hint={letGoHint.hint} onDismiss={dismissLetGoHint} />
           ) : null}
 
           {!hasLines ? (
-            digest.empty_state ? (
+            emptyTitle ? (
               <div className="mx-5 mt-6">
                 <PageEmpty
                   glyph={finished ? undefined : "updates"}
                   moment={finished ? <FinishingMoment /> : undefined}
-                  title={digest.empty_state}
+                  title={emptyTitle}
                   body={
                     <>
-                      {digest.source_total > 0
-                        ? `${plural(digest.source_total, "source")}, ${digest.muted_total} muted.`
+                      {digest.muted_total > 0
+                        ? `${plural(digest.muted_total, "source")} muted.`
                         : null}
                       <NextPlace current="updates" />
                     </>

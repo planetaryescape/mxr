@@ -141,7 +141,7 @@ export function MessagesList({
             type="button"
             onClick={onToggleQuiet}
             aria-expanded={quietOpen}
-            className="flex w-full items-center gap-1 px-5 py-1 text-left text-2xs font-medium uppercase tracking-wide text-muted-foreground hover:text-foreground"
+            className="flex w-full items-center gap-1 px-5 py-1 text-left text-2xs font-medium font-semibold text-muted-foreground hover:text-foreground"
           >
             {quietOpen ? (
               <ChevronDown className="size-3" aria-hidden />

@@ -44,7 +44,7 @@ export function MessagesFilterBar({
         <SelectTrigger
           aria-label="Show"
           aria-keyshortcuts={shownShortcut("messages.cycle-filter")}
-          className="w-auto gap-1 rounded-none border-rule bg-transparent px-1.5 text-text-1"
+          className="h-7 w-auto gap-1 rounded-md border-transparent bg-muted px-2.5 text-xs text-text-1"
         >
           <SelectValue />
         </SelectTrigger>
@@ -106,10 +106,8 @@ function Toggle({
       aria-pressed={on}
       onClick={() => onChange(!on)}
       className={cn(
-        "h-7 whitespace-nowrap border px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-signal",
-        on
-          ? "border-transparent bg-signal-soft text-text-1"
-          : "border-rule text-text-2 hover:text-text-1",
+        "h-7 whitespace-nowrap rounded-md px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-signal",
+        on ? "bg-signal-soft text-text-1" : "text-text-2 hover:bg-muted hover:text-text-1",
       )}
     >
       {label}

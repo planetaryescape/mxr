@@ -146,7 +146,7 @@ function Edition({ status, view }: { status: ReturnType<typeof useEdition>; view
       />
       {phase !== "ready" ? (
         <ReadingSkeleton shown={phase === "skeleton"} later={view === "later"} />
-      ) : status.isError ? (
+      ) : status.isError && !data ? (
         <PageError
           framed
           title="Couldn't load Newsletters"
@@ -205,7 +205,7 @@ function EditionHeader({
           : (guide?.header ?? edition?.header ?? "")
       }
       tabs={
-        <nav aria-label="Newsletters views" className="-mb-px flex h-8 gap-6">
+        <nav aria-label="Newsletters views" className="-mb-px flex h-8 gap-6 pointer-coarse:h-11">
           <Link
             to="/newsletters"
             title={withKey("Edition", "reading.edition")}
@@ -225,7 +225,8 @@ function EditionHeader({
             className={pageTabClass(view === "later")}
           >
             <Bookmark aria-hidden className="mr-1 inline size-3.5" />
-            Later <span className="type-meta ml-1 text-text-3">{later}</span>
+            Later
+            {later > 0 ? <span className="type-meta ml-1 text-text-3">{later}</span> : null}
           </Link>
         </nav>
       }
@@ -233,6 +234,8 @@ function EditionHeader({
         view !== "later" && anything ? (
           <Button
             size="sm"
+            variant="ghost"
+            className="text-text-2"
             aria-keyshortcuts={shownShortcut("reading.let-go-all")}
             onClick={onLetGoAll}
           >
@@ -353,7 +356,7 @@ function Bands({
   const letGoItem = useCallback(
     (item: ReadingItem) => {
       if (view === "later") void answerLater(item.item_key, false);
-      else void letGo([item.thread_id]);
+      else void letGo([item.thread_id], item.title);
     },
     [view],
   );
@@ -655,7 +658,7 @@ function Bands({
                         <button
                           type="button"
                           onClick={() => handlers.onToggleLinks(item.item_key)}
-                          className="type-meta h-8 px-3 text-text-3 hover:text-text-1"
+                          className="type-meta h-8 pointer-coarse:h-11 px-3 text-text-3 hover:text-text-1"
                         >
                           + {more} more
                         </button>

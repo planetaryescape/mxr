@@ -8,6 +8,7 @@ import { Row, RowVerb, type LampVia } from "@/components/Row";
 import { Tip } from "@/components/Tip";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
 import { rowAge, rowPerson } from "@/features/desk/deskCopy";
+import { dueFace, URGENCY_CLASS, type Urgency } from "@/features/todo/todoFacts";
 import { rowParty } from "@/features/todo/todoRows";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { NewSenderChips } from "@/features/modes/NewSenderChips";
@@ -80,6 +81,7 @@ function NowRow({
       trail={trail}
       time={time}
       verbs={verbs}
+      wrap
       onClick={() => state.onSelect(item, "pointer")}
       renderMain={(content, className) => (
         <Link
@@ -164,15 +166,6 @@ export const PersonRow = memo(function PersonRow({
   );
 });
 
-function dueByToday(due: Due["todo"]["todo"]): boolean {
-  if (due.overdue) return true;
-  const at = due.due_at ?? due.act_by_at;
-  if (!at) return false;
-  const tomorrow = new Date();
-  tomorrow.setHours(24, 0, 0, 0);
-  return new Date(at).getTime() < tomorrow.getTime();
-}
-
 export const TodoRow = memo(function TodoRow({
   item,
   modes,
@@ -180,6 +173,10 @@ export const TodoRow = memo(function TodoRow({
 }: RowState & { item: Due; modes?: ThreadModes }) {
   useKeymapVersion();
   const todo = item.todo.todo;
+  const [urgency, dueText] = useClockLabel((now) => {
+    const due = dueFace(todo, now);
+    return `${due.urgency}|${due.text}`;
+  }).split("|") as [Urgency, string];
   return (
     <NowRow
       item={item}
@@ -207,10 +204,8 @@ export const TodoRow = memo(function TodoRow({
       }
       primary={
         <>
-          <span>{todo.title}</span>
-          {todo.amount ? (
-            <span className="type-meta ml-2 text-text-2">{todo.amount.display}</span>
-          ) : null}
+          <span className="text-text-1">{todo.title}</span>
+          {todo.amount ? <span className="ml-2 text-text-2">{todo.amount.display}</span> : null}
         </>
       }
       secondary={rowParty(todo) || undefined}
@@ -218,12 +213,10 @@ export const TodoRow = memo(function TodoRow({
       time={
         <span
           data-testid="now-due"
-          className={cn(
-            "whitespace-nowrap",
-            todo.overdue ? "text-danger" : dueByToday(todo) && "text-cue",
-          )}
+          title={todo.when_label}
+          className={cn("whitespace-nowrap", URGENCY_CLASS[urgency])}
         >
-          {todo.when_label}
+          {dueText}
         </span>
       }
       verbs={

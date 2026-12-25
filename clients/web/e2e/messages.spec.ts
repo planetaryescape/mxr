@@ -44,3 +44,26 @@ test("done in Messages takes the conversation out of attention, and u brings it 
     await archiveViaBridge(page, messageIds);
   }
 });
+
+test("moving through Messages opens nothing until Enter, and Esc closes it again", async ({
+  page,
+}) => {
+  const { messageIds } = await freshReplyRequest(page);
+  try {
+    await openApp(page, "/messages");
+    const conversation = page.getByTestId("person-page");
+    await expect(page.locator("[data-row-id]").first()).toBeVisible();
+    await expect(conversation).toBeHidden();
+    await page.keyboard.press("j");
+    await expect(page).toHaveURL(/person=/);
+    await expect(conversation).toBeHidden();
+    await page.keyboard.press("Enter");
+    await expect(conversation).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(conversation).toBeHidden();
+    await page.keyboard.press("k");
+    await expect(conversation).toBeHidden();
+  } finally {
+    await archiveViaBridge(page, messageIds);
+  }
+});

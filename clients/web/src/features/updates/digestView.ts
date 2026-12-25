@@ -18,6 +18,7 @@ export interface DigestRows {
   rows: DigestRow[];
   bySection: Record<UpdateSection, DigestRow[]>;
   routine: { sources: number; messages: number };
+  shown: { sources: number; messages: number };
 }
 
 export function digestRows(
@@ -41,9 +42,15 @@ export function digestRows(
       bySection[section].push(row);
     }
   }
+  const lines = [...digest.needs_a_look, ...digest.changed, ...digest.routine];
+  const gone = lines.filter((line) => hidden.has(line.id));
   return {
     rows,
     bySection,
+    shown: {
+      sources: Math.max(0, digest.source_count - gone.length),
+      messages: Math.max(0, digest.message_count - gone.reduce((sum, line) => sum + line.count, 0)),
+    },
     routine: {
       sources: routine.length,
       messages: routine.reduce((sum, line) => sum + line.count, 0),
@@ -55,8 +62,8 @@ export function routineLine(routine: DigestRows["routine"]): string {
   return `${SECTION_TITLE.routine} · ${plural(routine.sources, "source")}`;
 }
 
-export function cutLine(digest: UpdatesDigest): string {
-  return `${plural(digest.message_count, "notice")} from ${plural(digest.source_count, "source")}`;
+export function cutLine(shown: DigestRows["shown"]): string {
+  return `${plural(shown.messages, "notice")} from ${plural(shown.sources, "source")}`;
 }
 
 export function cutLabel(digest: UpdatesDigest): string {

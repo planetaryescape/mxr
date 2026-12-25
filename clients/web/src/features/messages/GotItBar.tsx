@@ -35,7 +35,7 @@ export function GotItBar({ pending, onUndo }: { pending: PendingAck; onUndo: () 
           data-testid="got-it-countdown"
           role="timer"
           aria-live="off"
-          className="font-mono text-xs tabular-nums text-muted-foreground"
+          className="tabular-nums text-xs text-muted-foreground"
         >
           {countdownLabel(pending.endsAt, now)}
         </p>

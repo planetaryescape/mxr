@@ -3,6 +3,7 @@ import { create } from "zustand";
 
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
+import { announceChangeFailure } from "@/features/mail-actions/changeFailure";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
 import { soundFor, VERB_FEEDBACK } from "@/features/mail-actions/verbFeedback";
@@ -96,9 +97,8 @@ export async function markDeskDone(
     return failed.length === 0;
   } catch (error) {
     claim.settle(null);
-    toast.error("Couldn't mark it done", {
-      description: error instanceof Error ? error.message : String(error),
-    });
+    announceChangeFailure("Couldn't mark it done", error);
+    await invalidateMailQueries().catch(() => undefined);
     return false;
   } finally {
     useDeskDone.getState().show(threadIds);

@@ -1,3 +1,4 @@
+import { targetName } from "@/features/mail-actions/undoNotice";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightCircle, Route as RouteIcon } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -58,10 +59,14 @@ export function MoveDialog({
     onDone?.();
     if (route) {
       void performMailAction("route", target.messageIds, {
+        name: targetName(target),
         payload: { label, fromQueueLabel: route.fromQueueLabel, archive: true },
       });
     } else {
-      void performMailAction("move", target.messageIds, { payload: { label } });
+      void performMailAction("move", target.messageIds, {
+        name: targetName(target),
+        payload: { label },
+      });
     }
   };
 
@@ -176,7 +181,7 @@ function RoutePreview({
             {accounts.map((account) => (
               <li key={account.account_id} className="flex justify-between">
                 <span>{account.account_name}</span>
-                <span className="font-mono tabular-nums">{account.skipped}</span>
+                <span className="tabular-nums">{account.skipped}</span>
               </li>
             ))}
           </ul>

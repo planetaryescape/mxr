@@ -292,7 +292,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
         }),
       }),
     letGo: () => {
-      void letGo([item.thread_id]);
+      void letGo([item.thread_id], item.title);
       next();
     },
     makeTodo: () => {
@@ -373,7 +373,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
               keys={shownShortcut("reading.reader-let-go")}
               icon={Check}
               onClick={() => {
-                void letGo([item.thread_id]);
+                void letGo([item.thread_id], item.title);
                 next();
               }}
             />
@@ -534,7 +534,7 @@ function Reader({ detail }: { detail: ReadingDetail }) {
                   aria-label="Your highlights"
                   className="mt-10 scroll-mt-4 border-t border-border pt-4"
                 >
-                  <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <h2 className="text-xs font-semibold font-semibold text-muted-foreground">
                     Your highlights
                   </h2>
                   <ul className="mt-2 grid gap-2" data-testid="reading-highlights">
@@ -796,7 +796,7 @@ function IssueLinks({ detail }: { detail: ReadingDetail }) {
   const links = detail.item.links ?? [];
   return (
     <section aria-label="Links in this issue" className="mt-10 border-t border-border pt-4">
-      <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <h2 className="text-xs font-semibold font-semibold text-muted-foreground">
         Links in this issue
       </h2>
       <ul className="mt-2 grid gap-1.5">
@@ -814,7 +814,7 @@ function IssueLinks({ detail }: { detail: ReadingDetail }) {
             >
               {link.title}
             </button>{" "}
-            <span className="font-mono text-2xs text-muted-foreground">
+            <span className="text-xs tabular-nums text-muted-foreground">
               {domainLabel(link.domain, link.tracked)}
             </span>
           </li>

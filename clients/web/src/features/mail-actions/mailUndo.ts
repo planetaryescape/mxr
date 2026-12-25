@@ -12,6 +12,7 @@ import { verb } from "./actionPastTense";
 import { snapshotLists, type RestoreLists } from "./listSnapshot";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
+import { asNotice, UndoDetail, type UndoNotice } from "./undoNotice";
 import { toneFor, type Verb } from "./verbFeedback";
 
 export const UNDO_WINDOW_MS = 60_000;
@@ -64,6 +65,8 @@ function offerRetry(undoIds: string[], description: string, expiresAt: number): 
 }
 
 const restores = new WeakMap<() => Promise<boolean>, RestoreLists>();
+const pendingToasts = new WeakMap<() => Promise<boolean>, string>();
+let pendingSequence = 0;
 
 interface UndoClaim {
   run: () => Promise<boolean>;
@@ -85,14 +88,25 @@ export function claimUndo({ touchesMail = true } = {}): UndoClaim {
   return {
     run,
     settle: (undo) => {
+      const unanswered = pendingToasts.get(run);
+      if (unanswered) toast.dismiss(unanswered);
+      pendingToasts.delete(run);
       useUndo.getState().retireUndo(run);
       settle(undo);
     },
   };
 }
 
-function successMessage(action: MailAction, count: number, payload?: MailActionPayload): string {
+export function successMessage(
+  action: MailAction,
+  count: number,
+  payload?: MailActionPayload,
+  name?: string,
+): string {
   const until = action === "snooze" ? payload?.untilLabel : undefined;
+  if (name) {
+    return until ? `Snoozed until ${until}: ${name}` : `${verb(action, payload)}: ${name}`;
+  }
   if (until) {
     return count === 1
       ? `Snoozed until ${until}`
@@ -107,9 +121,10 @@ export function announceSuccess(
   response: MutationResponse,
   claim: () => Promise<boolean>,
   payload?: MailActionPayload,
+  name?: string,
 ): (() => Promise<boolean>) | null {
   const count = response.result?.succeeded ?? ids.length;
-  const message = successMessage(action, count, payload);
+  const message = successMessage(action, count, payload, name);
   const mutationId = response.result?.mutation_id;
   const reverse = daemonReverse(response);
   return offerUndo(
@@ -174,26 +189,45 @@ export function registerUndo(
   return undo;
 }
 
+export function announcePending(kind: Verb, title: string, claim: UndoClaim): void {
+  const id = `pending-${(pendingSequence += 1)}`;
+  pendingToasts.set(claim.run, id);
+  toast[toneFor(kind)](title, undoToast(id, undefined, claim.run));
+}
+
+function undoToast(id: string, detail: string | undefined, undo: () => Promise<boolean>) {
+  return {
+    id,
+    duration: UNDO_TOAST_DURATION_MS,
+    description: createElement(UndoDetail, { detail, durationMs: UNDO_TOAST_DURATION_MS }),
+    action: { label: createElement(UndoLabel), onClick: () => void undo() },
+  };
+}
+
 export function offerUndo(
   kind: Verb,
-  message: string,
+  message: string | UndoNotice,
   toastId: string,
   reverse: UndoReverse | null,
   claim: () => Promise<boolean>,
   mutationId?: string,
 ): (() => Promise<boolean>) | null {
   const show = toast[toneFor(kind)];
+  const { title, detail } = asNotice(message);
+  const id = pendingToasts.get(claim) ?? toastId;
+  pendingToasts.delete(claim);
   if (!reverse) {
     if (useUndo.getState().lastUndo === claim) useUndo.getState().recordNoUndo();
-    show(message);
+    show(title, { id, description: detail, action: undefined });
     return null;
   }
-  const undo = registerUndo(reverse, { claim, mutationId, toastId, restoreSnapshot: true });
-  show(message, {
-    id: toastId,
-    duration: UNDO_TOAST_DURATION_MS,
-    action: { label: createElement(UndoLabel), onClick: () => void undo() },
+  const undo = registerUndo(reverse, {
+    claim,
+    mutationId,
+    toastId: id,
+    restoreSnapshot: true,
   });
+  show(title, undoToast(id, detail, undo));
   return undo;
 }
 

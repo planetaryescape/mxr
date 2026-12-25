@@ -2,6 +2,7 @@ import { toast } from "sonner";
 
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
+import { announceChangeFailure } from "@/features/mail-actions/changeFailure";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
 import { describeChoice, type TimeChoice } from "@/features/time/api";
@@ -80,9 +81,8 @@ export async function deferThreadsAt(
     return failed.length === 0;
   } catch (error) {
     claim.settle(null);
-    toast.error("Couldn't set the time", {
-      description: error instanceof Error ? error.message : String(error),
-    });
+    announceChangeFailure("Couldn't set the time", error);
+    await invalidateMailQueries().catch(() => undefined);
     return false;
   } finally {
     useDeskDone.getState().show(unique);

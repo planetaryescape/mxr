@@ -130,7 +130,12 @@ export interface MoveRequest {
 }
 
 export async function moveMessage(request: MoveRequest): Promise<MoveOutcome> {
-  const body: { mode: ModeId; sender: boolean; dry_run: boolean; source?: "not_sure" } = {
+  const body: {
+    mode: ModeId;
+    sender: boolean;
+    dry_run: boolean;
+    source?: "not_sure";
+  } = {
     mode: request.mode,
     sender: request.sender ?? false,
     dry_run: request.dryRun ?? false,

@@ -1,3 +1,4 @@
+import type { UndoNotice } from "@/features/mail-actions/undoNotice";
 import { nextAfterRemoval } from "@/lib/listAdvance";
 
 import type { ConversationMessage, MessagesData, MessagesRow, MessagesTopic } from "./api";
@@ -231,21 +232,15 @@ export function afterDone({
   return row ? { kind: "person", row } : { kind: "none" };
 }
 
-export function doneLine(
-  done: { subject: string } | { person: string },
-  daemonCopy: string,
-  next: DoneNext,
-): string {
-  const head = "subject" in done ? `Done: ${done.subject}.` : `Done with ${done.person}.`;
-  const handoff = daemonCopy
-    .split(/(?<=\.)\s+/)
-    .slice(1)
-    .join(" ");
-  const tail =
+export function withNext(notice: UndoNotice, next: DoneNext): UndoNotice {
+  const following =
     next.kind === "topic"
       ? `Next: ${topicLabel(next.topic)}.`
       : next.kind === "person"
         ? `Next: ${next.row.title}.`
         : "";
-  return [head, tail, handoff].filter(Boolean).join(" ");
+  return {
+    title: notice.title,
+    detail: [notice.detail, following].filter(Boolean).join(" ") || undefined,
+  };
 }

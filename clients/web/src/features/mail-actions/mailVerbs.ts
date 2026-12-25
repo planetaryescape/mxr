@@ -1,3 +1,4 @@
+import { targetName } from "@/features/mail-actions/undoNotice";
 import { toast } from "sonner";
 
 import { cancelAutoReminder } from "@/features/compose/api";
@@ -55,9 +56,9 @@ function single(target: MailTarget | null, what: string): MailTarget | null {
 
 export function toggleStar(target: MailTarget): void {
   if (target.conversations <= 1 && target.anyStarred) {
-    void performMailAction("unstar", target.unstarIds);
+    void performMailAction("unstar", target.unstarIds, { name: targetName(target) });
   } else {
-    void performMailAction("star", target.messageIds);
+    void performMailAction("star", target.messageIds, { name: targetName(target) });
   }
 }
 
@@ -74,7 +75,8 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
     }
     const run = () => {
       commit?.();
-      const operation = () => performMailAction(action, target.messageIds);
+      const operation = () =>
+        performMailAction(action, target.messageIds, { name: targetName(target) });
       if (action === "archive" && hooks.afterArchive) {
         hooks.afterArchive(operation);
         return;

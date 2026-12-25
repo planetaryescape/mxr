@@ -188,6 +188,7 @@ impl SemanticServiceHandle {
                         &mut pending_ids,
                         &mut pass,
                         &worker_metrics,
+                        deferred_messages(&deferred),
                         command,
                     )
                     .await
@@ -260,7 +261,7 @@ impl SemanticServiceHandle {
                         run_while_accepting(work, &mut rx, &mut deferred, &worker_metrics).await;
                     publish_runtime_metrics(&engine, &worker_metrics);
                     if let Ok(mut metrics) = worker_metrics.lock() {
-                        metrics.queue_depth = pending.len() as u32;
+                        metrics.queue_depth = (pending.len() + deferred_messages(&deferred)) as u32;
                         metrics.in_flight = 0;
                     }
                     match result {
@@ -310,6 +311,7 @@ impl SemanticServiceHandle {
                     &mut pending_ids,
                     &mut pass,
                     &worker_metrics,
+                    0,
                     command,
                 )
                 .await
@@ -544,16 +546,28 @@ async fn run_while_accepting<F: Future>(
             biased;
             output = &mut work => return output,
             Some(command) = rx.recv(), if accepting => {
-                deferred.push_back(acknowledge_infallible(command, runtime_metrics));
+                if let SemanticCommand::EnqueueIngest { message_ids, .. } = &command {
+                    if let Ok(mut metrics) = runtime_metrics.lock() {
+                        metrics.queue_depth += message_ids.len() as u32;
+                    }
+                }
+                deferred.push_back(acknowledge_infallible(command));
             }
         }
     }
 }
 
-fn acknowledge_infallible(
-    command: SemanticCommand,
-    runtime_metrics: &Mutex<SemanticRuntimeMetrics>,
-) -> SemanticCommand {
+fn deferred_messages(deferred: &VecDeque<SemanticCommand>) -> usize {
+    deferred
+        .iter()
+        .map(|command| match command {
+            SemanticCommand::EnqueueIngest { message_ids, .. } => message_ids.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+fn acknowledge_infallible(command: SemanticCommand) -> SemanticCommand {
     match command {
         SemanticCommand::ApplyConfig { config, resp } => {
             let _ = resp.send(Ok(()));
@@ -563,9 +577,6 @@ fn acknowledge_infallible(
             }
         }
         SemanticCommand::EnqueueIngest { message_ids, resp } => {
-            if let Ok(mut metrics) = runtime_metrics.lock() {
-                metrics.queue_depth += message_ids.len() as u32;
-            }
             let _ = resp.send(Ok(()));
             SemanticCommand::EnqueueIngest {
                 message_ids,
@@ -582,6 +593,7 @@ async fn handle_command(
     pending_ids: &mut HashSet<MessageId>,
     pass: &mut Option<ActivePass>,
     runtime_metrics: &Arc<Mutex<SemanticRuntimeMetrics>>,
+    still_deferred: usize,
     command: SemanticCommand,
 ) -> Result<()> {
     match command {
@@ -648,7 +660,7 @@ async fn handle_command(
                 }
             }
             if let Ok(mut metrics) = runtime_metrics.lock() {
-                metrics.queue_depth = pending.len() as u32;
+                metrics.queue_depth = (pending.len() + still_deferred) as u32;
             }
             tracing::trace!(queued = pending.len(), "semantic ingest enqueued");
             let _ = resp.send(Ok(()));
@@ -658,7 +670,7 @@ async fn handle_command(
             pending.retain(|item| !forgotten.contains(&item.message_id));
             pending_ids.retain(|message_id| !forgotten.contains(message_id));
             if let Ok(mut metrics) = runtime_metrics.lock() {
-                metrics.queue_depth = pending.len() as u32;
+                metrics.queue_depth = (pending.len() + still_deferred) as u32;
             }
             engine.forget_messages(&message_ids);
             let _ = resp.send(());

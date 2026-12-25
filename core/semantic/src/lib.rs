@@ -2792,8 +2792,20 @@ mod tests {
         handle: SemanticServiceHandle,
         worker: tokio::task::JoinHandle<()>,
         waiting_id: MessageId,
+        started: std::sync::mpsc::Receiver<()>,
         release: std::sync::mpsc::Sender<()>,
         _data_dir: tempfile::TempDir,
+    }
+
+    async fn wait_for_embedding(
+        started: std::sync::mpsc::Receiver<()>,
+    ) -> std::sync::mpsc::Receiver<()> {
+        tokio::task::spawn_blocking(move || {
+            started.recv_timeout(Duration::from_secs(10)).unwrap();
+            started
+        })
+        .await
+        .unwrap()
     }
 
     async fn worker_holding_a_batch() -> HeldBatch {
@@ -2818,14 +2830,12 @@ mod tests {
             .await
             .unwrap();
         handle.enqueue_ingest_messages(&ids[..1]).await.unwrap();
-        tokio::task::spawn_blocking(move || started_rx.recv_timeout(Duration::from_secs(10)))
-            .await
-            .unwrap()
-            .unwrap();
+        let started = wait_for_embedding(started_rx).await;
         HeldBatch {
             handle,
             worker,
             waiting_id: ids[1].clone(),
+            started,
             release,
             _data_dir: data_dir,
         }
@@ -2856,6 +2866,31 @@ mod tests {
         );
         assert_eq!(queued, 1, "accepted mail is missing from the queue count");
         assert!(!handle.status_snapshot().await.unwrap().enabled);
+        handle.request_shutdown().await.unwrap();
+        held.worker.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn accepted_mail_stays_in_the_queue_count_behind_a_slow_search() {
+        let held = worker_holding_a_batch().await;
+        let handle = held.handle;
+        let mut search = Box::pin(handle.search("budget", 5, &[SemanticChunkSourceKind::Body]));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut search)
+                .await
+                .is_err()
+        );
+        handle
+            .enqueue_ingest_messages(std::slice::from_ref(&held.waiting_id))
+            .await
+            .unwrap();
+        held.release.send(()).unwrap();
+        wait_for_embedding(held.started).await;
+        let queued = handle.runtime_metrics().unwrap().queue_depth;
+        drop(held.release);
+
+        assert_eq!(queued, 1);
+        search.await.unwrap();
         handle.request_shutdown().await.unwrap();
         held.worker.await.unwrap();
     }

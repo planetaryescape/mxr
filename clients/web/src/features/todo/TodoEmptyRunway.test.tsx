@@ -35,7 +35,9 @@ test("a page with an email that might need you never says nothing is here", () =
   ]);
   expect(screen.getByText(lead)).toBeVisible();
   expect(screen.queryByText("Nothing here yet")).toBeNull();
-  expect(screen.getByRole("heading", { name: "Might need you 1" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Might need you" })).toHaveTextContent(
+    /^Might need you 1/,
+  );
 });
 
 test("a page with nothing at all says what lands here", () => {

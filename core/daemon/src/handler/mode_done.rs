@@ -456,7 +456,7 @@ async fn run(state: &AppState, mut plans: Vec<Plan>) -> HandlerResult {
             }
         }
     } else if archives {
-        state.notify_provider_push();
+        state.notify_mail_changed_here();
     }
 
     let changed_accounts: HashSet<AccountId> = plans
@@ -584,10 +584,10 @@ impl Inbox {
             push: Some(ProviderPush {
                 message_id: envelope.id.clone(),
                 account_id: envelope.account_id.clone(),
-                provider_id: envelope.provider_id.clone(),
                 read: Some(true),
                 add: Vec::new(),
                 remove: vec![self.remote.clone()],
+                back_to: None,
             }),
         }
     }

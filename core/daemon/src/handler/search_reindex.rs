@@ -1,7 +1,11 @@
 use crate::state::AppState;
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::watch;
 
 const PENDING_REINDEX_BATCH: u32 = 500;
+const RETRY: Duration = Duration::from_secs(30);
 
 pub(super) async fn reindex_messages_in_search(
     state: &AppState,
@@ -20,7 +24,7 @@ pub(super) async fn reindex_messages_in_search(
     let mut seen = HashSet::new();
     let targets: Vec<mxr_core::MessageId> = message_ids
         .iter()
-        .chain(&pending)
+        .chain(pending.iter().map(|mark| &mark.message_id))
         .chain(unrecorded.iter())
         .filter(|id| seen.insert((*id).clone()))
         .cloned()
@@ -54,7 +58,10 @@ pub(super) async fn reindex_messages_in_search(
 
     let read: HashSet<_> = read.into_iter().collect();
     unrecorded.retain(|id| !read.contains(id));
-    let done: Vec<_> = pending.into_iter().filter(|id| read.contains(id)).collect();
+    let done: Vec<_> = pending
+        .into_iter()
+        .filter(|mark| read.contains(&mark.message_id))
+        .collect();
     let cleared = state.store.clear_search_reindex_pending(&done).await;
 
     match first_error {
@@ -77,7 +84,7 @@ async fn mark_for_reindex(
     message_ids: Vec<mxr_core::MessageId>,
 ) {
     match state.store.mark_search_reindex_pending(&message_ids).await {
-        Ok(()) => {
+        Ok(_) => {
             for message_id in &message_ids {
                 unrecorded.remove(message_id);
             }
@@ -122,19 +129,35 @@ async fn search_entry_from_store(
     }))
 }
 
-pub(crate) async fn drain_search_reindex_pending(state: &AppState) {
+pub(crate) async fn drain_search_reindex_pending(state: &AppState) -> bool {
     loop {
         match state.store.list_search_reindex_pending(1).await {
-            Ok(pending) if pending.is_empty() => return,
+            Ok(pending) if pending.is_empty() => return true,
             Ok(_) => {}
             Err(error) => {
                 tracing::warn!(%error, "failed to list messages waiting for a search reindex");
-                return;
+                return false;
             }
         }
         if let Err(error) = reindex_messages_in_search(state, &[]).await {
             tracing::warn!(%error, "search reindex failed; the messages stay marked for the next one");
-            return;
+            return false;
+        }
+    }
+}
+
+pub(crate) async fn search_loop(state: Arc<AppState>, mut shutdown_rx: watch::Receiver<bool>) {
+    let notify = state.search_reindex_notify();
+    loop {
+        let caught_up = drain_search_reindex_pending(&state).await;
+        tokio::select! {
+            () = notify.notified() => {}
+            () = tokio::time::sleep(RETRY), if !caught_up => {}
+            changed = shutdown_rx.changed() => {
+                if changed.is_err() || *shutdown_rx.borrow_and_update() {
+                    break;
+                }
+            }
         }
     }
 }

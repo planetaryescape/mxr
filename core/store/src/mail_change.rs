@@ -3,14 +3,17 @@ use crate::importance::dismiss_importance_for_threads_on;
 use crate::label::RECOUNT_LABELS_SQL;
 use crate::message::{replace_message_labels_tx, sync_location_labels_after_local_mutation_tx};
 use crate::message_events::insert_message_event_on;
-use crate::mode_done::{put_back_marks_on, upsert_marks_on, ModeDoneMark, ModeDonePrior};
-use crate::provider_push::{cancel_push_on, queue_push_on, ProviderPush};
+use crate::mode_done::{
+    mark_before_on, put_back_marks_on, upsert_marks_on, ModeDoneMark, ModeDonePrior,
+};
+use crate::provider_push::{cancel_push_on, queue_push_on, Before, ProviderPush};
+use crate::search_reindex_pending::mark_reindex_on;
 use crate::undo::{write_undo_entry_on, UndoEntry};
 use crate::EventLogRefs;
 use chrono::{DateTime, Utc};
 use mxr_core::id::{AccountId, LabelId, MessageId, ThreadId};
 use mxr_core::types::{EventSource, MessageEvent, MessageEventType, MessageFlags};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 #[derive(Debug, Clone, Default)]
 pub struct MailChange {
@@ -42,11 +45,33 @@ impl super::Store {
         for message_id in &change.cancelled_pushes {
             cancel_push_on(&mut tx, message_id).await?;
         }
+        let mut marks_before: HashMap<String, Vec<ModeDonePrior>> = HashMap::new();
+        if change.messages.iter().any(|message| message.push.is_some()) {
+            for mark in &change.marks {
+                let before =
+                    mark_before_on(&mut tx, &mark.account_id, &mark.thread_id, &mark.mode).await?;
+                marks_before
+                    .entry(mark.thread_id.as_str())
+                    .or_default()
+                    .push(before);
+            }
+        }
         for message in &change.messages {
-            write_message(&mut tx, message, now).await?;
+            let written = write_message(&mut tx, message, now).await?;
             accounts.insert(message.account_id.as_str());
             if let Some(push) = &message.push {
-                queue_push_on(&mut tx, push, now).await?;
+                let mut before = written.before;
+                if !marks_before.is_empty() {
+                    let thread: Option<String> =
+                        sqlx::query_scalar("SELECT thread_id FROM messages WHERE id = ?")
+                            .bind(message.message_id.as_str())
+                            .fetch_optional(&mut *tx)
+                            .await?;
+                    before.marks = thread
+                        .and_then(|thread| marks_before.get(&thread).cloned())
+                        .unwrap_or_default();
+                }
+                queue_push_on(&mut tx, push, before, now).await?;
             }
             if let Some((summary, details)) = &message.log {
                 let message_id = message.message_id.as_str();
@@ -71,28 +96,44 @@ impl super::Store {
         if let Some(entry) = &change.undo {
             write_undo_entry_on(&mut tx, entry).await?;
         }
-        for account in accounts {
-            sqlx::query(RECOUNT_LABELS_SQL)
-                .bind(account)
-                .execute(&mut *tx)
-                .await?;
-        }
+        recount_on(&mut tx, accounts).await?;
         tx.commit().await
     }
+}
+
+pub(crate) async fn recount_on(
+    conn: &mut sqlx::SqliteConnection,
+    accounts: BTreeSet<String>,
+) -> Result<(), sqlx::Error> {
+    for account in accounts {
+        sqlx::query(RECOUNT_LABELS_SQL)
+            .bind(account)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+pub(crate) struct Written {
+    pub changed: bool,
+    pub before: Before,
 }
 
 pub(crate) async fn write_message(
     conn: &mut sqlx::SqliteConnection,
     change: &MessageChange,
     now: DateTime<Utc>,
-) -> Result<bool, sqlx::Error> {
+) -> Result<Written, sqlx::Error> {
     let message_id = change.message_id.as_str();
     let stored: Option<i64> = sqlx::query_scalar("SELECT flags FROM messages WHERE id = ?")
         .bind(&message_id)
         .fetch_optional(&mut *conn)
         .await?;
     let Some(stored) = stored else {
-        return Ok(false);
+        return Ok(Written {
+            changed: false,
+            before: Before::default(),
+        });
     };
     let before = MessageFlags::from_bits_retain(u32::try_from(stored).unwrap_or_default());
     let mut flags = before;
@@ -140,25 +181,34 @@ pub(crate) async fn write_message(
             .await?;
         }
     }
-    let relabelled = relabel(conn, change).await?;
-    if flagged || relabelled {
-        sqlx::query(
-            "INSERT OR IGNORE INTO search_reindex_pending (message_id, marked_at) VALUES (?, ?)",
-        )
-        .bind(&message_id)
-        .bind(now.timestamp())
-        .execute(&mut *conn)
-        .await?;
+    let (gained, lost) = relabel(conn, change).await?;
+    let changed = flagged || !gained.is_empty() || !lost.is_empty();
+    if changed {
+        mark_reindex_on(conn, &message_id).await?;
     }
-    Ok(flagged || relabelled)
+    let was = |wanted: Option<bool>, flag| {
+        wanted
+            .map(|_| before.contains(flag))
+            .filter(|was| Some(*was) != wanted)
+    };
+    Ok(Written {
+        changed,
+        before: Before {
+            read: was(change.read, MessageFlags::READ),
+            starred: was(change.starred, MessageFlags::STARRED),
+            add: lost,
+            remove: gained,
+            marks: Vec::new(),
+        },
+    })
 }
 
 async fn relabel(
     conn: &mut sqlx::SqliteConnection,
     change: &MessageChange,
-) -> Result<bool, sqlx::Error> {
+) -> Result<(Vec<LabelId>, Vec<LabelId>), sqlx::Error> {
     if change.add.is_empty() && change.remove.is_empty() {
-        return Ok(false);
+        return Ok(Default::default());
     }
     let stored: Vec<String> =
         sqlx::query_scalar("SELECT label_id FROM message_labels WHERE message_id = ?")
@@ -180,11 +230,18 @@ async fn relabel(
         }
     }
     if labels == before {
-        return Ok(false);
+        return Ok(Default::default());
     }
     replace_message_labels_tx(conn, &change.message_id, &labels, EventSource::User).await?;
     sync_location_labels_after_local_mutation_tx(conn, &change.message_id, &labels).await?;
-    Ok(true)
+    let only_in = |these: &[LabelId], those: &[LabelId]| {
+        these
+            .iter()
+            .filter(|id| !those.contains(id))
+            .cloned()
+            .collect()
+    };
+    Ok((only_in(&labels, &before), only_in(&before, &labels)))
 }
 
 #[cfg(test)]
@@ -247,10 +304,10 @@ mod tests {
             push: Some(ProviderPush {
                 message_id: envelope.id.clone(),
                 account_id: envelope.account_id.clone(),
-                provider_id: envelope.provider_id.clone(),
                 read: Some(true),
                 add: Vec::new(),
                 remove: vec!["INBOX".into()],
+                back_to: None,
             }),
         }
     }

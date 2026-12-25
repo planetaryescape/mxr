@@ -740,4 +740,66 @@ mod tests {
             "Different message"
         );
     }
+
+    #[tokio::test]
+    async fn a_reused_folder_number_never_turns_one_message_into_another() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let inbox = label(&account, "INBOX");
+        store.upsert_label(&inbox).await.unwrap();
+        let mail = |name: &str, uid: u32| {
+            let id = MessageId::from_scoped_provider_id(
+                &account.id,
+                "imap:msgid",
+                &format!("{name}@example.com"),
+            );
+            let mut envelope = TestEnvelopeBuilder::new()
+                .account_id(account.id.clone())
+                .build();
+            envelope.id = id.clone();
+            envelope.provider_id = format!("INBOX:{uid}");
+            envelope.subject = name.into();
+            envelope.message_id_header = Some(format!("<{name}@example.com>"));
+            SyncUpsert {
+                envelope,
+                direction: MessageDirection::Inbound,
+                body: MessageBody {
+                    message_id: id,
+                    text_plain: Some(name.into()),
+                    text_html: None,
+                    attachments: Vec::new(),
+                    fetched_at: chrono::Utc::now(),
+                    metadata: MessageMetadata::default(),
+                },
+                label_ids: vec![inbox.id.clone()],
+                arrival: Default::default(),
+            }
+        };
+        let read = async |id: &MessageId| {
+            let stored = store.get_envelope(id).await.unwrap().unwrap();
+            (stored.subject, stored.provider_id)
+        };
+        let mut before = [mail("invoice", 1), mail("holiday", 2)];
+        store.apply_sync_upserts(&mut before).await.unwrap();
+        let [invoice, holiday] = before.map(|upsert| upsert.envelope.id);
+
+        store
+            .apply_sync_upserts(&mut [mail("holiday", 1)])
+            .await
+            .unwrap();
+
+        assert_eq!(read(&holiday).await, ("holiday".into(), "INBOX:1".into()));
+        let (subject, provider_id) = read(&invoice).await;
+        assert_eq!(subject, "invoice");
+        assert_ne!(provider_id, "INBOX:1", "that number is another message now");
+
+        store
+            .apply_sync_upserts(&mut [mail("invoice", 3)])
+            .await
+            .unwrap();
+
+        assert_eq!(read(&invoice).await, ("invoice".into(), "INBOX:3".into()));
+        assert_eq!(read(&holiday).await, ("holiday".into(), "INBOX:1".into()));
+    }
 }

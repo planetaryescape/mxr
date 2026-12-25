@@ -162,11 +162,14 @@ fn check_selection(
 fn binding(envelope: &Envelope, item: &ArchiveItemData) -> bool {
     envelope.account_id == item.account_id
         && envelope.provider_id == item.provider_id
-        && envelope
-            .label_provider_ids
-            .iter()
-            .any(|label| label.eq_ignore_ascii_case("INBOX"))
-            == item.was_inbox
+        && in_inbox(envelope) == item.was_inbox
+}
+
+fn in_inbox(envelope: &Envelope) -> bool {
+    envelope
+        .label_provider_ids
+        .iter()
+        .any(|label| label.eq_ignore_ascii_case("INBOX"))
 }
 
 pub(super) async fn preview(

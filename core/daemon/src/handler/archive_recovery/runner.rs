@@ -167,7 +167,7 @@ pub(in crate::handler) async fn run(
             .await?;
             continue;
         }
-        if let Err(error) = crate::handler::provider_push::settle(
+        let settled = match crate::handler::provider_push::settle(
             state,
             provider.as_ref(),
             &guard,
@@ -175,24 +175,49 @@ pub(in crate::handler) async fn run(
         )
         .await
         {
-            transition(
-                state,
-                identity,
-                &item.message_id,
-                ItemState::Pending,
-                ItemState::NotExecuted,
-                Some(format!(
-                    "An earlier change has not reached the mail server yet, so Archive was not sent: {error}"
-                )),
-            )
-            .await?;
-            continue;
-        }
+            Ok(settled) => settled,
+            Err(error) => {
+                transition(
+                    state,
+                    identity,
+                    &item.message_id,
+                    ItemState::Pending,
+                    ItemState::NotExecuted,
+                    Some(format!(
+                        "An earlier change has not reached the mail server yet, so Archive was not sent: {error}"
+                    )),
+                )
+                .await?;
+                continue;
+            }
+        };
+        let current = if settled {
+            match state.store.get_envelope(&item.message_id).await? {
+                Some(moved) if !in_inbox(&moved) => {
+                    transition_with_history(
+                        state,
+                        identity,
+                        &item.message_id,
+                        ItemState::Pending,
+                        ItemState::Completed,
+                        Some("An earlier change already took it out of Inbox".into()),
+                        Some(&moved),
+                    )
+                    .await?;
+                    completed += 1;
+                    continue;
+                }
+                Some(settled) => settled,
+                None => current,
+            }
+        } else {
+            current
+        };
         if !dispatch_intent(state, identity, &item, &current).await? {
             continue;
         }
         let mutation = Mutation::ModifyLabels {
-            provider_message_id: item.provider_id.clone(),
+            provider_message_id: current.provider_id.clone(),
             add: vec![],
             remove: vec!["INBOX".into()],
         };

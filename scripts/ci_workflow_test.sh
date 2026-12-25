@@ -214,7 +214,7 @@ if ! grep -Fq 'gitleaks git . --redact=20 --verbose --log-opts="HEAD"' .github/w
 fi
 
 # .cargo/config.toml sets target-dir = "target-cli", so every root-workspace
-# Swatinem/rust-cache step must point at target-cli and save only on main.
+# rust-cache step must point at target-cli and save only on main.
 if python3 -c 'import yaml' 2>/dev/null; then
   python3 - <<'PY'
 import glob, sys, yaml
@@ -229,10 +229,11 @@ for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/wor
             if not isinstance(step, dict):
                 continue
             uses = str(step.get("uses") or "")
-            if not uses.startswith("Swatinem/rust-cache"):
+            if uses != "./.github/actions/rust-cache" and not uses.startswith("Swatinem/rust-cache"):
                 continue
+            wrapped = uses.startswith("./")
             with_cfg = step.get("with") or {}
-            raw_workspaces = str(with_cfg.get("workspaces") or "").strip()
+            raw_workspaces = str(with_cfg.get("workspaces") or (". -> target-cli" if wrapped else "")).strip()
             entries = [line.strip() for line in raw_workspaces.splitlines() if line.strip()]
             if not entries:
                 sys.stderr.write(f"{path} ({job_id}): Swatinem/rust-cache must set with.workspaces\n")
@@ -245,9 +246,8 @@ for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/wor
                 if len(parts) != 2 or ws != "." or not (parts[1] == "target-cli" or parts[1].startswith("target-cli/")):
                     sys.stderr.write(f"{path} ({job_id}): root rust-cache must target target-cli or target-cli/..., got {entry!r}\n")
                     sys.exit(1)
-                save_if = str(with_cfg.get("save-if") or "").strip()
-                if save_if != "${{ github.ref == 'refs/heads/main' }}":
-                    sys.stderr.write(f"{path} ({job_id}): root rust-cache must restrict save-if to main, got {save_if!r}\n")
+                if not wrapped:
+                    sys.stderr.write(f"{path} ({job_id}): the root workspace must use ./.github/actions/rust-cache, so a release keeps its caches\n")
                     sys.exit(1)
 PY
 else
@@ -259,9 +259,10 @@ else
         (job["steps"] || []).each do |step|
           next unless step.is_a?(Hash)
           uses = step["uses"].to_s
-          next unless uses.start_with?("Swatinem/rust-cache")
+          wrapped = uses == "./.github/actions/rust-cache"
+          next unless wrapped || uses.start_with?("Swatinem/rust-cache")
           with_cfg = step["with"] || {}
-          entries = with_cfg["workspaces"].to_s.lines.map(&:strip).reject(&:empty?)
+          entries = (with_cfg["workspaces"] || (wrapped ? ". -> target-cli" : "")).to_s.lines.map(&:strip).reject(&:empty?)
           abort "#{path} (#{job_id}): Swatinem/rust-cache must set with.workspaces" if entries.empty?
           entries.each do |entry|
             parts = entry.split("->").map(&:strip)
@@ -271,13 +272,23 @@ else
             unless parts.length == 2 && ws == "." && (dst == "target-cli" || dst.start_with?("target-cli/"))
               abort "#{path} (#{job_id}): root rust-cache must target target-cli or target-cli/..., got #{entry.inspect}"
             end
-            save_if = with_cfg["save-if"].to_s.strip
-            abort "#{path} (#{job_id}): root rust-cache must restrict save-if to main, got #{save_if.inspect}" unless save_if == "${{ github.ref == '\''refs/heads/main'\'' }}"
+            abort "#{path} (#{job_id}): the root workspace must use ./.github/actions/rust-cache, so a release keeps its caches" unless wrapped
           end
         end
       end
     end
   '
+fi
+
+rust_cache_action=".github/actions/rust-cache/action.yml"
+if ! grep -Fq "save-if: \${{ inputs.save == 'true' && github.ref == 'refs/heads/main' }}" "$rust_cache_action"; then
+  echo "The rust-cache action must save only on main." >&2
+  exit 1
+fi
+if ! grep -Fq 'scripts/hide_workspace_version.sh hide' "$rust_cache_action" ||
+  ! grep -A3 -F 'if: always()' "$rust_cache_action" | grep -Fq 'scripts/hide_workspace_version.sh restore'; then
+  echo "The rust-cache action must hide the workspace version from the key, and always put it back." >&2
+  exit 1
 fi
 
 echo "ci_workflow_test: ok"

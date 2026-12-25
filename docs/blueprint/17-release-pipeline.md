@@ -26,10 +26,15 @@ workspace's nextest run with `semantic-local`, a nextest run of `mxr` and
 checks, and MSRV checks when the expensive lane is enabled. The full-set
 classifier eval runs only when the code that decides a graded answer changes
 (`scripts/ci_change_scope.sh`). Because `.cargo/config.toml` sets
-`target-dir = "target-cli"`, every root-workspace `Swatinem/rust-cache@v2` step
-sets `workspaces: ". -> target-cli"` (`". -> target-cli/llvm-cov-target"` for
-Coverage) and `save-if: ${{ github.ref == 'refs/heads/main' }}`, enforced by
-`scripts/ci_workflow_test.sh`.
+`target-dir = "target-cli"`, every root-workspace job
+restores its cache with `./.github/actions/rust-cache`, enforced by
+`scripts/ci_workflow_test.sh`. The action saves only on `main` and hides
+`[workspace.package].version` while `Swatinem/rust-cache` computes its key. Until
+25 December 2026 each release changed that version, so every Rust cache got a new
+key and was saved again, about 9 GB each time under GitHub's 10 GB limit.
+`Test (fast / no semantic)` and Classifier Eval share one cache, because the
+eval compiles a subset of the same units. SDK Conformance Suite, Blood SDK and
+Build E2E Daemon share another, because all three build `cargo build -p mxr`.
 
 Web-affecting changes run npm audit, typecheck, lint, unit tests, and a focused
 Playwright smoke against a real mxr daemon.

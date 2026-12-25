@@ -155,7 +155,13 @@ export function useNavSections(): NavSection[] {
   }, [archiveSearch, accountScope, rail.data, shell.data, keys]);
 }
 
-export function Sidebar({ collapsed }: { collapsed: boolean }) {
+export function Sidebar({
+  collapsed,
+  canExpand = true,
+}: {
+  collapsed: boolean;
+  canExpand?: boolean;
+}) {
   const setCollapsed = useUiPrefs((s) => s.setSidebarCollapsed);
   const userCollapsed = useUiPrefs((s) => s.sidebarCollapsed);
   const folded = useUiPrefs((s) => s.collapsedSections);
@@ -365,26 +371,28 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
             <TooltipContent side="right">Mail, views, tools and labels</TooltipContent>
           </Tooltip>
         ) : null}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => setCollapsed(!userCollapsed)}
-              aria-label={userCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className={cn("text-text-2", !collapsed && "ml-auto")}
-            >
-              {userCollapsed ? (
-                <ChevronsRight className="size-4" />
-              ) : (
-                <ChevronsLeft className="size-4" />
-              )}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="right">
-            {userCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-          </TooltipContent>
-        </Tooltip>
+        {canExpand ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setCollapsed(!userCollapsed)}
+                aria-label={userCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                className={cn("text-text-2", !collapsed && "ml-auto")}
+              >
+                {userCollapsed ? (
+                  <ChevronsRight className="size-4" />
+                ) : (
+                  <ChevronsLeft className="size-4" />
+                )}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              {userCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            </TooltipContent>
+          </Tooltip>
+        ) : null}
       </div>
     </div>
   );

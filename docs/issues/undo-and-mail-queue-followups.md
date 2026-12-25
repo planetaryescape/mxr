@@ -19,9 +19,23 @@ moment finds nothing in the Inbox to archive, so it only sets the mark.
 
 ## Undo of a label edit goes back to the whole earlier set
 
-The undo record holds the labels from before the change, not the change itself.
-Undo of an older edit therefore also takes off a label that a later edit added.
-The fix is to record the labels that the change added and removed.
+The undo record holds the labels from before the change, not the change itself
+(`label_changes` in `core/daemon/src/handler/undo_restore.rs`). Undo of an older
+edit therefore reverses every later change of labels too:
+
+- It takes off a label that a later edit added.
+- After a later Done or Trash, it puts the message back in the Inbox. The Done
+  mark then goes too.
+
+`main` does the same. The fix is to record the labels that the change added and
+removed.
+
+## A daemon that stops in the middle of an undo can leave a Done mark
+
+The undo takes the mark off after the server moved the message and the restore
+is saved here. When the daemon stops between the two, the next sync shows the
+message in the Inbox, and the mode still shows it as done. The undo record is
+gone as well, so the same undo cannot run again.
 
 ## Moving a message back to the Inbox keeps its Done mark
 
@@ -42,3 +56,11 @@ the message is in the Inbox and the mode still shows it as done.
 - `set_keywords` takes no provider lock and does not send a waiting change first.
 - Loading a missing body from the server stores the server's labels, and does
   not lay a waiting change over them until the next sync.
+
+## A message with no Message-ID can show twice
+
+mxr knows such a message by its date, sender, subject and size
+(`is_another_message_tx` and `renumbered_message_tx` in
+`core/store/src/message.rs`). When the server later reports one of them
+differently for the same message, mxr stores it as a second message. No real
+server is known to do this.

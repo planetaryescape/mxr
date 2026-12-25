@@ -60,6 +60,8 @@ pub struct UndoEntrySnapshot {
     pub uncertain: bool,
     #[serde(default, skip_serializing_if = "changes_no_flag")]
     pub flags_named_as_labels: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub was_going_to_inbox: bool,
     /// The change that still waited for the mail server under this one. Undo
     /// goes back to it, not to the state the server last reported.
     #[serde(default, skip_serializing_if = "Option::is_none")]

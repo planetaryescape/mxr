@@ -315,9 +315,14 @@ Every undo follows these rules:
 - An undo puts back only what its change touched. Undo of a read or star change
   moves no message. `UNREAD` and `STARRED` in a list of labels repeat a flag, so
   undo of a move leaves them alone, unless the change named one of them.
-- An undo that puts a message back in the Inbox also takes off a Done mark made
-  after the change. It does so before it asks the server, because the answer can
-  be lost.
+- Undo of a label change or a move is wider than that: it compares the whole set
+  of labels. Label a message, press Done or Trash, then undo the label: the
+  message goes back to the Inbox, because it was there before the label.
+- An undo that takes a message back to the Inbox also takes off a Done mark made
+  after the change. It does so only for a message that was not in the Inbox, and
+  only after the restore of that message worked. When a restore fails, the undo
+  record keeps the fact that the message was on its way to the Inbox, and the
+  retry takes the mark off.
 - To take a Done back, by undo or by a refusal, can lower a mark but never raise
   it. An earlier Done that was taken back stays taken back.
 

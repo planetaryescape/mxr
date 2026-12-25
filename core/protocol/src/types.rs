@@ -909,7 +909,8 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         label_role: Option<String>,
         /// Return these threads (at most 500), in this order, instead of a
-        /// page. Only `account_id` still filters. Unknown ids are left out.
+        /// page. Only `account_id` still filters. Unknown ids are left out,
+        /// except under an account allowlist, where they are an error.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         thread_ids: Vec<ThreadId>,
     },

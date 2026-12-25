@@ -397,11 +397,9 @@ each.
   later take a time in words ("fri 3", "in 2d") and show the exact time
   before you commit; see [time phrases](/reference/time-phrases/). Changes
   show at once. Undo reverses the last archive, trash, spam, read change,
-  star, snooze, move or label change for about a minute. For changes the
-  daemon can undo, its 60-second window starts when it applies the change.
-  The browser starts its own 60-second window when it offers Undo. If the
-  reply arrives late, the daemon's window can end while the browser still
-  offers Undo. Unstarring a conversation clears every star in it, including a
+  star, snooze, move or label change for about a minute after the change
+  ends. If part of a large change can't be restored at once, **Retry** tries
+  that part again. Unstarring a conversation clears every star in it, including a
   starred reply in Sent.
 - **Select.** **Select all** sits above every list. It selects the whole list,
   not only the rows on screen, up to 1,000 conversations at a time. In search
@@ -416,7 +414,7 @@ each.
 - **Act on search results.** A result stands for its whole conversation, also
   when only one message matches, and that includes your own replies. An action
   covers messages in Trash or Spam only when the search found one there, and a
-  draft only when the draft itself matches. The number beside a result is the
+  draft only when nothing but drafts matched. The number beside a result is the
   number of messages an action covers. With more than 1,000 results, act on the
   first 1,000, then choose **Select the next 1,000**.
 - **See what is still in the Inbox.** In search, saved searches, labels, Starred

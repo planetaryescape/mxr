@@ -320,14 +320,17 @@ pub(crate) async fn matched_thread_rows(
                 .iter()
                 .map(|hit| catalog.trash_and_spam(hit))
                 .collect::<HashSet<_>>();
+            let only_drafts = matches.iter().all(|hit| catalog.is_draft(hit));
             let targets = members
                 .iter()
                 .copied()
                 .filter(|member| {
-                    matches.iter().any(|hit| hit.id == member.id)
-                        || catalog.knows(member)
-                            && !catalog.is_draft(member)
-                            && places.contains(&catalog.trash_and_spam(member))
+                    let matched = matches.iter().any(|hit| hit.id == member.id);
+                    if catalog.is_draft(member) {
+                        return matched && only_drafts;
+                    }
+                    matched
+                        || catalog.knows(member) && places.contains(&catalog.trash_and_spam(member))
                 })
                 .collect::<Vec<_>>();
             let mut row = conversation_row(thread, &members, &targets, envelope);

@@ -407,7 +407,7 @@ async fn a_search_row_covers_its_whole_conversation_but_not_what_search_leaves_o
 }
 
 #[tokio::test]
-async fn a_search_row_covers_every_place_a_match_sits_and_no_unmatched_draft() {
+async fn a_search_row_covers_every_place_a_match_sits_and_no_draft_beside_mail() {
     let temp = TempDir::new().unwrap();
     let world = World::new();
     let thread = ThreadId::new();
@@ -415,7 +415,7 @@ async fn a_search_row_covers_every_place_a_match_sits_and_no_unmatched_draft() {
     trashed.flags.insert(mxr_core::MessageFlags::TRASH);
     let inbox = envelope(&world.gmail, &thread, "A match in the Inbox", 40);
     let reply = envelope(&world.gmail, &thread, "Re: later", 30);
-    let mut draft = envelope(&world.gmail, &thread, "Re: unsent", 20);
+    let mut draft = envelope(&world.gmail, &thread, "Re: A match, unsent", 20);
     draft.flags.insert(mxr_core::MessageFlags::DRAFT);
     let mut found_draft = envelope(&world.gmail, &ThreadId::new(), "A match I am writing", 10);
     found_draft.flags.insert(mxr_core::MessageFlags::DRAFT);

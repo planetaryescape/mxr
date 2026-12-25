@@ -374,13 +374,14 @@ for motion), implement the command in the view's controller, done.
   reaches them too. Starring stars the listed messages.
 - Search results and saved searches in conversation view get their
   `message_ids` from `matched_thread_rows` in the bridge: every message of the
-  matched thread, without trash and spam unless a match is there, and without a
-  draft that did not match. The row shows the first message that matched; its
+  matched thread, without trash and spam unless a match is there, and without
+  drafts unless every match is one. The row shows the first message that matched; its
   count and unread mark describe `message_ids`. When an account's labels are
   unknown, the row covers the matches alone.
 - `MailboxList` drops ids from the selection when their rows leave an
   unfiltered list. After a full batch of 1,000 it remembers the last row taken,
-  and the next Select all starts after it.
+  and the next Select all starts after it. Clearing the selection forgets that
+  row, unless a mail action ran since.
 - Batches of 200 or more show one progress toast (`bulkProgress.tsx`). Its
   numbers come from `bulkProgressStore`, so an update never raises a toast
   again; two batches share the toast. All except Archive, Route and Snooze run

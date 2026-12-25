@@ -114,7 +114,7 @@ not a second app: it bundles no frontend and no daemon.
 It is outside the root Cargo workspace (own `[workspace]`, `Cargo.lock` and
 target dir) so workspace CI never builds tauri.
 
-- Launch: runs `mxr web --print-url --no-open`, finds `mxr` on `PATH` plus
+- Launch: runs `mxr web --session-json --no-open`, finds `mxr` on `PATH` plus
   `/opt/homebrew/bin`, `/usr/local/bin`, `~/.cargo/bin` and `~/.local/bin`,
   and loads the one URL it prints (never logged). No `mxr`, a failure or 15s
   without a URL shows `ui/down.html`, a single inline-CSS page with the

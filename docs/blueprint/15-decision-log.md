@@ -2002,3 +2002,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The same key closed the window from one field and did nothing in another. The draft is saved first, so nothing is lost.
 
 **Trade-offs accepted**: A person who presses Escape by habit must open the draft again.
+
+## D226: The Mac app can start mxr when it has stopped
+
+**Chosen**: In the Mac app, the strip that says mxr has stopped has one button, **Start mxr**. It runs the normal launch and leaves the page open. If mxr comes back at a new address, the app opens the same page there. If text is unsaved, it warns once first, because the old address can no longer save it. A click on the Dock icon only shows the window.
+
+**Considered**: Starting mxr without asking. Showing the command to type, as the browser does.
+
+**Why**: A person in a Mac app does not have a terminal open. Starting without asking would undo a stop that the person chose.
+
+**Trade-offs accepted**: A browser tab still shows the command, because a web page cannot start a program.

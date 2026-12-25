@@ -5,7 +5,7 @@ set -euo pipefail
 WORKSPACE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TARGET_DIR_NAME="target-cli"
 
-export CARGO_TARGET_DIR="${WORKSPACE_ROOT}/${TARGET_DIR_NAME}"
+unset CARGO_TARGET_DIR
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 export RUST_TEST_THREADS="${RUST_TEST_THREADS:-4}"
 
@@ -17,4 +17,4 @@ for arg in "$@"; do
     fi
 done
 
-exec cargo test "$@"
+exec cargo test --config "build.target-dir=\"${WORKSPACE_ROOT}/${TARGET_DIR_NAME}\"" "$@"

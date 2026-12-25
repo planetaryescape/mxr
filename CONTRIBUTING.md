@@ -40,6 +40,9 @@ cargo build -p mxr
 
 The example tests CLI help. For other changes, run
 `scripts/cargo-test -p <changed-crate> --tests` for each affected package.
+Do not export `CARGO_TARGET_DIR` for local builds. sccache puts every `CARGO_*`
+variable in its key, so a folder name that differs in each checkout stops it
+from sharing third-party crates. Pass `--config build.target-dir=<folder>`.
 The gate checks formatting, Clippy for touched crates, architecture boundaries
 and dependency policy. CI runs the workspace checks, tests, SQLx offline check,
 Rustdoc and builds when the changed paths require them. Use `--full` only to

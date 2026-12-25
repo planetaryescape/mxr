@@ -26,8 +26,9 @@ that conversation directly. Opening Messages from navigation returns to the list
 **Back to the people** also returns to the list, keeping your filters. Refreshing
 then stays on the list instead of reopening the conversation.
 
-Possible personal mail with no deciding rule stays in Messages, marked **Not
-sure**, with the reason “No rule decided; Messages for now”. Inspect the stored
+Possible personal mail that mxr could not sort stays in Messages, marked **Not
+sure**, with the reason “I couldn't tell if this needs you, so it's in Messages
+for now”. Inspect the stored
 answer with `mxr why MESSAGE_ID --format json`, or measure fallback clusters
 with `mxr classify report --format json`. A stored Messages home does not undo
 a snooze or a done mark. The stored-assessment details require changes made after

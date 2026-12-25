@@ -46,7 +46,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
   DUE
   ☐  Pay invoice 2847 · $15,000                     due Fri  ▤      Mon
   UPDATES
-  ◔  2 updates from 2 sources in the 16:30 digest                     g u
+  ◔  2 notices from 2 sources in the 16:30 digest                     g u
   ───────────────────────────────────────────────────────────────────────
   Not now: 1 to read this week
 ```
@@ -57,7 +57,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
 
 **From today (`01-now`):** the five underlined links per People row become a mode mark and, on the lit row, the reason. The new-sender question becomes a `new` mark. "Since 01:02: 0 arrived" with a native `▶` becomes the arrivals line, which drops zero counts (D119). "and 9 more in Messages" moves into the People eyebrow ("PEOPLE · 9 more in Messages"). Due rows use the same row as To do, not a bordered chip.
 
-**Empty:** "Nothing needs you right now." and "Next: Reading has 1 this week." The low-tide scene plays when Now is cleared for the first time that day (D134).
+**Empty:** "Nothing needs you right now." (or, while older to-dos or possible emails wait, "Nothing is due now. 4 older to-dos and 9 emails might need you.") and "Next: Reading has 1 this week." The low-tide scene plays when Now is cleared for the first time that day (D134).
 
 ## Messages
 
@@ -112,7 +112,7 @@ Mockups are at 1440px with the rail expanded and the assistant closed, unless no
 ```
   UPDATES
   Notifications, gathered twice a day. Read, then let go.            16:30 digest
-  2 updates from 2 sources                                       A let go of all
+  2 notices from 2 sources                                       A let go of all
   ───────────────────────────────────────────────────────────────────────
 ▌ ◔ GitHub         Build #489 failed at integration        Space peek  e let go  ⋯
   ◔ Linear         3 issues assigned to you                     12:40

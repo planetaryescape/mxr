@@ -177,7 +177,7 @@ fn body_for(
         "{} \u{b7} {} \u{b7} {} from {}",
         one_line(&digest.cut.title),
         digest.cut.label,
-        plural(digest.message_count, "update", "updates"),
+        plural(digest.message_count, "notice", "notices"),
         plural(digest.source_count, "source", "sources")
     );
     let let_go_hint = format!(
@@ -292,7 +292,7 @@ fn body_for(
                 let text = format!(
                     "> {} \u{b7} {}",
                     plural(*more as u32, "quieter source", "quieter sources"),
-                    plural(folded, "update", "updates")
+                    plural(folded, "notice", "notices")
                 );
                 body.select_styled(
                     Line::from(vec![
@@ -702,12 +702,13 @@ pub(crate) mod tests {
                     line(UpdateSectionData::Routine, "GitHub", "Run passed", 2),
                 ],
             },
-            hidden_line: Some("4 updates from muted sources not shown.".into()),
+            hidden_line: Some("4 more notices are hidden: from sources you muted.".into()),
             expired_line: Some("1 expired since you last looked.".into()),
             expired_count: 1,
             expired: Vec::new(),
             let_go_line: Some(
-                "Let go of 30 updates from 12 sources; 1 also in Todos stays there.".into(),
+                "Let go of 26 notices from 10 sources, and 4 hidden; 1 also in Todos stays there."
+                    .into(),
             ),
             selection_token: "token".into(),
             empty_state: None,

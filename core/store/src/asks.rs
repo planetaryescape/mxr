@@ -48,6 +48,7 @@ const UNCERTAIN_ASKS: &str = "SELECT m.thread_id, substr(m.subject, 1, 240), a.a
             AND EXISTS (SELECT 1 FROM json_each(s.summary_json, '$.answers') u WHERE u.value = 'not_sure')
             AND a.input_revision = s.input_revision
             AND json_extract(a.assessment_json, '$.pending_body') = 0
+            AND NOT EXISTS (SELECT 1 FROM todos t WHERE t.source_message_id = m.id AND t.account_id = m.account_id AND t.state IN ('open', 'done', 'dismissed'))
         ORDER BY m.date DESC, m.id LIMIT 100";
 
 const ASKS_LLM_CANDIDATES: &str = "WITH inbox_threads AS MATERIALIZED (

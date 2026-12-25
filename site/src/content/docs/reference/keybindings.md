@@ -249,7 +249,7 @@ In the mail list and the reader. Mail verbs act on the selected conversations or
 | `s` | Star or unstar |
 | `I` | Mark read |
 | `U` | Mark unread |
-| `l` | Labels… |
+| `T` | Labels… |
 | `v` | Move to label… |
 | `b` | Not now… |
 | `D` | Unsubscribe… |
@@ -294,7 +294,7 @@ Inbox, labels and saved searches.
 | `End`, `G` | Last conversation |
 | `Ctrl+d`, `PageDown` | Half page down |
 | `Ctrl+u`, `PageUp` | Half page up |
-| `→`, `o`, `Enter` | Open conversation |
+| `→`, `l`, `o`, `Enter` | Open conversation |
 | `←`, `h` | Go to sidebar |
 | `w` | Wake: bring it back now |
 | `Esc` | Clear selection, then close |
@@ -640,7 +640,7 @@ The records lens, with the answer box focused.
 | `/` | Search mail |
 | `c` | Compose |
 | `u`, `z` | Undo last action |
-| `j` | Skip for now |
+| `n` | Skip for now |
 | `e` | Done, no reply needed |
 | `b` | Not now… |
 | `d` | Draft in your voice |
@@ -688,7 +688,7 @@ The Search screen's results.
 | `s` | Star or unstar |
 | `I` | Mark read |
 | `U` | Mark unread |
-| `l` | Labels… |
+| `T` | Labels… |
 | `v` | Move to label… |
 | `D` | Unsubscribe… |
 | `t` | Make a to-do from this |
@@ -705,7 +705,7 @@ The Search screen's results.
 | `j`, `↓` | Next row |
 | `k`, `↑` | Previous row |
 | `/` | Edit the query |
-| `Enter`, `o`, `→` | Open the result in the preview |
+| `Enter`, `o`, `l`, `→` | Open the result in the preview |
 
 ### Search preview
 
@@ -722,7 +722,7 @@ The thread previewed beside the results.
 | `s` | Star or unstar |
 | `I` | Mark read |
 | `U` | Mark unread |
-| `l` | Labels… |
+| `T` | Labels… |
 | `v` | Move to label… |
 | `D` | Unsubscribe… |
 | `t` | Make a to-do from this |
@@ -1382,12 +1382,12 @@ Export, from the palette.
 |-----|--------|
 | `Esc` | Close |
 | `Enter` | Run the highlighted option |
-| `↓` | Move down |
-| `↑` | Move up |
+| `j`, `↓` | Move down |
+| `k`, `↑` | Move up |
 | `m` | Markdown |
-| `j` | JSON |
+| `s` | JSON |
 | `x` | Mbox |
-| `l` | LLM context |
+| `c` | LLM context |
 
 #### Export: where
 
@@ -1715,7 +1715,7 @@ In the mail list they act on the selection or the row under the cursor; in the r
 | `s` | Star or unstar |  |
 | `I` | Mark read |  |
 | `U` | Mark unread |  |
-| `l` | Labels… |  |
+| `T` | Labels… |  |
 | `v` | Move to label… |  |
 | `b` | Not now… |  |
 | `D` | Unsubscribe… |  |
@@ -1747,7 +1747,7 @@ With a conversation open beside the list, the reader's view keys work from here 
 | `G`, `End` | Last conversation |  |
 | `Ctrl+D`, `PageDown` | Half page down |  |
 | `Ctrl+U`, `PageUp` | Half page up |  |
-| `Enter`, `o`, `ArrowRight` | Open conversation |  |
+| `Enter`, `o`, `l`, `ArrowRight` | Open conversation |  |
 | `h`, `ArrowLeft` | Go to sidebar |  |
 | `w` | Wake: bring it back now |  |
 | `x` | Select and move down |  |
@@ -1864,7 +1864,7 @@ One conversation at a time. In the reply, ⌘Enter sends and moves on; Tab out o
 | Key | Action | Note |
 |-----|--------|------|
 | `⌘Enter / Ctrl+Enter` | Send and next |  |
-| `j` | Skip for now | Goes to the end of the queue |
+| `n` | Skip for now | Goes to the end of the queue |
 | `e` | Done, no reply needed |  |
 | `b` | Not now… |  |
 | `d` | Draft in your voice |  |

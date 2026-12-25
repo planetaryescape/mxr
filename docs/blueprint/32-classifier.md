@@ -156,8 +156,8 @@ fallback places it: Messages when the sender may be a person (a wrong
 guess there is seen and fixed in one key, and a real person is never
 quietly buried), Updates when the sender is a list or machine but its
 purpose is unknown. The assessment records that the fallback decided, the
-item carries "not sure", and its reason says so: "No rule decided;
-Messages for now". Deliveries and invites, in no mode today, get a real
+item carries "not sure", and its reason says so: "I couldn't tell if
+this needs you, so it's in Messages for now". Deliveries and invites, in no mode today, get a real
 home.
 
 Fallback placements are a measurement. `mxr classify report` groups them

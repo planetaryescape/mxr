@@ -299,7 +299,9 @@ pub(super) async fn coming_up(
             .into_iter()
             .map(moment_data)
             .collect();
-    let mut out = super::record_subscriptions::signal_moments(state, accounts, now).await?;
+    let mut out = super::record_subscriptions::signal_moments(state, accounts, now)
+        .await?
+        .coming_up;
     if !moments.is_empty() {
         out.truncate(cap.saturating_sub(1));
     }
@@ -571,16 +573,14 @@ fn detail_line(record: &ArchiveRecord, now: DateTime<Utc>) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-fn why(record: &ArchiveRecord, now: DateTime<Utc>) -> String {
+fn why(record: &ArchiveRecord, to_check: &[&str], now: DateTime<Utc>) -> String {
     let mut line = format!(
-        "Here because: {} ({}).",
-        record.reason,
-        if record.checked {
-            "checked"
-        } else {
-            "unchecked"
-        }
+        "Here because: {}.",
+        mxr_records::plain_reason(&record.reason)
     );
+    if !to_check.is_empty() {
+        line.push_str(&format!(" Still to check: {}.", to_check.join(", ")));
+    }
     if let Some(by) = record.return_by.filter(|by| *by >= now) {
         line.push_str(&format!(
             " Return window closes {}.",
@@ -614,13 +614,15 @@ fn to_data(record: &ArchiveRecord, ctx: &Context, full: bool, now: DateTime<Utc>
         .iter()
         .filter_map(|value| field_data(kind, value))
         .collect();
-    let unchecked_fields = fields
+    let unchecked: Vec<&RecordFieldData> = fields
         .iter()
         .filter(|field| {
             !field.checked && FieldName::parse(&field.field).is_some_and(FieldName::needs_checking)
         })
-        .map(|field| field.field.clone())
         .collect();
+    let to_check: Vec<&str> = unchecked.iter().map(|field| field.label.as_str()).collect();
+    let why = why(record, &to_check, now);
+    let unchecked_fields = unchecked.iter().map(|field| field.field.clone()).collect();
     let empty_docs = Vec::new();
     let documents = ctx.documents.get(&record.id).unwrap_or(&empty_docs);
     let empty_sources = Vec::new();
@@ -664,7 +666,7 @@ fn to_data(record: &ArchiveRecord, ctx: &Context, full: bool, now: DateTime<Utc>
         document_count: u32::try_from(documents.len()).unwrap_or(u32::MAX),
         source_count: u32::try_from(sources.len()).unwrap_or(u32::MAX),
         group,
-        why: why(record, now),
+        why,
         origin: record.origin.clone(),
         thread_id: record.thread_id.clone(),
         message_id: sources.last().map(|source| source.message_id.clone()),
@@ -897,7 +899,10 @@ pub(super) async fn list_records(
         .min(matching.len());
     let page = &matching[start..end];
     let ctx = Context::load(state, page, Some(&accounts)).await?;
-    let mut coming_up = super::record_subscriptions::signal_moments(state, &accounts, now).await?;
+    let super::record_subscriptions::SignalMoments {
+        mut coming_up,
+        recent,
+    } = super::record_subscriptions::signal_moments(state, &accounts, now).await?;
     coming_up.extend(
         mxr_records::coming_up::moments(&all, &ctx.groups, now, &Local)
             .into_iter()
@@ -934,6 +939,7 @@ pub(super) async fn list_records(
             months: months(&matching),
             facets: facets(&all, with_pdf),
             coming_up,
+            recent,
             filter: filter.clone(),
             issuer,
             empty_state,

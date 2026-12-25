@@ -779,7 +779,7 @@ fn reason(signals: &KindSignals<'_>, classification: Classification) -> String {
         ""
     };
     match classification.rule {
-        KindRuleData::Fallback => "No rule decided".into(),
+        KindRuleData::Fallback => mxr_core::assessment::UNSURE.into(),
         KindRuleData::Decision => match classification.kind {
             SenderKind::Person => "you marked this sender as a person",
             SenderKind::List => "you moved this sender to Newsletters",

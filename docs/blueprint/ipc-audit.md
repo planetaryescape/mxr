@@ -143,6 +143,7 @@ Current conclusion:
 | `SyncCompleted` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Mail runtime event shared by clients. | Stable. |
 | `SyncError` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Mail runtime error event shared by clients. | Stable. |
 | `NewMessages` | DaemonEvent | core-mail | protocol/loops | daemon runtime | keep | Emitted after successful sync upserts so live clients and opt-in chimes can react to new mail. | Stable. Avoid screen-specific shaping in the payload. |
+| `PeopleAndTodosArrived` | DaemonEvent | core-mail | arrival placement | daemon runtime | keep | Emitted once per email, after sorting, for unread mail from people or with an open to-do, so clients can notify about those alone. | Stable. |
 | `MessageUnsnoozed` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Mail lifecycle event. | Stable. |
 | `LabelCountsUpdated` | DaemonEvent | core-mail | daemon loops | daemon runtime | keep | Reusable mail metadata event. | TUI uses it without daemon screen shaping. |
 | `DraftSyncUpdated` | DaemonEvent | core-mail | draft sync handlers | daemon runtime | keep | Draft sync state transition event under the `sync` event filter. | Added in protocol 36. |

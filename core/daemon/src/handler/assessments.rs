@@ -407,11 +407,10 @@ fn classify_threads_batch(
             }
             if fallback {
                 placement.reason = match placement.mode.as_str() {
-                    "messages" => "No rule decided; Messages for now",
-                    "reading" => "No rule decided; Newsletters for now",
-                    _ => "No rule decided; Notices for now",
-                }
-                .into();
+                    "messages" => mxr_core::assessment::unsure_in("Messages"),
+                    "reading" => mxr_core::assessment::unsure_in("Newsletters"),
+                    _ => mxr_core::assessment::unsure_in("Notices"),
+                };
             }
             let crowd = message.to.len() + message.cc.len() > shape.large_thread_recipients
                 && !mail_kind::needs_reply(message, is_self);

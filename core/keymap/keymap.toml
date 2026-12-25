@@ -895,11 +895,16 @@ id = "mail.label"
 label = "Labels…"
 group = "Mail"
 scopes = ["list", "reader"]
-keys = ["l"]
+keys = ["T"]
+
+[[action.moved]]
+key = "l"
+contexts = ["reader", "search-preview"]
+until = "0.6.424"
 
 [[action.tui]]
 name = "ApplyLabel"
-keys = ["l"]
+keys = ["T"]
 contexts = ["list", "reader", "search", "search-preview"]
 
 [[action]]
@@ -1476,12 +1481,12 @@ label = "Open conversation"
 short_label = "Open"
 group = "Move"
 scopes = ["list"]
-keys = ["Enter", "o", "ArrowRight"]
+keys = ["Enter", "o", "l", "ArrowRight"]
 hide_in_palette = true
 
 [[action.tui]]
 name = "OpenSelected"
-keys = ["ArrowRight", "o", "Enter"]
+keys = ["ArrowRight", "l", "o", "Enter"]
 contexts = ["list"]
 
 [[action]]
@@ -2098,12 +2103,17 @@ label = "Skip for now"
 short_label = "Skip"
 group = "Compose"
 scopes = ["focus"]
-keys = ["j"]
+keys = ["n"]
 note = "Goes to the end of the queue"
+
+[[action.moved]]
+key = "j"
+contexts = ["focus"]
+until = "0.6.424"
 
 [[action.tui]]
 name = "FocusSkip"
-keys = ["j"]
+keys = ["n"]
 contexts = ["focus"]
 
 [[action]]
@@ -5913,7 +5923,7 @@ hide_in_palette = true
 
 [[action.tui]]
 name = "OpenSelected"
-keys = ["Enter", "o", "ArrowRight"]
+keys = ["Enter", "o", "l", "ArrowRight"]
 contexts = ["search"]
 
 [[action]]
@@ -7645,7 +7655,7 @@ clients = ["tui"]
 note = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:down"
-keys = ["ArrowDown"]
+keys = ["j", "ArrowDown"]
 contexts = ["export"]
 
 [[action]]
@@ -7656,7 +7666,7 @@ clients = ["tui"]
 note = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:up"
-keys = ["ArrowUp"]
+keys = ["k", "ArrowUp"]
 contexts = ["export"]
 
 [[action]]
@@ -7678,7 +7688,7 @@ clients = ["tui"]
 note = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:format"
-keys = ["j"]
+keys = ["s"]
 contexts = ["export"]
 
 [[action]]
@@ -7700,7 +7710,7 @@ clients = ["tui"]
 note = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:format"
-keys = ["l"]
+keys = ["c"]
 contexts = ["export"]
 
 [[action]]

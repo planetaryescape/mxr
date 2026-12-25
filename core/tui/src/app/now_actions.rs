@@ -329,7 +329,7 @@ impl App {
             .and_then(|now| now.updates.as_ref())
             .is_none()
         {
-            self.status_message = Some("No updates on Now to let go of".into());
+            self.status_message = Some("No notices on Now to let go of".into());
             return;
         }
         page.pending_digest_preview = true;

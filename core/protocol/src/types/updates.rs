@@ -16,7 +16,8 @@ use super::{DeliveryItemData, ModeDoneOutcomeData};
 pub mod updates_copy {
     pub const HEADER: &str = "Notifications gathered twice a day. Read the digest, then let go.";
     pub const NEVER_HAD_ANY: &str = "Notifications from services and apps land here and are gathered into a digest at 08:00 and 16:30. Anything that needs you, like a failed payment, shows first with a suggested to-do.";
-    /// Filled by code: "Nothing new since 08:00. Next digest at 16:30."
+    /// Filled by code: "Nothing new since 08:00. Next digest at 16:30." A
+    /// time that is not today names its day.
     pub const CLEAR_FOR_NOW: &str = "Nothing new since {cut}. Next digest at {next}.";
     pub const ABOUT: &str = "Notices gathers notifications into a digest at 08:00 and 16:30, one line per source, like your bank or GitHub, with what changed first. Anything that needs you sits at the top with a suggested to-do that t adds, so you can read this and let it go.";
     pub const LANDS_HERE: &str = "Notifications from services and apps: builds, parcels, sign-in alerts, statements, reports and receipts.";
@@ -332,6 +333,7 @@ pub struct UpdatesCutData {
     pub title: String,
     pub previous_at: chrono::DateTime<chrono::Utc>,
     pub next_at: chrono::DateTime<chrono::Utc>,
+    /// "16:30", or "08:00 tomorrow" when the next digest is not today.
     pub next_label: String,
     /// Every cut of the day, from `notices.cuts`: ["08:00", "16:30"].
     pub cuts: Vec<String>,
@@ -341,7 +343,7 @@ pub struct UpdatesCutData {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UpdatesSinceData {
-    /// "arriving for 16:30".
+    /// "arriving for 16:30", or "arriving for 08:00 tomorrow".
     pub label: String,
     pub message_count: u32,
     pub source_count: u32,
@@ -374,14 +376,15 @@ pub struct UpdatesDigestData {
     /// "2 changed, 1 needs a look. 23 routine from 9 sources." Empty when
     /// the digest is.
     pub headline: String,
-    /// Messages in the digest that are shown.
+    /// Notices on the page. Hidden ones are in `hidden_line`.
     pub message_count: u32,
     pub source_count: u32,
     pub needs_a_look: Vec<UpdateLineData>,
     pub changed: Vec<UpdateLineData>,
     pub routine: Vec<UpdateLineData>,
     pub since: UpdatesSinceData,
-    /// "4 from muted sources, 2 from changes-only sources not shown."
+    /// "3 more notices are hidden: 1 from sources you muted; 2 out of date.
+    /// Letting go of the digest clears them too."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden_line: Option<String>,
     /// "3 expired since you last looked."
@@ -391,8 +394,8 @@ pub struct UpdatesDigestData {
     /// With `expired: true`: every expired update still in the mode.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expired: Vec<UpdateExpiredData>,
-    /// What letting go of this digest would do: "Let go of 31 updates from
-    /// 12 sources; 2 also in Todos stay there."
+    /// What letting go of this digest would do: "Let go of 31 notices from
+    /// 12 sources, and 3 hidden; 2 also in Todos stay there."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub let_go_line: Option<String>,
     /// Pass back to `LetGoDigest` so it acts only on what was shown.
@@ -411,11 +414,13 @@ pub struct UpdatesDigestData {
 pub struct UpdatesLetGoData {
     pub dry_run: bool,
     pub cut_at: chrono::DateTime<chrono::Utc>,
-    /// "Let go of 31 updates from 12 sources; 2 also in Todos stay there."
+    /// "Let go of 31 notices from 12 sources, and 3 hidden; 2 also in Todos
+    /// stay there."
     pub line: String,
+    /// Notices on the page: the count the digest gives.
     pub message_count: u32,
     pub source_count: u32,
-    /// Of those, hidden from the digest by tuning or past their window.
+    /// Hidden notices this clears as well, on top of `message_count`.
     pub hidden_count: u32,
     /// Threads Todos also holds: they stay in the inbox.
     pub in_todo_count: u32,

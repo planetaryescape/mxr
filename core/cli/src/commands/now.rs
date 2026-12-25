@@ -264,7 +264,7 @@ fn table(now: &NowData, marks: &AccountMarks) -> String {
         }
     }
     if let Some(card) = &now.updates {
-        let title = format!("UPDATES  {} digest", card.cut_label);
+        let title = format!("NOTICES  {} digest", card.cut_label);
         section_title(&mut out, &title, card.more_line.as_deref());
         let _ = writeln!(out, "  {}", terminal_text(&card.headline));
         for line in &card.lines {

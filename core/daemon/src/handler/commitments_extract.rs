@@ -67,7 +67,7 @@ pub(crate) async fn extract_and_store(
                 "You extract concrete future-tense commitments the SENDER is making. \
                  Output STRICT JSON with the schema: \
                  {\"commitments\": [{\"who_owes\": str, \"what\": str, \
-                 \"due\": str|null, \"direction\": \"yours\"|\"theirs\"}]}\n\n\
+                 \"due\": str|null, \"direction\": \"yours\"}]}\n\n\
                  Rules: \"what\" must name a concrete deliverable (skip vague items \
                  like \"think about it\"). \"who_owes\" is the sender's email. \
                  \"due\" is the words in the draft that say when, copied exactly \
@@ -104,10 +104,9 @@ pub(crate) async fn extract_and_store(
         if what.is_empty() {
             continue;
         }
-        let direction = match entry.direction.as_deref() {
-            Some("theirs") => CommitmentDirection::Theirs,
-            _ => CommitmentDirection::Yours,
-        };
+        if entry.direction.as_deref() == Some("theirs") {
+            continue;
+        }
         let by_when = match entry.due.as_deref() {
             Some(due) => due_words_in_zone(state, &cleaned, due, Some(now), None)
                 .map_err(|e| e.to_string())?
@@ -119,7 +118,7 @@ pub(crate) async fn extract_and_store(
             draft_id: draft.id.clone(),
             account_id: draft.account_id.clone(),
             email: primary_recipient.clone(),
-            direction,
+            direction: CommitmentDirection::Yours,
             who_owes: if entry.who_owes.trim().is_empty() {
                 primary_recipient.clone()
             } else {
@@ -425,7 +424,8 @@ mod tests {
     #[tokio::test]
     async fn promotion_after_send_writes_exactly_one_contact_commitment_row() {
         let body = r#"{"commitments":[
-            {"who_owes":"me@example.com","what":"send the deck","due":null,"direction":"yours"}
+            {"who_owes":"me@example.com","what":"send the deck","due":null,"direction":"yours"},
+            {"who_owes":"alice@example.com","what":"is the deck ready?","due":null,"direction":"theirs"}
         ]}"#;
         let (state, account_id, _) = fixture(body).await;
         let draft = draft_with_body(&account_id, "I'll send the deck Friday.");

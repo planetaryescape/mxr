@@ -350,6 +350,38 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
             (messages[0].thread_id.clone(), messages[0].id.clone()),
         ]
     );
+    sqlx::query(
+        "INSERT INTO todos (id, account_id, source_message_id, kind, verb, title, state, origin, reason, rules_version, dedup_key, created_at, updated_at)
+         VALUES ('t1', ?1, ?2, 'bill', 'pay', 'Pay council tax', 'open', 'rule', 'due', 1, 'k1', 1, 1)",
+    )
+    .bind(account.id.as_str())
+    .bind(messages[4].id.as_str())
+    .execute(store.writer())
+    .await
+    .unwrap();
+    for (state, expected) in [
+        ("open", vec![messages[0].id.clone()]),
+        ("done", vec![messages[0].id.clone()]),
+        ("dismissed", vec![messages[0].id.clone()]),
+        (
+            "expired",
+            vec![messages[4].id.clone(), messages[0].id.clone()],
+        ),
+    ] {
+        sqlx::query("UPDATE todos SET state = ?1 WHERE id = 't1'")
+            .bind(state)
+            .execute(store.writer())
+            .await
+            .unwrap();
+        let offered: Vec<_> = store
+            .uncertain_asks(Some(&account.id))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(_, _, ask)| ask.message_id)
+            .collect();
+        assert_eq!(offered, expected, "{state}");
+    }
     assert!(store
         .uncertain_asks(Some(&AccountId::new()))
         .await

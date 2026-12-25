@@ -45,7 +45,7 @@ why below.
 |---|---|---|---|---|
 | Now | At most ten items in four fixed sections | Act in the item's mode | Opened first, each session | "Clear. The next to-do surfaces Mon 09:00." |
 | Messages | A person, with their topics (threads) inside | Reply, got it, done here | On arrival, two or three visits a day | "Nobody is waiting on you." |
-| Todos (`todo`) | An instruction (verb + object) on a runway to its act-by date | Do it (one labelled button), tick off | Once a morning, a weekly look ahead on Mondays | "Nothing needs you. Next: renew car insurance shows up Mon 19 Oct." |
+| Todos (`todo`) | An instruction (verb + object) on a runway to its act-by date | Do it (one labelled button), tick off | Once a morning, a weekly look ahead on Mondays | "Nothing needs you. Next: renew car insurance shows up Mon 19 Oct." While older to-dos or possible emails wait: "Nothing is due now. 4 older to-dos and 9 emails might need you." |
 | Notices (`updates`) | A source line in a briefing; a tracker for things with state | Let go of the digest | Two fixed cuts a day (08:00, 16:30) | "Nothing new since 08:00. Next digest at 16:30." |
 | Newsletters (`reading`) | A readable item (an issue, or each link in a digest) | Read, later, let go | When the user chooses; no notifications | "Nothing new since Tuesday. Later has 4 things saved." |
 | Records (`archive`) | A record (receipt, order, booking, invoice, trip) | Ask, copy, open the document | On demand, plus "coming up" when a record's date nears | None: records stay |
@@ -520,8 +520,8 @@ moved. Mail you never opened isn't checked."
 
 ### Clear means accounted for, not seen
 
-When Now is clear, the line merges into the end state: "Clear. All 50
-emails since 08:12 are accounted for." It never says "you've seen
+When Now is clear, the line merges into the end state: "All 50 emails
+since 08:12 are accounted for." It never says "you've seen
 everything": the 31 Reading emails were sorted, not read.
 
 ### Copy
@@ -532,7 +532,7 @@ everything": the 31 Reading emails were sorted, not read.
 | Nothing new | "Nothing new since 08:12. Latest mail 2h ago." |
 | Still sorting | "2 still sorting." |
 | Not summing | "1 not placed. Open it." |
-| Clear | "Clear. All 50 emails since 08:12 are accounted for." |
+| Clear | "All 50 emails since 08:12 are accounted for." |
 | Never-bury, in `?` | "People you've written to always reach Messages. Sign-in alerts and failed payments always reach Now. Anything with a due date reaches To do." |
 | Inbox chip | "Reading · has List-Unsubscribe" |
 | Not sure | "Not sure: Maya Ortiz copied you on "Q4 plan". Updates for now." |
@@ -870,7 +870,7 @@ this), `signal` (`routine`, `changed`, `new_source`, `anomaly`,
 
 ```text
 + Updates ----------------------------------------------------------------------------+
-| This morning's digest · 08:00 · 31 updates from 12 sources    [Let go of all  A]    |
+| This morning's digest · 08:00 · 31 notices from 12 sources    [Let go of all  A]    |
 | NEEDS A LOOK                                                                        |
 | ! Google        New sign-in from Chrome on Windows, Lisbon, 06:12   already in To do |
 | ! Stripe        Payout of R 4,210.00 failed: bank declined          [This needs me t]|
@@ -895,8 +895,10 @@ reads bright and semibold; opening or peeking calms it to `--text-2` without
 letting it go. New content makes it unseen again. Google's SRE book is the
 model: only actionable
 alerts may interrupt, the rest belongs on a dashboard that shows state. `A`
-lets go of the cut with a dry-run preview ("Let go of 31 updates from 12
-sources; 2 also in To do stay there"), `e` lets go of one source (it asks
+lets go of the cut with a dry-run preview ("Let go of 31 notices from 12
+sources, and 3 hidden; 2 also in Todos stay there."). The page and the preview
+count the same notices, and the page says how many more are hidden and why.
+`e` lets go of one source (it asks
 first only above 20 emails, D195), `t` hands
 to To do, `K` tunes a source (mute, changes only, breakthrough, never
 summarise).
@@ -1098,7 +1100,7 @@ model that may only choose among strings that appear verbatim.
 |          |  Booking ref  K7QX2M                                [y] copy     |
 |          |  TAP Air Portugal · LHR -> LIS · Thu 12 Jun 2025 07:40           |
 |          |  Part of trip "Lisbon, June 2025" (flight, hotel, 2 tickets)     |
-|          |  from schema.org markup · checked     [↵] e-ticket.pdf  [o] email|
+|          |  from data in the email · checked     [↵] e-ticket.pdf  [o] email|
 |          |  Kind: All  Receipts  Orders  Trips  Bills  Documents   [g f]    |
 |          |  2025 · MARCH                                      3 · £1,412.40 |
 |          |  03 Mar  Dell           XPS 14 laptop     £1,249.00  402-118  PDF|
@@ -1269,7 +1271,7 @@ test checks it). A hint shared by two modes has one id and one seen state.
 | Id | Mode | Anchored to | Hint |
 |---|---|---|---|
 | `now.from_mode` | Now | The first row (its reason shows in the status bar) | "Each row comes from a mode; Enter opens it there." |
-| `done_here` | Now, Messages | The toast after the first `e` on a conversation (TUI: the status line) | "Done here (e) only clears this mode; it stays in To do until done there." |
+| `done_here` | Now, Messages | The toast after the first `e` on a conversation (TUI: the status line) | "Done here (e) clears it from this page. If it also has a to-do, that stays in Todos." |
 | `updates.let_go` | Now, Updates | The first "Let go of this digest" button; in the TUI, the Updates card row on Now and the first line in Updates | "A lets go of this digest only; new mail arrives in the next one." |
 | `updates.suggestion` | Updates | The first suggested to-do in Needs a look | "Nothing becomes a to-do on its own; t adds this one to To do." |
 | `updates.source` | Updates | The first source line | "e lets go of this source only; the rest of the digest stays." |
@@ -1331,7 +1333,9 @@ and its key line is no longer shown on its own.
   confirm something, it shows up here as one line: what to do and when to
   act. Press `t` on any email to add one yourself."
 - Clear for now: "Nothing needs you. Next: renew car insurance shows up Mon
-  19 Oct."
+  19 Oct." Never said while older to-dos, possible emails or undated to-dos
+  wait. Then: "Nothing is due now. 4 older to-dos and 9 emails might need
+  you. 2 to-dos have no date."
 - Card: "Each row is one thing to do, written as what to do, not the
   email's subject. Act by the first date; e ticks it off, Space peeks at
   why it is here and o opens the email it came from."
@@ -1385,8 +1389,8 @@ and its key line is no longer shown on its own.
   toast always says which one happened."
   Keys: `/` ask · `y` copy reference · `Enter` open document · `o` the
   email
-- Why line: "Here because: order confirmation with schema.org markup
-  (checked). Return window closes Fri 12."
+- Why line: "Here because: order confirmation. Still to check: Return by.
+  Return window closes Fri 12."
 - Shipped with two revisions (phase 6): the clear state is "Records stay.
   Ask for one, or browse by month." because the guide table needs a line,
   and the add-one line is "Press `T` on any email and pick Archive to file
@@ -1412,7 +1416,7 @@ This builds on "The first run classifies newest first" and adds no step.
    Your last two weeks, sorted
    Messages   14 people, 3 waiting on you        People you talk with
    To do       6 things, 2 to act on this week   What email asked you to do
-   Updates    31 updates from 12 sources         Notifications, twice a day
+   Updates    31 notices from 12 sources         Notifications, twice a day
    Reading     9 issues from 7 newsletters       Newsletters, when you like
    Archive   412 records                         Receipts, orders, bookings
    Already over, so not shown: 50 past invites, 63 quiet parcels.
@@ -1420,8 +1424,8 @@ This builds on "The first run classifies newest first" and adds no step.
    ```
 
    Enter on a row opens that mode, where its hints wait for first need. The
-   catch-up card follows ("Catch up: 12 things from the last two weeks
-   might still need you"), and keeping or letting go of each row teaches
+   catch-up card follows ("12 older to-dos from the last two weeks
+   might need you."), and keeping or letting go of each row teaches
    the two verbs every mode shares. The one question the first run asks,
    the catch-up window (D117), sits on this card with 14 days filled in.
 3. The card closes on `e` and never returns; `mxr modes first-run
@@ -1713,8 +1717,8 @@ same set in JSON.
    apply windows on backfill pages as well.
 4. **One bounded catch-up for the undated residue.** Open-ended items
    (undated to-dos and promises, owed replies) whose evidence is from the
-   last 14 days form one batch, shown once on Now and in To do: "Catch up:
-   12 things from the last two weeks might still need you." Each row is
+   last 14 days form one batch, shown once on Now and in To do: "12
+   older to-dos from the last two weeks might need you." Each row is
    kept or let go with one key; "let go of all" previews first and the
    preview equals the commit, with undo (`SetCatchUp { dry_run }`, `mxr
    modes catch-up --dry-run`). It shows at most 25 rows, by act-by, then

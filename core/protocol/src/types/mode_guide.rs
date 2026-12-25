@@ -205,7 +205,7 @@ pub const fn done_here_hint(action: &'static str) -> HintCopy {
     HintCopy {
         id: "done_here",
         anchor: "The toast after the first e (done here) on a conversation",
-        text: "Done here ({key}) only clears this mode; it stays in Todos until done there.",
+        text: "Done here ({key}) clears it from this page. If it also has a to-do, that stays in Todos.",
         key: (action, "done here"),
     }
 }
@@ -285,7 +285,7 @@ pub const NOW_GUIDE: ModeGuideCopy = ModeGuideCopy {
     never_had_any: now_copy::NEVER_HAD_ANY,
     add_one: "",
     clear_for_now: now_copy::CLEAR,
-    lands_here: "People waiting on you, things due soon, the latest updates and, after 17:00, one thing to read.",
+    lands_here: "People waiting on you, things due soon, the latest notices and, after 17:00, one thing to read.",
     about: now_copy::ABOUT,
     why_template: "Here because: {evidence}.",
     keys: NOW_KEYS,

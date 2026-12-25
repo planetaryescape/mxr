@@ -114,7 +114,7 @@ Waiting on and New from people lanes. See the
 one conversation at a time: the desk's You owe lane, then the reply-later
 queue. It shows why the conversation is here and its newest message from
 them. `r` writes the reply in `$EDITOR`, and Send in the review moves on to
-the next one; `j` skips, `e` is Done, `b` is Not now and `d` drafts in your
+the next one; `n` skips, `e` is Done, `b` is Not now and `d` drafts in your
 voice; sending with a reminder is in the palette. `Esc` or `q` goes back to where you
 opened it ([Reply to everyone you owe](/guides/focus-and-reply/#in-the-tui)).
 The keys are in the [keybindings reference](/reference/keybindings/#focus--reply).
@@ -161,7 +161,7 @@ Records (`ge`) is a list of records: receipts, orders, bookings, bills and
 documents, one row per record ([Records](/guides/records/)). The answer box
 sits at the top; `/` focuses it and `Enter` asks, and the answer card shows
 the field, where it came from and whether it is checked. Below it are the
-"Coming up" lines and the ledger by month, each month with its count and
+"Coming up" lines, "Recent changes" and the ledger by month, each month with its count and
 totals; `·?` marks an amount nobody has confirmed. `Enter` on a row opens
 the record's document, and the record card shows every field with its
 source. `?` explains the mode; the first time the cursor reaches the first

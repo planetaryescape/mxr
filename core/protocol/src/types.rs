@@ -6855,6 +6855,15 @@ pub enum DaemonEvent {
         #[serde(default)]
         total: usize,
     },
+    /// Unread mail that is from a person or became a to-do, sent once each
+    /// email has been sorted. `NewMessages` comes first and names everything
+    /// that arrived; a client that notifies only for people and to-dos
+    /// listens to this one instead.
+    PeopleAndTodosArrived {
+        account_id: AccountId,
+        /// Newest first, at most 50.
+        items: Vec<ArrivalItemData>,
+    },
     MessageUnsnoozed {
         message_id: MessageId,
     },
@@ -6988,6 +6997,7 @@ impl DaemonEvent {
             Self::SyncCompleted { .. }
             | Self::SyncError { .. }
             | Self::NewMessages { .. }
+            | Self::PeopleAndTodosArrived { .. }
             | Self::MessageUnsnoozed { .. }
             | Self::ReminderTriggered { .. }
             | Self::LabelCountsUpdated { .. }

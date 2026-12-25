@@ -31,7 +31,7 @@ impl FieldSource {
 
     pub fn describe(self) -> &'static str {
         match self {
-            Self::Schema => "schema.org markup in the email",
+            Self::Schema => "data the sender put in the email",
             Self::Ics => "the calendar invite",
             Self::Attachment => "an attachment in the email",
             Self::Rule => "a pattern in the email",

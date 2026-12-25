@@ -65,7 +65,7 @@ fn shift_e_lets_go_of_the_digest_only_after_the_preview_and_commits_that_selecti
     app.show_updates_let_go_preview(None, preview.clone());
     let rendered = render_to_string(100, 30, |frame| app.draw(frame));
     assert!(rendered.contains("Let go of this digest"), "{rendered}");
-    assert!(rendered.contains("Let go of 2 updates"), "{rendered}");
+    assert!(rendered.contains("Let go of 2 notices"), "{rendered}");
     press(&mut app, KeyCode::Enter);
     assert!(matches!(
         queued(&app).as_slice(),

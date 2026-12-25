@@ -1,6 +1,8 @@
 pub(crate) use super::todo_timing::pass_config;
 use super::todo_timing::{resolve_phrase, retime_record};
-use super::todo_view::{already_over_label, bands, empty_state, headline, start_of_week, to_data};
+use super::todo_view::{
+    already_over_label, bands, empty_state, headline, older_label, start_of_week, to_data, Waiting,
+};
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
 use chrono::{DateTime, Duration, Local, Utc};
@@ -330,12 +332,7 @@ pub(super) async fn runway_at(
             .await?
             == 0;
     let bands = bands(records, now, &Local);
-    let headline = headline(bands.now.len(), bands.first_now.as_ref(), now, &Local);
-    let empty_state = bands
-        .now
-        .is_empty()
-        .then(|| empty_state(never_had_any, bands.next_surface.as_ref()));
-    let might_need_you = state
+    let might_need_you: Vec<mxr_protocol::TodoUncertainData> = state
         .store
         .uncertain_asks(account_id)
         .await?
@@ -348,6 +345,22 @@ pub(super) async fn runway_at(
             },
         )
         .collect();
+    let waiting = Waiting {
+        older: usize::try_from(catchup_count).unwrap_or(usize::MAX),
+        possible: might_need_you.len(),
+        undated: bands.whenever.len(),
+    };
+    let headline = headline(
+        bands.now.len(),
+        bands.first_now.as_ref(),
+        waiting,
+        now,
+        &Local,
+    );
+    let empty_state = bands
+        .now
+        .is_empty()
+        .then(|| empty_state(never_had_any, waiting, bands.next_surface.as_ref()));
     let mut runway = TodoRunwayData {
         might_need_you,
         generated_at: now,
@@ -482,9 +495,8 @@ pub(super) async fn get_catchup(state: &AppState, account_id: Option<&AccountId>
         format!("the last {window_days} days")
     };
     let title = match todos.len() {
-        0 => "Nothing to catch up on.".to_string(),
-        1 => format!("Catch up: 1 thing from {span} might still need you."),
-        n => format!("Catch up: {n} things from {span} might still need you."),
+        0 => "No older to-dos left to check.".to_string(),
+        n => format!("{} from {span} might need you.", older_label(n)),
     };
     Ok(ResponseData::TodoCatchup {
         catchup: TodoCatchupData {

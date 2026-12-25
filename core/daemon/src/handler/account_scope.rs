@@ -1490,7 +1490,8 @@ pub(crate) async fn scope_event(
                 envelopes: kept,
             })
         }
-        DaemonEvent::ImportantBreakthrough { ref account_id, .. } => {
+        DaemonEvent::ImportantBreakthrough { ref account_id, .. }
+        | DaemonEvent::PeopleAndTodosArrived { ref account_id, .. } => {
             let allowed = account_id_allowed(state, profile, account_id).await?;
             keep_if(allowed, event)
         }

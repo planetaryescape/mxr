@@ -86,6 +86,7 @@ public struct MxrLiveEvent: Codable, Sendable, Equatable {
             "SyncCompleted",
             "SyncError",
             "NewMessages",
+            "PeopleAndTodosArrived",
             "MessageUnsnoozed",
             "ImportantBreakthrough",
             "ReminderTriggered",

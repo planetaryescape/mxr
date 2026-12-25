@@ -878,7 +878,7 @@ const ML_DEFAULTS: &[(&str, &str)] = &[
     ("s", "star"),
     ("I", "mark_read"),
     ("U", "mark_unread"),
-    ("l", "apply_label"),
+    ("T", "apply_label"),
     ("v", "move_to_label"),
     ("x", "toggle_select"),
     ("*a", "pattern_select_all"),

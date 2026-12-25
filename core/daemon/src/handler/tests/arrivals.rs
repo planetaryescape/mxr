@@ -604,7 +604,7 @@ async fn the_line_sums_with_spam_aspects_and_mail_archived_after_it_arrived() {
         after.clear_line.as_deref(),
         Some(
             format!(
-                "Clear. All 4 emails since {} are accounted for.",
+                "All 4 emails since {} are accounted for.",
                 after.since_label
             )
             .as_str()
@@ -1508,4 +1508,46 @@ async fn deleting_the_last_thread_message_during_classification_is_pending_not_a
         .await
         .unwrap()
         .is_empty());
+}
+
+#[tokio::test]
+async fn people_and_todos_are_announced_once_and_a_newsletter_is_not() {
+    let fx = Fixture::new().await;
+    let mut events = fx.state.event_tx.subscribe();
+    let person = inbound(&fx, "maya@team.example", false).await;
+    let newsletter = inbound(&fx, "news@letters.example", true).await;
+    let old = mail(
+        &fx,
+        &ThreadId::new(),
+        "sam@team.example",
+        &[ME],
+        &[],
+        false,
+        Duration::days(3),
+    )
+    .await;
+
+    for _ in 0..2 {
+        crate::handler::arrivals::place_pending(&fx.state, &fx.account)
+            .await
+            .unwrap();
+        line(&fx).await;
+    }
+
+    let mut announced = Vec::new();
+    while let Ok(message) = events.try_recv() {
+        if let mxr_protocol::IpcPayload::Event(mxr_protocol::DaemonEvent::PeopleAndTodosArrived {
+            items,
+            ..
+        }) = message.payload
+        {
+            announced.extend(items.into_iter().map(|item| item.message_id));
+        }
+    }
+    assert_eq!(announced, vec![person.id.clone()]);
+    assert_eq!(
+        chip(&fx, &newsletter.id).await.0,
+        ArrivalBucketData::Reading
+    );
+    assert_eq!(chip(&fx, &old.id).await.0, ArrivalBucketData::Messages);
 }

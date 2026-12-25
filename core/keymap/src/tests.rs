@@ -27,6 +27,40 @@ fn the_clients_use_the_same_keys() {
 }
 
 #[test]
+fn h_j_k_l_only_do_what_the_arrow_beside_them_does() {
+    const PAIRS: [(&str, &str); 4] = [
+        ("h", "ArrowLeft"),
+        ("j", "ArrowDown"),
+        ("k", "ArrowUp"),
+        ("l", "ArrowRight"),
+    ];
+    let mut labels: BTreeMap<(String, String), &str> = BTreeMap::new();
+    for action in &defaults().actions {
+        for scope in &action.scopes {
+            for key in action.keys.iter().chain(&action.mac_keys) {
+                labels.insert((format!("web {scope}"), key.clone()), &action.label);
+            }
+        }
+        for binding in &action.tui {
+            for context in binding.contexts.iter() {
+                for key in &binding.keys {
+                    labels.insert((format!("tui {context}"), key.clone()), &action.label);
+                }
+            }
+        }
+    }
+    let other_jobs: Vec<String> = labels
+        .iter()
+        .filter_map(|((place, key), label)| {
+            let (_, arrow) = PAIRS.iter().find(|(letter, _)| letter == key)?;
+            let navigates = labels.get(&(place.clone(), (*arrow).to_string())) == Some(label);
+            (!navigates).then(|| format!("{place} `{key}`: {label}"))
+        })
+        .collect();
+    assert_eq!(other_jobs, Vec::<String>::new());
+}
+
+#[test]
 fn the_tui_keys_are_what_its_dispatcher_does() {
     let probed: BTreeMap<String, BTreeMap<String, String>> = serde_json::from_str(
         &std::fs::read_to_string(repo_file("docs/reference/tui-keymap.json"))

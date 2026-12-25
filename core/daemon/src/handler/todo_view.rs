@@ -1,4 +1,7 @@
+use super::HandlerError;
+use crate::state::AppState;
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone, Utc};
+use mxr_core::id::AccountId;
 use mxr_protocol::{
     todo_copy, TodoActionData, TodoActionKindData, TodoAmountData, TodoData, TodoFieldData,
     TodoLooksDoneData, TodoNextData, TodoStateData, TodoWeekData,
@@ -363,6 +366,7 @@ pub(super) fn start_of_week<Tz: TimeZone>(now: DateTime<Utc>, tz: &Tz) -> DateTi
 pub(super) fn headline<Tz: TimeZone>(
     count: usize,
     first: Option<&TodoRecord>,
+    waiting: Waiting,
     now: DateTime<Utc>,
     tz: &Tz,
 ) -> String
@@ -377,25 +381,93 @@ where
         .filter(|at| *at > now)
         .map(|at| at.with_timezone(tz).format(", act by %a").to_string())
         .unwrap_or_default();
-    if count == 1 {
+    let lead = if count == 1 {
         format!("1 thing needs you. {}{act_by}.", first.title)
     } else {
         format!("{count} things need you. {} first{act_by}.", first.title)
+    };
+    match waiting.phrase() {
+        Some(phrase) => format!("{lead} {phrase} might need you too."),
+        None => lead,
     }
 }
 
-pub(super) fn empty_state(never_had_any: bool, next: Option<&TodoNextData>) -> String {
-    if never_had_any {
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Waiting {
+    pub older: usize,
+    pub possible: usize,
+    pub undated: usize,
+}
+
+impl Waiting {
+    pub(super) async fn load(
+        state: &AppState,
+        account_id: Option<&AccountId>,
+        undated: usize,
+    ) -> Result<Self, HandlerError> {
+        let (older, possible) = tokio::try_join!(
+            state.store.count_catchup_todos(account_id),
+            state.store.uncertain_asks(account_id),
+        )?;
+        Ok(Self {
+            older: usize::try_from(older).unwrap_or(usize::MAX),
+            possible: possible.len(),
+            undated,
+        })
+    }
+
+    fn phrase(self) -> Option<String> {
+        let older = (self.older > 0).then(|| older_label(self.older));
+        let possible = match self.possible {
+            0 => None,
+            1 => Some("1 email".to_string()),
+            n => Some(format!("{n} emails")),
+        };
+        match (older, possible) {
+            (Some(older), Some(possible)) => Some(format!("{older} and {possible}")),
+            (older, possible) => older.or(possible),
+        }
+    }
+
+    pub(super) fn line(self) -> Option<String> {
+        let undated = match self.undated {
+            0 => None,
+            1 => Some("1 to-do has no date.".to_string()),
+            n => Some(format!("{n} to-dos have no date.")),
+        };
+        let waiting = self
+            .phrase()
+            .map(|phrase| format!("{phrase} might need you."));
+        let parts: Vec<String> = waiting.into_iter().chain(undated).collect();
+        (!parts.is_empty()).then(|| format!("{} {}", todo_copy::NOTHING_DUE, parts.join(" ")))
+    }
+}
+
+pub(super) fn older_label(count: usize) -> String {
+    if count == 1 {
+        "1 older to-do".to_string()
+    } else {
+        format!("{count} older to-dos")
+    }
+}
+
+pub(super) fn empty_state(
+    never_had_any: bool,
+    waiting: Waiting,
+    next: Option<&TodoNextData>,
+) -> String {
+    let line = waiting.line();
+    if never_had_any && line.is_none() {
         return todo_copy::NEVER_HAD_ANY.to_string();
     }
+    let lead = line.unwrap_or_else(|| todo_copy::CLEAR_FOR_NOW.to_string());
     match next {
         Some(next) => format!(
-            "{} Next: {} shows up {}.",
-            todo_copy::CLEAR_FOR_NOW,
+            "{lead} Next: {} shows up {}.",
             mxr_todo::text::lower_first(&next.title),
             next.label
         ),
-        None => todo_copy::CLEAR_FOR_NOW.to_string(),
+        None => lead,
     }
 }
 
@@ -430,6 +502,39 @@ mod tests {
             .single()
             .expect("valid time")
             .with_timezone(&Utc)
+    }
+
+    #[test]
+    fn nothing_needs_you_is_said_only_when_no_group_is_waiting() {
+        let waiting = |older, possible, undated| Waiting {
+            older,
+            possible,
+            undated,
+        };
+        let said = |waiting| empty_state(false, waiting, None);
+        assert_eq!(said(waiting(0, 0, 0)), "Nothing needs you.");
+        assert_eq!(
+            said(waiting(4, 9, 2)),
+            "Nothing is due now. 4 older to-dos and 9 emails might need you. 2 to-dos have no date."
+        );
+        assert_eq!(
+            said(waiting(1, 0, 0)),
+            "Nothing is due now. 1 older to-do might need you."
+        );
+        assert_eq!(
+            said(waiting(0, 0, 1)),
+            "Nothing is due now. 1 to-do has no date."
+        );
+        assert_eq!(
+            headline(
+                1,
+                Some(&record("a", "pay")),
+                waiting(0, 1, 0),
+                at(9, 28, 8),
+                &London
+            ),
+            "1 thing needs you. Pay council tax. 1 email might need you too."
+        );
     }
 
     fn record(id: &str, kind: &str) -> TodoRecord {

@@ -139,7 +139,7 @@ first, so checking that nothing went missing is one click from the claim.
 When Now has nothing waiting, the line becomes the end state:
 
 ```text
-Clear. All 50 emails since 08:12 are accounted for.
+All 50 emails since 08:12 are accounted for.
 ```
 
 "Accounted for" means every email went somewhere; it never claims you read
@@ -275,7 +275,7 @@ mxr modes done --mode notices --sender notifications@github.com --account ACCOUN
 ```
 
 `E` on the Notices card previews what letting go of the digest does ("Let go
-of 11 updates from 4 sources; 1 also in Todos stays there.") and lets go of
+of 11 notices from 4 sources; 1 also in Todos stays there.") and lets go of
 exactly that set when you confirm. See
 [Notices](/guides/notices/#let-go-of-the-digest-in-one-key).
 

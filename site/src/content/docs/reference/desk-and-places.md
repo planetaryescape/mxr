@@ -231,7 +231,7 @@ can still go to Messages. An automatic reply and a mailing list from outside
 your organisation never do.
 
 When no place is clearly ahead, mxr still picks one, marks the message
-**Not sure** and gives the reason "No rule decided". `rule` is then
+**Not sure** and gives the reason "I couldn't tell if this needs you". `rule` is then
 `fallback`. `mxr why MESSAGE_ID` prints the place, the rule and the reason.
 
 ### A message can be in two places

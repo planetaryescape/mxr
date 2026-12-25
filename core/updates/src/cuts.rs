@@ -157,6 +157,22 @@ where
     at.with_timezone(tz).format("%H:%M").to_string()
 }
 
+pub fn day_time_label<Tz: TimeZone>(at: DateTime<Utc>, now: DateTime<Utc>, tz: &Tz) -> String
+where
+    Tz::Offset: std::fmt::Display,
+{
+    let time = time_label(at, tz);
+    let day = at.with_timezone(tz).date_naive();
+    let today = now.with_timezone(tz).date_naive();
+    match (day - today).num_days() {
+        0 => time,
+        1 => format!("{time} tomorrow"),
+        -1 => format!("{time} yesterday"),
+        2..=6 | -6..=-2 => format!("{time} on {}", day.format("%A")),
+        _ => format!("{time} on {}", day.format("%-d %B")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,6 +185,17 @@ mod tests {
     fn at(day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 10, day, hour, minute, 0)
             .unwrap()
+    }
+
+    #[test]
+    fn a_digest_time_names_its_day_unless_it_is_today() {
+        let tz = utc();
+        let now = at(14, 23, 20);
+        assert_eq!(day_time_label(at(14, 23, 15), now, &tz), "23:15");
+        assert_eq!(day_time_label(at(15, 23, 15), now, &tz), "23:15 tomorrow");
+        assert_eq!(day_time_label(at(13, 23, 15), now, &tz), "23:15 yesterday");
+        assert_eq!(day_time_label(at(12, 8, 0), now, &tz), "08:00 on Monday");
+        assert_eq!(day_time_label(at(1, 8, 0), now, &tz), "08:00 on 1 October");
     }
 
     #[test]

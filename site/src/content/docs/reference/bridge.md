@@ -812,7 +812,8 @@ and you'll receive a JSON event per daemon update. The TypeScript shapes are in
 `sdks/typescript/src/events.ts` (`DaemonEvent`) and `sdks/typescript/src/generated.ts`. Common ones:
 
 - `ImportantBreakthrough` — a recent unread email broke through the cross-mode importance watch (`account_id`, `message_id`, `thread_id`, `sender_name`, `sender_email`, `subject`, `level`, `reason`)
-- `NewMessages` — new mail synced into an account
+- `NewMessages` — new mail synced into an account, before it is sorted
+- `PeopleAndTodosArrived` — unread mail from the last 24 hours that is from a person or became a to-do, sent once it is sorted (`account_id`, `items`); listen to this one to notify only for people and to-dos
 - `SyncCompleted` / `SyncError` — an account sync finished or failed
 - `ModesChanged` — mode views or breakthroughs changed and should refresh
 - `OperationStarted` / `OperationProgress` / `OperationCompleted` / `OperationFailed` / `OperationCancelled` — background operation lifecycle updates

@@ -545,3 +545,26 @@ test("Done on the lit row with nothing open moves the light to the next person",
   expect(router.state.location.search).not.toHaveProperty("person");
   await act(async () => answer.resolve({ items: [] }));
 });
+
+test("Done works in a conversation opened from a link while the people list is still loading", async () => {
+  const a = row("person:a", [topic("a-live")]);
+  const people = deferred<FixtureReply>();
+  const posts: string[][] = [];
+  cachePage(a, "a-live", "a-live");
+  http.send.mockImplementation(async (path, options) => {
+    if (path.endsWith("/messages/done")) {
+      posts.push(options?.body?.thread_ids ?? []);
+      return { items: [] };
+    }
+    if (path.includes("/people/page")) return { page: personPage(a, "a-live") };
+    return people.promise;
+  });
+  const router = await mountMessages("/messages?turn=mine&person=person%3Aa&topic=a-live");
+  await screen.findByText("a-live");
+
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+
+  await waitFor(() => expect(posts).toEqual([["a-live"]]));
+  await waitFor(() => expect(router.state.location.search).not.toHaveProperty("person"));
+  await act(async () => people.resolve({ messages: listOf() }));
+});

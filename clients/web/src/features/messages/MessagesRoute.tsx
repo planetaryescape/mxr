@@ -274,7 +274,8 @@ function MessagesBody({
     () => (settled.size === 0 ? hiddenDone : new Set([...hiddenDone, ...settled])),
     [hiddenDone, settled],
   );
-  const stillOpen = useMemo(() => openThreads(selected, excludedDone), [selected, excludedDone]);
+  const openedRow = selected ?? (page?.row.id === selectedId ? page?.row : undefined);
+  const stillOpen = useMemo(() => openThreads(openedRow, excludedDone), [openedRow, excludedDone]);
   const left = useMemo(
     () => (page ? topicsLeft(page.topics, stillOpen).length : 0),
     [stillOpen, page],

@@ -55,12 +55,12 @@ pub(super) async fn reindex_messages_in_search(
     let read: HashSet<_> = read.into_iter().collect();
     unrecorded.retain(|id| !read.contains(id));
     let done: Vec<_> = pending.into_iter().filter(|id| read.contains(id)).collect();
-    if let Err(error) = state.store.clear_search_reindex_pending(&done).await {
-        tracing::warn!(%error, "failed to clear reindexed messages from the pending list");
-    }
+    let cleared = state.store.clear_search_reindex_pending(&done).await;
 
     match first_error {
-        None => Ok(()),
+        None => cleared.map_err(|error| {
+            format!("failed to clear reindexed messages from the pending list: {error}")
+        }),
         Some(error) => {
             let count = skipped.len();
             mark_for_reindex(state, &mut unrecorded, skipped).await;
@@ -128,12 +128,12 @@ pub(crate) async fn drain_search_reindex_pending(state: &AppState) {
             Ok(pending) if pending.is_empty() => return,
             Ok(_) => {}
             Err(error) => {
-                tracing::warn!(%error, "startup: failed to list messages waiting for a search reindex");
+                tracing::warn!(%error, "failed to list messages waiting for a search reindex");
                 return;
             }
         }
         if let Err(error) = reindex_messages_in_search(state, &[]).await {
-            tracing::warn!(%error, "startup: search reindex of marked messages did not finish");
+            tracing::warn!(%error, "search reindex failed; the messages stay marked for the next one");
             return;
         }
     }

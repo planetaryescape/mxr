@@ -9,6 +9,7 @@ use std::collections::HashMap;
 #[derive(Default)]
 pub(super) struct Restored {
     pub restored: Vec<MessageId>,
+    pub moved_on_server: Vec<MessageId>,
     pub irreversible: u32,
     pub retryable: Vec<UndoEntrySnapshot>,
     pub last_error: Option<String>,
@@ -116,7 +117,10 @@ async fn move_back(
     outcome: &mut Restored,
 ) {
     match restore_snapshot(state, provider, guard, entry.kind, snapshot).await {
-        Ok(()) => outcome.restored.push(snapshot.message_id.clone()),
+        Ok(()) => {
+            outcome.restored.push(snapshot.message_id.clone());
+            outcome.moved_on_server.push(snapshot.message_id.clone());
+        }
         Err(SnapshotError::Irreversible(message)) => {
             outcome.irreversible += 1;
             outcome.last_error = Some(message);

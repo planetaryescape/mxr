@@ -1,5 +1,5 @@
 use super::provider_call::{is_gone, rate_limit_wait, PROVIDER_MUTATION_TIMEOUT};
-use super::search_reindex::reindex_messages_in_search;
+use super::search_reindex::{drain_search_reindex_pending, reindex_messages_in_search};
 use super::LabelRefs;
 use crate::state::AppState;
 use mxr_core::id::{AccountId, MessageId};
@@ -19,7 +19,10 @@ pub(crate) async fn run_loop(state: Arc<AppState>, mut shutdown_rx: watch::Recei
     let notify = state.provider_push_notify();
     let mut held_back: HashMap<AccountId, Instant> = HashMap::new();
     loop {
-        let retry = drain(&state, &mut held_back).await;
+        let (retry, ()) = tokio::join!(
+            drain(&state, &mut held_back),
+            drain_search_reindex_pending(&state),
+        );
         tokio::select! {
             () = notify.notified() => {}
             () = tokio::time::sleep(retry.unwrap_or_default()), if retry.is_some() => {}

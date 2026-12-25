@@ -245,6 +245,9 @@ local-first:
    digest. A failed change stays in the queue and is sent again after 30
    seconds, then less often, up to every 5 minutes. A rate limit holds that
    account for as long as the server asked.
+   The same loop updates the search index. The first commit marks each message
+   for it, so a crash loses no update. Search can show the old state for a
+   moment after the answer.
 
 The queue lives in `mutation_jobs` with kind `provider_push`, one row for each
 message. A later mode change to the same message merges into the waiting row.

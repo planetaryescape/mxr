@@ -133,6 +133,46 @@ async fn letting_go_of_a_digest_is_one_change_and_so_is_its_undo() {
     assert!(all_back(&fx, &notices).await);
 }
 
+async fn read_mail_in_search(fx: &Fixture) -> usize {
+    let search = Request::Search {
+        limit_from_config: false,
+        query: "is:read".into(),
+        limit: 10,
+        offset: 0,
+        account_id: None,
+        mode: None,
+        sort: None,
+        explain: false,
+    };
+    match request(fx, search).await {
+        ResponseData::SearchResults { results, .. } => results.len(),
+        other => panic!("expected search results, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn letting_go_and_its_undo_answer_before_search_catches_up() {
+    let fx = Fixture::new().await;
+    let notices = notices(&fx, 3).await;
+
+    let run = let_go_of_all(&fx).await;
+    assert_eq!(read_mail_in_search(&fx).await, 0);
+    crate::handler::drain_search_reindex_pending(&fx.state).await;
+    assert_eq!(read_mail_in_search(&fx).await, notices.len());
+
+    undo(&fx, &run).await;
+    assert_eq!(read_mail_in_search(&fx).await, notices.len());
+    crate::handler::drain_search_reindex_pending(&fx.state).await;
+    assert_eq!(read_mail_in_search(&fx).await, 0);
+    assert!(fx
+        .state
+        .store
+        .list_search_reindex_pending(10)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
 #[tokio::test]
 async fn the_mail_server_hears_about_every_message_once() {
     let fx = Fixture::new().await;

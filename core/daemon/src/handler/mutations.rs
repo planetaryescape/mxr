@@ -1776,7 +1776,7 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
                 irreversible += mail.irreversible;
                 last_error = mail.last_error.or(last_error);
                 retryable = mail.retryable;
-                reindex = mail.restored;
+                reindex = mail.moved_on_server;
             }
             Err(error) => {
                 return_undo_claim(state, &entry).await;
@@ -1822,10 +1822,12 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
         }
     }
 
-    log_non_fatal(
-        "undo: search reindex failed; the messages are marked for the next reindex",
-        reindex_messages_in_search(state, &reindex).await,
-    );
+    if !reindex.is_empty() {
+        log_non_fatal(
+            "undo: search reindex failed; the messages are marked for the next reindex",
+            reindex_messages_in_search(state, &reindex).await,
+        );
+    }
 
     if retryable.is_empty() {
         if restored == 0 {

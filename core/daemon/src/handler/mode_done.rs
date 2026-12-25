@@ -1,6 +1,6 @@
 use super::mode_rules::{due_detail, handoff_copy, provider_name, Handoff, StillIn};
 use super::modes::{mark_name, place_threads, threads_by_account, without_done, Placement};
-use super::mutations::{mutation_log_entry, reindex_messages_in_search, UNDO_WINDOW_SECS};
+use super::mutations::{mutation_log_entry, UNDO_WINDOW_SECS};
 use super::places::placed_inbox;
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
@@ -419,7 +419,7 @@ async fn run(state: &AppState, mut plans: Vec<Plan>) -> HandlerResult {
         .map(|(_, change, snapshot)| (change, snapshot))
         .unzip();
     let dismissed_threads = open.into_iter().cloned().collect();
-    let touched: Vec<MessageId> = messages.iter().map(|m| m.message_id.clone()).collect();
+    let archives = !messages.is_empty();
     let ticked_only = desk.clone();
     desk.mode_done = state.store.mode_done_priors(&keys).await?;
     let undo_with = |desk: DeskUndo, snapshots: Vec<UndoEntrySnapshot>| {
@@ -455,10 +455,7 @@ async fn run(state: &AppState, mut plans: Vec<Plan>) -> HandlerResult {
                 }
             }
         }
-    } else if !touched.is_empty() {
-        if let Err(error) = reindex_messages_in_search(state, &touched).await {
-            tracing::warn!(%error, "search reindex failed; the messages stay marked for the next one");
-        }
+    } else if archives {
         state.notify_provider_push();
     }
 

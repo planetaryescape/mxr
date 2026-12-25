@@ -15,8 +15,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  SCCACHE_GHA_ENABLED: "true"
-  RUSTC_WRAPPER: sccache
 
 jobs:
   plan:
@@ -71,9 +69,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - uses: mozilla-actions/sccache-action@v0.0.11
-      # No rust-cache: release runs on a new tag, so a tag-scoped cache (~1 GB)
-      # is never restored by future releases; sccache handles compile reuse.
+      # No rust-cache or sccache: a release runs on a new tag, so a later release
+      # can never restore what this one saves.
       - uses: taiki-e/install-action@nextest
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libdbus-1-dev pkg-config
       - name: Run release-blocking CLI tests
@@ -118,6 +115,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       CARGO_TARGET_DIR: target
+      RUSTC_WRAPPER: ${{ matrix.platform_family == 'macos' && 'sccache' || '' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.plan.outputs.build_matrix) }}
@@ -132,6 +130,7 @@ jobs:
       # scoped to the ref, so they never restore. On the self-hosted Mac runner,
       # ~/.npm is already warm on disk and saving it stalls for 20+ minutes.
       - uses: mozilla-actions/sccache-action@v0.0.11
+        if: matrix.platform_family == 'macos'
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -517,9 +516,6 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [plan, github-release]
     if: needs.plan.outputs.cli_changed == 'true' && needs.github-release.result == 'success'
-    env:
-      RUSTC_WRAPPER: ""
-      SCCACHE_GHA_ENABLED: "false"
     steps:
       - uses: actions/checkout@v7
         with:

@@ -630,7 +630,10 @@ async fn the_first_run_caps_the_catch_up_and_its_preview_equals_the_change() {
         .await
         .unwrap();
     if let Some(line) = &now_page.empty_state {
-        assert!(line.contains("25 older to-dos might need you."), "{line}");
+        assert!(
+            line.contains("25 older to-dos and 6 emails might need you."),
+            "{line}"
+        );
     }
 
     let preview = match request(

@@ -498,7 +498,7 @@ where
             selection.hidden,
             in_todo_count,
         ),
-        message_count: super::display_count::count(selection.shown_count),
+        message_count: super::display_count::count(selection.message_ids.len()),
         source_count: super::display_count::count(selection.source_count),
         hidden_count: super::display_count::count(selection.hidden),
         in_todo_count: super::display_count::count(in_todo_count),

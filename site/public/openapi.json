@@ -59722,7 +59722,7 @@
           "hidden_count": {
             "type": "integer",
             "format": "int32",
-            "description": "Hidden notices this clears as well, on top of `message_count`.",
+            "description": "Of `message_count`, those the page hides.",
             "minimum": 0
           },
           "in_todo_count": {
@@ -59745,7 +59745,7 @@
           "message_count": {
             "type": "integer",
             "format": "int32",
-            "description": "Notices on the page: the count the digest gives.",
+            "description": "Every notice this clears, the hidden ones included. `line` gives\nthe page's count and the hidden ones apart.",
             "minimum": 0
           },
           "message_ids": {
@@ -59766,6 +59766,7 @@
           "source_count": {
             "type": "integer",
             "format": "int32",
+            "description": "Sources with a notice on the page.",
             "minimum": 0
           },
           "thread_ids": {

@@ -218,7 +218,7 @@ async fn the_page_and_its_let_go_preview_give_one_count_and_explain_what_is_hidd
             preview.source_count,
             preview.hidden_count
         ),
-        (3, 2, 1)
+        (4, 2, 1)
     );
     assert_eq!(preview.message_ids.len(), 4);
     assert_eq!(

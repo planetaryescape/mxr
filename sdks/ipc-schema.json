@@ -39129,7 +39129,7 @@
           "type": "boolean"
         },
         "hidden_count": {
-          "description": "Hidden notices this clears as well, on top of `message_count`.",
+          "description": "Of `message_count`, those the page hides.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39152,7 +39152,7 @@
           "type": "string"
         },
         "message_count": {
-          "description": "Notices on the page: the count the digest gives.",
+          "description": "Every notice this clears, the hidden ones included. `line` gives\nthe page's count and the hidden ones apart.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39173,6 +39173,7 @@
           "type": "string"
         },
         "source_count": {
+          "description": "Sources with a notice on the page.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"

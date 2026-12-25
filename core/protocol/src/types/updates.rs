@@ -417,10 +417,12 @@ pub struct UpdatesLetGoData {
     /// "Let go of 31 notices from 12 sources, and 3 hidden; 2 also in Todos
     /// stay there."
     pub line: String,
-    /// Notices on the page: the count the digest gives.
+    /// Every notice this clears, the hidden ones included. `line` gives
+    /// the page's count and the hidden ones apart.
     pub message_count: u32,
+    /// Sources with a notice on the page.
     pub source_count: u32,
-    /// Hidden notices this clears as well, on top of `message_count`.
+    /// Of `message_count`, those the page hides.
     pub hidden_count: u32,
     /// Threads Todos also holds: they stay in the inbox.
     pub in_todo_count: u32,

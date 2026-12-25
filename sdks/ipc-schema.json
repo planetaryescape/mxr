@@ -19306,7 +19306,7 @@
               ]
             },
             "thread_ids": {
-              "description": "Return these threads (at most 500), in this order, instead of a\npage. Only `account_id` still filters. Unknown ids are left out.",
+              "description": "Return these threads (at most 500), in this order, instead of a\npage. Only `account_id` still filters. Unknown ids are left out,\nexcept under an account allowlist, where they are an error.",
               "items": {
                 "$ref": "#/$defs/ThreadId"
               },

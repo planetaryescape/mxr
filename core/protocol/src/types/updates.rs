@@ -395,9 +395,13 @@ pub struct UpdatesDigestData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expired: Vec<UpdateExpiredData>,
     /// What letting go of this digest would do: "Let go of 31 notices from
-    /// 12 sources, and 3 hidden; 2 also in Todos stay there."
+    /// 12 sources." Counts what the digest shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub let_go_line: Option<String>,
+    /// What `let_go_line` leaves out: "It also clears 1 that this page does
+    /// not show. 2 are in Todos too and stay there."
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub let_go_detail: Option<String>,
     /// Pass back to `LetGoDigest` so it acts only on what was shown.
     pub selection_token: String,
     /// Set when the digest is empty: the never-had-any or the clear line.
@@ -414,11 +418,13 @@ pub struct UpdatesDigestData {
 pub struct UpdatesLetGoData {
     pub dry_run: bool,
     pub cut_at: chrono::DateTime<chrono::Utc>,
-    /// "Let go of 31 notices from 12 sources, and 3 hidden; 2 also in Todos
-    /// stay there."
+    /// "Let go of 31 notices from 12 sources." Counts what the digest shows.
     pub line: String,
-    /// Every notice this clears, the hidden ones included. `line` gives
-    /// the page's count and the hidden ones apart.
+    /// What `line` leaves out: "It also clears 1 that this page does not
+    /// show. 2 are in Todos too and stay there."
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// Every message it clears, `hidden_count` included.
     pub message_count: u32,
     /// Sources with a notice on the page.
     pub source_count: u32,

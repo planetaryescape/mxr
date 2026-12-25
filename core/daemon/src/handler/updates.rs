@@ -453,6 +453,7 @@ where
             dry_run,
             cut_at: digest.cut.at,
             line: "Nothing to let go of in this digest.".to_string(),
+            detail: None,
             message_count: 0,
             source_count: 0,
             hidden_count: 0,
@@ -489,15 +490,17 @@ where
     if !dry_run {
         record_streaks(state, &items, &selection, digest.cut.at, now).await;
     }
+    let text = updates_digest::let_go_text(
+        super::display_count::count(selection.shown_count),
+        super::display_count::count(selection.source_count),
+        selection.hidden,
+        in_todo_count,
+    );
     Ok(UpdatesLetGoData {
         dry_run,
         cut_at: digest.cut.at,
-        line: updates_digest::let_go_line(
-            selection.shown_count,
-            selection.source_count,
-            selection.hidden,
-            in_todo_count,
-        ),
+        line: text.line,
+        detail: text.detail,
         message_count: super::display_count::count(selection.message_ids.len()),
         source_count: super::display_count::count(selection.source_count),
         hidden_count: super::display_count::count(selection.hidden),

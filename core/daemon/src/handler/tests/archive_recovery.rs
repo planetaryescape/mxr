@@ -6,6 +6,16 @@ async fn fixture() -> (
     Arc<mxr_provider_fake::FakeProvider>,
     ArchiveOperationData,
 ) {
+    fixture_of(2).await
+}
+
+async fn fixture_of(
+    count: usize,
+) -> (
+    Arc<AppState>,
+    Arc<mxr_provider_fake::FakeProvider>,
+    ArchiveOperationData,
+) {
     let (state, provider) = AppState::in_memory_with_fake().await.unwrap();
     let state = Arc::new(state);
     sync_and_get_first_id(&state).await;
@@ -16,10 +26,10 @@ async fn fixture() -> (
         .unwrap()
         .into_iter()
         .filter(|env| env.label_provider_ids.iter().any(|label| label == "INBOX"))
-        .take(2)
+        .take(count)
         .map(|env| env.id)
         .collect::<Vec<_>>();
-    assert_eq!(ids.len(), 2);
+    assert_eq!(ids.len(), count);
     let ResponseData::ArchiveWorkspace { workspace } =
         super::super::archive_recovery::workspace(&state)
             .await
@@ -306,3 +316,4 @@ async fn archive_undo_snapshot_keeps_labels_added_after_preview() {
 }
 
 mod completion;
+mod group;

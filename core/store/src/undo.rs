@@ -170,29 +170,37 @@ impl UndoEntry {
     }
 }
 
+pub(crate) async fn write_undo_entry_on(
+    conn: &mut sqlx::SqliteConnection,
+    entry: &UndoEntry,
+) -> Result<(), sqlx::Error> {
+    let snapshots_json = super::encode_json(&entry.snapshots)?;
+    let kind_json = super::encode_json(&entry.kind)?;
+    let kind_value = kind_json.trim_matches('"').to_string();
+    let desk_json = entry.desk.as_ref().map(super::encode_json).transpose()?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO mutation_undo_log
+         (mutation_id, mutation_kind, prior_state_json, desk_state_json, applied_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&entry.mutation_id)
+    .bind(kind_value)
+    .bind(snapshots_json)
+    .bind(desk_json)
+    .bind(entry.applied_at)
+    .bind(entry.expires_at)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 impl super::Store {
     /// Persist a batch undo entry. Idempotent on `mutation_id` — re-inserts
     /// of the same id replace the row (the caller controls id generation
     /// so this is only relevant for retries).
     pub async fn write_undo_entry(&self, entry: &UndoEntry) -> Result<(), sqlx::Error> {
-        let snapshots_json = super::encode_json(&entry.snapshots)?;
-        let kind_json = super::encode_json(&entry.kind)?;
-        let kind_value = kind_json.trim_matches('"').to_string();
-        let desk_json = entry.desk.as_ref().map(super::encode_json).transpose()?;
-        sqlx::query(
-            "INSERT OR REPLACE INTO mutation_undo_log
-             (mutation_id, mutation_kind, prior_state_json, desk_state_json, applied_at, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&entry.mutation_id)
-        .bind(kind_value)
-        .bind(snapshots_json)
-        .bind(desk_json)
-        .bind(entry.applied_at)
-        .bind(entry.expires_at)
-        .execute(self.writer())
-        .await?;
-        Ok(())
+        let mut conn = self.writer().acquire().await?;
+        write_undo_entry_on(&mut conn, entry).await
     }
 
     /// Read an undo entry by id. Returns `Ok(None)` if the id is unknown

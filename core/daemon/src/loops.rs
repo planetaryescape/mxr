@@ -430,6 +430,7 @@ pub(crate) async fn finalize_sync_pass(
         change_seq_before,
     } = pass;
     progress_live.store(false, Ordering::Relaxed);
+    crate::handler::provider_push::reassert_waiting(&state, provider.as_ref()).await;
     let late_note = if detached {
         " after exceeding its wait limit"
     } else {

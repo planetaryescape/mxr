@@ -3,7 +3,7 @@ use mxr_core::id::*;
 use mxr_core::types::*;
 use sqlx::Row;
 
-const RECOUNT_LABELS_SQL: &str = "WITH unread AS MATERIALIZED (
+pub(crate) const RECOUNT_LABELS_SQL: &str = "WITH unread AS MATERIALIZED (
         SELECT ml.label_id, COUNT(*) AS n
         FROM messages m
         CROSS JOIN message_labels ml ON ml.message_id = m.id

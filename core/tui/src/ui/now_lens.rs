@@ -780,6 +780,7 @@ pub(crate) mod tests {
                 more_line: Some("+23 routine".into()),
                 selection_token: "token".into(),
                 let_go_line: Some("Let go of 23 notices from 9 sources.".into()),
+                let_go_detail: None,
             }),
             reading: None,
             not_now: Some("Not now: Newsletters 6 this week".into()),

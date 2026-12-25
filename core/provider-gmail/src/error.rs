@@ -56,14 +56,48 @@ impl From<GmailError> for MxrError {
             error @ (GmailError::AuthExpired | GmailError::Auth(_)) => {
                 Self::ProviderAuth(error.to_string())
             }
+            error if error.is_final() => Self::Refused(error.to_string()),
             other => Self::Provider(other.to_string()),
         }
+    }
+}
+
+impl GmailError {
+    /// Gmail read the request and will answer the same way every time.
+    pub(crate) fn is_final(&self) -> bool {
+        matches!(self, Self::NotFound(_))
+            || matches!(self, Self::Api { status, body }
+            if (400..500).contains(status)
+                && !matches!(status, 401 | 403 | 408 | 425 | 429)
+                && !body.contains("failedPrecondition"))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_rejected_request_is_final() {
+        for (status, body, is_final) in [
+            (400, "Invalid label: Label_9", true),
+            (400, "failedPrecondition: Mail service not enabled", false),
+            (403, "insufficientPermissions", false),
+            (429, "rateLimitExceeded", false),
+            (503, "backendError", false),
+        ] {
+            let error: MxrError = GmailError::Api {
+                status,
+                body: body.into(),
+            }
+            .into();
+            assert_eq!(
+                matches!(error, MxrError::Refused(_)),
+                is_final,
+                "{status} {body}"
+            );
+        }
+    }
 
     #[test]
     fn rate_limit_reaches_the_sync_error_text_with_its_reason_and_retry() {

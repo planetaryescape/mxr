@@ -218,9 +218,9 @@ Preview first:
 mxr notices let-go --dry-run
 ```
 
-The preview gives the same count as the page, then how many hidden notices go
-with them, and how many Todos keeps ("Let go of 74 notices from 29 sources,
-and 1 hidden; 2 also in Todos stay there."). Without `--dry-run`, `mxr notices let-go` previews and
+The preview gives the same count as the page. Then it names the exceptions:
+how many more it clears that the page does not show, and how many are in
+Todos too and stay there. Without `--dry-run`, `mxr notices let-go` previews and
 then lets go of exactly the set it previewed, and prints an id for
 `mxr undo`. If mail landed in the cut between the two, it refuses and asks
 you to preview again.
@@ -402,7 +402,7 @@ with you.
   the rules call a person goes to Messages; move it with
   `mxr sender kind ADDRESS notices`.
 - **A source shows nothing:** it may be muted or changes-only. The digest
-  says how many updates tuning hid.
+  says how many notices tuning hid.
 - **A parcel vanished:** delivered parcels leave a day after delivery, and
   a parcel with no news goes quiet. See [Deliveries](/guides/deliveries/).
 - **A code isn't there:** it expired. `mxr notices --expired` lists it, and

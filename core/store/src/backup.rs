@@ -1197,6 +1197,7 @@ pub async fn retire_restored(db_path: &Path) -> BackupResult<()> {
     } else {
         "UPDATE restored_draft_holds SET prepared_draft_id=NULL; UPDATE drafts SET send_at=NULL,scheduled_send_revision=NULL,provider_draft_id=NULL,provider_draft_revision=NULL,status='draft'; UPDATE rules SET enabled=0; UPDATE message_flags SET reply_later_due_at=NULL; DELETE FROM snoozed; UPDATE auto_reminders SET cancelled_at=unixepoch() WHERE triggered_at IS NULL AND cancelled_at IS NULL; DELETE FROM mutation_jobs; UPDATE accounts SET enabled=0;"
     };
+    crate::provider_push::take_back_unsent_on(&mut tx).await?;
     sqlx::raw_sql(retire_sql).execute(&mut *tx).await?;
     tx.commit().await?;
     validate(&mut db).await?;

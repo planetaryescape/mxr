@@ -80,7 +80,7 @@ export function digestFixture(overrides: Partial<UpdatesDigest> = {}): UpdatesDi
     since: { label: "arriving for 16:30", message_count: 0, source_count: 0, lines: [] },
     expired_count: 0,
     selection_token: "token",
-    let_go_line: "Let go of 23 notices from 8 sources; 1 also in Todos stays there.",
+    let_go_line: "Let go of 23 notices from 8 sources.",
     source_total: 8,
     muted_total: 0,
     ...overrides,

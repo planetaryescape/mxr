@@ -1952,3 +1952,33 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: Select all, then Archive, is the most used action on search results. The rows stay in the results, so nothing on them showed that the action worked.
 
 **Trade-offs accepted**: One more word on some rows.
+
+## D221: Done and let go answer from this computer, and a queue tells the mail server
+
+**Chosen**: Done in a mode and letting go of a digest save everything in one local transaction and answer. A queue on disk then sends each change to the mail server and tries again until the server takes it. If the server refuses for good, mxr puts the message back and says so.
+
+**Considered**: Waiting for the mail server before the answer, as before.
+
+**Why**: Letting go of 75 notices took 3 to 7 seconds. The person had finished; only the mail server had not. mxr is local-first, so its own store is the truth between syncs.
+
+**Trade-offs accepted**: For a short time another mail app can still show the message in the Inbox. A refusal comes after the answer, not with it.
+
+## D222: Archive, trash, mark read and their undo go to Gmail in groups
+
+**Chosen**: A bulk change goes to the mail server in groups where the server has a grouped call. A message whose result is unknown is never sent a second time without a check. The progress count moves after each group.
+
+**Considered**: Several single calls at the same time.
+
+**Why**: 400 messages took more than a minute, and a long undo ran out of time and brought back only half of them. Groups also use fewer of the calls that Gmail allows.
+
+**Trade-offs accepted**: Only Gmail has a grouped call today. IMAP, JMAP and POP3 accounts still change one message at a time.
+
+## D223: A view up to 15 minutes old is shown at once and refreshed behind it
+
+**Chosen**: Age alone does not make a page wait. mxr shows the view it has, rebuilds it, and updates the page if something changed. A change to your mail still makes the view new before it is shown.
+
+**Considered**: Rebuilding every view older than a minute while the person waits.
+
+**Why**: Coming back to mxr after a break was the slowest moment of the day, and most of the time nothing had changed.
+
+**Trade-offs accepted**: A label that depends on the time, such as "2h", can be old for a moment.

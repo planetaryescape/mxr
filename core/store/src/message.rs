@@ -200,7 +200,7 @@ pub(crate) async fn record_location_labels_and_replace_tx(
     Ok((effective_label_ids, location_count as usize))
 }
 
-async fn sync_location_labels_after_local_mutation_tx(
+pub(crate) async fn sync_location_labels_after_local_mutation_tx(
     conn: &mut sqlx::SqliteConnection,
     message_id: &MessageId,
     label_ids: &[LabelId],
@@ -315,6 +315,59 @@ pub(crate) struct StoredEnvelope {
     pub(crate) vacated_thread_id: Option<ThreadId>,
 }
 
+/// Whether the stored message has a Message-ID, and it is not this one.
+async fn names_another_message_tx(
+    conn: &mut sqlx::SqliteConnection,
+    stored_id: &str,
+    message_id_header_norm: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT message_id_header_norm FROM messages WHERE id = ?")
+            .bind(stored_id)
+            .fetch_one(&mut *conn)
+            .await?;
+    Ok(stored.is_some() && stored.as_deref() != message_id_header_norm)
+}
+
+/// Take a provider id away from the message that had it.
+///
+/// A renumbered IMAP folder gives old UIDs to other messages. The old holder
+/// keeps its row and everything attached to it. It gets another copy's id, or
+/// one that no server uses until a sync finds the message again.
+async fn release_location_tx(
+    conn: &mut sqlx::SqliteConnection,
+    newcomer: &Envelope,
+    holder: &str,
+) -> Result<(), sqlx::Error> {
+    let account_id = newcomer.account_id.as_str();
+    sqlx::query("DELETE FROM message_provider_locations WHERE account_id = ? AND provider_id = ?")
+        .bind(&account_id)
+        .bind(&newcomer.provider_id)
+        .execute(&mut *conn)
+        .await?;
+    let mailbox = newcomer
+        .provider_id
+        .rsplit_once(':')
+        .map_or(newcomer.provider_id.as_str(), |(mailbox, _)| mailbox);
+    sqlx::query(
+        "UPDATE messages SET provider_id = COALESCE(
+             (SELECT l.provider_id FROM message_provider_locations l
+              WHERE l.message_id = messages.id
+                AND NOT EXISTS (SELECT 1 FROM messages other
+                                WHERE other.account_id = messages.account_id
+                                  AND other.provider_id = l.provider_id)
+              ORDER BY l.updated_at DESC, l.provider_id LIMIT 1),
+             ?)
+         WHERE id = ? AND provider_id = ?",
+    )
+    .bind(format!("{mailbox}:unknown-{holder}"))
+    .bind(holder)
+    .bind(&newcomer.provider_id)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn upsert_envelope_tx(
     conn: &mut sqlx::SqliteConnection,
     envelope: &Envelope,
@@ -378,6 +431,16 @@ pub(crate) async fn upsert_envelope_tx(
             && envelope.provider_id.contains(':')
             && (!cfrom.eq_ignore_ascii_case(&envelope.from.email) || csubject != envelope.subject)
     };
+
+    if let Some((holder, _, _)) = &existing {
+        let from_a_folder = envelope.provider_id.contains(':');
+        if from_a_folder
+            && names_another_message_tx(conn, holder, message_id_header_norm.as_deref()).await?
+        {
+            release_location_tx(conn, envelope, holder).await?;
+            existing = None;
+        }
+    }
 
     if existing.is_none() {
         let by_id: Option<(String, String, String, String, String)> = sqlx::query_as(
@@ -1244,14 +1307,24 @@ impl super::Store {
     }
 
     /// The stored thread of each of these provider ids that is already stored.
+    /// The stored threads of these messages, found by provider id. A stored
+    /// message with a different Message-ID is a different message.
     pub async fn thread_ids_by_provider_id(
         &self,
         account_id: &AccountId,
-        provider_ids: &[&str],
+        messages: &[(&str, Option<&str>)],
     ) -> Result<HashMap<String, ThreadId>, sqlx::Error> {
         let account_id = account_id.as_str();
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT provider_id, thread_id FROM messages
+        let headers: HashMap<&str, Option<String>> = messages
+            .iter()
+            .map(|(provider_id, header)| {
+                let header = mxr_core::text::normalize_optional_message_id_header(*header);
+                (*provider_id, header)
+            })
+            .collect();
+        let provider_ids: Vec<&str> = headers.keys().copied().collect();
+        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT provider_id, thread_id, message_id_header_norm FROM messages
              WHERE account_id = ? AND provider_id IN (SELECT value FROM json_each(?))",
         )
         .bind(&account_id)
@@ -1259,7 +1332,11 @@ impl super::Store {
         .fetch_all(self.reader())
         .await?;
         rows.into_iter()
-            .map(|(provider_id, thread_id)| {
+            .filter(|(provider_id, _, stored)| {
+                let incoming = headers.get(provider_id.as_str()).and_then(Option::as_ref);
+                stored.is_none() || stored.as_ref() == incoming
+            })
+            .map(|(provider_id, thread_id, _)| {
                 let thread_id =
                     decode_stored_id(&thread_id, "thread_id", &account_id, &provider_id)?;
                 Ok((provider_id, thread_id))

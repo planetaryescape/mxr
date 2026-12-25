@@ -1,10 +1,15 @@
 //! Asks use the assessment storage envelope with their own policy and shape.
 //! Home rows stay inbound-only. No migration or replacement of old rows is needed.
+use crate::facet_cache::MessageFacets;
 use crate::{decode_json, encode_json, trace_query};
 use futures::TryStreamExt;
 use mxr_core::asks::{AskAssessment, ASKS_POLICY_VERSION};
 use mxr_core::{AccountId, MessageId, ThreadId};
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+const FACETS_LAND_WAIT: Duration = Duration::from_millis(20);
 
 const ASKS_FOR_MESSAGES: &str = "SELECT a.assessment_json FROM (SELECT DISTINCT value FROM json_each(?3)) requested CROSS JOIN mail_assessments a ON a.message_id = requested.value AND a.policy_version = ?2 AND +a.account_id = ?1 JOIN messages m ON m.id = a.message_id AND +m.account_id = a.account_id JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
             WHERE a.input_revision = i.effective_revision ORDER BY a.message_id";
@@ -336,13 +341,50 @@ impl super::Store {
         ),
         sqlx::Error,
     > {
-        let started_at = std::time::Instant::now();
         if ids.is_empty() {
             return Ok((HashMap::new(), HashMap::new()));
         }
         let context = asks_context_token().map_err(sqlx::Error::Io)?;
-        let mut homes = HashMap::new();
-        let mut asks = HashMap::new();
+        let inputs = self.change_feed().facet_inputs();
+        let mut facets = self.facets.known(inputs, &context, account, ids);
+        if ids.iter().any(|id| !facets.contains_key(id)) {
+            let landed = self.facet_inputs_landed(FACETS_LAND_WAIT).await;
+            if landed != Some(inputs) {
+                facets.clear();
+            }
+            let missing: Vec<&MessageId> =
+                ids.iter().filter(|id| !facets.contains_key(id)).collect();
+            let read = self.read_facets(account, &context, &missing).await?;
+            if let Some(landed) = landed {
+                self.facets.remember(landed, &context, account, &read);
+            }
+            facets.extend(read);
+        }
+        let mut homes = HashMap::with_capacity(facets.len());
+        let mut asks = HashMap::with_capacity(facets.len());
+        for (id, facets) in facets {
+            if let Some(home) = &facets.home {
+                homes.insert(id.clone(), home.clone());
+            }
+            if let Some(answer) = &facets.asks {
+                asks.insert(id, answer.clone());
+            }
+        }
+        Ok((homes, asks))
+    }
+
+    async fn read_facets(
+        &self,
+        account: &AccountId,
+        context: &str,
+        ids: &[&MessageId],
+    ) -> Result<HashMap<MessageId, Arc<MessageFacets>>, sqlx::Error> {
+        let started_at = std::time::Instant::now();
+        let mut read: HashMap<MessageId, MessageFacets> = ids
+            .iter()
+            .map(|id| ((*id).clone(), MessageFacets::default()))
+            .collect();
+        let mut found = 0;
         let mut tx = self.reader().begin().await?;
         for chunk in ids.chunks(crate::SQLITE_BIND_CHUNK) {
             let mut rows = sqlx::query_as::<_, (String, String)>(FACETS_FOR_MESSAGES)
@@ -352,25 +394,35 @@ impl super::Store {
                 .bind(encode_json(&chunk)?)
                 .fetch(&mut *tx);
             while let Some((policy, json)) = rows.try_next().await? {
+                found += 1;
                 if policy == ASKS_POLICY_VERSION {
                     let answer: AskSummary = decode_json(&json)?;
                     if answer.context_token == context {
-                        asks.insert(answer.message_id.clone(), answer);
+                        let id = answer.message_id.clone();
+                        read.entry(id).or_default().asks = Some(answer);
                     }
                 } else {
                     let answer: mxr_core::assessment::MailAssessment = decode_json(&json)?;
-                    homes.insert(answer.message_id.clone(), answer);
+                    let id = answer.message_id.clone();
+                    read.entry(id).or_default().home = Some(answer);
                 }
             }
         }
         tx.commit().await?;
-        homes.retain(|id, _| asks.get(id).is_some_and(|a| !a.owner_authored));
-        trace_query(
-            "assessment.facets_for_messages",
-            started_at,
-            homes.len() + asks.len(),
-        );
-        Ok((homes, asks))
+        trace_query("assessment.facets_for_messages", started_at, found);
+        Ok(read
+            .into_iter()
+            .map(|(id, mut facets)| {
+                if facets.asks.as_ref().is_none_or(|asks| asks.owner_authored) {
+                    facets.home = None;
+                }
+                (id, Arc::new(facets))
+            })
+            .collect())
+    }
+
+    pub fn evict_facets(&self) {
+        self.facets.clear();
     }
 
     /// [`Self::asks_for_messages`] reduced to what to-do freshness reads. A

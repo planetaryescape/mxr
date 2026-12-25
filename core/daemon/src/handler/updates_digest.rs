@@ -230,34 +230,44 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     count_phrase(super::display_count::count(n), one, many)
 }
 
-pub(super) fn let_go_line(shown: usize, sources: usize, hidden: usize, in_todo: usize) -> String {
-    let mut line = match (shown, hidden) {
-        (0, hidden) => format!(
-            "Let go of {}",
-            plural(hidden, "hidden notice", "hidden notices")
-        ),
-        (shown, hidden) => {
-            let shown = format!(
-                "Let go of {} from {}",
-                plural(shown, "notice", "notices"),
-                plural(sources, "source", "sources")
-            );
-            if hidden == 0 {
-                shown
-            } else {
-                format!("{shown}, and {hidden} hidden")
-            }
+pub(super) struct LetGoText {
+    pub line: String,
+    pub detail: Option<String>,
+}
+
+pub(super) fn let_go_text(shown: u32, sources: u32, hidden: usize, in_todo: usize) -> LetGoText {
+    let notices = |n: usize| plural(n, "notice", "notices");
+    let mut exceptions = Vec::new();
+    let line = if shown == 0 {
+        format!(
+            "Let go of {} that this page does not show.",
+            notices(hidden)
+        )
+    } else {
+        if hidden > 0 {
+            exceptions.push(format!(
+                "It also clears {hidden} that this page does not show."
+            ));
         }
+        let from = if sources == 0 {
+            String::new()
+        } else {
+            format!(" from {}", count_phrase(sources, "source", "sources"))
+        };
+        format!(
+            "Let go of {}{from}.",
+            count_phrase(shown, "notice", "notices")
+        )
     };
-    if in_todo > 0 {
-        line.push_str(&format!(
-            "; {} also in Todos {} there",
-            in_todo,
-            if in_todo == 1 { "stays" } else { "stay" }
-        ));
+    match in_todo {
+        0 => {}
+        1 => exceptions.push("1 is in Todos too and stays there.".to_string()),
+        n => exceptions.push(format!("{n} are in Todos too and stay there.")),
     }
-    line.push('.');
-    line
+    LetGoText {
+        line,
+        detail: (!exceptions.is_empty()).then(|| exceptions.join(" ")),
+    }
 }
 
 fn hidden_line(hidden: usize, muted: usize, changes_only: usize, expired: usize) -> Option<String> {
@@ -1289,6 +1299,20 @@ where
         .filter(|row| row.setting == UpdateSourceSettingData::Muted.as_str())
         .count();
 
+    let message_count = super::display_count::count(selection.shown_count);
+    let source_count = super::display_count::count(selection.source_count);
+    let (let_go_line, let_go_detail) = if selection.message_ids.is_empty() {
+        (None, None)
+    } else {
+        let text = let_go_text(
+            message_count,
+            source_count,
+            selection.hidden,
+            selection.in_todo,
+        );
+        (Some(text.line), text.detail)
+    };
+
     let digest = UpdatesDigestData {
         generated_at: now,
         header: updates_copy::HEADER.to_string(),
@@ -1302,8 +1326,8 @@ where
             cuts: inputs.cuts.labels(),
         },
         headline,
-        message_count: super::display_count::count(selection.shown_count),
-        source_count: super::display_count::count(selection.source_count),
+        message_count,
+        source_count,
         since: UpdatesSinceData {
             label: format!("arriving for {next_label}"),
             message_count: super::display_count::count(since_count),
@@ -1318,14 +1342,8 @@ where
             .then(|| format!("{since_last_look} expired since you last looked.")),
         expired_count: super::display_count::count(since_last_look),
         expired: expired_list,
-        let_go_line: (!selection.message_ids.is_empty()).then(|| {
-            let_go_line(
-                selection.shown_count,
-                selection.source_count,
-                selection.hidden,
-                selection.in_todo,
-            )
-        }),
+        let_go_line,
+        let_go_detail,
         selection_token: selection.token.clone(),
         empty_state,
         source_total: super::display_count::count(all_sources.len()),

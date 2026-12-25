@@ -383,9 +383,14 @@ fn table(digest: &UpdatesDigestData, marks: &AccountMarks) -> String {
         );
     }
     if let Some(let_go) = &digest.let_go_line {
-        let _ = writeln!(out, "\n{} `mxr notices let-go`", terminal_text(let_go));
+        let text = with_detail(let_go, digest.let_go_detail.as_deref());
+        let _ = writeln!(out, "\n{} `mxr notices let-go`", terminal_text(&text));
     }
     out
+}
+
+fn with_detail(line: &str, detail: Option<&str>) -> String {
+    detail.map_or_else(|| line.to_string(), |detail| format!("{line} {detail}"))
 }
 
 fn render_let_go(result: &UpdatesLetGoData, format: OutputFormat) -> anyhow::Result<String> {
@@ -405,7 +410,11 @@ fn render_let_go(result: &UpdatesLetGoData, format: OutputFormat) -> anyhow::Res
             } else {
                 result.line.clone()
             };
-            let _ = writeln!(out, "{prefix}{line}");
+            let _ = writeln!(
+                out,
+                "{prefix}{}",
+                with_detail(&line, result.detail.as_deref())
+            );
             for item in result.items.iter().filter(|item| item.error.is_some()) {
                 let _ = writeln!(
                     out,
@@ -514,6 +523,7 @@ mod tests {
             expired_count: 0,
             expired: Vec::new(),
             let_go_line: None,
+            let_go_detail: None,
             selection_token: String::new(),
             empty_state: None,
             source_total: 1,

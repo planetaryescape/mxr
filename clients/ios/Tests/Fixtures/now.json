@@ -124,8 +124,9 @@
       "cut_label": "16:30",
       "early": false,
       "headline": "18 need a look, 12 changed. 4530 routine from 61 sources.",
-      "let_go_line": "Let go of 14754 updates from 52 sources, 533 of them not shown (tuned or expired); 3 also in Todos stay there.",
-      "line": "14228 updates from 50 sources. Most from Fernhill Hosting, Nora Kim and Leo Park.",
+      "let_go_detail": "It also clears 533 that this page does not show. 3 are in Todos too and stay there.",
+      "let_go_line": "Let go of 14228 notices from 50 sources.",
+      "line": "14228 notices from 50 sources. Most from Fernhill Hosting, Nora Kim and Leo Park.",
       "lines": [
         {
           "account_id": "190b5fb4-5733-5322-8aa6-5f775e603573",

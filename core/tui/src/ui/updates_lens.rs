@@ -475,6 +475,12 @@ pub(crate) fn draw_let_go_preview(
         one_line(&preview.line),
         Style::default().fg(theme.text_primary),
     ))];
+    if let Some(detail) = &preview.detail {
+        lines.push(Line::from(Span::styled(
+            one_line(detail),
+            Style::default().fg(theme.text_secondary),
+        )));
+    }
     if archived > 0 {
         lines.push(Line::from(Span::styled(
             format!(
@@ -706,8 +712,9 @@ pub(crate) mod tests {
             expired_line: Some("1 expired since you last looked.".into()),
             expired_count: 1,
             expired: Vec::new(),
-            let_go_line: Some(
-                "Let go of 26 notices from 10 sources, and 4 hidden; 1 also in Todos stays there."
+            let_go_line: Some("Let go of 26 notices from 10 sources.".into()),
+            let_go_detail: Some(
+                "It also clears 4 that this page does not show. 1 is in Todos too and stays there."
                     .into(),
             ),
             selection_token: "token".into(),

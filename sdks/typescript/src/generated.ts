@@ -10479,6 +10479,7 @@ export interface components {
             cut_label?: string;
             early: boolean;
             headline?: string;
+            let_go_detail?: string | null;
             let_go_line?: string | null;
             line: string;
             lines?: components["schemas"]["UpdateLineData"][];
@@ -14144,6 +14145,7 @@ export interface components {
             header: string;
             headline: string;
             hidden_line?: string | null;
+            let_go_detail?: string | null;
             let_go_line?: string | null;
             /** Format: int32 */
             message_count: number;
@@ -14169,6 +14171,7 @@ export interface components {
         UpdatesLetGoData: {
             /** Format: date-time */
             cut_at: string;
+            detail?: string | null;
             dry_run: boolean;
             /** Format: int32 */
             hidden_count: number;

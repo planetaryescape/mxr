@@ -69,6 +69,76 @@ async fn upsert_mark(
     Ok(())
 }
 
+pub(crate) async fn upsert_marks_on(
+    conn: &mut sqlx::SqliteConnection,
+    marks: &[ModeDoneMark],
+    now: chrono::DateTime<Utc>,
+) -> Result<(), sqlx::Error> {
+    for mark in marks {
+        let row = DeskDismissalRow::new(&mark.through, now.timestamp());
+        upsert_mark(conn, &mark.account_id, &mark.thread_id, &mark.mode, row).await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn mark_before_on(
+    conn: &mut sqlx::SqliteConnection,
+    account_id: &AccountId,
+    thread_id: &ThreadId,
+    mode: &str,
+) -> Result<ModeDonePrior, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT through_date, through_message_id, through_count, done_at, covered_ids
+         FROM mode_done
+         WHERE account_id = ?1 AND thread_id = ?2 AND mode = ?3",
+    )
+    .bind(account_id.as_str())
+    .bind(thread_id.as_str())
+    .bind(mode)
+    .fetch_optional(conn)
+    .await?;
+    Ok(ModeDonePrior {
+        account_id: account_id.clone(),
+        thread_id: thread_id.clone(),
+        mode: mode.to_string(),
+        prior: row
+            .map(|row| DeskDismissalRow::from_row(&row, "done_at"))
+            .transpose()?,
+    })
+}
+
+pub(crate) async fn put_back_marks_on(
+    conn: &mut sqlx::SqliteConnection,
+    priors: &[ModeDonePrior],
+) -> Result<(), sqlx::Error> {
+    for entry in priors {
+        match &entry.prior {
+            Some(row) => {
+                upsert_mark(
+                    conn,
+                    &entry.account_id,
+                    &entry.thread_id,
+                    &entry.mode,
+                    row.clone(),
+                )
+                .await?;
+            }
+            None => {
+                sqlx::query(
+                    "DELETE FROM mode_done
+                     WHERE account_id = ?1 AND thread_id = ?2 AND mode = ?3",
+                )
+                .bind(entry.account_id.as_str())
+                .bind(entry.thread_id.as_str())
+                .bind(&entry.mode)
+                .execute(&mut *conn)
+                .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 impl super::Store {
     /// Every thread marked done in `mode` in this account.
     pub async fn mode_done_marks(
@@ -135,26 +205,9 @@ impl super::Store {
         keys: &[(AccountId, ThreadId, String)],
     ) -> Result<Vec<ModeDonePrior>, sqlx::Error> {
         let mut priors = Vec::with_capacity(keys.len());
+        let mut conn = self.reader().acquire().await?;
         for (account_id, thread_id, mode) in keys {
-            let row = sqlx::query(
-                "SELECT through_date, through_message_id, through_count, done_at, covered_ids
-                 FROM mode_done
-                 WHERE account_id = ?1 AND thread_id = ?2 AND mode = ?3",
-            )
-            .bind(account_id.as_str())
-            .bind(thread_id.as_str())
-            .bind(mode)
-            .fetch_optional(self.reader())
-            .await?;
-            let prior = row
-                .map(|row| DeskDismissalRow::from_row(&row, "done_at"))
-                .transpose()?;
-            priors.push(ModeDonePrior {
-                account_id: account_id.clone(),
-                thread_id: thread_id.clone(),
-                mode: mode.clone(),
-                prior,
-            });
+            priors.push(mark_before_on(&mut conn, account_id, thread_id, mode).await?);
         }
         Ok(priors)
     }
@@ -164,12 +217,8 @@ impl super::Store {
         if marks.is_empty() {
             return Ok(());
         }
-        let now = Utc::now().timestamp();
         let mut tx = self.writer().begin().await?;
-        for mark in marks {
-            let row = DeskDismissalRow::new(&mark.through, now);
-            upsert_mark(&mut tx, &mark.account_id, &mark.thread_id, &mark.mode, row).await?;
-        }
+        upsert_marks_on(&mut tx, marks, Utc::now()).await?;
         tx.commit().await
     }
 
@@ -203,31 +252,7 @@ impl super::Store {
             return Ok(());
         }
         let mut tx = self.writer().begin().await?;
-        for entry in priors {
-            match &entry.prior {
-                Some(row) => {
-                    upsert_mark(
-                        &mut tx,
-                        &entry.account_id,
-                        &entry.thread_id,
-                        &entry.mode,
-                        row.clone(),
-                    )
-                    .await?;
-                }
-                None => {
-                    sqlx::query(
-                        "DELETE FROM mode_done
-                         WHERE account_id = ?1 AND thread_id = ?2 AND mode = ?3",
-                    )
-                    .bind(entry.account_id.as_str())
-                    .bind(entry.thread_id.as_str())
-                    .bind(&entry.mode)
-                    .execute(&mut *tx)
-                    .await?;
-                }
-            }
-        }
+        put_back_marks_on(&mut tx, priors).await?;
         tx.commit().await
     }
 }

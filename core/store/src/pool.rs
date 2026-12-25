@@ -93,6 +93,7 @@ pub struct Store {
     /// deleted one. See `lock_message_cleanup`.
     pub(crate) message_cleanup: tokio::sync::Mutex<()>,
     pub(crate) contacts_refresh: tokio::sync::Mutex<()>,
+    pub(crate) facets: crate::facet_cache::FacetCache,
 }
 
 impl Store {
@@ -167,6 +168,7 @@ impl Store {
             resource_dir: db_path.with_extension("draft-attachments"),
             message_cleanup: tokio::sync::Mutex::new(()),
             contacts_refresh: tokio::sync::Mutex::new(()),
+            facets: crate::facet_cache::FacetCache::default(),
         };
         store.run_migrations().await?;
         #[cfg(unix)]
@@ -254,6 +256,7 @@ impl Store {
             resource_dir: db_path.with_extension("draft-attachments"),
             message_cleanup: tokio::sync::Mutex::new(()),
             contacts_refresh: tokio::sync::Mutex::new(()),
+            facets: crate::facet_cache::FacetCache::default(),
         };
         store.run_migrations().await?;
         Ok(store)
@@ -322,6 +325,7 @@ impl Store {
             _memory_anchor: Some(memory_anchor),
             message_cleanup: tokio::sync::Mutex::new(()),
             contacts_refresh: tokio::sync::Mutex::new(()),
+            facets: crate::facet_cache::FacetCache::default(),
         };
         Ok((store, name))
     }
@@ -566,6 +570,10 @@ impl Store {
     pub async fn reply_pair_inputs_landed(&self, wait: Duration) -> Option<u64> {
         self.landed_sequence(wait, ChangeFeed::reply_pair_inputs)
             .await
+    }
+
+    pub(crate) async fn facet_inputs_landed(&self, wait: Duration) -> Option<u64> {
+        self.landed_sequence(wait, ChangeFeed::facet_inputs).await
     }
 
     async fn landed_sequence(&self, wait: Duration, read: fn(&ChangeFeed) -> u64) -> Option<u64> {
@@ -1808,6 +1816,7 @@ pub(crate) mod tests {
             resource_dir: db_path.with_extension("draft-attachments"),
             message_cleanup: tokio::sync::Mutex::new(()),
             contacts_refresh: tokio::sync::Mutex::new(()),
+            facets: crate::facet_cache::FacetCache::default(),
         };
         sqlx::raw_sql(
             "CREATE TABLE schema_migrations (
@@ -2775,7 +2784,9 @@ pub(crate) mod tests {
             "migration 121 must backfill ANSWERED for replied Gmail mail"
         );
         let pending_reindex = upgraded.list_search_reindex_pending(10).await.unwrap();
-        assert!(pending_reindex.contains(&gmail_parent_id));
+        assert!(pending_reindex
+            .iter()
+            .any(|mark| mark.message_id == gmail_parent_id));
 
         let new_derived_id = mxr_core::MessageId::from_scoped_provider_id(
             &imap_account.id,

@@ -391,7 +391,10 @@ async fn stored_thread_lookup_names_the_row_whose_thread_id_is_bad() {
         .unwrap();
 
     let error = store
-        .thread_ids_by_provider_id(&account.id, &[env.provider_id.as_str()])
+        .thread_ids_by_provider_id(
+            &account.id,
+            &[(env.provider_id.as_str(), env.message_id_header.as_deref())],
+        )
         .await
         .unwrap_err()
         .to_string();

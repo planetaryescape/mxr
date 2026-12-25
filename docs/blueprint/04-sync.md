@@ -230,7 +230,107 @@ User presses Z on a message
 
 When snooze wakes, the message reappears in both mxr and Gmail's web UI. This is critical for inbox-zero workflows — the state must be consistent across clients.
 
-For folder-backed providers, archive/restore style mutations should reconcile through provider sync instead of optimistic local label edits. That keeps store/search aligned with provider truth even when a move materializes as delete+create.
+## Changes made in a mode reach the mail server from a queue
+
+Done in Messages, Notices or Newsletters, and letting go of a digest, are
+local-first:
+
+1. One SQLite transaction writes the labels, the read flags, the Done marks,
+   the undo record and one queued change per message. A reader sees all of it
+   or none of it, and a crash loses nothing.
+2. The request answers.
+3. [The push loop](../../core/daemon/src/handler/provider_push.rs) sends the
+   queue to the mail server, with one task per account, so a slow account
+   holds up no other. It takes the account's provider lock for a few messages
+   at a time, so a sync or another change does not wait for a whole digest. A
+   failed change stays in the queue and is sent again after 30 seconds, then
+   less often, up to every 5 minutes. A rate limit holds that account for as
+   long as the server asked.
+4. [A separate loop](../../core/daemon/src/handler/search_reindex.rs) updates
+   the search index. The first commit marks each message for it, so a crash
+   loses no update. Each new change to a message makes a newer mark, and the
+   loop clears only the mark it read. Search can show the old state for a
+   moment after the answer.
+
+The queue lives in `mutation_jobs` with kind `provider_push`, one row for each
+message. A later mode change to the same message merges into the waiting row.
+Any other change to that message sends the waiting row first.
+
+The queue holds the message, not its address on the server. The address is
+read just before the change is sent. An IMAP folder can give an old number to
+another message, so the IMAP adapter first compares the Message-ID, or the
+size when there is none. On a difference it changes nothing; the daemon syncs
+once and tries the new address.
+
+The store applies the same rule to a sync. When a known number arrives with a
+different Message-ID, the stored message keeps its row, its Done marks and its
+to-dos, and gives up the number. It has no address until a sync finds it again.
+
+A sync can still download the old labels while a change waits. At the end of
+each pass, before the views refresh, the daemon writes the waiting changes
+over what the sync stored. A finished item does not come back.
+
+A change that the server does not take ends in one of three ways:
+
+| The server says | What happens |
+|---|---|
+| The message is gone | The queue drops the change and records a warning event. The local change stays. |
+| It will never do this | The labels, flags and Done marks go back to what they were before the change, and the clients show a warning. |
+| Nothing clear, 8 times while syncs of the account succeed | The same as a refusal. An offline account, a rate limit or a login problem never counts. |
+
+`mxr doctor` lists changes that have failed at least once and still wait.
+
+An undo cancels a change that was never sent. On a folder-backed account, a
+change that was tried can have moved the message already. The undo then stays
+in the queue as the labels to go back to, and runs after the next sync.
+
+A restored backup does not bring back the queue. It first puts the messages
+back to their state before each unsent change, so the restored mail agrees
+with the server.
+
+## Archive sends messages in groups
+
+[The Archive runner](../../core/daemon/src/handler/archive_recovery/runner.rs)
+takes up to 50 messages of one account at a time when the provider has a
+grouped label call. Gmail has one, `messages.batchModify`. For each group:
+
+1. One commit records the intent to send for every message in it.
+2. One provider call removes the Inbox label. It answers one outcome for each
+   message.
+3. One commit writes the outcomes, the local labels and the history.
+
+Gmail answers a whole batch with one error. When it refuses the request itself,
+for example because one id is invalid, the adapter asks for each message alone,
+so one bad message does not decide the outcome of the other 49.
+
+A crash or a lost answer after step 1 leaves those messages `unknown`, and mxr
+does not send them again. If step 3 fails, the messages keep a
+`provider_succeeded` receipt. A message that left the Inbox after the review is
+left out of the call.
+
+IMAP, JMAP and POP3 have no grouped call here, so Archive still sends their
+messages one at a time.
+
+Archive finds the Inbox by its role. Gmail and IMAP call it `INBOX`, but a JMAP
+mailbox id can be any string. The JMAP adapter changes the system names to the
+ids of the server. JMAP keeps every email in at least one mailbox, so an email
+that only leaves the Inbox goes to the Archive mailbox.
+
+## Bulk changes and undo use the same groups
+
+A bulk Trash, Spam, Archive, read, star or label change also goes to the
+provider in groups of up to 50 when the provider has a grouped call. Undo does
+the same. [`LabelGroup`](../../core/daemon/src/handler/label_group.rs) makes the
+call for both.
+
+- Each message has its own outcome, and only a message that the provider
+  accepted changes on this computer.
+- When the outcome of a message is unknown, mxr does not send it again on its
+  own. Undo tells you how many messages it restored and how many it did not. When
+  you run the same undo again, it tries only the rest.
+- A provider without a grouped call gets one call for each message.
+
+For folder-backed providers, archive/restore style mutations should reconcile through provider sync instead of optimistic local label edits. That keeps store/search aligned with provider truth even when a move materializes as delete+create. A mode change on these accounts marks the messages Done at once and moves them when the queue reaches the server.
 
 ## Attachment handling
 

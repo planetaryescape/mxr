@@ -123,9 +123,13 @@ pub struct NowUpdatesCardData {
     /// Pass to `LetGoDigest` so the card lets go of what it showed.
     #[serde(default)]
     pub selection_token: String,
-    /// "Let go of 31 notices from 12 sources; 2 also in Todos stay there."
+    /// "Let go of 31 notices from 12 sources."
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub let_go_line: Option<String>,
+    /// "It also clears 1 that this page does not show. 2 are in Todos too
+    /// and stay there."
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub let_go_detail: Option<String>,
 }
 
 /// The evening's one thing to read.

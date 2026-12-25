@@ -122,6 +122,13 @@ fn body_for(bodies: &HashMap<String, MessageBody>, envelope: &Envelope) -> Messa
         .unwrap_or_else(|| fixtures::empty_body(&envelope.id))
 }
 
+fn number_from_env<T: std::str::FromStr>(name: &str, default: T) -> T {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .unwrap_or(default)
+}
+
 pub struct FakeProvider {
     account_id: AccountId,
     dataset: Dataset,
@@ -161,6 +168,13 @@ pub struct FakeProvider {
     failing_message: Mutex<Option<String>>,
     /// Mutations still to refuse as rate limited, and the wait each reports.
     rate_limited_mutations: Mutex<(u32, u32, u64)>,
+    /// `MXR_FAKE_LABEL_GROUP`: the most messages one grouped label change
+    /// takes. 1, the default, means this provider has no grouped call.
+    label_group_limit: AtomicUsize,
+    label_group_calls: Mutex<Vec<usize>>,
+    /// `MXR_FAKE_MUTATION_DELAY_MS`: how long each mutation call takes, as a
+    /// round trip to a mail server does.
+    mutation_delay: std::time::Duration,
     page_size: usize,
     /// `MXR_FAKE_SPOOL_DIR`: messages and failures an end-to-end test
     /// drops in from outside the daemon (`spool`).
@@ -382,6 +396,12 @@ impl FakeProvider {
             mutations_fail_after_accepting: AtomicBool::new(false),
             failing_message: Mutex::new(None),
             rate_limited_mutations: Mutex::new((0, 0, 0)),
+            label_group_limit: AtomicUsize::new(number_from_env("MXR_FAKE_LABEL_GROUP", 1)),
+            label_group_calls: Mutex::new(Vec::new()),
+            mutation_delay: std::time::Duration::from_millis(number_from_env(
+                "MXR_FAKE_MUTATION_DELAY_MS",
+                0,
+            )),
             page_size: SYNC_PAGE_SIZE,
             spool: spool::Spool::from_env(),
         }
@@ -390,6 +410,19 @@ impl FakeProvider {
     pub fn fail_mutations_after_accepting(&self, fail: bool) {
         self.mutations_fail_after_accepting
             .store(fail, Ordering::SeqCst);
+    }
+
+    /// Take label changes in groups of up to `limit` messages per call.
+    pub fn group_label_changes(&self, limit: usize) {
+        self.label_group_limit.store(limit, Ordering::SeqCst);
+    }
+
+    /// How many messages each grouped label change carried, in call order.
+    pub fn label_group_calls(&self) -> Vec<usize> {
+        self.label_group_calls
+            .lock()
+            .expect("fake provider label group mutex should not be poisoned")
+            .clone()
     }
 
     /// Make every subsequent label change fail, or succeed again.
@@ -518,6 +551,96 @@ impl FakeProvider {
 
     pub fn mutations(&self) -> Vec<RecordedMutation> {
         self.mutations_guard().clone()
+    }
+
+    fn refuses(&self, mutation: &Mutation) -> bool {
+        (matches!(mutation, Mutation::ModifyLabels { .. })
+            && self.label_changes_fail.load(Ordering::SeqCst))
+            || self
+                .failing_message
+                .lock()
+                .expect("fake failure mutex")
+                .as_ref()
+                .is_some_and(|id| mutation.provider_message_id() == id)
+    }
+
+    fn check_rate_limit(&self) -> Result<(), MxrError> {
+        let mut limited = self
+            .rate_limited_mutations
+            .lock()
+            .expect("fake provider rate limit mutex should not be poisoned");
+        if limited.0 > 0 {
+            limited.0 -= 1;
+        } else if limited.1 > 0 {
+            limited.1 -= 1;
+            return Err(MxrError::RateLimited {
+                retry_after_secs: limited.2,
+                detail: Some("fake".into()),
+            });
+        }
+        Ok(())
+    }
+
+    fn accept_mutation(&self, mutation: &Mutation) -> Result<(), MxrError> {
+        if matches!(mutation, Mutation::ModifyLabels { .. })
+            && self.label_changes_fail.load(Ordering::SeqCst)
+        {
+            return Err(MxrError::Provider("fake: label change failed".into()));
+        }
+        let failing = self
+            .failing_message
+            .lock()
+            .expect("fake provider failing_message mutex should not be poisoned")
+            .clone();
+        if failing.is_some_and(|id| mutation.provider_message_id() == id) {
+            return Err(MxrError::Provider("fake: mutation failed".into()));
+        }
+        let recorded = match mutation {
+            Mutation::ModifyLabels {
+                provider_message_id,
+                add,
+                remove,
+            } => RecordedMutation::LabelsModified {
+                provider_id: provider_message_id.clone(),
+                added: add.clone(),
+                removed: remove.clone(),
+            },
+            Mutation::Trash {
+                provider_message_id,
+            } => RecordedMutation::Trashed {
+                provider_id: provider_message_id.clone(),
+            },
+            Mutation::SetRead {
+                provider_message_id,
+                read,
+            } => RecordedMutation::ReadSet {
+                provider_id: provider_message_id.clone(),
+                read: *read,
+            },
+            Mutation::SetStarred {
+                provider_message_id,
+                starred,
+            } => RecordedMutation::StarredSet {
+                provider_id: provider_message_id.clone(),
+                starred: *starred,
+            },
+            Mutation::SetKeywords {
+                provider_message_id,
+                add,
+                remove,
+            } => RecordedMutation::KeywordsSet {
+                provider_id: provider_message_id.clone(),
+                added: add.clone(),
+                removed: remove.clone(),
+            },
+        };
+        self.mutations_guard().push(recorded);
+        if self.mutations_fail_after_accepting.load(Ordering::SeqCst) {
+            return Err(MxrError::Provider(
+                "fake: reply lost after mutation acceptance".into(),
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -682,80 +805,57 @@ impl MailSyncProvider for FakeProvider {
         _mutation_id: &str,
         mutation: &Mutation,
     ) -> Result<(), MxrError> {
-        {
-            let mut limited = self
-                .rate_limited_mutations
-                .lock()
-                .expect("fake provider rate limit mutex should not be poisoned");
-            if limited.0 > 0 {
-                limited.0 -= 1;
-            } else if limited.1 > 0 {
-                limited.1 -= 1;
-                return Err(MxrError::RateLimited {
-                    retry_after_secs: limited.2,
-                    detail: Some("fake".into()),
-                });
-            }
-        }
-        if matches!(mutation, Mutation::ModifyLabels { .. })
-            && self.label_changes_fail.load(Ordering::SeqCst)
-        {
-            return Err(MxrError::Provider("fake: label change failed".into()));
-        }
-        let failing = self
-            .failing_message
+        tokio::time::sleep(self.mutation_delay).await;
+        self.check_rate_limit()?;
+        self.accept_mutation(mutation)
+    }
+
+    fn label_group_limit(&self) -> usize {
+        self.label_group_limit.load(Ordering::SeqCst)
+    }
+
+    async fn modify_labels_together(
+        &self,
+        _mutation_id: &str,
+        provider_message_ids: &[String],
+        add: &[String],
+        remove: &[String],
+    ) -> Vec<Result<(), mxr_core::MutationFailure>> {
+        tokio::time::sleep(self.mutation_delay).await;
+        self.label_group_calls
             .lock()
-            .expect("fake provider failing_message mutex should not be poisoned")
-            .clone();
-        if failing.is_some_and(|id| mutation.provider_message_id() == id) {
-            return Err(MxrError::Provider("fake: mutation failed".into()));
-        }
-        let recorded = match mutation {
-            Mutation::ModifyLabels {
-                provider_message_id,
-                add,
-                remove,
-            } => RecordedMutation::LabelsModified {
-                provider_id: provider_message_id.clone(),
-                added: add.clone(),
-                removed: remove.clone(),
-            },
-            Mutation::Trash {
-                provider_message_id,
-            } => RecordedMutation::Trashed {
-                provider_id: provider_message_id.clone(),
-            },
-            Mutation::SetRead {
-                provider_message_id,
-                read,
-            } => RecordedMutation::ReadSet {
-                provider_id: provider_message_id.clone(),
-                read: *read,
-            },
-            Mutation::SetStarred {
-                provider_message_id,
-                starred,
-            } => RecordedMutation::StarredSet {
-                provider_id: provider_message_id.clone(),
-                starred: *starred,
-            },
-            Mutation::SetKeywords {
-                provider_message_id,
-                add,
-                remove,
-            } => RecordedMutation::KeywordsSet {
-                provider_id: provider_message_id.clone(),
-                added: add.clone(),
-                removed: remove.clone(),
-            },
-        };
-        self.mutations_guard().push(recorded);
-        if self.mutations_fail_after_accepting.load(Ordering::SeqCst) {
-            return Err(MxrError::Provider(
-                "fake: reply lost after mutation acceptance".into(),
-            ));
-        }
-        Ok(())
+            .expect("fake provider label group mutex should not be poisoned")
+            .push(provider_message_ids.len());
+        let limited = self.check_rate_limit().err();
+        provider_message_ids
+            .iter()
+            .map(|provider_message_id| {
+                if let Some(MxrError::RateLimited {
+                    retry_after_secs,
+                    detail,
+                }) = &limited
+                {
+                    return Err(mxr_core::MutationFailure::NotAccepted(
+                        MxrError::RateLimited {
+                            retry_after_secs: *retry_after_secs,
+                            detail: detail.clone(),
+                        },
+                    ));
+                }
+                let mutation = Mutation::ModifyLabels {
+                    provider_message_id: provider_message_id.clone(),
+                    add: add.to_vec(),
+                    remove: remove.to_vec(),
+                };
+                if self.refuses(&mutation) {
+                    return Err(mxr_core::MutationFailure::NotAccepted(MxrError::Provider(
+                        "fake: mutation rejected before acceptance".into(),
+                    )));
+                }
+                self.accept_mutation(&mutation)
+                    .map_err(mxr_core::MutationFailure::Unknown)
+            })
+            .collect()
     }
 
     async fn apply_mutation_classified(
@@ -778,15 +878,7 @@ impl MailSyncProvider for FakeProvider {
                 )));
             }
         }
-        if (matches!(mutation, Mutation::ModifyLabels { .. })
-            && self.label_changes_fail.load(Ordering::SeqCst))
-            || self
-                .failing_message
-                .lock()
-                .expect("fake failure mutex")
-                .as_ref()
-                .is_some_and(|id| mutation.provider_message_id() == id)
-        {
+        if self.refuses(mutation) {
             return Err(mxr_core::MutationFailure::NotAccepted(MxrError::Provider(
                 "fake: mutation rejected before acceptance".into(),
             )));

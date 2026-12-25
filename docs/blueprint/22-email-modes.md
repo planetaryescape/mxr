@@ -904,9 +904,9 @@ letting it go. New content makes it unseen again. Google's SRE book is the
 model: only actionable
 alerts may interrupt, the rest belongs on a dashboard that shows state. `A`
 lets go of the cut with a dry-run preview ("Let go of 31 notices from 12
-sources, and 3 hidden; 2 also in Todos stay there."). The page and the preview
-count the same notices, and the page says how many more are hidden and why.
-`e` lets go of one source (it asks
+sources." and "It also clears 3 that this page does not show. 2 are in Todos too
+and stay there."). The page and the preview count the same notices, and the page
+says how many more are hidden and why. `e` lets go of one source (it asks
 first only above 20 emails, D195), `t` hands
 to To do, `K` tunes a source (mute, changes only, breakthrough, never
 summarise).
@@ -1358,7 +1358,8 @@ and its key line is no longer shown on its own.
 - Never had any: "Notifications from services and apps land here and are
   gathered into a digest at 08:00 and 16:30. Anything that needs you, like
   a failed payment, shows first with a suggested to-do."
-- Clear for now: "Nothing new since 08:00. Next digest at 16:30."
+- Clear for now: "Nothing new since 08:00. Next digest at 16:30." The next
+  digest names its day when it is not today: "Next digest at 08:00 tomorrow."
 - About (`?` and `mxr modes explain updates`): "Updates gathers
   notifications into a digest at 08:00 and 16:30, one line per source,
   like your bank or GitHub, with what changed first. Anything that needs

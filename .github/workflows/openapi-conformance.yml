@@ -55,31 +55,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  bridge-integration:
-    name: Bridge integration tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ". -> target-cli"
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Run mxr-web integration suite
-        run: cargo test -p mxr-web --test integration
-
-      - name: Verify documented HTTP routes are mounted
-        run: cargo test -p mxr-web --test integration openapi_documented_paths_are_reachable_by_documented_method -- --nocapture
-
-      - name: Verify openapi.json snapshot
-        # Insta snapshot of /api/v1/openapi.json metadata + schema names is
-        # committed at core/web/src/snapshots/. Drift fails this step.
-        run: cargo test -p mxr-web --lib openapi_spec_snapshot
-
   spec-lint:
     name: Spec validates as OpenAPI 3.1
     runs-on: ubuntu-24.04
@@ -129,12 +104,8 @@ jobs:
       - name: Install Schemathesis
         run: pip install "schemathesis==3.39.5" "hypothesis==6.103.4"
 
-      - name: Dump served OpenAPI spec
+      - name: Copy the checked OpenAPI spec
         run: |
-          # Run a focused integration test that prints the spec to a
-          # file. This avoids needing a long-lived bridge process in CI.
-          cargo test -p mxr-web --test integration \
-            openapi_spec_is_3_1_and_lists_v1_paths -- --nocapture
           # The strict check above already compared the real exporter with this
           # committed document. Lint that checked input, without refreshing it.
           mkdir -p .openapi
@@ -142,8 +113,8 @@ jobs:
 
       - name: Schemathesis spec lint
         # Dry-run loads + validates the spec without exercising endpoints.
-        # Route-level conformance is covered above by the fake-IPC bridge
-        # integration test. Process sharding keeps the same Schemathesis
+        # Route-level conformance is covered by the fake-IPC bridge integration
+        # test in ci.yml's `Test (semantic-local)`. Process sharding keeps the same Schemathesis
         # checks while using the runner CPUs; `--workers` is thread-based
         # and does not speed up this Hypothesis generation.
         run: python3 scripts/openapi_schemathesis_lint.py .openapi/spec.json

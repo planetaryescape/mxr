@@ -1784,3 +1784,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: On 30 days of one person's inbox the first version marked 222 of 966 emails, and 152 threads stood in Needs attention at once. The prompt asked for anything "you would regret missing", so routine sign-in notices, terms updates and codes qualified. Nothing ended an alert, so a code that lasted 15 minutes was still there a month later. The email modes design already says that each item has a relevance window and that a rule change must not flood a screen ([blueprint 22](22-email-modes.md)). With this rule the same 966 emails give 46 alerts before repeats and ended alerts are removed, and 2 stand at once. The 1,000 emails before them, which nobody used to tune the prompt, give 17.
 
 **Trade-offs accepted**: A routine "new sign-in" notice no longer interrupts, even when the sign-in is not yours. It stays in Notices. The prompt was tuned on one mailbox, so another can score differently. `eval_judge_on_exported_mail` in `importance_watch.rs` repeats the measurement on exported mail.
+
+## D214: To-do titles stand alone, and four common times take one key
+
+**Chosen**: A to-do title must make sense without its email. When the quoted request leaves out what it is about ("Please sign and send it back by 26 December 2026"), mxr takes that from the email's subject and drops the deadline it has already read as the due date: "Sign and send back Lease renewal". When the words do not fit together, the title shows both parts: "Call me · Your claim". The exact quote stays as evidence. Open to-dos get the new titles the next time mxr checks for to-dos. Edited, scheduled and closed to-dos keep theirs, and so do those linked to Microsoft To Do. In the to-do list, `v` puts a to-do off until this evening, `m` until tomorrow, `d` for 3 days and `w` until next week. Undo puts the old date back.
+
+**Considered**: Asking the model to write each title. Showing the subject on a second line. Opening the Not now list for every to-do.
+
+**Why**: A list of "send it back" and "let me know" makes you open every email to learn what it asks. Putting a to-do off is the most common answer to one, and it took a key, a list and a choice.
+
+**Trade-offs accepted**: `v`, `m`, `d` and `w` do other things in mail. The keyboard rules allow that for these four keys, in to-dos only, and a test holds the list to four. Titles come from rules, so some read as two parts. After the evening hour, `v` means tomorrow evening.

@@ -80,4 +80,48 @@ for companion in mxr-mailmerge; do
 done
 
 echo "Installed mxr to $INSTALL_DIR/mxr"
+
+libdbus_install_command() {
+  local as_root=""
+  if [[ "$(id -u)" -ne 0 ]]; then
+    as_root="sudo "
+  fi
+  if command -v apt-get >/dev/null 2>&1; then
+    echo "${as_root}apt-get update && ${as_root}apt-get install -y libdbus-1-3"
+  elif command -v dnf >/dev/null 2>&1; then
+    echo "${as_root}dnf install -y dbus-libs"
+  elif command -v zypper >/dev/null 2>&1; then
+    echo "${as_root}zypper install -y libdbus-1-3"
+  elif command -v pacman >/dev/null 2>&1; then
+    echo "${as_root}pacman -S --needed dbus"
+  fi
+}
+
+libdbus_is_missing() {
+  local binary="$INSTALL_DIR/mxr"
+  if [[ -f "$INSTALL_DIR/mxr-runtime" ]]; then
+    binary="$INSTALL_DIR/mxr-runtime"
+  fi
+  [[ "$platform" == "linux" ]] || return 1
+  command -v ldd >/dev/null 2>&1 || return 1
+  local libraries
+  libraries="$(ldd "$binary" 2>/dev/null || true)"
+  [[ "$libraries" == *"libdbus-1.so.3 => not found"* ]]
+}
+
+if libdbus_is_missing; then
+  install_command="$(libdbus_install_command)"
+  {
+    echo
+    echo "mxr cannot start yet: this computer does not have the libdbus-1.so.3 library."
+    if [[ -n "$install_command" ]]; then
+      echo "Install it with:"
+      echo "  $install_command"
+    else
+      echo "Install the package that provides libdbus-1.so.3."
+    fi
+    echo
+  } >&2
+fi
+
 echo "Run: $INSTALL_DIR/mxr version"

@@ -199,6 +199,10 @@ if ! grep -Fq 'bash scripts/verify_macos_dylibs.sh' <<<"$desktop_verify_block"; 
     echo "Desktop signed workflow must verify macOS dynamic libraries inside Verify the signature." >&2
     exit 1
 fi
+if ! grep -Fq 'mxr-desktop" --version' <<<"$desktop_verify_block"; then
+    echo "Desktop signed workflow must compare the app's own version with the release inside Verify the signature." >&2
+    exit 1
+fi
 
 dylib_tmp="$(mktemp -d)"
 trap 'rm -rf "$dylib_tmp"' EXIT

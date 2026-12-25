@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -108,6 +108,48 @@ describe("choosing apps", () => {
     fireEvent.click(await screen.findByRole("button", { name: /install: email to-dos/i }));
 
     expect(await screen.findByText(/the install did not start/i)).toBeVisible();
+  });
+
+  test("an app that did install after a lost answer shows no error", async () => {
+    api.fetchCompanionApps.mockResolvedValueOnce({ computer, apps: [todos] });
+    api.installCompanionApp.mockRejectedValue(new Error("offline"));
+    show(<SettingsApps />);
+    fireEvent.click(await screen.findByRole("button", { name: /install: email to-dos/i }));
+    expect(await screen.findByText(/the install did not start/i)).toBeVisible();
+
+    api.fetchCompanionApps.mockResolvedValue({
+      computer,
+      apps: [{ ...todos, state: "installed" }],
+    });
+    window.dispatchEvent(new Event("visibilitychange"));
+
+    expect(await screen.findByText("Installed")).toBeVisible();
+    expect(screen.queryByText(/the install did not start/i)).toBeNull();
+  });
+
+  test("a slow older list does not hide an install that started", async () => {
+    api.fetchCompanionApps
+      .mockResolvedValueOnce({ computer, apps: [todos] })
+      .mockImplementationOnce(
+        () => new Promise((resolve) => setTimeout(resolve, 300, { computer, apps: [todos] })),
+      )
+      .mockResolvedValue({ computer, apps: [{ ...todos, state: "installing" }] });
+    api.installCompanionApp.mockResolvedValue({
+      computer,
+      apps: [{ ...todos, state: "installing" }],
+    });
+    show(<SettingsApps />);
+    const button = await screen.findByRole("button", { name: /install: email to-dos/i });
+    window.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(api.fetchCompanionApps).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(button);
+    expect(await screen.findByText("Installing…")).toBeVisible();
+
+    await waitFor(() => expect(api.fetchCompanionApps).toHaveBeenCalledTimes(3), {
+      timeout: 3000,
+    });
+    expect(screen.getByText("Installing…")).toBeVisible();
   });
 
   test.each([

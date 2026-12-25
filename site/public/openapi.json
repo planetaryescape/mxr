@@ -12430,11 +12430,11 @@
               }
             }
           },
-          "400": {
-            "description": "This computer cannot install the app from mxr"
-          },
           "401": {
             "description": "Missing or invalid bridge token"
+          },
+          "422": {
+            "description": "The computer that runs mxr cannot install the app from mxr"
           }
         }
       }

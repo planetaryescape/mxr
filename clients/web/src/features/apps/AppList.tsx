@@ -95,12 +95,16 @@ function AppRow({ app }: { app: CompanionApp }) {
   const qc = useQueryClient();
   const install = useMutation({
     mutationFn: () => installCompanionApp(app.id),
-    onSuccess: (data) => qc.setQueryData(APPS_KEY, data),
+    onSuccess: async (data) => {
+      await qc.cancelQueries({ queryKey: APPS_KEY });
+      qc.setQueryData(APPS_KEY, data);
+    },
   });
   const installing = app.state === "installing" || install.isPending;
-  const problem = installing
-    ? null
-    : (app.problem ?? (install.isError ? "The install did not start. Try again." : null));
+  const problem =
+    installing || app.state === "installed"
+      ? null
+      : (app.problem ?? (install.isError ? "The install did not start. Try again." : null));
 
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border/60 py-3">

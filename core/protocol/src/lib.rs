@@ -45,7 +45,7 @@
 //! in to a mailbox from its address.
 //!
 //! Protocol 41 adds `ListCompanionApps` and `InstallCompanionApp`, the other
-//! mxr apps this computer can run.
+//! mxr apps that the daemon's computer can run.
 
 mod archive;
 mod codec;

@@ -2,7 +2,7 @@
 source: core/daemon/tests/integration/cli_help.rs
 expression: stdout
 ---
-See and install the other mxr apps this computer can run
+See and install the other mxr apps for the computer that runs mxr
 
 Usage: mxr apps [OPTIONS] [COMMAND]
 

@@ -87,7 +87,7 @@ const runFixCommand = (command) => new Promise((resolve) => {
   execFile(
     mxrBin,
     args,
-    { timeout: 15_000, maxBuffer: 256 * 1024 },
+    { timeout: command === 'mxr restart' ? 330_000 : 15_000, maxBuffer: 256 * 1024 },
     (err, stdout, stderr) => {
       const outTxt = String(stdout || '').trim()
       const errTxt = cleanMxrStderr(stderr || '')
@@ -196,11 +196,14 @@ const diagnoseLoadFailure = async (commandLabel, rawErr) => {
       }
     }
     if (probe.restartRequired) {
+      const isLocal = probe.targetKind === 'unix'
       return {
         eyebrow: 'RESTART REQUIRED',
         cause: `Connected to ${target} (${ver || health}), which needs a daemon restart.`,
-        next_step: 'Restart the mxr daemon, then press R.',
-        fix_command: 'mxr restart',
+        next_step: isLocal
+          ? 'Restart the mxr daemon, then press R.'
+          : 'Restart mxr on its own computer, then press R.',
+        fix_command: isLocal ? 'mxr restart' : 'mxr status',
         technical,
       }
     }

@@ -23939,13 +23939,13 @@ export interface operations {
                     "application/json": components["schemas"]["CompanionAppsResponse"];
                 };
             };
-            400: {
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            401: {
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

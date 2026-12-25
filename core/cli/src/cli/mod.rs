@@ -1483,7 +1483,7 @@ pub enum Command {
         #[arg(long, value_enum, global = true)]
         format: Option<OutputFormat>,
     },
-    /// See and install the other mxr apps this computer can run
+    /// See and install the other mxr apps for the computer that runs mxr
     Apps {
         #[command(subcommand)]
         action: Option<AppsAction>,

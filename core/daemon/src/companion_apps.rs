@@ -27,6 +27,7 @@ struct Computer {
     arch: &'static str,
     home: PathBuf,
     app_folders: Vec<PathBuf>,
+    binary_folder: PathBuf,
 }
 
 impl Computer {
@@ -41,6 +42,9 @@ impl Computer {
                 .into_iter()
                 .chain([PathBuf::from("/Applications"), home.join("Applications")])
                 .collect(),
+            binary_folder: std::env::var_os("EMAIL_TODOS_INSTALL_DIR")
+                .filter(|folder| !folder.is_empty())
+                .map_or_else(|| home.join(".local/bin"), PathBuf::from),
             home,
         }
     }
@@ -68,7 +72,7 @@ impl Computer {
             CompanionAppIdData::EmailTodos if self.os == "macos" => {
                 self.has_app("Email To-Dos.app")
             }
-            CompanionAppIdData::EmailTodos => self.home.join(".local/bin/email-todos").exists(),
+            CompanionAppIdData::EmailTodos => self.binary_folder.join("email-todos").exists(),
             CompanionAppIdData::Raycast => raycast_extension_installed(&self.home),
         }
     }
@@ -126,11 +130,11 @@ impl CompanionApps {
     }
 
     fn describe(&self, app: CompanionAppIdData) -> CompanionAppData {
-        let installed = self.computer.has_installed(app);
         let attempt = match app {
             CompanionAppIdData::EmailTodos => lock(&self.email_todos).clone(),
             CompanionAppIdData::Raycast => Attempt::None,
         };
+        let installed = self.computer.has_installed(app);
         let (state, problem) = match attempt {
             Attempt::Running => (AppState::Installing, None),
             _ if installed => (AppState::Installed, None),
@@ -279,6 +283,7 @@ mod tests {
                 arch: self.arch,
                 home: self.folder.path().to_path_buf(),
                 app_folders: vec![self.folder.path().join("Applications")],
+                binary_folder: self.folder.path().join("chosen"),
             };
             CompanionApps::on(computer, format!("file://{}", path.display()))
         }
@@ -369,7 +374,7 @@ mod tests {
     async fn an_install_in_progress_is_not_started_twice() {
         let fixture = Fixture::new("linux", "x86_64");
         let apps = fixture.apps(Some(
-            r#"echo run >> "$HOME/runs"; sleep 1; mkdir -p "$HOME/.local/bin"; touch "$HOME/.local/bin/email-todos""#,
+            r#"echo run >> "$HOME/runs"; sleep 1; mkdir -p "$HOME/chosen"; touch "$HOME/chosen/email-todos""#,
         ));
         apps.install(CompanionAppIdData::EmailTodos).unwrap();
         assert_eq!(listed(&apps)[0].state, AppState::Installing);

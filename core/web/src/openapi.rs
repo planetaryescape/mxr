@@ -3323,7 +3323,7 @@ fn companion_apps_list() {}
 #[utoipa::path(post, path = "/api/v1/platform/apps/install", summary = "Start installing another mxr app",
     request_body = crate::request_types::InstallCompanionAppRequest,
     responses((status = 200, description = "Every app, with the chosen one installing. List the apps to follow it", body = CompanionAppsResponse),
-              (status = 400, description = "This computer cannot install the app from mxr"),
+              (status = 422, description = "The computer that runs mxr cannot install the app from mxr"),
               (status = 401, description = "Missing or invalid bridge token")))]
 #[allow(dead_code)]
 fn companion_app_install() {}

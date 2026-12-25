@@ -88,7 +88,11 @@ email-todos
 node clients/blood-todos/web-host/server.mjs
 ```
 
-Open `http://127.0.0.1:4173` in your browser. The local server binds to loopback only and forwards actions to your configured `mxr` binary.
+Open `http://127.0.0.1:4173` in your browser. The local server binds to loopback only and forwards actions to your configured `mxr` binary. It looks for `mxr` in the Homebrew folders and on your `PATH`, not inside the Mac app. If you have only the Mac app, start it like this:
+
+```bash
+MXR_BIN=/Applications/mxr.app/Contents/MacOS/mxr-engine node clients/blood-todos/web-host/server.mjs
+```
 
 ## Configure Settings and Quick Launcher
 

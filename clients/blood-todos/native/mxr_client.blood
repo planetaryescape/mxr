@@ -311,7 +311,7 @@ priv fn safe_preview_filename(raw: str, index: u64) -> str {
 priv fn target_is_remote(target_res: Result<mxr_sdk.DaemonTarget, mxr_sdk.MxrError>) -> bool {
     match target_res {
         .Ok(t) => match t.addr {
-            .PairedRemote { .. } | .WsLoopback { .. } => true
+            .PairedRemote { .. } | .WsLoopback { .. } | .Cmd { .. } => true
             _ => false
         }
         .Err(_) => false
@@ -346,8 +346,8 @@ priv fn diagnose_sdk_error(
         .IncompatibleProtocol { .. } => todos_shared.ErrorDetail {
             eyebrow: "VERSION MISMATCH"
             cause: "The running mxr daemon speaks an incompatible protocol version."
-            next_step: "Restart or update the mxr daemon, then press R."
-            fix_command: "mxr restart"
+            next_step: if is_remote { "Update or restart mxr on its own computer, then press R." } else { "Restart or update the mxr daemon, then press R." }
+            fix_command: if is_remote { "mxr status" } else { "mxr restart" }
             technical: move tech
         }
         .WorkspaceConflict { .. } | .SelectionChanged { .. } => todos_shared.ErrorDetail {
@@ -426,14 +426,15 @@ priv fn run_fix_command(bin: str, move command: str) -> todos_shared.HostEvent n
     }
     let cmd = std.sys.command(bin)
     cmd.args = move args
-    cmd.timeout_ns = 15_000_000_000u64
+    let limit_secs = if command == "mxr restart" { 330u64 } else { 15u64 }
+    cmd.timeout_ns = limit_secs * 1_000_000_000u64
     let out = try { std.sys.run_bytes(cmd, 65_536u64)? } catch {
         std.sys.IoError { kind, path } => {
             let target = if path.is_empty() { bin } else { path }
             let msg = match kind {
                 .NotFound => "Could not find mxr at ${target}."
                 .Denied => "Permission denied running ${target}."
-                .TimedOut => "Command timed out after 15 seconds."
+                .TimedOut => "Command timed out after ${limit_secs} seconds."
                 _ => "Could not start ${target}."
             }
             return .FixCommandDone {

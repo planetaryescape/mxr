@@ -20,6 +20,17 @@ pub async fn run(action: Option<AppsAction>, format: Option<OutputFormat>) -> an
     }
 }
 
+struct Listed {
+    computer: String,
+    apps: Vec<CompanionAppData>,
+}
+
+impl Listed {
+    fn find(&self, id: CompanionAppIdData) -> Option<&CompanionAppData> {
+        self.apps.iter().find(|app| app.id == id)
+    }
+}
+
 const fn id(app: CompanionAppArg) -> CompanionAppIdData {
     match app {
         CompanionAppArg::EmailTodos => CompanionAppIdData::EmailTodos,
@@ -34,14 +45,11 @@ const fn argument(app: CompanionAppIdData) -> &'static str {
     }
 }
 
-async fn request(
-    client: &mut IpcClient,
-    request: Request,
-) -> anyhow::Result<Vec<CompanionAppData>> {
+async fn request(client: &mut IpcClient, request: Request) -> anyhow::Result<Listed> {
     match client.request(request).await? {
         Response::Ok {
-            data: ResponseData::CompanionApps { apps, .. },
-        } => Ok(apps),
+            data: ResponseData::CompanionApps { computer, apps },
+        } => Ok(Listed { computer, apps }),
         Response::Error { message, kind, .. } => Err(daemon_response_error(message, kind)),
         other => anyhow::bail!("Unexpected apps response: {other:?}"),
     }
@@ -53,54 +61,49 @@ async fn install(
     format: Option<OutputFormat>,
 ) -> anyhow::Result<()> {
     let listed = request(client, Request::ListCompanionApps).await?;
-    let store = listed
-        .iter()
-        .find(|found| found.id == app && found.state != CompanionAppStateData::Installed)
-        .and_then(|found| found.store_url.as_deref());
-    if let Some(store) = store {
-        eprintln!("Raycast installs this from its own store: {store}");
-        open::that(store)?;
-        return show(&listed, format);
+    if let Some(found) = listed.find(app) {
+        if found.state == CompanionAppStateData::Installed {
+            return show(&listed, format);
+        }
+        if let Some(store) = found.store_url.as_deref() {
+            eprintln!("Raycast installs this from its own store: {store}");
+            open::that(store)?;
+            return show(&listed, format);
+        }
     }
-    if listed
-        .iter()
-        .any(|found| found.id == app && found.state == CompanionAppStateData::Installed)
-    {
-        return show(&listed, format);
-    }
-    let mut apps = request(client, Request::InstallCompanionApp { app }).await?;
-    eprintln!("Installing…");
-    while apps
-        .iter()
-        .any(|found| found.id == app && found.state == CompanionAppStateData::Installing)
+    let mut listed = request(client, Request::InstallCompanionApp { app }).await?;
+    eprintln!("Installing on {}…", listed.computer);
+    while listed
+        .find(app)
+        .is_some_and(|found| found.state == CompanionAppStateData::Installing)
     {
         tokio::time::sleep(POLL).await;
-        apps = request(client, Request::ListCompanionApps).await?;
+        listed = request(client, Request::ListCompanionApps).await?;
     }
-    if let Some((problem, guide)) = apps
-        .iter()
-        .find(|found| found.id == app)
+    if let Some((problem, guide)) = listed
+        .find(app)
         .and_then(|found| Some((found.problem.as_deref()?, &found.guide_url)))
     {
         anyhow::bail!("{problem}\nGuide: {guide}");
     }
-    show(&apps, format)
+    show(&listed, format)
 }
 
-fn show(apps: &[CompanionAppData], format: Option<OutputFormat>) -> anyhow::Result<()> {
+fn show(listed: &Listed, format: Option<OutputFormat>) -> anyhow::Result<()> {
     let format = resolve_format(format);
     if matches!(format, OutputFormat::Json | OutputFormat::Jsonl) {
-        return print_json(&apps, format);
+        return print_json(&listed.apps, format);
     }
-    println!("{}", table(apps));
+    println!("{}", table(listed));
     Ok(())
 }
 
-fn table(apps: &[CompanionAppData]) -> String {
+fn table(Listed { computer, apps }: &Listed) -> String {
     if apps.is_empty() {
-        return "No other mxr app has a build for this computer.".into();
+        return format!("No other mxr app has a build for {computer}, the computer that runs mxr.");
     }
-    apps.iter()
+    let rows = apps
+        .iter()
         .map(|app| {
             let next = match (&app.state, &app.problem) {
                 (CompanionAppStateData::Installed, _) => "Installed".to_string(),
@@ -111,12 +114,20 @@ fn table(apps: &[CompanionAppData]) -> String {
             format!("{}\n  {}\n  {next}", app.name, app.description)
         })
         .collect::<Vec<_>>()
-        .join("\n\n")
+        .join("\n\n");
+    format!("Apps for {computer}, the computer that runs mxr\n\n{rows}")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listed(apps: Vec<CompanionAppData>) -> Listed {
+        Listed {
+            computer: "studio".into(),
+            apps,
+        }
+    }
 
     fn app(state: CompanionAppStateData, problem: Option<&str>) -> CompanionAppData {
         CompanionAppData {
@@ -142,8 +153,10 @@ mod tests {
                 "Failed: Try again.\n  Guide: https://example.com",
             ),
         ] {
-            assert!(table(&[app(state, problem)]).ends_with(expected));
+            let table = table(&listed(vec![app(state, problem)]));
+            assert!(table.starts_with("Apps for studio"));
+            assert!(table.ends_with(expected));
         }
-        assert!(table(&[]).contains("No other mxr app"));
+        assert!(table(&listed(Vec::new())).contains("for studio"));
     }
 }

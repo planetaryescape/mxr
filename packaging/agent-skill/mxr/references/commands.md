@@ -733,7 +733,7 @@ mxr labels delete <name>
 ## Other mxr apps
 
 ```
-mxr apps                              # Apps this computer can run, and which are installed
+mxr apps                              # Apps for the computer that runs mxr, and which are installed
 mxr apps install email-todos          # Downloads and installs; ask the user first
 mxr apps install raycast              # Opens the Raycast Store page
 ```

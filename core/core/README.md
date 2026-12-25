@@ -40,7 +40,8 @@ only tests whose names match `provider_offline_smoke_`.
 ```bash
 scripts/cargo-test -p mxr-core --tests
 scripts/cargo-test -p mxr-provider-fake --tests
-cargo test --workspace provider_offline_smoke_
+cargo test -p mxr-provider-gmail -p mxr-provider-imap -p mxr-provider-smtp \
+  --test live_smoke provider_offline_smoke_
 ```
 
 Main repository: <https://github.com/planetaryescape/mxr>

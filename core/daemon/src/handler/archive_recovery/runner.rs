@@ -97,7 +97,7 @@ async fn dispatch_intent(
             return Ok(false);
         }
         retained.state = ItemState::Unknown;
-        retained.reason = Some("Dispatch intent retained; provider completion is unproved. Query this operation; do not submit a new one".into());
+        retained.reason = Some("Sent to the mail server and not confirmed yet. Do not archive it again until the result is known".into());
         retained.prior_flags_bits = current.flags.bits();
         retained
             .prior_label_provider_ids
@@ -130,8 +130,15 @@ async fn archive_one(
         .as_ref()
         .is_some_and(|env| binding(env, item, &inbox))
     {
-        transition(state, identity, &item.message_id, ItemState::Pending, ItemState::NotExecuted,
-            Some("Review is stale: message ownership, provider identity or Inbox membership changed; review again".into())).await?;
+        transition(
+            state,
+            identity,
+            &item.message_id,
+            ItemState::Pending,
+            ItemState::NotExecuted,
+            Some("This message changed after you chose it. Choose it again".into()),
+        )
+        .await?;
         return Ok(false);
     }
     let Some(provider) = state.sync_provider_for_account(&item.account_id) else {
@@ -158,7 +165,7 @@ async fn archive_one(
             &item.message_id,
             ItemState::Pending,
             ItemState::Completed,
-            Some("Already outside Inbox at review; no provider effect needed".into()),
+            Some("Already out of the Inbox".into()),
             Some(&current),
         )
         .await?;
@@ -227,7 +234,7 @@ async fn archive_one(
                 &item.message_id,
                 ItemState::Unknown,
                 ItemState::ProviderSucceeded,
-                Some("Provider completed Archive; local reconciliation remains".into()),
+                Some("Archived on the mail server. mxr is updating its own copy".into()),
             )
             .await?;
             match crate::handler::reconcile_label_mutation(
@@ -256,7 +263,7 @@ async fn archive_one(
                     mark_for_search(state, &item.message_id).await;
                 }
                 Err(error) => {
-                    transition(state, identity, &item.message_id, ItemState::ProviderSucceeded, ItemState::ProviderSucceeded, Some(format!("Provider completed Archive; local reconciliation failed: {error}. Do not repeat the provider effect"))).await?;
+                    transition(state, identity, &item.message_id, ItemState::ProviderSucceeded, ItemState::ProviderSucceeded, Some(format!("Archived on the mail server, but mxr could not update its own copy: {error}. Do not archive it again"))).await?;
                 }
             }
         }
@@ -267,7 +274,7 @@ async fn archive_one(
                 &item.message_id,
                 ItemState::Unknown,
                 ItemState::NotExecuted,
-                Some(format!("Provider proved non-acceptance: {error}")),
+                Some(refused(&error)),
             )
             .await?;
         }
@@ -279,7 +286,7 @@ async fn archive_one(
                 ItemState::Unknown,
                 ItemState::Unknown,
                 Some(format!(
-                    "Provider outcome unknown: {error}. Reconciliation required; never resubmit"
+                    "mxr could not confirm this with the mail server ({error}). Do not archive it again until the result is known"
                 )),
             )
             .await?;
@@ -292,7 +299,7 @@ async fn archive_one(
                 ItemState::Unknown,
                 ItemState::Unknown,
                 Some(
-                    "Provider timed out; outcome unknown. Reconciliation required; never resubmit"
+                    "The mail server did not answer in time. Do not archive it again until the result is known"
                         .into(),
                 ),
             )

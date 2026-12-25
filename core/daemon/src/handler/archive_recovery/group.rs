@@ -1,4 +1,4 @@
-use super::{binding, job_key, load, HandlerError, ItemState};
+use super::{binding, job_key, load, refused, HandlerError, ItemState};
 use crate::handler::label_group::{self, Outcome};
 use crate::handler::mutations::mutation_log_entry;
 use crate::handler::{provider_push, search_reindex, LabelRefs};
@@ -11,9 +11,9 @@ use std::sync::Arc;
 use tokio::sync::OwnedMutexGuard;
 
 const INBOX: &str = "INBOX";
-const STALE: &str = "Review is stale: message ownership, provider identity or Inbox membership changed; review again";
-const ALREADY_OUTSIDE: &str = "Already outside Inbox at review; no provider effect needed";
-const INTENT: &str = "Dispatch intent retained; provider completion is unproved. Query this operation; do not submit a new one";
+const STALE: &str = "This message changed after you chose it. Choose it again";
+const ALREADY_OUTSIDE: &str = "Already out of the Inbox";
+const INTENT: &str = "Sent to the mail server and not confirmed yet. Do not archive it again until the result is known";
 
 type Settled = Vec<(MessageId, (ItemState, Option<String>))>;
 
@@ -242,12 +242,12 @@ fn describe(outcome: Outcome) -> (ItemState, Option<String>) {
         Ok(()) => (ItemState::Completed, None),
         Err(MutationFailure::NotAccepted(error)) => (
             ItemState::NotExecuted,
-            Some(format!("Provider proved non-acceptance: {error}")),
+            Some(refused(&error)),
         ),
         Err(MutationFailure::Unknown(error)) => (
             ItemState::Unknown,
             Some(format!(
-                "Provider outcome unknown: {error}. Reconciliation required; never resubmit"
+                "mxr could not confirm this with the mail server ({error}). Do not archive it again until the result is known"
             )),
         ),
     }
@@ -262,7 +262,7 @@ fn receipt(
     }
     (
         ItemState::ProviderSucceeded,
-        Some(format!("Provider completed Archive; local reconciliation failed: {error}. Do not repeat the provider effect")),
+        Some(format!("Archived on the mail server, but mxr could not update its own copy: {error}. Do not archive it again")),
     )
 }
 

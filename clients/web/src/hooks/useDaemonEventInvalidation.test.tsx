@@ -175,7 +175,7 @@ describe("useDaemonEventInvalidation", () => {
     expect(toastMock.success).not.toHaveBeenCalled();
     emit({ ...identity, type: "OperationCompleted", message: "Provider accepted" });
     expect(toastMock.success).toHaveBeenCalledWith(
-      "Mail provider accepted the approved send",
+      "Message sent",
       expect.objectContaining({ id: "send-recovery:synthetic:2" }),
     );
     expect(invalidatedKeys()).toContain(JSON.stringify(["send-outcome"]));
@@ -187,7 +187,7 @@ describe("useDaemonEventInvalidation", () => {
       retryable: false,
     });
     expect(toastMock.error).toHaveBeenCalledWith(
-      "Send needs attention",
+      "A message may not have been sent",
       expect.objectContaining({ description: "Approval invalidated; review changed draft" }),
     );
   });

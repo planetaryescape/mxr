@@ -935,7 +935,7 @@ async fn set_compose_audience(
     let draft_id = parse_draft_id(&request.draft_id)?;
     if metadata.id != draft_id || metadata.revision != Some(request.expected_revision) {
         return Err(BridgeError::DraftConflict {
-            message: "Draft changed in another editor; preserve your unsent text".into(),
+            message: "This draft was changed in another window".into(),
             details: Some(
                 json!({ "expected_revision": request.expected_revision, "current_revision": metadata.revision }),
             ),
@@ -956,7 +956,7 @@ async fn set_compose_audience(
     };
     if canonical_before.revision != Some(request.expected_revision) {
         return Err(BridgeError::DraftConflict {
-            message: "Draft changed in another editor; preserve your unsent text".into(),
+            message: "This draft was changed in another window".into(),
             details: Some(json!({
                 "expected_revision": request.expected_revision,
                 "current_revision": canonical_before.revision,
@@ -967,7 +967,7 @@ async fn set_compose_audience(
         mxr_core::DraftContent::Markdown { source } if source == &body => {}
         mxr_core::DraftContent::Markdown { .. } => {
             return Err(BridgeError::DraftConflict {
-                message: "This compose file is older than the saved draft; preserve your unsent text before changing the audience".into(),
+                message: "This draft was changed in another window. Copy your text before you change who gets it".into(),
                 details: Some(json!({ "expected_revision": request.expected_revision })),
             });
         }
@@ -3378,7 +3378,7 @@ async fn write_draft_session_metadata(path: &Path, draft: &Draft) -> Result<(), 
 fn ensure_compose_revision(draft: &Draft, expected: Option<i64>) -> Result<(), BridgeError> {
     if expected != draft.revision {
         return Err(BridgeError::DraftConflict {
-            message: "Draft changed in another editor; preserve your unsent text".into(),
+            message: "This draft was changed in another window".into(),
             details: Some(
                 json!({ "expected_revision": expected, "current_revision": draft.revision }),
             ),
@@ -3426,7 +3426,7 @@ async fn submit_compose_draft(
         {
             if canonical.revision != expected_revision {
                 return Err(BridgeError::DraftConflict {
-                    message: "Draft changed in another editor; preserve your unsent text".into(),
+                    message: "This draft was changed in another window".into(),
                     details: Some(
                         json!({"expected_revision": expected_revision, "current_revision": canonical.revision}),
                     ),

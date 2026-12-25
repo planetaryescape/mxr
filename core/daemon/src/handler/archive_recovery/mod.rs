@@ -334,3 +334,9 @@ pub(super) async fn submit(
     });
     Ok(ResponseData::ArchiveOperation { operation })
 }
+
+fn refused(error: &mxr_core::MxrError) -> String {
+    let error = error.to_string();
+    let reason = error.strip_prefix("Provider error: ").unwrap_or(&error);
+    format!("The mail server refused it: {reason}")
+}

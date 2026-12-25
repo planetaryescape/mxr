@@ -160,10 +160,13 @@ export function ComposeActionBar({
             <DropdownMenuItem onSelect={onOpenSignatures}>Insert signature…</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <div className="ml-auto flex min-w-0 shrink-0 items-center gap-3">
+        <div className="ml-auto flex min-w-0 max-w-full items-center gap-3">
           {saveError ? (
             <span role="alert" className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-2xs font-medium text-destructive" title={saveError}>
+              <span
+                className="line-clamp-2 min-w-0 text-xs font-medium text-destructive"
+                title={saveError}
+              >
                 Not saved: {saveError}
               </span>
               <Button
@@ -172,7 +175,7 @@ export function ComposeActionBar({
                 size="sm"
                 onClick={onRetrySave}
                 disabled={busy}
-                className="h-6 px-2 text-2xs"
+                className="h-6 shrink-0 px-2 text-2xs"
               >
                 Retry
               </Button>

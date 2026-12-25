@@ -215,8 +215,7 @@ export function useComposeAutosave({
                         }
                       : recovered,
                   );
-                if (belongsToActive)
-                  setSaveError(`${errorMessage(error)} Your edits are preserved locally.`);
+                if (belongsToActive) setSaveError(errorMessage(error));
                 const preserved: ComposeSessionResponse = {
                   session: {
                     draftPath: recovery.draft_path,

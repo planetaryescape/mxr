@@ -193,7 +193,7 @@ async fn archive_group_leaves_out_a_message_that_left_the_inbox_after_the_review
     assert!(outcome.items[2]
         .reason
         .as_deref()
-        .is_some_and(|reason| reason.contains("Review is stale")));
+        .is_some_and(|reason| reason.contains("changed after you chose it")));
     assert_eq!(provider.label_group_calls(), vec![3]);
 }
 

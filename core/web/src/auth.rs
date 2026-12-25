@@ -96,10 +96,7 @@ impl BridgeError {
             }
             if let Some(recovery) = recovery_session {
                 body["recovery_session"] = json!(recovery);
-                body["error"] = json!(format!(
-                    "{source}. Your unsent edits remain at {}",
-                    recovery.draft_path
-                ));
+                body["error"] = json!(format!("{source}. Your text is kept"));
             }
             return body;
         }

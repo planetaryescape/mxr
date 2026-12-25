@@ -47,15 +47,15 @@ export function useDaemonEventInvalidation(): void {
           void qc.invalidateQueries({ queryKey: ["drafts"] });
           const id = `send-recovery:${event.operation_id}`;
           if (event.type === "OperationCompleted") {
-            toast.success("Mail provider accepted the approved send", { id });
+            toast.success("Message sent", { id });
             void invalidateMailQueries(qc);
           } else if (event.type === "OperationFailed") {
-            toast.error("Send needs attention", {
+            toast.error("A message may not have been sent", {
               id,
               description:
                 typeof event.error === "string"
                   ? event.error
-                  : "Check Send outcomes in Drafts. Do not resend an uncertain operation.",
+                  : "Check it in Drafts before you send it again.",
             });
           } else if (event.type === "OperationProgress" && typeof event.message === "string") {
             toast.info("Waiting for the mail provider", { id, description: event.message });

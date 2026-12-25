@@ -1,16 +1,19 @@
 use crate::event_log::insert_event_refs_on;
 use crate::importance::dismiss_importance_for_threads_on;
 use crate::label::RECOUNT_LABELS_SQL;
-use crate::message::{replace_message_labels_tx, sync_location_labels_after_local_mutation_tx};
+use crate::message::{
+    message_label_provider_ids_tx, replace_message_labels_tx,
+    sync_location_labels_after_local_mutation_tx,
+};
 use crate::message_events::insert_message_event_on;
 use crate::mode_done::{
-    mark_before_on, put_back_marks_on, upsert_marks_on, ModeDoneMark, ModeDonePrior,
+    lower_marks_on, mark_before_on, upsert_marks_on, ModeDoneMark, ModeDonePrior,
 };
 use crate::provider_push::{
     bring_back_push_on, cancel_push_on, queue_push_on, Before, EarlierPush, ProviderPush,
 };
 use crate::search_reindex_pending::mark_reindex_on;
-use crate::undo::{write_undo_entry_on, UndoEntry};
+use crate::undo::{write_undo_entry_on, UndoEntry, UndoEntrySnapshot};
 use crate::EventLogRefs;
 use chrono::{DateTime, Utc};
 use mxr_core::id::{AccountId, LabelId, MessageId, ThreadId};
@@ -66,6 +69,15 @@ impl super::Store {
             }
         }
         for message in &change.messages {
+            let snapshot = undo.as_mut().and_then(|entry| {
+                entry
+                    .snapshots
+                    .iter_mut()
+                    .find(|snapshot| snapshot.message_id == message.message_id)
+            });
+            if let Some(snapshot) = snapshot {
+                snapshot_now(&mut tx, snapshot).await?;
+            }
             let written = write_message(&mut tx, message, now).await?;
             accounts.insert(message.account_id.as_str());
             if let Some(push) = &message.push {
@@ -108,7 +120,7 @@ impl super::Store {
             }
         }
         upsert_marks_on(&mut tx, &change.marks, now).await?;
-        put_back_marks_on(&mut tx, &change.mark_priors).await?;
+        lower_marks_on(&mut tx, &change.mark_priors).await?;
         dismiss_importance_for_threads_on(&mut tx, &change.dismissed_threads, now).await?;
         if let Some(entry) = &undo {
             write_undo_entry_on(&mut tx, entry).await?;
@@ -116,6 +128,24 @@ impl super::Store {
         recount_on(&mut tx, accounts).await?;
         tx.commit().await
     }
+}
+
+async fn snapshot_now(
+    conn: &mut sqlx::SqliteConnection,
+    snapshot: &mut UndoEntrySnapshot,
+) -> Result<(), sqlx::Error> {
+    let stored: Option<(String, i64)> =
+        sqlx::query_as("SELECT provider_id, flags FROM messages WHERE id = ?")
+            .bind(snapshot.message_id.as_str())
+            .fetch_optional(&mut *conn)
+            .await?;
+    if let Some((provider_id, flags)) = stored {
+        snapshot.provider_id = provider_id;
+        snapshot.prior_flags_bits = u32::try_from(flags).unwrap_or_default();
+        snapshot.prior_label_provider_ids =
+            message_label_provider_ids_tx(conn, &snapshot.message_id).await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn recount_on(
@@ -341,6 +371,51 @@ mod tests {
                 covered: None,
             },
         }
+    }
+
+    #[tokio::test]
+    async fn undo_records_what_is_stored_when_the_change_is_written() {
+        let (store, inbox, mail) = inbox_with(1).await;
+        let read_before_it_changed = store.get_envelope(&mail[0].id).await.unwrap().unwrap();
+        store
+            .set_message_labels(&mail[0].id, &[], EventSource::Sync)
+            .await
+            .unwrap();
+        store
+            .set_read(&mail[0].id, true, EventSource::Sync)
+            .await
+            .unwrap();
+        store
+            .apply_mail_change(&MailChange {
+                messages: vec![archive(&mail[0], &inbox)],
+                undo: Some(UndoEntry {
+                    mutation_id: "undo-me".into(),
+                    kind: UndoableMutationKind::ModeDone,
+                    snapshots: vec![UndoEntrySnapshot {
+                        message_id: mail[0].id.clone(),
+                        account_id: mail[0].account_id.clone(),
+                        provider_id: read_before_it_changed.provider_id.clone(),
+                        prior_flags_bits: read_before_it_changed.flags.bits(),
+                        prior_label_provider_ids: read_before_it_changed.label_provider_ids,
+                        uncertain: false,
+                        flags_named_as_labels: 0,
+                        waiting: None,
+                    }],
+                    desk: None,
+                    applied_at: 0,
+                    expires_at: i64::MAX,
+                }),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+
+        let entry = store.read_undo_entry("undo-me").await.unwrap().unwrap();
+        let snapshot = &entry.snapshots[0];
+        assert!(snapshot.prior_label_provider_ids.is_empty());
+        assert!(
+            MessageFlags::from_bits_retain(snapshot.prior_flags_bits).contains(MessageFlags::READ)
+        );
     }
 
     #[tokio::test]

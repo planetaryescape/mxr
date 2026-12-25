@@ -1293,6 +1293,7 @@ async fn take_undo_entry_claims_an_id_once() {
             prior_flags_bits: MessageFlags::READ.bits(),
             prior_label_provider_ids: vec!["INBOX".into()],
             uncertain: false,
+            flags_named_as_labels: 0,
             waiting: None,
         }],
         desk: None,

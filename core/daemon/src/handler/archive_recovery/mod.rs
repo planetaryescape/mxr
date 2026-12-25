@@ -166,8 +166,11 @@ fn binding(envelope: &Envelope, item: &ArchiveItemData) -> bool {
 }
 
 fn in_inbox(envelope: &Envelope) -> bool {
-    envelope
-        .label_provider_ids
+    names_inbox(&envelope.label_provider_ids)
+}
+
+fn names_inbox(labels: &[String]) -> bool {
+    labels
         .iter()
         .any(|label| label.eq_ignore_ascii_case("INBOX"))
 }

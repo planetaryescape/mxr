@@ -833,6 +833,7 @@ mod thread_window;
 mod todo;
 mod two_homes;
 mod undo_claims;
+mod undo_model;
 mod undo_preview;
 mod unsubscribe_plan;
 mod updates;

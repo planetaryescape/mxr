@@ -6,7 +6,7 @@ export function AccountsListRoute() {
     <Page
       title="Accounts"
       description="The mailboxes mxr looks after."
-      primary={<AddAccountButton />}
+      primary={<AddAccountButton variant="outline" />}
     >
       <AccountsList />
     </Page>

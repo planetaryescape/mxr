@@ -77,6 +77,7 @@ import {
 } from "./messagesView";
 import { PersonPane } from "./PersonPane";
 import { useGotIt } from "./useGotIt";
+import { ModeFrame } from "@/components/ModeFrame";
 import { FramePanesContext, PageFrame } from "@/components/PageFrame";
 import { listMotions } from "@/features/modes/listMotions";
 import { useKeymapVersion } from "@/state/keymapStore";
@@ -882,36 +883,38 @@ function MessagesBody({
           elementRef={listRef}
         >
           <MessagesHeader search={search} guide={guide} header={data.header} />
-          {filterBar}
+          <ModeFrame>{filterBar}</ModeFrame>
           <div
             ref={setScroller}
             aria-busy={loading}
             className="@container/list min-h-0 flex-1 overflow-y-auto pb-6"
           >
-            {empty && emptyState ? (
-              <div data-testid="messages-empty" className="mx-5 mt-6">
-                {emptyState}
-              </div>
-            ) : null}
-            {loading ? (
-              <MessagesSkeleton shown={skeleton} />
-            ) : (
-              <MessagesList
-                data={data}
-                litId={litId}
-                selectedId={selectedId}
-                via={via.current}
-                quietOpen={quietOpen}
-                onToggleQuiet={() => setQuietOpen((open) => !open)}
-                scroller={scroller}
-                onSelect={onSelectRow}
-                onReply={onReplyRow}
-                onDone={onDoneRow}
-                memberships={memberships}
-                hidden={excludedDone}
-                arrival={arrival}
-              />
-            )}
+            <ModeFrame>
+              {empty && emptyState ? (
+                <div data-testid="messages-empty" className="mx-5 mt-6">
+                  {emptyState}
+                </div>
+              ) : null}
+              {loading ? (
+                <MessagesSkeleton shown={skeleton} />
+              ) : (
+                <MessagesList
+                  data={data}
+                  litId={litId}
+                  selectedId={selectedId}
+                  via={via.current}
+                  quietOpen={quietOpen}
+                  onToggleQuiet={() => setQuietOpen((open) => !open)}
+                  scroller={scroller}
+                  onSelect={onSelectRow}
+                  onReply={onReplyRow}
+                  onDone={onDoneRow}
+                  memberships={memberships}
+                  hidden={excludedDone}
+                  arrival={arrival}
+                />
+              )}
+            </ModeFrame>
           </div>
         </ResizablePanel>
         {split ? (

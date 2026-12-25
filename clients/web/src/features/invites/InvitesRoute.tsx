@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Calendar,
+  CalendarDays,
   CalendarPlus,
   Check,
   Download,
@@ -517,6 +518,7 @@ export function InvitesRoute() {
         />
       ) : inviteRows.length === 0 && extraEvents.length === 0 ? (
         <PageEmpty
+          icon={CalendarDays}
           title="No invites"
           body="When somebody invites you to something, or a booking has a date, it appears here."
         />

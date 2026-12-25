@@ -1,3 +1,4 @@
+import { ListChecks } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 
 import { fetchJobs, type JobData } from "./api";
@@ -32,6 +33,7 @@ export function JobsRoute() {
         />
       ) : jobs.data.length === 0 ? (
         <PageEmpty
+          icon={ListChecks}
           title="Nothing running"
           body="When you change many emails at once, such as archiving a thousand, the progress appears here."
         />

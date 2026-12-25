@@ -64,7 +64,7 @@ export function WhyHereLine({
             {also ? ` ${also}` : ""}
           </span>
           {flags.map((flag) => (
-            <span key={flag} className={flag === "Not sure" ? "text-cue" : "text-text-2"}>
+            <span key={flag} className={flag === "Not sure" ? "text-text-1" : "text-text-2"}>
               · {flag}
             </span>
           ))}
@@ -104,7 +104,7 @@ export function WhyHereLine({
             {assessment.not_sure ? (
               <>
                 <dt className="text-text-3">Not sure</dt>
-                <dd className="text-cue">{assessment.not_sure}</dd>
+                <dd className="text-text-1">{assessment.not_sure}</dd>
               </>
             ) : null}
             {assessment.overridden.length > 0 ? (

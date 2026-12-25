@@ -89,6 +89,7 @@ export function DeliveriesRoute() {
         />
       ) : rows.length === 0 ? (
         <PageEmpty
+          icon={Package}
           title={filter === "active" ? "Nothing on the way" : "No deliveries yet"}
           body="When a shop emails you about a parcel, it appears here with its latest status."
           action={

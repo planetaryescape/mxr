@@ -120,6 +120,7 @@ export function DraftsRoute() {
           />
         ) : rows.length === 0 ? (
           <PageEmpty
+            icon={FileText}
             title="No drafts"
             body="When you start a message and don’t send it, it waits here."
           />

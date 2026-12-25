@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Reply, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { fetchReplyQueue, setReplyLater, type ReplyQueueMessage } from "./api";
@@ -92,7 +92,7 @@ export function ReplyQueueRoute() {
             {howToAdd()}
           </SweptClear>
         ) : (
-          <PageEmpty framed title="Nothing waiting on a reply" body={howToAdd()} />
+          <PageEmpty framed icon={Reply} title="Nothing waiting on a reply" body={howToAdd()} />
         )
       }
     />

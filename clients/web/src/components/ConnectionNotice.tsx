@@ -37,7 +37,7 @@ export function ConnectionNotice() {
           : "Not running",
         detail:
           "Start mxr on the computer that holds your mail. Run mxr restart if it does not come back.",
-        bad: true,
+        bad: false,
       }
     : mismatch
       ? {

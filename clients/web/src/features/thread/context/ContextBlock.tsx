@@ -248,7 +248,7 @@ function GistSlot({
             >
               {data.ask ? (
                 <>
-                  <span className="font-medium text-cue">Asks you to</span>{" "}
+                  <span className="font-medium text-text-1">Asks you to</span>{" "}
                   <span className="text-text-1">{data.ask.summary}</span>
                   {data.ask.quote ? (
                     <>

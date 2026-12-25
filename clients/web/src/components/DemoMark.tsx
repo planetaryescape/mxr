@@ -12,7 +12,7 @@ export function DemoMark() {
   if (!(status as { is_demo?: boolean } | undefined)?.is_demo) return null;
   return (
     <span
-      className="type-meta shrink-0 rounded-sm bg-subtle px-1.5 py-0.5 text-warning"
+      className="type-meta shrink-0 rounded-sm bg-subtle px-1.5 py-0.5 text-text-2"
       title="Sample mail: nothing here touches a real account"
     >
       Sample mail

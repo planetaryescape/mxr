@@ -181,7 +181,7 @@ export function ComposeActionBar({
             <span
               className={cn(
                 "whitespace-nowrap text-2xs",
-                dirty ? "text-warning" : "text-muted-foreground",
+                dirty ? "text-text-1" : "text-muted-foreground",
               )}
             >
               {saveStatus}

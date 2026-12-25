@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Workflow } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -85,7 +85,7 @@ export function RulesListRoute() {
       description="What happens to new mail as it arrives."
       primary={
         rows.length > 0 ? (
-          <Button size="sm" asChild>
+          <Button size="sm" variant="outline" asChild>
             <Link to="/rules/$id" params={{ id: "new" }}>
               <Plus className="size-3" />
               New rule
@@ -104,6 +104,7 @@ export function RulesListRoute() {
         />
       ) : rows.length === 0 ? (
         <PageEmpty
+          icon={Workflow}
           title="No rules yet"
           body="A rule sorts, labels or archives new mail for you. You see what it would change before you save it."
           action={

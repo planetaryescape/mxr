@@ -5,7 +5,7 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import { Ban, type LucideIcon } from "lucide-react";
+import { Ban, type LucideIcon, Shield } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -302,6 +302,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
     return (
       <>
         <PageEmpty
+          icon={Shield}
           title="Nobody is waiting"
           body={
             allSenders

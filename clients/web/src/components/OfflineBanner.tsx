@@ -2,6 +2,8 @@ import { AlertTriangle, RefreshCw, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useStartMxr } from "@/features/desktop/startMxr";
+import { StartMxrButton } from "@/features/desktop/StartMxrButton";
 import { copyCommand, START_COMMAND } from "@/lib/copyCommand";
 import { formatTime } from "@/lib/format";
 import { useDaemonDown } from "@/lib/daemonAvailability";
@@ -92,6 +94,7 @@ function useBannerContent(): ReactNode {
   const protocolMismatch = useConnectionStore((s) => s.protocolMismatch);
   const lastAnsweredAt = useConnectionStore((s) => s.daemonLastAnsweredAt);
   const daemonDown = useDaemonDown();
+  const startMxr = useStartMxr();
   const browserOffline = useBrowserOffline();
   const [offlineSince, setOfflineSince] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -122,6 +125,24 @@ function useBannerContent(): ReactNode {
     );
   }
 
+  const mailAge = lastAnsweredAt
+    ? ` as of ${formatTime(new Date(lastAnsweredAt))}`
+    : " loaded earlier";
+
+  if (daemonDown && startMxr) {
+    return (
+      <Banner
+        kind="daemon"
+        role="status"
+        icon={<WifiOff className="size-4" />}
+        action={<StartMxrButton control={startMxr} />}
+      >
+        mxr isn&apos;t running. Showing mail{mailAge}.
+        {startMxr.problem && ` ${startMxr.problem.text}`}
+      </Banner>
+    );
+  }
+
   if (daemonDown || browserOffline) {
     const host = new URL(getBridgeBaseUrl()).hostname;
     if (browserOffline || !["localhost", "mxr.localhost", "127.0.0.1", "[::1]"].includes(host)) {
@@ -143,10 +164,8 @@ function useBannerContent(): ReactNode {
           </Button>
         }
       >
-        mxr isn&apos;t running. Showing mail
-        {lastAnsweredAt ? ` as of ${formatTime(new Date(lastAnsweredAt))}` : " loaded earlier"}. To
-        start it, open the mxr app or run <code className="font-mono">{START_COMMAND}</code> in a
-        terminal.
+        mxr isn&apos;t running. Showing mail{mailAge}. To start it, open the mxr app or run{" "}
+        <code className="font-mono">{START_COMMAND}</code> in a terminal.
       </Banner>
     );
   }

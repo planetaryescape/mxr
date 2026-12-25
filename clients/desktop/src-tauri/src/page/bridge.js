@@ -225,6 +225,9 @@
       refreshBadge: function () {
         send("refresh-badge");
       },
+      startMxr: function () {
+        return request("start-mxr");
+      },
     }),
   });
 })

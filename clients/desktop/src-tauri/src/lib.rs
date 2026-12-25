@@ -1,4 +1,5 @@
 mod downloads;
+mod engine_start;
 mod menu;
 mod mxr_cli;
 mod native;
@@ -9,6 +10,10 @@ mod shortcut;
 mod updates;
 mod window_lifecycle;
 
+use engine_start::{
+    after_start, runs_on_this_mac, AfterStart, StartAnswer, StartRequests, ON_ANOTHER_COMPUTER,
+    UNSAVED_TEXT,
+};
 use menu::Command;
 use mxr_cli::LaunchError;
 use navigation::{
@@ -54,6 +59,8 @@ struct Shell {
     bridge_loaded: AtomicBool,
     browser_code: Mutex<Option<String>>,
     launching: AtomicBool,
+    start_requests: StartRequests,
+    warned_of_unsaved_text: AtomicBool,
     lifecycle: WindowLifecycle,
     pending_new_message: AtomicBool,
     pending_menu_command: Mutex<Option<&'static Command>>,
@@ -70,6 +77,12 @@ struct Shell {
 impl Shell {
     fn bridge(&self) -> Option<Url> {
         self.bridge.lock().ok().and_then(|bridge| bridge.clone())
+    }
+
+    fn set_bridge(&self, url: Url) {
+        if let Ok(mut bridge) = self.bridge.lock() {
+            *bridge = Some(url);
+        }
     }
 
     fn last_bridge_url(&self) -> Option<Url> {
@@ -410,6 +423,7 @@ fn run_page_command(app: &AppHandle, command: PageCommand) {
         PageCommand::SetShortcut { request, keys } => {
             reply(&request, change_shortcut(app, keys.as_deref()));
         }
+        PageCommand::StartEngine { request } => start_engine(app, request),
     }
 }
 
@@ -635,6 +649,73 @@ fn start_web(app: &AppHandle) {
     });
 }
 
+fn start_engine(app: &AppHandle, request: String) {
+    let shell = app.state::<Arc<Shell>>();
+    if !shell.start_requests.join(request) {
+        return;
+    }
+    if shell.launching.swap(true, Ordering::SeqCst) {
+        answer_start(app, Some(LaunchError::TimedOut.reason()));
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let problem = start_engine_for_open_page(&app);
+        app.state::<Arc<Shell>>()
+            .launching
+            .store(false, Ordering::SeqCst);
+        answer_start(&app, problem);
+    });
+}
+
+fn answer_start(app: &AppHandle, problem: Option<&'static str>) {
+    let shell = app.state::<Arc<Shell>>();
+    let requests = shell.start_requests.finish();
+    if let Some(window) = app.get_webview_window(MAIN) {
+        for request in requests {
+            let _ = window.eval(shell.page.reply_script(&request, &StartAnswer { problem }));
+        }
+    }
+}
+
+fn start_engine_for_open_page(app: &AppHandle) -> Option<&'static str> {
+    let failed = Some(LaunchError::Failed.reason());
+    let shell = app.state::<Arc<Shell>>();
+    let Some(bridge) = shell.bridge() else {
+        return failed;
+    };
+    if !runs_on_this_mac(&bridge) {
+        return Some(ON_ANOTHER_COMPUTER);
+    }
+    let warned = shell.warned_of_unsaved_text.swap(false, Ordering::SeqCst);
+    let launched = mxr_cli::launch(mxr_cli::LAUNCH_TIMEOUT);
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return failed;
+    };
+    match after_start(launched, &bridge, window.url().ok().as_ref()) {
+        AfterStart::Refuse(problem) => Some(problem),
+        AfterStart::Stay => {
+            shell.refresh_badge();
+            None
+        }
+        AfterStart::GoTo { bridge: new, page } => {
+            if !warned && has_unsaved_work(app) != Some(false) {
+                shell.warned_of_unsaved_text.store(true, Ordering::SeqCst);
+                return Some(UNSAVED_TEXT);
+            }
+            shell.set_bridge(new);
+            shell.bridge_loaded.store(false, Ordering::SeqCst);
+            if window.navigate(page).is_err() {
+                shell.set_bridge(bridge);
+                shell.bridge_loaded.store(true, Ordering::SeqCst);
+                return failed;
+            }
+            shell.refresh_badge();
+            None
+        }
+    }
+}
+
 fn open_externally(url: &Url) {
     if may_open_externally(url) {
         let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
@@ -709,6 +790,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             shell.bridge_loaded.store(true, Ordering::SeqCst);
+            shell.warned_of_unsaved_text.store(false, Ordering::SeqCst);
             fit_title_bar(&window);
             if let Some(saved) = restorable_bridge_url(payload.url(), Some(&target)) {
                 shell.record_bridge_url(saved);

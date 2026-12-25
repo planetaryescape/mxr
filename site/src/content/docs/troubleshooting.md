@@ -199,7 +199,8 @@ pane or shifting controls separately from slow replies.
 
 If the web app says **mxr isn't running. Showing what was loaded at 21:04.**,
 the page keeps what it had loaded, but new pages and changes need mxr to
-answer. The banner's **Copy start command** button copies `mxr restart`; run it
+answer. In the Mac app, select **Start mxr** in the banner. In a browser, the
+banner's **Copy start command** button copies `mxr restart`; run it
 on the computer running mxr. If copying is unavailable, use the command below.
 You can also check the connection and restart mxr there:
 

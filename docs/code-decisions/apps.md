@@ -27,6 +27,11 @@ Paths are relative to the repository root.
 **Rejected**: Logging it for diagnosis.
 **Where**: `clients/desktop/src-tauri/src/mxr_cli.rs`, the `mxr web` runner
 
+### Start mxr in the Mac app runs the normal launch and leaves the page open
+**Chosen**: The page can ask the shell to start mxr, with no input except the request to answer. The shell runs `mxr web --session-json --no-open`, as it does when the app opens. Requests made during a start share it. If mxr returns at the same address, the shell does nothing more, because the page recovers by itself. If the address is new, the shell opens the same route there. If the page has unsaved work, it first refuses once with a warning, because the old address is gone and nothing on that page can be saved any more. A remote mailbox is refused.
+**Rejected**: Loading the page again, which loses typed text. Waiting for the draft to save, as the update restart does: with the old address gone, that save can never finish.
+**Where**: `clients/desktop/src-tauri/src/engine_start.rs`; `lib.rs`, `start_engine`; `clients/web/src/features/desktop/startMxr.ts`
+
 ### The desktop menu command does nothing until the page says it is ready
 **Chosen**: The menu runs a script that dispatches an action id once the page has set `mxrMenuReady`. Before that, or on the down page, the command is a no-op.
 **Rejected**: Navigating away to run the command.

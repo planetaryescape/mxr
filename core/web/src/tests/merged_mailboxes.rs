@@ -111,11 +111,18 @@ async fn serve_world_recording(
             }
             let data = match request {
                 Request::GetStatus => sample_status(),
-                Request::ListLabels { all_accounts, .. } => ResponseData::Labels {
-                    labels: if all_accounts {
-                        all_labels.clone()
-                    } else {
-                        default_labels.clone()
+                Request::ListLabels {
+                    all_accounts,
+                    account_id,
+                } => ResponseData::Labels {
+                    labels: match account_id {
+                        Some(account_id) => all_labels
+                            .iter()
+                            .filter(|label| label.account_id == account_id)
+                            .cloned()
+                            .collect(),
+                        None if all_accounts => all_labels.clone(),
+                        None => default_labels.clone(),
                     },
                 },
                 Request::SystemMailboxCounts { .. } => ResponseData::SystemMailboxCounts {
@@ -124,14 +131,37 @@ async fn serve_world_recording(
                 Request::ListCategories { .. } => ResponseData::Categories {
                     categories: Vec::new(),
                 },
+                Request::Search { .. } => ResponseData::SearchResults {
+                    limit: None,
+                    results: envelopes
+                        .iter()
+                        .filter(|e| e.subject.contains("match"))
+                        .map(|e| SearchResultItem {
+                            message_id: e.id.clone(),
+                            account_id: e.account_id.clone(),
+                            thread_id: e.thread_id.clone(),
+                            score: 1.0,
+                            mode: mxr_core::types::SearchMode::Lexical,
+                        })
+                        .collect(),
+                    total: 1,
+                    has_more: false,
+                    next_offset: None,
+                    explain: None,
+                    degraded: None,
+                },
                 Request::ListSavedSearches => ResponseData::SavedSearches {
                     searches: Vec::new(),
                 },
                 Request::ListSubscriptions { .. } => ResponseData::Subscriptions {
                     subscriptions: Vec::new(),
                 },
-                Request::ListThreads { .. } => ResponseData::Threads {
-                    threads: threads.clone(),
+                Request::ListThreads { thread_ids, .. } => ResponseData::Threads {
+                    threads: threads
+                        .iter()
+                        .filter(|t| thread_ids.is_empty() || thread_ids.contains(&t.id))
+                        .cloned()
+                        .collect(),
                 },
                 Request::ListEnvelopes { .. } => ResponseData::Envelopes {
                     envelopes: envelopes.clone(),
@@ -164,8 +194,12 @@ async fn serve_world_recording(
 }
 
 async fn get_json(addr: std::net::SocketAddr, query: &str) -> serde_json::Value {
+    get_path(addr, &format!("mailbox?{query}")).await
+}
+
+async fn get_path(addr: std::net::SocketAddr, query: &str) -> serde_json::Value {
     let response = test_http_client()
-        .get(format!("http://{addr}/mailbox?{query}"))
+        .get(format!("http://{addr}/{query}"))
         .header("x-mxr-bridge-token", TEST_AUTH_TOKEN)
         .send()
         .await
@@ -283,4 +317,86 @@ async fn scoped_label_thread_cannot_target_messages_that_left_the_label() {
     .await;
     let query = format!("lens_kind=inbox&view=threads&account={}", world.gmail);
     assert!(rows(&get_json(addr, &query).await).is_empty());
+}
+
+fn ids(values: &[&Envelope]) -> serde_json::Value {
+    json!(values.iter().map(|e| e.id.to_string()).collect::<Vec<_>>())
+}
+
+#[tokio::test]
+async fn a_search_row_covers_its_whole_conversation_but_not_what_search_leaves_out() {
+    let temp = TempDir::new().unwrap();
+    let world = World::new();
+    let thread = ThreadId::new();
+    let first = envelope(&world.gmail, &thread, "The match", 50);
+    let mut reply = envelope(&world.gmail, &thread, "Re: later", 40);
+    reply.flags.remove(mxr_core::MessageFlags::READ);
+    reply.flags.insert(mxr_core::MessageFlags::STARRED);
+    let mut trashed = envelope(&world.gmail, &thread, "Re: gone", 30);
+    trashed.flags.insert(mxr_core::MessageFlags::TRASH);
+    let junk_thread = ThreadId::new();
+    let kept = envelope(&world.imap, &junk_thread, "Kept", 20);
+    let mut junk = envelope(&world.imap, &junk_thread, "Junk match", 10);
+    junk.label_provider_ids = vec!["Junk".into()];
+    let threads = vec![
+        thread_of(&world.gmail, &[&first, &reply, &trashed]),
+        thread_of(&world.imap, &[&kept, &junk]),
+    ];
+    let (_ipc, addr) = serve_world(
+        temp.path().join("mxr.sock"),
+        &world,
+        vec![
+            first.clone(),
+            reply.clone(),
+            trashed.clone(),
+            kept.clone(),
+            junk.clone(),
+        ],
+        threads,
+        Vec::new(),
+    )
+    .await;
+
+    let json = get_path(addr, "search?q=match&scope=threads").await;
+    let rows = search_rows(&json);
+    assert_eq!(rows.len(), 2);
+    let row = &rows[0];
+    assert_eq!(row["kind"], "thread");
+    assert_eq!(row["id"], first.id.to_string());
+    assert_eq!(row["message_ids"], ids(&[&first, &reply]));
+    assert_eq!(row["message_count"], 3);
+    assert_eq!(row["starred_message_ids"], ids(&[&reply]));
+    assert_eq!(rows[1]["message_ids"], ids(&[&junk]));
+
+    let json = get_path(addr, "search?q=match&scope=messages").await;
+    let row = &search_rows(&json)[0];
+    assert_eq!(row["kind"], "message");
+    assert!(row.get("message_ids").is_none(), "{row}");
+}
+
+#[tokio::test]
+async fn a_search_row_whose_thread_is_unknown_still_covers_the_message_it_shows() {
+    let temp = TempDir::new().unwrap();
+    let world = World::new();
+    let found = envelope(&world.gmail, &ThreadId::new(), "The match", 5);
+    let (_ipc, addr) = serve_world(
+        temp.path().join("mxr.sock"),
+        &world,
+        vec![found.clone()],
+        Vec::new(),
+        Vec::new(),
+    )
+    .await;
+
+    let json = get_path(addr, "search?q=match&scope=threads").await;
+    assert_eq!(search_rows(&json)[0]["message_ids"], ids(&[&found]));
+}
+
+fn search_rows(json: &serde_json::Value) -> Vec<serde_json::Value> {
+    json["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|group| group["rows"].as_array().unwrap().iter().cloned())
+        .collect()
 }

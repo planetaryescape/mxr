@@ -1855,9 +1855,9 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D211: Select all is always visible above a list
 
-**Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
+**Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. The label says what "all" covers: **Select all results** in search and **Select all shown** in a filtered list. A search result in conversation view covers the whole conversation, as a row in the Inbox does. Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
 
-**Considered**: Showing the bar only after the first row is selected (the old behaviour); selecting only the loaded rows.
+**Considered**: Showing the bar only after the first row is selected (the old behaviour); selecting only the loaded rows; changing only the message that matched the search, which left the rest of each conversation in the Inbox.
 
 **Why**: BK searches, selects all, then archives or marks as read many times a day. BK could not find Select all, because nothing showed it before a row was selected.
 

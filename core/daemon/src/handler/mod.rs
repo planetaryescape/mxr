@@ -639,7 +639,8 @@ async fn dispatch(
             offset,
             sort,
             label_role,
-        } => {
+            thread_ids,
+        } if thread_ids.is_empty() => {
             mailbox::list_threads(
                 state,
                 account_id.as_ref(),
@@ -651,6 +652,11 @@ async fn dispatch(
             )
             .await
         }
+        Request::ListThreads {
+            account_id,
+            thread_ids,
+            ..
+        } => mailbox::list_named_threads(state, account_id.as_ref(), thread_ids).await,
         Request::ListLabels {
             account_id,
             all_accounts,

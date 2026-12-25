@@ -372,9 +372,14 @@ for motion), implement the command in the view's controller, done.
   is, including messages outside the lens (a starred reply in Sent); the row
   names those in `starred_message_ids`, so its unstar (`MailTarget.unstarIds`)
   reaches them too. Starring stars the listed messages.
+- Search results and saved searches in conversation view get their
+  `message_ids` from `matched_thread_rows` in the bridge: every message of the
+  matched thread, without trash and spam unless the match is there itself. The
+  row still shows the message that matched.
 - Batches of 200 or more show one progress toast (`bulkProgress.tsx`). Its
   numbers come from `bulkProgressStore`, so an update never raises a toast
-  again; two batches share the toast. All except Archive run as daemon mutation jobs;
+  again; two batches share the toast. All except Archive, Route and Snooze run
+  as daemon mutation jobs;
   Undo reverses every chunk. Snooze undoes by waking the messages.
 - `u` (or `z`) undoes the newest action for 60 s. The daemon records undo for
   archive, trash, spam, read changes, stars, moves and label edits (moves and

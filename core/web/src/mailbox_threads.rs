@@ -4,8 +4,9 @@
 //! thread across pages and makes `message_count` page-local. For the lenses
 //! the daemon can filter server-side (Inbox, All Mail, Label) the bridge pages
 //! whole threads with `Request::ListThreads` and hydrates each row from the
-//! thread's envelopes. Saved-search and subscription lenses have no thread
-//! listing in the daemon, so they keep the envelope path.
+//! thread's envelopes. Search results and saved searches start from matched
+//! messages, so their threads are fetched by id. Category and subscription
+//! lenses keep the envelope path.
 
 use super::chrome::{derived_counts, lens_label_name, unscoped_label_role, BridgeChrome};
 use super::chrome::{MessageRowView, THREAD_ROW_PARTICIPANT_LIMIT};
@@ -13,6 +14,7 @@ use super::envelope_list::{list_envelopes_by_message_ids, message_row_view};
 use super::row_labels::{annotate_row_labels, LabelCatalog};
 use super::*;
 use mxr_core::{MessageFlags, Role, Thread};
+use mxr_protocol::THREADS_BY_ID_MAX;
 
 /// Envelope lookups are batched so a page of very long threads never builds
 /// one oversized IPC frame.
@@ -180,6 +182,7 @@ pub(crate) async fn load_thread_page(
             offset,
             sort: Some(SortOrder::DateDesc),
             label_role: thread_lens.label_role.clone(),
+            thread_ids: Vec::new(),
         },
     )
     .await?
@@ -188,16 +191,7 @@ pub(crate) async fn load_thread_page(
         _ => return Err(BridgeError::UnexpectedResponse),
     };
 
-    let message_ids = threads
-        .iter()
-        .flat_map(|thread| thread.message_ids.iter().cloned())
-        .collect::<Vec<_>>();
-    let mut envelopes_by_id = HashMap::with_capacity(message_ids.len());
-    for batch in message_ids.chunks(ENVELOPE_BATCH) {
-        for envelope in list_envelopes_by_message_ids(socket_path, batch).await? {
-            envelopes_by_id.insert(envelope.id.clone(), envelope);
-        }
-    }
+    let envelopes_by_id = thread_envelopes(socket_path, &threads).await?;
 
     let ThreadRows {
         mut rows,
@@ -227,6 +221,107 @@ pub(crate) async fn load_thread_page(
         row_envelopes,
         thread_count: threads.len(),
     }))
+}
+
+async fn thread_envelopes(
+    socket_path: &Path,
+    threads: &[Thread],
+) -> Result<HashMap<MessageId, Envelope>, BridgeError> {
+    let message_ids = threads
+        .iter()
+        .flat_map(|thread| thread.message_ids.iter().cloned())
+        .collect::<Vec<_>>();
+    let mut envelopes_by_id = HashMap::with_capacity(message_ids.len());
+    for batch in message_ids.chunks(ENVELOPE_BATCH) {
+        for envelope in list_envelopes_by_message_ids(socket_path, batch).await? {
+            envelopes_by_id.insert(envelope.id.clone(), envelope);
+        }
+    }
+    Ok(envelopes_by_id)
+}
+
+/// One row per matched message's thread, in the order given. The row shows
+/// the message that matched, and its `message_ids` list the whole
+/// conversation, so an action on the row covers what the row counts. Search
+/// leaves trashed and spam mail out, so those messages are not targets,
+/// unless the match is itself in the trash or in spam: then the targets are
+/// the ones there with it.
+pub(crate) async fn matched_thread_rows(
+    socket_path: &Path,
+    account_id: Option<&AccountId>,
+    matched: &[Envelope],
+    known_labels: &[Label],
+) -> Result<Vec<(DateTime<Utc>, MessageRowView)>, BridgeError> {
+    let mut threads = HashMap::<ThreadId, Thread>::with_capacity(matched.len());
+    let thread_ids = matched
+        .iter()
+        .map(|envelope| envelope.thread_id.clone())
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    for batch in thread_ids.chunks(THREADS_BY_ID_MAX) {
+        match ipc_request(
+            socket_path,
+            Request::ListThreads {
+                account_id: account_id.cloned(),
+                label_id: None,
+                limit: batch.len() as u32,
+                offset: 0,
+                sort: None,
+                label_role: None,
+                thread_ids: batch.to_vec(),
+            },
+        )
+        .await?
+        {
+            ResponseData::Threads { threads: found } => {
+                threads.extend(found.into_iter().map(|thread| (thread.id.clone(), thread)));
+            }
+            _ => return Err(BridgeError::UnexpectedResponse),
+        }
+    }
+    let found = threads.values().cloned().collect::<Vec<_>>();
+    let mut envelopes_by_id = thread_envelopes(socket_path, &found).await?;
+    for envelope in matched {
+        envelopes_by_id
+            .entry(envelope.id.clone())
+            .or_insert_with(|| envelope.clone());
+    }
+    let page_envelopes = envelopes_by_id.values().cloned().collect::<Vec<_>>();
+    let catalog = LabelCatalog::load(socket_path, &page_envelopes, known_labels).await;
+
+    let mut seen = HashSet::new();
+    let mut rows = matched
+        .iter()
+        .filter(|envelope| seen.insert(envelope.thread_id.clone()))
+        .map(|envelope| {
+            let Some(thread) = threads.get(&envelope.thread_id) else {
+                let mut row = message_row_view(envelope);
+                row.kind = "thread";
+                row.message_ids = Some(vec![envelope.id.to_string()]);
+                return (envelope.date, row);
+            };
+            let members = thread
+                .message_ids
+                .iter()
+                .filter_map(|id| envelopes_by_id.get(id))
+                .collect::<Vec<_>>();
+            let place = catalog.trash_and_spam(envelope);
+            let targets = members
+                .iter()
+                .copied()
+                .filter(|member| {
+                    member.id == envelope.id || catalog.trash_and_spam(member) == place
+                })
+                .collect::<Vec<_>>();
+            (
+                envelope.date,
+                conversation_row(thread, &members, &targets, envelope),
+            )
+        })
+        .collect::<Vec<_>>();
+    annotate_row_labels(&mut rows, &page_envelopes, &catalog);
+    Ok(rows)
 }
 
 /// The rows one page builds from the daemon's threads.
@@ -269,7 +364,7 @@ pub(crate) fn thread_rows(
     built
 }
 
-fn envelope_has_label(envelope: &Envelope, label: &Label) -> bool {
+pub(crate) fn envelope_has_label(envelope: &Envelope, label: &Label) -> bool {
     envelope
         .label_provider_ids
         .iter()
@@ -292,12 +387,23 @@ fn thread_row<'a>(
         .filter(|envelope| membership.contains(envelope))
         .collect::<Vec<_>>();
     let latest = *in_lens.iter().max_by_key(|envelope| envelope.date)?;
+    let row = conversation_row(thread, envelopes, &in_lens, latest);
+    Some((latest.date, row, latest))
+}
 
-    let mut row = message_row_view(latest);
+/// A thread's row, showing `shown`. `message_ids` are the `targets`; the
+/// counts, the star and the attachment mark cover every message.
+fn conversation_row(
+    thread: &Thread,
+    envelopes: &[&Envelope],
+    targets: &[&Envelope],
+    shown: &Envelope,
+) -> MessageRowView {
+    let mut row = message_row_view(shown);
     row.kind = "thread";
     row.message_count = Some(thread.message_count);
     row.message_ids = Some(
-        in_lens
+        targets
             .iter()
             .map(|envelope| envelope.id.to_string())
             .collect(),
@@ -319,5 +425,5 @@ fn thread_row<'a>(
     row.starred = !starred_message_ids.is_empty();
     row.starred_message_ids = Some(starred_message_ids);
     row.has_attachments = envelopes.iter().any(|envelope| envelope.has_attachments);
-    Some((latest.date, row, latest))
+    row
 }

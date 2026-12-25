@@ -402,17 +402,25 @@ each.
   reply arrives late, the daemon's window can end while the browser still
   offers Undo. Unstarring a conversation clears every star in it, including a
   starred reply in Sent.
-- **Select.** **Select all** sits above every list and every page of search
-  results. It selects the whole list, not only the rows on screen, up to 1,000
-  conversations at a time. Then choose **Archive**, **Mark as read**, **Read and
-  archive** or **Trash**, or open **⋯** for the other actions. You can also
-  select rows one at a time, a range, or all read, unread or starred mail.
-  Trashing or marking several conversations as spam, or changing more than 20
-  messages, asks first and lists what will change.
+- **Select.** **Select all** sits above every list. It selects the whole list,
+  not only the rows on screen, up to 1,000 conversations at a time. In search
+  the button says **Select all results**. While you filter a list it says
+  **Select all shown**, because it takes only the rows that the filter shows.
+  Then choose **Archive**, **Mark as read**, **Read and archive** or **Trash**,
+  or open **⋯** for the other actions. You can also select rows one at a time,
+  a range, or all read, unread or starred mail. Trashing or marking several
+  conversations as spam, or changing more than 20 messages, asks first. The
+  question says how many conversations and messages will change, and only those
+  change, even if new mail arrives while it is open.
+- **Act on search results.** A result stands for its whole conversation, also
+  when only one message matches. An action covers the messages in Trash or Spam
+  only when the search found the conversation there.
 - **Follow a large change.** A change to 200 or more messages shows one toast
   with a progress bar and a count. The same toast then offers **Undo**. If two
   large changes run at once, one toast shows a bar for each. You can close the
-  toast; the change continues.
+  toast; the change continues. If part of the change fails, the toast says how
+  many messages changed and how many did not, and **Undo** reverses the ones
+  that changed.
 - **Search for text you select.** Select words in an email or on a page, then
   choose **Search** beside them or press `/`. The search box opens with those
   words. Two or more words search as an exact phrase.

@@ -190,6 +190,7 @@ export function SearchResultsRoute() {
       <ListWithReader
         basePath="/search"
         preserveSearch
+        selectAllLabel="Select all results"
         title={q.trim() || "Search"}
         purpose={q.trim() ? MODE_PURPOSE[mode] : "Find mail by words or by meaning."}
         meta={

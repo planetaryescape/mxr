@@ -19304,6 +19304,13 @@
                   "type": "null"
                 }
               ]
+            },
+            "thread_ids": {
+              "description": "Return these threads (at most 500), in this order, instead of a\npage. Only `account_id` still filters. Unknown ids are left out.",
+              "items": {
+                "$ref": "#/$defs/ThreadId"
+              },
+              "type": "array"
             }
           },
           "required": [

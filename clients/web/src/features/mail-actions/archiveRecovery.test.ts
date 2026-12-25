@@ -451,7 +451,35 @@ describe("Archive wait limit", () => {
     });
     expect(toast.warning).toHaveBeenCalledWith(
       "Archived 1 of 2 messages; the rest failed",
-      expect.objectContaining({ action: expect.anything() }),
+      expect.objectContaining({
+        description: "1 message did not change. Press u to undo what changed.",
+        action: expect.anything(),
+      }),
     );
+  });
+
+  test("a finished Archive leaves the journal when the next one starts, so it never fills up", async () => {
+    const bridge = fakeBridge();
+    let state: ArchiveOperation["items"][number]["state"] = "completed";
+    bridge.answer = (reviewed) => ({
+      ...reviewed,
+      accepted: true,
+      running: false,
+      items: reviewed.items.map((item) => ({ ...item, state })),
+    });
+
+    await performMailAction("archive", ["m-1"]);
+    await performMailAction("archive", ["m-2"]);
+    expect(onlyRetained().items.map((item) => item.message_id)).toEqual(["m-2"]);
+
+    state = "not_executed";
+    await performMailAction("archive", ["m-3"]);
+    state = "completed";
+    await performMailAction("archive", ["m-4"]);
+    expect(
+      retainedArchives()
+        .flatMap((retained) => retained.items.map((item) => item.message_id))
+        .toSorted(),
+    ).toEqual(["m-3", "m-4"]);
   });
 });

@@ -1,5 +1,6 @@
 use super::*;
-use mxr_core::AccountId;
+use crate::handler::search_reindex;
+use mxr_core::{AccountId, MessageId};
 use tokio::sync::OwnedMutexGuard;
 
 async fn transition(
@@ -252,14 +253,7 @@ async fn archive_one(
                     {
                         completed = true;
                     }
-                    if let Err(error) = crate::handler::mutations::reindex_messages_in_search(
-                        state,
-                        std::slice::from_ref(&item.message_id),
-                    )
-                    .await
-                    {
-                        tracing::warn!(%error, "Archive completed but search refresh failed");
-                    }
+                    mark_for_search(state, &item.message_id).await;
                 }
                 Err(error) => {
                     transition(state, identity, &item.message_id, ItemState::ProviderSucceeded, ItemState::ProviderSucceeded, Some(format!("Provider completed Archive; local reconciliation failed: {error}. Do not repeat the provider effect"))).await?;
@@ -308,6 +302,17 @@ async fn archive_one(
     Ok(completed)
 }
 
+async fn mark_for_search(state: &AppState, message_id: &MessageId) {
+    let ids = std::slice::from_ref(message_id);
+    let Err(error) = state.store.mark_search_reindex_pending(ids).await else {
+        return;
+    };
+    tracing::warn!(%error, "failed to mark an archived message for search; refreshing it now");
+    if let Err(error) = search_reindex::reindex_messages_in_search(state, ids).await {
+        tracing::warn!(%error, "Archive completed but search refresh failed");
+    }
+}
+
 fn pending_by_account(items: Vec<ArchiveItemData>) -> Vec<(AccountId, Vec<ArchiveItemData>)> {
     let mut accounts: Vec<(AccountId, Vec<ArchiveItemData>)> = Vec::new();
     for item in items {
@@ -320,6 +325,39 @@ fn pending_by_account(items: Vec<ArchiveItemData>) -> Vec<(AccountId, Vec<Archiv
         }
     }
     accounts
+}
+
+async fn archive_all(
+    state: &AppState,
+    identity: &ArchiveIdentityData,
+    mutation_id: &str,
+    items: Vec<ArchiveItemData>,
+) -> Result<u32, HandlerError> {
+    let mut completed = 0;
+    for (account_id, items) in pending_by_account(items) {
+        let mut rest = items.as_slice();
+        while !rest.is_empty() {
+            let guard = state.acquire_provider_operation(&account_id).await;
+            validate_identity(state, identity).await?;
+            let group = group::Group::open(state, identity, &account_id).await?;
+            let size = group.as_ref().map_or(1, group::Group::size);
+            let (now, later) = rest.split_at(size.min(rest.len()));
+            match group {
+                Some(group) => {
+                    completed += group.archive(mutation_id, &guard, now).await?;
+                }
+                None => {
+                    for item in now {
+                        completed += u32::from(
+                            archive_one(state, identity, mutation_id, &guard, item).await?,
+                        );
+                    }
+                }
+            }
+            rest = later;
+        }
+    }
+    Ok(completed)
 }
 
 pub(in crate::handler) async fn run(
@@ -337,31 +375,9 @@ pub(in crate::handler) async fn run(
     {
         return Ok(0);
     }
-    let mut completed = 0;
-    for (account_id, items) in pending_by_account(operation.items) {
-        let mut rest = items.as_slice();
-        while !rest.is_empty() {
-            let guard = state.acquire_provider_operation(&account_id).await;
-            validate_identity(state, identity).await?;
-            let group = group::Group::open(state, identity, &account_id).await?;
-            let size = group.as_ref().map_or(1, group::Group::size);
-            let (now, later) = rest.split_at(size.min(rest.len()));
-            match group {
-                Some(group) => {
-                    completed += group.archive(&operation.mutation_id, &guard, now).await?;
-                }
-                None => {
-                    for item in now {
-                        completed += u32::from(
-                            archive_one(state, identity, &operation.mutation_id, &guard, item)
-                                .await?,
-                        );
-                    }
-                }
-            }
-            rest = later;
-        }
-    }
+    let archived = archive_all(state, identity, &operation.mutation_id, operation.items).await;
+    search_reindex::drain_search_reindex_pending(state).await;
+    let completed = archived?;
     let (_, final_operation) = load(state, identity).await?;
     let mut inboxes: HashMap<AccountId, String> = HashMap::new();
     for item in &final_operation.items {

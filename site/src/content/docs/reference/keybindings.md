@@ -1625,8 +1625,8 @@ Any other key works as usual and leaves the question for later.
 
 The web app shares the TUI's default mail shortcuts. One dispatcher reads every key
 from the shared action registry (`clients/web/src/lib/actions/`), so these
-tables, the in-app help (`?`), the command palette and **Settings →
-Keybindings** always agree. Where the web deliberately differs from the TUI,
+tables, the in-app help (`?`), the command palette and **Settings >
+Keyboard** always agree. Where the web deliberately differs from the TUI,
 the note says why, and the key definition's check fails if the two clients
 bind a key differently without the definition saying why. Keys never fire
 while you type in a field or while compose is open, except `⌘K` / `Ctrl+K` and the

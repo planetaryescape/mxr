@@ -26,7 +26,7 @@ promise you made follows it, if one is open.
   too, once per mode per day. Records has none. With **Reduced** motion you
   get the words and no scene.
 - To make it a still picture, set **Settings > Appearance > Motion** to
-  **Reduced**. The default, **Match the system**, follows your system's
+  **Reduced**. The default, **Match my device**, follows your system's
   reduced-motion setting.
 
 The TUI has no animation. It says **Low tide. Nobody's waiting on you.** in

@@ -88,11 +88,10 @@ field, or `Enter` for the selected row's primary action (the email with its
 link marked, or a reply to a promise). Check extracted details against that
 source before relying on them.
 
-On the web, the peek shows the reason and next step above the field sources.
-Expand **Field sources** to check each field's source and any unchecked
-values. Repeated evidence appears once. Raw assessment fingerprints and
-policy/unit identifiers are under **Diagnostics**; the TUI's peek leaves them
-out, and they remain available in `mxr todos why TODO_ID --format json`.
+On the web, a to-do opens beside the list with its facts: who sent it, when it
+is due and why it is here. Expand **How this to-do was made** to check the source
+of each field and any unchecked values. For the raw assessment fingerprints and
+policy and unit identifiers, run `mxr todos why TODO_ID --format json`.
 
 Bills, failed payments, sign or verification requests, promises and annual
 renewal reviews can become tasks automatically. Newsletters, promotional and

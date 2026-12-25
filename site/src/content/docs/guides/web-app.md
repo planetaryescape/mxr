@@ -252,7 +252,7 @@ everyone you owe in one sitting, use [Focus & reply](/guides/focus-and-reply/).
 To open on the inbox instead, set **Settings > Appearance > Home** to
 **Inbox**. The arrival-order inbox shows everything.
 
-In **Settings > Appearance > Contrast**, **Match the system** follows your
+In **Settings > Appearance > Contrast**, **Match my device** follows your
 OS contrast preference and is selected initially. Choose **Default** for
 standard contrast regardless of that preference, or **Increased** for stronger
 text and control borders. mxr remembers this choice in this browser,
@@ -491,14 +491,14 @@ The view switch, and a key for each view, choose between the formatted
 HTML, a cleaned reading view, and plain text; as in the TUI, pressing the
 HTML or reader key again goes back to plain text.
 
-In the formatted view, **Appearance** lets you choose **Auto for this message**,
-**Original for this message**, or **Dark for this message**. Auto follows the
-app’s current light or dark scheme: in light scheme it shows the original,
-while in dark scheme it uses a warm paper canvas for designed mail and a dark
-canvas for simple mail. The app’s **Match the system** theme follows your OS
-appearance.
-To keep an Original or Dark choice for a sender, use **Always show Original**
-or **Always use Dark**; **Reset sender preference** removes that saved choice.
+In the formatted view, the message menu has **Email colours**: **Usual**,
+**Match the app**, **As sent** or **Dark**. Match the app follows the light or
+dark theme: with a light theme it shows the mail as it was sent. With a dark
+theme it uses a warm paper background for designed mail and a dark one for
+simple mail. To keep a choice for a sender, use **Always as sent for this
+sender** or **Always dark for this sender**. **Forget this sender's setting**
+removes it. **Usual** is your choice under **Settings > Reading > Designed mail
+in dark themes**.
 
 The line below the message header identifies blocked trackers and remote
 images. Choose **Show images** for this message or **Always for** followed
@@ -748,8 +748,8 @@ can use it.
 **Accounts** lists each account with **Make default** and **Disable**; open
 one to manage it. The account page has **Test connection**, **Sign in again**
 (for OAuth accounts), **Make default**, send-as addresses, and **Disable** or
-**Remove account** (optionally deleting its local mail). **Re-save
-password** writes the account's IMAP and SMTP passwords back to mxr's local
+**Remove account** (optionally deleting its local mail). **Save the
+password again**, under Details, writes the account's IMAP and SMTP passwords back to mxr's local
 secrets file; accounts that sign in with OAuth report that there is nothing
 to re-save.
 

@@ -320,6 +320,13 @@ pub struct TodoRunwayData {
 pub struct TodoUncertainData {
     pub thread_id: mxr_core::ThreadId,
     pub subject: String,
+    /// Omitted by older daemons, like `sender_email` and `date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<chrono::DateTime<chrono::Utc>>,
     pub asks: mxr_core::asks::AskSummary,
 }
 

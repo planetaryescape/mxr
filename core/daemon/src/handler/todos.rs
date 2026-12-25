@@ -343,13 +343,14 @@ pub(super) async fn runway_at(
         .uncertain_asks(account_id)
         .await?
         .into_iter()
-        .map(
-            |(thread_id, subject, asks)| mxr_protocol::TodoUncertainData {
-                thread_id,
-                subject,
-                asks: asks.summary(),
-            },
-        )
+        .map(|ask| mxr_protocol::TodoUncertainData {
+            thread_id: ask.thread_id,
+            subject: ask.subject,
+            sender_name: ask.from.name.filter(|name| !name.trim().is_empty()),
+            sender_email: Some(ask.from.email),
+            date: Some(ask.date),
+            asks: ask.asks.summary(),
+        })
         .collect();
     let waiting = Waiting {
         older: usize::try_from(catchup_count).unwrap_or(usize::MAX),

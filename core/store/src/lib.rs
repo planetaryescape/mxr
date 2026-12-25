@@ -57,7 +57,7 @@ mod asks_timezone;
 pub use asks_timezone::{AsksOffset, AsksTimezone};
 mod asks_commitments;
 mod asks_todos;
-pub use asks::{asks_context_token, AskFreshness, AskSummary, AsksLlmCandidate};
+pub use asks::{asks_context_token, AskFreshness, AskSummary, AsksLlmCandidate, UncertainAsk};
 mod facet_cache;
 mod importance;
 pub use compaction::StoreSpace;

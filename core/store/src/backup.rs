@@ -402,6 +402,13 @@ pub async fn inspect(bundle: &Path) -> BackupResult<BackupManifest> {
         .execute(expected.writer())
         .await?;
     }
+    if manifest.schema_version < 138 {
+        sqlx::raw_sql(include_str!(
+            "../migrations/114_thread_role_page_upsert.sql"
+        ))
+        .execute(expected.writer())
+        .await?;
+    }
     if manifest.schema_version < 137 {
         sqlx::raw_sql(
             "DROP TABLE IF EXISTS calendar_events; \

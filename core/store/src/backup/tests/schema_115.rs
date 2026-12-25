@@ -45,6 +45,11 @@ async fn a_backup_from_before_alerts_had_a_date_is_inspectable() {
 }
 
 #[tokio::test]
+async fn a_backup_from_before_the_star_removal_repair_is_inspectable() {
+    inspect_released_backup(137).await;
+}
+
+#[tokio::test]
 async fn a_backup_from_before_delivery_dismissals_is_inspectable() {
     inspect_released_backup(135).await;
 }

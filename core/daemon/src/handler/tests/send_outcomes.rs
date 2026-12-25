@@ -241,6 +241,25 @@ async fn gmail_cooldown_defers_approved_send_without_dispatch_or_false_uncertain
     );
 }
 
+async fn assert_missing_draft(state: &Arc<AppState>, id: &mxr_core::DraftId, expected: &str) {
+    let get = Request::GetDraft {
+        draft_id: id.clone(),
+    };
+    let delete = Request::DeleteDraft {
+        draft_id: id.clone(),
+        expected_revision: Some(1),
+    };
+    for request in [get, delete] {
+        match call(state, request).await {
+            Response::Error { code, kind, .. } => {
+                assert_eq!(code, expected);
+                assert_eq!(kind, mxr_protocol::IpcErrorKind::NotFound);
+            }
+            other => panic!("expected a missing draft: {other:?}"),
+        }
+    }
+}
+
 #[tokio::test]
 async fn send_outcomes_concurrent_replay_survives_cleanup_and_conflicting_command_refuses() {
     let (state, fake, draft) = fixture().await;
@@ -265,6 +284,8 @@ async fn send_outcomes_concurrent_replay_survives_cleanup_and_conflicting_comman
         outcome(&state, &draft, &identity).await.state,
         SendOutcomeState::Accepted
     );
+    assert_missing_draft(&state, &draft.id, "draft_sent").await;
+    assert_missing_draft(&state, &mxr_core::DraftId::new(), "draft_not_found").await;
     let mut changed = draft.clone();
     changed.subject = "different payload".into();
     error_contains(

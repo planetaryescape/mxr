@@ -7,10 +7,10 @@ pub(super) enum BridgeError {
     #[error("failed to connect to mxr daemon at {0}")]
     Connect(String),
     /// Transport failure after connecting: closed socket, io error, bad frame.
-    #[error("ipc error: {0}")]
+    #[error("mxr could not finish this: {0}")]
     Ipc(String),
     /// The daemon did not answer within the IPC deadline.
-    #[error("ipc error: {0}")]
+    #[error("mxr took too long to answer: {0}")]
     Timeout(String),
     /// The daemon answered with an error. `kind` is the daemon's own failure
     /// class, so the HTTP status follows it instead of blaming the gateway.

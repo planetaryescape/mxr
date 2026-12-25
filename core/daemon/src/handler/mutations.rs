@@ -2986,19 +2986,14 @@ pub(super) async fn update_draft(state: &AppState, draft: &Draft) -> HandlerResu
         return get_draft(state, &draft.id).await;
     }
     match state.store.get_draft_status(&draft.id).await? {
-        None => Err(crate::handler::HandlerError::Message(format!(
-            "Draft not found: {}",
-            draft.id
-        ))),
+        None => Err(super::draft_content::missing_draft(state, &draft.id).await?),
         Some(DraftStatus::Draft) => Err(crate::handler::HandlerError::Message(
             "draft state changed during edit; retry".to_string(),
         )),
         Some(DraftStatus::Sending) => Err(crate::handler::HandlerError::Message(
             "draft is sending and cannot be edited".to_string(),
         )),
-        Some(DraftStatus::Sent) => Err(crate::handler::HandlerError::Message(
-            "draft has been sent and cannot be edited".to_string(),
-        )),
+        Some(DraftStatus::Sent) => Err(crate::handler::HandlerError::DraftSent),
     }
 }
 
@@ -4234,6 +4229,13 @@ struct SenderFootprintSelection {
     envelopes: Vec<Envelope>,
 }
 
+pub(super) fn is_from_a_list(envelope: &Envelope) -> bool {
+    !matches!(envelope.unsubscribe, UnsubscribeMethod::None)
+}
+
+/// The mail that unsubscribing from `address` ends. A person can also write
+/// from the address of a newsletter, so when the sender has mail that can be
+/// unsubscribed from, only that mail counts.
 async fn select_sender_footprint(
     state: &AppState,
     address: &str,
@@ -4276,6 +4278,10 @@ async fn select_sender_footprint(
             Some(next) if next > offset => offset = next,
             _ => break,
         }
+    }
+    let sends_a_list = envelopes.iter().any(is_from_a_list);
+    if sends_a_list {
+        envelopes.retain(is_from_a_list);
     }
     Ok(SenderFootprintSelection {
         address,

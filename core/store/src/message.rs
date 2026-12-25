@@ -2014,7 +2014,10 @@ impl super::Store {
                     COUNT(*) OVER (
                         PARTITION BY account_id, LOWER(from_email)
                     ) AS message_count,
-                    SUM(CASE WHEN (flags & ?) = ? THEN 1 ELSE 0 END) OVER (
+                    SUM(CASE WHEN (flags & ?) = ? OR EXISTS (
+                            SELECT 1 FROM reading_state rs
+                            WHERE rs.message_id = messages.id AND rs.opened_at IS NOT NULL
+                        ) THEN 1 ELSE 0 END) OVER (
                         PARTITION BY account_id, LOWER(from_email)
                     ) AS opened_count,
                     SUM(CASE

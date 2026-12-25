@@ -472,7 +472,7 @@ pub(super) fn empty_state(
     }
     let lead = line.unwrap_or_else(|| todo_copy::CLEAR_FOR_NOW.to_string());
     match next {
-        Some(next) => format!("{lead} Next: {}, {}.", next.title, next.label),
+        Some(next) => format!("{lead} {} comes up on {}.", next.title, next.label),
         None => lead,
     }
 }

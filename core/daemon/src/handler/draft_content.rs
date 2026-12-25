@@ -124,30 +124,43 @@ pub(super) async fn checked_draft(
     id: &mxr_core::DraftId,
     expected: Option<i64>,
 ) -> Result<Draft, crate::handler::HandlerError> {
-    let draft = state
-        .store
-        .get_draft(id)
-        .await?
-        .ok_or_else(|| format!("Draft not found: {id}"))?;
+    let Some(draft) = state.store.get_draft(id).await? else {
+        return Err(missing_draft(state, id).await?);
+    };
     if expected.is_none() || expected != draft.revision {
         return Err(crate::handler::HandlerError::DraftConflict {
             expected,
             current: draft.revision,
         });
     }
-    if state.store.get_draft_status(id).await? != Some(DraftStatus::Draft) {
+    let status = state.store.get_draft_status(id).await?;
+    if status == Some(DraftStatus::Sent) {
+        return Err(crate::handler::HandlerError::DraftSent);
+    }
+    if status != Some(DraftStatus::Draft) {
         return Err("draft is sending or has been sent and cannot be changed".into());
     }
     Ok(draft)
 }
 
 pub(super) async fn get_draft(state: &AppState, draft_id: &mxr_core::DraftId) -> HandlerResult {
-    let draft = state
-        .store
-        .get_draft(draft_id)
-        .await?
-        .ok_or_else(|| mxr_core::MxrError::NotFound(format!("Draft not found: {draft_id}")))?;
-    Ok(ResponseData::Draft { draft })
+    match state.store.get_draft(draft_id).await? {
+        Some(draft) => Ok(ResponseData::Draft { draft }),
+        None => Err(missing_draft(state, draft_id).await?),
+    }
+}
+
+pub(super) async fn missing_draft(
+    state: &AppState,
+    draft_id: &mxr_core::DraftId,
+) -> Result<crate::handler::HandlerError, crate::handler::HandlerError> {
+    let outcome = state.store.get_draft_send_outcome(draft_id).await?;
+    let sent = outcome.is_some_and(|outcome| outcome.state == mxr_core::SendOutcomeState::Accepted);
+    Ok(if sent {
+        crate::handler::HandlerError::DraftSent
+    } else {
+        crate::handler::HandlerError::DraftNotFound(draft_id.clone())
+    })
 }
 
 pub(super) async fn draft_from_server_snapshot(

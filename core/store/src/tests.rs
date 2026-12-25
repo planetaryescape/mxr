@@ -1938,3 +1938,59 @@ async fn a_folder_address_names_the_same_message_only_when_everything_else_agree
         assert_eq!(stored.len(), messages, "changed: {what}");
     }
 }
+
+#[tokio::test]
+async fn an_issue_opened_in_newsletters_counts_as_opened_and_a_personal_email_is_not_an_issue() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let mail = |provider_id: &str, unsubscribe: UnsubscribeMethod| {
+        let mut env = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .flags(MessageFlags::empty())
+            .build();
+        env.from.email = "news@lettings.example".into();
+        env.provider_id = provider_id.into();
+        env.unsubscribe = unsubscribe;
+        env
+    };
+    let link = UnsubscribeMethod::HttpLink {
+        url: "https://example.com/unsub".into(),
+    };
+    let issue = mail("issue", link.clone());
+    let older = mail("older", link);
+    let personal = mail("personal", UnsubscribeMethod::None);
+    for env in [&issue, &older, &personal] {
+        store.upsert_envelope(env).await.unwrap();
+    }
+    store
+        .record_reading_engagement(
+            &account.id,
+            &issue.id,
+            0,
+            crate::ReadingEngagementReport {
+                opened: true,
+                dwell_ms: 0,
+                progress: 0.0,
+            },
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+
+    let subs = store.list_subscriptions(None, 10).await.unwrap();
+    assert_eq!((subs[0].message_count, subs[0].opened_count), (2, 1));
+
+    let sender = ["news@lettings.example".to_string()];
+    let issues = store
+        .reading_source_issues(&account.id, &sender, 10)
+        .await
+        .unwrap();
+    assert_eq!(issues.len(), 2);
+    assert!(issues.iter().all(|found| found.message_id != personal.id));
+    let totals = store
+        .reading_source_totals(&account.id, &sender)
+        .await
+        .unwrap();
+    assert_eq!(totals[&sender[0]], 2);
+}

@@ -36,6 +36,8 @@ pub struct Query {
     pub month: Option<u32>,
     /// Lowercased words that must each match a field.
     pub terms: Vec<String>,
+    /// Types of booking it names, such as `hotel`.
+    pub booking_types: Vec<&'static str>,
 }
 
 const STOPWORDS: &[&str] = &[
@@ -74,8 +76,9 @@ fn kind_words(word: &str) -> Option<&'static [RecordKind]> {
     Some(match word {
         "receipt" | "receipts" => &[K::Receipt, K::Order],
         "order" | "orders" | "purchase" | "purchases" => &[K::Order, K::Receipt],
-        "booking" | "bookings" | "reservation" | "reservations" | "flight" | "flights"
-        | "hotel" | "hotels" | "trip" | "trips" => &[K::Booking, K::Ticket],
+        "booking" | "bookings" | "reservation" | "reservations" | "trip" | "trips" => {
+            &[K::Booking, K::Ticket]
+        }
         "ticket" | "tickets" => &[K::Ticket, K::Booking],
         "invoice" | "invoices" => &[K::Invoice],
         "bill" | "bills" => &[K::Invoice, K::Statement],
@@ -83,6 +86,16 @@ fn kind_words(word: &str) -> Option<&'static [RecordKind]> {
         "contract" | "contracts" | "agreement" | "lease" => &[K::Contract],
         "warranty" | "warranties" | "guarantee" => &[K::Warranty, K::Order],
         "account" | "policy" => &[K::Account],
+        _ => return None,
+    })
+}
+
+/// Words that name one type of booking. They are looked for in the record, and
+/// only when no record has them do they mean any booking.
+fn booking_type(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "flight" | "flights" => "flight",
+        "hotel" | "hotels" => "hotel",
         _ => return None,
     })
 }
@@ -113,6 +126,7 @@ pub fn parse(text: &str) -> Query {
     let mut year = None;
     let mut month = None;
     let mut terms = Vec::new();
+    let mut booking_types = Vec::new();
     for word in lower.split_whitespace() {
         if STOPWORDS.contains(&word) {
             continue;
@@ -123,6 +137,10 @@ pub fn parse(text: &str) -> Query {
                     kinds.push(*kind);
                 }
             }
+            continue;
+        }
+        if let Some(found) = booking_type(word) {
+            booking_types.push(found);
             continue;
         }
         if word.len() == 4 && word.chars().all(|c| c.is_ascii_digit()) {
@@ -145,6 +163,7 @@ pub fn parse(text: &str) -> Query {
         year,
         month,
         terms,
+        booking_types,
     }
 }
 
@@ -183,6 +202,24 @@ fn matches(term: &str, haystack: &[String]) -> bool {
 /// term's best field (reference 5, issuer 3, place 2.5, group 2, title 2),
 /// plus 1.5 for a named kind, which also filters.
 pub fn rank(query: &Query, candidates: &[Candidate<'_>]) -> Vec<Ranked> {
+    if query.booking_types.is_empty() {
+        return rank_as(query, candidates);
+    }
+    let mut named = query.clone();
+    let types = std::mem::take(&mut named.booking_types);
+    named.terms.extend(types.iter().map(ToString::to_string));
+    let found = rank_as(&named, candidates);
+    if !found.is_empty() {
+        return found;
+    }
+    let mut any_booking = query.clone();
+    any_booking
+        .kinds
+        .extend([RecordKind::Booking, RecordKind::Ticket]);
+    rank_as(&any_booking, candidates)
+}
+
+fn rank_as(query: &Query, candidates: &[Candidate<'_>]) -> Vec<Ranked> {
     let mut ranked: Vec<(Ranked, TieBreak)> = Vec::new();
     for (index, candidate) in candidates.iter().enumerate() {
         let record = candidate.record;
@@ -209,7 +246,7 @@ pub fn rank(query: &Query, candidates: &[Candidate<'_>]) -> Vec<Ranked> {
         if query.terms.is_empty() && !kind_hit && query.year.is_none() && query.month.is_none() {
             continue;
         }
-        let fields: [(f32, Vec<String>); 5] = [
+        let fields: [(f32, Vec<String>); 6] = [
             (
                 5.0,
                 record.reference.as_deref().map(tokens).unwrap_or_default(),
@@ -221,6 +258,7 @@ pub fn rank(query: &Query, candidates: &[Candidate<'_>]) -> Vec<Ranked> {
             (2.5, record.place.as_deref().map(tokens).unwrap_or_default()),
             (2.0, candidate.group_title.map(tokens).unwrap_or_default()),
             (2.0, record.title.as_deref().map(tokens).unwrap_or_default()),
+            (1.0, tokens(&record.reason)),
         ];
         let mut score = 0.0;
         let mut all = true;

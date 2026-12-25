@@ -307,8 +307,8 @@ pub const NOW_GUIDE: ModeGuideCopy = ModeGuideCopy {
         HintCopy {
             id: "now.from_mode",
             anchor: "The first row, and its reason in the status bar",
-            text: "Each row comes from a mode; {key} opens it there.",
-            touch: "Each row comes from a mode. Tap a row to open it there.",
+            text: "Each row comes from a mode, such as Messages or Todos; {key} opens it there.",
+            touch: "Each row comes from a mode, such as Messages or Todos. Tap a row to open it there.",
             key: ("now.open", "open in its mode"),
         },
         done_here_hint("now.done"),

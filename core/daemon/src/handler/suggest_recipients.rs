@@ -38,7 +38,7 @@ pub(crate) async fn suggest(state: &AppState, draft: &Draft, limit: usize) -> su
             Ok(Some(e)) => e,
             _ => continue,
         };
-        if env.account_id != draft.account_id {
+        if env.account_id != draft.account_id || super::mutations::is_from_a_list(&env) {
             continue;
         }
         let participants = collect_participants_no_bcc(&env);

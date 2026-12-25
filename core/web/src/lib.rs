@@ -220,7 +220,14 @@ impl AppState {
         }
         let key = tokio::fs::canonicalize(path)
             .await
-            .map_err(|error| BridgeError::Ipc(error.to_string()))?;
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::NotFound => BridgeError::RemoteTarget {
+                    status: StatusCode::GONE,
+                    message: "This draft was closed in another window".into(),
+                    code: "draft_gone".into(),
+                },
+                _ => BridgeError::Ipc(error.to_string()),
+            })?;
         let lock = self
             .compose_files
             .lock()
@@ -1889,14 +1896,19 @@ async fn discard_compose_session(
                 .await?
                 .is_none()
         {
-            ipc_request(
+            let deleted = ipc_request(
                 &state.config.socket_path,
                 Request::DeleteDraft {
                     draft_id: draft.id,
                     expected_revision: request.expected_revision,
                 },
             )
-            .await?;
+            .await;
+            match deleted {
+                Err(BridgeError::RemoteTarget { code, .. })
+                    if matches!(code.as_str(), "draft_not_found" | "draft_sent") => {}
+                answer => drop(answer?),
+            }
         }
     }
     remove_compose_file(Path::new(&request.draft_path)).await?;
@@ -1916,7 +1928,8 @@ struct SnoozePresetsQuery {
 
 /// Presets resolved by the daemon's `ResolveTime`, in the browser's zone,
 /// so the time a preset shows is the time the web app stores. A preset that
-/// has passed (tonight, after the evening hour) is left out.
+/// has passed (tonight, after the evening hour) is left out, and so is one on
+/// the same day as an earlier preset (the weekend, on a Friday).
 async fn snooze_presets(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -1962,6 +1975,7 @@ async fn snooze_presets(
         ),
         None => None,
     };
+    let mut days = std::collections::HashSet::new();
     let presets = presets
         .into_iter()
         .zip(answers)
@@ -1970,13 +1984,21 @@ async fn snooze_presets(
             ResponseData::ResolvedTime {
                 resolution: Some(resolution),
                 ..
-            } => Some(json!({
-                "id": name,
-                "name": name,
-                "label": label,
-                "wakeAt": resolution.at,
-                "description": resolution.description,
-            })),
+            } => {
+                let day = DateTime::parse_from_rfc3339(&resolution.choices.first()?.local)
+                    .ok()
+                    .map(|local| local.date_naive());
+                if day.is_some_and(|day| !days.insert(day)) {
+                    return None;
+                }
+                Some(json!({
+                    "id": name,
+                    "name": name,
+                    "label": label,
+                    "wakeAt": resolution.at,
+                    "description": resolution.description,
+                }))
+            }
             _ => None,
         })
         .collect::<Vec<_>>();
@@ -2932,11 +2954,15 @@ fn map_bridge_error(error: ClientError) -> BridgeError {
                 "remote_target_not_found"
                     | "remote_request_expired"
                     | "remote_request_conflict"
+                    | "draft_not_found"
+                    | "draft_sent"
                     | "conflict"
             ) =>
         {
             let status = match code.as_str() {
-                "remote_target_not_found" => StatusCode::NOT_FOUND,
+                "remote_target_not_found" | "draft_not_found" | "draft_sent" => {
+                    StatusCode::NOT_FOUND
+                }
                 "remote_request_expired" => StatusCode::GONE,
                 _ => StatusCode::CONFLICT,
             };
@@ -3830,11 +3856,11 @@ async fn restore_saved_draft_session(
 }
 
 async fn saved_draft(socket_path: &Path, draft_id: &DraftId) -> Result<Draft, BridgeError> {
-    match ipc_request(socket_path, Request::ListDrafts).await? {
-        ResponseData::Drafts { drafts } => drafts
-            .into_iter()
-            .find(|draft| &draft.id == draft_id)
-            .ok_or_else(|| BridgeError::Ipc(format!("draft {draft_id} not found"))),
+    let lookup = Request::GetDraft {
+        draft_id: draft_id.clone(),
+    };
+    match ipc_request(socket_path, lookup).await? {
+        ResponseData::Draft { draft } => Ok(draft),
         _ => Err(BridgeError::UnexpectedResponse),
     }
 }

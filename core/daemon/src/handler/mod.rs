@@ -15,6 +15,7 @@ mod admin;
 mod alert_todos;
 mod archive_ask;
 mod archive_recovery;
+mod arrival_item;
 mod arrival_placement;
 mod arrival_rules;
 pub(crate) mod arrivals;

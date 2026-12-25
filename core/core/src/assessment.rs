@@ -50,14 +50,26 @@ impl MailAssessment {
     }
 }
 
+pub const UNSURE: &str = "I couldn't tell if this needs you";
+
+pub fn unsure_in(mode: &str) -> String {
+    format!("{UNSURE}, so it's in {mode} for now")
+}
+
 /// Stored reasons keep the mode names of the day they were written. This
 /// gives the same sentence with the names the modes have now.
 pub fn in_current_mode_names(reason: String) -> String {
     match reason.as_str() {
         "you moved this sender to Paper trail" => "you moved this sender to Notices".into(),
         "you moved this sender to Reading" => "you moved this sender to Newsletters".into(),
-        "No rule decided; Updates for now" => "No rule decided; Notices for now".into(),
-        "No rule decided; Reading for now" => "No rule decided; Newsletters for now".into(),
+        "No rule decided" => UNSURE.into(),
+        "No rule decided; Messages for now" => unsure_in("Messages"),
+        "No rule decided; Updates for now" | "No rule decided; Notices for now" => {
+            unsure_in("Notices")
+        }
+        "No rule decided; Reading for now" | "No rule decided; Newsletters for now" => {
+            unsure_in("Newsletters")
+        }
         _ => reason,
     }
 }
@@ -95,7 +107,7 @@ mod tests {
             ),
             (
                 "No rule decided; Reading for now",
-                "No rule decided; Newsletters for now",
+                "I couldn't tell if this needs you, so it's in Newsletters for now",
             ),
             ("sorted by rule: Reading", "sorted by rule: Reading"),
         ] {

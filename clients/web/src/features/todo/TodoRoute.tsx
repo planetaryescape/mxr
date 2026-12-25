@@ -502,9 +502,8 @@ function Bands({
     return (
       <TodoEmptyRunway
         runway={runway}
-        body={[runway.empty_state ?? guide?.never_had_any, guide?.add_one?.replaceAll("`", "")]
-          .filter(Boolean)
-          .join(" ")}
+        lead={runway.empty_state ?? guide?.never_had_any ?? ""}
+        addOne={guide?.add_one?.replaceAll("`", "") ?? ""}
         onOpenSource={(threadId) => navigate({ to: "/todos/$threadId", params: { threadId } })}
       />
     );
@@ -524,7 +523,7 @@ function Bands({
         {runway.catchup_count > 0 ? (
           <div className="mx-5 mt-3">
             <p data-testid="catchup-line" className="type-body text-text-2">
-              {plural(runway.catchup_count, "older thing")} might still need you.{" "}
+              {plural(runway.catchup_count, "older to-do")} might need you.{" "}
               <Link
                 to="/todos"
                 search={{ view: "catchup" }}

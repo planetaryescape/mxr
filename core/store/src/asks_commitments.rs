@@ -19,7 +19,7 @@ pub(crate) async fn write(
     for unit in &answer.units {
         let direction = match unit.answer {
             AskAnswer::YouPromised => "yours",
-            AskAnswer::TheyPromisedYou | AskAnswer::YouAskedThem => "theirs",
+            AskAnswer::TheyPromisedYou if !answer.facts.owner_authored => "theirs",
             _ => continue,
         };
         if answer.pending_body {

@@ -2006,13 +2006,13 @@
         "reader"
       ],
       "keys": [
-        "l"
+        "T"
       ],
       "tui": [
         {
           "name": "ApplyLabel",
           "keys": [
-            "l"
+            "T"
           ],
           "contexts": [
             "list",
@@ -2020,6 +2020,16 @@
             "search",
             "search-preview"
           ]
+        }
+      ],
+      "moved": [
+        {
+          "key": "l",
+          "contexts": [
+            "reader",
+            "search-preview"
+          ],
+          "until": "0.6.424"
         }
       ]
     },
@@ -3155,6 +3165,7 @@
       "keys": [
         "Enter",
         "o",
+        "l",
         "ArrowRight"
       ],
       "hide_in_palette": true,
@@ -3163,6 +3174,7 @@
           "name": "OpenSelected",
           "keys": [
             "ArrowRight",
+            "l",
             "o",
             "Enter"
           ],
@@ -4330,18 +4342,27 @@
         "focus"
       ],
       "keys": [
-        "j"
+        "n"
       ],
       "note": "Goes to the end of the queue",
       "tui": [
         {
           "name": "FocusSkip",
           "keys": [
-            "j"
+            "n"
           ],
           "contexts": [
             "focus"
           ]
+        }
+      ],
+      "moved": [
+        {
+          "key": "j",
+          "contexts": [
+            "focus"
+          ],
+          "until": "0.6.424"
         }
       ]
     },
@@ -10645,6 +10666,7 @@
           "keys": [
             "Enter",
             "o",
+            "l",
             "ArrowRight"
           ],
           "contexts": [
@@ -14113,6 +14135,7 @@
         {
           "name": "inline:down",
           "keys": [
+            "j",
             "ArrowDown"
           ],
           "contexts": [
@@ -14133,6 +14156,7 @@
         {
           "name": "inline:up",
           "keys": [
+            "k",
             "ArrowUp"
           ],
           "contexts": [
@@ -14173,7 +14197,7 @@
         {
           "name": "inline:format",
           "keys": [
-            "j"
+            "s"
           ],
           "contexts": [
             "export"
@@ -14213,7 +14237,7 @@
         {
           "name": "inline:format",
           "keys": [
-            "l"
+            "c"
           ],
           "contexts": [
             "export"

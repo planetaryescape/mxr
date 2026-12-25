@@ -10,7 +10,7 @@ use crate::commands::account_mark::AccountMarks;
 use crate::commands::selection::parse_message_id;
 use crate::commands::{expect_response, resolve_optional_account};
 use crate::ipc_client::IpcClient;
-use crate::output::{jsonl, print_json, resolve_format, terminal_block};
+use crate::output::{jsonl, print_json, resolve_format, terminal_block, terminal_text};
 use chrono::Local;
 use mxr_core::id::AccountId;
 use mxr_protocol::{
@@ -654,6 +654,17 @@ fn runway_text(runway: &TodoRunwayData, marks: &AccountMarks) -> String {
             push_row(&mut out, todo, "", marks);
         }
     }
+    if !runway.might_need_you.is_empty() {
+        let _ = writeln!(out, "\nMIGHT NEED YOU ({})", runway.might_need_you.len());
+        for item in &runway.might_need_you {
+            let _ = writeln!(
+                out,
+                "  {}   mxr cat {}",
+                terminal_text(&item.subject),
+                item.asks.message_id
+            );
+        }
+    }
     if !runway.done_this_week.is_empty() {
         let titles: Vec<&str> = runway
             .done_this_week
@@ -670,9 +681,8 @@ fn runway_text(runway: &TodoRunwayData, marks: &AccountMarks) -> String {
     if runway.catchup_count > 0 {
         let _ = writeln!(
             out,
-            "\nCatch up: {} {} from before mxr sorted your mail might still need you. `mxr todos catchup` shows them once.",
+            "\nOLDER TO-DOS ({}): `mxr todos catchup` goes through them.",
             runway.catchup_count,
-            if runway.catchup_count == 1 { "thing" } else { "things" }
         );
     }
     if runway.expired_since_last_looked > 0 {

@@ -200,7 +200,10 @@ mxr todos catchup --let-go TODO_ID
 ```
 
 The first run offers older undated tasks in a bounded catch-up rather than
-putting every historical task on your runway. Todos' tabs are digits in
+putting every historical task on your runway. While any of them wait, Todos and
+Now say so ("Nothing is due now. 4 older to-dos and 9 emails might need you.")
+instead of "Nothing needs you". The 9 emails are in **Might need you**. An email
+whose to-do is open, done or dismissed is not listed there. Todos' tabs are digits in
 both clients: `1` the runway, `2` the catch-up, `3` the Expired list. Keep the ones that still
 matter, or let them go to the Expired list without archiving their email.
 Use `--undecide TODO_ID` to return a decision to this review, previewing it

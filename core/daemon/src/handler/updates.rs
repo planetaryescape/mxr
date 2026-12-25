@@ -493,7 +493,7 @@ where
         dry_run,
         cut_at: digest.cut.at,
         line: updates_digest::let_go_line(
-            selection.message_ids.len(),
+            selection.shown_count,
             selection.source_count,
             selection.hidden,
             in_todo_count,

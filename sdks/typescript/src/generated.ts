@@ -8348,6 +8348,12 @@ export interface components {
                   total?: number;
               }
             | {
+                  account_id: components["schemas"]["AccountId"];
+                  /** @enum {string} */
+                  event: "PeopleAndTodosArrived";
+                  items: components["schemas"]["ArrivalItemData"][];
+              }
+            | {
                   /** @enum {string} */
                   event: "MessageUnsnoozed";
                   message_id: components["schemas"]["MessageId"];
@@ -11205,6 +11211,7 @@ export interface components {
             /** Format: int32 */
             matching: number;
             months: components["schemas"]["RecordMonthData"][];
+            recent?: components["schemas"]["RecordMomentData"][];
             records: components["schemas"]["RecordData"][];
             /** Format: int32 */
             total: number;

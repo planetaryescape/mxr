@@ -217,10 +217,10 @@ describe("Records actions while subscriptions are displayed", () => {
       total: 1,
       filter: {},
       facets: { checked: 0, has_pdf: 0, issuers: [], kinds: [], unchecked: 0, years: [] },
-      coming_up: [
+      coming_up: [moment("renewal", "The domain renews", "loaded-record")],
+      recent: [
         moment("price_change", "Netflix went up", "loaded-record"),
         moment("missed_charge", "Spotify did not charge you", "not-loaded"),
-        moment("renewal", "The domain renews", "loaded-record"),
       ],
     };
 
@@ -229,9 +229,38 @@ describe("Records actions while subscriptions are displayed", () => {
     const ahead = within(screen.getByTestId("coming-up"));
     expect(ahead.getByRole("button", { name: "The domain renews" })).toBeVisible();
     expect(ahead.queryByText("Netflix went up")).not.toBeInTheDocument();
-    const past = within(screen.getByTestId("worth-a-look"));
+    const past = within(screen.getByTestId("recent-changes"));
     expect(past.getByRole("button", { name: "Netflix went up" })).toBeVisible();
     expect(past.getByText("Spotify did not charge you")).toBeVisible();
     expect(past.queryByRole("button", { name: "Spotify did not charge you" })).toBeNull();
   });
+});
+
+test("a new price sits under Recent changes, never under Coming up, and opens its subscription", async () => {
+  mocks.ledger.current = {
+    header: "Records has one record",
+    records: [recordFixture()],
+    months: [],
+    matching: 1,
+    total: 1,
+    filter: {},
+    facets: { checked: 0, has_pdf: 0, issuers: [], kinds: [], unchecked: 0, years: [] },
+    coming_up: [],
+    recent: [
+      {
+        kind: "price_change",
+        label: "Netflix now costs £12.99",
+        at: "2026-12-01T09:00:00Z",
+        record_id: "rec_netflix",
+        group_id: subscriptionsFixture().subscriptions[0]!.id,
+      },
+    ],
+  };
+  mocks.subscriptions.current = subscriptionsFixture();
+
+  render(<ArchiveRoute />);
+  expect(screen.queryByRole("region", { name: "Coming up" })).toBeNull();
+  const recent = screen.getByRole("region", { name: "Recent changes" });
+  fireEvent.click(within(recent).getByRole("button", { name: "Netflix now costs £12.99" }));
+  expect((await screen.findAllByTestId("subscription-row"))[0]).toHaveTextContent("Netflix");
 });

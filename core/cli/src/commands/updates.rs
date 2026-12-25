@@ -301,7 +301,7 @@ fn table(digest: &UpdatesDigestData, marks: &AccountMarks) -> String {
         "{} · {} · {} from {}",
         digest.cut.title,
         digest.cut.label,
-        plural(digest.message_count, "update", "updates"),
+        plural(digest.message_count, "notice", "notices"),
         plural(digest.source_count, "source", "sources")
     );
     if !digest.headline.is_empty() {

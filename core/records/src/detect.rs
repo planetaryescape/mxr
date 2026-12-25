@@ -230,7 +230,7 @@ fn from_schema(record: SchemaRecord, fallback_issuer: &str, sent: DateTime<Utc>)
         kind: record.kind,
         stage: record.stage,
         origin: Origin::Schema,
-        reason: format!("{what} with schema.org markup"),
+        reason: what.to_string(),
         issuer: record
             .issuer
             .clone()
@@ -375,7 +375,7 @@ mod tests {
             SenderView::default(),
         );
         assert_eq!(found.len(), 2);
-        assert_eq!(found[0].reason, "flight booking with schema.org markup");
+        assert_eq!(found[0].reason, "flight booking");
         assert_eq!(found[0].reference.as_deref(), Some("K7QX2M"));
         assert!(found[0].field(FieldName::ValidUntil).is_some());
         assert_eq!(found[1].issuer, "Hotel Lisboa Plaza");

@@ -927,7 +927,7 @@ or series (`{id, kind, title, count, span_start, span_end}`).
     "provenance": {
       "field": "reference",
       "source": "schema",
-      "source_label": "schema.org markup",
+      "source_label": "data the sender put in the email",
       "checked": true,
       "evidence": "K7QX2M"
     },
@@ -999,8 +999,9 @@ would write, from the same rows:
                             "text": "up 12% on last week" } } ],
   "routine": [ { "source_key": "vercel.com", "fact": "Deployment succeeded for acme-web", "count": 4 } ],
   "since": { "label": "arriving for 08:00", "message_count": 17, "source_count": 3, "lines": [] },
+  "hidden_line": "42 more notices are hidden: 12 from sources you muted; 30 out of date. Letting go of the digest clears them too.",
   "selection_token": "cb3d3cd1e8b7ff66",
-  "let_go_line": "Let go of 213 updates from 13 sources, 42 of them not shown (tuned or expired); 6 also in Todos stay there."
+  "let_go_line": "Let go of 171 notices from 12 sources, and 42 hidden; 6 also in Todos stay there."
 }
 ```
 

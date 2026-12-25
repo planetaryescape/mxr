@@ -21,7 +21,7 @@ pub mod arrivals_copy {
     /// The most "Not sure" questions Now asks in one day.
     pub const NOT_SURE_DAILY_CAP: usize = 3;
     /// The hint on the first Not-sure item (contextual, never a card).
-    pub const NOT_SURE_HINT: &str = "The rules disagreed or left its purpose unknown. X sends it where it belongs: m Messages, x Todos, u Notices, r Newsletters, e Records.";
+    pub const NOT_SURE_HINT: &str = "I couldn't tell what this email is for. X sends it where it belongs: m Messages, x Todos, u Notices, r Newsletters, e Records.";
     /// The hint on the first move's toast.
     pub const MOVE_HINT: &str =
         "X moves just this email. P sends everything from this sender there from now on.";
@@ -201,7 +201,7 @@ pub struct ArrivalsData {
     /// spam. Also 2 in Todos." or "Nothing new since 08:12. Latest mail 2h
     /// ago."
     pub line: String,
-    /// When nothing on Now waits: "Clear. All 50 emails since 08:12 are
+    /// When nothing on Now waits: "All 50 emails since 08:12 are
     /// accounted for." Absent when nothing arrived.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear_line: Option<String>,

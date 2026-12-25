@@ -5,13 +5,14 @@ use crate::state::AppState;
 use chrono::{DateTime, Duration, Local, NaiveTime, TimeZone, Utc};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_protocol::{
-    arrivals_copy, ArrivalBucketData, ArrivalCountData, ArrivalItemData, ArrivalListData,
-    ArrivalsData, CorrectionData, ModeKindData, MoveChoiceData, MoveOutcomeData, NotSureData,
-    Request, ResponseData, SenderKindData,
+    arrivals_copy, ArrivalBucketData, ArrivalCountData, ArrivalListData, ArrivalsData,
+    CorrectionData, ModeKindData, MoveChoiceData, MoveOutcomeData, NotSureData, Request,
+    ResponseData, SenderKindData,
 };
 use mxr_store::{ArrivalRow, Correction, NewCorrection, ScreenerDisposition};
 use std::collections::HashMap;
 
+use super::arrival_item::{bucket_of, item};
 pub(crate) use super::arrival_placement::place_pending;
 pub(super) use super::arrival_placement::{modes_changed, place_message};
 use super::arrival_placement::{place_all, PLACE_BATCH};
@@ -349,10 +350,10 @@ where
     };
     let clear_line = (counts.total > 0 && sorting == 0 && unplaced == 0).then(|| {
         if counts.total == 1 {
-            format!("Clear. The 1 email since {label} is accounted for.")
+            format!("The 1 email since {label} is accounted for.")
         } else {
             format!(
-                "Clear. All {} emails since {label} are accounted for.",
+                "All {} emails since {label} are accounted for.",
                 counts.total
             )
         }
@@ -432,7 +433,9 @@ async fn not_sure_today<Tz: TimeZone>(
                 line: if row.not_sure.as_deref() == Some("fallback") {
                     format!(
                         "{name}: {}",
-                        row.reason.as_deref().unwrap_or("No rule decided")
+                        row.reason
+                            .as_deref()
+                            .unwrap_or(mxr_core::assessment::UNSURE)
                     )
                 } else {
                     format!(
@@ -475,63 +478,6 @@ async fn track_record(
     Ok(Some(format!(
         "Last week mxr sorted {sorted} {emails}; you moved {moved}."
     )))
-}
-
-fn bucket_of(effective: &str) -> ArrivalBucketData {
-    ArrivalBucketData::parse(effective).unwrap_or(ArrivalBucketData::Sorting)
-}
-
-fn chip(bucket: ArrivalBucketData, reason: Option<&str>, moved: bool) -> String {
-    match bucket {
-        ArrivalBucketData::Spam => "In Spam".to_string(),
-        ArrivalBucketData::Trash => "In Trash".to_string(),
-        ArrivalBucketData::ScreenedOut => "Screened out".to_string(),
-        ArrivalBucketData::Sorting => "Still sorting".to_string(),
-        _ => {
-            let name = bucket.mode().map_or("", ModeKindData::name);
-            let reason = if moved {
-                Some("you moved this email")
-            } else {
-                reason
-            };
-            match reason {
-                Some(reason) => format!("→ {name} · {reason}"),
-                None => format!("→ {name}"),
-            }
-        }
-    }
-}
-
-fn item(row: ArrivalRow) -> ArrivalItemData {
-    let bucket = bucket_of(&row.effective);
-    let arrived_in = row
-        .mode
-        .as_deref()
-        .map_or(ArrivalBucketData::Sorting, bucket_of);
-    let reason = if row.moved {
-        Some("you moved this email".to_string())
-    } else {
-        row.reason.clone()
-    };
-    ArrivalItemData {
-        chip: chip(bucket, reason.as_deref(), row.moved),
-        account_id: row.account_id,
-        message_id: row.message_id,
-        thread_id: row.thread_id,
-        sender_email: row.sender_email,
-        sender_name: row.from_name.filter(|name| !name.trim().is_empty()),
-        subject: row.subject,
-        date: row.date,
-        first_seen_at: row.first_seen_at,
-        arrived_in,
-        bucket,
-        reason,
-        moved: row.moved,
-        not_sure: row.not_sure.is_some(),
-        unread: row.unread,
-        also_todo: row.also_todo,
-        also_archive: row.also_archive,
-    }
 }
 
 pub(super) async fn list_arrivals(

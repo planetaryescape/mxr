@@ -14,7 +14,7 @@ export function todoFixture(overrides: Partial<Todo> = {}): Todo {
     surface_at: "2026-10-04T08:00:00Z",
     state: "open",
     origin: "schema",
-    why: 'Here because: "payment due 9 October" (schema.org).',
+    why: 'Here because: "payment due 9 October".',
     when_label: "act by Wed 7 Oct · due Fri 9 Oct",
     overdue: false,
     runway: 0.6,
@@ -32,7 +32,7 @@ export function todoFixture(overrides: Partial<Todo> = {}): Todo {
         source: "schema",
         checked: true,
         evidence: "142.00",
-        source_label: "schema.org markup in the email",
+        source_label: "data the sender put in the email",
       },
       {
         field: "due_at",

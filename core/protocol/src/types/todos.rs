@@ -21,8 +21,11 @@ pub mod todo_copy {
     pub const ADD_ONE_CLI: &str = "`mxr todos add --from MESSAGE_ID` adds one yourself.";
     /// The empty state once everything is done, before the next item's
     /// line: "Nothing needs you. Next: renew car insurance shows up Mon 19
-    /// Oct."
+    /// Oct." Only true when no older, possible or undated to-do waits.
     pub const CLEAR_FOR_NOW: &str = "Nothing needs you.";
+    /// Leads the empty state while something still waits: "Nothing is due
+    /// now. 4 older to-dos and 9 emails might need you."
+    pub const NOTHING_DUE: &str = "Nothing is due now.";
     /// The full explanation `?` leads with. Nothing shows it unasked.
     pub const ABOUT: &str = "Each row is one thing to do, written as what to do, not the email's subject. Act by the first date; e ticks it off, Space peeks at why it is here and o opens the email it came from.";
     /// The first run's summary card title.
@@ -279,16 +282,19 @@ pub struct TodoFirstRunData {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TodoRunwayData {
-    /// Eligible ask uncertainty only; collapsed by clients and never a Now task.
+    /// Emails that might ask something of you, never one that already has
+    /// a to-do. Collapsed by clients and never a Now task.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub might_need_you: Vec<TodoUncertainData>,
     pub generated_at: chrono::DateTime<chrono::Utc>,
     /// `todo_copy::HEADER`.
     pub header: String,
-    /// "3 things need you this week. Council tax first, act by Wed." Empty
-    /// when Now is.
+    /// "3 things need you. Pay council tax first, act by Wed. 4 older
+    /// to-dos and 9 emails might need you too." The counts are
+    /// `catchup_count` and `might_need_you`. Empty when Now is.
     pub headline: String,
-    /// Set when Now is empty: what lands here, or when the next thing does.
+    /// Set when Now is empty: what still waits in the other groups, when
+    /// the next thing shows up, or what lands here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub empty_state: Option<String>,
     /// Shown now, overdue rows first, then by act-by.
@@ -331,7 +337,7 @@ pub struct TodoKindCountData {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct TodoCatchupData {
-    /// "Catch up: 12 things from the last two weeks might still need you."
+    /// "12 older to-dos from the last two weeks might need you."
     pub title: String,
     /// `todo_copy::CATCH_UP_WHY`.
     pub why: String,

@@ -599,12 +599,9 @@ async fn the_first_run_caps_the_catch_up_and_its_preview_equals_the_change() {
     };
     assert_eq!(catchup.todos.len(), 25);
     assert_eq!(catchup.overflow_count, 5);
-    assert!(
-        catchup
-            .title
-            .starts_with("Catch up: 25 things from the last two weeks"),
-        "{}",
-        catchup.title
+    assert_eq!(
+        catchup.title,
+        "25 older to-dos from the last two weeks might need you."
     );
     assert_eq!(
         catchup
@@ -625,6 +622,17 @@ async fn the_first_run_caps_the_catch_up_and_its_preview_equals_the_change() {
         "the catch-up is not the runway"
     );
     assert_eq!(today.catchup_count, 25);
+    let empty = today.empty_state.as_deref().expect("nothing is due");
+    assert!(
+        empty.starts_with("Nothing is due now. 25 older to-dos and 6 emails might need you."),
+        "{empty}"
+    );
+    let now_page = crate::handler::now::now_at(&fx.state, None, now, &Local)
+        .await
+        .unwrap();
+    if let Some(line) = &now_page.empty_state {
+        assert!(line.contains("25 older to-dos might need you."), "{line}");
+    }
 
     let preview = match request(
         &fx,

@@ -1501,6 +1501,7 @@ const MIGRATIONS: &[Migration] = &[
         MigrationStep::AddColumn { table: "calendar_invites", column: "all_day", sql: "ALTER TABLE calendar_invites ADD COLUMN all_day INTEGER NOT NULL DEFAULT 0" },
         MigrationStep::Sql(include_str!("../migrations/137_calendar_normalised_times.sql")),
     ]) },
+    Migration { version: 139, name: "expire_questions_stored_as_promises", kind: MigrationKind::Sql(include_str!("../migrations/139_expire_questions_stored_as_promises.sql")) },
 ];
 
 /// Each account's colour slot and stored tag (blueprint 33). Both are set when
@@ -2366,7 +2367,8 @@ pub(crate) mod tests {
                 (83..=106)
                     .chain([
                         108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122,
-                        123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137
+                        123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 137,
+                        139
                     ])
                     .collect::<Vec<_>>(),
                 "from {from}"
@@ -2872,6 +2874,81 @@ pub(crate) mod tests {
         let row = upgraded.get_todo("t1").await.unwrap().expect("todo exists");
         assert!(row.looks_done_message_id.is_none());
         assert!(row.looks_done_reason.is_none());
+    }
+
+    #[tokio::test]
+    async fn migration_139_expires_only_open_promises_the_other_person_did_not_make() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("legacy.db");
+        {
+            let store = Store::new(&db_path).await.unwrap();
+            let account = mxr_core::Account {
+                id: mxr_core::AccountId::new(),
+                name: "Test".into(),
+                email: "me@example.com".into(),
+                sync_backend: None,
+                send_backend: None,
+                enabled: true,
+            };
+            store.insert_account(&account).await.unwrap();
+            let mut messages = Vec::new();
+            for direction in [
+                mxr_core::MessageDirection::Outbound,
+                mxr_core::MessageDirection::Inbound,
+            ] {
+                let mut message = crate::test_fixtures::TestEnvelopeBuilder::new()
+                    .account_id(account.id.clone())
+                    .build();
+                message.provider_id = format!("promise-{direction:?}");
+                store
+                    .upsert_envelope_with_direction(&message, direction)
+                    .await
+                    .unwrap();
+                messages.push(message);
+            }
+            for (id, evidence, direction, status) in [
+                ("ask_question", &messages[0], "theirs", "open"),
+                ("ask_kept", &messages[1], "theirs", "open"),
+                ("ask_yours", &messages[0], "yours", "open"),
+                ("ask_resolved", &messages[0], "theirs", "resolved"),
+            ] {
+                sqlx::query(
+                    "INSERT INTO contact_commitments
+                     (id, account_id, email, thread_id, direction, status, who_owes, what, evidence_msg_id, extracted_at)
+                     VALUES (?1, ?2, 'sam@example.com', ?3, ?4, ?5, 'sam@example.com', ?1, ?6, 1)",
+                )
+                .bind(id)
+                .bind(account.id.as_str())
+                .bind(evidence.thread_id.as_str())
+                .bind(direction)
+                .bind(status)
+                .bind(evidence.id.as_str())
+                .execute(store.writer())
+                .await
+                .unwrap();
+            }
+            sqlx::query("DELETE FROM schema_migrations WHERE version >= 139")
+                .execute(store.writer())
+                .await
+                .unwrap();
+        }
+
+        let upgraded = Store::new(&db_path).await.unwrap();
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, status FROM contact_commitments ORDER BY id")
+                .fetch_all(upgraded.reader())
+                .await
+                .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("ask_kept", "open"),
+                ("ask_question", "expired"),
+                ("ask_resolved", "resolved"),
+                ("ask_yours", "open"),
+            ]
+            .map(|(id, status)| (id.to_string(), status.to_string()))
+        );
     }
 
     #[tokio::test]

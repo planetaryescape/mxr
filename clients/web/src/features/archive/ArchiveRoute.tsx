@@ -76,8 +76,7 @@ const KIND_SEGMENTS: [string, string][] = [
 const openDocumentFor = (record: RecordData) => void openDocument(record);
 type ArchiveSection = "ledger" | "subscriptions";
 
-const PAST_SIGNALS = new Set(["price_change", "missed_charge"]);
-const SUBSCRIPTION_SIGNALS = new Set([...PAST_SIGNALS, "renewal_approaching"]);
+const SUBSCRIPTION_SIGNALS = new Set(["price_change", "missed_charge", "renewal_approaching"]);
 
 const ARCHIVE_LIST_SEARCH: readonly (keyof ArchiveSearch)[] = [
   "record",
@@ -714,15 +713,15 @@ function Ledger({
             {list ? null : (
               <>
                 <Moments
-                  title="Worth a look"
-                  testId="worth-a-look"
-                  moments={ledger.coming_up.filter((moment) => PAST_SIGNALS.has(moment.kind))}
+                  title="Coming up"
+                  testId="coming-up"
+                  moments={ledger.coming_up}
                   opener={openMoment}
                 />
                 <Moments
-                  title="Coming up"
-                  testId="coming-up"
-                  moments={ledger.coming_up.filter((moment) => !PAST_SIGNALS.has(moment.kind))}
+                  title="Recent changes"
+                  testId="recent-changes"
+                  moments={ledger.recent ?? []}
                   opener={openMoment}
                 />
 
@@ -912,7 +911,7 @@ function Moments({
 }: {
   title: string;
   testId: string;
-  moments: RecordMoment[];
+  moments: readonly RecordMoment[];
   opener: (moment: RecordMoment) => (() => void) | undefined;
 }) {
   if (moments.length === 0) return null;

@@ -162,7 +162,7 @@ Let go of all, Notices' Let go of all); the hover key hints on unlit Notices
 and Newsletters rows; Todos' bordered "Open email" button, its runway bar and its
 provenance chip (the lit row's `o email`, the window in words and one
 "unchecked" word replace them); Notices' headline and cut line (one count,
-"31 updates from 12 sources"); Records's round kind pills and its `[` `]` year
+"31 notices from 12 sources"); Records's round kind pills and its `[` `]` year
 chips; Newsletters' card and its unsubscribe sentence. **Moved:** Records's kind
 filter is a segmented control; the Newsletters reader's toolbar is quiet buttons
 with their keys in tooltips; Notices' more actions stay in a ⋯ menu on the lit

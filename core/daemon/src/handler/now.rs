@@ -6,7 +6,7 @@ use super::mode_rules::{
 };
 use super::modes::{inbox_modes, place_threads, InboxModes};
 use super::places::Placed;
-use super::todo_view::{bands, day_label, start_of_week};
+use super::todo_view::{bands, day_label, start_of_week, Waiting};
 use super::turn_units::TurnUnits;
 use super::{HandlerError, HandlerResult};
 use crate::state::AppState;
@@ -26,6 +26,7 @@ pub(super) struct NowSnapshot {
     pub turn: TurnUnits,
     pub due_now: Vec<TodoData>,
     pub next_surface: Option<TodoNextData>,
+    pub undated: usize,
     pub inbox: InboxModes,
     pub digest: UpdatesDigestData,
     pub screener: u32,
@@ -148,6 +149,7 @@ where
         turn: desk.turn_units(),
         due_now,
         next_surface: bands.next_surface,
+        undated: bands.whenever.len(),
         inbox,
         digest,
         screener: desk.elsewhere.screener,
@@ -298,21 +300,24 @@ where
             + usize::from(reading.is_some()),
     );
     let next_at = snapshot.next_surface.as_ref().map(|next| next.at);
-    let empty_state = (item_count == 0).then(|| {
-        if !first_run.complete {
-            now_copy::NEVER_HAD_ANY.to_string()
-        } else {
-            match &snapshot.next_surface {
-                Some(next) => format!(
-                    "{} The next to-do surfaces {} {}.",
-                    now_copy::CLEAR,
-                    day_label(next.at, tz),
-                    next.at.with_timezone(tz).format("%H:%M")
-                ),
-                None => now_copy::CLEAR.to_string(),
-            }
-        }
-    });
+    let empty_state = if item_count > 0 {
+        None
+    } else if !first_run.complete {
+        Some(now_copy::NEVER_HAD_ANY.to_string())
+    } else {
+        let lead = Waiting::load(state, account_id, snapshot.undated)
+            .await?
+            .line()
+            .unwrap_or_else(|| now_copy::CLEAR.to_string());
+        Some(match &snapshot.next_surface {
+            Some(next) => format!(
+                "{lead} The next to-do shows up {} {}.",
+                day_label(next.at, tz),
+                next.at.with_timezone(tz).format("%H:%M")
+            ),
+            None => lead,
+        })
+    };
     let headline = now_headline(
         &day_part(now, tz),
         snapshot.your_turn_total(),

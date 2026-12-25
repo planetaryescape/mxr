@@ -285,7 +285,7 @@ impl App {
             return;
         };
         let Some(message_id) = line.latest_message_id else {
-            self.status_message = Some("This update has no email to pin".into());
+            self.status_message = Some("This notice has no email to pin".into());
             return;
         };
         let pinned = !line.latest_message_pinned;
@@ -316,7 +316,7 @@ impl App {
             return;
         };
         if line.sender_email.is_empty() || is_tracker_line(&line) {
-            self.status_message = Some("This update has no sender to sweep".into());
+            self.status_message = Some("This notice has no sender to sweep".into());
             return;
         }
         self.mailbox.pending_sweep_preview = Some(SweepTarget {

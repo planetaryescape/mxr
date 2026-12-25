@@ -477,14 +477,9 @@ fn runway_body(view: &TodoView<'_>, width: usize, theme: &crate::theme::Theme) -
     }
     if runway.catchup_count > 0 {
         body.push(Line::from(""));
-        let things = if runway.catchup_count == 1 {
-            "thing"
-        } else {
-            "things"
-        };
         body.text(
             format!(
-                "Catch up: {} {things} from before mxr sorted your mail might still need you \u{b7} {} go through them",
+                "Older to-dos \u{b7} {} \u{b7} {} go through them",
                 runway.catchup_count,
                 mxr_keymap::guide_key("todo.catchup").unwrap_or_default()
             ),

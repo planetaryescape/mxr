@@ -16,7 +16,7 @@ export function recordFixture(overrides: Partial<RecordData> = {}): RecordData {
     unchecked_fields: ["issued_at"],
     document_count: 1,
     source_count: 1,
-    why: "Here because: flight booking with schema.org markup (unchecked).",
+    why: "Here because: flight booking. Still to check: Date.",
     origin: "schema",
     thread_id: "thread_tap",
     message_id: "msg_tap",
@@ -37,7 +37,7 @@ export function recordFixture(overrides: Partial<RecordData> = {}): RecordData {
         value: "K7QX2M",
         copy: "K7QX2M",
         source: "schema",
-        source_label: "schema.org markup",
+        source_label: "data the sender put in the email",
         checked: true,
       },
       {
@@ -46,7 +46,7 @@ export function recordFixture(overrides: Partial<RecordData> = {}): RecordData {
         value: "£212.40",
         copy: "212.40",
         source: "schema",
-        source_label: "schema.org markup",
+        source_label: "data the sender put in the email",
         checked: true,
       },
       {

@@ -142,6 +142,7 @@ pub(crate) fn event_for_daemon_event(event: &DaemonEvent) -> Option<ChimeEvent> 
         | DaemonEvent::MutationReconciliationFailed { .. } => Some(ChimeEvent::Error),
         DaemonEvent::ServerStopping { .. }
         | DaemonEvent::SyncCompleted { .. }
+        | DaemonEvent::PeopleAndTodosArrived { .. }
         | DaemonEvent::LabelCountsUpdated { .. }
         | DaemonEvent::DraftSyncUpdated { .. }
         | DaemonEvent::OperationStarted { .. }

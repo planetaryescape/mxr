@@ -1300,7 +1300,7 @@ impl MxrMcpServer {
 
     #[tool(
         name = "mxr_records",
-        description = "The user's Records (receipts, orders, bookings, invoices, statements, tickets, contracts, warranties, accounts) built from mail, one per thing rather than per email, newest first by transaction date, with month totals, facets and what is coming up. Every field says where it came from (schema.org, a rule, the user) and whether its amount or date is checked. Filter by kinds, issuer, year, has_pdf, checked. Read-only."
+        description = "The user's Records (receipts, orders, bookings, invoices, statements, tickets, contracts, warranties, accounts) built from mail, one per thing rather than per email, newest first by transaction date, with month totals, facets and what is coming up. Every field says where it came from (data the sender put in the email, the text of the email, the user) and whether its amount or date is checked. Filter by kinds, issuer, year, has_pdf, checked. Read-only."
     )]
     pub async fn records(
         &self,
@@ -1828,7 +1828,7 @@ impl MxrMcpServer {
 
     #[tool(
         name = "mxr_updates_let_go_preview",
-        description = "Preview letting go of the latest Notices digest, or of one source in it: how many updates from how many sources would leave Notices, which threads, and which stay because Todos holds them. Read-only; the user lets go from the CLI (`mxr notices let-go`) or the apps."
+        description = "Preview letting go of the latest Notices digest, or of one source in it: how many notices from how many sources would leave Notices, which threads, and which stay because Todos holds them. Read-only; the user lets go from the CLI (`mxr notices let-go`) or the apps."
     )]
     pub async fn updates_let_go_preview(
         &self,

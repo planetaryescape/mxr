@@ -137,7 +137,7 @@ export function ArrivalsRoute({
     activeView === "corrections" ? (
       "Moves and mode choices you taught mxr, newest first. Undo reverses any move."
     ) : activeView === "not_sure" ? (
-      "Emails where two sorting rules disagreed. Pick a mode to teach mxr."
+      "Emails mxr couldn't place. Pick where each one belongs and mxr learns from it."
     ) : (
       <>
         Newest first. <ActionKey id="modes.move" /> moves an email,{" "}

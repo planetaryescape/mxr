@@ -1955,7 +1955,7 @@
           ]
         },
         "clear_line": {
-          "description": "When nothing on Now waits: \"Clear. All 50 emails since 08:12 are\naccounted for.\" Absent when nothing arrived.",
+          "description": "When nothing on Now waits: \"All 50 emails since 08:12 are\naccounted for.\" Absent when nothing arrived.",
           "type": [
             "string",
             "null"
@@ -5864,6 +5864,33 @@
           },
           "required": [
             "envelopes",
+            "event"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Unread mail that is from a person or became a to-do, sent once each\nemail has been sorted. `NewMessages` comes first and names everything\nthat arrived; a client that notifies only for people and to-dos\nlistens to this one instead.",
+          "properties": {
+            "account_id": {
+              "$ref": "#/$defs/AccountId"
+            },
+            "event": {
+              "enum": [
+                "PeopleAndTodosArrived"
+              ],
+              "type": "string"
+            },
+            "items": {
+              "description": "Newest first, at most 50.",
+              "items": {
+                "$ref": "#/$defs/ArrivalItemData"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "account_id",
+            "items",
             "event"
           ],
           "type": "object"
@@ -12983,7 +13010,7 @@
           "$ref": "#/$defs/NowDueData"
         },
         "empty_state": {
-          "description": "Set when every section is empty: \"Clear. The next to-do surfaces\nMon 19 Oct 09:00.\" or the never-had-any line.",
+          "description": "Set when every section is empty: \"Clear. The next to-do shows up\nMon 19 Oct 09:00.\" or the never-had-any line.",
           "type": [
             "string",
             "null"
@@ -13269,14 +13296,14 @@
           "type": "string"
         },
         "let_go_line": {
-          "description": "\"Let go of 31 updates from 12 sources; 2 also in Todos stay there.\"",
+          "description": "\"Let go of 31 notices from 12 sources; 2 also in Todos stay there.\"",
           "type": [
             "string",
             "null"
           ]
         },
         "line": {
-          "description": "\"23 updates from 9 sources. Most from GitHub, Vercel and Stripe.\"",
+          "description": "\"23 notices from 9 sources. Most from GitHub, Vercel and Stripe.\"",
           "type": "string"
         },
         "lines": {
@@ -15457,7 +15484,7 @@
           ]
         },
         "why": {
-          "description": "\"Here because: order confirmation with schema.org markup (checked).\"",
+          "description": "\"Here because: order confirmation. Still to check: Paid, Date.\"\nNames the labels of `unchecked_fields`.",
           "type": "string"
         }
       },
@@ -15818,7 +15845,7 @@
           "type": "string"
         },
         "source_label": {
-          "description": "\"schema.org markup\", \"a pattern in the email\", \"you\".",
+          "description": "\"data the sender put in the email\", \"a pattern in the email\", \"you\".",
           "type": "string"
         },
         "value": {
@@ -16027,7 +16054,7 @@
       "description": "Returned in `ResponseData::RecordLedger`.",
       "properties": {
         "coming_up": {
-          "description": "Trips, tickets, return windows and warranties with a moment soon.",
+          "description": "Trips, tickets, return windows, warranties and yearly renewals with\na moment soon. Never something that already happened.",
           "items": {
             "$ref": "#/$defs/RecordMomentData"
           },
@@ -16082,6 +16109,13 @@
           },
           "type": "array"
         },
+        "recent": {
+          "description": "A subscription's new price, or a charge that did not come: what\nalready happened, under its own \"Recent changes\" heading.",
+          "items": {
+            "$ref": "#/$defs/RecordMomentData"
+          },
+          "type": "array"
+        },
         "records": {
           "description": "This page of the matching records, newest first.",
           "items": {
@@ -16109,7 +16143,7 @@
       "type": "object"
     },
     "RecordMomentData": {
-      "description": "A record with a moment coming up.",
+      "description": "A record with a moment coming up, or just passed.",
       "properties": {
         "at": {
           "format": "date-time",
@@ -37038,7 +37072,7 @@
           "type": "integer"
         },
         "title": {
-          "description": "\"Catch up: 12 things from the last two weeks might still need you.\"",
+          "description": "\"12 older to-dos from the last two weeks might need you.\"",
           "type": "string"
         },
         "todos": {
@@ -37879,7 +37913,7 @@
           "type": "array"
         },
         "empty_state": {
-          "description": "Set when Now is empty: what lands here, or when the next thing does.",
+          "description": "Set when Now is empty: what still waits in the other groups, when\nthe next thing shows up, or what lands here.",
           "type": [
             "string",
             "null"
@@ -37903,7 +37937,7 @@
           "type": "string"
         },
         "headline": {
-          "description": "\"3 things need you this week. Council tax first, act by Wed.\" Empty\nwhen Now is.",
+          "description": "\"3 things need you. Pay council tax first, act by Wed. 4 older\nto-dos and 9 emails might need you too.\" The counts are\n`catchup_count` and `might_need_you`. Empty when Now is.",
           "type": "string"
         },
         "later": {
@@ -37914,7 +37948,7 @@
           "type": "array"
         },
         "might_need_you": {
-          "description": "Eligible ask uncertainty only; collapsed by clients and never a Now task.",
+          "description": "Emails that might ask something of you, never one that already has\na to-do. Collapsed by clients and never a Now task.",
           "items": {
             "$ref": "#/$defs/TodoUncertainData"
           },
@@ -38980,6 +39014,7 @@
           "type": "string"
         },
         "next_label": {
+          "description": "\"16:30\", or \"08:00 tomorrow\" when the next digest is not today.",
           "type": "string"
         },
         "previous_at": {
@@ -39053,21 +39088,21 @@
           "type": "string"
         },
         "hidden_line": {
-          "description": "\"4 from muted sources, 2 from changes-only sources not shown.\"",
+          "description": "\"3 more notices are hidden: 1 from sources you muted; 2 out of date.\nLetting go of the digest clears them too.\"",
           "type": [
             "string",
             "null"
           ]
         },
         "let_go_line": {
-          "description": "What letting go of this digest would do: \"Let go of 31 updates from\n12 sources; 2 also in Todos stay there.\"",
+          "description": "What letting go of this digest would do: \"Let go of 31 notices from\n12 sources, and 3 hidden; 2 also in Todos stay there.\"",
           "type": [
             "string",
             "null"
           ]
         },
         "message_count": {
-          "description": "Messages in the digest that are shown.",
+          "description": "Notices on the page. Hidden ones are in `hidden_line`.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39137,7 +39172,7 @@
           "type": "boolean"
         },
         "hidden_count": {
-          "description": "Of those, hidden from the digest by tuning or past their window.",
+          "description": "Of `message_count`, those the page hides.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39156,10 +39191,11 @@
           "type": "array"
         },
         "line": {
-          "description": "\"Let go of 31 updates from 12 sources; 2 also in Todos stay there.\"",
+          "description": "\"Let go of 31 notices from 12 sources, and 3 hidden; 2 also in Todos\nstay there.\"",
           "type": "string"
         },
         "message_count": {
+          "description": "Every notice this clears, the hidden ones included. `line` gives\nthe page's count and the hidden ones apart.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39180,6 +39216,7 @@
           "type": "string"
         },
         "source_count": {
+          "description": "Sources with a notice on the page.",
           "format": "int32",
           "minimum": 0,
           "type": "integer"
@@ -39213,7 +39250,7 @@
       "description": "What arrived after the cut: always current, quiet and uncounted.",
       "properties": {
         "label": {
-          "description": "\"arriving for 16:30\".",
+          "description": "\"arriving for 16:30\", or \"arriving for 08:00 tomorrow\".",
           "type": "string"
         },
         "lines": {

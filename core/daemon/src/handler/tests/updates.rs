@@ -4,7 +4,9 @@ use crate::handler::updates::{self, LetGo};
 use chrono::{DateTime, Duration, Utc};
 use mxr_core::id::{MessageId, ThreadId};
 use mxr_core::types::{Envelope, MessageDirection};
-use mxr_protocol::{UpdateSectionData, UpdatesDigestData, UpdatesLetGoData};
+use mxr_protocol::{
+    UpdateSectionData, UpdateSourceSettingData, UpdatesDigestData, UpdatesLetGoData,
+};
 use mxr_updates::Cuts;
 
 fn utc() -> chrono::Local {
@@ -171,6 +173,66 @@ async fn the_cut_splits_the_digest_from_since_and_sources_fold_by_signal() {
 }
 
 #[tokio::test]
+async fn the_page_and_its_let_go_preview_give_one_count_and_explain_what_is_hidden() {
+    let fx = Fixture::new().await;
+    let (cut, now) = clock();
+    for (from, subject, hours) in [
+        ("notifications@vercel.com", "Deployment succeeded", 1),
+        ("notifications@vercel.com", "Deployment succeeded", 2),
+        (
+            "no-reply@strava.com",
+            "Your week in running: 21.3 km over 3 runs",
+            3,
+        ),
+        ("notifications@github.com", "Run succeeded: CI", 4),
+    ] {
+        update(
+            &fx,
+            &ThreadId::new(),
+            from,
+            subject,
+            cut - Duration::hours(hours),
+        )
+        .await;
+    }
+    let before = digest(&fx, now).await;
+    assert_eq!((before.message_count, before.source_count), (4, 3));
+    assert!(before.hidden_line.is_none());
+
+    request(
+        &fx,
+        Request::SetUpdateSource {
+            account_id: None,
+            source: "strava.com".into(),
+            setting: UpdateSourceSettingData::Muted,
+            dry_run: false,
+        },
+    )
+    .await;
+    let page = digest(&fx, now).await;
+    let preview = let_go(&fx, now, None, true).await.unwrap();
+    assert_eq!((page.message_count, page.source_count), (3, 2));
+    assert_eq!(
+        (
+            preview.message_count,
+            preview.source_count,
+            preview.hidden_count
+        ),
+        (4, 2, 1)
+    );
+    assert_eq!(preview.message_ids.len(), 4);
+    assert_eq!(
+        preview.line,
+        "Let go of 3 notices from 2 sources, and 1 hidden."
+    );
+    assert_eq!(page.let_go_line.as_deref(), Some(preview.line.as_str()));
+    assert_eq!(
+        page.hidden_line.as_deref(),
+        Some("1 more notice is hidden: from sources you muted. Letting go of the digest clears it too.")
+    );
+}
+
+#[tokio::test]
 async fn let_go_acts_on_exactly_the_previewed_cut() {
     let fx = Fixture::new().await;
     let (cut, now) = clock();
@@ -210,7 +272,7 @@ async fn let_go_acts_on_exactly_the_previewed_cut() {
     assert!(
         preview
             .line
-            .starts_with("Let go of 2 updates from 2 sources"),
+            .starts_with("Let go of 2 notices from 2 sources"),
         "{}",
         preview.line
     );

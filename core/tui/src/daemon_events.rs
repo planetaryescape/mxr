@@ -256,7 +256,7 @@ pub(super) fn handle_daemon_event(app: &mut App, event: DaemonEvent) {
             refresh_after_event_gap(app);
             tracing::debug!(skipped, "event stream lagged; resyncing TUI views");
         }
-        DaemonEvent::Unknown => {}
+        DaemonEvent::PeopleAndTodosArrived { .. } | DaemonEvent::Unknown => {}
         _ => {}
     }
 }

@@ -173,9 +173,10 @@ This is the whole single-key namespace for mail, Now and the five modes. Source 
 | `c` | Create what this place holds | Compose (mail); new topic with this person (Messages); new rule, account, saved search, category (their screens) | G, Linear | `n` new on the Rules, Accounts and sidebar screens |
 | `#` | Delete, with undo or preview | Trash (mail); delete a rule, draft, saved search or conversation | G | `d` and `D` deletes; Rules `#` gains a preview |
 | `!` | Spam | Mail | G | — |
-| `s` | Star / pin | Star (mail); pin a person (Messages); pin a source (Updates) | G, 22 | `p` pin (Updates, place); Focus skip moves to `j` |
+| `s` | Star / pin | Star (mail); pin a person (Messages); pin a source (Updates) | G, 22 | `p` pin (Updates, place); Focus skip moves to `n` |
 | `I` / `U` | Mark read / unread | Mail | G | Reading reader's `I` (issue) becomes a tab |
-| `l` / `v` | Label / move to label | Mail. In To do, `v` is Not now: this evening (rule 1's exception) | G | — |
+| `l` | Into the lit row | Opens the row, as the right arrow does | V | Labels moves to `T` |
+| `T` / `v` | Label / move to label | Mail. In To do, `v` is Not now: this evening (rule 1's exception) | mxr, G | `l` labels |
 | `x` / `V` / `*` | Select one / range / by pattern | Every list, the modes included | G, V | — |
 | `u` (and `z`) | Undo | Everywhere; `z` is Gmail's alias in both clients | V, G | TUI `z z` retires |
 | `t` | Make it a to-do | Mail, Now, Messages, Updates ("needs me"), Reading, Archive | 22 (Gmail `Shift+T`) | — |
@@ -194,7 +195,7 @@ This is the whole single-key namespace for mail, Now and the five modes. Source 
 | `m` | Mark read and archive | Mail. In To do, Not now: tomorrow (rule 1's exception) | mxr | — |
 | `w` | Wake: bring it back now | Snoozed: back in the inbox now. Reply queue: out of the queue. It undoes a Not now (`b`), and `b` sets it again. In To do, Not now: next week (rule 1's exception) | mxr | The web desk's `w` (Done) moves to `e` |
 | `d` | Draft in your voice | Focus. In To do, Not now: in 3 days (rule 1's exception) | mxr | — |
-| `C` `T` `W` `Z` | Free | Kept free for verbs that earn a key | — | — |
+| `C` `W` `Z` | Free | Kept free for verbs that earn a key | — | — |
 | `1`–`9` | The Nth visible option | A mode's tabs (To do: Runway, Catch-up, Expired; Reading: Edition, Later, Highlights); picker options; snooze presets | HEY | Global screen digits `1`–`7` move to `g` |
 | `/` | Search here | Search; Archive's ask box | G | — |
 | `?` / `:` | Help / palette | Everywhere; the palette is also `Mod+K` in every client (`Ctrl-k` in the TUI) | G, aerc | TUI gains `:` and `Ctrl-k`; web's mac-only `Ctrl+P` and the TUI's `Ctrl-p` stay as aliases |
@@ -207,9 +208,9 @@ Four results come out of this table.
   - `E`, `O`, `P`, `Y` and `V` are wider forms of their lowercase verbs.
   - `A`, `L`, `R`, `H`, `M`, `S`, `Q` and `F` show another part of the email.
   - `G`, `J`, `K`, `N`, `I`, `U` and `D` are frozen keys from Gmail, vim or A005.
-  - `X` and `B` are the two named mxr verbs.
+  - `X`, `B` and `T` are the three named mxr verbs.
 - **The digits stop meaning seven different things.** A digit always picks the Nth thing you can see.
-- **Four letters are free: `C`, `T`, `W` and `Z`.** They can go to a future verb without moving anything. `w` went to Wake on 28 October 2026, once Snoozed and the reply queue had it in both clients, and `d` to Draft in your voice in Focus & reply.
+- **Three letters are free: `C`, `W` and `Z`.** They can go to a future verb without moving anything. `w` went to Wake on 28 October 2026, once Snoozed and the reply queue had it in both clients, and `d` to Draft in your voice in Focus & reply.
 
 ### `g` goes to places, and the case says what kind
 

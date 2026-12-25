@@ -10,7 +10,7 @@ use mxr_protocol::{
 };
 use mxr_store::{Delivery, MessageImportance, PlaceMessage, TodoRecord, UpdateSourceRow};
 use mxr_updates::{
-    cuts::{digest_title, time_label},
+    cuts::{day_time_label, digest_title, time_label},
     delta, signal, Cuts, Delta, Fact, FactSource, History, Quoted, Signal, TrackedOutcome,
 };
 use sha2::{Digest, Sha256};
@@ -130,6 +130,7 @@ pub(super) struct Selection {
     pub thread_ids: Vec<ThreadId>,
     pub message_ids: Vec<MessageId>,
     pub token: String,
+    pub shown_count: usize,
     pub source_count: usize,
     pub hidden: usize,
     pub in_todo: usize,
@@ -203,13 +204,18 @@ fn select(
         .filter(|thread| seen.insert(*thread))
         .cloned()
         .collect();
-    let sources: HashSet<(&AccountId, &str)> = picked
+    let on_page: Vec<&&Item> = picked
+        .iter()
+        .filter(|item| parcel_scope || shown.contains(&item.message.id))
+        .collect();
+    let sources: HashSet<(&AccountId, &str)> = on_page
         .iter()
         .map(|item| (&item.message.account_id, item.fact.source_key.as_str()))
         .collect();
     Selection {
         token: token(&ids, cut_at),
-        hidden: ids.iter().filter(|id| !shown.contains(*id)).count(),
+        shown_count: on_page.len(),
+        hidden: ids.len() - on_page.len(),
         in_todo: thread_ids
             .iter()
             .filter(|t| todo_threads.contains(t))
@@ -224,20 +230,25 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     count_phrase(super::display_count::count(n), one, many)
 }
 
-pub(super) fn let_go_line(
-    messages: usize,
-    sources: usize,
-    hidden: usize,
-    in_todo: usize,
-) -> String {
-    let mut line = format!(
-        "Let go of {} from {}",
-        plural(messages, "update", "updates"),
-        plural(sources, "source", "sources")
-    );
-    if hidden > 0 {
-        line.push_str(&format!(", {hidden} of them not shown (tuned or expired)"));
-    }
+pub(super) fn let_go_line(shown: usize, sources: usize, hidden: usize, in_todo: usize) -> String {
+    let mut line = match (shown, hidden) {
+        (0, hidden) => format!(
+            "Let go of {}",
+            plural(hidden, "hidden notice", "hidden notices")
+        ),
+        (shown, hidden) => {
+            let shown = format!(
+                "Let go of {} from {}",
+                plural(shown, "notice", "notices"),
+                plural(sources, "source", "sources")
+            );
+            if hidden == 0 {
+                shown
+            } else {
+                format!("{shown}, and {hidden} hidden")
+            }
+        }
+    };
     if in_todo > 0 {
         line.push_str(&format!(
             "; {} also in Todos {} there",
@@ -247,6 +258,38 @@ pub(super) fn let_go_line(
     }
     line.push('.');
     line
+}
+
+fn hidden_line(hidden: usize, muted: usize, changes_only: usize, expired: usize) -> Option<String> {
+    if hidden == 0 {
+        return None;
+    }
+    let ended = hidden.saturating_sub(muted + changes_only + expired);
+    let reasons: Vec<String> = [
+        (muted, "from sources you muted"),
+        (
+            changes_only,
+            "with no change, from sources you set to changes only",
+        ),
+        (expired, "out of date"),
+        (ended, "about parcels that have ended"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, reason)| {
+        if count == hidden {
+            reason.to_string()
+        } else {
+            format!("{count} {reason}")
+        }
+    })
+    .collect();
+    Some(format!(
+        "{} hidden: {}. Letting go of the digest clears {} too.",
+        plural(hidden, "more notice is", "more notices are"),
+        reasons.join("; "),
+        if hidden == 1 { "it" } else { "them" }
+    ))
 }
 
 fn setting_of(
@@ -651,6 +694,7 @@ fn by_source(scored: Vec<Scored<'_>>) -> BTreeMap<(String, String), Vec<Scored<'
 fn build_lines<'a, Tz: TimeZone>(
     scored: Vec<Scored<'a>>,
     ctx: &LineContext<'_, Tz>,
+    cut_at: DateTime<Utc>,
 ) -> (Vec<UpdateLineData>, usize, usize)
 where
     Tz::Offset: std::fmt::Display,
@@ -665,7 +709,10 @@ where
             &first.fact.source_key,
         ) {
             UpdateSourceSettingData::Muted => {
-                muted += members.len();
+                muted += members
+                    .iter()
+                    .filter(|member| member.item.message.date <= cut_at)
+                    .count();
                 continue;
             }
             UpdateSourceSettingData::ChangesOnly => {
@@ -1037,7 +1084,8 @@ where
     let reference = inputs.scope.cut.map_or(now, |cut| cut.min(now));
     let window = inputs.cuts.window(reference, tz);
     let cut_label = time_label(window.at, tz);
-    let next_label = time_label(window.next, tz);
+    let next_time = time_label(window.next, tz);
+    let next_label = day_time_label(window.next, now, tz);
     let todo_by_thread: HashMap<&ThreadId, &TodoRecord> = inputs
         .todos
         .iter()
@@ -1095,7 +1143,7 @@ where
         digest_label: &cut_label,
         todo_by_thread: &todo_by_thread,
     };
-    let (mut lines, muted, changes_only) = build_lines(digest_scored, &digest_ctx);
+    let (mut lines, muted, changes_only) = build_lines(digest_scored, &digest_ctx, window.at);
     if inputs.scope.source_key.is_none() {
         lines.extend(
             inputs
@@ -1164,7 +1212,7 @@ where
 
     let since_ctx = LineContext {
         inputs,
-        digest_label: &next_label,
+        digest_label: &next_time,
         todo_by_thread: &todo_by_thread,
     };
     let since_count = since_scored.len();
@@ -1176,12 +1224,6 @@ where
         .collect();
 
     let shown = || needs_a_look.iter().chain(&changed).chain(&routine);
-    let message_count: usize = shown().map(|line| line.message_ids.len()).sum();
-    let source_count = shown()
-        .filter(|line| line.tracker.as_ref().is_none_or(|t| t.kind != "parcel"))
-        .map(|line| (&line.account_id, line.source_key.as_str()))
-        .collect::<HashSet<_>>()
-        .len();
     let line_count = needs_a_look.len() + changed.len() + routine.len();
     let headline = headline(needs_a_look.len(), changed.len(), &routine);
     let empty_state = (line_count == 0).then(|| {
@@ -1189,27 +1231,12 @@ where
             updates_copy::NEVER_HAD_ANY.to_string()
         } else if since_count == 0 {
             updates_copy::CLEAR_FOR_NOW
-                .replace("{cut}", &cut_label)
+                .replace("{cut}", &day_time_label(window.at, now, tz))
                 .replace("{next}", &next_label)
         } else {
             format!("The {cut_label} digest is clear. Next digest at {next_label}.")
         }
     });
-    let hidden_line = match (muted, changes_only) {
-        (0, 0) => None,
-        (m, 0) => Some(format!(
-            "{} from muted sources not shown.",
-            plural(m, "update", "updates")
-        )),
-        (0, c) => Some(format!(
-            "{} from changes-only sources not shown.",
-            plural(c, "routine update", "routine updates")
-        )),
-        (m, c) => Some(format!(
-            "{} from muted sources and {c} routine from changes-only sources not shown.",
-            plural(m, "update", "updates")
-        )),
-    };
     let since_last_look = inputs.last_seen.map_or(0, |seen| {
         expired
             .iter()
@@ -1242,6 +1269,15 @@ where
         &shown_ids,
         &todo_by_thread.keys().copied().collect(),
     );
+    let hidden_line = hidden_line(
+        selection.hidden,
+        muted,
+        changes_only,
+        expired
+            .iter()
+            .filter(|(item, _, _)| item.message.date <= window.at)
+            .count(),
+    );
     let all_sources: HashSet<(&AccountId, &str)> = inputs
         .items
         .iter()
@@ -1266,8 +1302,8 @@ where
             cuts: inputs.cuts.labels(),
         },
         headline,
-        message_count: super::display_count::count(message_count),
-        source_count: super::display_count::count(source_count),
+        message_count: super::display_count::count(selection.shown_count),
+        source_count: super::display_count::count(selection.source_count),
         since: UpdatesSinceData {
             label: format!("arriving for {next_label}"),
             message_count: super::display_count::count(since_count),
@@ -1284,7 +1320,7 @@ where
         expired: expired_list,
         let_go_line: (!selection.message_ids.is_empty()).then(|| {
             let_go_line(
-                selection.message_ids.len(),
+                selection.shown_count,
                 selection.source_count,
                 selection.hidden,
                 selection.in_todo,

@@ -10,6 +10,7 @@ use mxr_protocol::{
     AssistantAvailabilityData, AssistantDecisionData, AssistantDecisionKindData,
     AssistantDeleteData, Request, ResponseData,
 };
+use mxr_store::AssistantConversationRow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -71,7 +72,7 @@ pub(super) async fn handle(state: &Arc<AppState>, req: &Request) -> HandlerResul
             return Err(HandlerError::RemoteAuthorityDenied("Continue this assistant conversation from its paired installation, or start a new local conversation".into()));
         }
     }
-    let result = match req {
+    match req {
         Request::GetAssistantAvailability => Ok(ResponseData::AssistantAvailability {
             availability: availability(state),
         }),
@@ -81,7 +82,9 @@ pub(super) async fn handle(state: &Arc<AppState>, req: &Request) -> HandlerResul
         Request::GetComposeModels => Ok(ResponseData::ComposeModels {
             models: compose_models(state),
         }),
-        Request::SetAssistantModel { model, dry_run } => set_model(state, model, *dry_run).await,
+        Request::SetAssistantModel { model, dry_run } => {
+            Ok(set_model(state, model, *dry_run).await?)
+        }
         Request::AssistantSend {
             conversation_id,
             message,
@@ -105,7 +108,7 @@ pub(super) async fn handle(state: &Arc<AppState>, req: &Request) -> HandlerResul
                 .map(|rows| ResponseData::AssistantConversations {
                     conversations: rows.iter().map(summary_view).collect(),
                 })
-                .map_err(|error| error.to_string())
+                .map_err(HandlerError::from)
         }
         Request::GetAssistantConversation { conversation_id } => {
             conversation(state, conversation_id).await
@@ -119,9 +122,8 @@ pub(super) async fn handle(state: &Arc<AppState>, req: &Request) -> HandlerResul
             conversation_id,
             dry_run,
         } => delete(state, conversation_id, *dry_run).await,
-        _ => Err("not an assistant request".to_string()),
-    };
-    result.map_err(HandlerError::from)
+        _ => Err("not an assistant request".into()),
+    }
 }
 
 fn remote_prefix() -> Option<String> {
@@ -160,29 +162,22 @@ async fn send(
     conversation_id: Option<&str>,
     message: &str,
     context: mxr_protocol::AssistantViewContextData,
-) -> Result<ResponseData, String> {
+) -> HandlerResult {
     let message = message.trim();
     if message.is_empty() {
-        return Err("the message is empty".to_string());
+        return Err("the message is empty".into());
     }
     if message.chars().count() > MAX_MESSAGE_CHARS {
-        return Err(format!(
-            "the message is longer than {MAX_MESSAGE_CHARS} characters"
-        ));
+        return Err(format!("the message is longer than {MAX_MESSAGE_CHARS} characters").into());
     }
     let availability = availability(state);
     if !availability.available {
-        return Err(availability.reason.unwrap_or_default());
+        return Err(availability.reason.unwrap_or_default().into());
     }
 
     let (conversation_id, pending) = match conversation_id {
         Some(id) => {
-            let row = state
-                .store
-                .get_assistant_conversation(id)
-                .await
-                .map_err(|error| error.to_string())?
-                .ok_or_else(|| format!("no assistant conversation {id}"))?;
+            let row = existing(state, id).await?;
             (row.id, parse_pending(row.pending_json.as_deref()))
         }
         None => {
@@ -194,8 +189,7 @@ async fn send(
             state
                 .store
                 .create_assistant_conversation(&id, &title(message))
-                .await
-                .map_err(|error| error.to_string())?;
+                .await?;
             (id, Vec::new())
         }
     };
@@ -216,18 +210,13 @@ async fn decide(
     state: &Arc<AppState>,
     conversation_id: &str,
     decisions: &[AssistantDecisionData],
-) -> Result<ResponseData, String> {
+) -> HandlerResult {
     if decisions.is_empty() {
-        return Err("no decisions were given".to_string());
+        return Err("no decisions were given".into());
     }
-    let row = state
-        .store
-        .get_assistant_conversation(conversation_id)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| format!("no assistant conversation {conversation_id}"))?;
+    let row = existing(state, conversation_id).await?;
     if row.status != "awaiting_user" || state.assistant.is_running(conversation_id) {
-        return Err("nothing in this conversation is waiting for you".to_string());
+        return Err("nothing in this conversation is waiting for you".into());
     }
     let pending = parse_pending(row.pending_json.as_deref());
     let mut decided = HashMap::new();
@@ -236,7 +225,7 @@ async fn decide(
             .insert(decision.call_id.clone(), to_decision(&decision.decision))
             .is_some()
         {
-            return Err(format!("call {} was decided twice", decision.call_id));
+            return Err(format!("call {} was decided twice", decision.call_id).into());
         }
     }
     mxr_assistant::check_decisions(&pending, &decided)?;
@@ -246,7 +235,7 @@ async fn decide(
     {
         let availability = availability(state);
         if !availability.available {
-            return Err(availability.reason.unwrap_or_default());
+            return Err(availability.reason.unwrap_or_default().into());
         }
     }
     start_turn(
@@ -259,14 +248,9 @@ async fn decide(
     conversation(state, conversation_id).await
 }
 
-async fn cancel(state: &Arc<AppState>, conversation_id: &str) -> Result<ResponseData, String> {
+async fn cancel(state: &Arc<AppState>, conversation_id: &str) -> HandlerResult {
     if !state.assistant.cancel(conversation_id) {
-        let row = state
-            .store
-            .get_assistant_conversation(conversation_id)
-            .await
-            .map_err(|error| error.to_string())?
-            .ok_or_else(|| format!("no assistant conversation {conversation_id}"))?;
+        let row = existing(state, conversation_id).await?;
         let pending = parse_pending(row.pending_json.as_deref());
         if !pending.is_empty() {
             abandon_pending(state, conversation_id, &pending).await?;
@@ -279,30 +263,35 @@ async fn set_auto_approve(
     state: &Arc<AppState>,
     conversation_id: &str,
     enabled: bool,
-) -> Result<ResponseData, String> {
+) -> HandlerResult {
     if !state
         .store
         .set_assistant_auto_approve(conversation_id, enabled)
-        .await
-        .map_err(|error| error.to_string())?
+        .await?
     {
-        return Err(format!("no assistant conversation {conversation_id}"));
+        return Err(missing(conversation_id));
     }
     conversation(state, conversation_id).await
 }
 
-async fn conversation(state: &AppState, conversation_id: &str) -> Result<ResponseData, String> {
-    let row = state
+async fn existing(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<AssistantConversationRow, HandlerError> {
+    state
         .store
         .get_assistant_conversation(conversation_id)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| format!("no assistant conversation {conversation_id}"))?;
-    let messages = state
-        .store
-        .assistant_messages(conversation_id)
-        .await
-        .map_err(|error| error.to_string())?;
+        .await?
+        .ok_or_else(|| missing(conversation_id))
+}
+
+fn missing(conversation_id: &str) -> HandlerError {
+    HandlerError::NotFound(format!("no assistant conversation {conversation_id}"))
+}
+
+async fn conversation(state: &AppState, conversation_id: &str) -> HandlerResult {
+    let row = existing(state, conversation_id).await?;
+    let messages = state.store.assistant_messages(conversation_id).await?;
     Ok(ResponseData::AssistantConversation {
         conversation: conversation_view(&row, &messages),
     })
@@ -313,20 +302,13 @@ async fn step_rows_for(
     conversation_id: &str,
     call_id: &str,
     seq: i64,
-) -> Result<ResponseData, String> {
-    state
-        .store
-        .get_assistant_conversation(conversation_id)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| format!("assistant conversation {conversation_id} not found"))?;
-    let messages = state
-        .store
-        .assistant_messages(conversation_id)
-        .await
-        .map_err(|error| error.to_string())?;
+) -> HandlerResult {
+    existing(state, conversation_id).await?;
+    let messages = state.store.assistant_messages(conversation_id).await?;
     let (rows, total) = step_rows(&messages, call_id, seq, STEP_ROWS).ok_or_else(|| {
-        format!("step {call_id} at {seq} not found in assistant conversation {conversation_id}")
+        HandlerError::NotFound(format!(
+            "step {call_id} at {seq} not found in assistant conversation {conversation_id}"
+        ))
     })?;
     Ok(ResponseData::AssistantStepRows {
         listed: rows.len() as u64,
@@ -335,19 +317,10 @@ async fn step_rows_for(
     })
 }
 
-async fn delete(
-    state: &AppState,
-    conversation_id: &str,
-    dry_run: bool,
-) -> Result<ResponseData, String> {
-    let row = state
-        .store
-        .get_assistant_conversation(conversation_id)
-        .await
-        .map_err(|error| error.to_string())?
-        .ok_or_else(|| format!("no assistant conversation {conversation_id}"))?;
+async fn delete(state: &AppState, conversation_id: &str, dry_run: bool) -> HandlerResult {
+    let row = existing(state, conversation_id).await?;
     if state.assistant.is_running(conversation_id) {
-        return Err("the assistant is working on this conversation; stop it first".to_string());
+        return Err("the assistant is working on this conversation; stop it first".into());
     }
     let deleted = if dry_run {
         false
@@ -355,8 +328,7 @@ async fn delete(
         state
             .store
             .delete_assistant_conversation(conversation_id)
-            .await
-            .map_err(|error| error.to_string())?
+            .await?
     };
     Ok(ResponseData::AssistantDelete {
         delete: AssistantDeleteData {

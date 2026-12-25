@@ -48,6 +48,16 @@ function visible(ops: PendingMailOp[], lens: LensIdentity): string[] {
   return projectRows([row("a"), row("b")], ops, lens).map((item) => item.id);
 }
 
+test("a search result loses its Inbox mark as soon as it is archived", () => {
+  const inbox = { id: "l1", name: "INBOX", kind: "system" };
+  const work = { id: "l2", name: "Work", kind: "user" };
+  const results = [row("a", { labels: [inbox, work] }), row("b", { labels: [inbox] })];
+  const labelsAfter = (action: MailAction) =>
+    projectRows(results, [op(action, ["a"])], SEARCH).map((item) => item.labels);
+  expect(labelsAfter("archive")).toEqual([[work], [inbox]]);
+  expect(labelsAfter("read")).toEqual([[inbox, work], [inbox]]);
+});
+
 describe("projectRows: which lenses an action removes rows from", () => {
   test.each([
     ["inbox", INBOX, ["b"]],

@@ -1942,3 +1942,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: With an empty VIP list, notifications were on and nothing ever arrived. The iPhone app already sends people and to-dos.
 
 **Trade-offs accepted**: Someone with notifications on and no VIPs starts to get them after the update.
+
+## D220: Lists outside the Inbox say which mail is still in it
+
+**Chosen**: In search, saved searches, labels, Starred and All Mail, a row that is in the Inbox shows the word **Inbox** beside its time. The word goes as soon as you archive, snooze or move the conversation, and Undo brings it back. The Inbox, Trash and Spam do not show it.
+
+**Considered**: A mark on archived mail; to hide archived rows from the results.
+
+**Why**: Select all, then Archive, is the most used action on search results. The rows stay in the results, so nothing on them showed that the action worked.
+
+**Trade-offs accepted**: One more word on some rows.

@@ -1,6 +1,7 @@
 import { Check, ClipboardList, Link2, Paperclip, Star, type LucideIcon } from "lucide-react";
 import { memo, type MouseEvent } from "react";
 
+import { isInInbox } from "./inboxLabel";
 import type { MessageRowView } from "./types";
 import { Chip } from "@/components/Chip";
 import { Row, RowVerb, type LampVia } from "@/components/Row";
@@ -38,6 +39,7 @@ interface MailboxRowProps {
   onToggleSelection: (row: MessageRowView, shift: boolean) => void;
   onQuickAction: (row: MessageRowView, action: RowQuickAction) => void;
   rowAction?: RowAction;
+  inboxMark?: boolean;
 }
 
 export const MailboxRow = memo(function MailboxRow({
@@ -54,6 +56,7 @@ export const MailboxRow = memo(function MailboxRow({
   onToggleSelection,
   onQuickAction,
   rowAction,
+  inboxMark = false,
 }: MailboxRowProps) {
   useKeymapVersion();
   const count =
@@ -66,6 +69,7 @@ export const MailboxRow = memo(function MailboxRow({
   const gist = useRowGist(row.thread_id);
   const when = useWhen(row.date);
   const mark = useRowAccountMark(row.account_id);
+  const inInbox = inboxMark && isInInbox(row);
   const userLabels = (row.labels ?? []).filter((label) => label.kind === "user").slice(0, 2);
 
   const stop = (handler: () => void) => (event: MouseEvent) => {
@@ -81,7 +85,7 @@ export const MailboxRow = memo(function MailboxRow({
       aria-selected={selected}
       aria-posinset={position}
       aria-setsize={setSize}
-      aria-label={rowLabel(row, who, count, gist, when, mark?.name)}
+      aria-label={rowLabel(row, who, count, gist, when, mark?.name, inInbox)}
       data-focused={lit ? "true" : undefined}
       lit={lit}
       via={via}
@@ -179,6 +183,7 @@ export const MailboxRow = memo(function MailboxRow({
           {row.starred ? <Star className="size-3.5 fill-star text-star" aria-hidden /> : null}
           {/* Where it went (Inbox only; elsewhere no chip scope is mounted). */}
           <ModeChip messageId={row.id} />
+          {inInbox ? <span className="type-meta text-text-3">Inbox</span> : null}
         </>
       }
       time={
@@ -251,6 +256,7 @@ function rowLabel(
   gist: RowGist | undefined,
   when: string,
   account: string | undefined,
+  inInbox: boolean,
 ): string {
   return [
     row.unread ? "Unread." : null,
@@ -261,6 +267,7 @@ function rowLabel(
     gist ? gistText(gist) : null,
     count ? `${plural(count, "message")} in conversation` : null,
     row.has_attachments ? "Has attachments" : null,
+    inInbox ? "In Inbox" : null,
     when,
   ]
     .filter(Boolean)

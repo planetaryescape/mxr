@@ -211,6 +211,7 @@ export function SearchResultsRoute() {
         }}
         toolbar={toolbar}
         groups={groups}
+        inboxMark
         scopeKey={`search|${q}|${mode}|${scope}|${account ?? "all"}`}
         status={
           q.trim()

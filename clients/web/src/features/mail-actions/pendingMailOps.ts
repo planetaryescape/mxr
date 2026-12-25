@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 
+import { withoutInbox } from "@/features/mailbox/inboxLabel";
 import type { MessageGroupView, MessageRowView } from "@/features/mailbox/types";
 
 export type MailAction =
@@ -120,8 +121,15 @@ function applyFlags(row: MessageRowView, op: PendingMailOp): MessageRowView {
     case "unstar":
       return row.starred ? { ...row, starred: false } : row;
     case "read":
-    case "read-and-archive":
       return row.unread ? { ...row, unread: false } : row;
+    case "read-and-archive":
+      return withoutInbox(row.unread ? { ...row, unread: false } : row);
+    case "archive":
+    case "move":
+    case "snooze":
+      return withoutInbox(row);
+    case "route":
+      return op.payload?.archive === false ? row : withoutInbox(row);
     case "unread":
       return row.unread ? row : { ...row, unread: true };
     default:

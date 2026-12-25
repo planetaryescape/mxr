@@ -63,6 +63,7 @@ export interface MailboxListProps {
   swipeActions?: (row: MessageRowView) => SwipeMap;
   rowGists?: boolean;
   modeChips?: boolean;
+  inboxMark?: boolean;
   selectAllLabel?: string;
 }
 
@@ -153,6 +154,7 @@ export function MailboxList({
   swipeActions,
   rowGists = false,
   modeChips = false,
+  inboxMark = false,
   selectAllLabel,
 }: MailboxListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -761,6 +763,7 @@ export function MailboxList({
                       onToggleSelection={onToggleSelection}
                       onQuickAction={onQuickAction}
                       rowAction={rowAction}
+                      inboxMark={inboxMark}
                     />
                   )}
                 </div>

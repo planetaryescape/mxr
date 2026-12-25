@@ -419,6 +419,9 @@ each.
   draft only when the draft itself matches. The number beside a result is the
   number of messages an action covers. With more than 1,000 results, act on the
   first 1,000, then choose **Select the next 1,000**.
+- **See what is still in the Inbox.** In search, saved searches, labels, Starred
+  and All Mail, a conversation that is in the Inbox says **Inbox** beside its
+  time. The word goes when you archive, snooze or move it.
 - **Follow a large change.** A change to 200 or more messages shows one toast
   with a progress bar and a count. The same toast then offers **Undo**. If two
   large changes run at once, one toast shows a bar for each. You can close the

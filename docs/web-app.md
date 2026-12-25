@@ -148,10 +148,11 @@ target dir) so workspace CI never builds tauri.
 
 With `--features web-ui` the bridge serves `clients/web/dist` at `/` with a strict
 CSP (`img-src 'self' data: blob: https:`, `connect-src 'self' ws://127.0.0.1:*
-ws://localhost:* ws://[::1]:*`, no inline script), refuses `*.map` source map
-requests with 404, and falls back to `index.html` for client routes. Without a
-built SPA it serves `core/web/src/spa_placeholder.html` from
-`core/web/spa-empty-dist/`.
+ws://localhost:*`, no inline script), refuses `*.map` source map requests with
+404, and falls back to `index.html` for client routes. CSP host sources cannot
+hold an IPv6 address, so a page served on `[::1]` opens its own event socket
+through `'self'`. Without a built SPA it serves
+`core/web/src/spa_placeholder.html` from `core/web/spa-empty-dist/`.
 
 `core/web/src/legacy.rs` still redirects v0.4 API paths, but only for API
 clients. A browser navigation (`Accept: text/html` or `Sec-Fetch-Mode:

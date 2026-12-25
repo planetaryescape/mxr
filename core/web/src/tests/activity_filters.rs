@@ -107,3 +107,35 @@ async fn repeated_keys_filter_the_list_and_the_count_identically() {
     assert_eq!(count_filter.account_id, list_filter.account_id);
     assert_eq!(count_filter.include_redacted, list_filter.include_redacted);
 }
+
+#[tokio::test]
+async fn redacting_without_exactly_one_selection_is_a_bad_request() {
+    let (_temp, addr, seen) = serve_recording().await;
+    let url = format!("http://{addr}/api/v1/admin/activity/redact");
+    for body in [
+        serde_json::json!({}),
+        serde_json::json!({ "ids": [], "dry_run": true }),
+        serde_json::json!({ "ids": [1], "filter": {} }),
+    ] {
+        let response = test_http_client()
+            .post(&url)
+            .bearer_auth(TEST_AUTH_TOKEN)
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            reqwest::StatusCode::BAD_REQUEST,
+            "{body}"
+        );
+    }
+    let unauthorized = test_http_client()
+        .post(&url)
+        .json(&serde_json::json!({}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unauthorized.status(), reqwest::StatusCode::UNAUTHORIZED);
+    assert!(seen.lock().unwrap().is_empty());
+}

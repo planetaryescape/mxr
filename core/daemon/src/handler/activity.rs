@@ -330,10 +330,14 @@ pub(super) async fn redact_activity(
     dry_run: bool,
 ) -> HandlerResult {
     if ids.is_empty() && filter.is_none() {
-        return Err("redact requires `ids` or `filter`".into());
+        return Err(HandlerError::InvalidRequest(
+            "redact requires `ids` or `filter`".into(),
+        ));
     }
     if !ids.is_empty() && filter.is_some() {
-        return Err("redact takes `ids` OR `filter`, not both".into());
+        return Err(HandlerError::InvalidRequest(
+            "redact takes `ids` OR `filter`, not both".into(),
+        ));
     }
     let remote = remote_caller();
     let protected = remote.as_ref().map(|_| LOG_MARKER_PREFIX);
@@ -816,6 +820,16 @@ mod tests {
                 assert!(matches!(entries[0].tier, ActivityTier::Important));
             }
             other => panic!("wrong shape: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn redact_without_exactly_one_selection_is_an_invalid_request() {
+        let s = state().await;
+        let filter = ActivityFilter::default();
+        for (ids, filter) in [(&[][..], None), (&[1][..], Some(&filter))] {
+            let error = redact_activity(&s, ids, filter, true).await.unwrap_err();
+            assert!(matches!(error, HandlerError::InvalidRequest(_)));
         }
     }
 

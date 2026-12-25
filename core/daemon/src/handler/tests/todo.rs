@@ -623,7 +623,7 @@ async fn the_first_run_caps_the_catch_up_and_its_preview_equals_the_change() {
     assert_eq!(today.catchup_count, 25);
     let empty = today.empty_state.as_deref().expect("nothing is due");
     assert!(
-        empty.starts_with("Nothing is due now. 25 older to-dos might need you."),
+        empty.starts_with("Nothing is due now. 25 older to-dos and 6 emails might need you."),
         "{empty}"
     );
     let now_page = crate::handler::now::now_at(&fx.state, None, now, &Local)

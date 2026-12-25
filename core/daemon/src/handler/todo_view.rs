@@ -530,10 +530,10 @@ mod tests {
                 1,
                 Some(&record("a", "pay")),
                 waiting(0, 1, 0),
-                at(9, 28, 8),
+                at(10, 5, 8),
                 &London
             ),
-            "1 thing needs you. Pay council tax. 1 email might need you too."
+            "1 thing needs you. Pay council tax, act by Wed. 1 email might need you too."
         );
     }
 

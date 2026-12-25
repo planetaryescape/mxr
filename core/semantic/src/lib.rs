@@ -15,7 +15,7 @@ use anyhow::{anyhow, Result};
 #[cfg(feature = "local")]
 use cpu::CpuExecutor;
 #[cfg(feature = "local")]
-use fastembed::{EmbeddingModel, TextEmbedding, TextInitOptions};
+use fastembed::{AutoDevicePolicy, EmbeddingModel, TextEmbedding, TextInitOptions};
 #[cfg(feature = "local")]
 use hnsw_rs::prelude::{DistCosine, Hnsw};
 use mxr_config::SemanticConfig;
@@ -1489,8 +1489,8 @@ impl SemanticEngine {
         allow_download: bool,
         context_label: &'static str,
     ) -> Result<Vec<Vec<f32>>> {
-        if let Some(embedder) = &self.test_embedder {
-            return embedder(profile, &texts);
+        if let Some(embedder) = self.test_embedder.clone() {
+            return tokio::task::spawn_blocking(move || embedder(profile, &texts)).await?;
         }
 
         let model = self.ensure_model(profile, allow_download).await?;
@@ -1532,6 +1532,7 @@ impl SemanticEngine {
                 TextInitOptions::new(embedding_model(profile))
                     .with_cache_dir(cache_dir)
                     .with_intra_threads(intra_threads)
+                    .with_auto_device(AutoDevicePolicy::PreferCPU)
                     .with_session_config("session.intra_op.allow_spinning", "0")
                     .with_session_config("session.inter_op.allow_spinning", "0")
                     .with_show_download_progress(false),
@@ -2785,6 +2786,151 @@ mod tests {
 
         handle.request_shutdown().await.unwrap();
         worker.await.unwrap();
+    }
+
+    struct HeldBatch {
+        handle: SemanticServiceHandle,
+        worker: tokio::task::JoinHandle<()>,
+        waiting_id: MessageId,
+        started: std::sync::mpsc::Receiver<()>,
+        release: std::sync::mpsc::Sender<()>,
+        _data_dir: tempfile::TempDir,
+    }
+
+    async fn wait_for_embedding(
+        started: std::sync::mpsc::Receiver<()>,
+    ) -> std::sync::mpsc::Receiver<()> {
+        tokio::task::spawn_blocking(move || {
+            started.recv_timeout(Duration::from_secs(10)).unwrap();
+            started
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn worker_holding_a_batch() -> HeldBatch {
+        let store = Arc::new(Store::in_memory().await.unwrap());
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let ids = seed_messages(&store, &account.id, 2).await;
+
+        let data_dir = tempdir().unwrap();
+        let engine = SemanticEngine::new(store.clone(), data_dir.path(), SemanticConfig::default());
+        let (handle, worker) =
+            SemanticServiceHandle::start(engine, Arc::new(tokio::sync::Semaphore::new(4)));
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (release, release_rx) = std::sync::mpsc::channel::<()>();
+        let release_rx = std::sync::Mutex::new(release_rx);
+        handle
+            .set_test_embedder(move |_profile, texts: &[String]| {
+                let _ = started_tx.send(());
+                let _ = release_rx.lock().unwrap().recv();
+                Ok(texts.iter().map(|text| fingerprint_vector(text)).collect())
+            })
+            .await
+            .unwrap();
+        handle.enqueue_ingest_messages(&ids[..1]).await.unwrap();
+        let started = wait_for_embedding(started_rx).await;
+        HeldBatch {
+            handle,
+            worker,
+            waiting_id: ids[1].clone(),
+            started,
+            release,
+            _data_dir: data_dir,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn config_and_new_mail_are_accepted_while_a_batch_is_embedding() {
+        let held = worker_holding_a_batch().await;
+        let handle = held.handle;
+        let disabled = SemanticConfig {
+            enabled: false,
+            ..SemanticConfig::default()
+        };
+        let accepted = tokio::time::timeout(Duration::from_secs(5), async {
+            handle
+                .enqueue_ingest_messages(std::slice::from_ref(&held.waiting_id))
+                .await
+                .unwrap();
+            handle.apply_config(disabled).await.unwrap();
+        })
+        .await;
+        let queued = handle.runtime_metrics().unwrap().queue_depth;
+        drop(held.release);
+
+        assert!(
+            accepted.is_ok(),
+            "new mail and settings waited for the embedding batch"
+        );
+        assert_eq!(queued, 1, "accepted mail is missing from the queue count");
+        assert!(!handle.status_snapshot().await.unwrap().enabled);
+        handle.request_shutdown().await.unwrap();
+        held.worker.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn accepted_mail_stays_in_the_queue_count_behind_a_slow_search() {
+        let held = worker_holding_a_batch().await;
+        let handle = held.handle;
+        let mut search = Box::pin(handle.search("budget", 5, &[SemanticChunkSourceKind::Body]));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), &mut search)
+                .await
+                .is_err()
+        );
+        handle
+            .enqueue_ingest_messages(std::slice::from_ref(&held.waiting_id))
+            .await
+            .unwrap();
+        held.release.send(()).unwrap();
+        wait_for_embedding(held.started).await;
+        let queued = handle.runtime_metrics().unwrap().queue_depth;
+        drop(held.release);
+
+        assert_eq!(queued, 1);
+        search.await.unwrap();
+        handle.request_shutdown().await.unwrap();
+        held.worker.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn mail_sent_after_a_shutdown_request_is_refused_not_lost() {
+        let held = worker_holding_a_batch().await;
+        let handle = held.handle;
+        let wait = Duration::from_millis(200);
+        let mut stopping = Box::pin(handle.request_shutdown());
+        assert!(tokio::time::timeout(wait, &mut stopping).await.is_err());
+        let mut late =
+            Box::pin(handle.enqueue_ingest_messages(std::slice::from_ref(&held.waiting_id)));
+        let answered_early = tokio::time::timeout(wait, &mut late).await.is_ok();
+        drop(held.release);
+
+        assert!(!answered_early, "mail was accepted after the shutdown");
+        stopping.await.unwrap();
+        assert!(late.await.is_err());
+        held.worker.await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_full_backlog_makes_new_mail_wait_for_the_batch() {
+        let held = worker_holding_a_batch().await;
+        let handle = held.handle;
+        let message = std::slice::from_ref(&held.waiting_id);
+        for _ in 0..service::MAX_DEFERRED_COMMANDS {
+            handle.enqueue_ingest_messages(message).await.unwrap();
+        }
+        let mut next = Box::pin(handle.enqueue_ingest_messages(message));
+        let answered_early = tokio::time::timeout(Duration::from_millis(200), &mut next)
+            .await
+            .is_ok();
+        drop(held.release);
+
+        assert!(!answered_early, "the backlog has no limit");
+        next.await.unwrap();
+        handle.request_shutdown().await.unwrap();
+        held.worker.await.unwrap();
     }
 
     /// A daemon that stops mid-pass leaves `Indexing` in the row; the next

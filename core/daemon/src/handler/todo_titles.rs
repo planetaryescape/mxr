@@ -29,7 +29,7 @@ pub(super) async fn refresh(
         .iter()
         .filter_map(|row| row.source_message_id.clone())
         .collect();
-    sources.sort_unstable_by(|a, b| a.as_str().cmp(b.as_str()));
+    sources.sort_unstable_by_key(MessageId::as_str);
     sources.dedup();
     let answers = state.store.asks_for_messages(account, &sources).await?;
     let detections: HashMap<_, _> = state

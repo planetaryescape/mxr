@@ -57,15 +57,39 @@ fi
 if ! git rev-parse --verify --quiet --end-of-options "${before}^{commit}" >/dev/null; then
   run_everything "the commit before this push is unknown"
 fi
-release_version() {
-  git show "$1:Cargo.toml" 2>/dev/null | awk '!line && /^version = "/ { line = $0 } END { print line }' || true
+without_mxr_version() {
+  local release
+  if [[ "$2" == *Cargo.toml ]]; then
+    git show "$1:$2" | awk '/^\[/ { section = $0 }
+      !(section ~ /^\[(workspace\.)?package\]$/ && /^version = "/) { print }'
+    return
+  fi
+  release="$(git show "$1:Cargo.toml" | awk '/^\[/ { section = $0 }
+    section == "[workspace.package]" && /^version = "/ { print }')"
+  git show "$1:$2" | awk -v release="$release" 'BEGIN { RS = ""; ORS = "\n\n" }
+    { $0 = $0 "\n" }
+    release && !/\nsource = / && (at = index($0, "\n" release "\n")) {
+      $0 = substr($0, 1, at) substr($0, at + length(release) + 2)
+    }
+    { print }'
 }
-manifest_changes="$(git diff -U0 "$before" "$sha" -- \
+only_mxr_version_changed() {
+  local old new
+  case "$1" in
+    *Cargo.toml | *Cargo.lock) ;;
+    *) return 1 ;;
+  esac
+  old="$(without_mxr_version "$before" "$1" 2>/dev/null)" || return 1
+  new="$(without_mxr_version "$sha" "$1" 2>/dev/null)" || return 1
+  [[ "$old" == "$new" ]]
+}
+manifests="$(git -c core.quotePath=false diff --name-only --no-renames "$before" "$sha" -- \
   ':(glob)**/Cargo.toml' ':(glob)**/Cargo.lock' ':(glob)**/rust-toolchain*' .cargo)"
-if grep -vE '^(\+\+\+|---) ' <<<"$manifest_changes" | grep -E '^[+-]' |
-  grep -vFx -e "-$(release_version "$before")" -e "+$(release_version "$sha")" >/dev/null; then
-  run_everything "Rust dependencies or settings changed, and only main saves the build caches"
-fi
+while IFS= read -r manifest; do
+  if [[ -n "$manifest" ]] && ! only_mxr_version_changed "$manifest"; then
+    run_everything "${manifest} changed, and only main saves the build caches"
+  fi
+done <<<"$manifests"
 
 pull="$(gh api "repos/${repo}/commits/${sha}/pulls" \
   --jq "[.[] | select(.merge_commit_sha == \"${sha}\" and .merged_at != null)][0] | select(. != null) | \"\(.number) \(.head.sha)\"")" ||
@@ -75,30 +99,19 @@ if [[ -z "$pull" ]]; then
 fi
 read -r number head <<<"$pull"
 
-head_tree="$(gh api "repos/${repo}/git/commits/${head}" --jq .tree.sha)" ||
-  run_everything "GitHub did not return the pull request's files"
-if [[ "$head_tree" != "$(git rev-parse "${sha}^{tree}")" ]]; then
-  run_everything "main's files differ from the files that #${number} tested"
-fi
-
-behind="$(gh api "repos/${repo}/compare/${before}...${head}" --jq .behind_by)" ||
-  run_everything "GitHub did not compare #${number} with main"
-if [[ "$behind" != 0 ]]; then
-  run_everything "#${number} did not contain all of main, so its runs tested other files"
-fi
-
-base_changes="$(gh api --paginate "repos/${repo}/issues/${number}/timeline?per_page=100" \
-  --jq '.[] | select(.event == "base_ref_changed" or .event == "automatic_base_change_succeeded") | .event')" ||
-  run_everything "GitHub did not return the history of #${number}"
-if [[ -n "$base_changes" ]]; then
-  run_everything "#${number} changed its base branch, so its runs may have tested other files"
-fi
-
 runs="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=${head}" \
-  --jq '.workflow_runs[] | select(.created_at > (now - 86400 | todate)) | .id')" ||
+  --jq '.workflow_runs[] | select(.created_at > (now - 86400 | todate)) | .id as $id
+    | .referenced_workflows[] | select(.path | startswith("'"${repo}"'/.github/workflows/")) | "\($id) \(.sha)"')" ||
   run_everything "GitHub did not return the pull request's runs"
 
-for run in $runs; do
+main_tree="$(git rev-parse "${sha}^{tree}")"
+while read -r run tested; do
+  [[ -n "$run" ]] || continue
+  tested_tree="$(gh api "repos/${repo}/git/commits/${tested}" --jq .tree.sha)" || continue
+  if [[ "$tested_tree" != "$main_tree" ]]; then
+    echo "Run ${run} on #${number} tested other files than main has." >&2
+    continue
+  fi
   passed="$(gh api --paginate "repos/${repo}/actions/runs/${run}/jobs?per_page=100" \
     --jq '.jobs[] | select(.conclusion == "success") | .name')" || continue
   missing=""
@@ -114,6 +127,6 @@ for run in $runs; do
     exit 0
   fi
   echo "Run ${run} on #${number} did not pass ${missing}." >&2
-done
+done <<<"$runs"
 
-run_everything "no run on #${number} passed every suite in scope"
+run_everything "no run on #${number} passed every suite in scope on the same files"

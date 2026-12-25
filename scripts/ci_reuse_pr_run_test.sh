@@ -24,9 +24,7 @@ while [[ "$#" -gt 0 ]]; do
 done
 case "$path" in
   */commits/*/pulls) file=pulls ;;
-  */git/commits/*) file=commit ;;
-  */compare/*...headsha) file=compare ;;
-  */issues/7/timeline*) file=timeline ;;
+  */git/commits/merge*) file="commit-${path##*/}" ;;
   */workflows/ci.yml/runs\?event=pull_request\&status=success\&head_sha=headsha) file=runs ;;
   */actions/runs/*/jobs*) file="jobs-$(sed -E 's#.*/runs/([0-9]+)/jobs.*#\1#' <<<"$path")" ;;
   *) echo "unexpected request: $path" >&2; exit 1 ;;
@@ -68,7 +66,9 @@ write_jobs() {
     jq -s '{jobs: .}' >"$FAKE/jobs-$run"
 }
 write_runs() {
-  printf '%s\n' "$@" | jq -s '{workflow_runs: map({id: ., created_at: (now | todate)})}' >"$FAKE/runs"
+  printf '%s\n' "$@" | jq -s '{workflow_runs: map({id: ., created_at: (now | todate), referenced_workflows: [
+    {path: "other/repo/.github/workflows/shared.yml@main", sha: "othersha"},
+    {path: "example/repo/.github/workflows/part.yml@refs/pull/7/merge", sha: "merge\(.)"}]})}' >"$FAKE/runs"
 }
 light=('success|cargo deny' 'success|Architecture Boundaries' 'success|Adapter Skeleton Example'
   'success|Transport Skeleton Example' 'success|Rust SDK Package' 'success|Format' 'success|Clippy'
@@ -78,9 +78,7 @@ web=('success|TypeScript SDK (mxr-sdk)' 'success|Raycast Typecheck and Tests' 's
 reset_api() {
   rm -f "$FAKE"/*
   jq -n --arg sha "$sha" '[{number: 7, merge_commit_sha: $sha, merged_at: "2026-01-01", head: {sha: "headsha"}}]' >"$FAKE/pulls"
-  jq -n --arg tree "$(git rev-parse "$sha^{tree}")" '{tree: {sha: $tree}}' >"$FAKE/commit"
-  echo '{"behind_by": 0}' >"$FAKE/compare"
-  echo '[{"event": "merged"}]' >"$FAKE/timeline"
+  jq -n --arg tree "$(git rev-parse "$sha^{tree}")" '{tree: {sha: $tree}}' | tee "$FAKE/commit-merge11" >"$FAKE/commit-merge12"
   write_runs 11
   write_jobs 11 "${light[@]}" "${heavy[@]}" "${web[@]}" 'skipped|Web E2E' 'skipped|Classifier Eval (full set)'
 }
@@ -123,26 +121,25 @@ expect 'the Windows app did not build on the pull request' run
 
 write_scope rust
 reset_api
-echo '{"behind_by": 1}' >"$FAKE/compare"
-expect 'main had a change that the pull request did not contain' run
-
-for event in base_ref_changed automatic_base_change_succeeded; do
-  reset_api
-  jq -n --arg event "$event" '[{event: $event}]' >"$FAKE/timeline"
-  expect "the pull request had $event" run
-done
+echo '{"tree": {"sha": "0000"}}' >"$FAKE/commit-merge11"
+expect 'the only run tested other files' run
+write_runs 11 12
+write_jobs 12 "${light[@]}" "${heavy[@]}"
+expect 'a second run on the same head tested these files' skip
 
 reset_api
-echo '{"workflow_runs": [{"id": 11, "created_at": "2020-01-01T00:00:00Z"}]}' >"$FAKE/runs"
+jq '.workflow_runs[].referenced_workflows = []' "$FAKE/runs" >"$tmp/runs"
+mv "$tmp/runs" "$FAKE/runs"
+expect 'GitHub does not say which commit the run tested' run
+
+reset_api
+jq '.workflow_runs[].created_at = "2020-01-01T00:00:00Z"' "$FAKE/runs" >"$tmp/runs"
+mv "$tmp/runs" "$FAKE/runs"
 expect 'the run is too old for its dependency audits' run
 
 reset_api
 echo '{"workflow_runs": []}' >"$FAKE/runs"
 expect 'no run passed' run
-
-reset_api
-echo '{"tree": {"sha": "0000"}}' >"$FAKE/commit"
-expect 'main has other files' run
 
 reset_api
 echo '[]' >"$FAKE/pulls"
@@ -152,7 +149,7 @@ reset_api
 jq -n '[{number: 7, merge_commit_sha: "other", merged_at: "2026-01-01", head: {sha: "headsha"}}]' >"$FAKE/pulls"
 expect 'the pull request merged as another commit' run
 
-for missing in pulls commit compare timeline runs jobs-11; do
+for missing in pulls commit-merge11 runs jobs-11; do
   reset_api
   rm "$FAKE/$missing"
   expect "GitHub fails to return $missing" run
@@ -178,7 +175,8 @@ for manifest in core/a/Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.t
 done
 
 lock() {
-  printf '[[package]]\nname = "mxr"\nversion = "%s"\n\n[[package]]\nname = "serde"\nversion = "%s"\nchecksum = "%s"\n' "$@" >Cargo.lock
+  printf '[[package]]\nname = "mail-events"\nversion = "%s"\n\n[[package]]\nname = "mxr"\nversion = "%s"\n\n' "$1" "$1" >Cargo.lock
+  printf '[[package]]\nname = "serde"\nversion = "%s"\nsource = "registry"\nchecksum = "%s"\n' "$2" "$3" >>Cargo.lock
   printf '[workspace.package]\nversion = "%s"\n' "$1" >Cargo.toml
   git add -A
   git commit -q -m lock
@@ -195,6 +193,13 @@ sha="$(git rev-parse HEAD)"
 reset_api
 expect 'a dependency was updated' run
 
+lock 0.1.1 0.1.1 bbb
+base="$(git rev-parse HEAD)"
+lock 0.1.2 0.1.2 bbb
+sha="$(git rev-parse HEAD)"
+reset_api
+expect 'an outside package moves between the same versions as mxr' run
+
 base="$(git rev-parse HEAD)"
 seq 20000 | sed 's/^/checksum = /' >>Cargo.lock
 git commit -q -am 'large lockfile change'
@@ -210,6 +215,25 @@ git commit -q -am 'dependency requirement'
 sha="$(git rev-parse HEAD)"
 reset_api
 expect 'a dependency table asks for another version' run
+
+git checkout -q -B same-version release
+write_manifests() {
+  printf '[workspace.package]\nversion = "%s"\n' "$1" >Cargo.toml
+  printf '[package]\nname = "a"\n\n[dependencies.serde]\nversion = "%s"\n' "$1" >core/a/Cargo.toml
+  git add -A
+  git commit -q -m "$1"
+}
+write_manifests 0.1.0
+base="$(git rev-parse HEAD)"
+write_manifests 0.1.1
+sha="$(git rev-parse HEAD)"
+reset_api
+expect 'a dependency moves between the same versions as mxr' run
+
+if ! grep -E '^    uses: \./\.github/workflows/' "$root/.github/workflows/ci.yml" >/dev/null; then
+  echo "ci.yml calls no workflow of this repository, so GitHub does not record which commit a run tested" >&2
+  exit 1
+fi
 
 while IFS= read -r job; do
   name="${job% (1)}"

@@ -16,13 +16,14 @@ pay the same CI cost. `workflow_dispatch` marks every lane as changed.
 A push to `main` does not repeat suites that its pull request already passed.
 `scripts/ci_reuse_pr_run.sh` clears a push's lanes when all of these are true:
 
-- the commit is the merge of a pull request, and its files are identical to the
-  files at the head of that pull request
-- that head contained all of `main`, and the pull request never changed its base
-  branch, so its CI runs tested those same files
-- one successful CI run on that head, started in the last 24 hours, passed every
-  job in the push's lanes. A draft run, which skips the heavy suites, does not
-  count. The time limit keeps the dependency audits recent
+- the commit is the merge of a pull request
+- one successful CI run on the head of that pull request tested exactly the files
+  that `main` now has. A run tests a temporary merge commit. GitHub records that
+  commit because `ci.yml` calls another workflow of this repository, so `ci.yml`
+  must keep at least one such call
+- that run started in the last 24 hours and passed every job in the push's lanes.
+  A draft run, which skips the heavy suites, does not count. The time limit keeps
+  the dependency audits recent
 - no Cargo manifest, lockfile, toolchain file or `.cargo` setting changed, apart
   from mxr's own version, because only `main` saves the Rust caches
 

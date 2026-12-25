@@ -1932,3 +1932,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The review of 24 December 2026 read "Past your pace" and could not tell what it filters.
 
 **Trade-offs accepted**: The name in the app and the option `--past-pace` differ.
+
+## D219: Notifications in the web and Mac apps default to people and to-dos
+
+**Chosen**: **Notify me about** has three choices: **People and to-dos**, **VIPs only** and **All new mail**. New installs start with People and to-dos: mail from a person, mail that became a to-do, and VIPs. Several emails that arrive together make one notification. Someone who chose all new mail, or listed a VIP, keeps that choice.
+
+**Considered**: Keeping VIPs only as the default; moving everyone, people with a VIP list too.
+
+**Why**: With an empty VIP list, notifications were on and nothing ever arrived. The iPhone app already sends people and to-dos.
+
+**Trade-offs accepted**: Someone with notifications on and no VIPs starts to get them after the update.

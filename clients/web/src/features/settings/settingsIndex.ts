@@ -55,7 +55,11 @@ export const SETTINGS: readonly SettingEntry[] = [
     label: "Notify me about new mail",
     words: "alerts browser push desktop banner",
   },
-  { section: "notifications", label: "Notify for all new mail", words: "everyone every message" },
+  {
+    section: "notifications",
+    label: "Notify me about",
+    words: "everyone every message all new mail people to-dos vip only quiet interrupt",
+  },
   { section: "notifications", label: "VIPs", words: "important people senders priority" },
   {
     section: "sound",

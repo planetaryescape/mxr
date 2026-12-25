@@ -132,8 +132,10 @@ toolbar popup both edit these rules.
 
 If your browser supports notifications, open **Settings → Notifications**.
 Switch on **Notify me about new mail** and grant permission when the browser asks.
-Add addresses or domains such as `@example.com` to **VIPs**, or enable
-**Notify for all new mail**. Keep the app open to receive notifications.
+**Notify me about** has three choices. **People and to-dos** is mail from a
+person, mail that became a to-do, and your VIPs. **VIPs only** is the people in
+your list. **All new mail** is every email. To add a VIP, enter an address, or a
+domain such as `@example.com`. Keep the app open to receive notifications.
 
 ## How auto-authentication works
 

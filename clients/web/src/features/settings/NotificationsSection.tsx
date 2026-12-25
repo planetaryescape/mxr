@@ -2,17 +2,36 @@ import { X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { SettingItem, SettingItems, SettingRow, ToggleSetting } from "./settingsParts";
+import {
+  SelectSetting,
+  SettingItem,
+  SettingItems,
+  SettingRow,
+  ToggleSetting,
+} from "./settingsParts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useUiPrefs } from "@/state/uiPrefsStore";
+import { useUiPrefs, type NotifyAbout } from "@/state/uiPrefsStore";
+
+const ABOUT: { value: NotifyAbout; label: string }[] = [
+  { value: "people-and-todos", label: "People and to-dos" },
+  { value: "vips", label: "VIPs only" },
+  { value: "everything", label: "All new mail" },
+];
+
+const ABOUT_HELP = {
+  "people-and-todos":
+    "Mail from a person, mail that became a to-do, and your VIPs. Notices and newsletters stay quiet.",
+  vips: "Only the people in the list below.",
+  everything: "Every email, notices and newsletters too.",
+} satisfies Record<NotifyAbout, string>;
 
 export function NotificationsSection() {
   const notificationsEnabled = useUiPrefs((state) => state.notificationsEnabled);
-  const notifyAllNewMail = useUiPrefs((state) => state.notifyAllNewMail);
+  const notifyAbout = useUiPrefs((state) => state.notifyAbout);
   const vipAllowlist = useUiPrefs((state) => state.vipAllowlist);
   const setNotificationsEnabled = useUiPrefs((state) => state.setNotificationsEnabled);
-  const setNotifyAllNewMail = useUiPrefs((state) => state.setNotifyAllNewMail);
+  const setNotifyAbout = useUiPrefs((state) => state.setNotifyAbout);
   const addVip = useUiPrefs((state) => state.addVip);
   const removeVip = useUiPrefs((state) => state.removeVip);
   const [vip, setVip] = useState("");
@@ -45,16 +64,16 @@ export function NotificationsSection() {
       <ToggleSetting
         id="notifications-enabled"
         label="Notify me about new mail"
-        description="Shows a notification when one of your VIPs writes. Keep mxr open to get them."
+        description="Keep mxr open to get notifications."
         checked={notificationsEnabled}
         onChange={(checked) => void enable(checked)}
       />
-      <ToggleSetting
-        id="notifications-all"
-        label="Notify for all new mail"
-        description="Everyone, not only your VIPs."
-        checked={notifyAllNewMail}
-        onChange={setNotifyAllNewMail}
+      <SelectSetting
+        label="Notify me about"
+        description={ABOUT_HELP[notifyAbout]}
+        value={notifyAbout}
+        options={ABOUT}
+        onChange={setNotifyAbout}
       />
       <SettingRow
         label="VIPs"

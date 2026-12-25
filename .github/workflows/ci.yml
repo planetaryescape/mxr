@@ -578,6 +578,15 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: clients/raycast/package-lock.json
+      - name: Prepare the Swift build cache
+        id: swift
+        run: |
+          echo "xcode=$(xcodebuild -version | awk '{ print $NF }' | paste -sd- -)" >> "$GITHUB_OUTPUT"
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+      - uses: actions/cache@v4
+        with:
+          path: clients/raycast/ReplyComposer/.raycast-swift-build
+          key: raycast-swift-${{ runner.os }}-${{ runner.arch }}-xcode-${{ steps.swift.outputs.xcode }}-${{ hashFiles('clients/raycast/ReplyComposer/Package.resolved', 'clients/raycast/ReplyComposer/Package.swift') }}
       - name: Install dependencies
         run: npm ci
       - name: Typecheck

@@ -290,6 +290,11 @@ jobs:
           trap 'hdiutil detach "$MOUNT" -quiet || true' EXIT
           APP="$MOUNT/mxr.app"
           test -d "$APP"
+          APP_VERSION="$("$APP/Contents/MacOS/mxr-desktop" --version)"
+          if [ "$APP_VERSION" != "$VERSION" ]; then
+            echo "::error ::The app reports version '$APP_VERSION', not '$VERSION'. Its updater would reinstall this release on every start."
+            exit 1
+          fi
           if [ "${BUNDLED_ENGINE:-false}" = "true" ]; then
             test -x "$APP/Contents/MacOS/mxr-engine"
             test -x "$APP/Contents/MacOS/mxr-chime-player"

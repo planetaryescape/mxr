@@ -36,7 +36,7 @@ If you only learn ten, learn these:
 | `r` | Reply |
 | `c` | Compose |
 | `s` | Star / unstar |
-| `b` | Not now: Later with no time, a preset (`1`–`4`) or a typed time |
+| `b` | Not now: Later with no time, a preset (`1`–`5`) or a typed time |
 | `/` | Search |
 
 Everything else is discoverable from the palette (`:`) and the
@@ -450,6 +450,10 @@ See [Todos](/guides/todos/).
 | `Enter` | Do it: what the row's button says |
 | `e` | Done |
 | `b` | Not now: schedule… |
+| `v` | Not now: this evening |
+| `m` | Not now: tomorrow |
+| `d` | Not now: in 3 days |
+| `w` | Not now: next week |
 | `,` | Edit what mxr read… |
 | `X` | Correct to-do |
 | `o` | Open the email it came from |
@@ -1135,7 +1139,7 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `j` | Move down |
 | `k` | Move up |
 | `Enter` | Run the highlighted option |
-| `1`–`4` | Pick that time |
+| `1`–`5` | Pick that time |
 
 #### Not now: a time of your own
 
@@ -1941,6 +1945,10 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `Enter` | Do it: what the row's button says | The TUI opens the source email; the web opens it or a reply for a promise. Links stay in the email. |
 | `e` | Done |  |
 | `b` | Not now: schedule… |  |
+| `v` | Not now: this evening | `v` is Move to label in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
+| `m` | Not now: tomorrow | `m` is Mark read and archive in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
+| `d` | Not now: in 3 days | `d` is Draft in your voice in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
+| `w` | Not now: next week | `w` is Wake in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
 | `,` | Edit what mxr read… |  |
 | `X` | Correct to-do |  |
 | `o` | Open the email it came from |  |
@@ -2290,7 +2298,7 @@ Letters type into its filter, and `Enter` ticks or unticks a category; Preview s
 | `ArrowDown`, `Ctrl+N` (macOS) | Move down |  |
 | `ArrowUp`, `Ctrl+P` (macOS) | Move up |  |
 | `Enter` | Run the highlighted option | The browser's own key |
-| `1`, `2`, `3`, `4` | Pick that time |  |
+| `1`, `2`, `3`, `4`, `5` | Pick that time |  |
 
 #### Correct a to-do
 

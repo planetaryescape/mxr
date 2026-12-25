@@ -208,9 +208,8 @@ pub(crate) async fn tick(
                 "withdrew non-person generic asks to-dos"
             );
         }
-        if !super::asks_upgrade::page(state, &account.id, now).await? {
-            running = true;
-        }
+        let assessed = super::asks_upgrade::page(state, &account.id, now).await?;
+        running |= !assessed;
         let run = state.store.get_todo_run(&account.id).await?;
         if run.as_ref().is_none_or(|run| {
             run.rules_version != mxr_todo::RULES_VERSION || run.completed_at.is_none()
@@ -257,6 +256,13 @@ pub(crate) async fn tick(
                 .await
                 .map_err(|error| error.to_string())?;
             promise_fingerprints.insert(account.id.clone(), fingerprint);
+        }
+        if assessed && progress.complete && !state.retitled_accounts.lock().contains(&account.id) {
+            let retitled = super::todo_titles::refresh(state, &account.id, now).await?;
+            state.retitled_accounts.lock().insert(account.id.clone());
+            if retitled > 0 {
+                tracing::info!(account = %account.id, retitled, "refreshed to-do titles");
+            }
         }
 
         if progress.summary.created > 0 {
@@ -1067,7 +1073,10 @@ pub(super) async fn schedule(
     let now = Utc::now();
     let id = resolve_todo_id(state, raw_id).await?;
     let at = match when.map(str::trim).filter(|when| !when.is_empty()) {
-        Some(phrase) => Some(resolve_phrase(state, phrase, now, time_zone)?),
+        Some(phrase) => Some(match DateTime::parse_from_rfc3339(phrase) {
+            Ok(exact) => exact.with_timezone(&Utc),
+            Err(_) => resolve_phrase(state, phrase, now, time_zone)?,
+        }),
         None => None,
     };
     let (selected, unchanged) = select(state, std::slice::from_ref(&id), |record| {
@@ -1290,6 +1299,7 @@ pub(super) async fn create(
         source_date: Some(row.date),
         source_filed_at: None,
         source_unread: None,
+        source_subject: Some(row.subject.trim().to_string()).filter(|s| !s.is_empty()),
         kind: kind.as_str().to_string(),
         verb: title
             .split_whitespace()

@@ -780,7 +780,12 @@ clear state when there is nothing to do.
 ## To do shows instructions on a runway, not emails with flags
 
 **Unit.** One row per thing to do, titled verb plus object ("Pay council
-tax"), never the sender's subject. Bellotti et al.'s Taskmaster (CHI 2003)
+tax"), never the sender's subject on its own. When the ask names no object
+("Please sign and send it back"), the title takes the thing from the
+subject: "Sign and send back Lease renewal". It drops a trailing deadline
+that became the due date, and adds no word that is not in the quote, the
+subject or the person's name. The quote stays as evidence, word for word,
+and the row carries the subject as `source_subject`. Bellotti et al.'s Taskmaster (CHI 2003)
 found that a marker saying "something to do" without saying what "did not
 help much in planning", and its warning bar was the best-rated feature
 (4.4 of 5). Promises (`contact_commitments`) and requests from people share
@@ -810,7 +815,7 @@ OmniFocus: when it's due, when you must act, and when you chose to do it.
 |        |  wk of 12 Oct  RSVP Sam's leaving drinks            shows up Mon 12 · Thu 15  |
 |        |  wk of 19 Oct  Renew car insurance  Admiral £412    shows up Mon 19 · due 26  |
 |        |  WHENEVER  2 >                      DONE THIS WEEK  4 >                       |
-|        |  ↵ do it   e done   Z schedule   , edit   X not a to-do   o open email        |
+|        |  ↵ do it   e done   b schedule   , edit   X correct to-do   o open email      |
 +--------+-------------------------------------------------------------------------------+
 ```
 
@@ -822,6 +827,9 @@ it reads "was due Fri" (D101). Selecting a row opens a side panel of
 editable field chips, each with its source sentence. Enter does the one
 thing: opens the email with its link highlighted, starts the reply, or
 answers the RSVP.
+`b` opens the times to put a row off until. The four common ones take one
+key: `v` this evening, `m` tomorrow, `d` in 3 days and `w` next week. After
+the evening hour, `v` means tomorrow evening. `u` puts the earlier date back.
 "Do this week" (`g F`) steps through Now like Focus & reply. Returning to
 the window within 10 minutes of Enter on a link asks "Done?" with `e`. A
 bill collected by direct debit or card on file is an Update, as Monzo
@@ -1335,7 +1343,8 @@ and its key line is no longer shown on its own.
 - Card: "Each row is one thing to do, written as what to do, not the
   email's subject. Act by the first date; e ticks it off, Space peeks at
   why it is here and o opens the email it came from."
-  Keys: `Enter` do it · `e` tick off · `Z` schedule · `X` not a to-do
+  Keys: `Enter` do it · `e` tick off · `b` schedule · `v` this evening ·
+  `m` tomorrow · `d` in 3 days · `w` next week · `X` correct to-do
 - Why line: "Here because: \"payment due 9 October\" (rule). Once you pay,
   the receipt files itself in Archive."
 

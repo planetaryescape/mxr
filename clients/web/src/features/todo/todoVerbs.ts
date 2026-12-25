@@ -10,11 +10,13 @@ import {
   offerUndo,
   type UndoReverse,
 } from "@/features/mail-actions/mailUndo";
+import { fetchSnoozePresets, type SnoozePreset } from "@/features/mailbox/api";
 import { markModeDone } from "@/features/modes/modeDone";
 import { soundFor, VERB_FEEDBACK, type Verb } from "@/features/mail-actions/verbFeedback";
 import { playSound } from "@/features/sound/player";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
-import { plural } from "@/lib/format";
+import { browserTimeZone } from "@/features/time/api";
+import { formatLongDate, plural } from "@/lib/format";
 import { foldsFor, type LeaveVia } from "@/lib/leaving";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
@@ -257,6 +259,28 @@ export function scheduleRow(todo: Todo, at: string, label: string) {
     reverse: () => undoBy((expiresAt) => scheduleTodo(todo.id, previous, expiresAt)),
     failure: "Couldn't schedule it",
   });
+}
+
+export type LaterPreset = "tonight" | "tomorrow" | "in_3_days" | "monday";
+
+export async function putOff(todo: Todo, id: LaterPreset): Promise<void> {
+  if (refuseWhileDaemonDown("schedule it")) return;
+  let preset: SnoozePreset | undefined;
+  try {
+    const { presets } = await fetchSnoozePresets(browserTimeZone());
+    preset = presets.find((candidate) => candidate.id === id);
+  } catch (error) {
+    toast.error("Couldn't schedule it", { description: errorText(error) });
+    return;
+  }
+  const wake = preset?.wakeAt;
+  if (wake) {
+    await scheduleRow(todo, wake, preset?.description ?? formatLongDate(wake));
+  } else if (id === "tonight") {
+    await scheduleRow(todo, "tomorrow evening", "tomorrow evening");
+  } else {
+    toast.error("Couldn't schedule it", { description: "That time isn't available." });
+  }
 }
 
 export function editRow(todo: Todo, edits: { field: string; value: string }[]) {

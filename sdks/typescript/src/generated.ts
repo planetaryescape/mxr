@@ -13702,6 +13702,7 @@ export interface components {
             /** Format: date-time */
             source_filed_at?: string | null;
             source_message_id?: components["schemas"]["MessageId"] | null;
+            source_subject?: string | null;
             state: components["schemas"]["TodoStateData"];
             /** Format: date-time */
             surface_at?: string | null;

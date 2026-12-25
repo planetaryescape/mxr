@@ -20,6 +20,7 @@ mod html_evidence;
 mod provenance_cases;
 mod resolution_budget;
 mod same_email;
+mod titles;
 
 #[tokio::test]
 async fn row_seen_is_not_email_read_or_completion_and_old_peeks_do_not_hide_edits() {

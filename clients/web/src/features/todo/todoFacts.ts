@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import type { Todo } from "./api";
+import type { LaterPreset } from "./todoVerbs";
 
 export interface TodoKindFace {
   label: string;
@@ -106,7 +107,7 @@ export interface SnoozeChoice {
   id: string;
   action: string;
   label: string;
-  when: string;
+  preset: LaterPreset;
 }
 
 export const SNOOZE_CHOICES: readonly SnoozeChoice[] = [
@@ -114,16 +115,16 @@ export const SNOOZE_CHOICES: readonly SnoozeChoice[] = [
     id: "evening",
     action: "todo.later-evening",
     label: "This evening",
-    when: "tonight",
+    preset: "tonight",
   },
   {
     id: "tomorrow",
     action: "todo.later-tomorrow",
     label: "Tomorrow",
-    when: "tomorrow",
+    preset: "tomorrow",
   },
-  { id: "days", action: "todo.later-days", label: "In 3 days", when: "in 3d" },
-  { id: "week", action: "todo.later-week", label: "Next week", when: "monday" },
+  { id: "days", action: "todo.later-days", label: "In 3 days", preset: "in_3_days" },
+  { id: "week", action: "todo.later-week", label: "Next week", preset: "monday" },
 ];
 
 export function snoozeChoices(now: Date): readonly SnoozeChoice[] {

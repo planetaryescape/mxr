@@ -1882,3 +1882,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: BK asked for it. The search box shows the words first, so you can change them. The browser's own menu keeps Copy and Look Up.
 
 **Trade-offs accepted**: While text is selected, `/` does not open an empty search box.
+
+## D214: To-do titles stand alone, and four common times take one key
+
+**Chosen**: A to-do title must make sense without its email. When the quoted request leaves out what it is about ("Please sign and send it back by 26 December 2026"), mxr takes that from the email's subject and drops the deadline it has already read as the due date: "Sign and send back Lease renewal". When the words do not fit together, the title shows both parts: "Call me · Your claim". The exact quote stays as evidence. Open to-dos get the new titles the next time mxr checks for to-dos. Edited, scheduled and closed to-dos keep theirs, and so do those linked to Microsoft To Do. In the to-do list, `v` puts a to-do off until this evening, `m` until tomorrow, `d` for 3 days and `w` until next week. Undo puts the old date back.
+
+**Considered**: Asking the model to write each title. Showing the subject on a second line. Opening the Not now list for every to-do.
+
+**Why**: A list of "send it back" and "let me know" makes you open every email to learn what it asks. Putting a to-do off is the most common answer to one, and it took a key, a list and a choice.
+
+**Trade-offs accepted**: `v`, `m`, `d` and `w` do other things in mail. The keyboard rules allow that for these four keys, in to-dos only, and a test holds the list to four. Titles come from rules, so some read as two parts. After the evening hour, `v` means tomorrow evening.

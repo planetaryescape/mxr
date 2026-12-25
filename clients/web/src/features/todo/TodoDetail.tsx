@@ -26,7 +26,7 @@ import {
   snoozeChoices,
   URGENCY_CLASS,
 } from "./todoFacts";
-import { resolveSuggestion, scheduleRow } from "./todoVerbs";
+import { putOff, resolveSuggestion } from "./todoVerbs";
 
 export interface TodoDetailProps {
   todo: Todo;
@@ -286,9 +286,10 @@ function Actions({
               size="sm"
               variant="ghost"
               data-testid={`todo-later-${choice.id}`}
-              onClick={() => void scheduleRow(todo, choice.when, choice.label.toLowerCase())}
+              onClick={() => void putOff(todo, choice.preset)}
             >
               {choice.label}
+              <ActionKey id={choice.action} />
             </Button>
           ))}
         <Button

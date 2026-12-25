@@ -317,13 +317,14 @@ them too.
   still blocks sending until they are filled.
 - Bulk confirmation
 - Attachment modal
-- Not now (`b`): **Later** with no time first, then the presets on `1`–`4`,
+- Not now (`b`): **Later** with no time first, then the presets on `1`–`5`,
   then a **Custom…** entry that opens a text prompt with a live preview of
   the resolved time, using the same
   [time phrases](/reference/time-phrases/) as `mxr snooze --until`. Later is
   the reply queue in mail and Messages and the Later shelf in Newsletters; a time
   snoozes the email, takes a Messages conversation off until then, or
-  schedules a to-do. `j` and `k`, the arrows, or `Ctrl-n` and `Ctrl-p` move,
+  schedules a to-do. In Todos, `v` (this evening), `m` (tomorrow), `d` (in 3
+  days) and `w` (next week) schedule at once, without the picker. `j` and `k`, the arrows, or `Ctrl-n` and `Ctrl-p` move,
   as in the web app's Not now. `Z` says where it went until 0.6.197.
 - Move to (`X`): a lowercase letter moves this email to a mode, a capital
   moves the sender, and the mode it is in now says "here now"; on Now it

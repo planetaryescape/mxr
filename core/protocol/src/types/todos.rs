@@ -220,6 +220,8 @@ pub struct TodoData {
     /// cleared when the mail comes back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_filed_at: Option<chrono::DateTime<chrono::Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_subject: Option<String>,
     /// This row revision has not been opened or peeked. Independent of the
     /// source email's READ flag. Omitted by older daemons.
     #[serde(default, skip_serializing_if = "Option::is_none")]

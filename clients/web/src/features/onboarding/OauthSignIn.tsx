@@ -71,6 +71,7 @@ export function OauthSignIn({
 }) {
   const label = providerLabel(provider);
   const [sessionId, setSessionId] = useState<string | null>(null);
+  const [choice, setChoice] = useState<GoogleKeys>("mxr");
   const [keys, setKeys] = useState<GmailCustomCredentials>({ clientId: "", clientSecret: "" });
   const openedSession = useRef<string | null>(null);
   const completedSession = useRef<string | null>(null);
@@ -206,7 +207,14 @@ export function OauthSignIn({
           ) : null}
         </div>
       ) : provider === "gmail" ? (
-        <GoogleStart email={email} keys={keys} onKeysChange={setKeys} onStart={begin} />
+        <GoogleStart
+          email={email}
+          choice={choice}
+          onChoiceChange={setChoice}
+          keys={keys}
+          onKeysChange={setKeys}
+          onStart={begin}
+        />
       ) : (
         <Button className="mt-4" size="sm" onClick={() => begin()}>
           Try again
@@ -249,16 +257,19 @@ function GoogleWarningSteps() {
 
 function GoogleStart({
   email,
+  choice,
+  onChoiceChange,
   keys,
   onKeysChange,
   onStart,
 }: {
   email: string;
+  choice: GoogleKeys;
+  onChoiceChange: (choice: GoogleKeys) => void;
   keys: GmailCustomCredentials;
   onKeysChange: (keys: GmailCustomCredentials) => void;
   onStart: (keys?: GmailCustomCredentials) => void;
 }) {
-  const [choice, setChoice] = useState<GoogleKeys>(keys.clientId ? "own" : "mxr");
   return (
     <>
       <p className="mt-4 max-w-[60ch] text-sm text-muted-foreground">
@@ -272,7 +283,7 @@ function GoogleStart({
           label="How to sign in to Google"
           tiles={GOOGLE_KEY_TILES}
           value={choice}
-          onChange={setChoice}
+          onChange={onChoiceChange}
           className="sm:grid-cols-2"
         />
       </div>
@@ -291,7 +302,7 @@ function GoogleStart({
           className="mt-4 max-w-md space-y-3"
           onSubmit={(event) => {
             event.preventDefault();
-            onStart({ clientId: keys.clientId.trim(), clientSecret: keys.clientSecret.trim() });
+            onStart(keys);
           }}
         >
           <Text
@@ -299,7 +310,7 @@ function GoogleStart({
             required
             autoComplete="off"
             value={keys.clientId}
-            onChange={(clientId) => onKeysChange({ ...keys, clientId })}
+            onChange={(clientId) => onKeysChange({ ...keys, clientId: clientId.trim() })}
           />
           <Text
             label="Google client secret"
@@ -307,7 +318,9 @@ function GoogleStart({
             required
             autoComplete="off"
             value={keys.clientSecret}
-            onChange={(clientSecret) => onKeysChange({ ...keys, clientSecret })}
+            onChange={(clientSecret) =>
+              onKeysChange({ ...keys, clientSecret: clientSecret.trim() })
+            }
           />
           <Button type="submit" size="sm">
             Sign in with Google

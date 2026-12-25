@@ -211,6 +211,30 @@ describe("browser sign-in", () => {
     expect(screen.getByLabelText(/google client id/i)).toHaveValue("id.apps.googleusercontent.com");
   });
 
+  test("a failed sign-in with mxr's app does not switch to keys typed before", async () => {
+    serveSession(session({ state: "failed", error: "access_denied" }));
+    enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+    fireEvent.click(await screen.findByRole("radio", { name: /use your own google app/i }));
+    fireEvent.change(screen.getByLabelText(/google client id/i), { target: { value: "id" } });
+    fireEvent.click(screen.getByRole("radio", { name: /use mxr.s google app/i }));
+    fireEvent.click(screen.getByRole("button", { name: /sign in with google/i }));
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByRole("radio", { name: /use mxr.s google app/i })).toBeChecked();
+  });
+
+  test("a secret of only spaces does not start a sign-in", async () => {
+    enterWith("jane@gmail.com", { provider: "gmail", source: "known_domain" });
+    fireEvent.click(await screen.findByRole("radio", { name: /use your own google app/i }));
+    fireEvent.change(screen.getByLabelText(/google client id/i), { target: { value: " id " } });
+    fireEvent.change(screen.getByLabelText(/google client secret/i), { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: /sign in with google/i }));
+
+    expect(screen.getByLabelText(/google client id/i)).toHaveValue("id");
+    expect(screen.getByLabelText(/google client secret/i)).toBeInvalid();
+    expect(api.startAuthSession).not.toHaveBeenCalled();
+  });
+
   test("Microsoft shows a code, and one button copies it and opens the page", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });

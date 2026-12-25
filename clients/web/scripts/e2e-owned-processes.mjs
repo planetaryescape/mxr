@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-function identity(pid) {
+export function identity(pid) {
   try {
     if (process.platform === "linux") {
       const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
@@ -42,23 +42,25 @@ async function waitStopped(pid, timeout) {
   return true;
 }
 
+async function signalGroup(pid, signal) {
+  try {
+    process.kill(-pid, signal);
+  } catch (error) {
+    if (error.code === "ESRCH") return;
+    if (error.code === "EPERM" && (await waitStopped(pid, 500))) return;
+    throw error;
+  }
+}
+
 async function stopRecord(record) {
   if (!Number.isSafeInteger(record.pid) || record.pid < 2 || record.pid === process.pid)
     throw new Error("Invalid owned process identity");
   const current = identity(record.pid);
   if (current !== null && current !== record.identity)
     throw new Error("Owned PID was reused; refusing to signal it");
-  try {
-    process.kill(-record.pid, "SIGTERM");
-  } catch (error) {
-    if (error.code !== "ESRCH") throw error;
-  }
+  await signalGroup(record.pid, "SIGTERM");
   if (await waitStopped(record.pid, 1_000)) return;
-  try {
-    process.kill(-record.pid, "SIGKILL");
-  } catch (error) {
-    if (error.code !== "ESRCH") throw error;
-  }
+  await signalGroup(record.pid, "SIGKILL");
   if (!(await waitStopped(record.pid, 500))) throw new Error("Owned process group stayed alive");
 }
 

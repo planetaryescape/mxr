@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.394](https://github.com/planetaryescape/mxr/compare/v0.6.393...v0.6.394) (2026-12-25)
+
+
+### Bug Fixes
+
+* say when Linux is missing libdbus and complete the privacy policy ([#1465](https://github.com/planetaryescape/mxr/issues/1465)) ([d4164dc](https://github.com/planetaryescape/mxr/commit/d4164dc76bd13314030891a6a34af263d9311ff6))
+* stop the Mac app asking to restart for an update it already has ([#1466](https://github.com/planetaryescape/mxr/issues/1466)) ([18a89aa](https://github.com/planetaryescape/mxr/commit/18a89aae893d2624d8a32896445e85abf4338192))
+
 ## [0.6.393](https://github.com/planetaryescape/mxr/compare/v0.6.392...v0.6.393) (2026-12-24)
 
 

@@ -137,3 +137,13 @@ test("a save finishing after a session switch cannot copy identity or revision t
   hook.result.current.markSessionFinished();
   hook.unmount();
 });
+
+test("text typed just before the page is left is saved at once", async () => {
+  update.mockResolvedValue(session("/tmp/leaving.md", 2, "last words"));
+  const hook = setup("/tmp/leaving.md");
+  act(() =>
+    hook.result.current.setDraft((draft) => draft && { ...draft, bodyMarkdown: "last words" }),
+  );
+  act(() => void window.dispatchEvent(new Event("beforeunload")));
+  await waitFor(() => expect(update.mock.calls[0]?.[0].body).toBe("last words"));
+});

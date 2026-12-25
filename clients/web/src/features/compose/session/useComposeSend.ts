@@ -38,6 +38,7 @@ import {
   type ComposeIntent,
 } from "./composeDraft";
 import { holdInDaemon, type Released } from "./heldSend";
+import { forgetPendingSend, rememberPendingSend } from "./resumeSend";
 import { emitSendEvent } from "./sendEvents";
 
 export interface ComposeSessionOptions {
@@ -484,6 +485,7 @@ export function useComposeSend({
       if (cancelled) return;
       cancelled = true;
       window.clearTimeout(timer);
+      forgetPendingSend(sendReference.draftId);
       waitingSends.delete(cancelThis);
       pendingCancelsRef.current.delete(cancelThis);
       setPendingSends((count) => Math.max(0, count - 1));
@@ -534,9 +536,11 @@ export function useComposeSend({
       useUndo.getState().clearPendingSendCancel(cancel);
       void undo();
     };
+    const summary = sendSummary(current);
+    const deadline = Date.now() + windowSeconds * 1000;
     const toastId = showSendCountdown({
       seconds: windowSeconds,
-      summary: sendSummary(current),
+      summary,
       onUndo: cancel,
     });
     const keepHere = () => {
@@ -544,6 +548,7 @@ export function useComposeSend({
       backToEditor();
     };
     const sendNow = async () => {
+      forgetPendingSend(sendReference.draftId);
       const released = (await held?.release()) ?? "here";
       window.removeEventListener("pagehide", forgetOnLeave);
       if (released === "here") {
@@ -596,6 +601,15 @@ export function useComposeSend({
     void held?.ready.then((state) => {
       if (state === "refused" || !waitingSends.has(cancelThis)) return;
       window.addEventListener("pagehide", forgetOnLeave);
+      if (state === "held" && sendReference.binding)
+        rememberPendingSend({
+          ...sendReference,
+          binding: sendReference.binding,
+          draftPath,
+          expectedRevision,
+          summary,
+          deadline,
+        });
       if (state === "held" && !archiveSourceId && !remind) waitingSends.delete(cancelThis);
     });
     pendingCancelsRef.current.add(cancelThis);

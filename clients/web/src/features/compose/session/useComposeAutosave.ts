@@ -27,6 +27,7 @@ import {
   type ComposeDraftState,
 } from "./composeDraft";
 
+const SAVE_DELAY_MS = 1000;
 const DAEMON_DOWN_NOTE = "mxr is unavailable. Your text stays here and saves when it reconnects.";
 
 interface ComposeAutosaveInput {
@@ -400,19 +401,25 @@ export function useComposeAutosave({
         if (error instanceof DaemonUnavailableError) return;
         toast.error("Autosave failed", { description: error.message });
       });
-    }, 3000);
+    }, SAVE_DELAY_MS);
     return () => window.clearTimeout(handle);
   }, [daemonDown, dirty, draft, operationPaused, activeOperationLockRef, saveCurrentDraft]);
 
   useEffect(() => {
-    const flush = () => {
-      if (document.visibilityState !== "hidden") return;
+    const save = () => {
       if (activeOperationLockRef.current) return;
       if (!draftRef.current) return;
       void saveCurrentDraft().catch(() => {});
     };
-    document.addEventListener("visibilitychange", flush);
-    return () => document.removeEventListener("visibilitychange", flush);
+    const saveWhenHidden = () => {
+      if (document.visibilityState === "hidden") save();
+    };
+    document.addEventListener("visibilitychange", saveWhenHidden);
+    window.addEventListener("beforeunload", save);
+    return () => {
+      document.removeEventListener("visibilitychange", saveWhenHidden);
+      window.removeEventListener("beforeunload", save);
+    };
   }, [draftRef, activeOperationLockRef, saveCurrentDraft]);
 
   const saveOnUnmountRef = useRef(saveCurrentDraft);

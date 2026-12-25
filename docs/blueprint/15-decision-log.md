@@ -2032,3 +2032,33 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: mxr can undo the change for a minute, but the page forgot it. Before this, closing the page dropped an undo that the person had asked for.
 
 **Trade-offs accepted**: Only mail changes are kept. An undo of a setting or a sender choice still ends with the page.
+
+## D229: A send that waits for its undo time survives a reload
+
+**Chosen**: If the page reloads while it says "Sending in 10s", the countdown comes back with the time that is left, and Undo still works. When the countdown ends, the page sends the email. If the page comes back more than 20 seconds late, it leaves the send to mxr, which holds a copy.
+
+**Considered**: Leaving the send to mxr after every reload, as before.
+
+**Why**: The person asked for 10 seconds. After a reload the email went out about a minute later, and nothing on the page said so.
+
+**Trade-offs accepted**: "Send and archive" and "Send and remind" still ask before the page closes, because the archive and the reminder are not kept.
+
+## D230: Loading placeholders give way as soon as the mail is there
+
+**Chosen**: Placeholders still wait 150 ms before they show. Once shown, they stay for 120 ms, not 400 ms.
+
+**Considered**: Keeping 400 ms. No minimum time at all.
+
+**Why**: The mail was ready, and the page hid it for up to 0.35 seconds on every slow start. The placeholders have the shape of the rows, so the change is not a flash.
+
+**Trade-offs accepted**: On some connections the placeholders show for a very short time.
+
+## D231: Opening Now does not wait for all new mail to be sorted
+
+**Chosen**: A page that needs sorted mail sorts the newest conversations for up to 0.4 seconds, 50 at a time. Then it answers with what is sorted. The background sorter does the rest, and the page updates as it goes.
+
+**Considered**: Sorting everything first, as before. Refusing to answer until the background sorter is done.
+
+**Why**: After the first sync of 20,000 messages, Now and the sidebar counts were empty for 47 seconds.
+
+**Trade-offs accepted**: For the first minutes after a large sync, the counts go up while mxr sorts. The page already says "Sorting your mail, newest first".

@@ -22,6 +22,7 @@ import { fetchAccounts } from "@/features/accounts/api";
 import { llmStatusQuery } from "@/features/llm/useLlmStatus";
 import { useNewMessageNotifier } from "@/features/notifications/useNewMessageNotifier";
 import { chimeSettingsQuery } from "@/features/sound/api";
+import { resumeSend } from "@/features/compose/session/resumeSend";
 import { resumeUndo } from "@/features/mail-actions/mailUndo";
 import { installSoundFeedback } from "@/features/sound/feedback";
 import { useDesktopBadge, useDesktopMenu } from "@/hooks/useDesktopMenu";
@@ -93,6 +94,7 @@ export function AppShell() {
   }, [queryClient]);
   useEffect(() => installSoundFeedback(), []);
   useEffect(() => resumeUndo(), []);
+  useEffect(() => resumeSend(queryClient), [queryClient]);
   useEffect(() => installKeyHints(), []);
   const sidebarCollapsed = useUiPrefs((s) => s.sidebarCollapsed);
   const narrow = useMediaQuery(NARROW_SHELL_QUERY);

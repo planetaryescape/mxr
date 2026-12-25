@@ -24,6 +24,7 @@ pub(super) struct Group<'a> {
     identity: &'a ArchiveIdentityData,
     provider: Arc<dyn MailSyncProvider>,
     inbox: LabelId,
+    inbox_ref: String,
     size: usize,
 }
 
@@ -42,12 +43,13 @@ impl<'a> Group<'a> {
         let labels = state.store.list_labels_by_account(account_id).await?;
         let inbox = LabelRefs::IdsOrNames
             .find(&labels, INBOX)
-            .map(|label| label.id.clone());
-        Ok(inbox.map(|inbox| Self {
+            .map(|label| (label.id.clone(), label.provider_id.clone()));
+        Ok(inbox.map(|(inbox, inbox_ref)| Self {
             state,
             identity,
             provider,
             inbox,
+            inbox_ref,
             size,
         }))
     }
@@ -123,7 +125,7 @@ impl<'a> Group<'a> {
                 }
                 let envelope = envelopes
                     .get(&item.message_id)
-                    .filter(|envelope| binding(envelope, item));
+                    .filter(|envelope| binding(envelope, item, &self.inbox_ref));
                 let (state, reason) = match (envelope, held_back.get(&item.message_id)) {
                     (None, _) => (ItemState::NotExecuted, STALE.to_string()),
                     (Some(envelope), _) if !item.was_inbox => {

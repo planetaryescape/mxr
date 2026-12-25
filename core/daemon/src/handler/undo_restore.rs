@@ -1,6 +1,6 @@
 use super::label_group::{GroupEdit, GroupError, LabelGroup, NotReady};
 use super::provider_call::is_gone;
-use super::{reconcile_label_mutation, LabelRefs};
+use super::{inbox_provider_id, reconcile_label_mutation, LabelRefs};
 use crate::state::AppState;
 use mxr_core::{AccountId, Envelope, MessageFlags, MessageId};
 use mxr_store::{UndoEntrySnapshot, UndoableMutationKind};
@@ -44,7 +44,13 @@ pub(super) async fn restore_snapshot(
         return Ok(());
     }
 
-    let (to_add, to_remove) = label_changes(kind, snapshot, &current);
+    let labels = state
+        .store
+        .list_labels_by_account(&snapshot.account_id)
+        .await
+        .map_err(|e| SnapshotError::Other(e.to_string()))?;
+    let inbox = inbox_provider_id(&labels);
+    let (to_add, to_remove) = label_changes(kind, snapshot, &current, &inbox);
 
     if !to_add.is_empty() || !to_remove.is_empty() {
         let target_provider_id = if provider.mutates_labels_in_place() || to_remove.is_empty() {
@@ -255,12 +261,13 @@ async fn restore_group(
         .map(|snapshot| snapshot.message_id.clone())
         .collect();
     let ready = group.ready(&guard, &ids).await?;
+    let inbox = inbox_provider_id(&group.labels);
     let mut results: Vec<Result<(), SnapshotError>> = Vec::with_capacity(snapshots.len());
     let mut by_edit: HashMap<GroupEdit, Vec<(usize, &Envelope)>> = HashMap::new();
     for (index, (snapshot, ready)) in snapshots.iter().zip(&ready).enumerate() {
         results.push(match ready {
             Ok(current) => {
-                let edit = reverse_edit(kind, snapshot, current);
+                let edit = reverse_edit(kind, snapshot, current, &inbox);
                 by_edit.entry(edit).or_default().push((index, current));
                 Ok(())
             }
@@ -299,6 +306,7 @@ fn reverse_edit(
     kind: UndoableMutationKind,
     snapshot: &UndoEntrySnapshot,
     current: &Envelope,
+    inbox: &str,
 ) -> GroupEdit {
     if kind == UndoableMutationKind::Star {
         return GroupEdit {
@@ -306,7 +314,7 @@ fn reverse_edit(
             ..GroupEdit::default()
         };
     }
-    let (add, remove) = label_changes(kind, snapshot, current);
+    let (add, remove) = label_changes(kind, snapshot, current, inbox);
     GroupEdit {
         add,
         remove,
@@ -354,6 +362,7 @@ fn label_changes(
     kind: UndoableMutationKind,
     snapshot: &UndoEntrySnapshot,
     current: &Envelope,
+    inbox: &str,
 ) -> (Vec<String>, Vec<String>) {
     let missing_from = |labels: &[String], others: &[String]| -> Vec<String> {
         let mut missing: Vec<String> = labels
@@ -369,7 +378,7 @@ fn label_changes(
     let mut to_add = missing_from(prior, &current.label_provider_ids);
     let mut to_remove = missing_from(&current.label_provider_ids, prior);
     if snapshot.uncertain {
-        let (may_remove, may_add) = uncertain_label_changes(kind, prior);
+        let (may_remove, may_add) = uncertain_label_changes(kind, prior, inbox);
         for label in may_remove {
             if !to_add.contains(&label) {
                 to_add.push(label);
@@ -387,11 +396,12 @@ fn label_changes(
 fn uncertain_label_changes(
     kind: UndoableMutationKind,
     prior: &[String],
+    inbox: &str,
 ) -> (Vec<String>, Vec<String>) {
     let had = |label: &str| prior.iter().any(|l| l == label);
-    let inbox = || {
-        if had("INBOX") {
-            vec!["INBOX".to_string()]
+    let back_to_inbox = || {
+        if had(inbox) {
+            vec![inbox.to_string()]
         } else {
             Vec::new()
         }
@@ -407,9 +417,9 @@ fn uncertain_label_changes(
         UndoableMutationKind::Archive
         | UndoableMutationKind::ReadAndArchive
         | UndoableMutationKind::DeskDone
-        | UndoableMutationKind::ModeDone => (inbox(), Vec::new()),
-        UndoableMutationKind::Trash => (inbox(), added("TRASH")),
-        UndoableMutationKind::Spam => (inbox(), added("SPAM")),
+        | UndoableMutationKind::ModeDone => (back_to_inbox(), Vec::new()),
+        UndoableMutationKind::Trash => (back_to_inbox(), added("TRASH")),
+        UndoableMutationKind::Spam => (back_to_inbox(), added("SPAM")),
         UndoableMutationKind::Labels => (prior.to_vec(), Vec::new()),
         UndoableMutationKind::SetRead
         | UndoableMutationKind::Star

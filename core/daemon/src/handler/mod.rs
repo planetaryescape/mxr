@@ -2654,6 +2654,14 @@ impl LabelRefs {
     }
 }
 
+/// The id an account's mail server uses for its Inbox: `INBOX` on Gmail and
+/// IMAP, and any string on JMAP.
+pub(crate) fn inbox_provider_id(labels: &[mxr_core::types::Label]) -> String {
+    LabelRefs::IdsOrNames
+        .find(labels, "INBOX")
+        .map_or_else(|| "INBOX".to_string(), |label| label.provider_id.clone())
+}
+
 fn is_flag_only_label_ref(reference: &str) -> bool {
     matches!(
         reference.to_ascii_uppercase().as_str(),

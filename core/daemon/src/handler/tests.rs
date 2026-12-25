@@ -809,6 +809,7 @@ mod modes;
 mod mutations_and_delivery;
 mod now;
 mod one_waiting;
+mod opaque_labels;
 mod owed;
 mod owned_addresses;
 mod places;

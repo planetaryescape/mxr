@@ -311,6 +311,25 @@ left out of the call.
 IMAP, JMAP and POP3 have no grouped call here, so Archive still sends their
 messages one at a time.
 
+Archive finds the Inbox by its role. Gmail and IMAP call it `INBOX`, but a JMAP
+mailbox id can be any string. The JMAP adapter changes the system names to the
+ids of the server. JMAP keeps every email in at least one mailbox, so an email
+that only leaves the Inbox goes to the Archive mailbox.
+
+## Bulk changes and undo use the same groups
+
+A bulk Trash, Spam, Archive, read, star or label change also goes to the
+provider in groups of up to 50 when the provider has a grouped call. Undo does
+the same. [`LabelGroup`](../../core/daemon/src/handler/label_group.rs) makes the
+call for both.
+
+- Each message has its own outcome, and only a message that the provider
+  accepted changes on this computer.
+- When the outcome of a message is unknown, mxr does not send it again on its
+  own. Undo tells you how many messages it restored and how many it did not. When
+  you run the same undo again, it tries only the rest.
+- A provider without a grouped call gets one call for each message.
+
 For folder-backed providers, archive/restore style mutations should reconcile through provider sync instead of optimistic local label edits. That keeps store/search aligned with provider truth even when a move materializes as delete+create. A mode change on these accounts marks the messages Done at once and moves them when the queue reaches the server.
 
 ## Attachment handling

@@ -119,7 +119,11 @@ async fn archive_one(
 ) -> Result<bool, HandlerError> {
     let mut completed = false;
     let current = state.store.get_envelope(&item.message_id).await?;
-    if !current.as_ref().is_some_and(|env| binding(env, item)) {
+    let inbox = inbox_id(state, &item.account_id).await?;
+    if !current
+        .as_ref()
+        .is_some_and(|env| binding(env, item, &inbox))
+    {
         transition(state, identity, &item.message_id, ItemState::Pending, ItemState::NotExecuted,
             Some("Review is stale: message ownership, provider identity or Inbox membership changed; review again".into())).await?;
         return Ok(false);
@@ -184,7 +188,7 @@ async fn archive_one(
         None
     };
     let current = now.unwrap_or(current);
-    if settled && !in_inbox(&current) {
+    if settled && !in_inbox(&current, &inbox) {
         return transition_with_history(
             state,
             identity,

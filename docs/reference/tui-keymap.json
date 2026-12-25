@@ -950,6 +950,7 @@
     "X": "TodoDismiss",
     "b": "TodoSchedule",
     "c": "Compose",
+    "d": "TodoLater(InThreeDays)",
     "e": "TodoDone",
     "g !": "GoToSpam",
     "g #": "GoToTrash",
@@ -993,9 +994,12 @@
     "h": "inline:focus_sidebar",
     "j": "MoveDown",
     "k": "MoveUp",
+    "m": "TodoLater(TomorrowMorning)",
     "o": "TodoOpenEmail",
     "q": "QuitView",
     "u": "UndoLastMutation",
+    "v": "TodoLater(Tonight)",
+    "w": "TodoLater(NextMonday)",
     "z": "UndoLastMutation"
   },
   "updates": {

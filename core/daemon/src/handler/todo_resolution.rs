@@ -731,6 +731,7 @@ mod tests {
             source_date: Some(now - Duration::days(2)),
             source_filed_at: None,
             source_unread: None,
+            source_subject: None,
             kind: "promise".into(),
             verb: "send".into(),
             doc_type: None,

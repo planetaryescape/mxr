@@ -145,6 +145,14 @@ impl App {
         self.not_now_until(target, at);
     }
 
+    pub(super) fn put_off_selected_todo(&mut self, preset: SnoozePreset) {
+        let Some(todo_id) = self.selected_todo().map(|todo| todo.id.clone()) else {
+            return;
+        };
+        let at = resolve_snooze_preset(preset, &self.modals.snooze_config);
+        self.not_now_until(NotNowTarget::Todo { todo_id }, at);
+    }
+
     fn not_now_later(&mut self, target: NotNowTarget) {
         if let NotNowTarget::Mail { message_id } = &target {
             self.focus_put_off(message_id);
@@ -198,14 +206,28 @@ impl App {
                 );
             }
             NotNowTarget::Todo { todo_id } => {
+                let previous = self
+                    .mailbox
+                    .todo_page
+                    .rows()
+                    .into_iter()
+                    .find(|todo| todo.id == todo_id)
+                    .and_then(|todo| todo.scheduled_for);
                 self.queue_mutation(
                     Command::ScheduleTodo(ops::ScheduleTodo {
-                        todo_id,
+                        todo_id: todo_id.clone(),
                         when: Some(at.to_rfc3339()),
                         time_zone: None,
                         dry_run: false,
                     }),
-                    MutationEffect::Todo("Scheduled. It shows up then".into()),
+                    MutationEffect::TodoScheduled {
+                        todo_id,
+                        previous,
+                        status: format!(
+                            "Scheduled for {}",
+                            at.with_timezone(&chrono::Local).format("%a %-d %b, %H:%M")
+                        ),
+                    },
                     "Saving...".into(),
                 );
             }

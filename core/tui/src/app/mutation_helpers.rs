@@ -174,6 +174,7 @@ impl App {
             | MutationEffect::FocusRestore { .. }
             | MutationEffect::SenderMoved(_)
             | MutationEffect::Todo(_)
+            | MutationEffect::TodoScheduled { .. }
             | MutationEffect::Records(_)
             | MutationEffect::ModeDone(_)
             | MutationEffect::Messages(_)
@@ -336,7 +337,7 @@ impl App {
                     self.push_toast(Toast::success(msg));
                 }
             }
-            MutationEffect::Todo(msg) => {
+            MutationEffect::Todo(msg) | MutationEffect::TodoScheduled { status: msg, .. } => {
                 self.refresh_todo();
                 if show_completion_status && !msg.is_empty() {
                     self.push_toast(Toast::success(msg));
@@ -559,6 +560,7 @@ impl App {
             | MutationEffect::FocusRestore { .. }
             | MutationEffect::SenderMoved(_)
             | MutationEffect::Todo(_)
+            | MutationEffect::TodoScheduled { .. }
             | MutationEffect::Records(_)
             | MutationEffect::ModeDone(_)
             | MutationEffect::Messages(_)

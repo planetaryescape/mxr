@@ -1913,9 +1913,31 @@ async fn snooze_presets(
         )
     }))
     .await?;
+    let tomorrow = answers.iter().find_map(|answer| match answer {
+        ResponseData::ResolvedTime {
+            resolution: Some(resolution),
+            ..
+        } => DateTime::parse_from_rfc3339(&resolution.choices.first()?.local).ok(),
+        _ => None,
+    });
+    let in_three_days = match tomorrow {
+        Some(tomorrow) => Some(
+            ipc_request(
+                socket_path,
+                Request::ResolveTime {
+                    input: (tomorrow.date_naive() + chrono::Duration::days(2)).to_string(),
+                    now: None,
+                    time_zone: query.time_zone.clone(),
+                },
+            )
+            .await?,
+        ),
+        None => None,
+    };
     let presets = presets
-        .iter()
+        .into_iter()
         .zip(answers)
+        .chain(in_three_days.map(|answer| (("in_3_days", "In 3 days"), answer)))
         .filter_map(|((name, label), answer)| match answer {
             ResponseData::ResolvedTime {
                 resolution: Some(resolution),

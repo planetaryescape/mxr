@@ -149,7 +149,7 @@ One judge now feeds To do, Your turn, Waiting on and promises. `todo::detect`, `
 
 - **Identity** is counterparty, kind, reference and due period. The reference is the account, invoice or policy number when one is present, and the object otherwise. Two property levies from one managing agent have different account references, so they are two rows. Today's key (sender domain, counterparty and due day) merges them (D180).
 - **Lifecycle.** A reminder or overdue notice that resolves to the same identity updates the row, marks it overdue and brings it back to Now. A payment-confirmation document, or a later outbound unit by the owner with state done, offers "looks done". Closing stays a suggestion, as BK decided for detected to-dos. RSVP auto-completion from the invite's participation status stays.
-- **Title** is verb plus object from the tag's span, rewritten from the owner's view: "Send the signed form to [name]", "Pay [organisation] £…". "You" and relative dates are resolved against the owner and the send date before storing (Corston-Oliver et al. 2004; Mukherjee et al. 2020).
+- **Title** is verb plus object from the tag's span, rewritten from the owner's view: "Send the signed form to [name]", "Pay [organisation] £…". A pronoun or a missing object takes its thing from the subject, without its Re/Fwd prefixes, and a trailing deadline goes once it is the due date. When these rules change, the next pass retitles open rows the user has not touched. It keeps their identity and their seen state, and leaves rows linked to Microsoft To Do as they are. "You" and relative dates are resolved against the owner and the send date before storing (Corston-Oliver et al. 2004; Mukherjee et al. 2020).
 
 ## Models do what rules can't, each at the tier that fits
 

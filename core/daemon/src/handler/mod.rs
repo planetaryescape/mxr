@@ -156,6 +156,7 @@ mod time;
 mod todo_payment;
 mod todo_resolution;
 mod todo_timing;
+mod todo_titles;
 mod todo_view;
 pub(crate) mod todos;
 mod triage;

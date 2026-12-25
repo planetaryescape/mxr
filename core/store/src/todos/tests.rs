@@ -36,6 +36,7 @@ impl Fx {
         envelope.provider_id = provider_id.to_string();
         envelope.thread_id = ThreadId::new();
         envelope.date = date;
+        envelope.subject = "Your council tax bill".to_string();
         envelope.from = Address {
             name: None,
             email: "bills@camden.gov.uk".to_string(),
@@ -56,6 +57,7 @@ impl Fx {
             source_date: Some(date),
             source_filed_at: None,
             source_unread: Some(true),
+            source_subject: Some("Your council tax bill".to_string()),
             kind: "bill".to_string(),
             verb: "pay".to_string(),
             doc_type: Some("bill_link".to_string()),
@@ -140,6 +142,26 @@ async fn a_reminder_updates_the_row_and_older_mail_never_overwrites_it() {
         fx.store.get_todo("t1").await.unwrap().unwrap().amount_minor,
         Some(15000)
     );
+}
+
+#[tokio::test]
+async fn a_row_reads_its_emails_subject_and_never_a_blank_one() {
+    let fx = Fx::new().await;
+    let source = fx.message("first", at(0)).await;
+    fx.store
+        .upsert_detected_todo(&fx.record("t1", &source, at(0)))
+        .await
+        .unwrap();
+    let row = fx.store.get_todo("t1").await.unwrap().unwrap();
+    assert_eq!(row.source_subject.as_deref(), Some("Your council tax bill"));
+
+    sqlx::query("UPDATE messages SET subject = '  ' WHERE id = ?1")
+        .bind(source.0.as_str())
+        .execute(fx.store.writer())
+        .await
+        .unwrap();
+    let row = fx.store.get_todo("t1").await.unwrap().unwrap();
+    assert_eq!(row.source_subject, None);
 }
 
 #[tokio::test]

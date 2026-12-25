@@ -7,6 +7,13 @@ Open Todos to act on what an email asks you to do. Rows show an action title,
 who asked or what you promised, the source quote, and any extracted amount
 or dates. Calendar requests identify the invite as their source.
 
+A title reads on its own. "Please sign and send it back by 26 December" in an
+email about "Lease renewal" becomes "Sign and send back Lease renewal", with the
+date in its own place. mxr takes the missing thing from the subject and
+keeps the sender's exact words as the source quote. When a new version of mxr
+writes better titles, open tasks you have not edited, scheduled or linked to
+Microsoft To Do get them too.
+
 ```bash
 mxr todos
 mxr todos --format json
@@ -228,7 +235,17 @@ mxr todos snooze TODO_ID "in 3d"
 
 Scheduling changes when the task appears; it leaves the due date intact.
 In the TUI and on the web, press `b` (Not now) and pick a time to schedule
-the selected task. Use
+the selected task. The common times take one key:
+
+| Key | The task comes back |
+|---|---|
+| `v` | This evening, or tomorrow evening if this evening has started |
+| `m` | Tomorrow morning |
+| `d` | In 3 days, in the morning |
+| `w` | Next Monday morning |
+
+The hours are your [snooze settings](/reference/config/#snooze). Press `u` to put
+the earlier date back. Use
 `mxr todos snooze TODO_ID --clear --dry-run` to preview returning to the date
 mxr calculated, then repeat without `--dry-run` to apply it.
 

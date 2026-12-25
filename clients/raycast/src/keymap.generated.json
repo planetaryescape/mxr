@@ -724,6 +724,30 @@
     ],
     "key": "j"
   },
+  "todo.later-days": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "d"
+  },
+  "todo.later-evening": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "v"
+  },
+  "todo.later-tomorrow": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "m"
+  },
+  "todo.later-week": {
+    "modifiers": [
+      "cmd"
+    ],
+    "key": "w"
+  },
   "todo.open-email": {
     "modifiers": [
       "cmd"

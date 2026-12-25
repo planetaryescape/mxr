@@ -2278,6 +2278,62 @@ keys = ["b"]
 contexts = ["todo"]
 
 [[action]]
+id = "todo.later-evening"
+label = "Not now: this evening"
+short_label = "This evening"
+group = "Triage"
+scopes = ["todo"]
+keys = ["v"]
+note = "`v` is Move to label in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
+
+[[action.tui]]
+name = "TodoLater(Tonight)"
+keys = ["v"]
+contexts = ["todo"]
+
+[[action]]
+id = "todo.later-tomorrow"
+label = "Not now: tomorrow"
+short_label = "Tomorrow"
+group = "Triage"
+scopes = ["todo"]
+keys = ["m"]
+note = "`m` is Mark read and archive in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
+
+[[action.tui]]
+name = "TodoLater(TomorrowMorning)"
+keys = ["m"]
+contexts = ["todo"]
+
+[[action]]
+id = "todo.later-days"
+label = "Not now: in 3 days"
+short_label = "In 3 days"
+group = "Triage"
+scopes = ["todo"]
+keys = ["d"]
+note = "`d` is Draft in your voice in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
+
+[[action.tui]]
+name = "TodoLater(InThreeDays)"
+keys = ["d"]
+contexts = ["todo"]
+
+[[action]]
+id = "todo.later-week"
+label = "Not now: next week"
+short_label = "Next week"
+group = "Triage"
+scopes = ["todo"]
+keys = ["w"]
+note = "`w` is Wake in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
+
+[[action.tui]]
+name = "TodoLater(NextMonday)"
+keys = ["w"]
+contexts = ["todo"]
+
+[[action]]
 id = "todo.edit"
 label = "Edit what mxr read…"
 short_label = "Edit"
@@ -2304,8 +2360,7 @@ keys = ["X"]
 contexts = ["todo"]
 
 # Asks the daemon wasn't sure were for you. The web lists them under the
-# runway; the TUI opens them from the palette. `m` is the mail verb Mark read
-# and archive, so Todos doesn't borrow it (blueprint 35, rules 1 and 2).
+# runway; the TUI opens them from the palette.
 [[action]]
 id = "todo.might-need-you"
 label = "Review what might need you"
@@ -7174,13 +7229,13 @@ contexts = ["sender-kind-picker"]
 [[action]]
 id = "not-now.preset"
 label = "Pick that time"
-description = "The digit printed beside each of the four presets."
+description = "The digit printed beside each of the five presets."
 group = "Mail"
 scopes = ["not-now"]
-keys = ["1", "2", "3", "4"]
+keys = ["1", "2", "3", "4", "5"]
 [[action.tui]]
 name = "inline:preset"
-keys = ["1", "2", "3", "4"]
+keys = ["1", "2", "3", "4", "5"]
 contexts = ["not-now"]
 
 [[action]]

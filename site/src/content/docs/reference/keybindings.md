@@ -36,7 +36,7 @@ If you only learn ten, learn these:
 | `r` | Reply |
 | `c` | Compose |
 | `s` | Star / unstar |
-| `b` | Not now: Later with no time, a preset (`1`–`4`) or a typed time |
+| `b` | Not now: Later with no time, a preset (`1`–`5`) or a typed time |
 | `/` | Search |
 
 Everything else is discoverable from the palette (`:`) and the
@@ -450,6 +450,10 @@ See [Todos](/guides/todos/).
 | `Enter` | Do it: what the row's button says |
 | `e` | Done |
 | `b` | Not now: schedule… |
+| `v` | Not now: this evening |
+| `m` | Not now: tomorrow |
+| `d` | Not now: in 3 days |
+| `w` | Not now: next week |
 | `,` | Edit what mxr read… |
 | `X` | Correct to-do |
 | `o` | Open the email it came from |
@@ -1135,7 +1139,7 @@ An open overlay takes every key until it closes. Each one closes with `Esc` with
 | `j` | Move down |
 | `k` | Move up |
 | `Enter` | Run the highlighted option |
-| `1`–`4` | Pick that time |
+| `1`–`5` | Pick that time |
 
 #### Not now: a time of your own
 

@@ -2793,7 +2793,8 @@ pub async fn run() -> anyhow::Result<()> {
                         Ok(app::MutationEffect::Records(change.message))
                     }
                     Reply::TodoChange { change } => {
-                        if let Some(undo) = todo_undo(&change) {
+                        let (effect, scheduled) = todo_schedule_outcome(effect, &change);
+                        if let Some(undo) = scheduled.or_else(|| todo_undo(&change)) {
                             capture_undo(undo);
                         }
                         if change.changed.is_empty() {
@@ -5316,6 +5317,27 @@ pub(crate) fn todo_undo(change: &mxr_sdk::types::TodoChangeData) -> Option<app::
         count: u32::try_from(change.changed.len()).unwrap_or(u32::MAX),
         applied_at: std::time::Instant::now(),
     })
+}
+
+pub(crate) fn todo_schedule_outcome(
+    effect: app::MutationEffect,
+    change: &mxr_sdk::types::TodoChangeData,
+) -> (app::MutationEffect, Option<app::PendingUndo>) {
+    let app::MutationEffect::TodoScheduled {
+        todo_id,
+        previous,
+        status,
+    } = effect
+    else {
+        return (effect, None);
+    };
+    let undo = (!change.dry_run && !change.changed.is_empty()).then(|| app::PendingUndo {
+        action: app::UndoAction::TodoSchedule { todo_id, previous },
+        verb_past: status.clone(),
+        count: 1,
+        applied_at: std::time::Instant::now(),
+    });
+    (app::MutationEffect::Todo(status), undo)
 }
 
 fn spawn_reading_fetches(app: &mut App, bg: &Mxr, result_tx: &mpsc::UnboundedSender<AsyncResult>) {

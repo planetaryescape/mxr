@@ -1005,6 +1005,7 @@ pub(crate) mod tests {
             source_message_id: Some(MessageId::new()),
             source_date: None,
             source_filed_at: None,
+            source_subject: None,
             unread: None,
             seen_revision: None,
             surfaced_at: None,

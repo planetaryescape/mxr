@@ -57636,6 +57636,12 @@
               }
             ]
           },
+          "source_subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "state": {
             "$ref": "#/components/schemas/TodoStateData"
           },

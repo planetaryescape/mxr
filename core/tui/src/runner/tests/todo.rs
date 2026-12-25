@@ -339,6 +339,79 @@ fn not_now_schedules_a_typed_time_as_previewed() {
     ));
 }
 
+fn scheduled_change(app: &App) -> TodoChangeData {
+    TodoChangeData {
+        dry_run: false,
+        action: "schedule".into(),
+        summary: "Scheduled 1 to-do".into(),
+        changed: vec![app.selected_todo().unwrap().clone()],
+        unchanged: vec![],
+        correction_undo: None,
+    }
+}
+
+#[test]
+fn one_key_puts_a_to_do_off_and_u_puts_its_date_back() {
+    use crate::app::SnoozePreset;
+    let before = chrono::Utc::now() - chrono::Duration::days(1);
+    for (key, preset) in [
+        ('v', SnoozePreset::Tonight),
+        ('m', SnoozePreset::TomorrowMorning),
+        ('d', SnoozePreset::InThreeDays),
+        ('w', SnoozePreset::NextMonday),
+    ] {
+        for previous in [None, Some(before)] {
+            let mut app = todo_app(true);
+            app.mailbox.todo_page.runway.as_mut().unwrap().now[0].scheduled_for = previous;
+            press(&mut app, KeyCode::Char(key));
+            let wanted = crate::app::resolve_snooze_preset(preset, &app.modals.snooze_config);
+            assert!(wanted > chrono::Utc::now(), "{key}");
+            assert!(
+                matches!(
+                    queued(&app).as_slice(),
+                    [Command::ScheduleTodo(ops::ScheduleTodo { todo_id, when: Some(when), dry_run: false, .. })]
+                        if todo_id == "todo_1" && *when == wanted.to_rfc3339()
+                ),
+                "{key}: {:?}",
+                queued(&app)
+            );
+            assert!(!app.modals.snooze_panel.visible, "{key} asks nothing");
+
+            let effect = app.pending_mutation_queue[0].effect.clone();
+            let (effect, undo) =
+                crate::runner::todo_schedule_outcome(effect, &scheduled_change(&app));
+            let MutationEffect::Todo(status) = effect else {
+                panic!("a finished schedule refreshes the runway");
+            };
+            assert_eq!(
+                status,
+                format!(
+                    "Scheduled for {}",
+                    wanted
+                        .with_timezone(&chrono::Local)
+                        .format("%a %-d %b, %H:%M")
+                )
+            );
+            app.set_pending_undo(undo.expect("a schedule offers Undo"));
+            press(&mut app, KeyCode::Char('u'));
+            assert!(matches!(
+                queued(&app).last(),
+                Some(Command::ScheduleTodo(ops::ScheduleTodo { todo_id, when, .. }))
+                    if todo_id == "todo_1" && *when == previous.map(|at| at.to_rfc3339())
+            ));
+        }
+    }
+}
+
+#[test]
+fn motion_keys_never_change_a_to_do() {
+    let mut app = todo_app(true);
+    for key in ['j', 'k', 'h', 'l'] {
+        press(&mut app, KeyCode::Char(key));
+        assert!(queued(&app).is_empty(), "{key}");
+    }
+}
+
 #[test]
 fn comma_edits_a_field_and_refuses_a_line_without_equals() {
     let mut app = todo_app(true);

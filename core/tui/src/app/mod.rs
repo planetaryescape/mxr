@@ -160,6 +160,11 @@ pub enum MutationEffect {
     RefreshPlaces(String),
     SenderMoved(String),
     Todo(String),
+    TodoScheduled {
+        todo_id: String,
+        previous: Option<chrono::DateTime<chrono::Utc>>,
+        status: String,
+    },
     Records(String),
     ModeDone(String),
     Messages(String),
@@ -204,6 +209,10 @@ pub enum UndoAction {
     /// To-dos ticked off or dismissed: put them back on the runway
     /// (`SetTodoState` undo).
     Todos(Vec<String>),
+    TodoSchedule {
+        todo_id: String,
+        previous: Option<chrono::DateTime<chrono::Utc>>,
+    },
     TodoCorrection {
         todo_id: String,
         correction_id: String,
@@ -241,6 +250,9 @@ pub struct PendingUndo {
 
 impl PendingUndo {
     fn toast_label(&self) -> String {
+        if matches!(&self.action, UndoAction::TodoSchedule { .. }) {
+            return self.verb_past.clone();
+        }
         if matches!(&self.action, UndoAction::Todos(_)) {
             return match self.verb_past.as_str() {
                 "Ticked off" => format!(
@@ -260,6 +272,9 @@ impl PendingUndo {
     }
 
     pub(crate) fn undoing_label(&self) -> String {
+        if matches!(&self.action, UndoAction::TodoSchedule { .. }) {
+            return "Putting the date back...".into();
+        }
         if matches!(&self.action, UndoAction::Todos(_)) {
             return format!(
                 "Undoing {} {}...",
@@ -1495,12 +1510,13 @@ fn strip_trailing_path_parenthetical(reason: &str) -> &str {
     reason
 }
 
-pub fn snooze_presets() -> [SnoozePreset; 4] {
+pub fn snooze_presets() -> [SnoozePreset; 5] {
     [
         SnoozePreset::TomorrowMorning,
         SnoozePreset::Tonight,
         SnoozePreset::Weekend,
         SnoozePreset::NextMonday,
+        SnoozePreset::InThreeDays,
     ]
 }
 

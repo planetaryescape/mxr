@@ -17,6 +17,47 @@ fn the_shipped_definition_is_sound() {
 }
 
 #[test]
+fn todos_borrows_exactly_four_mail_letters_and_motion_keys_never_act_there() {
+    let keymap = defaults();
+    let borrowed = [
+        ("v", "todo.later-evening"),
+        ("m", "todo.later-tomorrow"),
+        ("d", "todo.later-days"),
+        ("w", "todo.later-week"),
+    ];
+    let todo: BTreeMap<String, String> = keymap
+        .web_bindings()
+        .into_iter()
+        .filter(|binding| binding.scope == "todo")
+        .map(|binding| (binding.chord, binding.id))
+        .collect();
+    for (key, id) in borrowed {
+        assert_eq!(todo.get(key).map(String::as_str), Some(id));
+        for (context, keys) in keymap.tui_keymap() {
+            let later = keys
+                .get(key)
+                .is_some_and(|name| name.starts_with("TodoLater"));
+            assert_eq!(later, context == "todo", "{context} `{key}`");
+        }
+        let action = keymap.actions.iter().find(|a| a.id == id).unwrap();
+        assert!(action.note.is_some(), "{id} says why it may take `{key}`");
+    }
+    let later = keymap
+        .actions
+        .iter()
+        .filter(|action| action.id.starts_with("todo.later-"))
+        .count();
+    assert_eq!(later, borrowed.len());
+    for key in ["j", "k", "h", "l"] {
+        let id = todo.get(key).map(String::as_str);
+        assert!(
+            matches!(id, None | Some("todo.down" | "todo.up" | "list.sidebar")),
+            "`{key}` runs {id:?}"
+        );
+    }
+}
+
+#[test]
 fn the_clients_use_the_same_keys() {
     let differences = defaults().client_differences();
     assert!(

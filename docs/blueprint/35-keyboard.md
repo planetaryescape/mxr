@@ -314,7 +314,7 @@ A key that completes no binding cancels the prefix and says so ("`g z` is not a 
 Retired keys are listed with the action they moved to.
 
 The crate's tests are the lint. They fail on:
-- a key bound to two verbs within mail and mode contexts, except To do's `v`, `m`, `d` and `w`: a test holds that list to exactly these four, in `todo` alone, each with a `note` that gives the reason;
+- a key bound to two verbs within mail and mode contexts, except To do's `v`, `m`, `d` and `w`: a test holds that list to exactly these four, in `todo` alone, each with a `why` that gives the reason;
 - a reserved key bound below global;
 - a prefix that is also a key on its own;
 - a capital outside rule 4's four groups;

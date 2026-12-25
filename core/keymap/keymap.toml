@@ -10,7 +10,8 @@
 # (core/tui/src/input.rs): g + a lowercase letter for mail places and modes,
 # g + a capital for tools (blueprint 35, D166).
 # Web-only destinations use letters the TUI leaves free, and every deliberate
-# difference carries a `note` that help displays.
+# difference carries a `why`, which stays in this file. A `note` is for the reader: help
+# and Settings show it.
 [[action]]
 id = "shell.command-palette"
 label = "Command palette"
@@ -20,7 +21,7 @@ scopes = ["global"]
 keys = ["Mod+k", ":"]
 mac_keys = ["Ctrl+p"]
 hide_in_palette = true
-note = "Ctrl+P works on macOS only, where it is not the browser's Print; the TUI's Mod+K is Ctrl+k"
+note = "Ctrl+P works on a Mac only. Elsewhere it is the browser's Print."
 
 [[action.tui]]
 name = "OpenCommandPalette"
@@ -75,7 +76,7 @@ description = "Reverse the last archive, trash, move, label change or send (abou
 group = "Mail"
 scopes = ["global"]
 keys = ["u", "z"]
-note = "z also undoes, for Gmail muscle memory"
+note = "z also undoes, as in Gmail"
 
 [[action.tui]]
 name = "UndoLastMutation"
@@ -150,7 +151,7 @@ description = "Threads where you wrote last and are waiting on a reply"
 group = "Triage"
 scopes = ["global"]
 keys = ["g w"]
-note = "Waiting on lives in Messages in the TUI, so g w opens that"
+why = "Waiting on lives in Messages in the TUI, so g w opens that"
 
 [[action.tui]]
 name = "OpenMessages"
@@ -204,7 +205,7 @@ label = "Go to Drafts"
 group = "Navigate"
 scopes = ["global"]
 keys = ["g d"]
-note = "One page here; in the TUI g d is the Drafts mailbox, and its local drafts are in the palette"
+why = "One page here; in the TUI g d is the Drafts mailbox, and its local drafts are in the palette"
 
 [[action.tui]]
 name = "GoToDrafts"
@@ -278,7 +279,7 @@ label = "Settings"
 group = "Settings"
 scopes = ["global"]
 keys = ["g C"]
-note = "The TUI opens its Accounts screen, where its settings live; Edit config is in its palette"
+why = "The TUI opens its Accounts screen, where its settings live; Edit config is in its palette"
 
 [[action.tui]]
 name = "OpenTab4"
@@ -723,7 +724,7 @@ clients = ["web"]
 
 [[action]]
 id = "compose.refresh"
-label = "Refresh from daemon"
+label = "Load the saved draft again"
 group = "Compose"
 scopes = ["compose"]
 keys = ["Mod+Shift+r"]
@@ -823,7 +824,7 @@ label = "Mark read and archive"
 group = "Mail"
 scopes = ["list", "reader"]
 keys = ["m"]
-note = "Same as the TUI; read/unread are I and U"
+note = "I marks as read and U marks as unread"
 
 [[action.tui]]
 name = "MarkReadAndArchive"
@@ -1566,7 +1567,8 @@ scopes = ["list"]
 keys = ["Mod+a"]
 hide_in_palette = true
 clients = ["web"]
-note = "Only in the mail list: in the reader and the sidebar ⌘A / Ctrl+A stays the browser's select-all, and a terminal can't send Ctrl+A"
+note = "Works in the mail list only. In an email it selects the text."
+why = "In the reader and the sidebar ⌘A / Ctrl+A stays the browser's select-all, and a terminal can't send Ctrl+A"
 
 [[action]]
 id = "list.select-none"
@@ -1641,7 +1643,7 @@ group = "Search"
 scopes = ["list", "reader", "sidebar"]
 keys = ["g f"]
 mac_keys = ["Ctrl+f"]
-note = "Ctrl+F works on macOS only, where it is not the browser's Find"
+note = "Ctrl+F works on a Mac only. Elsewhere it is the browser's Find."
 
 [[action.tui]]
 name = "OpenMailboxFilter"
@@ -1881,7 +1883,7 @@ contexts = ["reader"]
 id = "reader.view-reader"
 label = "Reader view, or back to plain"
 short_label = "Reader view"
-description = "Cleaned text with quotes folded; press again for plain text, as in the TUI"
+description = "Cleaned text with quotes folded; press again for plain text"
 group = "View"
 scopes = ["reader", "list"]
 keys = ["R"]
@@ -1895,7 +1897,7 @@ contexts = ["list", "reader", "search", "search-preview"]
 [[action]]
 id = "reader.view-html"
 label = "Formatted (HTML) view, or back to plain"
-description = "Press again for plain text, as in the TUI"
+description = "Press again for plain text"
 group = "View"
 scopes = ["reader"]
 keys = ["H"]
@@ -1958,7 +1960,7 @@ label = "Raw headers"
 group = "View"
 scopes = ["reader"]
 palette_only = true
-note = "CLI `mxr cat --view headers`; not in the TUI"
+why = "CLI `mxr cat --view headers`; not in the TUI"
 
 [[action]]
 id = "reader.open-original"
@@ -2253,7 +2255,8 @@ short_label = "Do it"
 group = "Triage"
 scopes = ["todo"]
 keys = ["Enter"]
-note = "The TUI opens the source email; the web opens it or a reply for a promise. Links stay in the email."
+note = "Links stay in the email"
+why = "The TUI opens the source email; the web opens it, or a reply for a promise"
 
 [[action.tui]]
 name = "TodoPrimary"
@@ -2294,7 +2297,8 @@ short_label = "This evening"
 group = "Triage"
 scopes = ["todo"]
 keys = ["v"]
-note = "`v` is Move to label in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
+note = "In mail, v is Move to label"
+why = "`v` is Move to label in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
 
 [[action.tui]]
 name = "TodoLater(Tonight)"
@@ -2308,7 +2312,8 @@ short_label = "Tomorrow"
 group = "Triage"
 scopes = ["todo"]
 keys = ["m"]
-note = "`m` is Mark read and archive in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
+note = "In mail, m is Mark read and archive"
+why = "`m` is Mark read and archive in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
 
 [[action.tui]]
 name = "TodoLater(TomorrowMorning)"
@@ -2322,7 +2327,8 @@ short_label = "In 3 days"
 group = "Triage"
 scopes = ["todo"]
 keys = ["d"]
-note = "`d` is Draft in your voice in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
+note = "In mail, d is Draft in your voice"
+why = "`d` is Draft in your voice in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
 
 [[action.tui]]
 name = "TodoLater(InThreeDays)"
@@ -2336,7 +2342,8 @@ short_label = "Next week"
 group = "Triage"
 scopes = ["todo"]
 keys = ["w"]
-note = "`w` is Wake in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
+note = "In mail, w is Wake"
+why = "`w` is Wake in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1)."
 
 [[action.tui]]
 name = "TodoLater(NextMonday)"
@@ -2377,7 +2384,7 @@ label = "Review what might need you"
 group = "Triage"
 clients = ["tui"]
 palette_only = true
-note = "The web app lists these under the runway, with no key"
+why = "The web app lists these under the runway, with no key"
 
 [[action.tui]]
 name = "TodoMightNeedYou"
@@ -2522,7 +2529,7 @@ short_label = "Let go of all"
 group = "Triage"
 scopes = ["catchup"]
 keys = ["E"]
-note = "Previews the daemon's dry run first; undo afterwards"
+note = "Shows what will change first. You can undo it."
 
 [[action.tui]]
 name = "CatchupLetGoAll"
@@ -2798,7 +2805,7 @@ short_label = "Filter"
 group = "Triage"
 scopes = ["archive"]
 keys = ["g f"]
-note = "The TUI steps to the next kind; the web's filters also take issuer, year, amount, PDF and checked"
+why = "The TUI steps to the next kind; the web's filters also take issuer, year, amount, PDF and checked"
 
 # The TUI steps through the kinds; the web opens every filter at once.
 [[action.tui]]
@@ -2905,7 +2912,7 @@ short_label = "Unsubscribe"
 group = "Read"
 scopes = ["reading"]
 keys = ["D"]
-note = "Shows the evidence and the method first; nothing is sent until you confirm"
+note = "Shows how it will unsubscribe first. Nothing is sent until you confirm."
 
 [[action.tui]]
 name = "ReadingUnsubscribe"
@@ -2932,7 +2939,7 @@ short_label = "Let go of all"
 group = "Read"
 scopes = ["reading"]
 keys = ["E"]
-note = "Previews the daemon's dry run first; undo afterwards"
+note = "Shows what will change first. You can undo it."
 
 [[action.tui]]
 name = "ReadingLetGoAll"
@@ -3278,7 +3285,7 @@ short_label = "Let go of digest"
 group = "Triage"
 scopes = ["now"]
 keys = ["E"]
-note = "Previews the daemon's dry run first; undo afterwards"
+note = "Shows what will change first. You can undo it."
 
 [[action.tui]]
 name = "NowLetGoDigest"
@@ -3404,7 +3411,7 @@ short_label = "Got it"
 group = "Triage"
 scopes = ["messages"]
 keys = ["."]
-note = "Shows the exact text and counts down; u cancels before it sends"
+note = "Shows the exact text and counts down. u cancels before it sends."
 
 [[action.tui]]
 name = "MessagesAck"
@@ -3544,7 +3551,7 @@ group = "View"
 scopes = ["messages-filters"]
 clients = ["web", "tui"]
 keys = ["f"]
-note = "Needs attention, All conversations, Your turn, Waiting on them; keeps Unread and Later than usual"
+note = "Goes through Needs attention, All conversations, Your turn and Waiting on them"
 
 [[action.tui]]
 name = "MessagesCycleFilter"
@@ -3561,7 +3568,7 @@ group = "View"
 scopes = ["messages"]
 keys = ["g f"]
 mac_keys = ["Ctrl+f"]
-note = "Ctrl+F works on macOS only, where it is not the browser's Find"
+note = "Ctrl+F works on a Mac only. Elsewhere it is the browser's Find."
 
 [[action.tui]]
 name = "MessagesFilter"
@@ -3667,7 +3674,7 @@ short_label = "Let go of digest"
 group = "Triage"
 scopes = ["updates"]
 keys = ["E"]
-note = "Previews the daemon's dry run first; undo afterwards"
+note = "Shows what will change first. You can undo it."
 
 [[action.tui]]
 name = "UpdatesLetGoAll"
@@ -3789,7 +3796,7 @@ short_label = "Sweep sender"
 group = "Triage"
 scopes = ["updates"]
 palette_only = true
-note = "Previews the daemon's dry run first; undo afterwards"
+note = "Shows what will change first. You can undo it."
 
 [[action.tui]]
 name = "UpdatesSweep"
@@ -3923,7 +3930,7 @@ short_label = "Open"
 group = "Move"
 scopes = ["tool"]
 keys = ["Enter", "o"]
-note = "Not on Invites, whose rows answer the invite with their own buttons"
+note = "Not in Invites, where each row has its own answer buttons"
 hide_in_palette = true
 clients = ["web"]
 
@@ -4042,7 +4049,8 @@ description = "Talk to your mail: ask questions, or have it sort and tidy with y
 group = "View"
 scopes = ["global"]
 keys = ["@", "Mod+."]
-note = "Mod+. also works from a text field; terminals don't pass it through"
+note = "The second shortcut also works while you type"
+why = "Mod+. also works from a text field; terminals don't pass it through"
 
 [[action.tui]]
 name = "ToggleAssistant"
@@ -4066,7 +4074,7 @@ id = "tui.pattern-select-thread"
 label = "Pattern select thread"
 group = "TUI"
 clients = ["tui"]
-note = "The web lists conversations, not their messages, so it has no thread pattern"
+why = "The web lists conversations, not their messages, so it has no thread pattern"
 
 [[action.tui]]
 name = "PatternSelect(Thread)"
@@ -4078,7 +4086,7 @@ id = "tui.switch-pane"
 label = "Switch pane"
 group = "TUI"
 clients = ["tui"]
-note = "A browser keeps Tab for focus order; h and l move between panes in both clients"
+why = "A browser keeps Tab for focus order; h and l move between panes in both clients"
 
 [[action.tui]]
 name = "SwitchPane"
@@ -4090,7 +4098,7 @@ id = "tui.quit-view"
 label = "Quit view"
 group = "TUI"
 clients = ["tui"]
-note = "q closes the innermost layer and quits at the TUI's root; a browser tab has nothing to quit"
+why = "q closes the innermost layer and quits at the TUI's root; a browser tab has nothing to quit"
 
 [[action.tui]]
 name = "QuitView"
@@ -4126,7 +4134,7 @@ id = "tui.open-saved-search-form-new"
 label = "New saved search"
 group = "TUI"
 clients = ["tui"]
-note = "c makes what a place holds: a saved search from the TUI sidebar; the web saves searches from the Search page, so its c composes"
+why = "c makes what a place holds: a saved search from the TUI sidebar; the web saves searches from the Search page, so its c composes"
 
 [[action.tui]]
 name = "OpenSavedSearchFormNew"
@@ -4138,7 +4146,7 @@ id = "tui.close-screener-modal"
 label = "Close screener modal"
 group = "TUI"
 clients = ["tui"]
-note = "The TUI's screener is a modal; the web's is a page"
+why = "The TUI's screener is a modal; the web's is a page"
 
 [[action.tui]]
 name = "CloseScreenerModal"
@@ -4150,7 +4158,7 @@ id = "tui.records-open-card"
 label = "Records open card"
 group = "TUI"
 clients = ["tui"]
-note = "The web shows the card beside the ledger; the TUI opens it to the right"
+why = "The web shows the card beside the ledger; the TUI opens it to the right"
 
 [[action.tui]]
 name = "RecordsOpenCard"
@@ -6143,7 +6151,7 @@ label = "Command palette"
 group = "Navigate"
 clients = ["tui"]
 hide_in_palette = true
-note = "The web's assistant history is a list in the page, so its palette key works as it does everywhere"
+why = "The web's assistant history is a list in the page, so its palette key works as it does everywhere"
 
 [[action.tui]]
 name = "OpenCommandPalette"
@@ -6437,7 +6445,7 @@ label = "Next question"
 group = "Assistant"
 clients = ["tui"]
 hide_in_palette = true
-note = "A browser keeps Tab for focus order; the web's number keys answer the first question not yet answered"
+why = "A browser keeps Tab for focus order; the web's number keys answer the first question not yet answered"
 
 [[action.tui]]
 name = "inline:next_question"
@@ -6450,7 +6458,7 @@ label = "Previous question"
 group = "Assistant"
 clients = ["tui"]
 hide_in_palette = true
-note = "A browser keeps Tab for focus order; the web's number keys answer the first question not yet answered"
+why = "A browser keeps Tab for focus order; the web's number keys answer the first question not yet answered"
 
 [[action.tui]]
 name = "inline:previous_question"
@@ -6684,14 +6692,14 @@ group = "Navigate"
 scopes = ["popover"]
 keys = ["Escape"]
 clients = ["web"]
-note = "The TUI has no popovers: its panels are overlays or panes, which close with Esc or q"
+why = "The TUI has no popovers: its panels are overlays or panes, which close with Esc or q"
 
 [[action]]
 id = "overlay.back"
 label = "Back"
 group = "Navigate"
 clients = ["tui"]
-note = "The web's time field sits in the picker itself, so there is no step to go back from"
+why = "The web's time field sits in the picker itself, so there is no step to go back from"
 [[action.tui]]
 name = "inline:back"
 keys = ["Escape"]
@@ -6782,7 +6790,7 @@ id = "tui.overlay.down-letter"
 label = "Move down"
 group = "Navigate"
 clients = ["tui"]
-note = "The web's Not-now picker types a time as soon as you type, so j there is a letter; the TUI types it in its Custom row"
+why = "The web's Not-now picker types a time as soon as you type, so j there is a letter; the TUI types it in its Custom row"
 [[action.tui]]
 name = "inline:down"
 keys = ["j"]
@@ -6793,7 +6801,7 @@ id = "tui.overlay.up-letter"
 label = "Move up"
 group = "Navigate"
 clients = ["tui"]
-note = "The web's Not-now picker types a time as soon as you type, so k there is a letter; the TUI types it in its Custom row"
+why = "The web's Not-now picker types a time as soon as you type, so k there is a letter; the TUI types it in its Custom row"
 [[action.tui]]
 name = "inline:up"
 keys = ["k"]
@@ -6804,7 +6812,7 @@ id = "overlay.page-down"
 label = "Page down"
 group = "Navigate"
 clients = ["tui"]
-note = "The web's dialogs scroll with the browser's own keys"
+why = "The web's dialogs scroll with the browser's own keys"
 [[action.tui]]
 name = "inline:page_down"
 keys = ["Ctrl+d"]
@@ -6823,7 +6831,7 @@ id = "overlay.page-up"
 label = "Page up"
 group = "Navigate"
 clients = ["tui"]
-note = "The web's dialogs scroll with the browser's own keys"
+why = "The web's dialogs scroll with the browser's own keys"
 [[action.tui]]
 name = "inline:page_up"
 keys = ["Ctrl+u"]
@@ -6926,7 +6934,7 @@ id = "tui.confirm.switch"
 label = "Light the other option"
 group = "Navigate"
 clients = ["tui"]
-note = "The web's two buttons move with Tab, as a browser's do"
+why = "The web's two buttons move with Tab, as a browser's do"
 [[action.tui]]
 name = "inline:switch"
 keys = ["j", "k", "h", "l", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]
@@ -6937,7 +6945,7 @@ id = "overlay.other-reading"
 label = "Use the other reading of the time"
 group = "Navigate"
 clients = ["tui"]
-note = "The web lists every reading of the time under its field to click"
+why = "The web lists every reading of the time under its field to click"
 [[action.tui]]
 name = "inline:other_reading"
 keys = ["Tab"]
@@ -6959,7 +6967,7 @@ id = "tui.help.next-place"
 label = "Show the next place's keys first"
 group = "Navigate"
 clients = ["tui"]
-note = "The web's help lists every place at once"
+why = "The web's help lists every place at once"
 [[action.tui]]
 name = "inline:next_place"
 keys = ["Tab"]
@@ -7321,7 +7329,7 @@ group = "Mail"
 clients = ["web"]
 scopes = ["label-picker"]
 keys = ["Mod+Enter"]
-note = "The web's label picker ticks several labels with Enter, then applies them; the TUI's picks one"
+why = "The web's label picker ticks several labels with Enter, then applies them; the TUI's picks one"
 
 [[action]]
 id = "send-confirm.override"
@@ -7341,7 +7349,7 @@ group = "Search"
 clients = ["web"]
 scopes = ["search-palette"]
 keys = ["ArrowDown", "Ctrl+j"]
-note = "The TUI searches on its Search screen"
+why = "The TUI searches on its Search screen"
 
 [[action]]
 id = "search-palette.up"
@@ -7350,7 +7358,7 @@ group = "Search"
 clients = ["web"]
 scopes = ["search-palette"]
 keys = ["ArrowUp", "Ctrl+k"]
-note = "The TUI searches on its Search screen"
+why = "The TUI searches on its Search screen"
 
 [[action]]
 id = "search-palette.open"
@@ -7359,7 +7367,7 @@ group = "Search"
 clients = ["web"]
 scopes = ["search-palette"]
 keys = ["Enter"]
-note = "The TUI searches on its Search screen"
+why = "The TUI searches on its Search screen"
 
 [[action]]
 id = "search-palette.all"
@@ -7369,14 +7377,14 @@ clients = ["web"]
 scopes = ["search-palette"]
 keys = ["Mod+Enter"]
 mac_keys = ["Ctrl+Enter"]
-note = "The TUI searches on its Search screen"
+why = "The TUI searches on its Search screen"
 
 [[action]]
 id = "send-review.send"
 label = "Send"
 group = "Compose"
 clients = ["tui"]
-note = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
+why = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
 [[action.tui]]
 name = "inline:send"
 keys = ["s"]
@@ -7387,7 +7395,7 @@ id = "send-review.later"
 label = "Send later"
 group = "Compose"
 clients = ["tui"]
-note = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
+why = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
 [[action.tui]]
 name = "inline:send_later"
 keys = ["a"]
@@ -7398,7 +7406,7 @@ id = "send-review.remind"
 label = "Send, and remind me if nobody replies"
 group = "Compose"
 clients = ["tui"]
-note = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
+why = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
 [[action.tui]]
 name = "inline:remind"
 keys = ["n"]
@@ -7409,7 +7417,7 @@ id = "send-review.save"
 label = "Save as a draft on the server"
 group = "Compose"
 clients = ["tui"]
-note = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
+why = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
 [[action.tui]]
 name = "inline:save"
 keys = ["d"]
@@ -7421,7 +7429,7 @@ label = "Edit again"
 description = "Esc goes back to the draft too; it never throws it away."
 group = "Compose"
 clients = ["tui"]
-note = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
+why = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
 [[action.tui]]
 name = "inline:edit"
 keys = ["e", "Escape"]
@@ -7432,7 +7440,7 @@ id = "send-review.refine"
 label = "Refine with the assistant"
 group = "Compose"
 clients = ["tui"]
-note = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
+why = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
 [[action.tui]]
 name = "RefinePendingDraft"
 keys = ["r"]
@@ -7443,7 +7451,7 @@ id = "send-review.discard"
 label = "Discard draft"
 group = "Compose"
 clients = ["tui"]
-note = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
+why = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
 [[action.tui]]
 name = "inline:discard"
 keys = ["#"]
@@ -7454,7 +7462,7 @@ id = "send-review.add-cc"
 label = "Add the suggested person to Cc"
 group = "Compose"
 clients = ["tui"]
-note = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
+why = "The TUI composes in $EDITOR and reviews every draft when the editor closes; the web composer sends from the page"
 [[action.tui]]
 name = "inline:add_cc"
 keys = ["c"]
@@ -7465,7 +7473,7 @@ id = "welcome.start"
 label = "Start setting up"
 group = "Accounts"
 clients = ["tui"]
-note = "The web app's first run is a page"
+why = "The web app's first run is a page"
 [[action.tui]]
 name = "inline:start"
 keys = ["Enter", "Space"]
@@ -7476,7 +7484,7 @@ id = "welcome.demo"
 label = "Try the demo"
 group = "Accounts"
 clients = ["tui"]
-note = "The web app's first run is a page"
+why = "The web app's first run is a page"
 [[action.tui]]
 name = "inline:demo"
 keys = ["d"]
@@ -7487,7 +7495,7 @@ id = "welcome.gmail"
 label = "Add Gmail"
 group = "Accounts"
 clients = ["tui"]
-note = "The web app's first run is a page"
+why = "The web app's first run is a page"
 [[action.tui]]
 name = "inline:gmail"
 keys = ["g"]
@@ -7498,7 +7506,7 @@ id = "welcome.imap"
 label = "Add IMAP and SMTP"
 group = "Accounts"
 clients = ["tui"]
-note = "The web app's first run is a page"
+why = "The web app's first run is a page"
 [[action.tui]]
 name = "inline:imap"
 keys = ["i"]
@@ -7509,7 +7517,7 @@ id = "welcome.dismiss"
 label = "Not now"
 group = "Accounts"
 clients = ["tui"]
-note = "The web app's first run is a page"
+why = "The web app's first run is a page"
 [[action.tui]]
 name = "inline:dismiss"
 keys = ["Escape"]
@@ -7520,7 +7528,7 @@ id = "welcome.quit"
 label = "Quit"
 group = "Navigate"
 clients = ["tui"]
-note = "The web app's first run is a page"
+why = "The web app's first run is a page"
 [[action.tui]]
 name = "QuitView"
 keys = ["q"]
@@ -7531,7 +7539,7 @@ id = "sender-profile.overview"
 label = "Overview"
 group = "View"
 clients = ["tui"]
-note = "The web shows a sender on the person page"
+why = "The web shows a sender on the person page"
 [[action.tui]]
 name = "inline:overview"
 keys = ["1"]
@@ -7542,7 +7550,7 @@ id = "sender-profile.relationship"
 label = "Relationship"
 group = "View"
 clients = ["tui"]
-note = "The web shows a sender on the person page"
+why = "The web shows a sender on the person page"
 [[action.tui]]
 name = "inline:relationship"
 keys = ["2"]
@@ -7553,7 +7561,7 @@ id = "sender-profile.messages"
 label = "Their emails"
 group = "View"
 clients = ["tui"]
-note = "The web shows a sender on the person page"
+why = "The web shows a sender on the person page"
 [[action.tui]]
 name = "inline:messages"
 keys = ["3"]
@@ -7564,7 +7572,7 @@ id = "sender-profile.open"
 label = "Open the email"
 group = "Read"
 clients = ["tui"]
-note = "The web shows a sender on the person page"
+why = "The web shows a sender on the person page"
 [[action.tui]]
 name = "OpenSenderProfileMessage"
 keys = ["Enter", "o"]
@@ -7575,7 +7583,7 @@ id = "sender-profile.whois"
 label = "Who is this?"
 group = "Read"
 clients = ["tui"]
-note = "The web shows a sender on the person page"
+why = "The web shows a sender on the person page"
 [[action.tui]]
 name = "OpenWhoisOnFocusedSender"
 keys = ["W"]
@@ -7586,7 +7594,7 @@ id = "reply-queue.reply"
 label = "Reply"
 group = "Mail"
 clients = ["tui"]
-note = "The web's reply queue is the Focus page"
+why = "The web's reply queue is the Focus page"
 [[action.tui]]
 name = "ReplyQueueModalReply"
 keys = ["Enter", "r"]
@@ -7597,7 +7605,7 @@ id = "reply-queue.focus"
 label = "Focus and reply, one at a time"
 group = "Mail"
 clients = ["tui"]
-note = "The web's reply queue is the Focus page"
+why = "The web's reply queue is the Focus page"
 [[action.tui]]
 name = "ReplyQueueModalFocus"
 keys = ["F"]
@@ -7608,7 +7616,7 @@ id = "drafts.edit"
 label = "Edit the draft"
 group = "Compose"
 clients = ["tui"]
-note = "The web's drafts are a page"
+why = "The web's drafts are a page"
 [[action.tui]]
 name = "StoredDraftsModalEdit"
 keys = ["Enter"]
@@ -7619,7 +7627,7 @@ id = "drafts.delete"
 label = "Delete the draft"
 group = "Compose"
 clients = ["tui"]
-note = "The web's drafts are a page"
+why = "The web's drafts are a page"
 [[action.tui]]
 name = "StoredDraftsModalPreviewDelete"
 keys = ["#"]
@@ -7630,7 +7638,7 @@ id = "drafts.cancel-schedule"
 label = "Cancel the scheduled send"
 group = "Compose"
 clients = ["tui"]
-note = "The web's drafts are a page"
+why = "The web's drafts are a page"
 [[action.tui]]
 name = "StoredDraftsModalPreviewCancelSchedule"
 keys = ["c"]
@@ -7641,7 +7649,7 @@ id = "drafts.push"
 label = "Sync the draft to the server"
 group = "Compose"
 clients = ["tui"]
-note = "The web's drafts are a page"
+why = "The web's drafts are a page"
 [[action.tui]]
 name = "StoredDraftsModalPreviewPush"
 keys = ["p"]
@@ -7652,7 +7660,7 @@ id = "compose-picker.next"
 label = "Next field: the subject"
 group = "Compose"
 clients = ["tui"]
-note = "The web composer has its own fields"
+why = "The web composer has its own fields"
 [[action.tui]]
 name = "inline:next"
 keys = ["Enter"]
@@ -7663,7 +7671,7 @@ id = "compose-picker.add"
 label = "Add the highlighted person"
 group = "Compose"
 clients = ["tui"]
-note = "The web composer has its own fields"
+why = "The web composer has its own fields"
 [[action.tui]]
 name = "inline:add"
 keys = ["Tab"]
@@ -7674,7 +7682,7 @@ id = "attachments.open"
 label = "Open the attachment"
 group = "Read"
 clients = ["tui"]
-note = "The web reader lists attachments in the email"
+why = "The web reader lists attachments in the email"
 [[action.tui]]
 name = "inline:open"
 keys = ["Enter", "o"]
@@ -7685,7 +7693,7 @@ id = "attachments.save"
 label = "Save it somewhere"
 group = "Read"
 clients = ["tui"]
-note = "The web reader lists attachments in the email"
+why = "The web reader lists attachments in the email"
 [[action.tui]]
 name = "inline:save"
 keys = ["d"]
@@ -7696,7 +7704,7 @@ id = "save-attachment.preset"
 label = "Downloads, Desktop or here"
 group = "Read"
 clients = ["tui"]
-note = "The browser saves downloads itself"
+why = "The browser saves downloads itself"
 [[action.tui]]
 name = "inline:preset"
 keys = ["1", "2", "3"]
@@ -7707,7 +7715,7 @@ id = "export.format-down"
 label = "Move down"
 group = "Navigate"
 clients = ["tui"]
-note = "The web exports from the palette straight to a file"
+why = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:down"
 keys = ["j", "ArrowDown"]
@@ -7718,7 +7726,7 @@ id = "export.format-up"
 label = "Move up"
 group = "Navigate"
 clients = ["tui"]
-note = "The web exports from the palette straight to a file"
+why = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:up"
 keys = ["k", "ArrowUp"]
@@ -7729,7 +7737,7 @@ id = "export.markdown"
 label = "Markdown"
 group = "Mail"
 clients = ["tui"]
-note = "The web exports from the palette straight to a file"
+why = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:format"
 keys = ["m"]
@@ -7740,7 +7748,7 @@ id = "export.json"
 label = "JSON"
 group = "Mail"
 clients = ["tui"]
-note = "The web exports from the palette straight to a file"
+why = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:format"
 keys = ["s"]
@@ -7751,7 +7759,7 @@ id = "export.mbox"
 label = "Mbox"
 group = "Mail"
 clients = ["tui"]
-note = "The web exports from the palette straight to a file"
+why = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:format"
 keys = ["x"]
@@ -7762,7 +7770,7 @@ id = "export.llm-context"
 label = "LLM context"
 group = "Mail"
 clients = ["tui"]
-note = "The web exports from the palette straight to a file"
+why = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:format"
 keys = ["c"]
@@ -7773,7 +7781,7 @@ id = "export.clipboard"
 label = "Copy to the clipboard"
 group = "Mail"
 clients = ["tui"]
-note = "The web exports from the palette straight to a file"
+why = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:clipboard"
 keys = ["c"]
@@ -7784,7 +7792,7 @@ id = "export.save"
 label = "Save to a file"
 group = "Mail"
 clients = ["tui"]
-note = "The web exports from the palette straight to a file"
+why = "The web exports from the palette straight to a file"
 [[action.tui]]
 name = "inline:save"
 keys = ["s"]
@@ -7795,7 +7803,7 @@ id = "filter-bar.mode"
 label = "Next search mode"
 group = "Search"
 clients = ["tui"]
-note = "The web's list filter is a field above the list"
+why = "The web's list filter is a field above the list"
 [[action.tui]]
 name = "CycleSearchMode"
 keys = ["Tab"]
@@ -7806,7 +7814,7 @@ id = "tui.form.next"
 label = "Next field"
 group = "Navigate"
 clients = ["tui"]
-note = "The web's forms are pages, where Tab moves between fields as a browser's does"
+why = "The web's forms are pages, where Tab moves between fields as a browser's does"
 [[action.tui]]
 name = "inline:next"
 keys = ["Tab"]
@@ -7817,7 +7825,7 @@ id = "tui.form.previous"
 label = "Previous field"
 group = "Navigate"
 clients = ["tui"]
-note = "The web's forms are pages, where Tab moves between fields as a browser's does"
+why = "The web's forms are pages, where Tab moves between fields as a browser's does"
 [[action.tui]]
 name = "inline:previous"
 keys = ["Shift+Tab"]
@@ -7828,7 +7836,7 @@ id = "analytics-filter.cycle"
 label = "Next or previous choice"
 group = "Analytics"
 clients = ["tui"]
-note = "The web's filters are page controls"
+why = "The web's filters are page controls"
 [[action.tui]]
 name = "inline:cycle"
 keys = ["ArrowLeft", "ArrowRight"]
@@ -7839,7 +7847,7 @@ id = "saved-search-form.mode"
 label = "Next search mode"
 group = "Search"
 clients = ["tui"]
-note = "The web's saved-search form is a page"
+why = "The web's saved-search form is a page"
 [[action.tui]]
 name = "inline:mode"
 keys = ["Space"]
@@ -7850,7 +7858,7 @@ id = "messages-filter.pick"
 label = "Pick it"
 group = "View"
 clients = ["tui"]
-note = "The web's Messages filters are a row of buttons"
+why = "The web's Messages filters are a row of buttons"
 [[action.tui]]
 name = "inline:pick"
 keys = ["Space"]
@@ -7861,7 +7869,7 @@ id = "draft-options.next"
 label = "Next field"
 group = "Compose"
 clients = ["tui"]
-note = "The web's draft options sit beside the composer"
+why = "The web's draft options sit beside the composer"
 [[action.tui]]
 name = "inline:next"
 keys = ["Tab", "ArrowUp", "ArrowDown", "j", "k"]
@@ -7872,7 +7880,7 @@ id = "draft-options.cycle"
 label = "Next or previous choice"
 group = "Compose"
 clients = ["tui"]
-note = "The web's draft options sit beside the composer"
+why = "The web's draft options sit beside the composer"
 [[action.tui]]
 name = "inline:cycle"
 keys = ["ArrowLeft", "ArrowRight", "h", "l"]
@@ -7883,7 +7891,7 @@ id = "pass-menu.file"
 label = "See what filing would make"
 group = "Mail"
 clients = ["tui"]
-note = "The web files from the Records page's own button"
+why = "The web files from the Records page's own button"
 [[action.tui]]
 name = "inline:file"
 keys = ["a"]
@@ -7894,7 +7902,7 @@ id = "promise-prompt.keep"
 label = "Yes, remind me"
 group = "Mail"
 clients = ["tui"]
-note = "The web asks about a promise on the sent email's row"
+why = "The web asks about a promise on the sent email's row"
 [[action.tui]]
 name = "inline:keep"
 keys = ["y"]
@@ -7905,7 +7913,7 @@ id = "promise-prompt.let-go"
 label = "No, let it go"
 group = "Mail"
 clients = ["tui"]
-note = "The web asks about a promise on the sent email's row"
+why = "The web asks about a promise on the sent email's row"
 [[action.tui]]
 name = "inline:let_go"
 keys = ["n", "Escape"]
@@ -7916,7 +7924,7 @@ id = "arrivals-list.next-bucket"
 label = "Next kind of arrival"
 group = "View"
 clients = ["tui"]
-note = "The web's arrivals page lists every kind at once"
+why = "The web's arrivals page lists every kind at once"
 [[action.tui]]
 name = "ArrivalsNextBucket"
 keys = ["Tab"]
@@ -7927,7 +7935,7 @@ id = "resume-draft.resume"
 label = "Resume the form"
 group = "Accounts"
 clients = ["tui"]
-note = "The web's account form keeps its fields in the page"
+why = "The web's account form keeps its fields in the page"
 [[action.tui]]
 name = "inline:resume"
 keys = ["c"]
@@ -7938,7 +7946,7 @@ id = "identity-editor.next"
 label = "Other field"
 group = "Accounts"
 clients = ["tui"]
-note = "The web edits colour and tag in the account's page"
+why = "The web edits colour and tag in the account's page"
 [[action.tui]]
 name = "inline:next"
 keys = ["Tab", "Shift+Tab", "ArrowUp", "ArrowDown"]
@@ -7949,7 +7957,7 @@ id = "identity-editor.colour"
 label = "Next or previous colour"
 group = "Accounts"
 clients = ["tui"]
-note = "The web edits colour and tag in the account's page"
+why = "The web edits colour and tag in the account's page"
 [[action.tui]]
 name = "inline:colour"
 keys = ["ArrowLeft", "ArrowRight", "Space"]
@@ -7960,7 +7968,7 @@ id = "categories.explain"
 label = "Why is this here?"
 group = "Mail"
 clients = ["tui"]
-note = "The web's Categories dialog is a filter list: letters type and Enter picks"
+why = "The web's Categories dialog is a filter list: letters type and Enter picks"
 [[action.tui]]
 name = "inline:explain"
 keys = ["w"]
@@ -7971,7 +7979,7 @@ id = "categories.filter"
 label = "Filter"
 group = "Mail"
 clients = ["tui"]
-note = "The web's Categories dialog is a filter list: letters type and Enter picks"
+why = "The web's Categories dialog is a filter list: letters type and Enter picks"
 [[action.tui]]
 name = "inline:filter"
 keys = ["/"]
@@ -7982,7 +7990,7 @@ id = "categories.create"
 label = "New category"
 group = "Mail"
 clients = ["tui"]
-note = "The web's Categories dialog is a filter list: letters type and Enter picks"
+why = "The web's Categories dialog is a filter list: letters type and Enter picks"
 [[action.tui]]
 name = "inline:create"
 keys = ["c"]
@@ -7993,7 +8001,7 @@ id = "categories.rename"
 label = "Rename"
 group = "Mail"
 clients = ["tui"]
-note = "The web's Categories dialog is a filter list: letters type and Enter picks"
+why = "The web's Categories dialog is a filter list: letters type and Enter picks"
 [[action.tui]]
 name = "inline:rename"
 keys = ["r"]
@@ -8004,7 +8012,7 @@ id = "categories.delete"
 label = "Delete the category"
 group = "Mail"
 clients = ["tui"]
-note = "The web's Categories dialog is a filter list: letters type and Enter picks"
+why = "The web's Categories dialog is a filter list: letters type and Enter picks"
 [[action.tui]]
 name = "inline:delete"
 keys = ["#"]

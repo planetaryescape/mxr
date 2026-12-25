@@ -1663,12 +1663,12 @@ Work on every page except while typing in a field or compose.
 
 | Key | Action | Note |
 |-----|--------|------|
-| `⌘K / Ctrl+K`, `:`, `Ctrl+P` | Command palette | Ctrl+P works on macOS only, where it is not the browser's Print; the TUI's Mod+K is Ctrl+k |
+| `⌘K / Ctrl+K`, `:`, `Ctrl+P` | Command palette | Ctrl+P works on a Mac only. Elsewhere it is the browser's Print. |
 | `/` | Search mail |  |
 | `?` | Keyboard help |  |
 | `c` | Compose |  |
-| `u`, `z` | Undo last action | z also undoes, for Gmail muscle memory |
-| `@`, `⌘. / Ctrl+.` | Show or hide the assistant | Mod+. also works from a text field; terminals don't pass it through |
+| `u`, `z` | Undo last action | z also undoes, as in Gmail |
+| `@`, `⌘. / Ctrl+.` | Show or hide the assistant | The second shortcut also works while you type |
 
 ### Go to
 
@@ -1681,17 +1681,17 @@ Work on every page except while typing in a field or compose.
 | `g m` | Go to Messages |  |
 | `g u` | Go to Notices |  |
 | `g e` | Go to Records |  |
-| `g w` | Waiting on | Waiting on lives in Messages in the TUI, so g w opens that |
+| `g w` | Waiting on |  |
 | `g i`, `g 0` | Go to Inbox |  |
 | `g s` | Go to Starred |  |
 | `g t` | Go to Sent |  |
-| `g d` | Go to Drafts | One page here; in the TUI g d is the Drafts mailbox, and its local drafts are in the palette |
+| `g d` | Go to Drafts |  |
 | `g a` | Go to All Mail |  |
 | `g l` | Go to label |  |
 | `g A` | Analytics |  |
 | `g Y` | Activity log |  |
 | `g L` | Daemon logs |  |
-| `g C` | Settings | The TUI opens its Accounts screen, where its settings live; Edit config is in its palette |
+| `g C` | Settings |  |
 | `g n` | Go to Snoozed |  |
 | `g #` | Go to Trash |  |
 | `g !` | Go to Spam |  |
@@ -1713,7 +1713,7 @@ In the mail list they act on the selection or the row under the cursor; in the r
 | Key | Action | Note |
 |-----|--------|------|
 | `e` | Archive |  |
-| `m` | Mark read and archive | Same as the TUI; read/unread are I and U |
+| `m` | Mark read and archive | I marks as read and U marks as unread |
 | `#`, `Delete`, `Backspace` | Move to Trash |  |
 | `!` | Mark as spam |  |
 | `s` | Star or unstar |  |
@@ -1757,13 +1757,13 @@ With a conversation open beside the list, the reader's view keys work from here 
 | `x` | Select and move down |  |
 | `V` | Visual line mode |  |
 | `* a` | Select all |  |
-| `⌘A / Ctrl+A` | Select all | Only in the mail list: in the reader and the sidebar ⌘A / Ctrl+A stays the browser's select-all, and a terminal can't send Ctrl+A |
+| `⌘A / Ctrl+A` | Select all | Works in the mail list only. In an email it selects the text. |
 | `* n` | Select none |  |
 | `* r` | Select read |  |
 | `* u` | Select unread |  |
 | `* s` | Select starred |  |
 | `Esc` | Clear selection, then close |  |
-| `g f`, `Ctrl+F` | Filter this list | Ctrl+F works on macOS only, where it is not the browser's Find |
+| `g f`, `Ctrl+F` | Filter this list | Ctrl+F works on a Mac only. Elsewhere it is the browser's Find. |
 | `R` | Reader view, or back to plain |  |
 | `S` | Show or hide signatures |  |
 | `O` | Open original in a new tab |  |
@@ -1783,7 +1783,7 @@ Selection and filter keys act on the mail list beside the reader.
 | `* r` | Select read |  |
 | `* u` | Select unread |  |
 | `* s` | Select starred |  |
-| `g f`, `Ctrl+F` | Filter this list | Ctrl+F works on macOS only, where it is not the browser's Find |
+| `g f`, `Ctrl+F` | Filter this list | Ctrl+F works on a Mac only. Elsewhere it is the browser's Find. |
 | `j`, `ArrowDown` | Scroll down |  |
 | `k`, `ArrowUp` | Scroll up |  |
 | `Ctrl+D`, `PageDown`, `Space` | Page down |  |
@@ -1839,7 +1839,7 @@ Keys for the mail list and the reader reach them from here, as in the TUI: mail 
 | `* u` | Select unread |  |
 | `* s` | Select starred |  |
 | `Esc` | Clear selection, then close |  |
-| `g f`, `Ctrl+F` | Filter this list | Ctrl+F works on macOS only, where it is not the browser's Find |
+| `g f`, `Ctrl+F` | Filter this list | Ctrl+F works on a Mac only. Elsewhere it is the browser's Find. |
 | `F` | Full-width reader |  |
 
 ### Page controls
@@ -1895,7 +1895,7 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `f` | Forward |  |
 | `t` | Make it a to-do |  |
 | `o` | Open the email |  |
-| `E` | Let go of the Notices digest… | Previews the daemon's dry run first; undo afterwards |
+| `E` | Let go of the Notices digest… | Shows what will change first. You can undo it. |
 | `Esc` | Dismiss the hint |  |
 | `P` | Send everything from this sender to… |  |
 
@@ -1915,7 +1915,7 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `Enter` | Open the person |  |
 | `r` | Reply |  |
 | `a` | Reply all |  |
-| `.` | Got it: a short thanks, after a countdown | Shows the exact text and counts down; u cancels before it sends |
+| `.` | Got it: a short thanks, after a countdown | Shows the exact text and counts down. u cancels before it sends. |
 | `e` | Done here |  |
 | `t` | Make it a to-do… |  |
 | `b` | Snooze or reply later… |  |
@@ -1925,8 +1925,8 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `}` | Next topic |  |
 | `p` | Go to the person page |  |
 | `o` | Show the message as sent |  |
-| `g f`, `Ctrl+F` | Filter the people list: turn, unread, later than usual | Ctrl+F works on macOS only, where it is not the browser's Find |
-| `f` | Cycle Messages views | Needs attention, All conversations, Your turn, Waiting on them; keeps Unread and Later than usual |
+| `g f`, `Ctrl+F` | Filter the people list: turn, unread, later than usual | Ctrl+F works on a Mac only. Elsewhere it is the browser's Find. |
+| `f` | Cycle Messages views | Goes through Needs attention, All conversations, Your turn and Waiting on them |
 | `⌘Enter / Ctrl+Enter` | Send, then the next person whose turn it is |  |
 | `Esc` | Dismiss the hint, or back to the people |  |
 | `P` | Send everything from this sender to… |  |
@@ -1942,13 +1942,13 @@ On a lit new sender, `X` then `M`, `U`, `R` or `D` answers its question.
 | `h`, `ArrowLeft` | Go to sidebar |  |
 | `j`, `ArrowDown` | Next |  |
 | `k`, `ArrowUp` | Previous |  |
-| `Enter` | Do it: what the row's button says | The TUI opens the source email; the web opens it or a reply for a promise. Links stay in the email. |
+| `Enter` | Do it: what the row's button says | Links stay in the email |
 | `e` | Done |  |
 | `b` | Snooze… |  |
-| `v` | Snooze: this evening | `v` is Move to label in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
-| `m` | Snooze: tomorrow | `m` is Mark read and archive in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
-| `d` | Snooze: in 3 days | `d` is Draft in your voice in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
-| `w` | Snooze: next week | `w` is Wake in mail. Todos may bind v, m, d and w to its four common times because a to-do is put off many times a day (blueprint 35, rule 1). |
+| `v` | Snooze: this evening | In mail, v is Move to label |
+| `m` | Snooze: tomorrow | In mail, m is Mark read and archive |
+| `d` | Snooze: in 3 days | In mail, d is Draft in your voice |
+| `w` | Snooze: next week | In mail, w is Wake |
 | `,` | Edit what mxr read… |  |
 | `X` | Correct to-do |  |
 | `o` | Open the email it came from |  |
@@ -1975,7 +1975,7 @@ The first run's older undated tasks: keep each one, or let it go to the Expired 
 | `k`, `ArrowUp` | Previous |  |
 | `Enter` | Keep: it still needs me |  |
 | `e` | Let go of this one |  |
-| `E` | Let go of all… | Previews the daemon's dry run first; undo afterwards |
+| `E` | Let go of all… | Shows what will change first. You can undo it. |
 | `Esc` | Back to Todos |  |
 
 ### Todos: Expired list
@@ -2008,7 +2008,7 @@ Tasks that expired or were let go. `3` on Todos opens it.
 | `j`, `ArrowDown` | Next |  |
 | `k`, `ArrowUp` | Previous |  |
 | `Enter` | Show routine |  |
-| `E` | Let go of the digest… | Previews the daemon's dry run first; undo afterwards |
+| `E` | Let go of the digest… | Shows what will change first. You can undo it. |
 | `e` | Let go of this source |  |
 | `t` | This needs me: make it a to-do |  |
 | `P` | Tune this source… |  |
@@ -2036,9 +2036,9 @@ Newsletters as an edition. `b`, `e`, `D` and `A` work on the item or link under 
 | `L` | Fetch the linked article |  |
 | `b` | Snooze or read later… |  |
 | `e` | Let go |  |
-| `D` | Unsubscribe… | Shows the evidence and the method first; nothing is sent until you confirm |
+| `D` | Unsubscribe… | Shows how it will unsubscribe first. Nothing is sent until you confirm. |
 | `R` | Read in the sender's layout |  |
-| `E` | Let go of everything shown… | Previews the daemon's dry run first; undo afterwards |
+| `E` | Let go of everything shown… | Shows what will change first. You can undo it. |
 | `o` | Open the email as sent |  |
 | `P` | This sender here: move to… |  |
 | `1` | Edition |  |
@@ -2091,7 +2091,7 @@ One item in a 66-character column. The article is fetched only on `L` or the Art
 | `,` | Fix a field… |  |
 | `X` | Not a record |  |
 | `t` | Make a to-do from this record |  |
-| `g f` | Filter by kind | The TUI steps to the next kind; the web's filters also take issuer, year, amount, PDF and checked |
+| `g f` | Filter by kind |  |
 | `Esc` | Close |  |
 
 ### Arrivals
@@ -2115,7 +2115,7 @@ The lit row of Drafts, Deliveries, Subscriptions and Invites.
 | `k`, `ArrowUp` | Previous row |  |
 | `g g`, `Home` | First row |  |
 | `G`, `End` | Last row |  |
-| `Enter`, `o` | Open the row | Not on Invites, whose rows answer the invite with their own buttons |
+| `Enter`, `o` | Open the row | Not in Invites, where each row has its own answer buttons |
 
 ### Compose
 
@@ -2128,7 +2128,7 @@ While writing a message. ⌘ and Ctrl both work, on every platform.
 | `⌘⇧L / Ctrl+Shift+L` | Send later… |  |
 | `⌘S / Ctrl+S` | Save draft |  |
 | `⌘⇧S / Ctrl+Shift+S` | Save to server draft |  |
-| `⌘⇧R / Ctrl+Shift+R` | Refresh from daemon |  |
+| `⌘⇧R / Ctrl+Shift+R` | Load the saved draft again |  |
 | `⌘Backspace / Ctrl+Backspace`, `⌘⇧Backspace / Ctrl+Shift+Backspace` | Discard draft |  |
 | `⌘⇧C / Ctrl+Shift+C` | Add Cc |  |
 | `⌘⇧B / Ctrl+Shift+B` | Add Bcc |  |
@@ -2168,10 +2168,10 @@ An open dialog takes every key until it closes. `Esc` closes any of them without
 | Key | Action | Note |
 |-----|--------|------|
 | `Esc` | Close | The browser's own key |
-| `ArrowDown`, `Ctrl+J` | Next result | The TUI searches on its Search screen |
-| `ArrowUp`, `Ctrl+K` | Previous result | The TUI searches on its Search screen |
-| `Enter` | Open the result | The TUI searches on its Search screen |
-| `⌘Enter / Ctrl+Enter`, `Ctrl+ENTER` (macOS) | Search everything on the Search page | The TUI searches on its Search screen |
+| `ArrowDown`, `Ctrl+J` | Next result |  |
+| `ArrowUp`, `Ctrl+K` | Previous result |  |
+| `Enter` | Open the result |  |
+| `⌘Enter / Ctrl+Enter`, `Ctrl+ENTER` (macOS) | Search everything on the Search page |  |
 
 #### Labels
 
@@ -2183,7 +2183,7 @@ An open dialog takes every key until it closes. `Esc` closes any of them without
 | `ArrowDown`, `Ctrl+N` (macOS) | Move down |  |
 | `ArrowUp`, `Ctrl+P` (macOS) | Move up |  |
 | `Enter` | Run the highlighted option | The browser's own key |
-| `⌘Enter / Ctrl+Enter` | Apply the ticked labels | The web's label picker ticks several labels with Enter, then applies them; the TUI's picks one |
+| `⌘Enter / Ctrl+Enter` | Apply the ticked labels |  |
 
 #### Categories
 
@@ -2439,7 +2439,7 @@ A topic list, the people in a conversation, Search's filters, a link preview or 
 
 | Key | Action | Note |
 |-----|--------|------|
-| `Esc` | Close | The TUI has no popovers: its panels are overlays or panes, which close with Esc or q |
+| `Esc` | Close |  |
 
 <!-- web-keys:end -->
 

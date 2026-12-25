@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 
-import { deferThreadsAt, deskLaneOf } from "@/features/desk/deskLater";
+import { deferThreadsAt, isWaitingOn } from "@/features/desk/deskLater";
 import { setReplyLater } from "@/features/reply-queue/api";
 
 import { announceChangeFailure } from "./changeFailure";
@@ -67,7 +67,7 @@ export function mailNotNow(
   hooks: { onSnoozed?: () => void; onLater?: () => void; onDesk?: boolean } = {},
 ): NotNowPicker {
   const messageId = target.conversations === 1 ? target.primary?.id : undefined;
-  const waiting = target.threadId ? deskLaneOf(target.threadId) === "waiting" : false;
+  const waiting = target.threadId ? isWaitingOn(target.threadId) : false;
   if (hooks.onDesk && target.threadId && target.conversations === 1) {
     return conversationNotNow({ threadId: target.threadId, messageId, subject, waiting });
   }

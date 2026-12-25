@@ -364,6 +364,15 @@ async fn get_desk_assigns_lanes_dedupes_and_explains_pace() {
     assert_eq!(elsewhere.screener_account.as_ref(), Some(&fx.account));
     assert!(last_from_people_at.is_some());
 
+    let ResponseData::Rail { rail } = request(&fx, Request::GetRail { account_id: None }).await
+    else {
+        panic!("expected the rail");
+    };
+    let screener = rail.more.iter().find(|link| link.id == "screener").unwrap();
+    assert_eq!(screener.count, Some(elsewhere.screener));
+    assert_eq!(screener.account_id, elsewhere.screener_account);
+    assert_eq!(rail.waiting_threads, Some(thread_ids(&waiting_lane)));
+
     let ResponseData::Desk {
         people_new: trimmed,
         ..

@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 
-import { fetchAdminStatus } from "@/features/diagnostics/api";
+import { readDaemonStatus } from "@/api/client";
 
 export function DemoMark() {
   const { data: status } = useQuery({
     queryKey: ["admin-status-is-demo"],
-    queryFn: fetchAdminStatus,
+    queryFn: readDaemonStatus,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
   });

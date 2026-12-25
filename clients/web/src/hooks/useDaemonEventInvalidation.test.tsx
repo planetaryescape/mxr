@@ -1,6 +1,6 @@
 /* @vitest-environment jsdom */
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -72,9 +72,15 @@ describe("useDaemonEventInvalidation", () => {
   });
 
   test("placed mail refreshes the parcels, which the daemon scans first", () => {
-    const { emit, invalidatedKeys } = setup();
-    emit({ type: "ModesChanged", account_id: "synthetic" });
-    expect(invalidatedKeys()).toContain(JSON.stringify(["deliveries"]));
+    vi.useFakeTimers();
+    try {
+      const { emit, invalidates } = setup();
+      emit({ type: "ModesChanged", account_id: "synthetic" });
+      vi.runAllTimers();
+      expect(invalidates(["deliveries"])).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("mail changed by another client refreshes the lists and counts", () => {
@@ -91,20 +97,61 @@ describe("useDaemonEventInvalidation", () => {
     }
   });
 
-  test("important breakthrough invalidates now and deliveries immediately", () => {
-    const { emit, invalidatedKeys } = setup();
-    emit({
-      type: "ImportantBreakthrough",
-      account_id: "synthetic",
-      message_id: "msg-1",
-      thread_id: "thr-1",
-      sender_name: "Bank Alerts",
-      sender_email: "alerts@bank.example",
-      subject: "Fraud alert",
-      level: "urgent",
-      reason: "Urgent fraud alert needs review.",
-    });
-    expect(invalidatedKeys()).toContain(JSON.stringify(["deliveries"]));
+  test("important breakthrough refreshes now and the parcels", () => {
+    vi.useFakeTimers();
+    try {
+      const { emit, invalidates } = setup();
+      emit({
+        type: "ImportantBreakthrough",
+        account_id: "synthetic",
+        message_id: "msg-1",
+        thread_id: "thr-1",
+        sender_name: "Bank Alerts",
+        sender_email: "alerts@bank.example",
+        subject: "Fraud alert",
+        level: "urgent",
+        reason: "Urgent fraud alert needs review.",
+      });
+      vi.runAllTimers();
+      expect(invalidates(["now"])).toBe(true);
+      expect(invalidates(["deliveries"])).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a hidden tab waits until it is visible, then reads the mail that changed", async () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const readList = vi.fn<() => Promise<string>>(async () => "list");
+    const List = () => {
+      useQuery({ queryKey: ["mailbox"], queryFn: readList, staleTime: Infinity });
+      return null;
+    };
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+        <List />
+      </QueryClientProvider>,
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(readList).toHaveBeenCalledTimes(1);
+
+      events.handler?.({ type: "MailChanged" });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(readList).toHaveBeenCalledTimes(1);
+
+      visibility.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(readList).toHaveBeenCalledTimes(2);
+    } finally {
+      view.unmount();
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   test("approved-send events distinguish waiting, acceptance and action required", () => {
@@ -178,8 +225,11 @@ describe("useDaemonEventInvalidation", () => {
   });
 
   test("EventsLagged invalidates every query but open drafts for a full resync", () => {
+    vi.useFakeTimers();
     const { emit, invalidates } = setup();
     emit({ type: "EventsLagged", skipped: 512 });
+    vi.runAllTimers();
+    vi.useRealTimers();
 
     for (const key of [["mailbox"], ["thread"], ["settings"], ["desk"], ["gists", "x"]]) {
       expect(invalidates(key)).toBe(true);

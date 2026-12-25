@@ -165,9 +165,34 @@ The recovery button lives in the top bar, above the area used for toasts. The di
 **Where**: `clients/web/src/features/compose/typedWhileOpening.ts`; `editorEchoes.ts`; `ComposeHost.tsx`
 
 ### An overlay whose code is loaded renders in the same frame
-**Chosen**: `lazyNamed` renders the component directly once its loader has run, and falls back to `React.lazy` only when it has not. The shell preloads the overlays when idle.
-**Rejected**: Plain `React.lazy`, which suspends on its first render even when the module is loaded; React then holds the fallback for 300 ms, and keys typed in that window were dropped.
-**Where**: `clients/web/src/lib/lazyNamed.tsx`; `components/AppShell.tsx`
+**Chosen**: `lazyNamed` renders the component directly once its loader has run, and falls back to `React.lazy` only when it has not. The shell preloads the overlays once the page and its first data are shown, or after 6 s.
+**Rejected**: Plain `React.lazy`, which suspends on its first render even when the module is loaded; React then holds the fallback for 300 ms, and keys typed in that window were dropped. Preloading at the first idle moment, which made nine files compete with the first data on a slow connection.
+**Where**: `clients/web/src/lib/lazyNamed.tsx`; `components/AppShell.tsx`; `lib/pageCode.ts`, `afterFirstData`
+
+### The page's own code is requested with the entry, from a small generated script
+**Chosen**: The build writes a script that maps each path to the files of its route and adds a `modulepreload` for them, so the route's code downloads beside the entry. The start page follows the home setting. The script is a file because the content security policy forbids inline scripts.
+**Rejected**: Waiting for the router, which asks for the route's code only after the entry has run. Preloading the main routes on every page, which downloads code the page does not use.
+**Where**: `clients/web/src/lib/routeCodePlugin.ts`; `vite.config.ts`
+
+### All tabs share one event stream
+**Chosen**: One tab holds a Web Lock and the event stream, and passes each event, the cursor and the connection state to the others over a `BroadcastChannel`. A browser allows six connections to one HTTP/1.1 host, so a stream for each tab left the sixth tab with no connection for its mail. When the holder closes, the next tab continues from the last event. A tab that gets no answer for 4 s takes the lock, because a browser can freeze a background tab. Without Web Locks (a plain HTTP address that is not localhost) each tab keeps its own stream.
+**Rejected**: Closing the stream in a hidden tab. New-mail notifications are sent by the page from the stream, so they would stop. A `SharedWorker`, which would need its own bundle and its own copy of the sign-in and reconnect rules.
+**Where**: `clients/web/src/lib/eventShare.ts`; `lib/ws.ts`
+
+### A mail change reloads the pages in view, once
+**Chosen**: A mail list keeps the pages it has loaded. After a change it reads the pages in view and 50 rows on each side, and joins them to the others by row, so no row is skipped or repeated when offsets move. The other pages are read when they come into view. The page's own change and the daemon's event for it cause one reload: the change waits up to 700 ms for its event. A hidden tab marks its lists as old and reads them when it is shown.
+**Rejected**: Reading every loaded page again, which sent 50 list requests for one archive with 25 pages loaded. Offsets corrected in the client, which another client's change makes wrong.
+**Where**: `clients/web/src/features/mailbox/mailboxPages.ts`; `mailbox/useMailboxQuery.ts`; `mail-actions/mailQueryInvalidation.ts`
+
+### After a restart the page is read once, when the event stream is back
+**Chosen**: When mxr answers again, the page waits for the event stream (1.5 s at most) and then reads. A gap reported within 100 ms joins the same read. A change made between the read and the stream would otherwise be missed, or need a second read.
+**Rejected**: One read when mxr answers and another when the stream connects.
+**Where**: `clients/web/src/lib/daemonAvailability.ts`, `readAgainAfterGap`
+
+### The rail carries what every page needs from the desk
+**Chosen**: The rail returns the Screener's count and account, and the threads on the desk's Waiting lane. The daemon has already composed the desk for the rail's own counts. The sidebar shows the count, and "Not now" uses the list to offer "Bring back if nobody replies".
+**Rejected**: Reading the whole desk on every page for one count.
+**Where**: `core/daemon/src/handler/rail.rs`; `clients/web/src/components/Sidebar.tsx`; `features/desk/deskLater.ts`, `isWaitingOn`
 
 ### Keymap: a cached served keymap is rebuilt field by field, and a rejected one falls back to defaults
 **Chosen**: The cached record is untrusted, so each entry is shape-checked and dropped if wrong. A keymap this build's registry rejects (a daemon from another release) must not take the keyboard away. Cached keys are applied before first render; the daemon's list arrives after first paint without blocking.

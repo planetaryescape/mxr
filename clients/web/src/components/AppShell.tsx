@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { Suspense, useEffect, useRef, useState } from "react";
 
 import { ArchiveRecoveryPanel } from "@/features/mail-actions/ArchiveRecoveryPanel";
@@ -38,6 +38,7 @@ import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useModals } from "@/state/modalStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { lazyNamed, loader } from "@/lib/lazyNamed";
+import { afterFirstData } from "@/lib/pageCode";
 import { routeTitleForPath } from "@/lib/routePresentation";
 
 const loadPalette = loader(() => import("@/features/command-palette/CommandPalette"));
@@ -58,6 +59,8 @@ const PromiseTray = lazyNamed(loadPromises, "PromiseTray");
 const SearchPalette = lazyNamed(loadSearchPalette, "SearchPalette");
 
 function usePreloadOverlays(): void {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   useEffect(() => {
     const preload = () => {
       void loadPalette();
@@ -70,13 +73,8 @@ function usePreloadOverlays(): void {
       void loadLauncher();
       void loadPromises();
     };
-    if ("requestIdleCallback" in window) {
-      const handle = window.requestIdleCallback(preload, { timeout: 2000 });
-      return () => window.cancelIdleCallback(handle);
-    }
-    const timer = setTimeout(preload, 500);
-    return () => clearTimeout(timer);
-  }, []);
+    return afterFirstData(router, queryClient, preload);
+  }, [router, queryClient]);
 }
 
 function useOnceTrue(value: boolean): boolean {

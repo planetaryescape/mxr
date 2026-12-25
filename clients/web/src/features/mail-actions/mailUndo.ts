@@ -10,7 +10,7 @@ import { plural } from "@/lib/format";
 import { useUndo } from "@/state/undoStore";
 import { verb } from "./actionPastTense";
 import { snapshotLists, type RestoreLists } from "./listSnapshot";
-import { invalidateMailQueries } from "./mailQueryInvalidation";
+import { beginMailChange, invalidateMailQueries } from "./mailQueryInvalidation";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { asNotice, UndoDetail, type UndoNotice } from "./undoNotice";
 import { toneFor, type Verb } from "./verbFeedback";
@@ -24,14 +24,16 @@ export function undoDeadline(): number {
 
 export async function performUndo(mutationId: string, expiresAt: number): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
+  const change = beginMailChange();
   try {
     await undoMutation(mutationId, expiresAt);
     const undo = useUndo.getState();
     if (undo.lastMutationId === mutationId) undo.recordNoUndo();
     toast.success("Undone");
-    await invalidateMailQueries();
+    await change.settled();
     return true;
   } catch (error) {
+    change.abandoned();
     const message = error instanceof Error ? error.message : String(error);
     if (!isRetryableUndo(message) || !offerRetry([mutationId], message, expiresAt)) {
       toast.error("Undo failed", { description: message });
@@ -233,6 +235,7 @@ export function offerUndo(
 
 export async function undoAll(undoIds: string[], expiresAt: number): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
+  const change = beginMailChange();
   let ok = true;
   const retryable: string[] = [];
   let retryMessage = "";
@@ -253,7 +256,7 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
       }
     }
   }
-  await invalidateMailQueries().catch(() => undefined);
+  await change.settled();
   if (ok) toast.success("Undone");
   else if (retryable.length === 0 || !offerRetry(retryable, retryMessage, expiresAt))
     toast.error("Part of the batch couldn't be undone", {

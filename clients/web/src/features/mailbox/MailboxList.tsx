@@ -48,6 +48,7 @@ export interface MailboxListProps {
   onFilter?: () => void;
   loadingMore?: boolean;
   onLoadMore?: () => void;
+  onViewChange?: (rows: readonly MessageRowView[]) => void;
   readOnly?: boolean;
   rowAction?: RowAction;
   onRowActionKey?: () => void;
@@ -132,6 +133,7 @@ export function MailboxList({
   onFilter,
   loadingMore = false,
   onLoadMore,
+  onViewChange,
   readOnly = false,
   rowAction,
   onRowActionKey,
@@ -251,6 +253,15 @@ export function MailboxList({
     if (!last || !hasMore || loadingMore || !onLoadMore) return;
     if (last.index >= flat.length - 10) onLoadMore();
   }, [flat.length, hasMore, loadingMore, onLoadMore, virtualItems]);
+
+  useEffect(() => {
+    if (!onViewChange || visibleEnd < 0) return;
+    onViewChange(
+      flat
+        .slice(visibleStart, visibleEnd + 1)
+        .flatMap((item) => (item.kind === "row" ? [item.row] : [])),
+    );
+  }, [flat, onViewChange, visibleEnd, visibleStart]);
 
   const focusedDomIdRef = useRef<string | null>(null);
   focusedDomIdRef.current = focusedRow ? domId(focusedRow) : null;

@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { tryLocalHandshake } from "@/lib/localHandshake";
 
-import { BridgeRequestError, DaemonUnavailableError, mxr, onDaemonReachability } from "./client";
+import {
+  BridgeRequestError,
+  DaemonUnavailableError,
+  mxr,
+  onDaemonReachability,
+  readDaemonStatus,
+} from "./client";
 
 vi.mock("@/lib/localHandshake", () => ({
   tryLocalHandshake: vi.fn<() => Promise<string>>(async () => "test-token"),
@@ -160,4 +166,13 @@ describe("request deadline", () => {
     ).rejects.toThrow("The time to send this request has passed.");
     expect(send).toHaveBeenCalledTimes(1);
   });
+});
+
+test("two parts of the page that ask for the status at once share one request", async () => {
+  respond(200, "OK", "{}", "application/json");
+  await Promise.all([readDaemonStatus(), readDaemonStatus()]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await readDaemonStatus();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  vi.unstubAllGlobals();
 });

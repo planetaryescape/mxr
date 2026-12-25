@@ -6,8 +6,10 @@ import { announceChangeFailure } from "@/features/mail-actions/changeFailure";
 import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalidation";
 import { claimUndo, offerUndo, performUndo } from "@/features/mail-actions/mailUndo";
 import { describeChoice, type TimeChoice } from "@/features/time/api";
+import { railKey, type Rail } from "@/features/modes/rail";
 import { plural } from "@/lib/format";
 import { getActiveQueryClient } from "@/lib/queryClient";
+import { useUiPrefs } from "@/state/uiPrefsStore";
 
 import type { Desk, DeskLaneKind } from "./api";
 import { useDeskDone } from "./deskDone";
@@ -25,7 +27,13 @@ function deferredMessageAt(kinds: readonly DeferKind[], when: string): string {
     : `Reply later: back ${when}`;
 }
 
-export function deskLaneOf(threadId: string): DeskLaneKind | undefined {
+export function isWaitingOn(threadId: string): boolean {
+  const scope = useUiPrefs.getState().accountScope;
+  const waiting = getActiveQueryClient()?.getQueryData<Rail>(railKey(scope))?.waiting_threads;
+  return waiting ? waiting.includes(threadId) : deskLaneOf(threadId) === "waiting";
+}
+
+function deskLaneOf(threadId: string): DeskLaneKind | undefined {
   const queries = getActiveQueryClient()?.getQueriesData<Desk>({ queryKey: ["desk"] }) ?? [];
   for (const [, desk] of queries) {
     if (!desk) continue;

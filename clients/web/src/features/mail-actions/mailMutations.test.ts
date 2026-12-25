@@ -2,7 +2,7 @@ import { InfiniteQueryObserver, QueryClient, type InfiniteData } from "@tanstack
 import { type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { mergeMailboxPages } from "@/features/mailbox/useMailboxQuery";
+import { mergeMailboxPages } from "@/features/mailbox/mailboxPages";
 import type { MailboxResponse, MessageRowView, MutationResponse } from "@/features/mailbox/types";
 import * as placesApi from "@/features/places/api";
 import { runSweep } from "@/features/places/sweep";
@@ -11,6 +11,7 @@ import { runLatestUndo, useUndo } from "@/state/undoStore";
 
 import * as mutationJobs from "./mailMutationJobs";
 import { performMailAction } from "./mailMutations";
+import { onMailChangedEvent } from "./mailQueryInvalidation";
 import { claimUndo, offerUndo } from "./mailUndo";
 import { projectGroups, usePendingMailOps, type LensIdentity } from "./pendingMailOps";
 
@@ -105,6 +106,14 @@ function ok(requested: number, mutationId?: string): MutationResponse {
     ok: true,
     result: { requested, succeeded: requested, skipped: 0, failed: 0, mutation_id: mutationId },
   };
+}
+
+async function performAndHearBack(...args: Parameters<typeof performMailAction>) {
+  const done = performMailAction(...args);
+  await vi.advanceTimersByTimeAsync(0);
+  onMailChangedEvent(qc);
+  await vi.advanceTimersByTimeAsync(0);
+  return done;
 }
 
 let qc: QueryClient;
@@ -270,7 +279,7 @@ describe("undo", () => {
       api.archiveMessages.mockResolvedValue(ok(2, "mut-expired"));
       api.undoMutation.mockResolvedValue({ ok: true });
       refetch.mockResolvedValue(page([row("b")]));
-      await performMailAction("archive", ["a-1", "a-2"]);
+      await performAndHearBack("archive", ["a-1", "a-2"]);
       expect(renderedInbox().map((item) => item.id)).toEqual(["b"]);
 
       const restored = vi.spyOn(qc, "setQueryData");
@@ -291,7 +300,7 @@ describe("undo", () => {
     api.archiveMessages.mockResolvedValue(ok(2, "mut-delayed"));
     api.undoMutation.mockResolvedValue({ ok: true });
     refetch.mockResolvedValue(page([row("b")]));
-    await performMailAction("archive", ["a-1", "a-2"]);
+    await performAndHearBack("archive", ["a-1", "a-2"]);
 
     refetch.mockClear();
     const cancellation = deferred<void>();
@@ -326,7 +335,7 @@ describe("undo", () => {
     vi.useFakeTimers();
     api.snoozeMessage.mockResolvedValue({ ok: true });
     api.unsnoozeMessage.mockResolvedValue({ ok: true });
-    await performMailAction("snooze", ["a-1"], { until: "2027-01-01T00:00:00Z" });
+    await performAndHearBack("snooze", ["a-1"], { until: "2027-01-01T00:00:00Z" });
     const undo = useUndo.getState().lastUndo;
 
     await vi.advanceTimersByTimeAsync(60_000);
@@ -380,7 +389,7 @@ describe("undo", () => {
     api.archiveMessages.mockResolvedValue(ok(2, "mut-retry"));
     api.undoMutation.mockRejectedValueOnce(new Error("can be retried with the same undo"));
     refetch.mockResolvedValue(page([row("b")]));
-    await performMailAction("archive", ["a-1", "a-2"]);
+    await performAndHearBack("archive", ["a-1", "a-2"]);
     await vi.advanceTimersByTimeAsync(59_000);
     await expect(useUndo.getState().lastUndo!()).resolves.toBe(false);
     const retry = toast.error.mock.calls[0]?.[1]?.action;
@@ -451,10 +460,11 @@ describe("undo", () => {
   test("u still waits for the daemon when Archive has been pending for over a minute", async () => {
     vi.setSystemTime(new Date());
     const answer = deferred<MutationResponse>();
-    const serverAnswer = deferred<MailboxResponse>();
     api.archiveMessages.mockReturnValue(answer.promise);
     api.undoMutation.mockResolvedValue({ ok: true });
-    refetch.mockReturnValueOnce(serverAnswer.promise);
+    refetch.mockImplementation(async () =>
+      page(api.undoMutation.mock.calls.length > 0 ? [row("a"), row("b")] : [row("b")]),
+    );
 
     const done = performMailAction("archive", ["a-1"]);
     vi.setSystemTime(Date.now() + 61_000);
@@ -466,7 +476,6 @@ describe("undo", () => {
     await vi.waitFor(() =>
       expect(api.undoMutation).toHaveBeenCalledWith("mut-early", expect.any(Number)),
     );
-    serverAnswer.resolve(page([row("b")]));
     await done;
     await vi.waitFor(() => expect(toast.success).toHaveBeenCalledWith("Undone"));
     expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);

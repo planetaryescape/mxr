@@ -6,7 +6,7 @@ import { requestCoordinator } from "@/lib/requestCoordinator";
 import { useSelection } from "@/state/selectionStore";
 import { runAction } from "./mailActionRequests";
 import { JOB_THRESHOLD, jobCommand, runAsJob } from "./mailMutationJobs";
-import { invalidateMailQueries } from "./mailQueryInvalidation";
+import { beginMailChange, invalidateMailQueries } from "./mailQueryInvalidation";
 import {
   announcePending,
   announceSuccess,
@@ -64,6 +64,7 @@ export async function performMailAction(
       claim,
     );
   }
+  const change = beginMailChange();
 
   try {
     const response = asJob
@@ -75,9 +76,10 @@ export async function performMailAction(
         announceSuccess(action, ids, response, claim.run, options.payload, options.name),
       );
     if (!options.silent) playMailActionSound(action);
-    await invalidateMailQueries().catch(() => undefined);
+    await change.settled(ids);
     return { ok: true, response };
   } catch (caught) {
+    change.abandoned();
     const error = caught instanceof Error ? caught : new Error(String(caught));
     usePendingMailOps.getState().remove(opId);
     const response = failedResponse(error);

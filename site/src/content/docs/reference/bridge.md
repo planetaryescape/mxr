@@ -288,7 +288,7 @@ draws them. Done here previews with `dry_run: true` and returns one
 | `POST` | `/mail/people/merge` | Merge addresses into one person by hand (`dry_run` previews) |
 | `POST` | `/mail/people/split` | Take an address back out of its person (`dry_run` previews) |
 | `GET` | `/mail/people/merge-suggestions` | Merges mxr suggests: same name, written to both |
-| `GET` | `/mail/rail` | Now, the five modes and Inbox with keys, counts and early-version notes (Messages also carries `quiet`), plus More |
+| `GET` | `/mail/rail` | Now, the five modes and Inbox with keys, counts and early-version notes (Messages also carries `quiet`), plus More. The Screener link carries the `count` of new senders and the `account_id` they wait in. `waiting_threads` lists the threads on the desk's Waiting lane |
 | `POST` | `/mail/threads/previews` | Subject, latest sender, date, snippet, message and unread counts and an attachment flag for up to 100 threads, with no bodies (`{thread_ids}`; unknown ids are left out) |
 | `GET` | `/mail/modes/membership` | Which modes hold one thread and why (`?thread_id=` or `?message_id=`). `limit` keeps per-message asks and assessments to the newest N messages; the reader asks for `0`, while no `limit` keeps the CLI's full evidence |
 | `POST` | `/mail/modes/membership` | The same for up to 100 threads (`{thread_ids, limit?}`) |

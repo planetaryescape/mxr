@@ -34945,6 +34945,16 @@
               "$ref": "#/components/schemas/RailLinkData"
             },
             "description": "Under More: the Screener (off the rail, D117) and the rest."
+          },
+          "waiting_threads": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ThreadId"
+            },
+            "description": "Threads on the desk's Waiting lane. A client words \"Not now\" for one\nas \"bring back if nobody replies\" without reading the desk."
           }
         }
       },
@@ -35028,6 +35038,26 @@
           "name"
         ],
         "properties": {
+          "account_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountId",
+                "description": "The account whose queue `count` counts and the page opens."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "What waits on the page. Only the Screener has one: the count of\n`account_id`'s queue, the same as the desk's.",
+            "minimum": 0
+          },
           "id": {
             "type": "string"
           },

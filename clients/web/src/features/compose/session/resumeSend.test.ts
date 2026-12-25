@@ -51,6 +51,7 @@ function sendIn(milliseconds: number): void {
 beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.clear();
+  localStorage.clear();
   useUndo.setState({ pendingSendCancel: null });
   vi.clearAllMocks();
   vi.mocked(releaseHeldSend).mockResolvedValue({});
@@ -58,7 +59,10 @@ beforeEach(() => {
     ReturnType<typeof sendComposeSession>
   >);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("a send that was waiting when the page reloaded", () => {
   test("goes out when its own countdown ends, not when the engine's longer hold does", async () => {
@@ -110,5 +114,45 @@ describe("a send that was waiting when the page reloaded", () => {
     reload();
     await vi.advanceTimersByTimeAsync(2_000);
     expect(sendComposeSession).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a send that was waiting when its tab closed", () => {
+  const taken = new Set<string>();
+
+  function shareLocks(): void {
+    taken.clear();
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      locks: {
+        request: async (name: string, ...rest: unknown[]) => {
+          const run = rest.at(-1) as (lock: object | null) => unknown;
+          if (taken.has(name)) return run(null);
+          taken.add(name);
+          await run({ name });
+          taken.delete(name);
+        },
+      },
+    });
+  }
+
+  test("gets its countdown and Undo back in the next tab", async () => {
+    shareLocks();
+    sendIn(6_000);
+    taken.clear();
+    reload();
+    expect(toast).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(sendComposeSession).toHaveBeenCalledOnce();
+    expect(taken.size).toBe(0);
+  });
+
+  test("stays with its own tab while that tab is open", async () => {
+    shareLocks();
+    sendIn(6_000);
+    reload();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(toast).not.toHaveBeenCalled();
+    expect(sendComposeSession).not.toHaveBeenCalled();
   });
 });

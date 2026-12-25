@@ -40,6 +40,7 @@ interface ComposeAutosaveInput {
   setDraft: Dispatch<SetStateAction<ComposeDraftState | null>>;
   dirty: boolean;
   setDirty: Dispatch<SetStateAction<boolean>>;
+  dropUntouched?: () => boolean;
 }
 
 export function useComposeAutosave({
@@ -52,6 +53,7 @@ export function useComposeAutosave({
   setDraft,
   dirty,
   setDirty,
+  dropUntouched,
 }: ComposeAutosaveInput) {
   const defaultOperationLockRef = useRef(false);
   const activeOperationLockRef = operationLockRef ?? defaultOperationLockRef;
@@ -424,9 +426,12 @@ export function useComposeAutosave({
 
   const saveOnUnmountRef = useRef(saveCurrentDraft);
   saveOnUnmountRef.current = saveCurrentDraft;
+  const dropUntouchedRef = useRef(dropUntouched);
+  dropUntouchedRef.current = dropUntouched;
   useEffect(
     () => () => {
       if (sessionFinishedRef.current || activeOperationLockRef.current) return;
+      if (dropUntouchedRef.current?.()) return;
       void saveOnUnmountRef.current().catch((error: Error) => {
         toast.error("Couldn't save your last edits", { description: error.message });
       });

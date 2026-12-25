@@ -51,6 +51,7 @@ export async function startComposeSession(
   messageId?: string,
   inviteAction?: InviteReplyAction,
 ): Promise<ComposeSessionResponse> {
+  await Promise.allSettled(discards);
   return withCurrentOwner((binding) =>
     ownedSession(binding, (workspace) =>
       mxr().post("/api/v1/mail/compose/session", {
@@ -299,14 +300,22 @@ export function saveComposeSession(
   });
 }
 
-export function discardComposeSession(
+const discards = new Set<Promise<unknown>>();
+
+export async function discardComposeSession(
   draftPath: string,
   expectedRevision?: number | null,
 ): Promise<{ ok: boolean }> {
-  return mxr().post("/api/v1/mail/compose/session/discard", {
+  const request = mxr().post("/api/v1/mail/compose/session/discard", {
     workspace: composeOwner(draftPath),
     body: { draft_path: draftPath, expected_revision: expectedRevision },
   });
+  discards.add(request);
+  try {
+    return await request;
+  } finally {
+    discards.delete(request);
+  }
 }
 
 export async function supportsDraftAttachmentUpload(): Promise<boolean> {

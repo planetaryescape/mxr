@@ -28,6 +28,8 @@ import {
   expandSnippet,
   localComposeIssues,
   isMalformedAddressIssue,
+  isUntouchedReply,
+  OTHER_TEXT_SAVED,
   splitAddresses,
   type ComposeDraftState,
   type ComposeIntent,
@@ -121,6 +123,12 @@ export function useComposeSession(
     setDraft,
     dirty,
     setDirty,
+    dropUntouched: () => {
+      const current = draftRef.current;
+      if (!current || !nothingToKeep()) return false;
+      dropUntouched(current);
+      return true;
+    },
   });
   const {
     saveCurrentDraft,
@@ -161,6 +169,7 @@ export function useComposeSession(
       lastSavedFingerprintRef,
       setSaveError,
       setLastSavedAt,
+      focusEditor: assist.focusEditor,
     });
   const discardSession = useMutation({
     mutationFn: ({ draftPath, revision }: { draftPath: string; revision?: number | null }) =>
@@ -175,13 +184,7 @@ export function useComposeSession(
     const next = { ...loaded, preservedRecoveryPath: sessionQuery.data?.preservedRecoveryPath };
     setDraft(next);
     setDirty(changed || Boolean(sessionQuery.data?.retainedSnapshot));
-    setSaveError(
-      next.recoverySourcePath
-        ? "These edits are preserved locally. Use Retry or Open saved draft to continue."
-        : next.preservedRecoveryPath
-          ? `Your rejected edits remain in ${next.preservedRecoveryPath}`
-          : null,
-    );
+    setSaveError(next.recoverySourcePath ? OTHER_TEXT_SAVED : null);
     setLastSavedAt(null);
     lastSavedFingerprintRef.current =
       sessionQuery.data?.retainedSnapshot || next.recoverySourcePath
@@ -517,8 +520,29 @@ export function useComposeSession(
 
   function nothingToKeep(): boolean {
     const current = draftRef.current;
-    return Boolean(current && !dirty && current.revision == null && !current.recoverySourcePath);
+    if (!current || dirty || lastSavedAt || current.recoverySourcePath) return false;
+    return current.revision == null || isUntouchedReply(intent, current);
   }
+
+  function dropUntouched(untouched: ComposeDraftState) {
+    forgetActiveDraft(intent.key, untouched.binding);
+    void discardComposeSession(untouched.draftPath, untouched.revision)
+      .then(() => queryClient.invalidateQueries({ queryKey: ["drafts"] }))
+      .catch(() => undefined);
+  }
+
+  const dropOnLeave = useRef<() => void>(() => undefined);
+  dropOnLeave.current = () => {
+    const current = draftRef.current;
+    if (current && nothingToKeep()) dropUntouched(current);
+  };
+  useEffect(() => {
+    const leave = (event: PageTransitionEvent) => {
+      if (!event.persisted) dropOnLeave.current();
+    };
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
+  }, []);
 
   function requestDiscard() {
     if (!nothingToKeep()) {
@@ -571,16 +595,19 @@ export function useComposeSession(
     const current = draftRef.current;
     if (current && nothingToKeep()) {
       autosave.markSessionFinished();
-      forgetActiveDraft(intent.key, current.binding);
       options.onClose?.();
-      await discardSession
-        .mutateAsync({ draftPath: current.draftPath, revision: current.revision })
-        .catch(() => undefined);
+      dropUntouched(current);
       return;
     }
+    const alreadyApart = Boolean(current?.recoverySourcePath);
     try {
       await saveCurrentDraft();
-      if (current) toast.success("Saved as draft");
+      if (draftRef.current?.recoverySourcePath) {
+        if (!alreadyApart) return;
+        toast.info("Your text is kept, but the saved draft has other text", {
+          description: "Open the draft to choose which one to keep.",
+        });
+      } else if (current) toast.success("Saved as draft");
     } catch (error) {
       toast.error("Draft not saved, composer kept open", {
         description: errorMessage(error),
@@ -592,6 +619,10 @@ export function useComposeSession(
 
   function retrySave() {
     void handleSaveClick();
+  }
+
+  function keepThisText() {
+    void handleSaveClick(true);
   }
 
   function removeAttachment(path: string) {
@@ -701,6 +732,7 @@ export function useComposeSession(
     closeDeletedDraft,
     requestClose,
     retrySave,
+    keepThisText,
     addFiles: attachments.addFiles,
     uploadProgress: attachments.uploadProgress,
     removeAttachment,
@@ -720,9 +752,9 @@ export function saveStatusLabel({
   lastSavedAt: Date | null;
   recovery?: boolean;
 }): string {
-  if (saving) return recovery ? "Preserving…" : "Saving…";
+  if (saving) return recovery ? "Keeping your text…" : "Saving…";
   if (dirty) return "Unsaved changes";
-  if (recovery) return "Edits preserved locally";
+  if (recovery) return "Your text is kept";
   return lastSavedAt ? savedLabel(lastSavedAt) : "";
 }
 

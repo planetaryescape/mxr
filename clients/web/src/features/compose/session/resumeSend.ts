@@ -24,17 +24,32 @@ export interface PendingSend {
   deadline: number;
 }
 
+const lockName = (draftId: string) => `mxr.pending-send.${draftId}`;
+const letGo = new Map<string, () => void>();
+
+function shared(): Storage {
+  return navigator.locks ? window.localStorage : window.sessionStorage;
+}
+
+function holdUntilForgotten(draftId: string): Promise<void> {
+  return new Promise((resolve) => letGo.set(draftId, resolve));
+}
+
 export function rememberPendingSend(send: PendingSend): void {
   try {
-    window.sessionStorage.setItem(KEY, JSON.stringify(send));
+    shared().setItem(KEY, JSON.stringify(send));
   } catch {
     return;
   }
+  if (letGo.has(send.draftId)) return;
+  void navigator.locks?.request(lockName(send.draftId), () => holdUntilForgotten(send.draftId));
 }
 
 export function forgetPendingSend(draftId: string): void {
+  letGo.get(draftId)?.();
+  letGo.delete(draftId);
   try {
-    if (recallPendingSend()?.draftId === draftId) window.sessionStorage.removeItem(KEY);
+    if (recallPendingSend()?.draftId === draftId) shared().removeItem(KEY);
   } catch {
     return;
   }
@@ -55,7 +70,7 @@ function isPendingSend(value: unknown): value is PendingSend {
 
 function recallPendingSend(): PendingSend | null {
   try {
-    const kept: unknown = JSON.parse(window.sessionStorage.getItem(KEY) ?? "null");
+    const kept: unknown = JSON.parse(shared().getItem(KEY) ?? "null");
     return isPendingSend(kept) ? kept : null;
   } catch {
     return null;
@@ -65,10 +80,24 @@ function recallPendingSend(): PendingSend | null {
 export function resumeSend(queryClient: QueryClient): void {
   const send = recallPendingSend();
   if (!send || useUndo.getState().pendingSendCancel) return;
-  forgetPendingSend(send.draftId);
+  if (!navigator.locks) {
+    countDownAgain(queryClient, send);
+    return;
+  }
+  void navigator.locks.request(lockName(send.draftId), { ifAvailable: true }, (lock) => {
+    if (!lock || recallPendingSend()?.operationId !== send.operationId) return undefined;
+    const held = holdUntilForgotten(send.draftId);
+    countDownAgain(queryClient, send);
+    return held;
+  });
+}
+
+function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
   const left = send.deadline - Date.now();
-  if (left < -LATE_MS) return;
-  rememberPendingSend(send);
+  if (left < -LATE_MS) {
+    forgetPendingSend(send.draftId);
+    return;
+  }
   rememberComposeBinding(send.draftPath, send.binding);
 
   const refreshDrafts = () => {

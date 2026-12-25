@@ -89,6 +89,20 @@ export function applyPrefill(
   return { draft: { ...draft, frontmatter }, changed };
 }
 
+const FIRST_REVISION = 1;
+
+export const OTHER_TEXT_SAVED = "The saved draft has other text. Your text here is kept.";
+
+export function isUntouchedReply(intent: ComposeIntent, draft: ComposeDraftState): boolean {
+  return (
+    (intent.kind === "reply" || intent.kind === "reply_all") &&
+    !intent.draftId &&
+    draft.revision === FIRST_REVISION &&
+    draft.bodyMarkdown.trim() === "" &&
+    draft.frontmatter.attach.length === 0
+  );
+}
+
 export function draftFromSession(
   session: ComposeSession,
   fallbackAccountId = "",

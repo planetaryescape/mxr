@@ -13,9 +13,11 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { Avatar } from "@/components/Avatar";
 import { Label } from "@/components/ui/label";
+import { useHoverChoice } from "@/hooks/useHoverChoice";
 import { isComposingKey } from "@/lib/keys/composition";
 import { cn } from "@/lib/utils";
 import { fetchContactsAutocomplete } from "./api";
@@ -47,6 +49,7 @@ export function RecipientField({
   const [highlight, setHighlight] = useState(0);
   const [focused, setFocused] = useState(false);
   const [closed, setClosed] = useState(false);
+  const onHover = useHoverChoice();
 
   const chips = useMemo(() => splitAddresses(value), [value]);
 
@@ -107,6 +110,10 @@ export function RecipientField({
     if (isComposingKey(event)) return;
     switch (event.key) {
       case "Enter":
+        if (event.metaKey || event.ctrlKey) {
+          if (pending.trim()) flushSync(() => addToken(pending));
+          return;
+        }
         event.preventDefault();
         commit();
         return;
@@ -264,7 +271,7 @@ export function RecipientField({
                     event.preventDefault();
                     addToken(suggestion.email);
                   }}
-                  onMouseEnter={() => setHighlight(index)}
+                  onMouseMove={onHover(() => setHighlight(index))}
                 >
                   <Avatar name={suggestion.name || suggestion.email} size="sm" />
                   <span className="min-w-0">

@@ -152,7 +152,9 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
       data-compose-surface
       className={cn(
         "flex min-h-0 flex-col overflow-hidden border border-rule",
-        inThread ? "min-h-[320px] bg-background" : "h-full bg-ink-overlay shadow-2xl",
+        inThread
+          ? "min-h-[320px] rounded-xl bg-background"
+          : "h-full bg-ink-overlay shadow-2xl sm:rounded-2xl",
       )}
       onKeyDown={(event) => {
         if (isComposeActionChord(event, "compose.fullscreen")) {

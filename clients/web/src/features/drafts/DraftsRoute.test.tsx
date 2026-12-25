@@ -114,6 +114,27 @@ describe("DraftsRoute", () => {
     await waitFor(() => expect(api.cancelScheduledSend).toHaveBeenCalledWith("draft-9"));
   });
 
+  test("a message that waits to be sent is listed only as scheduled", async () => {
+    api.fetchDrafts.mockResolvedValue({
+      drafts: [
+        { id: "draft-9", subject: "Launch note", recipients: "ada@example.com" },
+        { id: "draft-2", subject: "Still writing", recipients: "ada@example.com" },
+      ],
+    });
+    api.fetchScheduledSends.mockResolvedValue([
+      {
+        draft_id: "draft-9",
+        send_at: new Date(Date.now() + 30_000).toISOString(),
+        subject: "Launch note",
+      },
+    ]);
+    renderWithClient(<DraftsRoute />);
+
+    expect(await screen.findByRole("button", { name: "Cancel send" })).toBeVisible();
+    expect(await screen.findByText("Still writing")).toBeVisible();
+    expect(screen.getAllByText("Launch note")).toHaveLength(1);
+  });
+
   test("confirms before permanently deleting a local draft", async () => {
     api.fetchDrafts.mockResolvedValue({
       drafts: [

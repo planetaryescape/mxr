@@ -211,14 +211,11 @@ export function useComposeSend({
     const current = draftRef.current;
     if (!current || !isCurrentDraftSaved(current)) {
       releaseSendLock();
-      toast.error(
-        current?.recoverySourcePath ? "Draft preserved locally" : "Draft changed while saving",
-        {
-          description: current?.recoverySourcePath
-            ? "Use Retry or Open saved draft before sending."
-            : "Retry send after the latest save.",
-        },
-      );
+      toast.error(current?.recoverySourcePath ? "Not sent yet" : "Draft changed while saving", {
+        description: current?.recoverySourcePath
+          ? "Choose which text to keep first."
+          : "Retry send after the latest save.",
+      });
       return;
     }
     setCheckingSafety(true);
@@ -275,14 +272,11 @@ export function useComposeSend({
     });
     const current = draftRef.current;
     if (!current || !isCurrentDraftSaved(current)) {
-      toast.error(
-        current?.recoverySourcePath ? "Draft preserved locally" : "Draft changed while saving",
-        {
-          description: current?.recoverySourcePath
-            ? "Use Retry or Open saved draft before scheduling."
-            : "Retry scheduling after the latest save.",
-        },
-      );
+      toast.error(current?.recoverySourcePath ? "Not sent yet" : "Draft changed while saving", {
+        description: current?.recoverySourcePath
+          ? "Choose which text to keep first."
+          : "Retry scheduling after the latest save.",
+      });
       return;
     }
     let scheduledDraftId: string;

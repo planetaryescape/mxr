@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { rememberActiveDraft } from "./activeDrafts";
 import { acceptedDraftRevision } from "./acceptedDraftRevision";
+import { BridgeRequestError } from "@/api/client";
 import { requestCoordinator } from "@/lib/requestCoordinator";
 import {
   refreshComposeSession,
@@ -18,8 +19,11 @@ import {
   draftFromSession,
   errorMessage,
   type ComposeDraftState,
+  OTHER_TEXT_SAVED,
   type ComposeIntent,
 } from "./composeDraft";
+
+const CHANGED_ELSEWHERE = "draft_revision_conflict";
 
 interface DraftSaveActionsInput {
   intent: ComposeIntent;
@@ -30,6 +34,7 @@ interface DraftSaveActionsInput {
   isCurrentDraftSaved: (draft: ComposeDraftState) => boolean;
   setSaveError: Dispatch<SetStateAction<string | null>>;
   setLastSavedAt: Dispatch<SetStateAction<Date | null>>;
+  focusEditor: () => void;
   lastSavedFingerprintRef: MutableRefObject<string | null>;
 }
 
@@ -42,6 +47,7 @@ export function useDraftSaveActions({
   isCurrentDraftSaved,
   setSaveError,
   setLastSavedAt,
+  focusEditor,
   lastSavedFingerprintRef,
 }: DraftSaveActionsInput) {
   const serverSave = useMutation({
@@ -71,7 +77,33 @@ export function useDraftSaveActions({
     );
   }
 
-  async function handleSaveClick() {
+  async function saveRecovery(current: ComposeDraftState, replaceOther: boolean) {
+    const mine = {
+      accountId: current.accountId,
+      frontmatter: { ...current.frontmatter, attach: [...current.frontmatter.attach] },
+      body: current.bodyMarkdown,
+    };
+    try {
+      return await updateComposeSession({
+        ...mine,
+        retryRecovery: true,
+        draftPath: current.draftPath,
+        expectedRevision: current.revision,
+      });
+    } catch (error) {
+      if (!(error instanceof BridgeRequestError) || error.code !== CHANGED_ELSEWHERE) throw error;
+      if (!current.draftId) throw error;
+      if (!replaceOther) throw new Error("Choose which text to keep first.", { cause: error });
+      const other = (await restoreComposeSession(current.draftId, current.binding)).session;
+      return updateComposeSession({
+        ...mine,
+        draftPath: other.draftPath,
+        expectedRevision: other.revision,
+      });
+    }
+  }
+
+  async function handleSaveClick(replaceOther = false) {
     const target = draftRef.current;
     if (!target) return;
     try {
@@ -87,15 +119,7 @@ export function useDraftSaveActions({
       if (current.recoverySourcePath) {
         const response = await requestCoordinator.queueComposeLatest(
           composeQueueKey(current.draftPath, current.recoverySourcePath),
-          () =>
-            updateComposeSession({
-              retryRecovery: true,
-              draftPath: current.draftPath,
-              accountId: current.accountId,
-              expectedRevision: current.revision,
-              frontmatter: { ...current.frontmatter, attach: [...current.frontmatter.attach] },
-              body: current.bodyMarkdown,
-            }),
+          () => saveRecovery(current, replaceOther),
         );
         if (response.status !== "committed") return;
         const saved = response.value.session;
@@ -131,6 +155,7 @@ export function useDraftSaveActions({
         setDirty(false);
         setSaveError(null);
         setLastSavedAt(new Date());
+        focusEditor();
       }
       const saved = draftRef.current;
       if (!saved || !isCurrentDraftSaved(saved)) {
@@ -143,6 +168,7 @@ export function useDraftSaveActions({
       toast.error("Save failed", { description: errorMessage(error) });
       return;
     }
+    setLastSavedAt(new Date());
     toast.success("Draft saved locally");
   }
 
@@ -185,10 +211,11 @@ export function useDraftSaveActions({
       toast.error("Server draft save failed", { description: errorMessage(error) });
       return;
     }
-    if (draftRef.current?.draftPath === target.draftPath)
-      toast.success("Draft copied to provider", {
-        description: "The local mxr draft was preserved.",
-      });
+    if (draftRef.current?.draftPath !== target.draftPath) return;
+    setLastSavedAt(new Date());
+    toast.success("Draft copied to provider", {
+      description: "The local mxr draft was preserved.",
+    });
   }
 
   async function handleRefreshClick() {
@@ -228,17 +255,19 @@ export function useDraftSaveActions({
       rememberActiveDraft(intent.key, next);
       setDraft(next);
       setDirty(false);
-      setSaveError(
-        next.preservedRecoveryPath
-          ? `Your rejected edits remain in ${next.preservedRecoveryPath}`
-          : null,
-      );
+      setSaveError(null);
       setLastSavedAt(new Date());
     } catch (error) {
-      toast.error("Refresh failed", { description: errorMessage(error) });
+      toast.error("Couldn't open the saved draft", { description: errorMessage(error) });
       return;
     }
-    toast.success("Draft refreshed");
+    if (current.recoverySourcePath) {
+      focusEditor();
+      toast.success("This is the saved draft", {
+        description: "Your other text is kept.",
+        action: { label: "Go back to it", onClick: () => void handleRecoveryClick() },
+      });
+    } else toast.success("Draft reloaded");
   }
 
   async function handleRecoveryClick() {
@@ -271,9 +300,10 @@ export function useDraftSaveActions({
       setDraft(next);
       setDirty(false);
       rememberActiveDraft(intent.key, next);
-      setSaveError("These edits are preserved locally. Use Retry or Open saved draft to continue.");
+      setSaveError(OTHER_TEXT_SAVED);
+      focusEditor();
     } catch (error) {
-      toast.error("Recovery could not be opened", { description: errorMessage(error) });
+      toast.error("Couldn't open your other text", { description: errorMessage(error) });
     }
   }
 

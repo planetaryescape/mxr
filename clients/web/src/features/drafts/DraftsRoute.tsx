@@ -24,7 +24,7 @@ import {
   type DraftSummary,
 } from "./api";
 import { OrphanedDrafts } from "./OrphanedDrafts";
-import { ScheduledSends } from "./ScheduledSends";
+import { ScheduledSends, useScheduledSends } from "./ScheduledSends";
 import { Page, PageSection } from "@/components/Page";
 import { PageEmpty, PageError, PageSkeleton } from "@/components/PageParts";
 import { Row } from "@/components/Row";
@@ -87,7 +87,8 @@ export function DraftsRoute() {
     },
   });
 
-  const rows = drafts.data?.drafts ?? [];
+  const scheduled = new Set(useScheduledSends().data?.map((send) => send.draft_id));
+  const rows = (drafts.data?.drafts ?? []).filter((draft) => !scheduled.has(draft.id));
   const { rowProps } = useLitRow(
     rows.map((draft) => draft.id),
     openDraft,

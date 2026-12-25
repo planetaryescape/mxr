@@ -90,7 +90,7 @@ export function SendLaterDialog({
           })}
         </div>
 
-        <div className="space-y-2 rounded-none border border-border bg-muted/40 p-3">
+        <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3">
           <Label htmlFor="send-later-time">Or type a time</Label>
           <NaturalTimeInput
             id="send-later-time"

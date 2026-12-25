@@ -216,6 +216,7 @@ beforeEach(() => {
     ],
   });
   api.startComposeSession.mockResolvedValue(session());
+  api.discardComposeSession.mockResolvedValue({ ok: true });
   api.checkComposeSafety.mockResolvedValue({ report: cleanReport });
   api.sendComposeSession.mockResolvedValue({
     ok: true,
@@ -520,6 +521,112 @@ describe("ComposeHost never loses typing on the way out", () => {
     expect(savedSubjects()).toEqual([]);
     expect(api.discardComposeSession).toHaveBeenCalledTimes(1);
     expect(toasts.success).not.toHaveBeenCalled();
+  });
+
+  describe("a reply", () => {
+    const replying = (kind: "reply" | "reply_all") =>
+      act(() =>
+        useComposeUi
+          .getState()
+          .openCompose(
+            { key: `compose:${kind}:1`, title: "Reply", kind, messageId: "1" },
+            "overlay",
+          ),
+      );
+    const closeIt = async () => {
+      fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+      await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    };
+
+    test.each(["reply", "reply_all"] as const)(
+      "with nothing written leaves no draft: %s",
+      async (kind) => {
+        api.startComposeSession.mockResolvedValue(session({ kind, bodyMarkdown: "" }));
+        renderHost();
+        replying(kind);
+        await screen.findByLabelText("Subject");
+        await closeIt();
+        expect(api.discardComposeSession).toHaveBeenCalledExactlyOnceWith("/tmp/mxr-compose.md", 1);
+        expect(toasts.success).not.toHaveBeenCalled();
+      },
+    );
+
+    test("with nothing written leaves no draft when the page goes away", async () => {
+      api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+      const view = renderHost();
+      replying("reply");
+      await screen.findByLabelText("Subject");
+      view.unmount();
+      expect(api.discardComposeSession).toHaveBeenCalledTimes(1);
+    });
+
+    test("with nothing written leaves no draft when the tab closes", async () => {
+      api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+      renderHost();
+      replying("reply");
+      await screen.findByLabelText("Subject");
+      fireEvent(window, new Event("pagehide"));
+      expect(api.discardComposeSession).toHaveBeenCalledTimes(1);
+    });
+
+    test.each([
+      ["text", { bodyMarkdown: "Thanks, see you there." }],
+      ["an earlier save", { bodyMarkdown: "", revision: 2 }],
+    ])("with %s is kept", async (_, kept) => {
+      api.startComposeSession.mockResolvedValue(session({ kind: "reply", ...kept }));
+      renderHost();
+      replying("reply");
+      await screen.findByLabelText("Subject");
+      await closeIt();
+      expect(api.discardComposeSession).not.toHaveBeenCalled();
+    });
+
+    test("saved on purpose is kept, even with nothing written", async () => {
+      api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+      renderHost();
+      replying("reply");
+      fireEvent.keyDown(await screen.findByLabelText("To"), {
+        key: "s",
+        ctrlKey: true,
+      });
+      await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Draft saved locally"));
+      await closeIt();
+      expect(api.discardComposeSession).not.toHaveBeenCalled();
+    });
+  });
+
+  test("a draft that another window changed asks which text to keep, and close says so", async () => {
+    api.updateComposeSession.mockRejectedValue(
+      new BridgeRequestError(
+        409,
+        "This draft was changed in another window",
+        "draft_revision_conflict",
+        {
+          recovery_session: {
+            draft_path: "/tmp/mxr-kept.md",
+            draft_id: "draft-1",
+            revision: 1,
+            attachment_paths: [],
+          },
+        },
+      ),
+    );
+    renderHost();
+    openNewMessage();
+    fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "Mine" } });
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+
+    expect(await screen.findByRole("button", { name: "Keep this text" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Open the saved draft" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+    await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.info).toHaveBeenCalledWith(
+      "Your text is kept, but the saved draft has other text",
+      expect.anything(),
+    );
   });
 
   test("a failed save on close keeps the composer open with the text", async () => {

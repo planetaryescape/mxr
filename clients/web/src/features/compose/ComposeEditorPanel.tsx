@@ -191,7 +191,7 @@ export function ComposeEditorPanel({
           </div>
         </div>
       ) : null}
-      {draft.draftId && !draft.recoverySourcePath ? (
+      {draft.draftId && draft.revision != null && !draft.recoverySourcePath ? (
         <DraftSyncBanner
           draftId={draft.draftId}
           revision={draft.revision}
@@ -534,6 +534,14 @@ export function ComposeEditorPanel({
         dirty={controller.dirty}
         saveError={controller.saveError}
         onRetrySave={controller.retrySave}
+        twoTexts={
+          draft.recoverySourcePath
+            ? {
+                keepThis: controller.keepThisText,
+                openSaved: () => void controller.handleRefreshClick(),
+              }
+            : undefined
+        }
         editorPreference={editorPreference}
         onEditorChange={(editor) => setComposeEditorForDraft(draftEditorKey, editor)}
         onOpenSnippets={() => controller.setSnippetPickerOpen(true)}

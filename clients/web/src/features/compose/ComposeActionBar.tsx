@@ -28,6 +28,8 @@ import { useResolvedPresets } from "@/features/time/useNaturalTime";
 import { cn } from "@/lib/utils";
 import type { ComposeEditor } from "@/state/uiPrefsStore";
 
+import { OTHER_TEXT_SAVED } from "./session/composeDraft";
+
 const REMIND_PRESETS = [
   { label: "1 day", input: "in 1 day" },
   { label: "3 days", input: "in 3 days" },
@@ -47,6 +49,7 @@ interface ComposeActionBarProps {
   dirty: boolean;
   saveError: string | null;
   onRetrySave: () => void;
+  twoTexts?: { keepThis: () => void; openSaved: () => void };
   editorPreference: ComposeEditor;
   onEditorChange: (editor: ComposeEditor) => void;
   onOpenSnippets: () => void;
@@ -72,6 +75,7 @@ export function ComposeActionBar({
   dirty,
   saveError,
   onRetrySave,
+  twoTexts,
   editorPreference,
   onEditorChange,
   onOpenSnippets,
@@ -79,6 +83,33 @@ export function ComposeActionBar({
 }: ComposeActionBarProps) {
   return (
     <footer className="shrink-0 border-t border-rule">
+      {twoTexts ? (
+        <div className="border-b border-rule">
+          <div
+            role="alert"
+            className="mx-auto flex w-full max-w-[860px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-5"
+          >
+            <span className="min-w-0 flex-[1_1_16rem] text-xs text-text-1">
+              <span className="font-medium text-destructive">Not saved. </span>
+              {saveError ?? OTHER_TEXT_SAVED}
+            </span>
+            <span className="flex shrink-0 gap-2">
+              <Button type="button" size="sm" onClick={twoTexts.keepThis} disabled={busy}>
+                Keep this text
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={twoTexts.openSaved}
+                disabled={busy}
+              >
+                Open the saved draft
+              </Button>
+            </span>
+          </div>
+        </div>
+      ) : null}
       <div className="mx-auto flex min-h-14 w-full max-w-[860px] flex-wrap items-center gap-x-1 gap-y-1 sm:gap-x-2 px-3 py-2 sm:px-5">
         <Button type="button" onClick={onSend} disabled={busy} className="gap-2">
           <Send className="size-4" />
@@ -161,7 +192,7 @@ export function ComposeActionBar({
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="ml-auto flex min-w-0 max-w-full items-center gap-3">
-          {saveError ? (
+          {twoTexts ? null : saveError ? (
             <span role="alert" className="flex min-w-0 items-center gap-1.5">
               <span
                 className="line-clamp-2 min-w-0 text-xs font-medium text-destructive"

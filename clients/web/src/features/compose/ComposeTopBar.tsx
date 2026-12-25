@@ -76,13 +76,13 @@ export function ComposeTopBar({
             <DropdownMenuContent align="end" className="w-52">
               <DropdownMenuItem disabled={busy} onSelect={() => onRefresh()}>
                 <RefreshCw className="size-3.5" />
-                {recovery ? "Open saved draft" : "Reload draft"}
+                {recovery ? "Open the saved draft" : "Reload draft"}
                 <DropdownMenuShortcut>⇧⌘R</DropdownMenuShortcut>
               </DropdownMenuItem>
               {onRecovery ? (
                 <DropdownMenuItem disabled={busy} onSelect={() => onRecovery()}>
                   <RefreshCw className="size-3.5" />
-                  Open the edits mxr kept
+                  Open your other text
                 </DropdownMenuItem>
               ) : null}
               {canServerSave ? (

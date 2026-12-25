@@ -27,14 +27,18 @@ function isMissingEndpoint(error: Error): boolean {
   return "status" in error && (error.status === 404 || error.status === 405);
 }
 
-export function ScheduledSends() {
-  const qc = useQueryClient();
+export function useScheduledSends() {
   const account = useUiPrefs((state) => state.accountScope);
-  const sends = useQuery({
+  return useQuery({
     queryKey: ["scheduled-sends", account],
     queryFn: () => fetchScheduledSends(account),
     retry: (count, error) => !isMissingEndpoint(error) && count < 2,
   });
+}
+
+export function ScheduledSends() {
+  const qc = useQueryClient();
+  const sends = useScheduledSends();
   const cancel = useMutation({
     mutationFn: (send: ScheduledSend) => cancelScheduledSend(send.draft_id),
     onSuccess: (_result, send) => {

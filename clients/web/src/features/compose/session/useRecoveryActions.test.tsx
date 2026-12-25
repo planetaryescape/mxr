@@ -60,6 +60,7 @@ function setup(recovery: boolean) {
         isCurrentDraftSaved: () => true,
         setSaveError: () => {},
         setLastSavedAt: () => {},
+        focusEditor: () => {},
         lastSavedFingerprintRef: useRef<string | null>(null),
       });
       return { ...actions, draft, setDraft };

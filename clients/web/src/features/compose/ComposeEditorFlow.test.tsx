@@ -192,6 +192,7 @@ describe("Compose saving to a stored draft", () => {
     api.restoreComposeSession.mockResolvedValue(savedDraftSession);
     api.startComposeSession.mockResolvedValue(composeSession);
     api.saveComposeSession.mockResolvedValue({ ok: true });
+    api.discardComposeSession.mockResolvedValue({ ok: true });
     api.suggestComposeCollaborators.mockResolvedValue({ suggestions: [] });
   });
 
@@ -301,6 +302,7 @@ describe("Draft for me in the sheet", () => {
   beforeEach(() => {
     useUiPrefs.setState({ composeEditor: "codemirror-vim", composeEditorByDraft: {} });
     api.fetchContactsAutocomplete.mockResolvedValue([]);
+    api.discardComposeSession.mockResolvedValue({ ok: true });
     api.suggestComposeCollaborators.mockResolvedValue({ suggestions: [] });
     api.fetchAccounts.mockResolvedValue({
       accounts: [

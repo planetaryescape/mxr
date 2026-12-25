@@ -109,7 +109,7 @@ export function SendConfirmDialog({
 
         <dl
           aria-label="Recipients"
-          className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 rounded-none border border-border bg-muted px-3 py-2 text-xs"
+          className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2 gap-y-1 rounded-xl border border-border bg-muted px-3 py-2 text-xs"
         >
           {recipientRows.map(([label, addresses]) => (
             <div key={label} className="contents">
@@ -174,7 +174,7 @@ export function SendConfirmDialog({
 
         {blocked ? (
           overridable ? (
-            <div className="flex items-start gap-2 rounded-none border border-destructive/30 bg-destructive/10 px-3 py-2">
+            <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2">
               <Checkbox
                 id={overrideId}
                 checked={overridden}

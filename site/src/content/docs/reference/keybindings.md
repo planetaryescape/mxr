@@ -2294,7 +2294,7 @@ Letters type into its filter, and `Enter` ticks or unticks a category; Preview s
 | `ArrowDown`, `Ctrl+N` (macOS) | Move down |  |
 | `ArrowUp`, `Ctrl+P` (macOS) | Move up |  |
 | `Enter` | Run the highlighted option | The browser's own key |
-| `1`, `2`, `3`, `4` | Pick that time |  |
+| `1`, `2`, `3`, `4`, `5` | Pick that time |  |
 
 #### Correct a to-do
 

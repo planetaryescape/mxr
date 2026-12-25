@@ -35,7 +35,7 @@ If you already use mxr on this Mac, the app opens your selected mailbox.
 If you have no accounts, mxr opens **Set up your email**.
 
 1. Enter your email address and select **Continue**. mxr finds your provider. If it cannot, choose the provider yourself.
-2. For Gmail, select **Sign in with Google** and allow access in your browser. [Google shows a warning first](/getting-started/gmail-setup/#sign-in-with-google).
+2. For Gmail, select **Sign in with Google** and allow access in your browser. [Google shows a warning first](/getting-started/gmail-setup/#sign-in-with-mxrs-google-app).
    For Microsoft 365 or Outlook.com, select **Copy code and open**, then paste the code in your browser.
    For other mail, enter your password and select **Connect**. iCloud Mail, Fastmail and some others need an app password.
 3. On **First sync**, select **Open Now** to read mail while mxr syncs. To add another mailbox, select **Manage accounts** and then **Add account**.
@@ -81,7 +81,7 @@ Open tabs and retained drafts stay attached to their original workspace.
 - **File** has New Message (⌘N), Sync now and Close Window (⌘W).
 - **Edit** has the text commands, Search mail and Filter this list.
 - **View** has Command palette (⌘K), Show or hide the assistant (⌘.), Reader
-  View, Formatted View, Full-width reader and Enter Full Screen.
+  View, Formatted View, Full-width reader and Toggle Full Screen.
 - **Go** has every place and tool, such as Go to Now, Todos and Rules.
 - **Message** has Reply, Reply all, Forward, Done, Not now…, Add to Todos,
   Archive, the move, star, read, unsubscribe and spam commands, Move to Trash

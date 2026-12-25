@@ -654,7 +654,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(16.0, 18.0));
+        .traffic_light_position(tauri::LogicalPosition::new(16.0, 26.0));
     builder
         .title("mxr")
         .inner_size(1280.0, 840.0)

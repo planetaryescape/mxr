@@ -9,6 +9,7 @@ import { VitePWA } from "vite-plugin-pwa";
 
 import { resolveLocalBridgeUrlSync } from "../../sdks/typescript/src/discovery.ts";
 import { mxrVersion } from "./scripts/mxr-version";
+import { compressPlugin } from "./src/lib/compressPlugin";
 import { keymapModules } from "./src/lib/actions/keymapPlugin";
 import { pwaOptions } from "./src/lib/pwaConfig";
 import { routeCodePlugin } from "./src/lib/routeCodePlugin";
@@ -44,6 +45,7 @@ export default defineConfig(({ command }) => ({
     react(),
     tailwind(),
     routeCodePlugin(),
+    compressPlugin(),
     VitePWA(pwaOptions),
     process.env.ANALYZE === "1" &&
       visualizer({ filename: "dist/stats.html", template: "treemap", gzipSize: true }),

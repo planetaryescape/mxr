@@ -39,7 +39,11 @@ fn todos_borrows_exactly_four_mail_letters_and_motion_keys_never_act_there() {
                 .is_some_and(|name| name.starts_with("TodoLater"));
             assert_eq!(later, context == "todo", "{context} `{key}`");
         }
-        let action = keymap.actions.iter().find(|a| a.id == id).unwrap();
+        let action = keymap
+            .actions
+            .iter()
+            .find(|action| action.id == id)
+            .expect("every borrowed key names an action");
         assert!(action.note.is_some(), "{id} says why it may take `{key}`");
     }
     let later = keymap

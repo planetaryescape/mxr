@@ -266,9 +266,19 @@ The store applies the same rule to a sync. When a known number arrives with a
 different Message-ID, the stored message keeps its row, its Done marks and its
 to-dos, and gives up the number. It has no address until a sync finds it again.
 
-A sync can still download the old labels while a change waits. At the end of
-each pass, before the views refresh, the daemon writes the waiting changes
-over what the sync stored. A finished item does not come back.
+An IMAP server without `MOVE` moves a message in two steps: a copy and a
+delete. The connection can break between them, and the daemon can stop there.
+Before each copy the IMAP adapter therefore looks in the target folder. A
+message with the same header, byte for byte, and the same size is the copy of
+an earlier try, and only the delete remains. This also works for a message
+with no Message-ID. When the adapter cannot tell, it copies nothing and the
+change counts as refused.
+
+A sync can still download the old labels while a change waits. The sync lays
+the waiting change over what it downloads before it stores it, so the old
+state never shows. At the end of each pass, before the views refresh, the
+daemon does the same for a change made during the pass. A finished item does
+not come back.
 
 A change that the server does not take ends in one of three ways:
 
@@ -276,13 +286,17 @@ A change that the server does not take ends in one of three ways:
 |---|---|
 | The message is gone | The queue drops the change and records a warning event. The local change stays. |
 | It will never do this | The labels, flags and Done marks go back to what they were before the change, and the clients show a warning. |
-| Nothing clear, 8 times while syncs of the account succeed | The same as a refusal. An offline account, a rate limit or a login problem never counts. |
+| Nothing clear, 8 times while syncs of the account succeed | The same as a refusal, but the warning says that the server may not match what you see. An offline account, a rate limit or a login problem never counts. |
 
 `mxr doctor` lists changes that have failed at least once and still wait.
 
 An undo cancels a change that was never sent. On a folder-backed account, a
 change that was tried can have moved the message already. The undo then stays
 in the queue as the labels to go back to, and runs after the next sync.
+
+A second Done can come while the first one still waits. The undo record of the
+second then holds the first change. Undo of the second puts that change back
+in the queue, so the first Done still reaches the server.
 
 A restored backup does not bring back the queue. It first puts the messages
 back to their state before each unsent change, so the restored mail agrees

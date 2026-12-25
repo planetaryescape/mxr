@@ -1,3 +1,4 @@
+use crate::waiting::WaitingChanges;
 use mail_threading::{thread_messages, Message as ThreadingMessage};
 use mxr_core::id::*;
 use mxr_core::types::*;
@@ -586,6 +587,10 @@ impl SyncEngine {
                 });
             }
 
+            let waiting = WaitingChanges::load(&self.store, provider).await?;
+            for upsert in &mut upserts {
+                waiting.lay_over_message(upsert, &label_ids_by_provider_id);
+            }
             let vacated_threads = self
                 .store
                 .apply_sync_upserts(&mut upserts)
@@ -735,13 +740,15 @@ impl SyncEngine {
                 }
             }
 
-            for change in &batch.label_changes {
+            let waiting = WaitingChanges::load(&self.store, provider).await?;
+            for change in std::mem::take(&mut batch.label_changes) {
                 if let Some(message_id) = self
                     .store
                     .get_message_id_by_provider_id(account_id, &change.provider_message_id)
                     .await
                     .map_err(|e| MxrError::Store(e.to_string()))?
                 {
+                    let change = waiting.lay_over_labels(&message_id, change);
                     if !change.added_labels.is_empty() {
                         let add_ids = self
                             .store
@@ -769,7 +776,7 @@ impl SyncEngine {
                         }
                     }
 
-                    self.apply_system_label_flag_change(&message_id, change)
+                    self.apply_system_label_flag_change(&message_id, &change)
                         .await?;
 
                     if let Some(envelope) = self
@@ -816,9 +823,10 @@ impl SyncEngine {
                     continue;
                 };
 
+                let flags = waiting.lay_over_flags(&message_id, update.flags);
                 let mut changed = false;
                 if envelope.provider_id == update.provider_message_id {
-                    let target_read = update.flags.contains(MessageFlags::READ);
+                    let target_read = flags.contains(MessageFlags::READ);
                     if envelope.flags.contains(MessageFlags::READ) != target_read {
                         self.store
                             .set_read(&message_id, target_read, EventSource::Sync)
@@ -827,7 +835,7 @@ impl SyncEngine {
                         changed = true;
                     }
 
-                    let target_starred = update.flags.contains(MessageFlags::STARRED);
+                    let target_starred = flags.contains(MessageFlags::STARRED);
                     if envelope.flags.contains(MessageFlags::STARRED) != target_starred {
                         self.store
                             .set_starred(&message_id, target_starred, EventSource::Sync)
@@ -842,9 +850,9 @@ impl SyncEngine {
                         .await
                         .map_err(|e| MxrError::Store(e.to_string()))?;
                     let target_wire_flags = if has_sent_reply {
-                        update.flags | MessageFlags::ANSWERED
+                        flags | MessageFlags::ANSWERED
                     } else {
-                        update.flags
+                        flags
                     };
                     let other_wire_mask = MessageFlags::ANSWERED | MessageFlags::DRAFT;
                     let wire_mask = MessageFlags::READ | MessageFlags::STARRED | other_wire_mask;

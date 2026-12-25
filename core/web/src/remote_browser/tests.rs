@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_stream::read_stream_until;
 use futures::{SinkExt, StreamExt};
 use mxr_core::{RegisteredClient, RemoteCapability};
 use mxr_protocol::{
@@ -449,13 +450,7 @@ async fn native_bearer_authenticates_api_requests_and_keeps_host_routes_blocked(
     assert_eq!(sse.status(), reqwest::StatusCode::OK);
     assert_eq!(sse.headers()["content-type"], "text/event-stream");
     assert_eq!(sse.headers()["cache-control"], "no-cache, no-store");
-    let sse_chunk = tokio::time::timeout(std::time::Duration::from_secs(2), sse.chunk())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    let sse_text = String::from_utf8_lossy(&sse_chunk);
-    assert!(sse_text.contains("id: boot-1:1\nevent: daemon\n"));
+    let sse_text = read_stream_until(&mut sse, "id: boot-1:1\nevent: daemon\n").await;
     assert!(sse_text.contains("Remote operation failed; inspect host diagnostics"));
     assert!(!sse_text.contains("host-secret-detail"));
 

@@ -371,6 +371,7 @@ pub(in crate::handler) async fn run(
             prior_flags_bits: item.prior_flags_bits,
             prior_label_provider_ids: item.prior_label_provider_ids.clone(),
             uncertain: item.state != ItemState::Completed,
+            waiting: None,
         })
         .collect::<Vec<_>>();
     if !snapshots.is_empty()

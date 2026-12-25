@@ -151,6 +151,7 @@ impl super::Store {
             &mut transaction,
             messages,
             &[],
+            None,
             chrono::Utc::now(),
         )
         .await?;

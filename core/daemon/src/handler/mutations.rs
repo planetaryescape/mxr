@@ -970,6 +970,7 @@ async fn apply_mutation_batch_with(
                 prior_flags_bits: envelope.flags.bits(),
                 prior_label_provider_ids: envelope.label_provider_ids.clone(),
                 uncertain: false,
+                waiting: None,
             });
 
             let applied = match check.as_deref_mut() {
@@ -1052,6 +1053,7 @@ async fn apply_mutation_batch_with(
                     if let Some(snapshot) = snapshot {
                         failed_snapshots.push(UndoEntrySnapshot {
                             uncertain: true,
+                            waiting: None,
                             ..snapshot
                         });
                     }

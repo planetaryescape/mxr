@@ -35,7 +35,7 @@ If you already use mxr on this Mac, the app opens your selected mailbox.
 If you have no accounts, mxr opens **Set up your email**.
 
 1. Enter your email address and select **Continue**. mxr finds your provider. If it cannot, choose the provider yourself.
-2. For Gmail, select **Sign in with Google** and allow access in your browser. [Google shows a warning first](/getting-started/gmail-setup/#sign-in-with-google).
+2. For Gmail, select **Sign in with Google** and allow access in your browser. [Google shows a warning first](/getting-started/gmail-setup/#sign-in-with-mxrs-google-app).
    For Microsoft 365 or Outlook.com, select **Copy code and open**, then paste the code in your browser.
    For other mail, enter your password and select **Connect**. iCloud Mail, Fastmail and some others need an app password.
 3. On **First sync**, select **Open Now** to read mail while mxr syncs. To add another mailbox, select **Manage accounts** and then **Add account**.

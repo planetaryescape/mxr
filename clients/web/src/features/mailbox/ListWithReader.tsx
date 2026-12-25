@@ -52,6 +52,7 @@ interface ListWithReaderProps extends Pick<
   | "swipeActions"
   | "rowGists"
   | "modeChips"
+  | "selectAllLabel"
 > {
   basePath: string;
   title: string;

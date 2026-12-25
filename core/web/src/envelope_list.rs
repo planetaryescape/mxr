@@ -198,7 +198,7 @@ pub(crate) fn mailbox_message_rows(
 }
 
 /// Envelope-page fallback for lenses without a daemon thread listing
-/// (saved searches, subscriptions). Counts, `message_ids` and participants
+/// (categories, subscriptions). Counts, `message_ids` and participants
 /// are page-local here.
 pub(crate) fn mailbox_thread_rows(
     envelopes: Vec<Envelope>,

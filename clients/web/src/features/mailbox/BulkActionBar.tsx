@@ -69,6 +69,8 @@ export function BulkActionBar({
   intercept,
   hasMore,
   gathering,
+  filtering,
+  selectAllLabel = "Select all",
   onSelectAll,
   onClear,
 }: {
@@ -77,12 +79,16 @@ export function BulkActionBar({
   intercept?: MailVerbHooks["intercept"];
   hasMore: boolean;
   gathering: boolean;
+  filtering: boolean;
+  selectAllLabel?: string;
   onSelectAll: () => void;
   onClear: () => void;
 }) {
   useKeymapVersion();
   const ids = useSelection((s) => s.ids);
   const count = rows.reduce((total, row) => total + (ids.has(rowKey(row)) ? 1 : 0), 0);
+
+  const allLabel = filtering ? "Select all shown" : selectAllLabel;
 
   if (count === 0 && !gathering) {
     return (
@@ -93,7 +99,7 @@ export function BulkActionBar({
           className="type-meta group/all -ml-1 flex h-7 items-center gap-3 rounded-md pl-1 pr-2 text-text-2 outline-none hover:text-text-1 focus-visible:ring-2 focus-visible:ring-signal pointer-coarse:h-11"
         >
           <TickBox />
-          Select all
+          {allLabel}
           <ActionKey id="list.select-all-chord" />
         </button>
       </Bar>
@@ -113,7 +119,7 @@ export function BulkActionBar({
         type="button"
         role="checkbox"
         aria-checked={every ? true : "mixed"}
-        aria-label="Select all"
+        aria-label={allLabel}
         disabled={gathering}
         onClick={every ? onClear : onSelectAll}
         className="-ml-1 grid size-7 shrink-0 place-items-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-signal pointer-coarse:size-11"
@@ -123,13 +129,17 @@ export function BulkActionBar({
         </span>
       </button>
       <span role="status" className="type-body shrink-0 pr-1 tabular-nums text-text-1">
-        {gathering ? `Selecting… ${count.toLocaleString()}` : `${count.toLocaleString()} selected`}
+        {gathering
+          ? `Selecting… ${count.toLocaleString()}`
+          : every && count > 1
+            ? `All ${count.toLocaleString()} ${filtering ? "shown " : ""}selected`
+            : `${count.toLocaleString()} selected`}
       </span>
       {gathering ? null : (
         <>
           {every ? null : (
             <Button variant="link" size="sm" className="shrink-0 px-1.5" onClick={onSelectAll}>
-              Select all
+              {allLabel}
             </Button>
           )}
           {FIRST.map(({ command, label, action, Icon, danger }) => (

@@ -215,7 +215,7 @@ operations! {
     /// `Thread` carries its full `message_ids` member list.
     ListThreads {
         optional { account_id: types::AccountId, label_id: types::LabelId, sort: types::SortOrder, label_role: String [into] }
-        default { limit: u32 = 50, offset: u32 = 0 }
+        default { limit: u32 = 50, offset: u32 = 0, thread_ids: Vec<types::ThreadId> = Default::default() }
     } -> Vec<types::Thread> {
         types::Reply::Threads { threads } => threads,
     }

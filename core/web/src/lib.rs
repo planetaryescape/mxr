@@ -281,17 +281,29 @@ async fn mailbox(
             )
             .await?;
             let page_size = mailbox.envelopes.len() as u32;
-            let mut rows = match view {
-                MailboxView::Threads => mailbox_thread_rows(mailbox.envelopes.clone()),
-                MailboxView::Messages => mailbox_message_rows(mailbox.envelopes.clone()),
+            let rows = if view == MailboxView::Threads && lens.kind == MailboxLensKind::SavedSearch
+            {
+                mailbox_threads::matched_thread_rows(
+                    &state.config.socket_path,
+                    account_id.as_ref(),
+                    &mailbox.envelopes,
+                    &chrome.labels,
+                )
+                .await?
+            } else {
+                let mut rows = match view {
+                    MailboxView::Threads => mailbox_thread_rows(mailbox.envelopes.clone()),
+                    MailboxView::Messages => mailbox_message_rows(mailbox.envelopes.clone()),
+                };
+                let catalog = row_labels::LabelCatalog::load(
+                    &state.config.socket_path,
+                    &mailbox.envelopes,
+                    &chrome.labels,
+                )
+                .await;
+                row_labels::annotate_row_labels(&mut rows, &mailbox.envelopes, &catalog);
+                rows
             };
-            let catalog = row_labels::LabelCatalog::load(
-                &state.config.socket_path,
-                &mailbox.envelopes,
-                &chrome.labels,
-            )
-            .await;
-            row_labels::annotate_row_labels(&mut rows, &mailbox.envelopes, &catalog);
             (
                 mailbox.lens_label,
                 mailbox.counts,
@@ -599,7 +611,7 @@ async fn search(
             query: query.q,
             limit: query.limit.unwrap_or_else(default_limit),
             offset: query.offset,
-            account_id,
+            account_id: account_id.clone(),
             mode: query.mode,
             sort,
             explain: query.explain,
@@ -653,14 +665,27 @@ async fn search(
             } else {
                 Vec::new()
             };
-            let catalog =
-                row_labels::LabelCatalog::load(&state.config.socket_path, &envelopes, &[]).await;
-            let groups = if attachment_scope {
-                let mut rows = attachment_search_rows(&envelopes, &bodies);
-                row_labels::annotate_row_labels(&mut rows, &envelopes, &catalog);
-                group_row_views(rows)
+            let groups = if thread_scope {
+                group_row_views(
+                    mailbox_threads::matched_thread_rows(
+                        &state.config.socket_path,
+                        account_id.as_ref(),
+                        &envelopes,
+                        &[],
+                    )
+                    .await?,
+                )
             } else {
-                group_envelopes(envelopes, &catalog)
+                let catalog =
+                    row_labels::LabelCatalog::load(&state.config.socket_path, &envelopes, &[])
+                        .await;
+                if attachment_scope {
+                    let mut rows = attachment_search_rows(&envelopes, &bodies);
+                    row_labels::annotate_row_labels(&mut rows, &envelopes, &catalog);
+                    group_row_views(rows)
+                } else {
+                    group_envelopes(envelopes, &catalog)
+                }
             };
 
             Ok(Json(SearchPage {

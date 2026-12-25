@@ -60,6 +60,7 @@ export interface MailboxListProps {
   swipeActions?: (row: MessageRowView) => SwipeMap;
   rowGists?: boolean;
   modeChips?: boolean;
+  selectAllLabel?: string;
 }
 
 export interface LoadedPage {
@@ -152,6 +153,7 @@ export function MailboxList({
   swipeActions,
   rowGists = false,
   modeChips = false,
+  selectAllLabel,
 }: MailboxListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const density = useUiPrefs((s) => s.density);
@@ -647,6 +649,8 @@ export function MailboxList({
           intercept={interceptVerb}
           hasMore={moreToSelect}
           gathering={gathering}
+          filtering={filtering}
+          selectAllLabel={selectAllLabel}
           onSelectAll={selectAll}
           onClear={clearSelection}
         />

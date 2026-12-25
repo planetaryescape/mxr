@@ -7,7 +7,9 @@
 
 use super::chrome::{MessageLabelView, MessageRowView};
 use super::envelope_list::message_labels;
+use super::mailbox_threads::envelope_has_label;
 use super::*;
+use mxr_core::{MessageFlags, Role};
 
 /// Labels of every account that appears in a page, keyed by account.
 /// Provider label ids (`INBOX`, ...) repeat across accounts, so matching is
@@ -53,6 +55,20 @@ impl LabelCatalog {
             }
         }
         Self { by_account }
+    }
+
+    /// Whether a message sits in the trash or in spam, by its flags or by its
+    /// own account's labels, as a pair.
+    pub(crate) fn trash_and_spam(&self, envelope: &Envelope) -> (bool, bool) {
+        let labelled = |role: Role| {
+            self.labels_for(envelope).iter().any(|label| {
+                label.system_mailbox_role() == Some(role) && envelope_has_label(envelope, label)
+            })
+        };
+        (
+            envelope.flags.contains(MessageFlags::TRASH) || labelled(Role::Trash),
+            envelope.flags.contains(MessageFlags::SPAM) || labelled(Role::Spam),
+        )
     }
 
     fn labels_for(&self, envelope: &Envelope) -> &[Label] {

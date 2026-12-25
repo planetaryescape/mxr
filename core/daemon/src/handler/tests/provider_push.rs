@@ -377,3 +377,76 @@ async fn a_folder_backed_account_moves_the_message_when_the_server_does() {
     assert_eq!(copies.len(), 1, "one copy after the move: {copies:?}");
     assert!(!in_inbox(&copies[0]), "{copies:?}");
 }
+
+async fn archive(fx: &Fixture, message: &Envelope) -> mxr_protocol::ArchiveOperationData {
+    let ResponseData::ArchiveWorkspace { workspace } =
+        crate::handler::archive_recovery::workspace(&fx.state)
+            .await
+            .unwrap()
+    else {
+        panic!("a workspace");
+    };
+    let identity = mxr_protocol::ArchiveIdentityData {
+        workspace,
+        caller_id: uuid::Uuid::now_v7().to_string(),
+        operation_id: uuid::Uuid::now_v7().to_string(),
+    };
+    let mutation = MutationCommand::Archive {
+        message_ids: vec![message.id.clone()],
+    };
+    let ResponseData::ArchiveOperation { operation } =
+        crate::handler::archive_recovery::preview(&fx.state, &identity, &mutation)
+            .await
+            .unwrap()
+    else {
+        panic!("a review");
+    };
+    crate::handler::archive_recovery::submit(
+        fx.state.clone(),
+        mxr_protocol::ClientKind::Cli,
+        &identity,
+        &operation.review_id,
+        &mutation,
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(WAIT, async {
+        loop {
+            let ResponseData::ArchiveOperation { operation } =
+                crate::handler::archive_recovery::get(&fx.state, &identity)
+                    .await
+                    .unwrap()
+            else {
+                panic!("an outcome");
+            };
+            if !operation.running {
+                return operation;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn archive_after_an_undo_stays_archived_on_the_mail_server() {
+    let fx = Fixture::new().await;
+    let notices = notices(&fx, 1).await;
+    let run = let_go_of_all(&fx).await;
+    undo(&fx, &run).await;
+    assert_eq!(waiting(&fx).await, 1, "the undo has not been sent");
+
+    let outcome = archive(&fx, &notices[0]).await;
+    assert_eq!(
+        outcome.items[0].state,
+        mxr_protocol::ArchiveItemStateData::Completed
+    );
+    assert_eq!(send_waiting(&fx).await, None);
+    assert!(matches!(
+        fx.fake.mutations().last(),
+        Some(RecordedMutation::LabelsModified { removed, .. })
+            if removed == &["INBOX".to_string()]
+    ));
+    assert!(!in_inbox(&stored(&fx, &notices[0].id).await));
+}

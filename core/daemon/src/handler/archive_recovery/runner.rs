@@ -128,7 +128,7 @@ pub(in crate::handler) async fn run(
         if item.state != ItemState::Pending {
             continue;
         }
-        let _guard = state.acquire_provider_operation(&item.account_id).await;
+        let guard = state.acquire_provider_operation(&item.account_id).await;
         validate_identity(state, identity).await?;
         let current = state.store.get_envelope(&item.message_id).await?;
         if !current.as_ref().is_some_and(|env| binding(env, &item)) {
@@ -163,6 +163,27 @@ pub(in crate::handler) async fn run(
                 ItemState::Completed,
                 Some("Already outside Inbox at review; no provider effect needed".into()),
                 Some(&current),
+            )
+            .await?;
+            continue;
+        }
+        if let Err(error) = crate::handler::provider_push::settle(
+            state,
+            provider.as_ref(),
+            &guard,
+            &item.message_id,
+        )
+        .await
+        {
+            transition(
+                state,
+                identity,
+                &item.message_id,
+                ItemState::Pending,
+                ItemState::NotExecuted,
+                Some(format!(
+                    "An earlier change has not reached the mail server yet, so Archive was not sent: {error}"
+                )),
             )
             .await?;
             continue;

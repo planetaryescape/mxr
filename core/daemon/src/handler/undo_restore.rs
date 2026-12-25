@@ -1,5 +1,4 @@
 use super::label_group::{GroupEdit, GroupError, LabelGroup, NotReady};
-use super::mutations::log_non_fatal;
 use super::provider_call::is_gone;
 use super::{archive_held_before, inbox_provider_id, reconcile_label_mutation, LabelRefs};
 use crate::state::AppState;
@@ -346,13 +345,13 @@ async fn lift_done(
         .filter(|(_, attempt)| attempt.to_inbox && attempt.outcome.is_ok())
         .map(|(snapshot, _)| snapshot.message_id.clone())
         .collect();
-    log_non_fatal(
-        "undo: mail that went back to the Inbox may still show as done",
-        state
-            .store
-            .lift_done_marks(&back, *given.start(), *given.end())
-            .await,
-    );
+    if let Err(error) = state
+        .store
+        .lift_done_marks(&back, *given.start(), *given.end())
+        .await
+    {
+        tracing::warn!(%error, "undo: mail that went back to the Inbox may still show as done");
+    }
 }
 
 async fn restore_in_groups(

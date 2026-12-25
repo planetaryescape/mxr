@@ -1935,7 +1935,7 @@ fn undoable_kind(cmd: &MutationCommand) -> Option<UndoableMutationKind> {
     }
 }
 
-pub(super) fn log_non_fatal<T, E: std::fmt::Display>(context: &str, result: Result<T, E>) {
+fn log_non_fatal<T, E: std::fmt::Display>(context: &str, result: Result<T, E>) {
     if let Err(error) = result {
         tracing::warn!(%error, "{context}");
     }

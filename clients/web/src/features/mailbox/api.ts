@@ -41,6 +41,16 @@ export function mailboxKey(params: MailboxQueryParams) {
   return ["mailbox", params] as const;
 }
 
+const MAILBOX_PAGE_SIZE = 150;
+
+export function mailboxPageParams(
+  lens: MailboxQueryParams,
+  view: MailboxQueryParams["view"],
+  account: string | null,
+): MailboxQueryParams {
+  return { ...lens, view, limit: MAILBOX_PAGE_SIZE, account };
+}
+
 export const shellKey = ["shell"] as const;
 
 export async function fetchShell(): Promise<ShellResponse> {

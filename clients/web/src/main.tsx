@@ -7,6 +7,7 @@ import { registerSW } from "virtual:pwa-register";
 import App from "@/App";
 import { listenForInstallPrompt } from "@/features/install/installPrompt";
 import { bootstrapFromHash } from "@/lib/tokenStorage";
+import { readFirstPage } from "@/lib/firstPage";
 import { getActiveQueryClient } from "@/lib/queryClient";
 import { offerUpdate, watchFirstTouch } from "@/pwa/offerUpdate";
 import {
@@ -37,6 +38,9 @@ useUiPrefs.subscribe((state, prev) => {
   if (state.motion !== prev.motion) applyMotionAttribute(state.motion);
   if (state.contrast !== prev.contrast) applyContrastAttribute(state.contrast);
 });
+
+const queryClient = getActiveQueryClient();
+if (queryClient) readFirstPage(queryClient, window.location.pathname);
 
 const touched = watchFirstTouch();
 const updateApp = registerSW({

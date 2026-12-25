@@ -2102,3 +2102,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: Now and Notices gave different numbers for the same mail, so neither could be trusted.
 
 **Trade-offs accepted**: The line is longer.
+
+## D236: The first page asks for its mail before it is drawn
+
+**Chosen**: When Now or Inbox is the first page, the app asks for its mail as soon as its script starts. The page then uses that answer.
+
+**Considered**: Waiting for the page to be drawn, as before. Asking from the small script that runs before the app: that is faster still, but it needs a second copy of the sign-in and request code.
+
+**Why**: Drawing the frame takes about 0.2 seconds on a slow computer, and the request waited for it. The first mail now shows in about 2.5 seconds on a slow phone profile, not 2.7.
+
+**Trade-offs accepted**: The other pages still ask when they are drawn.

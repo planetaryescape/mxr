@@ -6,7 +6,7 @@ import {
 } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef } from "react";
 
-import { fetchMailbox, fetchShell, mailboxKey, shellKey } from "./api";
+import { fetchMailbox, fetchShell, mailboxKey, mailboxPageParams, shellKey } from "./api";
 import type { MailLens } from "./lenses";
 import {
   hasOldPageInView,
@@ -19,8 +19,6 @@ import {
 } from "./mailboxPages";
 import type { MessageRowView } from "./types";
 import { useUiPrefs } from "@/state/uiPrefsStore";
-
-const MAILBOX_PAGE_SIZE = 150;
 
 export interface LoadedPage {
   failed: boolean;
@@ -44,7 +42,7 @@ export function useMailboxQuery(lens: MailLens | null) {
   const scope = useUiPrefs((s) => s.accountScope);
   const account = lens?.accountId ?? scope;
   const view = useUiPrefs((s) => s.listMode);
-  const params = lens ? { ...lens.params, view, limit: MAILBOX_PAGE_SIZE, account } : null;
+  const params = lens ? mailboxPageParams(lens.params, view, account) : null;
   const queryKey = mailboxKey(params ?? { lens_kind: "inbox" });
   const queryHash = JSON.stringify(queryKey);
   const qc = useQueryClient();

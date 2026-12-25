@@ -130,7 +130,6 @@ pub(super) async fn items_for<Tz: TimeZone>(
             let fact = facts.remove(&item.message.id)?;
             Some(Item {
                 reason: item.kind.reason,
-                corrected: item.kind.corrected,
                 message: item.message,
                 fact,
             })

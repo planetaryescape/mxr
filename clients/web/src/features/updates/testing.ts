@@ -28,7 +28,7 @@ export function lineFixture(overrides: Partial<UpdateLine> = {}): UpdateLine {
     latest_at: "2026-10-07T05:00:00Z",
     link: { url: "https://www.strava.com/athlete/training", domain: "strava.com" },
     todo_title: "Check Strava: Your week in running",
-    why: "Here because: automated sender (rule). In the 08:00 digest.",
+    why: "Here because: automated sender. In the 08:00 digest.",
     setting: "every_digest",
     ...overrides,
   };
@@ -58,7 +58,7 @@ export function digestFixture(overrides: Partial<UpdatesDigest> = {}): UpdatesDi
       next_label: "16:30",
       cuts: ["08:00", "16:30"],
     },
-    headline: "1 needs a look, 1 changed. 21 routine from 6 sources.",
+    headline: "1 thing needs a look, 1 changed. 23 notices from 8 sources in all.",
     message_count: 23,
     source_count: 8,
     needs_a_look: [

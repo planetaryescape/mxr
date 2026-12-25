@@ -252,7 +252,7 @@ not a message; its `item_key` feeds `mxr newsletters open`, `later --add` and
           "words": 450,
           "minutes": 2,
           "expires_at": "2026-10-21T00:07:00Z",
-          "why": "Here because: has List-Unsubscribe (rule). Fades Tuesday 21 Oct unless you keep it.",
+          "why": "Here because: has an unsubscribe link. Fades Tuesday 21 Oct unless you keep it.",
           "lead": true,
           "engagement": "you read 8 of 10",
           "links": [],
@@ -839,7 +839,7 @@ Successful sends return:
       "topics": [
         { "subject": "Contract renewal", "shape": "one_to_one", "state": "your_turn" }
       ],
-      "why": "Here because: Samir replied to your message, and you write to each other often (rule)."
+      "why": "Here because: Samir replied to your message, and you write to each other often."
     }
   ],
   "pinned": [], "recent": [], "quiet": [],
@@ -986,7 +986,7 @@ would write, from the same rows:
   "cut": { "at": "2026-10-06T15:30:00Z", "label": "16:30", "title": "Yesterday afternoon's digest",
            "previous_at": "2026-10-06T07:00:00Z", "next_at": "2026-10-07T07:00:00Z",
            "next_label": "08:00 tomorrow", "cuts": ["08:00", "16:30"] },
-  "headline": "8 need a look, 6 changed. 149 routine from 5 sources.",
+  "headline": "8 things need a look, 6 changed. 171 notices from 12 sources in all.",
   "message_count": 171,
   "source_count": 12,
   "needs_a_look": [ { "source_name": "Google", "fact": "Security alert: New sign-in from Chrome on Windows",
@@ -1015,7 +1015,10 @@ field came from: `rule`, `code` or `default`), and, where they apply,
 `step` for existing clients and may also include `items` (available item
 records with `name` and optional `quantity`), `tracking_number`, and
 `order_number`. These identity fields are optional and absent from older
-responses. `suggestion` is also optional. With `--expired`, `expired` lists updates past their
+responses. `suggestion` is also optional. `clock_times` lists the times that
+the sentences spell out, each as `text` ("16:30") and `at`. The sentences are
+always 24-hour, so a client that shows 12-hour times can rewrite them. Now,
+Arrivals, to-dos, records and mode memberships carry the same list. With `--expired`, `expired` lists updates past their
 window. `--format jsonl` prints one line per source line with `section` set
 to `needs_a_look`, `changed`, `routine`, `since` or `expired`. `--format ids`
 prints thread ids.

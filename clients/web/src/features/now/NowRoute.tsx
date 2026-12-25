@@ -28,6 +28,7 @@ import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { useScopeController } from "@/lib/keys/controllers";
+import { inReaderClock } from "@/lib/readerClock";
 import type { LampVia } from "@/components/Row";
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { messageNotNow } from "@/features/mail-actions/notNow";
@@ -64,7 +65,7 @@ function reasonOf(item: NowItem | undefined): string | null {
     case "person":
       return item.person.why;
     case "todo":
-      return item.todo.why;
+      return inReaderClock(item.todo.why, item.todo.todo.clock_times);
     case "reading":
       return item.pick.why;
     default:
@@ -524,10 +525,9 @@ function NowBody({ now }: { now: Now }) {
 }
 
 function NowEmpty({ now, finished }: { now: Now; finished: boolean }) {
+  const emptyState = now.empty_state ? inReaderClock(now.empty_state, now.clock_times) : undefined;
   if (!now.first_run.complete) {
-    return (
-      <PageEmpty framed glyph="now" title="Sorting your mail" body={now.empty_state ?? undefined} />
-    );
+    return <PageEmpty framed glyph="now" title="Sorting your mail" body={emptyState} />;
   }
   const unaccounted = now.unaccounted;
   return (
@@ -536,7 +536,7 @@ function NowEmpty({ now, finished }: { now: Now; finished: boolean }) {
         framed
         glyph={finished ? undefined : "now"}
         moment={finished ? <FinishingMoment /> : undefined}
-        title={now.empty_state ?? "Clear."}
+        title={emptyState ?? "Clear."}
         body={
           <>
             {unaccounted && unaccounted.unread_count > 0 ? (

@@ -6,8 +6,8 @@ use chrono::{DateTime, Duration, Local, NaiveTime, TimeZone, Utc};
 use mxr_core::id::{AccountId, MessageId, ThreadId};
 use mxr_protocol::{
     arrivals_copy, ArrivalBucketData, ArrivalCountData, ArrivalListData, ArrivalsData,
-    CorrectionData, ModeKindData, MoveChoiceData, MoveOutcomeData, NotSureData, Request,
-    ResponseData, SenderKindData,
+    ClockTimeData, CorrectionData, ModeKindData, MoveChoiceData, MoveOutcomeData, NotSureData,
+    Request, ResponseData, SenderKindData,
 };
 use mxr_store::{ArrivalRow, Correction, NewCorrection, ScreenerDisposition};
 use std::collections::HashMap;
@@ -291,6 +291,7 @@ where
     };
     let until = until_of(now);
     let label = since_label(since, now, tz);
+    let clock_times = ClockTimeData::list([since], tz);
     let (_, _, counts) = effective_window(state, &accounts, since, until, None, 0).await?;
 
     let line_counts: Vec<ArrivalCountData> = ArrivalBucketData::ALL
@@ -404,6 +405,7 @@ where
         not_sure_line,
         track_record,
         never_bury: arrivals_copy::NEVER_BURY.to_string(),
+        clock_times,
     })
 }
 

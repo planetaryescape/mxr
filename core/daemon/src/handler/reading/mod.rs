@@ -316,13 +316,7 @@ pub(super) fn item_data(
         .flatten();
     let reason = issue.kind.as_ref().map_or_else(
         || "Here because: you put it on Later. Later never fades.".to_string(),
-        |kind| {
-            if kind.corrected {
-                format!("Here because: {} (you).", kind.reason)
-            } else {
-                format!("Here because: {} (rule).", kind.reason)
-            }
-        },
+        |kind| format!("Here because: {}.", kind.reason),
     );
     let why = match &fades {
         Some(fades) => format!("{reason} {fades}"),

@@ -112,6 +112,42 @@ async fn the_next_pass_retitles_an_untouched_row_and_changes_nothing_else() {
 }
 
 #[tokio::test]
+async fn an_older_row_that_says_what_arrived_comes_to_say_what_to_do() {
+    let fx = Fixture::new().await;
+    let quote = "Foxtons sent you a document to review and sign: Tenancy renewal for Flat 2";
+    let id = put(
+        &fx,
+        Mail::new(
+            ("Foxtons via DocuSign", "dse@docusign.net"),
+            "Tenancy renewal",
+            format!("{quote}."),
+            midday() - Duration::hours(1),
+        ),
+    )
+    .await;
+    scan(&fx, std::slice::from_ref(&id), midday()).await;
+    let row = &fx
+        .state
+        .store
+        .list_todos_in_state(Some(&fx.account), mxr_store::TodoState::Open, 10)
+        .await
+        .unwrap()[0];
+    sqlx::query("UPDATE todos SET title = ? WHERE id = ?")
+        .bind(quote)
+        .bind(&row.id)
+        .execute(fx.state.store.writer())
+        .await
+        .unwrap();
+
+    finish_first_run(&fx, midday()).await;
+
+    assert_eq!(
+        stored(&fx, &row.id).await.title,
+        "Review and sign Tenancy renewal for Flat 2"
+    );
+}
+
+#[tokio::test]
 async fn a_row_you_edited_scheduled_or_closed_keeps_its_title() {
     let fx = Fixture::new().await;
     let edited = older(&fx, &asked(&fx, 1).await).await;

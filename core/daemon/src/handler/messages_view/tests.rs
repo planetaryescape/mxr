@@ -141,6 +141,6 @@ fn a_person_with_several_threads_is_one_row_with_your_turn_first() {
     assert_eq!(row.closeness, ClosenessData::Close);
     assert_eq!(
         row.why,
-        "Here because: Samir replied to your message, and you write to each other often (rule)."
+        "Here because: Samir replied to your message, and you write to each other often."
     );
 }

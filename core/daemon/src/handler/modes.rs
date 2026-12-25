@@ -287,6 +287,7 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
             "task",
         );
         entry.todo_ids = inputs.todos.iter().map(|todo| todo.id.clone()).collect();
+        entry.clock_times = shown.clock_times;
         modes.push(entry);
     }
 
@@ -327,7 +328,6 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
         let Some(described) = homes(inputs, latest).find(|home| home.kind == kind) else {
             continue;
         };
-        let source = if described.corrected { "you" } else { "rule" };
         let sender = latest
             .from
             .name
@@ -336,7 +336,7 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
             .unwrap_or(&latest.from.email);
         modes.push(membership(
             mode,
-            format!("Here because: {} ({source}).", described.reason),
+            format!("Here because: {}.", described.reason),
             format!("Also in {}: from {sender}", mode.name()),
             is_early(mode),
             mail_kind::rule_tag(described.rule),
@@ -381,19 +381,12 @@ fn place_one(inputs: &PlaceInputs<'_>) -> ThreadModesData {
                 .filter_map(|m| inputs.senders.assessments.get(&m.id))
         };
         if let Some(assessment) = assessed().find(|a| a.home == entry.mode.id()) {
-            let source = if assessment.not_sure.is_some() {
-                "Not sure"
-            } else if assessment.deciding.source == "you" {
-                "you"
-            } else {
-                "rule"
-            };
-            entry.reason = format!("Here because: {} ({source}).", assessment.deciding.reason);
+            entry.reason = format!("Here because: {}.", assessment.deciding.reason);
         } else if let Some(also) = assessed()
             .filter_map(|a| a.also.as_ref())
             .find(|also| also.home == entry.mode.id())
         {
-            entry.reason = format!("Here too because: {} (rule).", also.reason);
+            entry.reason = format!("Here too because: {}.", also.reason);
         }
     }
     modes.sort_by_key(|entry| entry.mode);

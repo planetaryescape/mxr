@@ -969,6 +969,7 @@ pub(crate) mod tests {
     pub(crate) fn todo(id: &str, title: &str) -> TodoData {
         let now = Utc::now();
         TodoData {
+            clock_times: Vec::new(),
             id: id.into(),
             account_id: AccountId::new(),
             kind: "other".into(),
@@ -986,7 +987,7 @@ pub(crate) mod tests {
             state: TodoStateData::Open,
             catchup: None,
             origin: "rule".into(),
-            why: "Here because: \"payment due 9 October\" (rule).".into(),
+            why: "Here because: \"payment due 9 October\".".into(),
             next: None,
             when_label: "no date".into(),
             overdue: false,

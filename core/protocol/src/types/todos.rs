@@ -188,7 +188,7 @@ pub struct TodoData {
     pub catchup: Option<String>,
     /// rule | schema | ics | model | handoff | manual
     pub origin: String,
-    /// "Here because: \"payment due 9 October\" (rule)."
+    /// "Here because: \"payment due 9 October\"."
     pub why: String,
     /// What happens next, where it's true: "When the receipt arrives, the
     /// row says it looks done."
@@ -242,6 +242,9 @@ pub struct TodoData {
     pub dismissed_at: Option<chrono::DateTime<chrono::Utc>>,
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub updated_at: chrono::DateTime<chrono::Utc>,
+    /// The clock times in `when_label`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// One week of Coming up.
@@ -320,6 +323,13 @@ pub struct TodoRunwayData {
 pub struct TodoUncertainData {
     pub thread_id: mxr_core::ThreadId,
     pub subject: String,
+    /// Omitted by older daemons, like `sender_email` and `date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sender_email: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<chrono::DateTime<chrono::Utc>>,
     pub asks: mxr_core::asks::AskSummary,
 }
 

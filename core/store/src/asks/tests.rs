@@ -336,13 +336,21 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
         .await
         .unwrap());
 
-    let found: Vec<_> = store
-        .uncertain_asks(Some(&account.id))
-        .await
-        .unwrap()
-        .into_iter()
-        .map(|(thread, _, ask)| (thread, ask.message_id))
-        .collect();
+    let found: Vec<_> =
+        store
+            .uncertain_asks(Some(&account.id))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|ask| {
+                assert_eq!(ask.from.email, messages[0].from.email);
+                assert!(messages
+                    .iter()
+                    .any(|m| m.id == ask.asks.message_id
+                        && m.date.timestamp() == ask.date.timestamp()));
+                (ask.thread_id, ask.asks.message_id)
+            })
+            .collect();
     assert_eq!(
         found,
         [
@@ -378,7 +386,7 @@ async fn uncertain_asks_are_the_newest_settled_answers_with_a_not_sure_unit() {
             .await
             .unwrap()
             .into_iter()
-            .map(|(_, _, ask)| ask.message_id)
+            .map(|ask| ask.asks.message_id)
             .collect();
         assert_eq!(offered, expected, "{state}");
     }

@@ -40,15 +40,15 @@ mxr paper-trail --messages 2
 Notices · 3 messages from 3 senders
 
 Uptime Robot                       1  2026-09-28
-  here because: automated sending domain
+  here because: automated sender
     Interview panel for Staff Engineer candidate                      cc2cbc75-87a9-5c63-b941-aa63ec3607fb
 
 Pager Relay                        1  2026-09-27
-  here because: automated sending domain
+  here because: automated sender
     Launch checklist for Project Aurora                               732401d8-f0db-5459-ae9f-7e611d28226f
 
 Build Watch                        1  2026-09-27
-  here because: automated sending domain
+  here because: automated sender
     Pricing page copy review                                          e6de11f8-127a-58f6-8ce6-d828078395bd
 ```
 
@@ -57,16 +57,16 @@ shows one sender's bundle and `--account NAME` one account.
 
 ## Check why a message is here
 
-Every bundle and every issue says why it is there ("here because: has
-List-Unsubscribe"). mxr weighs signs in each email on your machine. To ask
-about one message:
+Every bundle and every issue says why it is there ("here because: has an
+unsubscribe link"). mxr weighs signs in each email on your machine. To ask about
+one message:
 
 ```bash
 mxr why cc2cbc75-87a9-5c63-b941-aa63ec3607fb
 ```
 
 ```text
-uptime@alerts.demo.mxr.local: Notices (automated sending domain)
+uptime@alerts.demo.mxr.local: Notices (automated sender)
 ```
 
 The full list of signs is in the

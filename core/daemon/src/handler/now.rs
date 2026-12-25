@@ -14,8 +14,8 @@ use chrono::{DateTime, Duration, Local, TimeZone, Timelike, Utc};
 use mxr_core::id::{AccountId, ThreadId};
 use mxr_core::MessageFlags;
 use mxr_protocol::{
-    now_copy, DeskLaneKind, DeskRowData, ModeKindData, NowBreakthroughData, NowData, NowDueData,
-    NowPeopleData, NowPersonData, NowReadingPickData, NowTodoData, NowUpdateSourceData,
+    now_copy, ClockTimeData, DeskLaneKind, DeskRowData, ModeKindData, NowBreakthroughData, NowData,
+    NowDueData, NowPeopleData, NowPersonData, NowReadingPickData, NowTodoData, NowUpdateSourceData,
     NowUpdatesCardData, ResponseData, ScreenerQuestionData, TodoData, TodoNextData,
     UnaccountedInboxData, UpdatesDigestData, NOW_SECTION_CAP,
 };
@@ -292,6 +292,7 @@ where
             None => lead,
         })
     };
+    let clock_times = ClockTimeData::list(next_at.filter(|_| empty_state.is_some()), tz);
     let headline = now_headline(
         &day_part(now, tz),
         snapshot.your_turn_total(),
@@ -321,6 +322,7 @@ where
         breakthroughs,
         breakthrough_total,
         unaccounted,
+        clock_times,
     })
 }
 

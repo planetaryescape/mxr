@@ -562,6 +562,7 @@ pub(crate) mod tests {
         count: u32,
     ) -> UpdateLineData {
         UpdateLineData {
+            clock_times: Vec::new(),
             id: format!("{source}|{fact}"),
             section,
             account_id: AccountId::new(),
@@ -597,7 +598,7 @@ pub(crate) mod tests {
             todo_suggestion: None,
             auto_todo: None,
             todo_title: format!("Check {source}: {fact}"),
-            why: "Here because: automated sender (rule). In the 08:00 digest.".into(),
+            why: "Here because: automated sender. In the 08:00 digest.".into(),
             setting: UpdateSourceSettingData::EveryDigest,
             suggestion: None,
             provenance: Vec::new(),
@@ -632,9 +633,8 @@ pub(crate) mod tests {
             "Payout of R 4,210.00 failed: bank declined",
             1,
         );
-        stripe.todo_suggestion = Some(
-            "Suggested to-do: failed payment from Stripe (stripe.com) (rule). t adds it.".into(),
-        );
+        stripe.todo_suggestion =
+            Some("Suggested to-do: failed payment from Stripe (stripe.com). t adds it.".into());
         let mut parcel = line(
             UpdateSectionData::Changed,
             "Bookshop",
@@ -690,6 +690,7 @@ pub(crate) mod tests {
         .map(|(source, fact, count)| line(UpdateSectionData::Routine, source, fact, count))
         .collect();
         UpdatesDigestData {
+            clock_times: Vec::new(),
             generated_at: Utc.with_ymd_and_hms(2026, 10, 7, 10, 0, 0).unwrap(),
             header: mxr_sdk::types::updates_copy::HEADER.into(),
             cut: cut(),

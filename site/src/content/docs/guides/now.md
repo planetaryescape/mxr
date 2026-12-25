@@ -71,7 +71,7 @@ DUE SOON
   Fix payment for Spotify  £11.99  act now
 
 UPDATES  16:30 digest  (+11 more, 149 routine)
-  8 need a look, 6 changed. 149 routine from 5 sources.
+  8 things need a look, 6 changed. 171 notices from 12 sources in all.
   GitHub acme/api       Run failed: CI - main (9f8e7d6)
   Google                Security alert: New sign-in from Chrome on Windows  (already in Todos)
   Stripe                Payout of R 4,210.00 failed: bank declined  (already in Todos)

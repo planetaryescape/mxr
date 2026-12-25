@@ -720,6 +720,7 @@ pub(crate) mod tests {
         lease.when_label = "act by Mon 13 Oct \u{b7} due Wed 15 Oct".into();
         lease.person_label = Some("Sam".into());
         NowData {
+            clock_times: Vec::new(),
             generated_at: fixture_now(),
             header: NOW_GUIDE.header.into(),
             headline: "Friday afternoon. 3 people, 2 things to act on.".into(),

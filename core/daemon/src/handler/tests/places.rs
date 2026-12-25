@@ -248,7 +248,7 @@ async fn places_bundle_mail_by_sender_and_say_why() {
     assert_eq!(weekly.unread_count, 2);
     assert_eq!(weekly.newest_subject, "Issue 42");
     assert_eq!(weekly.kind.kind, SenderKindData::Reading);
-    assert_eq!(weekly.kind.reason, "has List-Unsubscribe");
+    assert_eq!(weekly.kind.reason, "has an unsubscribe link");
     assert!(!weekly.kind.corrected);
     assert_eq!(
         weekly
@@ -266,7 +266,10 @@ async fn places_bundle_mail_by_sender_and_say_why() {
     assert_eq!(shop.sender_email, ROBOT);
     assert_eq!(shop.message_count, 3);
     assert_eq!(shop.kind.rule, KindRuleData::AutomatedAddress);
-    assert_eq!(shop.kind.reason, "automated sender, has List-Unsubscribe");
+    assert_eq!(
+        shop.kind.reason,
+        "automated sender, with an unsubscribe link"
+    );
 }
 
 #[tokio::test]

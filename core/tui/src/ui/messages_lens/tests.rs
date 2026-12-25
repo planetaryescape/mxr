@@ -73,7 +73,9 @@ pub(crate) fn row(
         overdue: your_turn,
         pinned: false,
         unread: your_turn,
-        why: format!("Here because: {name} replied to your message, and you write to each other often (rule)."),
+        why: format!(
+            "Here because: {name} replied to your message, and you write to each other often."
+        ),
     }
 }
 

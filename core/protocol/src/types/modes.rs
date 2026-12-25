@@ -109,7 +109,7 @@ pub struct ModeMembershipData {
     pub name: String,
     /// "g x".
     pub key: String,
-    /// "Here because: Sam wrote to you and you've written to them (rule)."
+    /// "Here because: Sam wrote to you and you've written to them."
     pub reason: String,
     /// The line other modes show: "Also in Todos: Sign the lease, act by
     /// Mon 13 Oct · due Wed 15 Oct".
@@ -124,6 +124,9 @@ pub struct ModeMembershipData {
     /// "automated", "newsletter", "copied", "task", "record".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// The clock times in `also_in`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// A first-time sender's one question, asked on their row in the mode

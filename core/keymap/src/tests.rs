@@ -44,7 +44,7 @@ fn todos_borrows_exactly_four_mail_letters_and_motion_keys_never_act_there() {
             .iter()
             .find(|action| action.id == id)
             .expect("every borrowed key names an action");
-        assert!(action.note.is_some(), "{id} says why it may take `{key}`");
+        assert!(action.why.is_some(), "{id} says why it may take `{key}`");
     }
     let later = keymap
         .actions

@@ -1,4 +1,5 @@
 import { plural } from "@/lib/format";
+import { inReaderClock } from "@/lib/readerClock";
 
 import type {
   UpdateLine,
@@ -74,7 +75,7 @@ export function cutLine(shown: DigestRows["shown"]): string {
 }
 
 export function cutLabel(digest: UpdatesDigest): string {
-  return `${digest.cut.label} digest`;
+  return `${inReaderClock(digest.cut.label, digest.clock_times)} digest`;
 }
 
 export function isParcel(line: UpdateLine): boolean {

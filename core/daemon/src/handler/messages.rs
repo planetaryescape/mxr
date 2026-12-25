@@ -515,7 +515,7 @@ fn account_rows(
                 overdue: false,
                 pinned: true,
                 unread: false,
-                why: "Here because: you pinned them (you).".to_string(),
+                why: "Here because: you pinned them.".to_string(),
             },
             None,
         ));

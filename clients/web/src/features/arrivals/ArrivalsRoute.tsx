@@ -140,8 +140,14 @@ export function ArrivalsRoute({
       "Emails mxr couldn't place. Pick where each one belongs and mxr learns from it."
     ) : (
       <>
-        Newest first. <ActionKey id="modes.move" /> moves an email,{" "}
-        <ActionKey id="modes.move-sender" /> everything from its sender.
+        Newest first.{" "}
+        <span className="pointer-coarse:hidden">
+          <ActionKey id="modes.move" /> moves an email, <ActionKey id="modes.move-sender" />{" "}
+          everything from its sender.
+        </span>
+        <span className="hidden pointer-coarse:inline">
+          Tap move to put an email where it belongs.
+        </span>
       </>
     );
 

@@ -4,7 +4,7 @@ use crate::facet_cache::MessageFacets;
 use crate::{decode_json, encode_json, trace_query};
 use futures::TryStreamExt;
 use mxr_core::asks::{AskAssessment, ASKS_POLICY_VERSION};
-use mxr_core::{AccountId, MessageId, ThreadId};
+use mxr_core::{AccountId, Address, MessageId, ThreadId};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +22,15 @@ const ASK_FRESHNESS_FOR_MESSAGES: &str = "SELECT a.message_id, a.input_fingerpri
 pub struct AskFreshness {
     pub input_fingerprint: String,
     pub pending_body: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct UncertainAsk {
+    pub thread_id: ThreadId,
+    pub subject: String,
+    pub from: Address,
+    pub date: chrono::DateTime<chrono::Utc>,
+    pub asks: AskAssessment,
 }
 
 const FACETS_FOR_MESSAGES: &str = "WITH requested AS (
@@ -42,7 +51,7 @@ const FACETS_FOR_MESSAGES: &str = "WITH requested AS (
         JOIN revisions i ON i.thread_id = wanted.thread_id AND i.effective_revision = s.input_revision
         WHERE s.policy_version = ?3";
 
-const UNCERTAIN_ASKS: &str = "SELECT m.thread_id, substr(m.subject, 1, 240), a.assessment_json
+const UNCERTAIN_ASKS: &str = "SELECT m.thread_id, substr(m.subject, 1, 240), m.from_name, m.from_email, m.date, a.assessment_json
         FROM messages m
         CROSS JOIN ask_view_summaries s ON s.message_id = m.id AND s.account_id = m.account_id AND s.policy_version = ?2
         CROSS JOIN assessment_effective_thread_inputs i ON i.account_id = m.account_id AND i.thread_id = m.thread_id
@@ -308,22 +317,29 @@ impl super::Store {
     pub async fn uncertain_asks(
         &self,
         account: Option<&AccountId>,
-    ) -> Result<Vec<(ThreadId, String, AskAssessment)>, sqlx::Error> {
+    ) -> Result<Vec<UncertainAsk>, sqlx::Error> {
         let context = asks_context_token().map_err(sqlx::Error::Io)?;
         let started_at = std::time::Instant::now();
-        let rows: Vec<(String, String, String)> = sqlx::query_as(UNCERTAIN_ASKS)
-            .bind(account.map(AccountId::as_str))
-            .bind(ASKS_POLICY_VERSION)
-            .bind(context)
-            .bind(i64::from(
-                (mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits(),
-            ))
-            .fetch_all(self.reader())
-            .await?;
+        let rows: Vec<(String, String, Option<String>, String, i64, String)> =
+            sqlx::query_as(UNCERTAIN_ASKS)
+                .bind(account.map(AccountId::as_str))
+                .bind(ASKS_POLICY_VERSION)
+                .bind(context)
+                .bind(i64::from(
+                    (mxr_core::MessageFlags::SPAM | mxr_core::MessageFlags::TRASH).bits(),
+                ))
+                .fetch_all(self.reader())
+                .await?;
         trace_query("asks.uncertain", started_at, rows.len());
         rows.into_iter()
-            .map(|(thread, subject, json)| {
-                Ok((crate::decode_id(&thread)?, subject, decode_json(&json)?))
+            .map(|(thread, subject, name, email, date, json)| {
+                Ok(UncertainAsk {
+                    thread_id: crate::decode_id(&thread)?,
+                    subject,
+                    from: Address { name, email },
+                    date: crate::decode_timestamp(date)?,
+                    asks: decode_json(&json)?,
+                })
             })
             .collect()
     }

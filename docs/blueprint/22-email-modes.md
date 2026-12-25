@@ -470,7 +470,7 @@ by amended D119; this is historical copy, not current shipped behavior:
 
 Inbox stays the everything view in arrival order. Each row gains the mode
 name as quiet text beside the time ("Reading", "Updates"), and focus or
-hover adds the reason: "Reading · has List-Unsubscribe", "Updates ·
+hover adds the reason: "Reading · has an unsubscribe link", "Updates ·
 no-reply sender". `K` changes the sender's mode from the row, and `X`
 moves just this email. The chip uses the stored arrival placement, so an
 archived email still says where it went. A row in no mode says so in
@@ -534,7 +534,7 @@ everything": the 31 Reading emails were sorted, not read.
 | Not summing | "1 not placed. Open it." |
 | Clear | "All 50 emails since 08:12 are accounted for." |
 | Never-bury, in `?` | "People you've written to always reach Messages. Sign-in alerts and failed payments always reach Now. Anything with a due date reaches To do." |
-| Inbox chip | "Reading · has List-Unsubscribe" |
+| Inbox chip | "Reading · has an unsubscribe link" |
 | Not sure | "Not sure: Maya Ortiz copied you on "Q4 plan". Updates for now." |
 | Track record | "Last week mxr sorted 435. You moved 2, both to Messages." |
 | Track record, in `?` | "Counts the emails you moved. Mail you never opened isn't checked." |
@@ -616,7 +616,7 @@ warning; Cowan's four-chunk working memory; now-and-handoff.md §A.)
 |----------|  Pay council tax  £142.00    act by Wed 7 · due Fri 9        |
 | Inbox    |  Sign lease renewal          act by Mon 13 · due Wed 15  Sam  |
 | More  >  |  UPDATES  since 08:00 ----------------------------------------|
-|          |  2 changed, 1 new sign-in. 23 routine from 9 sources.        |
+|          |  3 things changed. 26 notices from 11 sources in all.        |
 |          |  ! New sign-in to Google, Chrome on Windows   (in To do)      |
 |          |  [Open  g u]                     [Let go of this digest  A]  |
 |          |  Not now: Reading 6 this week                                 |
@@ -806,7 +806,7 @@ OmniFocus: when it's due, when you must act, and when you chose to do it.
 |        |  NOW                                                                          |
 |        |  Pay council tax             Camden Council   £142.00                         |
 |        |    [######----]  act by Wed 7 · due Fri 9        [ Open email to pay     ↵ ]  |
-|        |    from Camden Council, 28 Sep · Here because: "payment due 9 October" (rule) |
+|        |    from Camden Council, 28 Sep · Here because: "payment due 9 October"        |
 |        |  Send the signed engagement form   Priya Shah (you promised)                  |
 |        |    [########--]  act by Thu 8 · due Fri 9        [ Reply to Priya        ↵ ]  |
 |        |  Verify your new sign-in email   Octopus Energy                               |
@@ -1312,7 +1312,7 @@ and its key line is no longer shown on its own.
   here."
 - Clear for now: "Clear. The next to-do surfaces Mon 09:00."
 - Card: "Now shows at most ten things: people waiting on you, things due
-  soon, the latest updates and, after 17:00, one thing to read. Acting on
+  soon, the latest updates and, in the evening, one thing to read. Acting on
   a row here does it in that row's own mode."
   Keys: `Enter` open in its mode · `e` done here · `?` what is this
 - Why line: the reason alone, read after "Here because:" (the mode mark says
@@ -1332,7 +1332,7 @@ and its key line is no longer shown on its own.
   plain text: clients show card text as typed.)
   Keys: `r` reply · `.` got it · `e` done here · `t` make it a to-do
 - Why line: "Here because: Samir asked you a question, and you write to
-  him often (rule)."
+  him often."
 
 **To do**
 
@@ -1349,25 +1349,25 @@ and its key line is no longer shown on its own.
   why it is here and o opens the email it came from."
   Keys: `Enter` do it · `e` tick off · `b` schedule · `v` this evening ·
   `m` tomorrow · `d` in 3 days · `w` next week · `X` correct to-do
-- Why line: "Here because: \"payment due 9 October\" (rule). Once you pay,
+- Why line: "Here because: \"payment due 9 October\". Once you pay,
   the receipt files itself in Archive."
 
 **Updates**
 
 - Header: "Notifications gathered twice a day. Read the digest, then let go."
 - Never had any: "Notifications from services and apps land here and are
-  gathered into a digest at 08:00 and 16:30. Anything that needs you, like
+  gathered into a digest twice a day. Anything that needs you, like
   a failed payment, shows first with a suggested to-do."
 - Clear for now: "Nothing new since 08:00. Next digest at 16:30." The next
   digest names its day when it is not today: "Next digest at 08:00 tomorrow."
 - About (`?` and `mxr modes explain updates`): "Updates gathers
-  notifications into a digest at 08:00 and 16:30, one line per source,
+  notifications into a digest twice a day, one line per source,
   like your bank or GitHub, with what changed first. Anything that needs
   you sits at the top with a suggested to-do that t adds, so you can read
   this and let it go."
 - Hints: `updates.suggestion`, `updates.source` and the shared
   `updates.let_go` (see the hint table).
-- Why line: "Here because: automated sender, not a person (rule). In the
+- Why line: "Here because: automated sender, not a person. In the
   16:30 digest."
 
 **Reading**
@@ -1381,8 +1381,8 @@ and its key line is no longer shown on its own.
   sources you read most first. Nothing here is owed: items fade after a
   while unless you press `b` to keep them for later."
   Keys: `Enter` read · `b` later · `e` let go · `D` unsubscribe
-- Why line: "Here because: you subscribed, and it has an unsubscribe link
-  (rule). Fades Sunday unless you keep it."
+- Why line: "Here because: you subscribed, and it has an unsubscribe
+  link. Fades Sunday unless you keep it."
 
 **Archive**
 

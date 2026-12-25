@@ -1,5 +1,6 @@
 import type { components } from "@/api/generated";
 import { optionLetter } from "@/lib/keys/overlayKeys";
+import type { ClockTime } from "@/lib/readerClock";
 
 export type ModeId = "messages" | "todo" | "updates" | "reading" | "archive";
 
@@ -59,6 +60,7 @@ export interface Arrivals {
   not_sure_hint?: string | null;
   track_record?: string | null;
   never_bury: string;
+  clock_times?: ClockTime[];
 }
 
 export interface ArrivalItem {

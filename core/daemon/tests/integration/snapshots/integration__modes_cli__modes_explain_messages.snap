@@ -72,7 +72,7 @@ expression: "serde_json::to_string_pretty(&guide).unwrap()"
       },
       {
         "key": "b",
-        "verb": "not now"
+        "verb": "snooze"
       },
       {
         "key": "s",
@@ -111,6 +111,6 @@ expression: "serde_json::to_string_pretty(&guide).unwrap()"
     "mode": "messages",
     "name": "Messages",
     "never_had_any": "When someone writes to you and you've written to them, they show up here, one row per person, with what they asked you.",
-    "why_template": "Here because: {evidence} ({source})."
+    "why_template": "Here because: {evidence}."
   }
 ]

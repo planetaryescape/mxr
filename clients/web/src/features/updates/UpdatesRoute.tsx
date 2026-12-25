@@ -27,6 +27,7 @@ import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { useSearchParam } from "@/hooks/useSearchParam";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { plural } from "@/lib/format";
+import { inReaderClock } from "@/lib/readerClock";
 import { cn } from "@/lib/utils";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
@@ -209,10 +210,12 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     listRef.current?.querySelector(`[data-index="${index}"]`)?.scrollIntoView({ block: "nearest" });
   }, [index]);
 
+  const sinceLabel = inReaderClock(digest.since.label, digest.clock_times);
   const hasLines = rows.length > 0 || routine.sources > 0;
   const finished = useLowTide("updates", false, hasLines, { daily: true });
   const emptyTitle =
-    digest.empty_state ?? (digest.message_count > 0 ? `The ${cutLabel(digest)} is clear.` : null);
+    (digest.empty_state && inReaderClock(digest.empty_state, digest.clock_times)) ??
+    (digest.message_count > 0 ? `The ${cutLabel(digest)} is clear.` : null);
   const firstSuggestion = rows.find((row) => row.line.todo_suggestion && !row.line.in_todo)?.line;
   const firstLine = rows[0]?.line;
   const alone = rows.length === 1;
@@ -354,7 +357,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     via.current = "key";
     setCursorId(next.line.id);
   };
-  useLitReason(current?.why, null, current?.account_id);
+  useLitReason(
+    current ? inReaderClock(current.why, current.clock_times) : undefined,
+    null,
+    current?.account_id,
+  );
   usePageKeys(
     current && (!params.threadId || activePane !== "reader")
       ? stripKeys("updates", current.code || latestCode ? [] : ["updates.copy-code"])
@@ -543,13 +550,13 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
           ) : null}
           {digest.since.message_count > 0 ? (
             <section
-              aria-label={digest.since.label}
+              aria-label={sinceLabel}
               data-testid="updates-since"
               className="mx-5 mt-5 border-t border-dashed border-border pt-2 text-xs text-muted-foreground"
             >
               <details className="group/since">
                 <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-2 hover:text-foreground">
-                  <span>{digest.since.label}</span>
+                  <span>{sinceLabel}</span>
                   <span className="tabular-nums">{digest.since.message_count} so far</span>
                 </summary>
                 <ul className="mt-2 space-y-1">

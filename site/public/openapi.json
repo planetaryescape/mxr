@@ -16109,7 +16109,7 @@
               "string",
               "null"
             ],
-            "description": "\"has List-Unsubscribe\"."
+            "description": "\"has an unsubscribe link\"."
           },
           "sender_email": {
             "type": "string"
@@ -16227,6 +16227,13 @@
               "null"
             ],
             "description": "When nothing on Now waits: \"All 50 emails since 08:12 are\naccounted for.\" Absent when nothing arrived."
+          },
+          "clock_times": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClockTimeData"
+            },
+            "description": "The clock times in `since_label`, `line` and `clear_line`, for a client that writes them its own way."
           },
           "counts": {
             "type": "array",
@@ -23640,6 +23647,25 @@
           },
           "sidebar": {
             "$ref": "#/components/schemas/SidebarView"
+          }
+        }
+      },
+      "ClockTimeData": {
+        "type": "object",
+        "description": "One clock time that a sentence beside it spells out. The sentence is\nalways 24-hour, for clients that print it as it is. A client that writes\ntimes its own way rewrites every `text` it finds there. The day words\nbeside it are in the daemon's time zone, so keep the hour in that zone too.",
+        "required": [
+          "text",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The same moment, for a client that writes its own sentence."
+          },
+          "text": {
+            "type": "string",
+            "description": "\"15:39\", exactly as the sentence has it."
           }
         }
       },
@@ -31245,7 +31271,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "A short human reason, e.g. \"automated sender, has List-Unsubscribe\"."
+            "description": "A short human reason, e.g. \"automated sender, with an unsubscribe link\"."
           },
           "rule": {
             "$ref": "#/components/schemas/KindRuleData"
@@ -32373,7 +32399,7 @@
           },
           "why": {
             "type": "string",
-            "description": "\"Here because: Samir asked you a question, and you write to him\noften (rule).\""
+            "description": "\"Here because: Samir asked you a question, and you write to him\noften.\""
           },
           "your_turn": {
             "type": "boolean",
@@ -32907,7 +32933,7 @@
           },
           "why_template": {
             "type": "string",
-            "description": "How every row's why line reads: `{evidence}` and `{source}` are\nfilled per row."
+            "description": "How every row's why line reads: `{evidence}` is filled per row."
           }
         }
       },
@@ -32979,6 +33005,13 @@
             "type": "string",
             "description": "The line other modes show: \"Also in Todos: Sign the lease, act by\nMon 13 Oct · due Wed 15 Oct\"."
           },
+          "clock_times": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClockTimeData"
+            },
+            "description": "The clock times in `also_in`, for a client that writes them its own way."
+          },
           "early": {
             "type": "boolean",
             "description": "The mode's view is an early version built on an existing one."
@@ -32996,7 +33029,7 @@
           },
           "reason": {
             "type": "string",
-            "description": "\"Here because: Sam wrote to you and you've written to them (rule).\""
+            "description": "\"Here because: Sam wrote to you and you've written to them.\""
           },
           "tag": {
             "type": [
@@ -33861,6 +33894,13 @@
             "items": {
               "$ref": "#/components/schemas/NowBreakthroughData"
             }
+          },
+          "clock_times": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClockTimeData"
+            },
+            "description": "The clock times in `empty_state`, for a client that writes them its own way."
           },
           "coming_up": {
             "type": "array",
@@ -35767,7 +35807,7 @@
           },
           "why": {
             "type": "string",
-            "description": "\"Here because: you subscribed, and it has an unsubscribe link\n(rule). Fades Sunday unless you keep it.\""
+            "description": " \"Here because: you subscribed, and it has an unsubscribe link\n. Fades Sunday unless you keep it.\""
           },
           "words": {
             "type": "integer",
@@ -36523,6 +36563,13 @@
           "checked": {
             "type": "boolean",
             "description": "Every money and date field came from schema.org or you."
+          },
+          "clock_times": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClockTimeData"
+            },
+            "description": "The clock times in `detail_line` and `fields`, for a client that writes them its own way."
           },
           "date": {
             "type": [
@@ -57561,6 +57608,13 @@
             ],
             "description": "pending | kept | let_go | overflow"
           },
+          "clock_times": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClockTimeData"
+            },
+            "description": "The clock times in `when_label`, for a client that writes them its own way."
+          },
           "counterparty": {
             "type": [
               "string",
@@ -57781,7 +57835,7 @@
           },
           "why": {
             "type": "string",
-            "description": "\"Here because: \\\"payment due 9 October\\\" (rule).\""
+            "description": "\"Here because: \\\"payment due 9 October\\\".\""
           }
         }
       },
@@ -58375,6 +58429,26 @@
         "properties": {
           "asks": {
             "$ref": "#/components/schemas/AskSummary"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sender_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sender_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Omitted by older daemons, like `sender_email` and `date`."
           },
           "subject": {
             "type": "string"
@@ -59053,6 +59127,13 @@
               }
             ]
           },
+          "clock_times": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClockTimeData"
+            },
+            "description": "The clock times in `time_label`, `why` and the tracker's `detail`, for a client that writes them its own way."
+          },
           "code": {
             "type": [
               "string",
@@ -59229,7 +59310,7 @@
               "string",
               "null"
             ],
-            "description": "A sign-in alert, failed payment or delivery problem not yet in\nTodos: \"Suggested to-do: new sign-in alert (rule). t adds it.\" mxr\nmakes it automatically only with verified receiver evidence."
+            "description": "A sign-in alert, failed payment or delivery problem not yet in\nTodos: \"Suggested to-do: new sign-in alert. t adds it.\" mxr\nmakes it automatically only with verified receiver evidence."
           },
           "todo_title": {
             "type": "string",
@@ -59254,7 +59335,7 @@
           },
           "why": {
             "type": "string",
-            "description": "\"Here because: automated sender, not a person (rule). In the 08:00\ndigest.\""
+            "description": "\"Here because: automated sender, not a person. In the 08:00\ndigest.\""
           }
         }
       },
@@ -59612,6 +59693,13 @@
             "items": {
               "$ref": "#/components/schemas/UpdateLineData"
             }
+          },
+          "clock_times": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClockTimeData"
+            },
+            "description": "The clock times in `cut`, `since.label` and `empty_state`, for a client that writes them its own way."
           },
           "cut": {
             "$ref": "#/components/schemas/UpdatesCutData"

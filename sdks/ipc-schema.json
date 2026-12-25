@@ -1852,7 +1852,7 @@
           "type": "boolean"
         },
         "reason": {
-          "description": "\"has List-Unsubscribe\".",
+          "description": "\"has an unsubscribe link\".",
           "type": [
             "string",
             "null"
@@ -1960,6 +1960,13 @@
             "string",
             "null"
           ]
+        },
+        "clock_times": {
+          "description": "The clock times in `since_label`, `line` and `clear_line`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
         },
         "counts": {
           "description": "Non-zero counts in the line's order. They sum to `total`.",
@@ -5175,6 +5182,25 @@
         "assistant"
       ],
       "type": "string"
+    },
+    "ClockTimeData": {
+      "description": "One clock time that a sentence beside it spells out. The sentence is\nalways 24-hour, for clients that print it as it is. A client that writes\ntimes its own way rewrites every `text` it finds there. The day words\nbeside it are in the daemon's time zone, so keep the hour in that zone too.",
+      "properties": {
+        "at": {
+          "description": "The same moment, for a client that writes its own sentence.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "text": {
+          "description": "\"15:39\", exactly as the sentence has it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "at"
+      ],
+      "type": "object"
     },
     "ClosenessData": {
       "description": "How close you are, from your history with them: reciprocity, recency\nand longevity (Whittaker, Jones and Terveen, CSCW 2002).",
@@ -10998,7 +11024,7 @@
           "$ref": "#/$defs/SenderKindData"
         },
         "reason": {
-          "description": "A short human reason, e.g. \"automated sender, has List-Unsubscribe\".",
+          "description": "A short human reason, e.g. \"automated sender, with an unsubscribe link\".",
           "type": "string"
         },
         "rule": {
@@ -11702,7 +11728,7 @@
           ]
         },
         "why": {
-          "description": "\"Here because: Samir asked you a question, and you write to him\noften (rule).\"",
+          "description": "\"Here because: Samir asked you a question, and you write to him\noften.\"",
           "type": "string"
         },
         "your_turn": {
@@ -12155,7 +12181,7 @@
           "type": "string"
         },
         "why_template": {
-          "description": "How every row's why line reads: `{evidence}` and `{source}` are\nfilled per row.",
+          "description": "How every row's why line reads: `{evidence}` is filled per row.",
           "type": "string"
         }
       },
@@ -12210,6 +12236,13 @@
           "description": "The line other modes show: \"Also in Todos: Sign the lease, act by\nMon 13 Oct · due Wed 15 Oct\".",
           "type": "string"
         },
+        "clock_times": {
+          "description": "The clock times in `also_in`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
+        },
         "early": {
           "description": "The mode's view is an early version built on an existing one.",
           "type": "boolean"
@@ -12226,7 +12259,7 @@
           "type": "string"
         },
         "reason": {
-          "description": "\"Here because: Sam wrote to you and you've written to them (rule).\"",
+          "description": "\"Here because: Sam wrote to you and you've written to them.\"",
           "type": "string"
         },
         "tag": {
@@ -12996,6 +13029,13 @@
         "breakthroughs": {
           "items": {
             "$ref": "#/$defs/NowBreakthroughData"
+          },
+          "type": "array"
+        },
+        "clock_times": {
+          "description": "The clock times in `empty_state`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
           },
           "type": "array"
         },
@@ -14627,7 +14667,7 @@
           ]
         },
         "why": {
-          "description": "\"Here because: you subscribed, and it has an unsubscribe link\n(rule). Fades Sunday unless you keep it.\"",
+          "description": " \"Here because: you subscribed, and it has an unsubscribe link\n. Fades Sunday unless you keep it.\"",
           "type": "string"
         },
         "words": {
@@ -15290,6 +15330,13 @@
         "checked": {
           "description": "Every money and date field came from schema.org or you.",
           "type": "boolean"
+        },
+        "clock_times": {
+          "description": "The clock times in `detail_line` and `fields`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
         },
         "date": {
           "description": "The ledger date: the transaction's, else the newest email's.",
@@ -37293,6 +37340,13 @@
             "null"
           ]
         },
+        "clock_times": {
+          "description": "The clock times in `when_label`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
+        },
         "counterparty": {
           "type": [
             "string",
@@ -37512,7 +37566,7 @@
           "type": "string"
         },
         "why": {
-          "description": "\"Here because: \\\"payment due 9 October\\\" (rule).\"",
+          "description": "\"Here because: \\\"payment due 9 October\\\".\"",
           "type": "string"
         }
       },
@@ -38027,6 +38081,26 @@
       "properties": {
         "asks": {
           "$ref": "#/$defs/AskSummary"
+        },
+        "date": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sender_email": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sender_name": {
+          "description": "Omitted by older daemons, like `sender_email` and `date`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "subject": {
           "type": "string"
@@ -38581,6 +38655,13 @@
             }
           ]
         },
+        "clock_times": {
+          "description": "The clock times in `time_label`, `why` and the tracker's `detail`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
+          },
+          "type": "array"
+        },
         "code": {
           "description": "The one-time code the newest message gives, to copy: \"482913\".\nOnly while the code is in its window; expired lines never show.",
           "type": [
@@ -38753,7 +38834,7 @@
           ]
         },
         "todo_suggestion": {
-          "description": "A sign-in alert, failed payment or delivery problem not yet in\nTodos: \"Suggested to-do: new sign-in alert (rule). t adds it.\" mxr\nmakes it automatically only with verified receiver evidence.",
+          "description": "A sign-in alert, failed payment or delivery problem not yet in\nTodos: \"Suggested to-do: new sign-in alert. t adds it.\" mxr\nmakes it automatically only with verified receiver evidence.",
           "type": [
             "string",
             "null"
@@ -38781,7 +38862,7 @@
           ]
         },
         "why": {
-          "description": "\"Here because: automated sender, not a person (rule). In the 08:00\ndigest.\"",
+          "description": "\"Here because: automated sender, not a person. In the 08:00\ndigest.\"",
           "type": "string"
         }
       },
@@ -39055,6 +39136,13 @@
         "changed": {
           "items": {
             "$ref": "#/$defs/UpdateLineData"
+          },
+          "type": "array"
+        },
+        "clock_times": {
+          "description": "The clock times in `cut`, `since.label` and `empty_state`, for a client that writes them its own way.",
+          "items": {
+            "$ref": "#/$defs/ClockTimeData"
           },
           "type": "array"
         },

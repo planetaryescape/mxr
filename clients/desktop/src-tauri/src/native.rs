@@ -1,10 +1,11 @@
 #[cfg(target_os = "macos")]
 mod macos {
+    use dispatch2::DispatchQueue;
     use objc2::runtime::AnyClass;
     use objc2::{AllocAnyThread, MainThreadMarker};
     use objc2_app_kit::{NSApplication, NSMenuItemBadge, NSWindow};
     use objc2_foundation::{NSString, NSUserDefaults};
-    use tauri::WebviewWindow;
+    use tauri::{Webview, WebviewWindow};
 
     pub fn show_menu_keys(keys: &[(&str, Option<String>)]) {
         let Some(mtm) = MainThreadMarker::new() else {
@@ -41,6 +42,13 @@ mod macos {
             .setBadgeLabel(label.as_deref());
     }
 
+    pub fn focus_page(window: &WebviewWindow) {
+        let page: Webview = window.as_ref().clone();
+        DispatchQueue::main().exec_async(move || {
+            let _ = page.set_focus();
+        });
+    }
+
     pub fn title_bar_double_click(window: &WebviewWindow) {
         let choice = NSUserDefaults::standardUserDefaults()
             .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
@@ -69,6 +77,8 @@ mod other {
     pub fn show_menu_keys(_keys: &[(&str, Option<String>)]) {}
 
     pub fn set_dock_badge(_count: u32) {}
+
+    pub fn focus_page(_window: &WebviewWindow) {}
 
     pub fn title_bar_double_click(_window: &WebviewWindow) {}
 }

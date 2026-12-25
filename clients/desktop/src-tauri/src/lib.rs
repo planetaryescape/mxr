@@ -425,6 +425,7 @@ fn fit_title_bar(window: &WebviewWindow) {
             tauri::TitleBarStyle::Visible
         };
         let _ = target.set_title_bar_style(style);
+        native::focus_page(&target);
     });
 }
 
@@ -830,6 +831,7 @@ pub fn run() {
                     if shell.full_screen.swap(on, Ordering::SeqCst) != on {
                         if let Some(webview) = window.get_webview_window(MAIN) {
                             let _ = webview.eval(shell.page.full_screen_script(on));
+                            native::focus_page(&webview);
                         }
                     }
                 }

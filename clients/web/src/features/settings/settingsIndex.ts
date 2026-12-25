@@ -41,8 +41,8 @@ export const SETTINGS: readonly SettingEntry[] = [
   },
   {
     section: "keybindings",
-    label: "Open mxr from any app",
-    words: "global hotkey system wide shortcut summon mac",
+    label: "New message from any app",
+    words: "global hotkey system wide shortcut compose write mac",
     only: "desktop",
   },
   {

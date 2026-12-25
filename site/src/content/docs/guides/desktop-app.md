@@ -123,7 +123,7 @@ Press Control+Option+Command+M in any app. mxr comes forward and opens a new
 message over whatever you were looking at, so closing it with Esc puts you
 back where you were.
 
-You can pick another shortcut in **Settings**. Use at least two of Control,
+You can pick another shortcut in **Settings → Keyboard**, beside **New message from any app**. Use at least two of Control,
 Option, Shift and Command. mxr keeps your choice when you quit. If another app
 already has the shortcut, mxr says so and keeps the old one.
 

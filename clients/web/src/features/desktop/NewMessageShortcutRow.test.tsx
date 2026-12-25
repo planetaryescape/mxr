@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { keysFromEvent, type DesktopApp, type ShortcutState } from "./desktopApp";
-import { OpenShortcutRow } from "./OpenShortcutRow";
+import { NewMessageShortcutRow } from "./NewMessageShortcutRow";
 
 const standard: ShortcutState = {
   keys: "control+alt+super+KeyM",
@@ -22,7 +22,7 @@ function show(setShortcut: DesktopApp["setShortcut"]) {
   };
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <OpenShortcutRow />
+      <NewMessageShortcutRow />
     </QueryClientProvider>,
   );
 }

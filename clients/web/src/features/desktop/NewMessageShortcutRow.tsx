@@ -7,7 +7,7 @@ import { SettingRow } from "@/features/settings/settingsParts";
 
 import { desktopApp, keysFromEvent, type DesktopApp } from "./desktopApp";
 
-export function OpenShortcutRow() {
+export function NewMessageShortcutRow() {
   const app = desktopApp();
   return app ? <ShortcutChoice app={app} /> : null;
 }
@@ -42,14 +42,14 @@ function ShortcutChoice({ app }: { app: DesktopApp }) {
 
   return (
     <SettingRow
-      label="Open mxr from any app"
+      label="New message from any app"
       description={
         problem ? (
           <span role="alert" className="text-danger">
             {problem}
           </span>
         ) : (
-          "Works while mxr is running, even when you are in another app."
+          "Brings mxr forward with an empty message. Works while mxr is running."
         )
       }
     >

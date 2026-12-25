@@ -26,7 +26,7 @@ test("a setting's own name comes before settings that only mention it", () => {
 
 test("a setting that only the Mac app has is found only there", () => {
   const labels = () => findSettings("global hotkey", SECTIONS).map((match) => match.label);
-  expect(labels()).not.toContain("Open mxr from any app");
+  expect(labels()).not.toContain("New message from any app");
   window.mxrDesktop = {
     platform: "macos",
     version: "1",
@@ -34,7 +34,7 @@ test("a setting that only the Mac app has is found only there", () => {
     setShortcut: async () => null,
     refreshBadge: () => undefined,
   };
-  expect(labels()).toContain("Open mxr from any app");
+  expect(labels()).toContain("New message from any app");
   delete window.mxrDesktop;
 });
 

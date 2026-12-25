@@ -119,8 +119,8 @@ target dir) so workspace CI never builds tauri.
   and loads the one URL it prints (never logged). No `mxr`, a failure or 15s
   without a URL shows `ui/down.html`, a single inline-CSS page with the
   command to start the daemon and a Try again link.
-- Shortcut: Control+Option+Command+M by default. A choice saved with
-  `window.mxrDesktop.setShortcut` wins over `MXR_DESKTOP_SHORTCUT`, which wins
+- Shortcut: Control+Option+Command+M by default. A choice made in Settings > Keyboard
+  (`window.mxrDesktop.setShortcut`) wins over `MXR_DESKTOP_SHORTCUT`, which wins
   over the default. It focuses the window and navigates it to `/compose/new`, the deep link above,
   so it opens the same composer as `c`. Do not rename or break that route; the
   shell depends on it (`e2e/compose-send.spec.ts`).

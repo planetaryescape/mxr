@@ -128,7 +128,9 @@ export function SearchResultsRoute() {
         (results.data?.pages ?? [])
           .flatMap((page) => page.groups)
           .map((group) =>
-            scope === "threads" ? { ...group, rows: group.rows.map(asConversation) } : group,
+            scope === "threads"
+              ? Object.assign({}, group, { rows: group.rows.map(asConversation) })
+              : group,
           ),
         resultKey,
       ),

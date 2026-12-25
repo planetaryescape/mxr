@@ -29,15 +29,18 @@ function leavingIsHeld(): boolean {
 
 test("a reload warns while a change still waits for its turn, and not after", async () => {
   const coordinator = new WebRequestCoordinator();
-  let finishFirst = () => {};
+  let finishFirst: (() => void) | undefined;
   const first = coordinator.enqueueMutation(
-    () => new Promise<void>((resolve) => (finishFirst = resolve)),
+    () =>
+      new Promise<void>((resolve) => {
+        finishFirst = resolve;
+      }),
   );
   await vi.waitFor(() => expect(leavingIsHeld()).toBe(false));
 
   const second = coordinator.enqueueMutation(async () => {});
   expect(leavingIsHeld()).toBe(true);
-  finishFirst();
+  finishFirst?.();
   await Promise.all([first, second]);
   expect(leavingIsHeld()).toBe(false);
 });

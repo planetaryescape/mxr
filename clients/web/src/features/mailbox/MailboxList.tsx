@@ -206,12 +206,12 @@ export function MailboxList({
 
   const moreToSelect = hasMore && !filtering;
   const taken = lastTaken === null || filtering ? 0 : (rowIndexById.get(lastTaken) ?? -1) + 1;
-  const start = taken < rows.length || moreToSelect ? taken : 0;
-  const end = start + SELECT_ALL_LIMIT;
+  const batchStart = taken < rows.length || moreToSelect ? taken : 0;
+  const batchEnd = batchStart + SELECT_ALL_LIMIT;
   const nextCount = moreToSelect
     ? SELECT_ALL_LIMIT
-    : Math.min(SELECT_ALL_LIMIT, rows.length - start);
-  const oneSelectionIsEnough = !moreToSelect && rows.length <= end;
+    : Math.min(SELECT_ALL_LIMIT, rows.length - batchStart);
+  const oneSelectionIsEnough = !moreToSelect && rows.length <= batchEnd;
   const loadRest = async (run: number): Promise<void> => {
     const page = await onLoadMore?.();
     if (!page || run !== gatherRun.current) return;
@@ -228,14 +228,14 @@ export function MailboxList({
     if (gathering) return;
     scrollRef.current?.focus({ preventScroll: true });
     if (oneSelectionIsEnough) {
-      useSelection.getState().selectMany(rows.slice(start).map(rowKey));
-      if (start > 0) showRow(rows[start]);
+      useSelection.getState().selectMany(rows.slice(batchStart).map(rowKey));
+      if (batchStart > 0) showRow(rows[batchStart]);
       setLastTaken(null);
       return;
     }
     gatherRun.current += 1;
     setGathering(true);
-    if (rows.length < end) void loadRest(gatherRun.current);
+    if (rows.length < batchEnd) void loadRest(gatherRun.current);
   };
   const clearSelection = () => {
     stopGathering();
@@ -400,21 +400,21 @@ export function MailboxList({
 
   useEffect(() => {
     if (!gathering) return;
-    const batch = rows.slice(start, end).map(rowKey);
+    const batch = rows.slice(batchStart, batchEnd).map(rowKey);
     useSelection.getState().selectMany(batch);
-    const finished = oneSelectionIsEnough || rows.length >= end;
-    if (finished && start > 0) showRowRef.current(rows[start]);
+    const finished = oneSelectionIsEnough || rows.length >= batchEnd;
+    if (finished && batchStart > 0) showRowRef.current(rows[batchStart]);
     if (oneSelectionIsEnough) {
       setLastTaken(null);
       stopGathering();
-    } else if (rows.length >= end) {
-      toast.info(`Selected the ${start === 0 ? "first" : "next"} ${LIMIT_LABEL}`, {
+    } else if (rows.length >= batchEnd) {
+      toast.info(`Selected the ${batchStart === 0 ? "first" : "next"} ${LIMIT_LABEL}`, {
         description: "Finish with these, then select again for the rest.",
       });
       setLastTaken(batch.at(-1) ?? null);
       stopGathering();
     }
-  }, [end, gathering, oneSelectionIsEnough, rows, start, stopGathering]);
+  }, [batchEnd, gathering, oneSelectionIsEnough, rows, batchStart, stopGathering]);
 
   const rowIds = useMemo(() => rows.map(rowKey), [rows]);
   useAdvanceOnRemoval({
@@ -689,7 +689,7 @@ export function MailboxList({
           gathering={gathering}
           filtering={filtering}
           selectAllLabel={
-            start > 0 ? `Select the next ${nextCount.toLocaleString()}` : selectAllLabel
+            batchStart > 0 ? `Select the next ${nextCount.toLocaleString()}` : selectAllLabel
           }
           onSelectAll={selectAll}
           onClear={clearSelection}

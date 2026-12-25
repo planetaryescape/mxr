@@ -2,7 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { fetchSubscriptions, unsubscribeSubscription, type SubscriptionSummary } from "./api";
+import { fetchSubscriptions, type SubscriptionSummary } from "./api";
 import { Segmented, useDrillToSearch } from "./analyticsParts";
 import { PageSection } from "@/components/Page";
 import { PageEmpty, PageError, PageNote, PageSkeleton } from "@/components/PageParts";
@@ -18,6 +18,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { announceUnsubscribed } from "@/features/mail-actions/unsubscribePage";
+import { unsubscribeFromSender } from "@/features/mailbox/api";
 import { formatWhen, plural } from "@/lib/format";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useHeldPending } from "@/hooks/useDelayedPending";
@@ -41,9 +43,10 @@ export function SubscriptionsDashboard() {
   });
   const subscriptionsHeld = useHeldPending(subscriptions.isPending);
   const unsubscribe = useMutation({
-    mutationFn: (messageId: string) => unsubscribeSubscription(messageId),
-    onSuccess: () => {
-      toast.success("Unsubscribe requested");
+    mutationFn: ({ messageId }: { messageId: string; name: string }) =>
+      unsubscribeFromSender({ messageId }),
+    onSuccess: (response, { name }) => {
+      announceUnsubscribed(name, response.open_url);
       setConfirm(null);
     },
     onError: (error) => toast.error("Couldn't unsubscribe", { description: error.message }),
@@ -119,8 +122,8 @@ export function SubscriptionsDashboard() {
               Unsubscribe from {confirm?.sender_name || confirm?.sender_email}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              mxr asks the sender to stop. If the sender wants you to do it on their page, that page
-              opens.
+              mxr asks the sender to stop. If the sender wants you to do it on their page, mxr gives
+              you a link to that page.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -130,7 +133,11 @@ export function SubscriptionsDashboard() {
               disabled={!confirm?.latest_message_id || unsubscribe.isPending}
               onClick={(event) => {
                 event.preventDefault();
-                if (confirm?.latest_message_id) unsubscribe.mutate(confirm.latest_message_id);
+                if (!confirm?.latest_message_id) return;
+                unsubscribe.mutate({
+                  messageId: confirm.latest_message_id,
+                  name: confirm.sender_name || confirm.sender_email,
+                });
               }}
             >
               Unsubscribe

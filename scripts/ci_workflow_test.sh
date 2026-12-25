@@ -21,9 +21,13 @@ if ! grep -Fq 'group: ci-${{ github.event.pull_request.number || github.sha }}' 
 fi
 
 changes_block="$(sed -n '/^  changes:/,/^  deny:/p' "$workflow")"
-classifier_command="scripts/ci_change_scope.sh \"\${EVENT_NAME}\" \"\${base}\" \"\${head}\" >> \"\${GITHUB_OUTPUT}\""
-if ! grep -Fq "$classifier_command" <<<"$changes_block"; then
+if ! grep -Fq 'scripts/ci_change_scope.sh "${EVENT_NAME}" "${base}" "${head}" > "${scope}"' <<<"$changes_block"; then
   echo "CI must execute the tested change-scope classifier." >&2
+  exit 1
+fi
+if ! grep -A1 -F 'if [[ "${EVENT_NAME}" == "push" ]]; then' <<<"$changes_block" |
+  grep -Fq 'scripts/ci_reuse_pr_run.sh "${base}" "${head}" "${scope}" >> "${GITHUB_OUTPUT}"'; then
+  echo "Only a push to main may reuse a pull request's results, through scripts/ci_reuse_pr_run.sh." >&2
   exit 1
 fi
 if grep -Fq 'git diff --name-only' <<<"$changes_block"; then
@@ -34,6 +38,10 @@ fi
 release_gates_block="$(sed -n '/^  release-gates:/,/^  fmt:/p' "$workflow")"
 if ! grep -Fq 'bash scripts/ci_change_scope_test.sh' <<<"$release_gates_block"; then
   echo "Release Gate Scripts must run the classifier regression test." >&2
+  exit 1
+fi
+if ! grep -Fq 'bash scripts/ci_reuse_pr_run_test.sh' <<<"$release_gates_block"; then
+  echo "Release Gate Scripts must test when main may reuse a pull request's results." >&2
   exit 1
 fi
 if ! grep -Fq 'bash scripts/ci_workflow_test.sh' <<<"$release_gates_block"; then

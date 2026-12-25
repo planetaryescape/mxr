@@ -35,7 +35,7 @@ import { TodoCatchupView, TodoExpiredView } from "./TodoCatchupView";
 import { TodoRow } from "./TodoRow";
 import { TodoEmptyRunway, TodoUncertainty } from "./TodoEmptyRunway";
 import { openCount, primaryAction, runwayItems, type RunwayItem } from "./todoRows";
-import { restoreTodos, tickOff, useTodoHidden } from "./todoVerbs";
+import { putOff, restoreTodos, tickOff, useTodoHidden } from "./todoVerbs";
 import type { LampVia } from "@/components/Row";
 import { useThreadModesMap } from "@/features/modes/membership";
 import { SectionHeading } from "@/components/SectionHeading";
@@ -368,6 +368,10 @@ function Bands({
     done: () => actionable && done(actionable, "key"),
     dismiss: () => actionable && openMailDialog({ kind: "todo-correct", todo: actionable }),
     schedule: () => actionable && openMailDialog({ kind: "todo-schedule", todo: actionable }),
+    laterEvening: () => actionable && putOff(actionable, "tonight"),
+    laterTomorrow: () => actionable && putOff(actionable, "tomorrow"),
+    laterDays: () => actionable && putOff(actionable, "in_3_days"),
+    laterWeek: () => actionable && putOff(actionable, "monday"),
     edit: () => actionable && openMailDialog({ kind: "todo-edit", todo: actionable }),
     openEmail: () => current?.todo.thread_id && openEmail(current.todo),
     details: () => current && toggleDetails(current.todo),

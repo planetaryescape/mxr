@@ -330,8 +330,15 @@ export const VERB_FEEDBACK: Record<Verb, VerbFeedback> = {
     undo: "reverse-request",
   },
   "todo-schedule": {
-    actions: ["todo.schedule"],
-    optimistic: "Nothing moves until a time is chosen; then the row moves to that day.",
+    actions: [
+      "todo.schedule",
+      "todo.later-evening",
+      "todo.later-tomorrow",
+      "todo.later-days",
+      "todo.later-week",
+    ],
+    optimistic:
+      "Nothing moves until a time is chosen, or one key chooses it; then the row moves to that day.",
     pastTense: "Scheduled",
     tone: "info",
     sound: null,

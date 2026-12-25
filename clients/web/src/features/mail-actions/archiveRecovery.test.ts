@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { resetWorkspaceOwnerForTest } from "@/lib/workspaceOwner";
 import {
   queryArchive,
@@ -222,6 +223,35 @@ test("Archive recovery shows a failed query beside an unreadable journal", async
 
   expect(await screen.findByText(/Couldn't reach mxr's daemon/)).toBeVisible();
   expect(screen.getByText(/Archive recovery journal is malformed/)).toBeVisible();
+});
+
+test("Archive recovery is one named icon in the narrow sidebar and still opens", () => {
+  retainArchive(operation());
+  render(
+    createElement(TooltipProvider, null, createElement(ArchiveRecoveryPanel, { compact: true })),
+  );
+
+  const button = screen.getByRole("button", { name: "Archive recovery (1)" });
+  expect(button.textContent).toBe("");
+  fireEvent.click(button);
+  expect(screen.getByRole("dialog", { name: "Archive recovery" })).toBeVisible();
+});
+
+test("Archive recovery stays away while mxr is still watching the Archive", async () => {
+  const bridge = fakeBridge();
+  useFakeWaits();
+  render(createElement(ArchiveRecoveryPanel));
+  const button = () => screen.queryByRole("button", { name: /Archive recovery/ });
+
+  const archive = performMailAction("archive", ["m-1"]);
+  await act(() => vi.advanceTimersByTimeAsync(1_000));
+  expect(bridge.count("/query")).toBeGreaterThan(0);
+  expect(retainedArchives()).toHaveLength(1);
+  expect(button()).not.toBeInTheDocument();
+
+  await act(() => vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS));
+  await expect(archive).resolves.toMatchObject({ ok: false });
+  expect(button()).toHaveAccessibleName("Archive recovery (1)");
 });
 
 describe("Archive wait limit", () => {

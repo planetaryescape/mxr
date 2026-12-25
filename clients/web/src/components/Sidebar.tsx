@@ -258,7 +258,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         <AccountSwitcher collapsed={collapsed} />
         <SidebarActions collapsed={collapsed} />
         {collapsed ? null : <DemoMark />}
-        <ArchiveRecoveryPanel />
+        <ArchiveRecoveryPanel compact={collapsed} />
       </div>
 
       <div

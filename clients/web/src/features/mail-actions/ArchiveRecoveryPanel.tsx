@@ -10,17 +10,19 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 import {
   ARCHIVE_JOURNAL_CHANGED,
-  needsRecovery,
+  awaitsPerson,
   queryArchive,
   retainedArchives,
   submitArchive,
   type ArchiveOperation,
 } from "./archiveRecovery";
 
-export function ArchiveRecoveryPanel() {
+export function ArchiveRecoveryPanel({ compact = false }: { compact?: boolean }) {
   const [operations, setOperations] = useState<ArchiveOperation[]>([]);
   const [journalError, setJournalError] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -28,7 +30,7 @@ export function ArchiveRecoveryPanel() {
   useEffect(() => {
     const refresh = () => {
       try {
-        setOperations(retainedArchives().filter(needsRecovery));
+        setOperations(retainedArchives().filter(awaitsPerson));
         setJournalError(null);
       } catch (caught) {
         setJournalError(String(caught));
@@ -56,7 +58,13 @@ export function ArchiveRecoveryPanel() {
   const errors = [...new Set([requestError, journalError])].filter((error) => error !== null);
   if (operations.length === 0 && errors.length === 0) return null;
   return (
-    <ArchiveRecoveryDialog operations={operations} errors={errors} busy={busy} recover={recover} />
+    <ArchiveRecoveryDialog
+      operations={operations}
+      errors={errors}
+      busy={busy}
+      recover={recover}
+      compact={compact}
+    />
   );
 }
 
@@ -65,16 +73,20 @@ function ArchiveRecoveryDialog({
   errors,
   busy,
   recover,
+  compact,
 }: {
   operations: ArchiveOperation[];
   errors: string[];
   busy: string | null;
   recover: (operation: ArchiveOperation, submit: boolean) => Promise<void>;
+  compact: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { toasts } = useSonner();
   const hasError = errors.length > 0;
-  const errorLabel = "Archive recovery needs attention";
+  const label = hasError
+    ? "Archive recovery needs attention"
+    : `Archive recovery (${operations.length})`;
   useEffect(() => {
     if (!open) return;
     const activeIds = new Set([...toast.getToasts(), ...toasts].map((item) => item.id));
@@ -83,30 +95,43 @@ function ArchiveRecoveryDialog({
     }
   }, [open, operations, toasts]);
 
+  const trigger = (
+    <DialogTrigger asChild>
+      <Button
+        type="button"
+        size={compact ? "icon-sm" : "sm"}
+        variant="outline"
+        className={cn("shrink-0", !compact && "h-8 gap-1 max-sm:px-1.5 max-sm:text-xs")}
+        aria-label={label}
+        data-archive-recovery
+      >
+        {compact ? (
+          <RecoveryMark hasError={hasError} />
+        ) : (
+          <>
+            <span className="hidden sm:inline">Archive recovery</span>
+            <span className="max-[359px]:hidden sm:hidden">Recovery</span>
+            <ArchiveRestore className="hidden size-3.5 max-[359px]:block" aria-hidden="true" />
+            {hasError ? <RecoveryMark hasError /> : <span>({operations.length})</span>}
+          </>
+        )}
+      </Button>
+    </DialogTrigger>
+  );
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-8 shrink-0 gap-1 max-sm:px-1.5 max-sm:text-xs"
-          aria-label={hasError ? errorLabel : `Archive recovery (${operations.length})`}
-          data-archive-recovery
-        >
-          <span className="hidden sm:inline">Archive recovery</span>
-          <span className="max-[359px]:hidden sm:hidden">Recovery</span>
-          <ArchiveRestore className="hidden size-3.5 max-[359px]:block" aria-hidden="true" />
-          {hasError ? (
-            <TriangleAlert className="size-3.5 text-destructive" aria-hidden="true" />
-          ) : (
-            <span>({operations.length})</span>
-          )}
-        </Button>
-      </DialogTrigger>
+      {compact ? (
+        <Tooltip>
+          <TooltipTrigger asChild>{trigger}</TooltipTrigger>
+          <TooltipContent side="right">{label}</TooltipContent>
+        </Tooltip>
+      ) : (
+        trigger
+      )}
       {hasError && !open && (
         <span className="sr-only" role="alert">
-          {errorLabel}
+          {label}
         </span>
       )}
       <DialogContent className="flex max-h-[80dvh] flex-col">
@@ -176,5 +201,13 @@ function ArchiveRecoveryDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function RecoveryMark({ hasError }: { hasError: boolean }) {
+  return hasError ? (
+    <TriangleAlert className="size-3.5 text-destructive" aria-hidden="true" />
+  ) : (
+    <ArchiveRestore className="size-3.5" aria-hidden="true" />
   );
 }

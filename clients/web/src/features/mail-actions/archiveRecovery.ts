@@ -18,6 +18,7 @@ const ARCHIVE_POLL_MS = 100;
 const LARGE_ARCHIVE = 50;
 const LARGE_ARCHIVE_POLL_MS = 500;
 export const ARCHIVE_JOURNAL_CHANGED = "mxr-archive-journal-changed";
+const watchedHere = new Set<string>();
 const STATES = new Set(["pending", "unknown", "provider_succeeded", "completed", "not_executed"]);
 function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -72,7 +73,10 @@ export function retainedArchives(): ArchiveOperation[] {
   }
   return operations.toSorted((a, b) => a.started_at - b.started_at);
 }
-export function needsRecovery(operation: ArchiveOperation): boolean {
+export function awaitsPerson(operation: ArchiveOperation): boolean {
+  return needsRecovery(operation) && !watchedHere.has(operation.identity.operation_id);
+}
+function needsRecovery(operation: ArchiveOperation): boolean {
   return (
     !operation.accepted ||
     operation.running ||
@@ -121,13 +125,14 @@ function callerId(): string {
   localStorage.setItem(CALLER, id);
   return id;
 }
-export async function previewArchive(
+async function previewArchive(
   ids: string[],
+  operationId: string,
   signal?: AbortSignal,
 ): Promise<ArchiveOperation> {
   const binding = await captureWorkspaceBinding(signal);
   const identity: Identity = {
-    operation_id: crypto.randomUUID(),
+    operation_id: operationId,
     caller_id: callerId(),
     workspace: binding.workspace,
   };
@@ -268,6 +273,8 @@ async function settleWithinLimit(
     signal.throwIfAborted();
     return waitForOutcome(operation, await queryArchive(operation, signal), seen);
   }
+  const operationId = crypto.randomUUID();
+  watchedHere.add(operationId);
   try {
     forgetSettledArchives();
     const requested = new Set(ids);
@@ -284,7 +291,7 @@ async function settleWithinLimit(
     }
     const operation = await withinLimit(
       signal,
-      previewArchive(ids, signal),
+      previewArchive(ids, operationId, signal),
       () =>
         new Error(`mxr got no Archive review within ${waited}, so it didn't submit this Archive.`),
     );
@@ -313,6 +320,8 @@ async function settleWithinLimit(
     }
   } finally {
     window.clearTimeout(timer);
+    watchedHere.delete(operationId);
+    window.dispatchEvent(new Event(ARCHIVE_JOURNAL_CHANGED));
   }
 }
 function describeIncomplete(items: ArchiveOperation["items"]): string {

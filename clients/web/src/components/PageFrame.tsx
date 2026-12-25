@@ -120,11 +120,18 @@ export function PageFrame({
         </div>
         {purpose || (!tabs && freshness) ? (
           <div className="flex items-baseline justify-between gap-4">
-            <p data-testid={purposeTestId} className="type-body line-clamp-2 min-w-0 text-text-2">
-              {purpose}
-            </p>
+            {purpose ? (
+              <p data-testid={purposeTestId} className="type-body line-clamp-2 min-w-0 text-text-2">
+                {purpose}
+              </p>
+            ) : null}
             {!tabs && freshness ? (
-              <div className="type-meta min-w-0 max-w-[65%] shrink-0 overflow-hidden text-text-3">
+              <div
+                className={cn(
+                  "type-meta min-w-0 overflow-hidden text-text-3",
+                  purpose && "max-w-[65%] shrink-0",
+                )}
+              >
                 {freshness}
               </div>
             ) : null}

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import { fetchAccounts } from "@/features/accounts/api";
 import { formatRelative, plural } from "@/lib/format";
+import { tone } from "@/lib/tone";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
 function fetchVoice(accountId: string) {
@@ -146,8 +147,4 @@ export function VoiceSection() {
 
 function isMissing(error: Error): boolean {
   return error instanceof BridgeRequestError && (error.status === 404 || error.status === 400);
-}
-
-function tone(score: number): string {
-  return score >= 0.68 ? "Formal" : score <= 0.38 ? "Casual" : "Neither formal nor casual";
 }

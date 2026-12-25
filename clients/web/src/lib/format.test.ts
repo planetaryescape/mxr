@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 
 import {
+  formatCalendarDay,
+  formatClock,
   formatDate,
   formatDay,
   formatDayTime,
@@ -149,5 +151,18 @@ describe("dates on pages", () => {
 
   test("a missing or broken date shows nothing", () => {
     expect([formatDate(null), formatDay("soon"), formatDayTime(undefined)]).toEqual(["", "", ""]);
+  });
+
+  test("a clock time names the weekday only on another day", () => {
+    const today = at(2026, 8, 26, 9, 30);
+    const tomorrow = at(2026, 8, 27, 9, 30);
+    expect(formatClock(today, NOW)).toBe(formatTime(today));
+    expect(formatClock(tomorrow, NOW)).toBe(`${weekday(tomorrow)} ${formatTime(tomorrow)}`);
+  });
+
+  test("a calendar day gains its year outside this year", () => {
+    const lastYear = at(2025, 2, 3);
+    expect(formatCalendarDay(at(2026, 2, 3), NOW)).toBe(dayMonth(at(2026, 2, 3)));
+    expect(formatCalendarDay(lastYear, NOW)).toBe(fullDate(lastYear));
   });
 });

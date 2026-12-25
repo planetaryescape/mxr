@@ -1,5 +1,5 @@
 import type { HiddenByMode } from "@/features/modes/modeDone";
-import { formatTime } from "@/lib/format";
+import { formatClock } from "@/lib/format";
 
 import type { Now, NowPerson, NowReadingPick, NowTodo, NowUpdatesCard } from "./api";
 
@@ -100,10 +100,7 @@ function issueItemKey(messageId: string): string {
 }
 
 export function sinceLabel(iso: string): string {
-  const at = new Date(iso);
-  const sameDay = at.toDateString() === new Date().toDateString();
-  const day = sameDay ? "" : `${at.toLocaleDateString(undefined, { weekday: "short" })} `;
-  return `since ${day}${formatTime(at)}`;
+  return `since ${formatClock(new Date(iso))}`;
 }
 
 export function nowRowAccount(item: NowItem): string | undefined {

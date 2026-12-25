@@ -22,6 +22,7 @@ import { openMailDialog } from "./mailDialogStore";
 import { performMailAction, refuseMailActionWhileDaemonDown } from "./mailMutations";
 import type { MailMutationOutcome } from "./mailMutations";
 import type { MailAction } from "./pendingMailOps";
+import { otherPersonEmail } from "./otherPerson";
 import { ensureThread, type MailTarget } from "./target";
 
 export interface MailVerbHooks {
@@ -210,14 +211,16 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
     forward: openReply("forward"),
     composeToSender: () => {
       const target = single(hooks.getTarget(), "Write to sender");
-      const email = parseAddress(target?.primary?.sender_detail ?? target?.primary?.sender).email;
-      if (!email) return;
-      useComposeUi
-        .getState()
-        .openCompose(
-          { ...newMessageIntent(), key: `compose:new:${email}`, prefillTo: email },
-          "overlay",
-        );
+      if (!target) return;
+      void otherPersonEmail(target).then((email) => {
+        if (!email) return;
+        useComposeUi
+          .getState()
+          .openCompose(
+            { ...newMessageIntent(), key: `compose:new:${email}`, prefillTo: email },
+            "overlay",
+          );
+      });
     },
     exportThread: () => {
       const target = single(hooks.getTarget(), "Export");
@@ -235,31 +238,37 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
     briefing: () => {
       const target = single(hooks.getTarget(), "Briefing");
       if (!target?.threadId) return;
-      const toastId = toast.loading("Preparing briefing…");
+      const toastId = toast.loading("Writing a summary…");
       getThreadBriefing({ threadId: target.threadId, refresh: false })
         .then((result) => {
           toast.dismiss(toastId);
           useModals.getState().openRightRail("thread-briefing", result.briefing);
         })
         .catch((error: Error) =>
-          toast.error("Briefing failed", { id: toastId, description: error.message }),
+          toast.error("Couldn't write a summary", { id: toastId, description: error.message }),
         );
     },
     senderProfile: () => {
       const target = single(hooks.getTarget(), "Sender profile");
-      const email = parseAddress(target?.primary?.sender_detail ?? target?.primary?.sender).email;
-      if (!target?.accountId || !email) return;
-      fetchSenderProfile({ accountId: target.accountId, email })
-        .then((result) => useModals.getState().openRightRail("sender-profile", result))
+      const accountId = target?.accountId;
+      if (!target || !accountId) return;
+      otherPersonEmail(target)
+        .then(async (email) => {
+          if (!email) return;
+          const result = await fetchSenderProfile({ accountId, email });
+          useModals.getState().openRightRail("sender-profile", result);
+        })
         .catch((error: Error) =>
-          toast.error("Sender profile failed", { description: error.message }),
+          toast.error("Couldn't load this sender", { description: error.message }),
         );
     },
     whois: () => {
       const target = single(hooks.getTarget(), "Whois");
-      const email = parseAddress(target?.primary?.sender_detail ?? target?.primary?.sender).email;
-      if (!email) return;
-      useModals.getState().openRightRail("whois", { entity: email, accountId: target?.accountId });
+      if (!target) return;
+      void otherPersonEmail(target).then((email) => {
+        if (!email) return;
+        useModals.getState().openRightRail("whois", { entity: email, accountId: target.accountId });
+      });
     },
     links: () => {
       const target = single(hooks.getTarget(), "Links");

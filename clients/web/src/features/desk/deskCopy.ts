@@ -1,5 +1,14 @@
 import type { Desk, DeskLaneKind, DeskRow } from "./api";
-import { formatLongDate, formatTime, formatWhen, plural, startOfDay } from "@/lib/format";
+import {
+  formatCalendarDay,
+  formatClock,
+  formatLongDate,
+  formatLongWeekday,
+  formatTime,
+  formatWhen,
+  plural,
+  startOfDay,
+} from "@/lib/format";
 
 const MINUTE = 60;
 const HOUR = 60 * MINUTE;
@@ -26,7 +35,7 @@ export function partOfDay(now: Date): string {
 }
 
 export function deskHeadline(desk: Desk, now = new Date()): DeskHeadline {
-  const weekday = now.toLocaleDateString(undefined, { weekday: "long" });
+  const weekday = formatLongWeekday(now);
   const lead = `${weekday} ${partOfDay(now)}.`;
   const counts: HeadlineCount[] = [];
   if (desk.owed.total > 0) {
@@ -62,9 +71,9 @@ function sinceLabel(value: string, now: Date): string {
   if (delta === 0) return formatTime(date);
   if (delta === -1) return `yesterday ${formatTime(date)}`;
   if (delta > -7) {
-    return `${date.toLocaleDateString(undefined, { weekday: "short" })} ${formatTime(date)}`;
+    return formatClock(date, now);
   }
-  return date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  return formatCalendarDay(date, now);
 }
 
 export function shortDuration(seconds: number): string {

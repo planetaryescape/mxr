@@ -52,7 +52,7 @@ export const composeActions: ActionBehavior[] = [
       listCommitments({ accountId, status: "open" })
         .then((result) => useModals.getState().openRightRail("commitments", result))
         .catch((error: Error) =>
-          toast.error("Commitments unavailable", { description: error.message }),
+          toast.error("Couldn't load your promises", { description: error.message }),
         );
     },
   },

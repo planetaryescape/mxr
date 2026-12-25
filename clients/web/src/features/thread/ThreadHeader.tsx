@@ -159,10 +159,10 @@ export function ThreadHeader({
             : undefined
         }
         freshness={
-          <span className="flex min-w-0 max-w-full items-center gap-2 overflow-hidden">
+          <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1">
             <ReaderModesLine threadId={data.thread.id} inline />
             {labels.length > 0 ? (
-              <span className="flex min-w-0 shrink items-center gap-1 overflow-hidden">
+              <span className="flex min-w-0 flex-wrap items-center gap-1">
                 {labels.map((label) => (
                   <LabelBadge key={label.id} label={label} />
                 ))}

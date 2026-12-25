@@ -1,4 +1,4 @@
-import { formatTime } from "@/lib/format";
+import { formatClock } from "@/lib/format";
 
 import type { ArrivalBucket, ArrivalCount, Arrivals } from "./types";
 
@@ -65,8 +65,5 @@ export function listTitle(
 
 function clock(iso: string): string {
   const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return iso;
-  const sameDay = at.toDateString() === new Date().toDateString();
-  const day = sameDay ? "" : `${at.toLocaleDateString(undefined, { weekday: "short" })} `;
-  return `${day}${formatTime(at)}`;
+  return Number.isNaN(at.getTime()) ? iso : formatClock(at);
 }

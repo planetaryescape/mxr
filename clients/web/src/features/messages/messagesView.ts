@@ -1,3 +1,4 @@
+import { formatWhen } from "@/lib/format";
 import type { UndoNotice } from "@/features/mail-actions/undoNotice";
 import { nextAfterRemoval } from "@/lib/listAdvance";
 
@@ -56,27 +57,10 @@ export function waitLabel(since: string, now: Date = new Date()): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
-const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-
-export function dayLabel(at: string, now: Date = new Date()): string {
-  const date = new Date(at);
-  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
-  if (days <= 0) {
-    return date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
-  }
-  if (days === 1) return "Yesterday";
-  if (days < 7) return date.toLocaleDateString(undefined, { weekday: "short" });
-  return date.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
-}
-
 export function rowTime(row: MessagesRow, now: Date = new Date()): string {
   return row.your_turn && row.turn_since
     ? waitLabel(row.turn_since, now)
-    : dayLabel(row.last_at, now);
+    : formatWhen(row.last_at, now);
 }
 
 export function topicLabel(topic: MessagesTopic): string {

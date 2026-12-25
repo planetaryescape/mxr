@@ -1,4 +1,4 @@
-import { plural, startOfDay } from "@/lib/format";
+import { formatCalendarDay, formatWeekday, plural, startOfDay } from "@/lib/format";
 
 import type { AiProvenance, ThreadContext, ThreadCounterparty } from "./api";
 
@@ -21,13 +21,11 @@ export function dayLabel(value: string, now = new Date()): string {
   const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
   if (days === 0) return "today";
   if (days === 1) return "yesterday";
-  if (days > 1 && days < 7) return date.toLocaleDateString(undefined, { weekday: "short" });
-  return date.toLocaleDateString(undefined, {
-    day: "numeric",
-    month: "short",
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  });
+  if (days > 1 && days < 7) return formatWeekday(date);
+  return formatCalendarDay(date, now);
 }
+
+const REPLIES_FOR_A_HABIT = 3;
 
 export function relationshipParts(person: ThreadCounterparty, now = new Date()): string[] {
   const name = firstName(person);
@@ -36,10 +34,10 @@ export function relationshipParts(person: ThreadCounterparty, now = new Date()):
     return [`Bulk mail from ${name}: ${plural(person.messages_from_them, "email")}`];
   }
   const parts = [`You and ${name}: ${plural(total, "email")}`];
-  if (person.your_reply_p50_seconds != null) {
+  if (person.your_reply_p50_seconds != null && person.your_reply_samples >= REPLIES_FOR_A_HABIT) {
     parts.push(`you usually reply within ${shortDuration(person.your_reply_p50_seconds)}`);
   }
-  if (person.their_reply_p50_seconds != null) {
+  if (person.their_reply_p50_seconds != null && person.their_reply_samples >= REPLIES_FOR_A_HABIT) {
     parts.push(`${name} usually replies within ${shortDuration(person.their_reply_p50_seconds)}`);
   }
   parts.push(

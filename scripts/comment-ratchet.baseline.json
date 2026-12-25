@@ -13,8 +13,6 @@
   "clients/web/src/App.tsx": 1,
   "clients/web/src/components/AppShell.tsx": 1,
   "clients/web/src/components/HelpDialog.tsx": 1,
-  "clients/web/src/components/right-rail/BriefingPanel.tsx": 1,
-  "clients/web/src/components/right-rail/SenderProfilePanel.tsx": 1,
   "clients/web/src/components/Row.tsx": 1,
   "clients/web/src/components/Sidebar.tsx": 1,
   "clients/web/src/components/ui/resizable.tsx": 1,

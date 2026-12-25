@@ -1,4 +1,11 @@
 import {
+  formatCalendarDay,
+  formatDay,
+  formatDayTime,
+  formatLongWeekday,
+  startOfDay,
+} from "@/lib/format";
+import {
   CalendarCheck,
   CircleCheck,
   CreditCard,
@@ -52,26 +59,12 @@ export interface DueFace {
   urgency: Urgency;
 }
 
-const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "long" });
-const DAY = new Intl.DateTimeFormat(undefined, {
-  day: "numeric",
-  month: "short",
-});
-const DAY_YEAR = new Intl.DateTimeFormat(undefined, {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
-const midnight = (date: Date) =>
-  new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-
 function dayWords(date: Date, now: Date): string {
-  const days = Math.round((midnight(date) - midnight(now)) / 86_400_000);
+  const days = Math.round((startOfDay(date) - startOfDay(now)) / 86_400_000);
   if (days === 0) return "today";
   if (days === 1) return "tomorrow";
-  if (days > 1 && days < 7) return WEEKDAY.format(date);
-  return (date.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(date);
+  if (days > 1 && days < 7) return formatLongWeekday(date);
+  return formatCalendarDay(date, now);
 }
 
 export function dueFace(todo: Todo, now: Date): DueFace {
@@ -84,7 +77,7 @@ export function dueFace(todo: Todo, now: Date): DueFace {
       : { text: "", urgency: "none" };
   }
   const due = new Date(value);
-  const days = Math.round((midnight(due) - midnight(now)) / 86_400_000);
+  const days = Math.round((startOfDay(due) - startOfDay(now)) / 86_400_000);
   if (todo.overdue || days < 0) {
     const late = Math.max(0, -days);
     return {
@@ -139,21 +132,10 @@ export function snoozeChoices(now: Date): readonly SnoozeChoice[] {
     : SNOOZE_CHOICES.filter((choice) => choice.id !== "evening");
 }
 
-const DUE_DAY = new Intl.DateTimeFormat(undefined, {
-  weekday: "long",
-  day: "numeric",
-  month: "long",
-  year: "numeric",
-});
-const DUE_TIME = new Intl.DateTimeFormat(undefined, {
-  hour: "numeric",
-  minute: "2-digit",
-});
-
 export function dueDate(value: string): string {
   const due = new Date(value);
   const wholeDay =
     (due.getHours() === 23 && due.getMinutes() === 59) ||
     (due.getHours() === 0 && due.getMinutes() === 0);
-  return wholeDay ? DUE_DAY.format(due) : `${DUE_DAY.format(due)}, ${DUE_TIME.format(due)}`;
+  return wholeDay ? formatDay(due) : formatDayTime(due);
 }

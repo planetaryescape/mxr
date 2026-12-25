@@ -37,14 +37,14 @@ const SETTINGS_TITLES: Record<string, string> = {
   accounts: "Accounts",
   compose: "Compose settings",
   keybindings: "Keyboard settings",
-  llm: "Language model settings",
+  llm: "Assistant settings",
   notifications: "Notifications settings",
-  reader: "Reader settings",
+  reader: "Reading settings",
   snippets: "Snippets settings",
   sound: "Sound settings",
   theme: "Appearance settings",
-  token: "Bridge token settings",
-  voice: "Voice settings",
+  token: "Connection settings",
+  voice: "Writing style settings",
 };
 
 export function routeTitleForPath(pathname: string): string {

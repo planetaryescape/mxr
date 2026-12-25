@@ -33,14 +33,12 @@ mxr sender alice@example.com --format json | jq .
 
 ## Web app
 
-In the web app, click **Sender** while reading a message. The right rail shows the sender profile as structured sections:
+In the web app, click **Sender** while reading a message. A panel beside the email shows:
 
-- Identity and relationship stats
-- Inbound/outbound volume and reply cadence
-- Storage and attachment-heavy context when available
-- **Other emails from sender** — recent messages from the same sender, excluding the currently open thread
-
-Each item in **Other emails from sender** links directly to that conversation, so you can jump to the mail you remember without building a manual search query.
+- A short summary and the topics you talk about, when mxr has built them
+- **Promises** you or they made that are still open. **Done** closes one, and you can undo it.
+- **Your mail with them**: emails each way, conversations you have not answered, how fast you usually reply, the first and last emails, attachments and the space they use
+- **Other emails**: recent emails with this person, without the one you are reading. Select one to open it.
 
 ## Common workflows
 

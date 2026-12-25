@@ -82,6 +82,7 @@ function offerRetry(
 
 const restores = new WeakMap<() => Promise<boolean>, RestoreLists>();
 const pendingToasts = new WeakMap<() => Promise<boolean>, string>();
+const announcedToasts = new WeakMap<() => Promise<boolean>, string>();
 let pendingSequence = 0;
 
 export interface UndoClaim {
@@ -96,6 +97,9 @@ export function claimUndo({ touchesMail = true } = {}): UndoClaim {
   });
   const run = async () => {
     useUndo.getState().retireUndo(run);
+    const announced = announcedToasts.get(run);
+    if (announced)
+      toast.loading("Undoing…", { id: announced, description: undefined, action: undefined });
     const undo = await settled;
     return undo ? undo() : false;
   };
@@ -222,6 +226,7 @@ export function adoptToast(claim: UndoClaim, toastId: string): void {
 export function announcePending(kind: Verb, title: string, claim: UndoClaim): void {
   const id = `pending-${(pendingSequence += 1)}`;
   pendingToasts.set(claim.run, id);
+  announcedToasts.set(claim.run, id);
   toast[toneFor(kind)](title, undoToast(id, undefined, claim.run));
 }
 

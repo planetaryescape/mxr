@@ -64,7 +64,7 @@ test("Select all in search archives every message of the conversations it counts
       })
       .toEqual([]);
     await page.keyboard.press("u");
-    await expect(page.getByText(/^Undone$/).first()).toBeVisible();
+    await expect(page.getByText(/^Undone$/).first()).toBeVisible({ timeout: 15_000 });
   } finally {
     for (const name of delivered) {
       rmSync(join(readE2EState().runtimeDir, "spool", `${name}.msg`), { force: true });
@@ -160,7 +160,7 @@ test("a provider rejection in a multi-message Archive keeps Undo for the complet
     expect(receipt?.undo_available).toBe(true);
 
     await page.keyboard.press("u");
-    await expect(page.getByText(/^Undone$/).first()).toBeVisible();
+    await expect(page.getByText(/^Undone$/).first()).toBeVisible({ timeout: 15_000 });
     await expect
       .poll(async () => {
         const mailbox = await bridge<{ mailbox: { groups: { rows: { subject: string }[] }[] } }>(

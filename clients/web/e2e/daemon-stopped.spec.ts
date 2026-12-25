@@ -112,7 +112,7 @@ test("with the daemon stopped, loaded mail stays readable and keys move; archive
   await expect(rowById(page, first!)).toHaveCount(0);
   await expect(page.getByText(/^Archived: /)).toBeVisible({ timeout: 15_000 });
   await page.keyboard.press("u");
-  await expect(page.getByText(/^Undone$/)).toBeVisible();
+  await expect(page.getByText(/^Undone$/)).toBeVisible({ timeout: 15_000 });
   await expect(rowById(page, first!)).toBeVisible();
 });
 

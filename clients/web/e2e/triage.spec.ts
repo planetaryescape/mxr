@@ -71,7 +71,7 @@ test("keyboard-only triage: open, archive-and-advance, find it in All Mail, undo
   await expect(rowById(page, first!)).toHaveCount(0);
 
   await page.keyboard.press("u");
-  await expect(page.getByText(/^Undone$/)).toBeVisible();
+  await expect(page.getByText(/^Undone$/)).toBeVisible({ timeout: 15_000 });
   await expect(rowById(page, first!)).toBeVisible();
 });
 

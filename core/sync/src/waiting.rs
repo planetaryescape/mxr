@@ -36,10 +36,11 @@ impl WaitingChanges {
 
     pub(crate) fn lay_over_message(
         &self,
+        stored_id: &MessageId,
         upsert: &mut SyncUpsert,
         label_ids: &HashMap<String, LabelId>,
     ) {
-        let Some(push) = self.by_message.get(&upsert.envelope.id) else {
+        let Some(push) = self.by_message.get(stored_id) else {
             return;
         };
         upsert.envelope.flags = flags_with(push, upsert.envelope.flags);

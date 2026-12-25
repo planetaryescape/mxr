@@ -1841,3 +1841,69 @@ async fn rule_fire_stats_count_successful_runs_and_keep_the_newest_success() {
     assert_eq!(stats["rule-b"].fire_count, 1);
     assert!(!stats.contains_key("rule-c"));
 }
+
+#[tokio::test]
+async fn a_folder_address_names_the_same_message_only_when_everything_else_agrees() {
+    let account = test_account();
+    let received = chrono::Utc::now();
+    let mail = || {
+        let mut envelope = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        envelope.provider_id = "INBOX:1".into();
+        envelope.id =
+            MessageId::from_scoped_provider_id(&account.id, "imap", &envelope.provider_id);
+        envelope.message_id_header = None;
+        envelope.date = received;
+        envelope.subject = "Invoice".into();
+        envelope.from.email = "maya@example.com".into();
+        envelope.size_bytes = 100;
+        envelope
+    };
+    let changed = |change: fn(&mut Envelope)| {
+        let mut envelope = mail();
+        change(&mut envelope);
+        envelope
+    };
+    for (what, incoming, messages) in [
+        ("nothing", mail(), 1),
+        ("the flags", changed(|m| m.flags = MessageFlags::READ), 1),
+        (
+            "the case of the sender",
+            changed(|m| m.from.email = "Maya@example.com".into()),
+            1,
+        ),
+        (
+            "the date",
+            changed(|m| m.date += chrono::Duration::seconds(1)),
+            2,
+        ),
+        (
+            "the sender",
+            changed(|m| m.from.email = "sam@example.com".into()),
+            2,
+        ),
+        ("the subject", changed(|m| m.subject = "Holiday".into()), 2),
+        ("the size", changed(|m| m.size_bytes = 101), 2),
+        (
+            "a Message-ID on one side only, and the subject",
+            changed(|m| {
+                m.id = MessageId::new();
+                m.message_id_header = Some("<other@example.com>".into());
+                m.subject = "Holiday".into();
+            }),
+            2,
+        ),
+    ] {
+        let store = Store::in_memory().await.unwrap();
+        store.insert_account(&account).await.unwrap();
+        let first = store.upsert_envelope(&mail()).await.unwrap();
+        let second = store.upsert_envelope(&incoming).await.unwrap();
+        assert_eq!(first == second, messages == 1, "changed: {what}");
+        let stored = store
+            .list_envelopes_by_account(&account.id, 10, 0)
+            .await
+            .unwrap();
+        assert_eq!(stored.len(), messages, "changed: {what}");
+    }
+}

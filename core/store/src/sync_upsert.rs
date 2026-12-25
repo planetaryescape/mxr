@@ -10,7 +10,7 @@
 
 use crate::body::insert_body_tx;
 use crate::keywords::replace_message_keywords_tx;
-use crate::message::{record_location_labels_and_replace_tx, upsert_envelope_tx};
+use crate::message::{find_place_tx, record_location_labels_and_replace_tx, write_envelope_tx};
 use mxr_core::id::{LabelId, MessageId, ThreadId};
 use mxr_core::types::{Envelope, MessageBody, MessageDirection};
 use mxr_core::ArrivalEvidence;
@@ -76,14 +76,24 @@ impl super::Store {
         &self,
         upserts: &mut [SyncUpsert],
     ) -> Result<Vec<ThreadId>, sqlx::Error> {
+        self.apply_sync_upserts_with(upserts, |_, _| {}).await
+    }
+
+    pub async fn apply_sync_upserts_with(
+        &self,
+        upserts: &mut [SyncUpsert],
+        adjust: impl Fn(&MessageId, &mut SyncUpsert) + Send + Sync,
+    ) -> Result<Vec<ThreadId>, sqlx::Error> {
         let mut vacated_threads = Vec::new();
         let _cleanup = self.lock_message_cleanup().await;
         for chunk in upserts.chunks_mut(UPSERT_CHUNK) {
             let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
             for upsert in chunk {
                 let incoming_provider_id = upsert.envelope.provider_id.clone();
+                let place = find_place_tx(&mut tx, &upsert.envelope).await?;
+                adjust(&place.id, upsert);
                 let stored =
-                    upsert_envelope_tx(&mut tx, &upsert.envelope, upsert.direction).await?;
+                    write_envelope_tx(&mut tx, &upsert.envelope, upsert.direction, place).await?;
                 let first_inbox: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM labels WHERE account_id=? AND role='inbox' AND id IN (SELECT value FROM json_each(?)))")
                     .bind(upsert.envelope.account_id.as_str()).bind(crate::encode_json(&upsert.label_ids)?).fetch_one(&mut *tx).await?;
                 let arrived_live = upsert.arrival.is_live && !stored.existed;

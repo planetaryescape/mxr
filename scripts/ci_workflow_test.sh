@@ -3,8 +3,9 @@ set -euo pipefail
 
 workflow=".github/workflows/ci.yml"
 
-if ! grep -Fq 'go install github.com/zricethezav/gitleaks/v8@v8.30.1' "$workflow"; then
-  echo "CI must install gitleaks from the module path declared by upstream go.mod." >&2
+secret_scan_block="$(sed -n '/^  secret-scan:/,/^  architecture:/p' "$workflow")"
+if ! grep -Fq 'echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -' <<<"$secret_scan_block"; then
+  echo "CI must check the gitleaks download against a pinned checksum." >&2
   exit 1
 fi
 

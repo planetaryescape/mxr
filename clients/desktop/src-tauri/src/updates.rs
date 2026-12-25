@@ -170,55 +170,6 @@ pub fn check_latest_release(current_version: &str) -> UpdateCheck {
     parse_release_response(current_version, &body)
 }
 
-pub fn banner_script(
-    allowed_origin: &str,
-    message: &str,
-    action_label: Option<&str>,
-    action_url: Option<&str>,
-    auto_dismiss_ms: Option<u64>,
-) -> Option<String> {
-    let validated_url = match action_url {
-        Some(url) if url == crate::navigation::RESTART_ACTION_URL => Some(url.to_string()),
-        Some(url) => Some(valid_download_url(url)?),
-        None => None,
-    };
-    let origin = serde_json::to_string(allowed_origin).ok()?;
-    let msg = serde_json::to_string(message).ok()?;
-    let label = serde_json::to_string(&action_label).ok()?;
-    let url = serde_json::to_string(&validated_url).ok()?;
-    let dismiss = serde_json::to_string(&auto_dismiss_ms).ok()?;
-    Some(format!(
-        "(function(o,m,l,u,d){{\
-         if(location.origin!==o)return;\
-         var id='mxr-desktop-update-bar';\
-         var prev=document.getElementById(id);\
-         if(prev)prev.remove();\
-         var bar=document.createElement('div');\
-         bar.id=id;\
-         bar.setAttribute('role','status');\
-         bar.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;align-items:center;gap:12px;background:#161f29;color:#e3e9f0;border:1px solid #2b3743;border-radius:6px;padding:10px 14px;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,0.4);max-width:440px;';\
-         var text=document.createElement('span');\
-         text.textContent=m;\
-         bar.appendChild(text);\
-         if(l&&u){{\
-           var a=document.createElement('a');\
-           a.href=u;\
-           a.textContent=l;\
-           a.style.cssText='background:#5cd5fc;color:#0d161f;font-weight:600;text-decoration:none;padding:4px 10px;border-radius:4px;white-space:nowrap;';\
-           bar.appendChild(a);\
-         }}\
-         var close=document.createElement('button');\
-         close.type='button';\
-         close.textContent='Dismiss';\
-         close.style.cssText='background:transparent;color:#a6b2bf;border:none;cursor:pointer;font:inherit;padding:2px 4px;';\
-         close.addEventListener('click',function(){{bar.remove();}});\
-         bar.appendChild(close);\
-         document.body.appendChild(bar);\
-         if(d){{setTimeout(function(){{bar.remove();}},d);}}\
-         }})({origin},{msg},{label},{url},{dismiss});"
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,14 +213,6 @@ mod tests {
             parse_release_response_for_arch("0.6.295", payload, "aarch64"),
             UpdateCheck::UpToDate("0.6.295".into())
         );
-        assert!(banner_script(
-            "http://127.0.0.1:42829",
-            "mxr 0.6.297 is ready.",
-            Some("Restart mxr"),
-            Some(crate::navigation::RESTART_ACTION_URL),
-            None
-        )
-        .is_some());
     }
 
     #[test]
@@ -292,14 +235,5 @@ mod tests {
             parse_release_response_for_arch("0.6.294", no_dmg, "aarch64"),
             UpdateCheck::Unavailable
         );
-        assert!(valid_download_url(crate::navigation::RESTART_ACTION_URL).is_none());
-        assert!(banner_script(
-            "http://127.0.0.1:42829",
-            "Update",
-            Some("Download"),
-            Some("https://evil.example/mxr.dmg"),
-            None
-        )
-        .is_none());
     }
 }

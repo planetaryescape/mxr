@@ -13,9 +13,9 @@ Paths are relative to the repository root.
 **Where**: `clients/desktop/src-tauri/src/navigation.rs`; `downloads.rs`, `is_from_bridge`, `destination`
 
 ### Desktop global shortcut is Control+Option+Command+M
-**Chosen**: An unusual four-key chord, overridable with `MXR_DESKTOP_SHORTCUT`.
+**Chosen**: An unusual four-key chord, which the person can change in the app or with `MXR_DESKTOP_SHORTCUT`. The choice made in the app wins.
 **Rejected**: Command+Shift+M. It is "Move to" in Mail and "switch profile" in Chrome, and a global shortcut would steal it from every app.
-**Where**: `clients/desktop/src-tauri/src/lib.rs`, default shortcut
+**Where**: `clients/desktop/src-tauri/src/shortcut.rs`, `default_shortcut`, `chosen`
 
 ### Desktop never logs the web URL or stderr from `mxr web`
 **Chosen**: stderr can carry the one-time URL, so it is dropped and never logged.

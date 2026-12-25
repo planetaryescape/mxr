@@ -1,26 +1,35 @@
 mod downloads;
 mod menu;
 mod mxr_cli;
+mod native;
 mod navigation;
+mod page;
+mod settings;
+mod shortcut;
 mod updates;
 mod window_lifecycle;
 
+use menu::Command;
 use mxr_cli::LaunchError;
 use navigation::{
     browser_session_script, classify, may_open_externally, new_message_script, Nav, DOWN_PAGE,
-    RESTART_ACTION_URL,
 };
-use std::str::FromStr;
+use page::{Banner, BannerAction, PageChannel, PageCommand, OVERLAY_PROBE, UNSAVED_PROBE};
+use settings::Settings;
+use shortcut::ShortcutState;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{
     webview::{DownloadEvent, PageLoadEvent},
     AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
     WindowEvent,
 };
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState as KeyState};
 use tauri_plugin_updater::UpdaterExt;
-use updates::{UpdateCheck, UpdateInfo};
+use updates::UpdateCheck;
 use window_lifecycle::{
     restorable_bridge_url, restore_navigation_target, WindowLifecycle, HIDDEN_UNLOAD_DELAY,
 };
@@ -28,6 +37,8 @@ use window_lifecycle::{
 const MAIN: &str = "main";
 const DESK: tauri::window::Color = tauri::window::Color(0x0d, 0x16, 0x1f, 0xff);
 const SHORTCUT_ENV: &str = "MXR_DESKTOP_SHORTCUT";
+const BADGE_INTERVAL: Duration = Duration::from_secs(60);
+const SAVE_WAIT: Duration = Duration::from_secs(15);
 const _RECOMPILE_WHEN_RELEASE_CONFIG_CHANGES: Option<&str> = option_env!("TAURI_CONFIG");
 
 #[derive(Default)]
@@ -45,11 +56,15 @@ struct Shell {
     launching: AtomicBool,
     lifecycle: WindowLifecycle,
     pending_new_message: AtomicBool,
-    pending_menu_command: Mutex<Option<String>>,
+    pending_menu_command: Mutex<Option<&'static Command>>,
     update_check: Mutex<UpdateCheckState>,
-    update_ready: AtomicBool,
-    pending_ready_version: Mutex<Option<String>>,
-    pending_update: Mutex<Option<UpdateInfo>>,
+    update_ready: Mutex<Option<String>>,
+    restarting: AtomicBool,
+    full_screen: AtomicBool,
+    page: PageChannel,
+    banner: Mutex<Option<Banner>>,
+    shortcut: Mutex<Option<(Shortcut, bool)>>,
+    badge_refresh: Mutex<Option<Sender<()>>>,
 }
 
 impl Shell {
@@ -67,44 +82,103 @@ impl Shell {
         }
     }
 
-    fn set_pending_menu_command(&self, id: String) {
+    fn set_pending_menu_command(&self, command: &'static Command) {
         if let Ok(mut slot) = self.pending_menu_command.lock() {
-            *slot = Some(id);
+            *slot = Some(command);
         }
     }
 
-    fn take_pending_menu_command(&self) -> Option<String> {
+    fn take_pending_menu_command(&self) -> Option<&'static Command> {
         self.pending_menu_command
             .lock()
             .ok()
             .and_then(|mut slot| slot.take())
     }
 
-    fn allowed_origin(&self) -> String {
-        self.bridge()
-            .map(|url| url.origin().ascii_serialization())
-            .unwrap_or_else(|| {
-                if cfg!(target_os = "windows") {
-                    "http://tauri.localhost".to_string()
-                } else {
-                    "tauri://localhost".to_string()
-                }
-            })
+    fn banner(&self) -> Option<Banner> {
+        self.banner.lock().ok().and_then(|banner| banner.clone())
+    }
+
+    fn set_banner(&self, banner: Option<Banner>) {
+        if let Ok(mut slot) = self.banner.lock() {
+            *slot = banner;
+        }
+    }
+
+    fn update_ready(&self) -> Option<String> {
+        self.update_ready
+            .lock()
+            .ok()
+            .and_then(|ready| ready.clone())
+    }
+
+    fn refresh_badge(&self) {
+        if let Ok(slot) = self.badge_refresh.lock() {
+            if let Some(refresh) = slot.as_ref() {
+                let _ = refresh.send(());
+            }
+        }
     }
 }
 
-fn default_shortcut() -> Shortcut {
-    Shortcut::new(
-        Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SUPER),
-        Code::KeyM,
-    )
+fn settings_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_config_dir()
+        .ok()
+        .map(|dir| dir.join(settings::FILE_NAME))
 }
 
-fn configured_shortcut() -> Shortcut {
-    std::env::var(SHORTCUT_ENV)
-        .ok()
-        .and_then(|value| Shortcut::from_str(value.trim()).ok())
-        .unwrap_or_else(default_shortcut)
+fn change_settings(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> std::io::Result<()> {
+    let path = settings_path(app).ok_or(std::io::ErrorKind::NotFound)?;
+    let mut settings = Settings::load(&path);
+    change(&mut settings);
+    settings.save(&path)
+}
+
+fn environment_shortcut() -> Option<String> {
+    std::env::var(SHORTCUT_ENV).ok()
+}
+
+fn shortcut_state(app: &AppHandle, error: Option<String>) -> Option<ShortcutState> {
+    let shell = app.state::<Arc<Shell>>();
+    let current = shell.shortcut.lock().ok().and_then(|current| *current);
+    current.map(|(shortcut, active)| shortcut::state(&shortcut, active, error))
+}
+
+fn change_shortcut(app: &AppHandle, keys: Option<&str>) -> Option<ShortcutState> {
+    let shell = app.state::<Arc<Shell>>();
+    let next = match keys {
+        Some(keys) => match shortcut::parse_choice(keys) {
+            Ok(next) => next,
+            Err(error) => return shortcut_state(app, Some(error)),
+        },
+        None => shortcut::chosen(None, environment_shortcut().as_deref()),
+    };
+    let current = shell.shortcut.lock().ok().and_then(|current| *current);
+    if current != Some((next, true)) {
+        if app.global_shortcut().register(next).is_err() {
+            let error = format!(
+                "{} is taken by another app. Try a different one.",
+                shortcut::label(&next)
+            );
+            return shortcut_state(app, Some(error));
+        }
+        if let Some((previous, true)) = current {
+            let _ = app.global_shortcut().unregister(previous);
+        }
+        if let Ok(mut slot) = shell.shortcut.lock() {
+            *slot = Some((next, true));
+        }
+    }
+    let saved = change_settings(app, |settings| {
+        settings.shortcut = keys.map(|_| next.into_string());
+    });
+    shortcut_state(
+        app,
+        saved
+            .err()
+            .map(|_| "This works until you quit mxr. mxr couldn't save it.".to_string()),
+    )
 }
 
 fn show_main(app: &AppHandle) -> Option<WebviewWindow> {
@@ -179,40 +253,183 @@ fn open_new_message(app: &AppHandle) {
     shell.pending_new_message.store(true, Ordering::SeqCst);
 }
 
-fn run_menu_command(app: &AppHandle, id: &str) {
+fn run_menu_command(app: &AppHandle, command: &'static Command) {
     let shell = app.state::<Arc<Shell>>();
     let was_loaded = shell.bridge_loaded.load(Ordering::SeqCst);
     let Some(window) = show_main(app) else { return };
     if was_loaded && shell.bridge_loaded.load(Ordering::SeqCst) {
         if let Some(script) = shell
             .bridge()
-            .and_then(|bridge| menu::menu_action_script(&bridge, id))
+            .and_then(|bridge| menu::menu_action_script(&bridge, &command.ids))
         {
             let _ = window.eval(script);
             return;
         }
     }
-    shell.set_pending_menu_command(id.to_string());
+    shell.set_pending_menu_command(command);
 }
 
-fn show_update_banner(
-    app: &AppHandle,
-    message: &str,
-    action_label: Option<&str>,
-    action_url: Option<&str>,
-    auto_dismiss_ms: Option<u64>,
-) {
+fn show_banner(app: &AppHandle, banner: Banner) {
+    let shell = app.state::<Arc<Shell>>();
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.eval(shell.page.banner_script(&banner));
+    }
+    shell.set_banner(Some(banner));
+}
+
+fn ready_banner(version: &str) -> Banner {
+    Banner::restart(format!("mxr {version} is installed. Restart to use it."))
+}
+
+fn has_unsaved_work(app: &AppHandle) -> Option<bool> {
+    let shell = app.state::<Arc<Shell>>();
+    if !shell.bridge_loaded.load(Ordering::SeqCst) {
+        return Some(false);
+    }
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return Some(false);
+    };
+    let (tx, rx) = mpsc::channel();
+    window
+        .eval_with_callback(UNSAVED_PROBE, move |answer| {
+            let _ = tx.send(answer);
+        })
+        .ok()?;
+    match rx.recv_timeout(Duration::from_secs(2)).ok()?.as_str() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn restart_when_saved(app: &AppHandle) {
+    let shell = app.state::<Arc<Shell>>();
+    if shell.restarting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let shell = app.state::<Arc<Shell>>();
+        let deadline = Instant::now() + SAVE_WAIT;
+        let mut told = false;
+        while Instant::now() < deadline {
+            match has_unsaved_work(&app) {
+                Some(false) => {
+                    app.request_restart();
+                    return;
+                }
+                Some(true) if !told => {
+                    told = true;
+                    show_banner(&app, Banner::note("Saving your draft before the restart…"));
+                }
+                _ => {}
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        shell.restarting.store(false, Ordering::SeqCst);
+        show_banner(
+            &app,
+            Banner::restart(
+                "mxr did not restart, because your last edits are not saved yet. Try again in a moment.",
+            ),
+        );
+    });
+}
+
+fn watch_badge(app: &AppHandle) {
+    let (tx, rx) = mpsc::channel();
+    if let Ok(mut slot) = app.state::<Arc<Shell>>().badge_refresh.lock() {
+        *slot = Some(tx);
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut misses = 0;
+        loop {
+            match rx.recv_timeout(BADGE_INTERVAL) {
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => {}
+                Ok(()) => {
+                    std::thread::sleep(Duration::from_millis(300));
+                    while rx.try_recv().is_ok() {}
+                }
+            }
+            if app.state::<Arc<Shell>>().bridge().is_none() {
+                continue;
+            }
+            let count = match mxr_cli::waiting_count() {
+                Some(count) => {
+                    misses = 0;
+                    count
+                }
+                None => {
+                    misses += 1;
+                    if misses < 2 {
+                        continue;
+                    }
+                    0
+                }
+            };
+            let _ = app.run_on_main_thread(move || native::set_dock_badge(count));
+        }
+    });
+}
+
+fn show_menu_keys(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Some(rows) = mxr_cli::web_keys() {
+            let keys = menu::shown_keys(Some(&rows));
+            let _ = app.run_on_main_thread(move || native::show_menu_keys(&keys));
+        }
+    });
+}
+
+fn run_page_command(app: &AppHandle, command: PageCommand) {
+    let shell = app.state::<Arc<Shell>>();
     let Some(window) = app.get_webview_window(MAIN) else {
         return;
     };
-    let shell = app.state::<Arc<Shell>>();
-    let origin = shell.allowed_origin();
-    if let Some(script) =
-        updates::banner_script(&origin, message, action_label, action_url, auto_dismiss_ms)
-    {
-        let _ = window.eval(script);
+    let reply = |request: &str, state: Option<ShortcutState>| {
+        let _ = window.eval(shell.page.reply_script(request, &state));
+    };
+    match command {
+        PageCommand::Drag => {
+            let _ = window.start_dragging();
+        }
+        PageCommand::TitleBarDoubleClick => native::title_bar_double_click(&window),
+        PageCommand::BannerAction => match shell.banner().and_then(|banner| banner.action) {
+            Some((_, BannerAction::Restart)) if shell.update_ready().is_some() => {
+                restart_when_saved(app);
+            }
+            Some((_, BannerAction::Open(url))) => open_externally(&url),
+            _ => {}
+        },
+        PageCommand::BannerClosed => shell.set_banner(None),
+        PageCommand::RefreshBadge => shell.refresh_badge(),
+        PageCommand::GetShortcut { request } => reply(&request, shortcut_state(app, None)),
+        PageCommand::SetShortcut { request, keys } => {
+            reply(&request, change_shortcut(app, keys.as_deref()));
+        }
     }
 }
+
+#[cfg(target_os = "macos")]
+fn fit_title_bar(window: &WebviewWindow) {
+    let target = window.clone();
+    let _ = window.eval_with_callback(OVERLAY_PROBE, move |fits| {
+        let style = if fits == "true" {
+            tauri::TitleBarStyle::Overlay
+        } else {
+            let shell = target.state::<Arc<Shell>>();
+            let _ = target.eval(shell.page.no_overlay_script());
+            tauri::TitleBarStyle::Visible
+        };
+        let _ = target.set_title_bar_style(style);
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn fit_title_bar(_window: &WebviewWindow) {}
 
 fn check_for_updates(app: &AppHandle, user_initiated: bool) {
     let current = app.package_info().version.to_string();
@@ -220,23 +437,16 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
         return;
     }
     let shell = app.state::<Arc<Shell>>();
-    if shell.update_ready.load(Ordering::SeqCst) {
+    if let Some(version) = shell.update_ready() {
         if user_initiated {
             let _ = show_main(app);
-            show_update_banner(
-                app,
-                "Update already installed. Restarting…",
-                None,
-                None,
-                None,
-            );
-            app.restart();
+            show_banner(app, ready_banner(&version));
         }
         return;
     }
     if user_initiated {
         let _ = show_main(app);
-        show_update_banner(app, "Checking for updates…", None, None, None);
+        show_banner(app, Banner::note("Checking for updates…"));
     }
     let should_spawn = {
         let Ok(mut state) = shell.update_check.lock() else {
@@ -275,53 +485,39 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
                 let next_version = update.version.clone();
                 if manual_feedback {
                     let message = format!("Downloading and installing mxr {next_version}…");
-                    show_update_banner(&app, &message, None, None, None);
+                    show_banner(&app, Banner::note(message));
                 }
                 match update.download_and_install(|_, _| {}, || {}).await {
                     Ok(()) => {
-                        shell.update_ready.store(true, Ordering::SeqCst);
-                        let completed_manual = finish_update_check(&app, user_initiated);
-                        if manual_feedback || completed_manual {
-                            let message = format!("mxr {next_version} installed. Restarting…");
-                            show_update_banner(&app, &message, None, None, None);
-                            app.restart();
-                        } else {
-                            if !shell.bridge_loaded.load(Ordering::SeqCst) {
-                                if let Ok(mut slot) = shell.pending_ready_version.lock() {
-                                    *slot = Some(next_version.clone());
-                                }
-                            }
-                            let message = format!("mxr {next_version} is installed and ready.");
-                            show_update_banner(
-                                &app,
-                                &message,
-                                Some("Restart mxr"),
-                                Some(RESTART_ACTION_URL),
-                                None,
-                            );
+                        if let Ok(mut ready) = shell.update_ready.lock() {
+                            *ready = Some(next_version.clone());
                         }
+                        finish_update_check(&app, user_initiated);
+                        let _ = change_settings(&app, |settings| {
+                            settings.installed_update = Some(next_version.clone());
+                        });
+                        show_banner(&app, ready_banner(&next_version));
                     }
                     Err(_) => {
-                        let show_feedback = finish_update_check(&app, user_initiated);
-                        if show_feedback {
+                        if finish_update_check(&app, user_initiated) {
                             let message =
                                 format!("mxr {next_version} could not install automatically.");
-                            show_update_banner(
+                            show_banner(
                                 &app,
-                                &message,
-                                Some("Download update"),
-                                Some(updates::stable_dmg_download_url()),
-                                None,
+                                link_banner(
+                                    message,
+                                    "Download update",
+                                    updates::stable_dmg_download_url(),
+                                ),
                             );
                         }
                     }
                 }
             }
             Ok(None) => {
-                let show_feedback = finish_update_check(&app, user_initiated);
-                if show_feedback {
+                if finish_update_check(&app, user_initiated) {
                     let message = format!("You have the latest version of mxr ({current}).");
-                    show_update_banner(&app, &message, None, None, Some(5000));
+                    show_banner(&app, Banner::brief(message));
                 }
             }
             Err(_) => {
@@ -335,30 +531,23 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
                 match fallback {
                     UpdateCheck::Available(info) => {
                         let message = format!("mxr {} is available.", info.latest_version);
-                        if !shell.bridge_loaded.load(Ordering::SeqCst) {
-                            if let Ok(mut pending) = shell.pending_update.lock() {
-                                *pending = Some(info.clone());
-                            }
-                        }
-                        show_update_banner(
+                        show_banner(
                             &app,
-                            &message,
-                            Some("Download update"),
-                            Some(&info.download_url),
-                            None,
+                            link_banner(message, "Download update", &info.download_url),
                         );
                     }
                     UpdateCheck::UpToDate(version) if show_feedback => {
                         let message = format!("You have the latest version of mxr ({version}).");
-                        show_update_banner(&app, &message, None, None, Some(5000));
+                        show_banner(&app, Banner::brief(message));
                     }
                     UpdateCheck::Unavailable if show_feedback => {
-                        show_update_banner(
+                        show_banner(
                             &app,
-                            "Could not check for updates right now.",
-                            Some("Open releases"),
-                            Some(updates::RELEASES_PAGE_URL),
-                            None,
+                            link_banner(
+                                "Could not check for updates right now.",
+                                "Open releases",
+                                updates::RELEASES_PAGE_URL,
+                            ),
                         );
                     }
                     _ => {}
@@ -366,6 +555,14 @@ fn check_for_updates(app: &AppHandle, user_initiated: bool) {
             }
         }
     });
+}
+
+fn link_banner(message: impl Into<String>, label: &str, url: &str) -> Banner {
+    let message = message.into();
+    match Url::parse(url) {
+        Ok(url) => Banner::open(message, label, url),
+        Err(_) => Banner::note(message),
+    }
 }
 
 fn finish_update_check(app: &AppHandle, user_initiated: bool) -> bool {
@@ -414,6 +611,8 @@ fn start_web(app: &AppHandle) {
                 if let Ok(mut code) = shell.browser_code.lock() {
                     *code = target.browser_code;
                 }
+                shell.refresh_badge();
+                show_menu_keys(&app);
                 navigate
             }
             Err(error) => {
@@ -445,23 +644,32 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
     let nav_app = app.clone();
     let dl_app = app.clone();
     let load_app = app.clone();
-    WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("down.html".into()))
+    let shell = app.state::<Arc<Shell>>();
+    let page_script = shell
+        .page
+        .initialization_script(&app.package_info().version.to_string());
+    let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("down.html".into()))
+        .initialization_script(page_script);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(16.0, 26.0));
+    builder
         .title("mxr")
         .inner_size(1280.0, 840.0)
         .min_inner_size(900.0, 600.0)
         .background_color(DESK)
         .on_navigation(move |url| {
             let shell = nav_app.state::<Arc<Shell>>();
+            if let Some(command) = shell.page.parse(url) {
+                run_page_command(&nav_app, command);
+                return false;
+            }
             match classify(url, shell.bridge().as_ref()) {
                 Nav::Allow => true,
                 Nav::Retry => {
                     start_web(&nav_app);
-                    false
-                }
-                Nav::Restart => {
-                    if shell.update_ready.load(Ordering::SeqCst) {
-                        nav_app.restart();
-                    }
                     false
                 }
                 Nav::External => {
@@ -476,6 +684,11 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                 return;
             }
             let shell = load_app.state::<Arc<Shell>>();
+            let full_screen = shell.full_screen.load(Ordering::SeqCst);
+            let _ = window.eval(shell.page.full_screen_script(full_screen));
+            if let Some(banner) = shell.banner() {
+                let _ = window.eval(shell.page.banner_script(&banner));
+            }
             let Some(target) = shell.bridge() else {
                 return;
             };
@@ -495,6 +708,7 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                 }
             }
             shell.bridge_loaded.store(true, Ordering::SeqCst);
+            fit_title_bar(&window);
             if let Some(saved) = restorable_bridge_url(payload.url(), Some(&target)) {
                 shell.record_bridge_url(saved);
             }
@@ -503,45 +717,8 @@ fn create_main_window(app: &AppHandle) -> tauri::Result<()> {
                     let _ = window.eval(script);
                 }
             }
-            if let Some(id) = shell.take_pending_menu_command() {
-                if let Some(script) = menu::menu_action_script(&target, &id) {
-                    let _ = window.eval(script);
-                }
-            }
-            let pending_ready = shell
-                .pending_ready_version
-                .lock()
-                .ok()
-                .and_then(|mut slot| slot.take());
-            if let Some(version) = pending_ready {
-                let origin = target.origin().ascii_serialization();
-                let message = format!("mxr {version} is installed and ready.");
-                if let Some(script) = updates::banner_script(
-                    &origin,
-                    &message,
-                    Some("Restart mxr"),
-                    Some(RESTART_ACTION_URL),
-                    None,
-                ) {
-                    let _ = window.eval(script);
-                }
-                return;
-            }
-            let pending_update = shell
-                .pending_update
-                .lock()
-                .ok()
-                .and_then(|mut slot| slot.take());
-            if let Some(info) = pending_update {
-                let origin = target.origin().ascii_serialization();
-                let message = format!("mxr {} is available.", info.latest_version);
-                if let Some(script) = updates::banner_script(
-                    &origin,
-                    &message,
-                    Some("Download update"),
-                    Some(&info.download_url),
-                    None,
-                ) {
+            if let Some(command) = shell.take_pending_menu_command() {
+                if let Some(script) = menu::menu_action_script(&target, &command.ids) {
                     let _ = window.eval(script);
                 }
             }
@@ -577,8 +754,6 @@ pub fn run() {
         println!("{}", context.package_info().version);
         return;
     }
-    let shortcut = configured_shortcut();
-
     let app = tauri::Builder::default()
         // Must be registered first.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -588,8 +763,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(move |app, pressed, event| {
-                    if *pressed == shortcut && event.state() == ShortcutState::Pressed {
+                .with_handler(|app, _, event| {
+                    if event.state() == KeyState::Pressed {
                         open_new_message(app);
                     }
                 })
@@ -600,31 +775,72 @@ pub fn run() {
             let id = event.id().as_ref();
             if id == menu::CHECK_FOR_UPDATES_ID {
                 check_for_updates(app, true);
-            } else if menu::is_command(id) {
-                run_menu_command(app, id);
+            } else if id == menu::DOCUMENTATION_ID {
+                if let Ok(url) = Url::parse(menu::DOCUMENTATION_URL) {
+                    open_externally(&url);
+                }
+            } else if id == menu::NEW_MESSAGE_ID {
+                open_new_message(app);
+            } else if let Some(command) = menu::find(id) {
+                run_menu_command(app, command);
             }
         })
         .manage(Arc::new(Shell::default()))
-        .setup(move |app| {
+        .setup(|app| {
+            let settings = settings_path(app.handle())
+                .map(|path| Settings::load(&path))
+                .unwrap_or_default();
+            let shell = app.state::<Arc<Shell>>();
+            if let Some(version) = settings.installed_update {
+                let _ = change_settings(app.handle(), |settings| settings.installed_update = None);
+                if version == app.package_info().version.to_string() {
+                    shell.set_banner(Some(Banner::brief(format!(
+                        "mxr is now version {version}."
+                    ))));
+                }
+            }
             create_main_window(app.handle())?;
-            let _ = app.global_shortcut().register(shortcut);
+            let shortcut = shortcut::chosen(
+                settings.shortcut.as_deref(),
+                environment_shortcut().as_deref(),
+            );
+            let active = app.global_shortcut().register(shortcut).is_ok();
+            if let Ok(mut slot) = shell.shortcut.lock() {
+                *slot = Some((shortcut, active));
+            }
+            watch_badge(app.handle());
             start_web(app.handle());
             check_for_updates(app.handle(), false);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if window.label() == MAIN {
+            if window.label() != MAIN {
+                return;
+            }
+            let shell = window.state::<Arc<Shell>>();
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     let _ = window.hide();
                     schedule_hidden_unload(window.app_handle());
                 }
+                WindowEvent::Focused(_) => shell.refresh_badge(),
+                WindowEvent::Resized(_) => {
+                    let on = window.is_fullscreen().unwrap_or(false);
+                    if shell.full_screen.swap(on, Ordering::SeqCst) != on {
+                        if let Some(webview) = window.get_webview_window(MAIN) {
+                            let _ = webview.eval(shell.page.full_screen_script(on));
+                        }
+                    }
+                }
+                _ => {}
             }
         })
         .build(context)
         .expect("failed to build the mxr desktop app");
 
     app.run(|app, event| match event {
+        RunEvent::Ready => native::show_menu_keys(&menu::shown_keys(None)),
         RunEvent::Reopen { .. } => {
             show_main(app);
         }

@@ -493,7 +493,7 @@ function SidebarLink({
       aria-label={collapsed ? `${entry.label}${count ? `, ${count}` : ""}` : undefined}
       className={cn(
         "group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-sm",
-        collapsed && "w-10 justify-center px-0",
+        collapsed && "mx-auto w-10 justify-center px-0",
         active
           ? "bg-subtle font-medium text-text-1"
           : "text-text-2 hover:bg-subtle/60 hover:text-text-1",

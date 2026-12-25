@@ -679,5 +679,8 @@ behind stop answering until you close it (the draft is saved). An inline reply
 stays attached to its source conversation. If you leave that conversation, the
 same reply moves into its sheet with what you typed and names its source
 subject; returning to the source conversation puts it back inline. It never moves into another
-conversation's reply slot. **Rich text** and **Markdown** are one switch. The
-Markdown editor is the vim one and shows its mode line; Rich text has none.
+conversation's reply slot.
+
+A new message opens in **Plain text**, where you can type Markdown. The editor
+menu in the message also has **Rich text** and **Vim keys**. To use one of them
+for every message, set **Editor** in **Settings > Compose**.

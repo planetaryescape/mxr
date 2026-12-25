@@ -11,8 +11,10 @@ import { extractSenderProfile } from "@/components/right-rail/railPayloads";
 import { SenderProfilePanel } from "@/components/right-rail/SenderProfilePanel";
 import { Button } from "@/components/ui/button";
 import { fetchAccounts } from "@/features/accounts/api";
+import { usualAccountId } from "@/features/accounts/usualAccount";
 import { useLlmStatus } from "@/features/llm/useLlmStatus";
 import { fetchSenderProfile, getRecipientBriefing } from "@/features/mailbox/api";
+import { useUiPrefs } from "@/state/uiPrefsStore";
 
 export const Route = createFileRoute("/sender/$address")({
   component: SenderPage,
@@ -21,8 +23,9 @@ export const Route = createFileRoute("/sender/$address")({
 function SenderPage() {
   const { address } = useParams({ from: "/sender/$address" });
   const llm = useLlmStatus();
+  const scope = useUiPrefs((s) => s.accountScope);
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: fetchAccounts });
-  const accountId = accounts.data?.accounts[0]?.account_id ?? "";
+  const accountId = usualAccountId(accounts.data?.accounts, scope) ?? "";
   const profile = useQuery({
     queryKey: ["sender-profile", accountId, address],
     queryFn: () => fetchSenderProfile({ accountId, email: address }),

@@ -3,13 +3,16 @@ import { Search } from "lucide-react";
 import { useState } from "react";
 
 import { fetchAccounts } from "@/features/accounts/api";
+import { usualAccountId } from "@/features/accounts/usualAccount";
 import { findExpert, type ExpertSuggestion } from "@/features/mailbox/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useUiPrefs } from "@/state/uiPrefsStore";
 
 export function ExpertFinderPanel() {
+  const scope = useUiPrefs((s) => s.accountScope);
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: fetchAccounts });
-  const accountId = accounts.data?.accounts[0]?.account_id ?? "";
+  const accountId = usualAccountId(accounts.data?.accounts, scope) ?? "";
   const [query, setQuery] = useState("");
   const search = useMutation({
     mutationFn: (value: string) => findExpert({ accountId, query: value, limit: 8 }),

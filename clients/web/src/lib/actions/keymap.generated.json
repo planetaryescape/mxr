@@ -1530,8 +1530,8 @@
     },
     {
       "id": "settings.voice",
-      "label": "Voice settings",
-      "description": "Inspect local voice profile",
+      "label": "Writing style settings",
+      "description": "See what mxr learned from the mail you sent",
       "group": "Settings",
       "scopes": [
         "global"
@@ -1540,8 +1540,8 @@
     },
     {
       "id": "settings.llm",
-      "label": "LLM settings",
-      "description": "Configure summaries and draft assist",
+      "label": "Assistant and summaries settings",
+      "description": "Choose what writes summaries and drafts",
       "group": "Settings",
       "scopes": [
         "global"
@@ -1560,8 +1560,8 @@
     },
     {
       "id": "settings.token",
-      "label": "Bridge token",
-      "description": "Paste or inspect the bridge token",
+      "label": "Connection settings",
+      "description": "See or change how this browser connects to mxr",
       "group": "Settings",
       "scopes": [
         "global"
@@ -1590,8 +1590,8 @@
     },
     {
       "id": "compose.show-commitments",
-      "label": "Show commitments...",
-      "description": "Open unresolved relationship commitments",
+      "label": "Show promises...",
+      "description": "See the promises that are still open",
       "group": "Compose",
       "scopes": [
         "global"

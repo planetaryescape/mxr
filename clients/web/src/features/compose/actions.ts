@@ -1,6 +1,7 @@
 import { FileText, Mail } from "lucide-react";
 import { toast } from "sonner";
 
+import { type AccountChoice, usualAccountId } from "@/features/accounts/usualAccount";
 import { listCommitments } from "@/features/mailbox/api";
 import { getActiveQueryClient } from "@/lib/queryClient";
 import type { ActionBehavior } from "@/lib/actions/types";
@@ -8,22 +9,9 @@ import { useModals } from "@/state/modalStore";
 
 import { composeKeyActions } from "./session/composeShortcuts";
 
-interface AccountSnapshot {
-  account_id: string;
-  enabled: boolean;
-  is_default: boolean;
-}
-
 function defaultAccountId(): string | null {
-  const client = getActiveQueryClient();
-  if (!client) return null;
-  const data = client.getQueryData<{ accounts?: AccountSnapshot[] }>(["accounts"]);
-  if (!data?.accounts) return null;
-  const def =
-    data.accounts.find((a: AccountSnapshot) => a.enabled && a.is_default) ??
-    data.accounts.find((a: AccountSnapshot) => a.enabled) ??
-    data.accounts[0];
-  return def?.account_id ?? null;
+  const data = getActiveQueryClient()?.getQueryData<{ accounts?: AccountChoice[] }>(["accounts"]);
+  return usualAccountId(data?.accounts);
 }
 
 function closePalette(): void {

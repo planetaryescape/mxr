@@ -15,7 +15,7 @@ import {
 } from "./api";
 import { SavedSearchManager } from "./SavedSearchManager";
 import { SaveSearchDialog } from "./SaveSearchDialog";
-import { NoResults, SearchStart } from "./SearchEmptyStates";
+import { NoResults, ResultsCleared, SearchStart } from "./SearchEmptyStates";
 import type { Scope, SearchUpdate, Verdict } from "./searchRouteParams";
 import { SearchToolbar } from "./SearchToolbar";
 import {
@@ -138,6 +138,9 @@ export function SearchResultsRoute() {
   );
   const groups = useProjectedGroups(merged, SEARCH_LENS);
   const loaded = groups.reduce((sum, group) => sum + group.rows.length, 0);
+  const searchScope = `search|${q}|${mode}|${scope}|${account ?? "all"}|${verdict ?? "any"}`;
+  const [foundFor, setFoundFor] = useState<string | null>(null);
+  if (merged.length > 0 && foundFor !== searchScope) setFoundFor(searchScope);
   const total = results.data?.pages[0]?.total ?? loaded;
   const counted =
     scope === "threads" && results.hasNextPage
@@ -227,7 +230,9 @@ export function SearchResultsRoute() {
           }))
         }
         empty={
-          q.trim() ? (
+          foundFor === searchScope ? (
+            <ResultsCleared />
+          ) : q.trim() ? (
             <NoResults q={q} mode={mode} onSearchByMeaning={() => update({ mode: "hybrid" })} />
           ) : (
             <SearchStart

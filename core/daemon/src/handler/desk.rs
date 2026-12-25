@@ -213,13 +213,7 @@ impl Senders {
             .await?;
         let own = self_matcher(state, account_id).await?;
         let pending = senders.pending_threads(messages, &own);
-        if !pending.is_empty() {
-            let requested: Vec<_> = messages
-                .iter()
-                .filter(|message| pending.contains(&message.thread_id))
-                .cloned()
-                .collect();
-            super::assessments::materialize(state, account_id, &requested).await?;
+        if super::assessments::sort_for_read(state, account_id, &pending).await? {
             (senders.assessments, senders.asks) = state
                 .store
                 .assessment_facets_for_messages(account_id, &ids)

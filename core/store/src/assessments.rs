@@ -1,6 +1,5 @@
 //! Stored classifier answers. Reads never materialize or repair them.
 use crate::{decode_json, encode_json};
-use futures::TryStreamExt;
 use mxr_core::{assessment::MailAssessment, AccountId, MessageId, ThreadId};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -11,6 +10,7 @@ const DIRTY_THREAD_SIZES: &str = "SELECT i.thread_id, COALESCE((
     FROM messages m JOIN bodies b ON b.message_id = m.id
     WHERE m.account_id = i.account_id AND m.thread_id = i.thread_id
  ), 0)";
+const PAGE_BODY_BYTES: i64 = 1024 * 1024;
 const DIRTY_THREAD_PAGE: &str = "(i.dirty = 1 OR i.effective_revision > i.revision)
     AND i.thread_id > COALESCE(?2, '') ORDER BY i.thread_id LIMIT 100";
 const CHECKED_SENDERS: &str = "WITH checked AS MATERIALIZED (
@@ -48,6 +48,28 @@ fn unsettled_senders(rows: Vec<(String, i64)>) -> Vec<UnsettledSender> {
     rows.into_iter()
         .map(|(email, revision)| UnsettledSender { email, revision })
         .collect()
+}
+
+/// Where a page of [`Store::dirty_inbox_assessment_threads`] ended.
+///
+/// [`Store::dirty_inbox_assessment_threads`]: super::Store::dirty_inbox_assessment_threads
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InboxPageEnd {
+    newest: i64,
+    thread: ThreadId,
+}
+
+fn page_length(body_bytes: impl Iterator<Item = i64>) -> usize {
+    let mut remaining = PAGE_BODY_BYTES;
+    let mut page = 0;
+    for bytes in body_bytes {
+        if remaining <= 0 || (page > 0 && bytes > remaining) {
+            break;
+        }
+        remaining -= bytes;
+        page += 1;
+    }
+    page
 }
 
 impl super::Store {
@@ -250,32 +272,48 @@ impl super::Store {
         .await
     }
 
+    /// The next unsorted Inbox conversations, newest first.
     pub async fn dirty_inbox_assessment_threads(
         &self,
         account: &AccountId,
-        after: Option<&str>,
-    ) -> Result<Vec<ThreadId>, sqlx::Error> {
-        self.dirty_assessment_page(
-            format!(
-                "WITH inbox_threads AS MATERIALIZED (
-                    SELECT DISTINCT m.thread_id
-                    FROM labels l
-                    CROSS JOIN message_labels ml ON ml.label_id = l.id
-                    CROSS JOIN messages m ON m.id = ml.message_id
-                    WHERE l.account_id = ?1 AND l.provider_id = 'INBOX'
-                      AND m.account_id = ?1
-                      AND m.thread_id > COALESCE(?2, '')
-                 )
-                 {DIRTY_THREAD_SIZES} FROM inbox_threads t
-                 CROSS JOIN assessment_effective_thread_inputs i
-                     ON i.account_id = ?1 AND i.thread_id = t.thread_id
-                 WHERE {DIRTY_THREAD_PAGE}"
-            ),
-            account,
-            after,
-            None,
-        )
-        .await
+        after: Option<&InboxPageEnd>,
+    ) -> Result<(Vec<ThreadId>, Option<InboxPageEnd>), sqlx::Error> {
+        let rows = sqlx::query_as::<_, (String, i64, i64)>(sqlx::AssertSqlSafe(format!(
+            "WITH inbox_threads AS MATERIALIZED (
+                SELECT m.thread_id, MAX(m.date) AS newest
+                FROM labels l
+                CROSS JOIN message_labels ml ON ml.label_id = l.id
+                CROSS JOIN messages m ON m.id = ml.message_id
+                WHERE l.account_id = ?1 AND l.provider_id = 'INBOX' AND m.account_id = ?1
+                GROUP BY m.thread_id
+             ), page AS MATERIALIZED (
+                SELECT i.account_id, i.thread_id, t.newest FROM inbox_threads t
+                CROSS JOIN assessment_effective_thread_inputs i
+                    ON i.account_id = ?1 AND i.thread_id = t.thread_id
+                WHERE (i.dirty = 1 OR i.effective_revision > i.revision)
+                    AND (?2 IS NULL OR (-t.newest, t.thread_id) > (-?2, ?3))
+                ORDER BY t.newest DESC, t.thread_id LIMIT 100
+             )
+             {DIRTY_THREAD_SIZES}, i.newest FROM page i ORDER BY i.newest DESC, i.thread_id"
+        )))
+        .bind(account.as_str())
+        .bind(after.map(|end| end.newest))
+        .bind(after.map(|end| end.thread.as_str()))
+        .fetch_all(self.reader())
+        .await?;
+        let page = page_length(rows.iter().map(|(_, bytes, _)| *bytes));
+        let threads = rows[..page]
+            .iter()
+            .map(|(id, _, _)| crate::decode_id(id))
+            .collect::<Result<Vec<ThreadId>, _>>()?;
+        let end = threads
+            .last()
+            .zip(rows[..page].last())
+            .map(|(thread, (_, _, newest))| InboxPageEnd {
+                newest: *newest,
+                thread: thread.clone(),
+            });
+        Ok((threads, end))
     }
 
     pub async fn dirty_assessment_threads_since(
@@ -313,27 +351,18 @@ impl super::Store {
         after: Option<&str>,
         settled_revision: Option<i64>,
     ) -> Result<Vec<ThreadId>, sqlx::Error> {
-        const PAGE_BODY_BYTES: i64 = 1024 * 1024;
         let mut query = sqlx::query_as::<_, (String, i64)>(sqlx::AssertSqlSafe(sql))
             .bind(account.as_str())
             .bind(after);
         if let Some(revision) = settled_revision {
             query = query.bind(revision);
         }
-        let mut rows = query.fetch(self.reader());
-        let mut page = Vec::new();
-        let mut remaining = PAGE_BODY_BYTES;
-        while let Some((id, bytes)) = rows.try_next().await? {
-            if !page.is_empty() && bytes > remaining {
-                break;
-            }
-            page.push(crate::decode_id(&id)?);
-            remaining -= bytes;
-            if remaining <= 0 {
-                break;
-            }
-        }
-        Ok(page)
+        let rows = query.fetch_all(self.reader()).await?;
+        let page = page_length(rows.iter().map(|(_, bytes)| *bytes));
+        rows[..page]
+            .iter()
+            .map(|(id, _)| crate::decode_id(id))
+            .collect()
     }
 
     /// Startup and config changes must also cover historical/no-arrivals mail.

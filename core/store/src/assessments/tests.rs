@@ -844,14 +844,67 @@ async fn dirty_inbox_assessment_threads_selects_only_dirty_inbox_threads() {
         .await
         .unwrap());
 
-    let found = store
+    let (found, end) = store
         .dirty_inbox_assessment_threads(&account.id, None)
         .await
         .unwrap();
     assert_eq!(found, vec![inbox_dirty.thread_id.clone()]);
-    assert!(store
-        .dirty_inbox_assessment_threads(&account.id, Some(&inbox_dirty.thread_id.as_str()))
+    let (rest, end) = store
+        .dirty_inbox_assessment_threads(&account.id, end.as_ref())
         .await
-        .unwrap()
-        .is_empty());
+        .unwrap();
+    assert!(rest.is_empty());
+    assert_eq!(end, None);
+}
+
+#[tokio::test]
+async fn dirty_inbox_pages_run_from_the_newest_conversation_to_the_oldest() {
+    let store = Store::in_memory().await.unwrap();
+    let account = test_account();
+    store.insert_account(&account).await.unwrap();
+    let inbox = mxr_core::types::Label {
+        id: mxr_core::id::LabelId::new(),
+        account_id: account.id.clone(),
+        provider_id: "INBOX".into(),
+        name: "Inbox".into(),
+        kind: mxr_core::types::LabelKind::System,
+        color: None,
+        total_count: 0,
+        unread_count: 0,
+        role: None,
+    };
+    store.upsert_label(&inbox).await.unwrap();
+    let now = chrono::Utc::now();
+    let mut mails = Vec::new();
+    for at in 0..130_i64 {
+        let mut mail = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        mail.provider_id = format!("mail-{at}");
+        mail.date = now - chrono::Duration::hours(at / 2);
+        store.upsert_envelope(&mail).await.unwrap();
+        store
+            .set_message_labels(
+                &mail.id,
+                std::slice::from_ref(&inbox.id),
+                mxr_core::types::EventSource::Sync,
+            )
+            .await
+            .unwrap();
+        mails.push(mail);
+    }
+    mails.sort_by_key(|mail| (std::cmp::Reverse(mail.date), mail.thread_id.as_str()));
+    let expected: Vec<_> = mails.into_iter().map(|mail| mail.thread_id).collect();
+
+    let (mut found, end) = store
+        .dirty_inbox_assessment_threads(&account.id, None)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 100);
+    let (rest, _) = store
+        .dirty_inbox_assessment_threads(&account.id, end.as_ref())
+        .await
+        .unwrap();
+    found.extend(rest);
+    assert_eq!(found, expected);
 }

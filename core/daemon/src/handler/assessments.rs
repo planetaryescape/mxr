@@ -12,7 +12,7 @@ use mxr_core::{
 };
 use mxr_protocol::SenderKindData;
 use mxr_store::DeskMessage;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
 pub(super) type BeforeCommit = std::sync::Arc<
@@ -209,13 +209,31 @@ pub(super) async fn fresh_stored(
     Ok(HashMap::new())
 }
 
-pub(super) async fn materialize(
+/// How long a read may wait for a sort. A sync can hold the one writer for
+/// several seconds. A test must not depend on how busy the computer is.
+#[cfg(not(test))]
+const READ_SORT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+#[cfg(test)]
+const READ_SORT_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A read sorts the few conversations that arrived since the last pass, so it
+/// can show new mail at once. After the first sync there are thousands. Each
+/// sort waits for the reconciler and for the other reads, and Now took up to
+/// 47 s, so a read then answers with what the reconciler has sorted.
+pub(super) async fn sort_for_read(
     state: &AppState,
     account: &AccountId,
-    requested: &[DeskMessage],
-) -> Result<HashMap<MessageId, MailAssessment>, HandlerError> {
-    let threads: Vec<_> = requested.iter().map(|m| m.thread_id.clone()).collect();
-    materialize_thread_ids(state, account, &threads).await
+    unsorted: &HashSet<mxr_core::ThreadId>,
+) -> Result<bool, HandlerError> {
+    if unsorted.is_empty() || unsorted.len() > super::mode_marks::MEMBERSHIP_MAX_THREADS {
+        return Ok(false);
+    }
+    let threads: Vec<_> = unsorted.iter().cloned().collect();
+    let sort = materialize_thread_ids(state, account, &threads);
+    if let Ok(sorted) = tokio::time::timeout(READ_SORT_WAIT, sort).await {
+        sorted?;
+    }
+    Ok(true)
 }
 
 pub(super) async fn materialize_thread_ids(
@@ -629,7 +647,7 @@ pub(crate) async fn reconciler_loop(
                     match reconcile_dirty_inbox_page_at(
                         &state,
                         &account.id,
-                        inbox_after.as_deref(),
+                        inbox_after.as_ref(),
                         chrono::Utc::now(),
                     )
                     .await
@@ -828,18 +846,17 @@ pub(super) async fn reconcile_dirty_page(
 async fn reconcile_dirty_inbox_page_at(
     state: &AppState,
     account: &AccountId,
-    after: Option<&str>,
+    after: Option<&mxr_store::InboxPageEnd>,
     now: chrono::DateTime<chrono::Utc>,
-) -> Result<Option<String>, HandlerError> {
-    let threads = state
+) -> Result<Option<mxr_store::InboxPageEnd>, HandlerError> {
+    let (threads, end) = state
         .store
         .dirty_inbox_assessment_threads(account, after)
         .await?;
-    let Some(last) = threads.last().map(mxr_core::ThreadId::as_str) else {
-        return Ok(None);
-    };
-    materialize_threads_at(state, account, &threads, || async { Ok(()) }, now).await?;
-    Ok(Some(last))
+    if end.is_some() {
+        materialize_threads_at(state, account, &threads, || async { Ok(()) }, now).await?;
+    }
+    Ok(end)
 }
 
 async fn reconcile_dirty_page_at(

@@ -2055,10 +2055,50 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D231: Opening Now does not wait for all new mail to be sorted
 
-**Chosen**: A page that needs sorted mail sorts the newest conversations for up to 0.4 seconds, 50 at a time. Then it answers with what is sorted. The background sorter does the rest, and the page updates as it goes.
+**Chosen**: A page that needs sorted mail sorts it first only when 100 conversations or fewer are waiting, and waits half a second at most. When more wait, the page answers at once with what is sorted. The background sorter takes the Inbox newest first, and the page updates as it goes.
 
-**Considered**: Sorting everything first, as before. Refusing to answer until the background sorter is done.
+**Considered**: Sorting everything first, as before. Letting each page sort for a short time: every page then waited in line behind the background sorter, and Now still took 5 to 15 seconds.
 
-**Why**: After the first sync of 20,000 messages, Now and the sidebar counts were empty for 47 seconds.
+**Why**: After the first sync of a large mailbox, Now and the sidebar counts were empty for 47 seconds.
 
 **Trade-offs accepted**: For the first minutes after a large sync, the counts go up while mxr sorts. The page already says "Sorting your mail, newest first".
+
+## D232: Sentences from mxr carry their clock times as data
+
+**Chosen**: mxr writes 24-hour times in its sentences and sends those times beside the sentence. The web and Mac apps show them in the reader's own style, such as 3:30 PM. They keep mxr's time zone.
+
+**Considered**: Letting each app build its own sentences. Asking the app for its time style in each request.
+
+**Why**: One page showed 15:30 in one line and 3:30 PM in the next. The words for the day, such as "today", are only true in the time zone where mxr wrote them.
+
+**Trade-offs accepted**: A person who reads in another time zone than their mxr sees mxr's times in these sentences.
+
+## D233: A reason never names a header or a rule
+
+**Chosen**: The reason for a place says in plain words what mxr saw. The header, and what decided it, stay in the data for tools.
+
+**Considered**: Keeping "(rule)" and header names for people who know email well.
+
+**Why**: "List-Unsubscribe (rule)" does not help a person decide if the place is right.
+
+**Trade-offs accepted**: To see the technical cause, use the JSON output.
+
+## D234: Notes in the keymap are for readers
+
+**Chosen**: In the keymap file, `note` is text for the person who uses the keys, and `why` is for developers. Only `note` goes to the keyboard reference and the app.
+
+**Considered**: Rewriting every note for readers.
+
+**Why**: About 100 notes explained code history, and people saw them in the keyboard reference.
+
+**Trade-offs accepted**: Two fields to choose between when you add a key.
+
+## D235: The Notices line on Now gives the same totals as Notices
+
+**Chosen**: Now says how many things need a look and how many changed, then the totals that the Notices page shows.
+
+**Considered**: Showing only what needs a look.
+
+**Why**: Now and Notices gave different numbers for the same mail, so neither could be trusted.
+
+**Trade-offs accepted**: The line is longer.

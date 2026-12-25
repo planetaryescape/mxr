@@ -221,21 +221,26 @@ for examples in cli-reference-examples demo-search-examples; do
 done
 
 reset_fixture
-for workflow_file in .github/workflows/ci.yml .github/workflows/openapi-conformance.yml .github/workflows/release.yml; do
+echo workflow >.github/workflows/ci.yml
+commit_all 'CI workflow change'
+assert_scope push "$baseline" HEAD true true false true false true true true
+
+for other_file in .github/workflows/openapi-conformance.yml .github/workflows/release.yml \
+  scripts/ci_change_scope_test.sh scripts/ci_workflow_test.sh; do
   reset_fixture
-  echo workflow >"$workflow_file"
-  commit_all "workflow change $workflow_file"
-  assert_scope push "$baseline" HEAD true true false true false true true true
+  printf '\n# change\n' >>"$other_file"
+  commit_all "change $other_file"
+  assert_scope push "$baseline" HEAD false false false false false
 done
+
+reset_fixture
+echo workflow >.github/workflows/blood-todos-windows.yml
+commit_all 'called workflow change'
+assert_scope push "$baseline" HEAD false false false false false false false true
 
 reset_fixture
 printf '\n# scope script change\n' >>scripts/ci_change_scope.sh
 commit_all 'scope script change'
-assert_scope push "$baseline" HEAD true true false true false true true true
-
-reset_fixture
-printf '\n# workflow test change\n' >>scripts/ci_workflow_test.sh
-commit_all 'workflow test change'
 assert_scope push "$baseline" HEAD true true false true false true true true
 
 reset_fixture

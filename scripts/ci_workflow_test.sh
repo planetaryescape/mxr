@@ -3,8 +3,9 @@ set -euo pipefail
 
 workflow=".github/workflows/ci.yml"
 
-if ! grep -Fq 'go install github.com/zricethezav/gitleaks/v8@v8.30.1' "$workflow"; then
-  echo "CI must install gitleaks from the module path declared by upstream go.mod." >&2
+secret_scan_block="$(sed -n '/^  secret-scan:/,/^  architecture:/p' "$workflow")"
+if ! grep -Fq 'echo "${GITLEAKS_SHA256}  ${archive}" | sha256sum -c -' <<<"$secret_scan_block"; then
+  echo "CI must check the gitleaks download against a pinned checksum." >&2
   exit 1
 fi
 
@@ -21,9 +22,13 @@ if ! grep -Fq 'group: ci-${{ github.event.pull_request.number || github.sha }}' 
 fi
 
 changes_block="$(sed -n '/^  changes:/,/^  deny:/p' "$workflow")"
-classifier_command="scripts/ci_change_scope.sh \"\${EVENT_NAME}\" \"\${base}\" \"\${head}\" >> \"\${GITHUB_OUTPUT}\""
-if ! grep -Fq "$classifier_command" <<<"$changes_block"; then
+if ! grep -Fq 'scripts/ci_change_scope.sh "${EVENT_NAME}" "${base}" "${head}" > "${scope}"' <<<"$changes_block"; then
   echo "CI must execute the tested change-scope classifier." >&2
+  exit 1
+fi
+if ! grep -A1 -F 'if [[ "${EVENT_NAME}" == "push" ]]; then' <<<"$changes_block" |
+  grep -Fq 'scripts/ci_reuse_pr_run.sh "${base}" "${head}" "${scope}" >> "${GITHUB_OUTPUT}"'; then
+  echo "Only a push to main may reuse a pull request's results, through scripts/ci_reuse_pr_run.sh." >&2
   exit 1
 fi
 if grep -Fq 'git diff --name-only' <<<"$changes_block"; then
@@ -36,8 +41,30 @@ if ! grep -Fq 'bash scripts/ci_change_scope_test.sh' <<<"$release_gates_block"; 
   echo "Release Gate Scripts must run the classifier regression test." >&2
   exit 1
 fi
+if ! grep -Fq 'bash scripts/ci_reuse_pr_run_test.sh' <<<"$release_gates_block"; then
+  echo "Release Gate Scripts must test when main may reuse a pull request's results." >&2
+  exit 1
+fi
 if ! grep -Fq 'bash scripts/ci_workflow_test.sh' <<<"$release_gates_block"; then
   echo "Release Gate Scripts must run the workflow regression test." >&2
+  exit 1
+fi
+if ! grep -Fq 'bash scripts/retry_unassigned_jobs_test.sh' <<<"$release_gates_block"; then
+  echo "Release Gate Scripts must run the unassigned-job retry regression test." >&2
+  exit 1
+fi
+
+retry_workflow=".github/workflows/retry-unassigned-jobs.yml"
+if ! grep -Fq 'bash scripts/retry_unassigned_jobs.sh' "$retry_workflow"; then
+  echo "Retry Unassigned Jobs must execute the tested retry script." >&2
+  exit 1
+fi
+if ! grep -Fq 'contents: read' "$retry_workflow"; then
+  echo "Retry Unassigned Jobs must grant contents: read so the retry script can be checked out." >&2
+  exit 1
+fi
+if grep -Fq 'gh api -X POST' "$retry_workflow"; then
+  echo "Retry Unassigned Jobs must not keep an inline job re-run API call." >&2
   exit 1
 fi
 
@@ -214,7 +241,7 @@ if ! grep -Fq 'gitleaks git . --redact=20 --verbose --log-opts="HEAD"' .github/w
 fi
 
 # .cargo/config.toml sets target-dir = "target-cli", so every root-workspace
-# Swatinem/rust-cache step must point at target-cli and save only on main.
+# rust-cache step must point at target-cli and save only on main.
 if python3 -c 'import yaml' 2>/dev/null; then
   python3 - <<'PY'
 import glob, sys, yaml
@@ -229,10 +256,11 @@ for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/wor
             if not isinstance(step, dict):
                 continue
             uses = str(step.get("uses") or "")
-            if not uses.startswith("Swatinem/rust-cache"):
+            if uses != "./.github/actions/rust-cache" and not uses.startswith("Swatinem/rust-cache"):
                 continue
+            wrapped = uses.startswith("./")
             with_cfg = step.get("with") or {}
-            raw_workspaces = str(with_cfg.get("workspaces") or "").strip()
+            raw_workspaces = str(with_cfg.get("workspaces") or (". -> target-cli" if wrapped else "")).strip()
             entries = [line.strip() for line in raw_workspaces.splitlines() if line.strip()]
             if not entries:
                 sys.stderr.write(f"{path} ({job_id}): Swatinem/rust-cache must set with.workspaces\n")
@@ -245,9 +273,8 @@ for path in sorted(glob.glob(".github/workflows/*.yml") + glob.glob(".github/wor
                 if len(parts) != 2 or ws != "." or not (parts[1] == "target-cli" or parts[1].startswith("target-cli/")):
                     sys.stderr.write(f"{path} ({job_id}): root rust-cache must target target-cli or target-cli/..., got {entry!r}\n")
                     sys.exit(1)
-                save_if = str(with_cfg.get("save-if") or "").strip()
-                if save_if != "${{ github.ref == 'refs/heads/main' }}":
-                    sys.stderr.write(f"{path} ({job_id}): root rust-cache must restrict save-if to main, got {save_if!r}\n")
+                if not wrapped:
+                    sys.stderr.write(f"{path} ({job_id}): the root workspace must use ./.github/actions/rust-cache, so a release keeps its caches\n")
                     sys.exit(1)
 PY
 else
@@ -259,9 +286,10 @@ else
         (job["steps"] || []).each do |step|
           next unless step.is_a?(Hash)
           uses = step["uses"].to_s
-          next unless uses.start_with?("Swatinem/rust-cache")
+          wrapped = uses == "./.github/actions/rust-cache"
+          next unless wrapped || uses.start_with?("Swatinem/rust-cache")
           with_cfg = step["with"] || {}
-          entries = with_cfg["workspaces"].to_s.lines.map(&:strip).reject(&:empty?)
+          entries = (with_cfg["workspaces"] || (wrapped ? ". -> target-cli" : "")).to_s.lines.map(&:strip).reject(&:empty?)
           abort "#{path} (#{job_id}): Swatinem/rust-cache must set with.workspaces" if entries.empty?
           entries.each do |entry|
             parts = entry.split("->").map(&:strip)
@@ -271,13 +299,23 @@ else
             unless parts.length == 2 && ws == "." && (dst == "target-cli" || dst.start_with?("target-cli/"))
               abort "#{path} (#{job_id}): root rust-cache must target target-cli or target-cli/..., got #{entry.inspect}"
             end
-            save_if = with_cfg["save-if"].to_s.strip
-            abort "#{path} (#{job_id}): root rust-cache must restrict save-if to main, got #{save_if.inspect}" unless save_if == "${{ github.ref == '\''refs/heads/main'\'' }}"
+            abort "#{path} (#{job_id}): the root workspace must use ./.github/actions/rust-cache, so a release keeps its caches" unless wrapped
           end
         end
       end
     end
   '
+fi
+
+rust_cache_action=".github/actions/rust-cache/action.yml"
+if ! grep -Fq "save-if: \${{ inputs.save == 'true' && github.ref == 'refs/heads/main' }}" "$rust_cache_action"; then
+  echo "The rust-cache action must save only on main." >&2
+  exit 1
+fi
+if ! grep -Fq 'scripts/hide_workspace_version.sh hide' "$rust_cache_action" ||
+  ! grep -A3 -F 'if: always()' "$rust_cache_action" | grep -Fq 'scripts/hide_workspace_version.sh restore'; then
+  echo "The rust-cache action must hide the workspace version from the key, and always put it back." >&2
+  exit 1
 fi
 
 echo "ci_workflow_test: ok"

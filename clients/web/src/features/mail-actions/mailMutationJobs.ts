@@ -1,10 +1,7 @@
-import { toast } from "sonner";
-
 import { mxr } from "@/api/client";
 import type { components } from "@/api/generated";
 import type { MutationResponse } from "@/features/mailbox/types";
-import { plural } from "@/lib/format";
-import { verb } from "./actionPastTense";
+import type { ReportProgress } from "./bulkProgress";
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 
 export const JOB_THRESHOLD = 200;
@@ -55,28 +52,16 @@ export function jobCommand(
 }
 
 export async function runAsJob(
-  action: MailAction,
   command: JobMutationCommand,
-  count: number,
-  payload?: MailActionPayload,
+  report?: ReportProgress,
 ): Promise<MutationResponse> {
   const started = await mxr().post("/api/v1/mail/mutation-jobs", {
     body: command,
   });
-  const doing = verb(action, payload);
-  return awaitJob(started.job_id, {
-    start: `${doing} ${plural(count, "message")}…`,
-    progress: (completed, total) =>
-      `${doing} ${completed.toLocaleString()} of ${plural(total, "message")}`,
-  });
+  return awaitJob(started.job_id, report);
 }
 
-export async function awaitJob(
-  jobId: string,
-  copy: { start: string; progress: (completed: number, total: number) => string },
-): Promise<MutationResponse> {
-  const toastId = `job-${jobId}`;
-  toast.loading(copy.start, { id: toastId, description: "Running in the background" });
+export async function awaitJob(jobId: string, report?: ReportProgress): Promise<MutationResponse> {
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop
     await new Promise((resolve) => setTimeout(resolve, 600));
@@ -86,13 +71,9 @@ export async function awaitJob(
     });
     const { completed, total } = job.progress;
     if (job.status === "queued" || job.status === "running") {
-      toast.loading(copy.progress(completed, total), {
-        id: toastId,
-        description: "Running in the background",
-      });
+      report?.(completed, total);
       continue;
     }
-    toast.dismiss(toastId);
     const result = {
       ...(job.result ?? {
         requested: total,

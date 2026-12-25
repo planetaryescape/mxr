@@ -2,6 +2,7 @@ import { CircleCheck, CircleX, Info, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast, Toaster as SonnerToaster, useSonner } from "sonner";
 
+import { useBulkProgress } from "@/state/bulkProgressStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
 import { cornerAvoiding, type ToastCorner } from "./toastPlacement";
@@ -46,11 +47,12 @@ interface ToastPlace {
 
 function useOneAtATime(preferred: ToastCorner): ToastPlace {
   const toasts = useSonner().toasts.filter((item) => item.id !== KEY_HINT_ID);
+  const running = useBulkProgress((s) => s.toastId);
   const [place, setPlace] = useState<ToastPlace>({ corner: preferred, left: 0 });
   const newest = toasts[0]?.id;
   useEffect(() => {
-    for (const older of toasts.slice(1)) toast.dismiss(older.id);
-  }, [toasts]);
+    for (const older of toasts.slice(1)) if (older.id !== running) toast.dismiss(older.id);
+  }, [toasts, running]);
   useEffect(() => {
     if (newest === undefined) {
       setPlace({ corner: preferred, left: mainEdge() });
@@ -101,6 +103,7 @@ export function Toaster({ position: preferred = "bottom-left" }: { position?: To
         icons={ICONS}
         toastOptions={{
           classNames: {
+            content: "min-w-0 flex-1",
             title: "text-sm font-medium",
             description: "text-2xs",
           },

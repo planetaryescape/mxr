@@ -68,7 +68,7 @@ const restores = new WeakMap<() => Promise<boolean>, RestoreLists>();
 const pendingToasts = new WeakMap<() => Promise<boolean>, string>();
 let pendingSequence = 0;
 
-interface UndoClaim {
+export interface UndoClaim {
   run: () => Promise<boolean>;
   settle: (undo: (() => Promise<boolean>) | null) => void;
 }
@@ -189,6 +189,10 @@ export function registerUndo(
   return undo;
 }
 
+export function adoptToast(claim: UndoClaim, toastId: string): void {
+  pendingToasts.set(claim.run, toastId);
+}
+
 export function announcePending(kind: Verb, title: string, claim: UndoClaim): void {
   const id = `pending-${(pendingSequence += 1)}`;
   pendingToasts.set(claim.run, id);
@@ -233,6 +237,8 @@ export function offerUndo(
 
 export async function undoAll(undoIds: string[], expiresAt: number): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
+  const toastId = `undo-${undoIds.join(",")}`;
+  if (undoIds.length > 1) toast.loading("Undoing…", { id: toastId });
   let ok = true;
   const retryable: string[] = [];
   let retryMessage = "";
@@ -254,6 +260,7 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
     }
   }
   await invalidateMailQueries().catch(() => undefined);
+  toast.dismiss(toastId);
   if (ok) toast.success("Undone");
   else if (retryable.length === 0 || !offerRetry(retryable, retryMessage, expiresAt))
     toast.error("Part of the batch couldn't be undone", {

@@ -164,7 +164,7 @@ export function ListWithReader({
   const listLoad = useRef(listProps);
   listLoad.current = listProps;
   const loadMore = useCallback(() => {
-    if (!listLoad.current.loadingMore) listLoad.current.onLoadMore?.();
+    if (!listLoad.current.loadingMore) void listLoad.current.onLoadMore?.();
   }, []);
   const nav = useMemo<ReaderNav>(
     () => ({
@@ -286,6 +286,7 @@ export function ListWithReader({
               ) : (
                 <MailboxList
                   {...listProps}
+                  filtering={Boolean(filter.trim())}
                   groups={visibleGroups}
                   scopeKey={scopeKey}
                   onFilter={onFilterKey ?? openFilter}

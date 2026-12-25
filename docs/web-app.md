@@ -182,7 +182,7 @@ exact origin, query string included.
 | `/notices` and `/notices/<thread>` | Notices: the digest as Needs a look, Changed and Routine, with since below; the reader opens beside it. `/paper-trail` redirects here, keeping the thread |
 | `/analytics/<dashboard>`, `/rules`, `/accounts`, `/diagnostics`, `/activity`, `/jobs`, `/settings/<section>` (including `/settings/devices`) | Tools |
 | `/compose/new`, `/compose/<draft>` | Deep links that open the compose host |
-| `/sender/<address>` | Sender profile page |
+| `/sender/<address>` | One person: your mail with them, promises and recent emails |
 | `/records` | The answer box, the ledger of records by month and the record card. Not All Mail, which is `/m/archive` |
 
 `features/mailbox/lenses.ts` turns the shell's sidebar items into typed lenses.
@@ -360,7 +360,9 @@ for motion), implement the command in the view's controller, done.
   is, including messages outside the lens (a starred reply in Sent); the row
   names those in `starred_message_ids`, so its unstar (`MailTarget.unstarIds`)
   reaches them too. Starring stars the listed messages.
-- Batches of 200 or more run as daemon mutation jobs with a progress toast;
+- Batches of 200 or more show one progress toast (`bulkProgress.tsx`). Its
+  numbers come from `bulkProgressStore`, so an update never raises a toast
+  again; two batches share the toast. All except Archive run as daemon mutation jobs;
   Undo reverses every chunk. Snooze undoes by waking the messages.
 - `u` (or `z`) undoes the newest action for 60 s. The daemon records undo for
   archive, trash, spam, read changes, stars, moves and label edits (moves and

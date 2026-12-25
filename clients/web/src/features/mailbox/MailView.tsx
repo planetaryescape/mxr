@@ -127,7 +127,12 @@ function LensView({ lens }: { lens: MailLens }) {
       status={mailbox}
       hasMore={mailbox.hasNextPage}
       loadingMore={mailbox.isFetchingNextPage}
-      onLoadMore={() => void mailbox.fetchNextPage()}
+      onLoadMore={() =>
+        mailbox.fetchNextPage({ cancelRefetch: false }).then((page) => ({
+          failed: page.isFetchNextPageError,
+          hasMore: page.hasNextPage,
+        }))
+      }
       queueLabel={lens.section === "labels" ? lens.labelName : undefined}
       rowGists={lens.key === "inbox" || lens.section === "labels"}
       modeChips={lens.key === "inbox"}
@@ -156,7 +161,7 @@ const SYSTEM_PURPOSE = new Map([
   ["starred", "Messages you starred."],
   ["sent", "Mail you sent."],
   ["drafts", "Messages you started and haven't sent."],
-  ["archive", "Mail you're done with. Search finds it."],
+  ["archive", "Mail from every mailbox, archived or not."],
   ["spam", "Mail your mail service marked as spam."],
   ["trash", "Deleted mail, until your mail service empties it."],
 ]);

@@ -1852,3 +1852,33 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The editor opened in a command mode, so the first typed words were lost for anyone who does not use vim (R1-03 in the review of 24 December 2026).
 
 **Trade-offs accepted**: A vim user on a new browser must set the option once.
+
+## D211: Select all is always visible above a list
+
+**Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
+
+**Considered**: Showing the bar only after the first row is selected (the old behaviour); selecting only the loaded rows.
+
+**Why**: BK searches, selects all, then archives or marks as read many times a day. BK could not find Select all, because nothing showed it before a row was selected.
+
+**Trade-offs accepted**: The bar takes one row of height on every list. More than 1,000 conversations need a second pass.
+
+## D212: A large change shows one toast with a progress bar
+
+**Chosen**: A change to 200 or more messages shows one toast from start to finish: a title, a bar and a count, then the result with Undo in the same toast. Changes that run at the same time share the toast, with a bar for each. Another toast can pass in front without closing it.
+
+**Considered**: One toast for each change; a page for background work only.
+
+**Why**: Each progress update raised its toast again, and the rule of one toast at a time closed the other one. With two large changes, the toasts replaced each other several times a second until both ended.
+
+**Trade-offs accepted**: While another toast is in front, the bar is behind it for a few seconds.
+
+## D213: Selected text offers Search
+
+**Chosen**: Select text in an email or on a page and a small Search button shows beside it. `/` does the same. A word that is cut by the selection counts as a whole word, and two or more words search as an exact phrase.
+
+**Considered**: Replacing the browser's right-click menu; searching at once without showing the words.
+
+**Why**: BK asked for it. The search box shows the words first, so you can change them. The browser's own menu keeps Copy and Look Up.
+
+**Trade-offs accepted**: While text is selected, `/` does not open an empty search box.

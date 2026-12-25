@@ -351,13 +351,14 @@ See [Records](/guides/records/).
 The mailbox Archive action removes messages from the provider Inbox. It is
 separate from filing a record in Records or using **Done** on the desk. Press
 `e`, or use the Archive button, swipe or hover action, and the conversation
-leaves the list at once. There is no confirmation dialog: the toast offers
-**Undo**, and a second Archive of a message that is still being archived does
+leaves the list at once. An Archive of up to 20 messages does not ask first: the
+toast offers **Undo**, and a second Archive of a message that is still being archived does
 nothing. Behind the scenes the web app still reviews the selection with the
 daemon, keeps a record of it in the browser, submits exactly what was reviewed
 and polls the outcome.
 
-The web app waits up to 60 seconds. Then it stops waiting, so your next mail
+The web app waits while the Archive makes progress. After 60 seconds with no
+progress it stops waiting, so your next mail
 action can run. If it had not sent the submission, the error says that mxr did
 not submit the Archive. If it had sent it, the **Archive not confirmed** warning
 names the operation. The daemon may still be archiving, and some or all of the
@@ -401,10 +402,20 @@ each.
   reply arrives late, the daemon's window can end while the browser still
   offers Undo. Unstarring a conversation clears every star in it, including a
   starred reply in Sent.
-- **Select.** Select rows one at a time, a range, everything, or all read,
-  unread or starred mail. Trashing or marking several conversations as spam,
-  or changing more than 20 messages, asks first and lists what will change.
-  Very large batches run in the background with a progress toast.
+- **Select.** **Select all** sits above every list and every page of search
+  results. It selects the whole list, not only the rows on screen, up to 1,000
+  conversations at a time. Then choose **Archive**, **Mark as read**, **Read and
+  archive** or **Trash**, or open **⋯** for the other actions. You can also
+  select rows one at a time, a range, or all read, unread or starred mail.
+  Trashing or marking several conversations as spam, or changing more than 20
+  messages, asks first and lists what will change.
+- **Follow a large change.** A change to 200 or more messages shows one toast
+  with a progress bar and a count. The same toast then offers **Undo**. If two
+  large changes run at once, one toast shows a bar for each. You can close the
+  toast; the change continues.
+- **Search for text you select.** Select words in an email or on a page, then
+  choose **Search** beside them or press `/`. The search box opens with those
+  words. Two or more words search as an exact phrase.
 - **Filter.** Filter the loaded list by sender, subject or snippet;
   `⌘Enter` in the filter searches all mail instead.
 
@@ -741,11 +752,11 @@ decision, however old.
 
 ## Sender standalone route
 
-`/sender/<email>` is a deep-linkable sender page. It uses the first account
-from `/platform/accounts`, shows the relationship profile
-(`/mail/relationship`) and the sender profile (`/mail/sender`), and has a
-**Recipient briefing** button. The right-rail sender panel still opens inside
-a thread.
+`/sender/<email>` opens one person's page. It shows how many emails you have
+swapped, how many conversations wait for your answer, how fast you usually
+reply, open promises, and recent emails. It uses your first account. With a
+language model set up, **Write a summary** adds a short written summary. While
+you read an email, **Sender** opens the same facts beside it.
 
 ## Deliveries page
 

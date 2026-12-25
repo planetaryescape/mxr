@@ -132,6 +132,10 @@ export function SearchResultsRoute() {
   const groups = useProjectedGroups(merged, SEARCH_LENS);
   const loaded = groups.reduce((sum, group) => sum + group.rows.length, 0);
   const total = results.data?.pages[0]?.total ?? loaded;
+  const counted =
+    scope === "threads" && results.hasNextPage
+      ? `${loaded.toLocaleString()}+ conversations`
+      : plural(scope === "threads" ? loaded : total, UNIT[scope]);
   const llmCalls = results.data?.pages[0]?.llm_calls;
 
   const save = useMutation({
@@ -190,7 +194,7 @@ export function SearchResultsRoute() {
         purpose={q.trim() ? MODE_PURPOSE[mode] : "Find mail by words or by meaning."}
         meta={
           q && results.isSuccess
-            ? `${plural(total, UNIT[scope])}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "message")} read by the assistant` : ""}`
+            ? `${counted}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "message")} read by the assistant` : ""}`
             : null
         }
         onFilterKey={() => {
@@ -207,7 +211,12 @@ export function SearchResultsRoute() {
         }
         hasMore={results.hasNextPage}
         loadingMore={results.isFetchingNextPage}
-        onLoadMore={() => void results.fetchNextPage()}
+        onLoadMore={() =>
+          results.fetchNextPage({ cancelRefetch: false }).then((page) => ({
+            failed: page.isFetchNextPageError,
+            hasMore: page.hasNextPage,
+          }))
+        }
         empty={
           q.trim() ? (
             <NoResults q={q} mode={mode} onSearchByMeaning={() => update({ mode: "hybrid" })} />

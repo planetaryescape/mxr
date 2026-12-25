@@ -1,3 +1,5 @@
+import { plural } from "@/lib/format";
+
 import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { VERB_FEEDBACK } from "./verbFeedback";
 
@@ -17,6 +19,33 @@ export function verb(action: MailAction, payload?: MailActionPayload): string {
     default:
       return VERB_FEEDBACK[action].pastTense;
   }
+}
+
+const PROGRESS: Record<MailAction, string> = {
+  archive: "Archiving {}",
+  "read-and-archive": "Marking {} as read and archiving them",
+  trash: "Moving {} to Trash",
+  spam: "Marking {} as spam",
+  star: "Starring {}",
+  unstar: "Unstarring {}",
+  read: "Marking {} as read",
+  unread: "Marking {} as unread",
+  move: "Moving {}",
+  route: "Moving {}",
+  "label-add": "Labelling {}",
+  "label-remove": "Removing a label from {}",
+  labels: "Updating labels on {}",
+  snooze: "Snoozing {}",
+};
+
+export function progressTitle(
+  action: MailAction,
+  count: number,
+  payload?: MailActionPayload,
+): string {
+  const label = payload?.label;
+  const title = PROGRESS[action].replace("{}", plural(count, "message"));
+  return label && (action === "move" || action === "route") ? `${title} to ${label}` : title;
 }
 
 function labelChangeVerb(payload?: MailActionPayload): string {

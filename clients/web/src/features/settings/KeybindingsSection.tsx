@@ -3,8 +3,9 @@ import { Pencil } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
-import { ToggleSetting } from "./settingsParts";
+import { SettingGroup, SettingRow, ToggleSetting } from "./settingsParts";
 import { KeyChip } from "@/components/KeyChip";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -19,6 +20,7 @@ import {
 import { applyServedKeymap } from "@/lib/actions/servedKeymap";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { isComposingKey } from "@/lib/keys/composition";
+import { cn } from "@/lib/utils";
 import { isCharacterKey, useKeymapStore } from "@/state/keymapStore";
 
 import { updateKeys, type KeysChange, type KeysUpdate } from "./keysApi";
@@ -40,7 +42,7 @@ function useSaved(onSaved: (update: KeysUpdate) => void) {
       applyServedKeymap(update.keymap);
       onSaved(update);
     },
-    onError: (error) => toast.error("Couldn't save keys.toml", { description: String(error) }),
+    onError: (error) => toast.error("Couldn't save your shortcuts", { description: String(error) }),
   });
 }
 
@@ -66,7 +68,7 @@ export function KeybindingsSection() {
   });
   const keySections: ShortcutSection[] = [
     ...(keylessHints.length > 0
-      ? [{ id: "keyless", title: "Yours, without a key", hints: keylessHints }]
+      ? [{ id: "keyless", title: "Without a shortcut", hints: keylessHints }]
       : []),
     ...shortcutSections(
       buildActionContext({
@@ -82,60 +84,55 @@ export function KeybindingsSection() {
   const toggle = useSaved((update) =>
     toast.success(
       update.keymap.single_keys ? "Single-key shortcuts are on" : "Single-key shortcuts are off",
-      { description: "Saved to keys.toml. The TUI uses it from its next start." },
+      { description: "The terminal app uses this the next time it starts." },
     ),
   );
 
   return (
-    <div className="space-y-6">
-      <div>
-        <ToggleSetting
-          id="single-keys"
-          label="Single-key shortcuts"
-          description="Keys that are one character, such as e or g i. Turn them off if you use speech input or press keys by accident: keys with ⌘ or Ctrl, Esc, Enter and the arrows keep working, and ⌘K opens the palette."
-          checked={singleKeys}
-          onChange={(on) => {
-            if (refuseWhileDaemonDown("change keys")) return;
-            toggle.mutate({ kind: "single_keys", on });
-          }}
-        />
-        {problems.length > 0 ? (
-          <div className="mt-3 rounded-md border border-border p-3 text-xs">
-            <p className="font-medium">mxr is ignoring part of keys.toml</p>
-            <ul className="mt-1 list-disc pl-4 text-muted-foreground">
-              {problems.map((problem) => (
-                <li key={problem}>{problem}</li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-      </div>
-      <p className="text-sm text-muted-foreground">
-        Keys follow the mxr TUI. Where the web differs, the note says why. Change a key with the
-        pencil: it is saved to keys.toml and applies in the TUI and here. Press ? anywhere for the
-        keys that apply to the current view.
-      </p>
-      <div className="space-y-6">
+    <div>
+      <ToggleSetting
+        id="single-keys"
+        label="Single-key shortcuts"
+        description="Shortcuts that are one letter, such as e. Turn them off if you use speech input or press keys by accident. ⌘K, Esc, Enter and the arrows keep working."
+        checked={singleKeys}
+        onChange={(on) => {
+          if (refuseWhileDaemonDown("change keys")) return;
+          toggle.mutate({ kind: "single_keys", on });
+        }}
+      />
+      <SettingRow
+        label="Change a shortcut"
+        description="Use the pencil beside it. The change applies here and in the terminal app. Press ? on any page to see the shortcuts that work there."
+      />
+      {problems.length > 0 ? (
+        <Alert variant="warning" className="mt-4">
+          <p className="type-body font-medium">mxr can't use some of your shortcuts</p>
+          <ul className="type-meta mt-1 list-disc pl-4">
+            {problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </Alert>
+      ) : null}
+      <div className="mt-8">
         {keySections.map((section) => (
-          <section key={section.id}>
-            <h3 className="mb-1.5 border-b border-border pb-1 text-xs font-semibold text-muted-foreground">
-              {section.title}
-            </h3>
-            <ul className="grid gap-x-8 md:grid-cols-2">
+          <SettingGroup key={section.id} label={section.title}>
+            <ul className="divide-y divide-rule-soft">
               {section.hints.map((hint) => {
                 const action = getRegistry().get(hint.id);
                 const chords = action ? chordsOf(action) : [];
                 const editingThis = editing === `${section.id}:${hint.id}`;
                 return (
-                  <li key={hint.id} className="py-1 text-sm">
-                    <div className="flex items-start gap-3">
-                      <span className="flex w-28 shrink-0 flex-wrap gap-1">
+                  <li key={hint.id} className="type-body py-1.5 text-text-1">
+                    <div className="flex items-center gap-3">
+                      <span className="order-2 flex shrink-0 flex-wrap justify-end gap-1">
                         {chords.slice(0, 2).map((chord) => (
                           <KeyChip
                             key={chord}
-                            className={
-                              !singleKeys && isCharacterKey(chord) ? "line-through opacity-60" : ""
-                            }
+                            className={cn(
+                              "pointer-coarse:inline-flex",
+                              !singleKeys && isCharacterKey(chord) && "line-through",
+                            )}
                           >
                             {formatChord(chord)}
                           </KeyChip>
@@ -144,15 +141,16 @@ export function KeybindingsSection() {
                       <span className="min-w-0 flex-1">
                         {hint.label}
                         {remapped.includes(hint.id) ? (
-                          <span className="ml-1.5 text-2xs text-muted-foreground">(yours)</span>
+                          <span className="type-meta ml-1.5 text-text-2">changed by you</span>
                         ) : null}
                         {hint.note ? (
-                          <span className="block text-2xs text-muted-foreground">{hint.note}</span>
+                          <span className="type-meta block text-text-2">{hint.note}</span>
                         ) : null}
                       </span>
                       <Button
                         variant="ghost"
-                        size="icon-xs"
+                        size="icon-sm"
+                        className="order-3 text-text-2"
                         aria-label={`Change keys for ${hint.label}`}
                         title={`Change keys for ${hint.label}`}
                         aria-expanded={editingThis}
@@ -185,7 +183,7 @@ export function KeybindingsSection() {
                 );
               })}
             </ul>
-          </section>
+          </SettingGroup>
         ))}
       </div>
     </div>
@@ -222,7 +220,7 @@ function KeyEditor({
   });
   const done = (what: string) => () => {
     toast.success(what, {
-      description: "Saved to keys.toml. The TUI uses it from its next start.",
+      description: "The terminal app uses this the next time it starts.",
     });
     onClose();
   };
@@ -238,7 +236,7 @@ function KeyEditor({
 
   return (
     <form
-      className="mt-2 space-y-2 rounded-md border border-border p-3"
+      className="mt-2 space-y-2 rounded-md bg-subtle p-3"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || isComposingKey(event.nativeEvent)) return;
         event.preventDefault();
@@ -250,46 +248,46 @@ function KeyEditor({
         save.mutate({ kind: "set_action", id, keys: checked });
       }}
     >
-      <label className="block text-xs font-medium" htmlFor={`keys-${id}`}>
-        Keys for {label}, primary first
+      <label className="type-body block font-medium" htmlFor={`keys-${id}`}>
+        Keys for {label}, main one first
       </label>
       <Input
         id={`keys-${id}`}
         value={text}
         onChange={(event) => setText(event.target.value)}
-        placeholder="x, g x, Mod+Shift+k (empty: palette only)"
-        className="h-8 tabular-nums text-xs"
+        placeholder="x, g x, Mod+Shift+k"
+        className="h-8 text-sm"
         autoFocus
       />
-      <p className="text-2xs text-muted-foreground" aria-live="polite">
+      <p className="type-meta text-text-2" aria-live="polite">
         {unchanged
-          ? "Separate keys with commas. Mod is ⌘ on a Mac and Ctrl elsewhere, and the TUI's Ctrl."
+          ? "Separate shortcuts with commas. Write Mod for ⌘ on a Mac and Ctrl elsewhere."
           : preview.isFetching || !settled
             ? "Checking…"
             : problems.length > 0
               ? null
               : checked.length === 0
-                ? `${label} will have no key; the palette still runs it.`
-                : `${label} will be ${checked.map((key) => formatChord(key)).join(", ")} in the web app and the TUI.`}
+                ? `${label} will have no shortcut. You can still find it with ⌘K.`
+                : `${label} will be ${checked.map((key) => formatChord(key)).join(", ")} here and in the terminal app.`}
       </p>
       {problems.length > 0 ? (
-        <ul className="list-disc pl-4 text-2xs text-destructive" aria-live="polite">
+        <ul className="list-disc pl-4 type-meta text-destructive" aria-live="polite">
           {problems.map((problem) => (
             <li key={problem}>{problem}</li>
           ))}
         </ul>
       ) : null}
       {preview.isError ? (
-        <p className="text-2xs text-destructive">Couldn't check: {String(preview.error)}</p>
+        <p className="type-meta text-destructive">Couldn't check: {String(preview.error)}</p>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size="xs" disabled={!canSave || save.isPending}>
+        <Button type="submit" size="sm" disabled={!canSave || save.isPending}>
           Save
         </Button>
         {remapped ? (
           <Button
             type="button"
-            size="xs"
+            size="sm"
             variant="outline"
             disabled={reset.isPending}
             onClick={() => {
@@ -300,7 +298,7 @@ function KeyEditor({
             Use the default keys
           </Button>
         ) : null}
-        <Button type="button" size="xs" variant="ghost" onClick={onClose}>
+        <Button type="button" size="sm" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
       </div>

@@ -4,7 +4,15 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { fetchWrapped, type AnalyticsRange, type WrappedSummary } from "./api";
-import { BarList, Figure, formatDuration, useDrillToSearch, useOpenThread } from "./analyticsParts";
+import { fileType } from "./fileType";
+import {
+  BarList,
+  Figure,
+  formatDuration,
+  NO_FIGURE,
+  useDrillToSearch,
+  useOpenThread,
+} from "./analyticsParts";
 import { PageSection } from "@/components/Page";
 import {
   FactList,
@@ -15,7 +23,7 @@ import {
   RuledRow,
 } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
-import { plural } from "@/lib/format";
+import { formatDate, formatTime, plural } from "@/lib/format";
 import { formatBytes } from "@/lib/utils";
 import { SectionHeading } from "@/components/SectionHeading";
 import { useHeldPending } from "@/hooks/useDelayedPending";
@@ -30,11 +38,12 @@ export function WrappedDashboard({ range }: { range: AnalyticsRange }) {
   const wrappedHeld = useHeldPending(wrapped.isPending);
   const [story, setStory] = useState(false);
 
-  if (wrapped.isPending || wrappedHeld) return <PageSkeleton rows={8} label="Loading wrapped" />;
+  if (wrapped.isPending || wrappedHeld)
+    return <PageSkeleton rows={8} label="Loading your review" />;
   if (wrapped.isError)
     return (
       <PageError
-        title="Wrapped unavailable"
+        title="Couldn't load your review"
         error={wrapped.error}
         onRetry={() => void wrapped.refetch()}
       />
@@ -43,7 +52,10 @@ export function WrappedDashboard({ range }: { range: AnalyticsRange }) {
   const total = summary.volume.inbound_count + summary.volume.outbound_count;
   if (total === 0)
     return (
-      <PageEmpty title="No mail in this window" body="Pick a longer range to build a Wrapped." />
+      <PageEmpty
+        title="No mail in this period"
+        body="Your review appears here. Choose a longer period to see one."
+      />
     );
 
   return (
@@ -59,7 +71,7 @@ export function WrappedDashboard({ range }: { range: AnalyticsRange }) {
           aria-pressed={story}
           onClick={() => setStory((value) => !value)}
         >
-          {story ? "Show everything" : "Story mode"}
+          {story ? "Show everything" : "One at a time"}
         </Button>
       </div>
       {story ? <WrappedStory summary={summary} /> : <WrappedSections summary={summary} />}
@@ -81,35 +93,33 @@ function WrappedSections({ summary }: { summary: WrappedSummary }) {
   const reply = summary.reply_discipline;
   return (
     <div className="gap-x-10 lg:columns-2 [&>section]:break-inside-avoid">
-      <PageSection title="Volume" description={windowLabel(summary)}>
+      <PageSection title="Mail" description={windowLabel(summary)}>
         <Figure
-          label="Messages"
+          label="Emails"
           value={(volume.inbound_count + volume.outbound_count).toLocaleString()}
-          caption={`${volume.inbound_count.toLocaleString()} received, ${volume.outbound_count.toLocaleString()} sent, across ${plural(volume.thread_count, "thread")}`}
+          caption={`${volume.inbound_count.toLocaleString()} received, ${volume.outbound_count.toLocaleString()} sent, across ${plural(volume.thread_count, "conversation")}`}
         />
       </PageSection>
       <PageSection title="When">
         <FactList
           columns={1}
           facts={[
-            ["Busiest day", when.busiest_day_of_week ?? "n/a"],
+            ["Busiest day", when.busiest_day_of_week ?? NO_FIGURE],
             [
-              "Busiest hour (UTC)",
-              when.busiest_hour_utc == null
-                ? "n/a"
-                : `${String(when.busiest_hour_utc).padStart(2, "0")}:00`,
+              "Busiest hour",
+              when.busiest_hour_utc == null ? NO_FIGURE : localHour(when.busiest_hour_utc),
             ],
             [
               "Busiest date",
               when.busiest_date
-                ? `${new Date(when.busiest_date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })} (${plural(when.busiest_date_count, "message")})`
-                : "n/a",
+                ? `${formatDate(when.busiest_date)} (${plural(when.busiest_date_count, "email")})`
+                : NO_FIGURE,
             ],
           ]}
         />
         <BarList
           className="mt-4"
-          label="Messages by day of week"
+          label="Emails by day of the week"
           rows={(when.day_of_week_distribution ?? []).map((count, index) => ({
             id: DAYS[index] ?? String(index),
             label: DAYS[index] ?? String(index),
@@ -120,7 +130,7 @@ function WrappedSections({ summary }: { summary: WrappedSummary }) {
       </PageSection>
       <PageSection title="People who wrote most">
         {contacts.most_emailed_to_me.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nobody yet.</p>
+          <p className="type-body text-text-2">Nobody yet.</p>
         ) : (
           <RuledList label="Top senders">
             {contacts.most_emailed_to_me.map((contact) => (
@@ -128,7 +138,7 @@ function WrappedSections({ summary }: { summary: WrappedSummary }) {
                 key={contact.email}
                 title={contact.display_name || contact.email}
                 meta={contact.email}
-                aside={plural(contact.count, "message")}
+                aside={plural(contact.count, "email")}
                 onOpen={() => drill(`from:${contact.email}`)}
                 openLabel={`Search mail from ${contact.email}`}
               />
@@ -141,24 +151,24 @@ function WrappedSections({ summary }: { summary: WrappedSummary }) {
           <FactList
             columns={1}
             facts={[
-              ["Median reply", formatDuration(reply.clock_p50_seconds)],
-              ["90th percentile", formatDuration(reply.clock_p90_seconds)],
+              ["Half of your replies within", formatDuration(reply.clock_p50_seconds)],
+              ["Nine in ten within", formatDuration(reply.clock_p90_seconds)],
               [
                 "Fastest",
                 reply.fastest
                   ? `${formatDuration(reply.fastest.latency_seconds)} to ${reply.fastest.counterparty_email}`
-                  : "n/a",
+                  : NO_FIGURE,
               ],
               [
                 "Slowest",
                 reply.slowest
                   ? `${formatDuration(reply.slowest.latency_seconds)} to ${reply.slowest.counterparty_email}`
-                  : "n/a",
+                  : NO_FIGURE,
               ],
             ]}
           />
         ) : (
-          <p className="text-sm text-muted-foreground">No replies sent in this window.</p>
+          <p className="type-body text-text-2">You sent no replies in this period.</p>
         )}
       </PageSection>
       <PageSection title="Storage and newsletters">
@@ -167,39 +177,39 @@ function WrappedSections({ summary }: { summary: WrappedSummary }) {
           facts={[
             ["Stored", formatBytes(storage.total_bytes)],
             [
-              "Heaviest type",
+              "Largest kind of file",
               storage.top_mimetype
-                ? `${storage.top_mimetype.key} (${formatBytes(storage.top_mimetype.bytes)})`
-                : "n/a",
+                ? `${fileType(storage.top_mimetype.key)} (${formatBytes(storage.top_mimetype.bytes)})`
+                : NO_FIGURE,
             ],
-            ["Mailing lists", newsletters.unique_lists.toLocaleString()],
-            ["Share of inbound", `${Math.round(newsletters.list_share_of_inbound_pct)}%`],
+            ["Newsletters", newsletters.unique_lists.toLocaleString()],
+            ["Share of the mail you get", `${Math.round(newsletters.list_share_of_inbound_pct)}%`],
           ]}
         />
         {storage.heaviest_message ? (
-          <RuledList label="Heaviest message" className="mt-4">
+          <RuledList label="Largest email" className="mt-4">
             <RuledRow
               title={storage.heaviest_message.subject || "(no subject)"}
-              meta={`Heaviest message · ${storage.heaviest_message.from_email}`}
+              meta={`Largest email · ${storage.heaviest_message.from_email}`}
               aside={formatBytes(storage.heaviest_message.size_bytes)}
               onOpen={() => drill(`from:${storage.heaviest_message?.from_email ?? ""}`)}
             />
           </RuledList>
         ) : null}
       </PageSection>
-      <PageSection title="Superlatives">
-        <RuledList label="Superlatives">
+      <PageSection title="Extremes">
+        <RuledList label="Extremes">
           {superlatives.longest_thread ? (
             <RuledRow
               title={superlatives.longest_thread.subject || "(no subject)"}
-              meta={`Longest thread · ${plural(superlatives.longest_thread.message_count, "message")}`}
+              meta={`Longest conversation · ${plural(superlatives.longest_thread.message_count, "email")}`}
               onOpen={() => openThread(superlatives.longest_thread?.thread_id ?? "")}
             />
           ) : null}
           {superlatives.most_ghosted ? (
             <RuledRow
               title={superlatives.most_ghosted.email}
-              meta={`Most ghosted · ${superlatives.most_ghosted.inbound_count} in, ${superlatives.most_ghosted.outbound_count} out`}
+              meta={`Least answered · ${superlatives.most_ghosted.inbound_count} from them, ${superlatives.most_ghosted.outbound_count} from you`}
               onOpen={() => drill(`from:${superlatives.most_ghosted?.email ?? ""}`)}
             />
           ) : null}
@@ -220,7 +230,7 @@ function WrappedStory({ summary }: { summary: WrappedSummary }) {
     <section
       data-testid="wrapped-story"
       aria-roledescription="slide show"
-      aria-label="Wrapped story"
+      aria-label="Your review, one at a time"
       tabIndex={0}
       onKeyDown={(event) => {
         if (event.key === "ArrowRight" || event.key === "ArrowDown") {
@@ -231,16 +241,16 @@ function WrappedStory({ summary }: { summary: WrappedSummary }) {
           move(-1);
         }
       }}
-      className="border-y border-border px-6 py-16 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="border-y border-rule-soft px-6 py-16 text-center outline-none focus-visible:ring-2 focus-visible:ring-signal"
     >
-      <div className="text-xs font-semibold text-muted-foreground" aria-live="polite">
+      <div className="type-meta font-semibold text-text-2" aria-live="polite">
         {index + 1} of {tiles.length}
       </div>
       <SectionHeading as="h3" className="mt-8">
         {tile.title}
       </SectionHeading>
-      <div className="mt-2 text-5xl font-semibold tracking-tight">{tile.value}</div>
-      <div className="mt-3 text-sm text-muted-foreground">{tile.meta}</div>
+      <div className="type-display mt-2 break-words text-text-1">{tile.value}</div>
+      <div className="mt-3 type-body text-text-2">{tile.meta}</div>
       <div className="mt-10 flex justify-center gap-2">
         <Button
           size="sm"
@@ -275,7 +285,7 @@ function storyTiles(summary: WrappedSummary): StoryTile[] {
   const { volume, time_patterns: when, top_contacts: contacts, storage, superlatives } = summary;
   const tiles: StoryTile[] = [
     {
-      title: "Messages",
+      title: "Emails",
       value: (volume.inbound_count + volume.outbound_count).toLocaleString(),
       meta: `${volume.inbound_count.toLocaleString()} received, ${volume.outbound_count.toLocaleString()} sent`,
     },
@@ -284,49 +294,47 @@ function storyTiles(summary: WrappedSummary): StoryTile[] {
     tiles.push({
       title: "Busiest day",
       value: when.busiest_day_of_week,
-      meta: plural(when.busiest_day_of_week_count, "message"),
+      meta: plural(when.busiest_day_of_week_count, "email"),
     });
   const top = contacts.most_emailed_to_me[0];
   if (top)
     tiles.push({
       title: "Wrote to you most",
       value: top.display_name || top.email,
-      meta: plural(top.count, "message"),
+      meta: plural(top.count, "email"),
     });
   if (summary.reply_discipline)
     tiles.push({
-      title: "Median reply",
+      title: "Half of your replies within",
       value: formatDuration(summary.reply_discipline.clock_p50_seconds),
       meta: plural(summary.reply_discipline.sample_count, "reply", "replies"),
     });
   tiles.push({
     title: "Stored",
     value: formatBytes(storage.total_bytes),
-    meta: storage.top_mimetype ? `mostly ${storage.top_mimetype.key}` : "",
+    meta: storage.top_mimetype ? `mostly ${fileType(storage.top_mimetype.key)}` : "",
   });
   if (superlatives.longest_thread)
     tiles.push({
-      title: "Longest thread",
-      value: plural(superlatives.longest_thread.message_count, "message"),
+      title: "Longest conversation",
+      value: plural(superlatives.longest_thread.message_count, "email"),
       meta: superlatives.longest_thread.subject,
     });
   return tiles;
 }
 
-function shortDate(value: string): string {
-  return new Date(value).toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+function localHour(utcHour: number): string {
+  const date = new Date();
+  date.setUTCHours(utcHour, 0, 0, 0);
+  return formatTime(date);
 }
 
 function windowLabel(summary: WrappedSummary): string {
-  return `${shortDate(summary.window_start)} to ${shortDate(summary.window_end)}`;
+  return `${formatDate(summary.window_start)} to ${formatDate(summary.window_end)}`;
 }
 
 export function wrappedSummaryText(summary: WrappedSummary): string {
-  const lines = [`mxr wrapped: ${windowLabel(summary)}`];
+  const lines = [`My mail: ${windowLabel(summary)}`];
   for (const tile of storyTiles(summary)) {
     lines.push(
       `${tile.title}: ${typeof tile.value === "string" ? tile.value : String(tile.value)}${tile.meta ? ` (${tile.meta})` : ""}`,
@@ -338,9 +346,9 @@ export function wrappedSummaryText(summary: WrappedSummary): string {
 async function copySummary(summary: WrappedSummary) {
   try {
     await navigator.clipboard.writeText(wrappedSummaryText(summary));
-    toast.success("Wrapped summary copied");
+    toast.success("Review copied");
   } catch (error) {
-    toast.error("Copy failed", {
+    toast.error("Couldn't copy the review", {
       description: error instanceof Error ? error.message : String(error),
     });
   }

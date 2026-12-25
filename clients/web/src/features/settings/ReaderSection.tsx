@@ -1,7 +1,12 @@
 import { X } from "lucide-react";
 
-import { DENSITIES } from "./AppearanceSection";
-import { SelectSetting, SettingRow } from "./settingsParts";
+import {
+  SelectSetting,
+  SettingGroup,
+  SettingItem,
+  SettingItems,
+  SettingRow,
+} from "./settingsParts";
 import { Button } from "@/components/ui/button";
 import {
   readEmailHtmlSenderOverrides,
@@ -18,28 +23,28 @@ export function ReaderSection() {
     <div>
       <SelectSetting<ReaderLayout>
         label="Layout"
-        description="Split keeps the list beside the conversation; full gives the conversation the page."
+        description="Keep the list beside a conversation, or give the conversation the whole page."
         value={prefs.readerLayout}
         options={[
-          { value: "split", label: "Split" },
+          { value: "split", label: "List and conversation" },
           { value: "full", label: "Full page" },
         ]}
         onChange={prefs.setReaderLayout}
       />
       <SelectSetting<ReaderView>
         label="Open messages as"
-        description="Formatted is sanitized HTML. Reader strips it to clean text. Plain shows the text part."
+        description="Reader view removes the design and keeps the words. Plain text shows only the text the sender included."
         value={prefs.readerView}
         options={[
-          { value: "formatted", label: "Formatted" },
-          { value: "reader", label: "Reader" },
+          { value: "formatted", label: "As the sender designed" },
+          { value: "reader", label: "Reader view" },
           { value: "plain", label: "Plain text" },
         ]}
         onChange={prefs.setReaderView}
       />
       <SelectSetting<"threads" | "messages">
         label="List shows"
-        description="Group mail into conversations, or list every message on its own."
+        description="Group replies together, or list every message on its own."
         value={prefs.listMode}
         options={[
           { value: "threads", label: "Conversations" },
@@ -47,80 +52,70 @@ export function ReaderSection() {
         ]}
         onChange={prefs.setListMode}
       />
-      <SelectSetting
-        label="Density"
-        description="Row height in mail lists."
-        value={prefs.density}
-        options={DENSITIES}
-        onChange={prefs.setDensity}
-      />
       <SelectSetting<EmailHtmlTheme>
-        label="HTML mail canvas"
-        description="Auto adapts simple mail for dark mode and preserves designed mail; choose a canvas per message when needed."
+        label="Designed mail in dark themes"
+        description="Automatic darkens simple mail and leaves designed mail alone. You can also choose per message."
         value={prefs.emailHtmlTheme}
         options={[
-          { value: "auto", label: "Auto" },
-          { value: "dark", label: "Dark" },
-          { value: "original", label: "Original" },
+          { value: "auto", label: "Automatic" },
+          { value: "dark", label: "Always dark" },
+          { value: "original", label: "Original colours" },
         ]}
         onChange={prefs.setEmailHtmlTheme}
       />
       {emailHtmlSenderOverrides.length > 0 ? (
-        <SettingRow
-          label="HTML mail preferences by sender"
-          description="These choices override Auto for that sender."
+        <SettingGroup
+          label="Colours you chose for a sender"
+          description="These win over the choice above."
         >
-          <ul aria-label="HTML mail preferences by sender" className="w-full">
+          <SettingItems label="Colours you chose for a sender">
             {emailHtmlSenderOverrides.map(({ sender, theme }) => (
-              <li
+              <SettingItem
                 key={sender}
-                className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 pl-3"
-              >
-                <span className="min-w-0 truncate tabular-nums text-xs">
-                  {sender} · {theme === "dark" ? "Dark" : "Original"}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={`Reset HTML mail preference for ${sender}`}
-                  onClick={() => prefs.forgetEmailHtmlThemeForSender(sender)}
-                >
-                  <X />
-                </Button>
-              </li>
+                title={sender}
+                meta={theme === "dark" ? "Always dark" : "Original colours"}
+                actions={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Forget the colours for ${sender}`}
+                    onClick={() => prefs.forgetEmailHtmlThemeForSender(sender)}
+                  >
+                    <X />
+                  </Button>
+                }
+              />
             ))}
-          </ul>
-        </SettingRow>
+          </SettingItems>
+        </SettingGroup>
       ) : null}
       <SettingRow
         label="Always load images from"
-        description="Remote images are blocked until you allow them. Senders you always allow are listed here."
-      >
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {prefs.remoteImageSenders.length === 0
-            ? "none yet"
-            : `${prefs.remoteImageSenders.length} allowed`}
-        </span>
-      </SettingRow>
+        description={
+          prefs.remoteImageSenders.length === 0
+            ? "Images stay blocked, because they tell senders you opened their mail. Senders you choose to trust appear here."
+            : "Images from everyone else stay blocked until you ask for them."
+        }
+      />
       {prefs.remoteImageSenders.length > 0 ? (
-        <ul aria-label="Senders whose images always load">
+        <SettingItems label="Senders whose images always load">
           {prefs.remoteImageSenders.map((sender) => (
-            <li
+            <SettingItem
               key={sender}
-              className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 pl-3"
-            >
-              <span className="truncate tabular-nums text-xs">{sender}</span>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Stop loading images from ${sender}`}
-                onClick={() => prefs.forgetRemoteImagesFrom(sender)}
-              >
-                <X />
-              </Button>
-            </li>
+              title={sender}
+              actions={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Stop loading images from ${sender}`}
+                  onClick={() => prefs.forgetRemoteImagesFrom(sender)}
+                >
+                  <X />
+                </Button>
+              }
+            />
           ))}
-        </ul>
+        </SettingItems>
       ) : null}
     </div>
   );

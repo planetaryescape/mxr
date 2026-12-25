@@ -34,7 +34,7 @@ export function LiveLine({
         type="button"
         onClick={onStop}
         disabled={stopping}
-        className="type-meta inline-flex h-6 items-center gap-1 px-1.5 text-text-2 outline-none hover:text-text-1 focus-visible:text-text-1 disabled:opacity-50"
+        className="type-meta inline-flex h-6 items-center gap-1 px-1.5 text-text-2 pointer-coarse:h-11 outline-none hover:text-text-1 focus-visible:text-text-1 disabled:opacity-50"
       >
         <span aria-hidden="true">■</span> Stop
       </button>

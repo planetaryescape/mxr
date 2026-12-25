@@ -2,6 +2,9 @@ import { ArrowRight } from "lucide-react";
 
 import type { components } from "@/api/generated";
 import { Badge } from "@/components/ui/badge";
+import { formatTime } from "@/lib/format";
+
+import { SettingGroup } from "./settingsParts";
 
 export type LlmFeatureStatus = components["schemas"]["LlmFeatureStatusData"];
 export type LlmKeyStatus = components["schemas"]["LlmKeyStatusData"];
@@ -31,36 +34,34 @@ export function LlmRoutesPanel({
   if (rows.length === 0) return null;
 
   return (
-    <section className="space-y-3" aria-label="Models and routes">
-      <div>
-        <h3 className="text-sm font-semibold">Models and routes</h3>
-        <p className="mt-1 max-w-2xl text-2xs text-muted-foreground">
-          What each feature uses right now. A Claude model goes to Anthropic first and a GPT model
-          to OpenAI first, each then to OpenRouter when it is not working; mxr remembers which one
-          is failing and tries it again later. The assistant's model is also picked under its
-          message box.
-        </p>
-      </div>
-      <ul className="divide-y divide-border/60 border-y border-border/60">
+    <SettingGroup
+      label="What each feature uses"
+      description="A Claude model goes to Anthropic first and a GPT model to OpenAI first. Each then goes to OpenRouter if it is not working. You can also choose the assistant's model under its message box."
+    >
+      <ul className="mb-3 divide-y divide-rule-soft">
         {rows.map((feature) => (
           <li
             key={feature.feature}
-            className="grid gap-1 py-2 lg:grid-cols-[180px_200px_1fr] lg:items-center"
+            className="grid gap-x-4 gap-y-0.5 py-2 sm:grid-cols-[11rem_minmax(0,1fr)]"
           >
-            <span className="text-xs font-medium">{featureLabel(feature.feature)}</span>
-            <span className="font-mono text-2xs text-muted-foreground">{feature.model}</span>
-            <FeatureRoutes feature={feature} />
+            <span className="type-meta text-text-1">{featureLabel(feature.feature)}</span>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="break-all font-mono text-xs text-text-2">{feature.model}</span>
+              <FeatureRoutes feature={feature} />
+            </div>
           </li>
         ))}
       </ul>
       {anyRouted || keys?.some((key) => key.present) ? <KeyList keys={keys ?? []} /> : null}
-      <p className="text-2xs text-muted-foreground">
+      <p className="type-meta text-text-2">
         Keys are stored with the command line, not here:{" "}
-        <code className="font-mono">printf %s &quot;$KEY&quot; | mxr llm key set anthropic</code>{" "}
+        <code className="break-all font-mono">
+          printf %s &quot;$KEY&quot; | mxr llm key set anthropic
+        </code>{" "}
         (or <code className="font-mono">openai</code> or{" "}
         <code className="font-mono">openrouter</code>).
       </p>
-    </section>
+    </SettingGroup>
   );
 }
 
@@ -76,10 +77,10 @@ function endpointBadgeLabel(endpoint: LlmEndpointStatus, includeModel: boolean):
 
 function FeatureRoutes({ feature }: { feature: LlmFeatureStatus }) {
   if (!feature.enabled) {
-    return <span className="text-2xs text-muted-foreground">Off</span>;
+    return <span className="type-meta text-text-2">Off</span>;
   }
   const blocked = feature.blocked ? (
-    <span className="text-2xs text-warning">Blocked: {feature.blocked}</span>
+    <span className="type-meta text-warning">Blocked: {feature.blocked}</span>
   ) : null;
   const fallbackEndpoints = feature.fallback_endpoints ?? [];
   if (feature.endpoint) {
@@ -107,7 +108,7 @@ function FeatureRoutes({ feature }: { feature: LlmFeatureStatus }) {
           </span>
         ))}
         {feature.fallback_withheld ? (
-          <span className="text-2xs text-muted-foreground">{feature.fallback_withheld}</span>
+          <span className="type-meta text-text-2">{feature.fallback_withheld}</span>
         ) : null}
         {blocked}
       </div>
@@ -116,9 +117,7 @@ function FeatureRoutes({ feature }: { feature: LlmFeatureStatus }) {
   if (!feature.routed) {
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-2xs text-muted-foreground">
-          {feature.base_url ?? "mail host"}
-        </span>
+        <span className="font-mono type-meta text-text-2">{feature.base_url ?? "mail host"}</span>
         <Badge variant="outline">{feature.cloud ? "cloud" : "local"}</Badge>
         {blocked}
       </div>
@@ -150,7 +149,7 @@ function FeatureRoutes({ feature }: { feature: LlmFeatureStatus }) {
 
 function KeyList({ keys }: { keys: LlmKeyStatus[] }) {
   return (
-    <ul className="space-y-1 text-2xs text-muted-foreground" aria-label="Provider keys">
+    <ul className="mb-3 space-y-1 type-meta text-text-2" aria-label="Provider keys">
       {keys.map((key) => (
         <li key={key.provider}>
           <span className="font-medium text-foreground">{providerName(key.provider)}</span>
@@ -198,7 +197,7 @@ function clockTime(value: string | null | undefined): string {
   if (!value) return "soon";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "soon";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return formatTime(date);
 }
 
 function providerName(provider: string): string {

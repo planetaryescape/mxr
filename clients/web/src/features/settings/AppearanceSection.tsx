@@ -14,28 +14,28 @@ const HOMES: { value: HomeView; label: string }[] = [
 ];
 
 const THEMES: { value: Theme; label: string }[] = [
-  { value: "system", label: "Match the system" },
-  { value: "midnight", label: "Midnight (dark)" },
-  { value: "eclipse", label: "Eclipse (dark)" },
+  { value: "system", label: "Match my device" },
+  { value: "midnight", label: "Dark" },
+  { value: "eclipse", label: "Soft dark" },
   { value: "light", label: "Light" },
-  { value: "paper", label: "Paper (light)" },
+  { value: "paper", label: "Warm light" },
 ];
 
-export const DENSITIES: { value: Density; label: string }[] = [
+const DENSITIES: { value: Density; label: string }[] = [
   { value: "compact", label: "Compact" },
   { value: "regular", label: "Regular" },
   { value: "comfortable", label: "Comfortable" },
 ];
 
 const MOTION: { value: MotionPref; label: string }[] = [
-  { value: "system", label: "Match the system" },
+  { value: "system", label: "Match my device" },
   { value: "reduced", label: "Reduced" },
   { value: "full", label: "Full" },
 ];
 
 const CONTRAST: { value: ContrastPref; label: string }[] = [
-  { value: "system", label: "Match the system" },
-  { value: "standard", label: "Default" },
+  { value: "system", label: "Match my device" },
+  { value: "standard", label: "Normal" },
   { value: "increased", label: "Increased" },
 ];
 
@@ -54,35 +54,35 @@ export function AppearanceSection() {
     <div>
       <SelectSetting
         label="Home"
-        description="Where mxr opens. Now shows the few things that need you; the inbox shows what arrived, newest first."
+        description="Now shows the few things that need you. Inbox shows everything, newest first."
         value={home}
         options={HOMES}
         onChange={setHome}
       />
       <SelectSetting
         label="Theme"
-        description="Match the system follows your OS light or dark setting as it changes."
+        description="Match my device turns dark when your device does."
         value={theme}
         options={THEMES}
         onChange={setTheme}
       />
       <SelectSetting
-        label="Density"
-        description="Row height in mail lists."
+        label="Row height"
+        description="How much fits on screen in your lists."
         value={density}
         options={DENSITIES}
         onChange={setDensity}
       />
       <SelectSetting
         label="Motion"
-        description="Reduced keeps fades and drops movement. Match the system follows your OS setting."
+        description="Reduced keeps fades and removes movement."
         value={motion}
         options={MOTION}
         onChange={setMotion}
       />
       <SelectSetting
         label="Contrast"
-        description="Use your system preference, or choose stronger text and control borders."
+        description="Increased makes text and borders stronger."
         value={contrast}
         options={CONTRAST}
         onChange={setContrast}

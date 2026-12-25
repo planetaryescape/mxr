@@ -57,7 +57,7 @@ beyond the one action it names.
 |---|---|---|
 | Empty | Top-aligned in the content column: a heading for what isn't here, one line naming the next useful place ("Next: 3 in Todos"). A mode may use its 24px glyph; no other icon. | The action that fills the page, if there is one (Check for mail). |
 | Loading | The page's own `Row`s with placeholder bars, drawn only after 150 ms. | None. |
-| Error | A heading in plain words, a line saying what still works, and the raw error under Details. | Try again (a retry can help), Copy start command (mxr isn't running), Copy update command (protocol mismatch), Open token settings (this browser isn't recognised), Go to Inbox (a bad or unknown id). Never Try again for a lookup that can't succeed. |
+| Error | A heading in plain words, a line saying what still works, and the raw error under Details. | Try again (a retry can help), Copy start command (mxr isn't running), Copy update command (protocol mismatch), Reconnect this browser (this browser isn't recognised), Go to Inbox (a bad or unknown id). Never Try again for a lookup that can't succeed. |
 | Offline | Cached content stays. One strip above the page: "mxr isn't running. Showing mail as of 21:04." It takes its own row (D209). The sidebar keeps every item. | Copy start command (`mxr restart`). |
 
 `e2e/daemon-stopped.spec.ts` holds the offline state.

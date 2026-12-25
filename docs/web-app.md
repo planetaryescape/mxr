@@ -94,7 +94,7 @@ gateway is healthy.
    after two consecutive unopened WebSocket `1006` closes, so local use never
    asks for a token.
 3. Otherwise `#token=…` in the URL is stored and scrubbed from history, and
-   `/settings/token` offers a paste field. **Save and connect** checks the
+   `/settings/token` offers a field for the access key. **Save and connect** checks the
    candidate against the bridge before storing it, then opens Now on a fresh
    page. A rejected token, connection failure, or blocked browser storage stays
    on the form with its own error; an invalid candidate preserves the saved token.
@@ -334,7 +334,7 @@ its keystrokes to the dispatcher.
   help, a mail dialog or an overlay composer is open the dispatcher stands down.
 - Bindings follow the TUI's live handler (not its help text, which drifted).
   Deliberate differences carry a `tuiNote`, shown in help and the docs.
-- The palette, help (`?`), status hints, Settings → Keybindings and
+- The palette, help (`?`), status hints, Settings → Keyboard and
   `site/.../reference/keybindings.md` all read the registry. A unit test fails
   if the published table drifts; `UPDATE_KEY_DOCS=1 npm test` rewrites it.
 
@@ -521,17 +521,17 @@ and layout continuity are separate checks; use
   a `script-src 'none'` CSP. No `allow-scripts`, ever. `allow-same-origin` is
   there to size the frame and forward keystrokes to the app, since the frame
   runs no script of its own.
-- In Settings → Reader, set **HTML mail canvas** to Auto, Dark or Original. In a
-  light scheme, Auto shows the sanitized original. In a dark scheme, it adapts
-  simple mail and uses a paper canvas for designed mail. Dark uses a dark
-  canvas; Original keeps the sanitized sender colors on a light canvas. New or
-  missing preferences use Auto, while saved Dark and Original choices remain
-  unchanged.
+- In Settings → Reading, set **Designed mail in dark themes** to Automatic,
+  Always dark or Original colours. In a light scheme, Automatic shows the
+  sanitized original. In a dark scheme, it adapts simple mail and uses a paper
+  canvas for designed mail. Always dark uses a dark canvas. Original colours
+  keeps the sanitized sender colors on a light canvas. New or missing
+  preferences use Automatic. Saved choices remain unchanged.
 - Use **Appearance** above a formatted message to choose Auto, Dark or Original
   for that message. **Use sender/default** clears the message choice and returns
   to the sender preference or global setting. To keep Dark or Original for a
   sender, choose **Always use Dark** or **Always show Original**. Reset that
-  sender in the same menu or under Settings → Reader → HTML mail preferences by
+  sender in the same menu or under Settings → Reading → Colours you chose for a
   sender. These preferences live in browser UI prefs, not daemon state.
 - Remote images are blocked by default; `M` loads them for the thread and
   "Always from <sender>" remembers the sender in UI prefs.

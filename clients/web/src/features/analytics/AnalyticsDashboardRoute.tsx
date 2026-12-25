@@ -16,15 +16,8 @@ import { WrappedDashboard } from "./WrappedDashboard";
 import { Page, PageTabs } from "@/components/Page";
 import { PageEmpty } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-
-const PARENT = { to: "/analytics", label: "Analytics" };
+import { FilterSelect } from "@/components/FilterSelect";
+import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 
 type DashboardId =
   | "storage"
@@ -43,50 +36,55 @@ const DASHBOARDS: { id: DashboardId; label: string; description: string; ranged:
     description: "What takes up space, and who sent it.",
     ranged: true,
   },
-  { id: "stale", label: "Stale", description: "Conversations waiting on a reply.", ranged: true },
+  {
+    id: "stale",
+    label: "Waiting",
+    description: "Conversations that nobody has answered.",
+    ranged: true,
+  },
   {
     id: "contacts",
-    label: "Contacts",
-    description: "Lopsided and fading relationships.",
+    label: "People",
+    description: "Who you answer, and who has gone quiet.",
     ranged: false,
   },
   {
     id: "cadence",
-    label: "Cadence",
-    description: "Watched contacts who have gone quiet.",
+    label: "Keep in touch",
+    description: "People you want to hear from, and who is late.",
     ranged: false,
   },
   {
     id: "response-time",
-    label: "Response time",
-    description: "How fast replies come and go.",
+    label: "Reply times",
+    description: "How long you and other people take to answer.",
     ranged: true,
   },
   {
     id: "subscriptions",
-    label: "Subscriptions",
-    description: "Newsletters and how much you read them.",
+    label: "Newsletters",
+    description: "What you subscribe to, and how much of it you open.",
     ranged: false,
   },
   {
     id: "search-groups",
-    label: "Search groups",
-    description: "Any search, counted by sender, list or category.",
+    label: "Group a search",
+    description: "Search your mail and count the results.",
     ranged: false,
   },
   {
     id: "wrapped",
-    label: "Wrapped",
-    description: "Your mail over a period, in one page.",
+    label: "Review",
+    description: "Your mail over a period, on one page.",
     ranged: true,
   },
 ];
 
-const RANGES: { id: AnalyticsRange; label: string }[] = [
-  { id: "7d", label: "7 days" },
-  { id: "30d", label: "30 days" },
-  { id: "90d", label: "90 days" },
-  { id: "1y", label: "1 year" },
+const RANGES: readonly (readonly [AnalyticsRange, string])[] = [
+  ["7d", "Last 7 days"],
+  ["30d", "Last 30 days"],
+  ["90d", "Last 90 days"],
+  ["1y", "Last year"],
 ];
 
 export function AnalyticsDashboardRoute() {
@@ -95,62 +93,60 @@ export function AnalyticsDashboardRoute() {
   const [range, setRange] = useState<AnalyticsRange>("90d");
   const rebuild = useMutation({
     mutationFn: rebuildAnalytics,
-    onSuccess: () => toast.success("Analytics rebuild queued"),
-    onError: (error) => toast.error("Rebuild failed", { description: error.message }),
+    onSuccess: () => toast.success("Counting your mail again"),
+    onError: (error) => toast.error("Couldn't count your mail", { description: error.message }),
   });
+  const singlePane = useMediaQuery(SINGLE_PANE_QUERY);
+  const open = (id: DashboardId) =>
+    void navigate({ to: "/analytics/$dashboard", params: { dashboard: id } });
   const current = DASHBOARDS.find((item) => item.id === dashboard);
 
   return (
     <Page
-      parent={PARENT}
-      title={current?.label ?? "Analytics"}
+      title="Analytics"
       description={current?.description}
-      width="full"
       toolbar={
-        current?.ranged ? (
-          <Select value={range} onValueChange={(value) => setRange(value as AnalyticsRange)}>
-            <SelectTrigger className="h-8 w-28 text-xs" aria-label="Time range">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {RANGES.map((item) => (
-                <SelectItem key={item.id} value={item.id} className="text-xs">
-                  {item.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        singlePane || current?.ranged ? (
+          <>
+            {singlePane ? (
+              <FilterSelect
+                label="View"
+                value={current?.id ?? "storage"}
+                options={DASHBOARDS.map(({ id, label }) => [id, label] as const)}
+                onChange={open}
+              />
+            ) : null}
+            {current?.ranged ? (
+              <FilterSelect label="Period" value={range} options={RANGES} onChange={setRange} />
+            ) : null}
+          </>
         ) : undefined
       }
       overflow={[
         {
-          label: "Rebuild",
+          label: "Count my mail again",
           icon: RefreshCw,
           onSelect: () => rebuild.mutate(),
           disabled: rebuild.isPending,
         },
       ]}
       tabs={
-        <PageTabs
-          label="Analytics dashboards"
-          value={(current?.id ?? "") as DashboardId}
-          tabs={DASHBOARDS.map(({ id, label }) => ({ id, label }))}
-          onChange={(id) =>
-            void navigate({ to: "/analytics/$dashboard", params: { dashboard: id } })
-          }
-        />
+        singlePane ? undefined : (
+          <PageTabs
+            label="Analytics views"
+            value={(current?.id ?? "") as DashboardId}
+            tabs={DASHBOARDS.map(({ id, label }) => ({ id, label }))}
+            onChange={open}
+          />
+        )
       }
     >
-      <div className="mx-auto max-w-[84rem]">
-        <Dashboard
-          dashboard={current?.id}
-          requested={dashboard}
-          range={range}
-          onOpenStorage={() =>
-            void navigate({ to: "/analytics/$dashboard", params: { dashboard: "storage" } })
-          }
-        />
-      </div>
+      <Dashboard
+        dashboard={current?.id}
+        requested={dashboard}
+        range={range}
+        onOpenStorage={() => open("storage")}
+      />
     </Page>
   );
 }
@@ -186,8 +182,8 @@ function Dashboard({
     case undefined:
       return (
         <PageEmpty
-          title="No such dashboard"
-          body={`"${requested}" is not an analytics view. Pick one of the tabs above.`}
+          title="No such view"
+          body={`"${requested}" isn't one of the views here.`}
           action={
             <Button variant="outline" size="sm" onClick={onOpenStorage}>
               Open Storage

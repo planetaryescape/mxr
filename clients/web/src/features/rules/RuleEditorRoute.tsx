@@ -14,10 +14,20 @@ import {
   previewCategories,
   hasCategoryActions,
   ruleActionParts,
-  chooseCategoryAction,
   type RuleForm,
 } from "./api";
+import {
+  describeRecordedActions,
+  describeRuleAction,
+  readRuleAction,
+  RULE_CHOICES,
+  writeRuleAction,
+  writeRuleCategory,
+  type RuleChoice,
+} from "./describeRule";
 import { mailActions, runMailActions } from "./ruleActions";
+import { Details } from "@/components/Details";
+import { FilterSelect } from "@/components/FilterSelect";
 import { Page, PageSection } from "@/components/Page";
 import {
   PageEmpty,
@@ -39,7 +49,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { UNDO_WINDOW_MS, undoDeadline } from "@/features/mail-actions/mailUndo";
 import { fetchCategories, shellKey, undoMutation } from "@/features/mailbox/api";
@@ -51,6 +60,9 @@ import { useHeldPending } from "@/hooks/useDelayedPending";
 
 const PARENT = { to: "/rules", label: "Rules" };
 
+const NO_CATEGORY = "none";
+const ALL_ACCOUNTS = "all";
+
 const emptyRule: RuleForm = {
   name: "",
   condition: "",
@@ -58,23 +70,6 @@ const emptyRule: RuleForm = {
   priority: 100,
   enabled: true,
 };
-
-const SORTING_PRESETS: Record<string, string> = {
-  "treatment:messages": `Sort into ${MODE_NAMES.messages}`,
-  "treatment:updates": `Sort into ${MODE_NAMES.updates}`,
-  "treatment:reading": `Sort into ${MODE_NAMES.reading}`,
-};
-
-const ACTION_PRESETS = [
-  ...Object.keys(SORTING_PRESETS),
-  "archive",
-  "mark-read,archive",
-  "label:Receipts",
-  "move:Archive",
-  "star",
-  "trash",
-  "spam",
-];
 
 interface PreviewMatch {
   message_id: string;
@@ -109,7 +104,7 @@ export function RuleEditorRoute() {
     return (
       <Page title="Rule" parent={PARENT}>
         <PageError
-          title="Rule unavailable"
+          title="Couldn't load this rule"
           error={formQuery.error}
           onRetry={() => void formQuery.refetch()}
         />
@@ -185,7 +180,7 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
       if (isNew || submitted.name !== id)
         await navigate({ to: "/rules/$id", params: { id: submitted.name } });
     },
-    onError: (error) => toast.error("Save failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't save the rule", { description: error.message }),
   });
   const remove = useMutation({
     mutationFn: () => deleteRule(id),
@@ -194,7 +189,7 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
       void qc.invalidateQueries({ queryKey: ["rules"] });
       await navigate({ to: "/rules" });
     },
-    onError: (error) => toast.error("Delete failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't delete the rule", { description: error.message }),
   });
 
   const shownPreview = isSorting ? sortingPreview : preview;
@@ -207,8 +202,8 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
   const applySorting = useMutation({
     mutationFn: async () => {
       const token = sortingPreview.data?.token;
-      if (sortingDraftPending) throw new Error("Wait for the current draft preview");
-      if (!token) throw new Error("Preview this sorting rule first");
+      if (sortingDraftPending) throw new Error("Wait for the list to finish updating");
+      if (!token) throw new Error("Wait for the list of messages first");
       return isCategory
         ? previewCategories(form, token, deletePreview)
         : previewTreatment(form, token);
@@ -218,8 +213,8 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
       toast.success(
         isCategory
           ? deletePreview
-            ? "Deleted rule and reconciled categories"
-            : "Saved rule and reconciled categories"
+            ? "Deleted the rule and updated its categories"
+            : "Saved the rule and updated its categories"
           : `Sorted ${plural(response.result.matches.length, "message")}`,
       );
       void qc.invalidateQueries({ queryKey: ["rules"] });
@@ -233,15 +228,15 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
       if (response.rule_id) await navigate({ to: "/rules/$id", params: { id: response.rule_id } });
     },
     onError: (error) =>
-      toast.error(isCategory ? "Category rule failed" : "Sorting failed", {
+      toast.error(isCategory ? "Couldn't update the categories" : "Couldn't sort these messages", {
         description: error.message,
       }),
   });
   const applyNow = useMutation({
     mutationFn: async () => {
-      if (!parsedActions) throw new Error("This action cannot be applied from the web yet");
+      if (!parsedActions) throw new Error("This rule can only run on new mail");
       const ids = matches.map((match) => match.message_id);
-      if (ids.length === 0) throw new Error("The preview has no messages to apply this rule to");
+      if (ids.length === 0) throw new Error("No messages match this rule");
       return runMailActions(parsedActions, ids);
     },
     onSuccess: (response) => {
@@ -257,19 +252,19 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
               onClick: () => {
                 undoMutation(mutationId, expiresAt)
                   .then(() => {
-                    toast.success("Rule application undone");
+                    toast.success("Undone");
                     void qc.invalidateQueries({ queryKey: ["mailbox"] });
                     void qc.invalidateQueries({ queryKey: shellKey });
                   })
                   .catch((error: Error) =>
-                    toast.error("Undo failed", { description: error.message }),
+                    toast.error("Couldn't undo", { description: error.message }),
                   );
               },
             }
           : undefined,
       });
     },
-    onError: (error) => toast.error("Apply failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't apply the rule", { description: error.message }),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["mailbox"] });
       void qc.invalidateQueries({ queryKey: shellKey });
@@ -278,10 +273,26 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
     },
   });
 
+  const categoryName = (categoryId: string) =>
+    categories.data?.find((category) => category.id === categoryId)?.name;
+  const ruleText = describeRuleAction(form.action, categoryName);
+  const chosen = readRuleAction(form.action);
+  const choices: readonly (readonly [RuleChoice, string])[] = [
+    ...(chosen.choice === "none"
+      ? [["none", chosen.categoryId ? "Nothing else" : "Choose what happens"] as const]
+      : []),
+    ...(chosen.choice === "other"
+      ? [["other", ruleText || "Written out in Details"] as const]
+      : []),
+    ...RULE_CHOICES,
+  ];
+  const missingName = (chosen.choice === "label" || chosen.choice === "move") && !chosen.name;
+
   const canSave = Boolean(
     form.name.trim() &&
     form.condition.trim() &&
     form.action.trim() &&
+    !missingName &&
     (!isSorting || isCategory || form.account_id),
   );
 
@@ -289,7 +300,7 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
     <Page
       parent={PARENT}
       title={isNew ? "New rule" : saved.name}
-      description="Preview what a rule matches before you save or apply it."
+      description="See which messages a rule changes before you save it."
       overflow={
         isNew
           ? []
@@ -325,7 +336,7 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
             <AlertDialogTitle>Delete {saved?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               {isCategory
-                ? "Preview removal of this rule’s category sources. Manual choices and other rules remain."
+                ? "You will see which messages leave its categories before anything changes."
                 : "The rule stops running. Mail it already changed stays as it is."}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -346,32 +357,11 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
         </AlertDialogContent>
       </AlertDialog>
       <div className="grid gap-x-10 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-        <PageSection title="Definition">
+        <PageSection title="Rule">
           <fieldset
             className="space-y-4"
             disabled={save.isPending || applySorting.isPending || applyNow.isPending}
           >
-            <Field
-              label="Account"
-              htmlFor="rule-account"
-              hint="Sorting requires one account. All actions in this rule use this scope."
-            >
-              <select
-                id="rule-account"
-                className="h-8 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                value={form.account_id ?? ""}
-                onChange={(event) => setForm({ ...form, account_id: event.target.value || null })}
-              >
-                <option value="" disabled={!isCategory && Boolean(saved?.account_id)}>
-                  All accounts
-                </option>
-                {accounts.data?.accounts.map((account) => (
-                  <option key={account.account_id} value={account.account_id}>
-                    {account.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
             <Field label="Name" htmlFor="rule-name">
               <Input
                 id="rule-name"
@@ -379,7 +369,7 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
                 value={form.name}
                 onChange={(event) => setForm({ ...form, name: event.target.value })}
                 placeholder="Archive newsletters"
-                className="h-8 text-sm"
+                className="text-sm"
               />
             </Field>
             <Field
@@ -387,8 +377,8 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
               htmlFor="rule-condition"
               hint={
                 !isCategory && isSorting
-                  ? "Header conditions, e.g. from:news@example.com subject:weekly. Body and link-density conditions are unsupported."
-                  : "Search syntax, e.g. from:news@example.com older_than:7d"
+                  ? "Use a sender, a recipient or a subject, for example from:news@example.com or subject:weekly."
+                  : "Write it as a search, for example from:news@example.com or subject:invoice."
               }
             >
               <Input
@@ -396,180 +386,246 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
                 value={form.condition}
                 onChange={(event) => setForm({ ...form, condition: event.target.value })}
                 placeholder="from:news@example.com"
-                className="h-8 font-mono text-xs"
+                className="text-sm"
               />
             </Field>
-            <Field label="Local category" htmlFor="rule-category">
-              <select
-                id="rule-category"
-                className="h-8 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                value=""
-                onChange={(event) => {
-                  if (event.target.value)
+            <Choice label="Do this">
+              <FilterSelect
+                label="Do this"
+                value={chosen.choice}
+                onChange={(choice) =>
+                  setForm({ ...form, action: writeRuleAction(form.action, choice, chosen.name) })
+                }
+                options={choices}
+                className="w-full"
+              />
+            </Choice>
+            {chosen.choice === "label" || chosen.choice === "move" ? (
+              <Field label={chosen.choice === "label" ? "Label" : "Folder"} htmlFor="rule-label">
+                <Input
+                  id="rule-label"
+                  value={chosen.name}
+                  onChange={(event) =>
                     setForm({
                       ...form,
-                      action: chooseCategoryAction(form.action, event.target.value),
-                    });
-                }}
-              >
-                <option value="">Choose a category action</option>
-                {categories.data?.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field
-              label="Do"
-              htmlFor="rule-action"
-              hint="Use add-category:ID or remove-category:ID for local categories. Lower priority numbers win category conflicts."
+                      action: writeRuleAction(form.action, chosen.choice, event.target.value),
+                    })
+                  }
+                  placeholder={chosen.choice === "label" ? "Receipts" : "Projects"}
+                  className="text-sm"
+                />
+              </Field>
+            ) : null}
+            {(categories.data?.length ?? 0) > 0 ? (
+              <Choice label="Also put it in a category">
+                <FilterSelect
+                  label="Also put it in a category"
+                  value={chosen.categoryId ?? NO_CATEGORY}
+                  onChange={(value) =>
+                    setForm({
+                      ...form,
+                      action: writeRuleCategory(form.action, value === NO_CATEGORY ? null : value),
+                    })
+                  }
+                  options={[
+                    [NO_CATEGORY, "No category"],
+                    ...(categories.data ?? []).map(
+                      (category) => [category.id, category.name] as const,
+                    ),
+                  ]}
+                  className="w-full"
+                />
+              </Choice>
+            ) : null}
+            <Choice
+              label="Account"
+              hint={
+                isSorting && !isCategory && !form.account_id
+                  ? "Choose one account to sort its mail."
+                  : undefined
+              }
             >
-              <Input
-                id="rule-action"
-                value={form.action}
-                onChange={(event) => setForm({ ...form, action: event.target.value })}
-                placeholder="mark-read,archive"
-                className="h-8 font-mono text-xs"
+              <FilterSelect
+                label="Account"
+                value={form.account_id ?? ALL_ACCOUNTS}
+                onChange={(value) =>
+                  setForm({ ...form, account_id: value === ALL_ACCOUNTS ? null : value })
+                }
+                options={[
+                  ...(isCategory || !saved?.account_id
+                    ? [[ALL_ACCOUNTS, "All accounts"] as const]
+                    : []),
+                  ...(accounts.data?.accounts ?? []).map(
+                    (account) => [account.account_id, account.name] as const,
+                  ),
+                ]}
+                className="w-full"
               />
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {ACTION_PRESETS.map((action) => (
-                  <Button
-                    key={action}
-                    type="button"
-                    variant={form.action === action ? "secondary" : "outline"}
-                    size="xs"
-                    className="font-mono"
-                    onClick={() => setForm({ ...form, action })}
-                  >
-                    {SORTING_PRESETS[action] ?? action}
-                  </Button>
-                ))}
-              </div>
-            </Field>
-            <Field label="Priority" htmlFor="rule-priority" hint="Lower runs first.">
-              <Input
-                id="rule-priority"
-                type="number"
-                value={form.priority}
-                onChange={(event) => setForm({ ...form, priority: Number(event.target.value) })}
-                className="h-8 w-24 text-xs"
-              />
-            </Field>
-            <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-3">
-              <Label htmlFor="rule-enabled" className="text-sm font-normal">
-                Run during sync
-              </Label>
+            </Choice>
+            <div className="flex min-h-11 items-center justify-between gap-4">
+              <label htmlFor="rule-enabled" className="type-body text-text-1">
+                Run on new mail
+              </label>
               <Switch
                 id="rule-enabled"
                 checked={form.enabled}
                 onCheckedChange={(enabled) => setForm({ ...form, enabled })}
               />
             </div>
+            <Details>
+              <div className="space-y-4">
+                <Field
+                  label="Action, written out"
+                  htmlFor="rule-action"
+                  hint="Separate steps with a comma, for example mark-read,label:Receipts,archive."
+                >
+                  <Input
+                    id="rule-action"
+                    value={form.action}
+                    onChange={(event) => setForm({ ...form, action: event.target.value })}
+                    placeholder="mark-read,archive"
+                    className="text-sm"
+                  />
+                </Field>
+                <Field
+                  label="Order"
+                  htmlFor="rule-priority"
+                  hint="Rules with a lower number run first."
+                >
+                  <Input
+                    id="rule-priority"
+                    type="number"
+                    value={form.priority}
+                    onChange={(event) => setForm({ ...form, priority: Number(event.target.value) })}
+                    className="w-24 text-sm"
+                  />
+                </Field>
+              </div>
+            </Details>
           </fieldset>
         </PageSection>
         <div className="min-w-0">
           <PageSection
-            title="Dry run"
+            title="Messages this rule changes"
             description={
               condition.length === 0
                 ? undefined
                 : isSorting
-                  ? "See where matching mail will go. Your manual choices are preserved."
-                  : usesSavedRule
-                    ? "The daemon's dry run of the saved rule."
-                    : "Messages matching the unsaved condition. Save to run the daemon's dry run."
+                  ? "Messages you sorted yourself stay where you put them."
+                  : "Nothing changes until you apply the rule."
             }
             actions={
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setApplyConfirmOpen(true)}
-                disabled={
-                  (isSorting
-                    ? !sortingPreview.data?.token ||
-                      sortingPreview.isFetching ||
-                      sortingDraftPending
-                    : !parsedActions) ||
-                  (!isCategory && matches.length === 0) ||
-                  applyNow.isPending ||
-                  applySorting.isPending ||
-                  save.isPending
-                }
-              >
-                <Play className="size-3" />
-                Apply to {plural(messageCount, "message")}
-              </Button>
+              isCategory || matches.length > 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setApplyConfirmOpen(true)}
+                  disabled={
+                    (isSorting
+                      ? !sortingPreview.data?.token ||
+                        sortingPreview.isFetching ||
+                        sortingDraftPending
+                      : !parsedActions) ||
+                    (!isCategory && matches.length === 0) ||
+                    applyNow.isPending ||
+                    applySorting.isPending ||
+                    save.isPending
+                  }
+                >
+                  <Play className="size-3" />
+                  Apply to {plural(messageCount, "message")}
+                </Button>
+              ) : undefined
             }
           >
-            {isSorting && sortingPreview.data ? (
+            {isSorting && sortingPreview.data && !sortingPreview.data.result.complete ? (
               <PageNote>
-                {sortingPreview.data.result.complete
-                  ? "Complete selection."
-                  : `Sample of the newest ${sortingPreview.data.result.scan_limit} messages; older mail is excluded.`}
-                {` ${sortingPreview.data.result.notice}`}
+                {`Only the newest ${sortingPreview.data.result.scan_limit.toLocaleString()} messages were checked.`}
               </PageNote>
             ) : null}
             {!isSorting && !parsedActions && form.action.trim() ? (
               <PageNote>
-                Apply now supports archive, trash, spam, star, read, unread, label:Name,
-                unlabel:Name and move:Name. The daemon still runs other actions during sync.
+                This rule runs on new mail only. You can&apos;t apply it from here.
               </PageNote>
             ) : null}
             {condition.length === 0 ? (
               <PageEmpty
-                title="Nothing to preview"
-                body="Write a condition to see which messages this rule would change."
+                title="No messages yet"
+                body="Say which messages the rule is for, and they appear here."
               />
             ) : shownPreview.isPending || shownPreviewHeld ? (
-              <PageSkeleton rows={5} label="Running dry run" />
+              <PageSkeleton rows={5} label="Finding messages" />
             ) : shownPreview.isError ? (
               <PageError
-                title="Dry run failed"
+                title="Couldn't find the messages"
                 error={shownPreview.error}
                 onRetry={() => void shownPreview.refetch()}
               />
             ) : matches.length === 0 ? (
-              <PageEmpty title="No matches" body="This rule would not change any message now." />
+              <PageEmpty
+                title="No messages match"
+                body="The rule would change nothing you have now. It can still act on new mail."
+              />
             ) : (
               <>
-                <p className="mb-2 font-mono text-2xs text-muted-foreground">
-                  {plural(messageCount, "message")} would get: {form.action || "no action"}
-                </p>
-                <RuledList label="Dry run matches">
+                {ruleText ? (
+                  <p className="type-body mb-2 text-text-2">
+                    {ruleText}: {plural(messageCount, "message")}.
+                  </p>
+                ) : null}
+                <RuledList label="Matching messages">
                   {(isSorting ? matches : matches.slice(0, 50)).map((match) => (
                     <RuledRow
                       key={`${match.message_id}-${match.category_id ?? "sorting"}`}
-                      title={`${match.category_name ? `${match.category_name}: ` : ""}${match.subject.trim() || "(no subject)"}`}
-                      meta={`${match.from}${match.after ? ` · ${match.before} → ${match.after} · ${match.reason}${match.blocked ? " · personal choice preserved" : ""}` : ""}`}
+                      title={match.subject.trim() || "(no subject)"}
+                      meta={[match.from, describeMove(match)].filter(Boolean).join(" · ")}
                     />
                   ))}
                 </RuledList>
               </>
             )}
+            {isSorting && sortingPreview.data ? (
+              <Details className="mt-3">
+                <div className="type-meta max-w-[65ch] space-y-2 text-text-2">
+                  <p>{sortingPreview.data.result.notice}</p>
+                  {matches.map((match) =>
+                    match.reason ? (
+                      <p key={`${match.message_id}-${match.category_id ?? "sorting"}`}>
+                        {match.subject.trim() || "(no subject)"}: {match.reason}
+                      </p>
+                    ) : null,
+                  )}
+                </div>
+              </Details>
+            ) : null}
           </PageSection>
           {!isNew ? (
-            <PageSection title="History" description="Recent runs of this rule.">
+            <PageSection title="History" description="What this rule did lately.">
               {history.isPending || historyHeld ? (
                 <PageSkeleton rows={3} label="Loading history" />
               ) : history.isError ? (
                 <PageError
-                  title="History unavailable"
+                  title="Couldn't load the history"
                   error={history.error}
                   onRetry={() => void history.refetch()}
                 />
               ) : history.data.entries.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No action history recorded.</p>
+                <p className="type-body text-text-2">
+                  This rule has not run yet. Each time it changes a message, it is listed here.
+                </p>
               ) : (
                 <RuledList label="Rule history">
-                  {history.data.entries.map((entry) => (
+                  {groupRuns(history.data.entries).map(({ entry, count }) => (
                     <RuledRow
                       key={`${entry.timestamp}-${entry.message_id}`}
-                      title={entry.actions_applied.join(", ") || "no actions"}
-                      meta={`message ${entry.message_id.slice(0, 8)}${entry.error ? ` · ${entry.error}` : ""}`}
+                      title={
+                        describeRecordedActions(entry.actions_applied, categoryName) ||
+                        "Changed nothing"
+                      }
+                      meta={entry.error ?? plural(count, "message")}
                       aside={
-                        <span className={entry.success ? undefined : "text-destructive"}>
-                          {entry.success ? formatRelative(entry.timestamp) : "failed"}
+                        <span className={entry.success ? undefined : "text-danger"}>
+                          {entry.success ? formatRelative(entry.timestamp) : "Failed"}
                         </span>
                       }
                     />
@@ -585,23 +641,13 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Apply to {plural(messageCount, "message")}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {isSorting ? (
-                isCategory ? (
-                  deletePreview ? (
-                    "Deletes the rule and removes only its category sources from the unchanged preview."
-                  ) : (
-                    "Saves the rule and reconciles its category sources for the unchanged complete selection. Manual choices win."
-                  )
-                ) : (
-                  "Saves this rule and applies only its sorting treatment to the unchanged preview. Personal choices are preserved."
-                )
-              ) : (
-                <>
-                  Runs <span className="font-mono">{form.action}</span> on exactly the messages in
-                  the dry run, through the same path as mailbox bulk actions. You can undo from the
-                  toast.
-                </>
-              )}
+              {isSorting
+                ? isCategory
+                  ? deletePreview
+                    ? "Deletes the rule and takes these messages out of its categories."
+                    : "Saves the rule and updates the categories of the messages listed. Categories you chose yourself stay."
+                  : "Saves the rule and sorts the messages listed. Messages you sorted yourself stay where they are."
+                : `${ruleText}. This changes only the messages listed, and you can undo it.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -639,6 +685,47 @@ function useDebounced<T>(value: T, ms: number): T {
   return debounced;
 }
 
+function describeMove(match: PreviewMatch): string | null {
+  if (!match.after) return null;
+  if (match.blocked) return "stays, you chose this yourself";
+  if (match.category_name)
+    return match.after === "Assigned"
+      ? `goes in ${match.category_name}`
+      : `leaves ${match.category_name}`;
+  const to = Object.entries(MODE_NAMES).find(([mode]) => mode === match.after)?.[1] ?? match.after;
+  return match.before === match.after ? `already in ${to}` : `moves to ${to}`;
+}
+
+type RuleRun = Awaited<ReturnType<typeof fetchRuleHistory>>["entries"][number];
+
+function groupRuns(entries: readonly RuleRun[]): { entry: RuleRun; count: number }[] {
+  const runs = new Map<string, { entry: RuleRun; count: number }>();
+  for (const entry of entries) {
+    const key = JSON.stringify([
+      formatRelative(entry.timestamp),
+      entry.actions_applied,
+      entry.success,
+      entry.error,
+    ]);
+    const run = runs.get(key);
+    if (run) run.count += 1;
+    else runs.set(key, { entry, count: 1 });
+  }
+  return [...runs.values()];
+}
+
+function Choice({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <p aria-hidden className="type-body text-text-1">
+        {label}
+      </p>
+      {children}
+      {hint ? <p className="type-meta text-text-2">{hint}</p> : null}
+    </div>
+  );
+}
+
 function Field({
   label,
   htmlFor,
@@ -651,12 +738,12 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1">
-      <Label htmlFor={htmlFor} className="text-xs">
+    <div className="space-y-1.5">
+      <label htmlFor={htmlFor} className="type-body block text-text-1">
         {label}
-      </Label>
+      </label>
       {children}
-      {hint ? <p className="text-2xs text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="type-meta text-text-2">{hint}</p> : null}
     </div>
   );
 }

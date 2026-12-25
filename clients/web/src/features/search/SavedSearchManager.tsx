@@ -57,7 +57,7 @@ export function SavedSearchManager({
 
   if (searches.length === 0) {
     return (
-      <p className="px-4 py-6 text-sm text-muted-foreground">
+      <p className="px-4 py-6 type-body text-text-2">
         No saved searches yet. Run a search and press Save to keep it in the sidebar.
       </p>
     );
@@ -65,7 +65,7 @@ export function SavedSearchManager({
 
   return (
     <>
-      <ul className="divide-y divide-border/70">
+      <ul className="divide-y divide-rule-soft">
         {searches.map((search, index) => {
           const pinned = (search.position ?? 0) < 0;
           return editing === search.id ? (
@@ -81,7 +81,7 @@ export function SavedSearchManager({
             </li>
           ) : (
             <li key={search.id} className="group flex items-center gap-3 px-4 py-2.5">
-              <span className="w-8 shrink-0 text-xs tabular-nums text-muted-foreground">
+              <span className="type-meta w-8 shrink-0 text-text-2 pointer-coarse:hidden">
                 {index < 9 ? `g ${index + 1}` : ""}
               </span>
               <button
@@ -89,12 +89,10 @@ export function SavedSearchManager({
                 onClick={() => onRun(search)}
                 className="min-w-0 flex-1 text-left"
               >
-                <span className="block truncate text-sm font-medium">{search.name}</span>
-                <span className="block truncate text-xs tabular-nums text-muted-foreground">
-                  {search.query}
-                </span>
+                <span className="block truncate type-body text-text-1">{search.name}</span>
+                <span className="block truncate type-meta text-text-2">{search.query}</span>
               </button>
-              <span className="flex items-center gap-1 opacity-60 group-hover:opacity-100">
+              <span className="flex items-center gap-1 text-text-2">
                 <input
                   type="color"
                   aria-label={`Colour for ${search.name}`}
@@ -129,7 +127,7 @@ export function SavedSearchManager({
                   aria-label={`Delete ${search.name}`}
                   onClick={() => setDeleting(search)}
                 >
-                  <Trash2 className="size-3.5 text-destructive" />
+                  <Trash2 className="size-3.5" />
                 </Button>
               </span>
             </li>
@@ -200,13 +198,13 @@ function EditSavedSearch({
         aria-label="Name"
         value={name}
         onChange={(event) => setName(event.target.value)}
-        className="h-8"
+        className="h-8 text-sm"
       />
       <Input
-        aria-label="Query"
+        aria-label="Search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        className="h-8 tabular-nums text-xs"
+        className="h-8 text-sm"
       />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>

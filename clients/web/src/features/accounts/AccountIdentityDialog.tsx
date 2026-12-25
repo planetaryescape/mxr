@@ -99,7 +99,7 @@ function IdentityForm({
         }}
       >
         <fieldset className="grid gap-2">
-          <legend className="text-xs text-muted-foreground">Colour</legend>
+          <legend className="type-meta text-text-2">Colour</legend>
           <div role="radiogroup" aria-label="Account colour" className="flex flex-wrap gap-2">
             {ACCOUNT_SLOTS.map((slot) => (
               <button
@@ -119,7 +119,7 @@ function IdentityForm({
             ))}
           </div>
           {sharing.length > 0 ? (
-            <p className="text-2xs text-muted-foreground">
+            <p className="type-meta text-text-2">
               {color} is also used by {sharing.join(", ")}. The tag tells them apart.
             </p>
           ) : null}
@@ -137,15 +137,12 @@ function IdentityForm({
             onChange={(event) => setTag(event.target.value.toUpperCase())}
             className="w-24 tabular-nums"
           />
-          <p
-            id={`identity-tag-help-${account.account_id}`}
-            className="text-2xs text-muted-foreground"
-          >
+          <p id={`identity-tag-help-${account.account_id}`} className="type-meta text-text-2">
             One to three letters or digits.
           </p>
         </div>
         {refusal ? (
-          <p role="alert" className="text-xs text-destructive">
+          <p role="alert" className="type-meta text-destructive">
             {refusal}
           </p>
         ) : null}

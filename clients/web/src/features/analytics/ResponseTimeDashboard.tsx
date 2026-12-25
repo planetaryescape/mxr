@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { fetchResponseTime, rangeDays, type AnalyticsRange, type ResponseDirection } from "./api";
-import { BarList, Segmented, formatDuration } from "./analyticsParts";
+import { BarList, Segmented, formatDuration, NO_FIGURE } from "./analyticsParts";
 import { PageSection } from "@/components/Page";
 import { FactList, PageEmpty, PageError, PageNote, PageSkeleton } from "@/components/PageParts";
 import { plural } from "@/lib/format";
@@ -10,8 +10,8 @@ import { SectionHeading } from "@/components/SectionHeading";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
 const DIRECTIONS: { id: ResponseDirection; label: string }[] = [
-  { id: "they_replied", label: "Their replies" },
-  { id: "i_replied", label: "My replies" },
+  { id: "they_replied", label: "Theirs" },
+  { id: "i_replied", label: "Mine" },
 ];
 
 const OPEN_ENDED = 4_294_967_295;
@@ -33,53 +33,52 @@ export function ResponseTimeDashboard({ range }: { range: AnalyticsRange }) {
 
   return (
     <PageSection
-      title="Response time"
+      title={direction === "they_replied" ? "Their replies" : "Your replies"}
       actions={
         <Segmented
           value={direction}
           options={DIRECTIONS}
           onChange={setDirection}
-          label="Reply direction"
+          label="Whose replies"
         />
       }
     >
       <PageNote>
         {direction === "they_replied"
           ? "How long others take to answer mail you sent."
-          : "How long you take to answer mail you received."}{" "}
-        Business-hours figures ignore nights and weekends.
+          : "How long you take to answer mail you received."}
       </PageNote>
       {response.isPending || responseHeld ? (
-        <PageSkeleton rows={4} label="Loading response time" />
+        <PageSkeleton rows={4} label="Loading reply times" />
       ) : response.isError ? (
         <PageError
-          title="Response time unavailable"
+          title="Couldn't load reply times"
           error={response.error}
           onRetry={() => void response.refetch()}
         />
       ) : !summary || summary.sample_count === 0 ? (
         <PageEmpty
-          title="No reply pairs in this window"
-          body="Widen the range, or switch direction."
+          title="No replies in this period"
+          body="Reply times appear here once there are answers to measure. Choose a longer period to see more."
         />
       ) : (
-        <div className="grid max-w-4xl gap-8">
+        <div className="grid max-w-4xl grid-cols-[minmax(0,1fr)] gap-8">
           <FactList
             facts={[
-              ["Median", formatDuration(summary.clock_p50_seconds)],
-              ["90th percentile", formatDuration(summary.clock_p90_seconds)],
-              ["Median, business hours", businessHours(summary.business_hours_p50_seconds)],
-              ["90th, business hours", businessHours(summary.business_hours_p90_seconds)],
-              ["Samples", plural(summary.sample_count, "reply", "replies")],
+              ["Half come within", formatDuration(summary.clock_p50_seconds)],
+              ["Nine in ten come within", formatDuration(summary.clock_p90_seconds)],
+              ["Half, in working hours", businessHours(summary.business_hours_p50_seconds)],
+              ["Nine in ten, in working hours", businessHours(summary.business_hours_p90_seconds)],
+              ["Counted", plural(summary.sample_count, "reply", "replies")],
             ]}
           />
           {histogram.length > 0 ? (
             <div>
               <SectionHeading as="h3" className="mb-2">
-                Distribution
+                How long they took
               </SectionHeading>
               <BarList
-                label="Reply latency distribution"
+                label="Replies by time taken"
                 rows={histogram.map((bucket, index) => ({
                   id: String(bucket.upper_bound_seconds),
                   label: bucketLabel(
@@ -99,5 +98,5 @@ export function ResponseTimeDashboard({ range }: { range: AnalyticsRange }) {
 }
 
 function businessHours(seconds: number | null | undefined): string {
-  return seconds ? formatDuration(seconds) : "not computed yet";
+  return seconds ? formatDuration(seconds) : NO_FIGURE;
 }

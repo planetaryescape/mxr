@@ -232,7 +232,8 @@ expected charge is a grace period late (a week for monthly), and ended
 after two missed charges or a cancellation email from the same sender. A
 price change on the newest charge, a missed charge, and a yearly
 subscription two weeks from renewing each show as a suggestion in
-Records' Coming up strip and on Now, worked out from the charge dates
+Records and on Now (in the web app the first two are under **Worth a look**,
+because they already happened), worked out from the charge dates
 alone. With Todos enabled, an annual renewal within fourteen days also
 creates a task such as "Review Admiral renewal". Its date and amount are
 estimates from the charge history, with source mail and unchecked field

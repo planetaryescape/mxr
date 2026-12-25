@@ -842,3 +842,45 @@ svg.low-tide {
   color: var(--reader-muted);
   white-space: nowrap;
 }
+
+/*
+ * Touch targets on the settings and tools pages: at least 44px tall (WCAG
+ * 2.5.5). Small marks (switch, checkbox) keep their size and grow only the
+ * area that takes the tap.
+ */
+@media (pointer: coarse) {
+  :is([data-page-pane], [data-touch-pane]) {
+    :is(button, [role="combobox"], select, summary, [role="tab"], [data-slot="button"]):not(
+      [role="switch"],
+      [role="checkbox"]
+    ),
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="hidden"]) {
+      min-height: 2.75rem;
+    }
+    summary {
+      padding-block: 0.875rem;
+    }
+    [role="tablist"],
+    div:has(> [data-choice-controls]) {
+      height: 2.75rem;
+    }
+    :is(button, [data-slot="button"]):not([role="switch"], [role="checkbox"]) {
+      min-width: 2.75rem;
+    }
+    input[type="range"] {
+      height: 2.75rem;
+    }
+    [role="switch"],
+    [role="checkbox"] {
+      position: relative;
+      &::after {
+        content: "";
+        position: absolute;
+        inset: 50% auto auto 50%;
+        width: 2.75rem;
+        height: 2.75rem;
+        transform: translate(-50%, -50%);
+      }
+    }
+  }
+}

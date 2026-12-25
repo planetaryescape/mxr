@@ -1,5 +1,4 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ShieldAlert } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -27,8 +26,8 @@ type Sort = "low-open" | "volume" | "recent";
 
 const SORTS: { id: Sort; label: string }[] = [
   { id: "low-open", label: "Least opened" },
-  { id: "volume", label: "Volume" },
-  { id: "recent", label: "Recent" },
+  { id: "volume", label: "Most mail" },
+  { id: "recent", label: "Newest" },
 ];
 
 export function SubscriptionsDashboard() {
@@ -47,7 +46,7 @@ export function SubscriptionsDashboard() {
       toast.success("Unsubscribe requested");
       setConfirm(null);
     },
-    onError: (error) => toast.error("Unsubscribe not finished", { description: error.message }),
+    onError: (error) => toast.error("Couldn't unsubscribe", { description: error.message }),
   });
   const rows = sortSubscriptions(subscriptions.data?.subscriptions ?? [], sort);
   const { rowProps } = useLitRow(rows.map(rowId), (id) => {
@@ -62,22 +61,19 @@ export function SubscriptionsDashboard() {
         description={subscriptions.data ? plural(rows.length, "sender") : undefined}
         actions={<Segmented value={sort} options={SORTS} onChange={setSort} label="Sort senders" />}
       >
-        <PageNote>
-          Bulk senders ranked by how rarely you open them. Unsubscribe uses the newest message's
-          list-unsubscribe header.
-        </PageNote>
+        <PageNote>Choose a sender to see its mail.</PageNote>
         {subscriptions.isPending || subscriptionsHeld ? (
-          <PageSkeleton label="Loading subscriptions" />
+          <PageSkeleton label="Loading newsletters" />
         ) : subscriptions.isError ? (
           <PageError
-            title="Subscriptions unavailable"
+            title="Couldn't load your newsletters"
             error={subscriptions.error}
             onRetry={() => void subscriptions.refetch()}
           />
         ) : rows.length === 0 ? (
           <PageEmpty
-            title="No subscriptions found"
-            body="Mailing-list senders appear here once they have been synced."
+            title="No newsletters yet"
+            body="Senders you subscribe to appear here, with how much of their mail you open."
           />
         ) : (
           <ul aria-label="Subscriptions">
@@ -89,7 +85,7 @@ export function SubscriptionsDashboard() {
                   key={id}
                   {...rowProps(id)}
                   primary={row.sender_name || row.sender_email}
-                  secondary={`${plural(row.message_count, "message")} · ${openRateLabel(row)} opened · ${row.latest_subject ?? ""}`}
+                  secondary={`${plural(row.message_count, "email")} · ${openRateLabel(row)} opened · ${row.latest_subject ?? ""}`}
                   time={<span>{formatWhen(row.latest_date)}</span>}
                   verbs={
                     row.latest_message_id ? (
@@ -104,7 +100,7 @@ export function SubscriptionsDashboard() {
                     <button
                       type="button"
                       className={className}
-                      aria-label={`${row.sender_name || row.sender_email} — search mail`}
+                      aria-label={`${row.sender_name || row.sender_email}, see mail`}
                       onClick={() => drill(`from:${row.sender_email}`)}
                     >
                       {content}
@@ -123,8 +119,8 @@ export function SubscriptionsDashboard() {
               Unsubscribe from {confirm?.sender_name || confirm?.sender_email}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              mxr uses the newest message's unsubscribe method. That may send a request through the
-              daemon or open the sender's page.
+              mxr asks the sender to stop. If the sender wants you to do it on their page, that page
+              opens.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -137,7 +133,6 @@ export function SubscriptionsDashboard() {
                 if (confirm?.latest_message_id) unsubscribe.mutate(confirm.latest_message_id);
               }}
             >
-              <ShieldAlert className="size-3" />
               Unsubscribe
             </AlertDialogAction>
           </AlertDialogFooter>

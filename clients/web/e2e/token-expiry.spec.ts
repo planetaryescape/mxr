@@ -11,5 +11,5 @@ test("401 routes to /settings/token with a visible alert", async ({ page }) => {
   await page.reload();
 
   await expect(page).toHaveURL(/\/settings\/token\?reason=expired/);
-  await expect(page.getByRole("alert")).toContainText(/token/i);
+  await expect(page.getByRole("alert")).toContainText(/access key/i);
 });

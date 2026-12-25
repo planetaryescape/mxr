@@ -158,7 +158,7 @@ mxr records list --kind order
 ## In the apps
 
 - **TUI:** press `g` then `P` for the **Deliveries** tab. `j`/`k` to move, `o`/`Enter` to open the source email inline in a split preview (`Ctrl-d`/`Ctrl-u` scroll it, `Esc` closes it), `r` to resolve, `d` to dismiss, `u` to undo the last of those, `D` to cycle the active/delivered/all filter, `R` to refresh. Opening the source email is handy for inspecting a false positive — e.g. a phishing "DHL" mail misread as a shipment — before dismissing it. See [keybindings](/reference/keybindings/).
-- **Web:** the **Deliveries** page in the sidebar shows the same list with resolve/dismiss buttons and a link to each delivery's thread. The row leaves at once; `u` or **Undo** brings it back. See [Web app](/guides/web-app/).
+- **Web:** the **Deliveries** page in the sidebar shows the same list with **Delivered**, **Dismiss** and **Open email** on each row. The row leaves at once; `u` or **Undo** brings it back. See [Web app](/guides/web-app/).
 
 ## See also
 

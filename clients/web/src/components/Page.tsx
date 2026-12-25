@@ -21,6 +21,7 @@ export function Page({
   tabs,
   freshness,
   toolbar,
+  controls = false,
   width = "default",
   children,
   className,
@@ -34,13 +35,14 @@ export function Page({
   tabs?: ReactNode;
   freshness?: ReactNode;
   toolbar?: ReactNode;
+  controls?: boolean;
   width?: "narrow" | "default" | "full";
   children: ReactNode;
   className?: string;
 }) {
   useKeymapVersion();
   const root = useRef<HTMLDivElement>(null);
-  const hasControls = Boolean(tabs || toolbar);
+  const hasControls = Boolean(tabs || toolbar || controls);
   useShortcutScope("page", hasControls);
   useScopeController(
     "page",
@@ -108,14 +110,14 @@ export function PageSection({
 }) {
   return (
     <section className={cn("mb-8", className)}>
-      <div className="mb-3 flex items-end justify-between gap-4 border-b border-border pb-1.5">
+      <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b border-rule-soft pb-2">
         <div className="min-w-0">
           <SectionHeading>{title}</SectionHeading>
           {description ? (
-            <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>
+            <p className="type-meta mt-0.5 max-w-[65ch] text-text-2">{description}</p>
           ) : null}
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
       {children}
     </section>

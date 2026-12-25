@@ -32,7 +32,8 @@ function Arrival({
   children: ReactNode;
 }) {
   return (
-    <div
+    <aside
+      aria-label="Assistant"
       className={cn(
         "flex min-h-0 min-w-0 flex-1",
         via === "pointer" && "assistant-arrive",
@@ -43,7 +44,7 @@ function Arrival({
       }}
     >
       {children}
-    </div>
+    </aside>
   );
 }
 
@@ -88,7 +89,7 @@ export function AssistantSplit({ children }: { children: ReactNode }) {
           {children}
         </ResizablePanel>
         <ResizableHandle
-          aria-label="Resize assistant"
+          title="Resize assistant"
           data-parked={!beside || undefined}
           {...pane.handleProps}
         />

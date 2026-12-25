@@ -6,15 +6,15 @@ import { cancelScheduledSend, fetchScheduledSends, type ScheduledSend } from "./
 import { PageSection } from "@/components/Page";
 import { PageError, RuledList, RuledRow } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
-import { formatLongDate, formatRelative } from "@/lib/format";
+import { formatDayTime, formatRelative } from "@/lib/format";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
 const OUTCOME_TEXT: Record<string, string> = {
-  sent: "Last attempt reported sent",
+  sent: "The last attempt sent it",
   blocked: "Last attempt was blocked by a safety check",
   failed: "Last attempt failed",
   interrupted: "Last attempt was interrupted",
-  uncertain: "Provider acceptance is uncertain. Do not resend.",
+  uncertain: "It isn't certain that this was sent. Don't send it again",
 };
 
 function recipients(send: ScheduledSend): string {
@@ -42,14 +42,14 @@ export function ScheduledSends() {
       void qc.invalidateQueries({ queryKey: ["scheduled-sends"] });
       void qc.invalidateQueries({ queryKey: ["drafts"] });
     },
-    onError: (error) => toast.error("Could not cancel the send", { description: error.message }),
+    onError: (error) => toast.error("Couldn't cancel this message", { description: error.message }),
   });
 
   if (sends.isError && !isMissingEndpoint(sends.error))
     return (
       <PageSection title="Scheduled">
         <PageError
-          title="Scheduled sends unavailable"
+          title="Couldn't load your scheduled messages"
           error={sends.error}
           onRetry={() => void sends.refetch()}
         />
@@ -59,8 +59,8 @@ export function ScheduledSends() {
   if (rows.length === 0) return null;
 
   return (
-    <PageSection title="Scheduled" description="These send on their own at the time shown.">
-      <RuledList label="Scheduled sends">
+    <PageSection title="Scheduled" description="These are sent at the time shown.">
+      <RuledList label="Scheduled messages">
         {rows.map((send) => (
           <RuledRow
             key={send.draft_id}
@@ -69,7 +69,7 @@ export function ScheduledSends() {
               <>
                 <span className="inline-flex items-center gap-1">
                   <Clock className="size-3" aria-hidden="true" />
-                  {formatLongDate(send.send_at)} ({formatRelative(send.send_at)})
+                  {formatDayTime(send.send_at)} ({formatRelative(send.send_at)})
                 </span>
                 {" · "}
                 {recipients(send)}
@@ -77,7 +77,7 @@ export function ScheduledSends() {
                   <span className="mt-0.5 flex items-center gap-1 text-warning">
                     <AlertTriangle className="size-3" aria-hidden="true" />
                     {OUTCOME_TEXT[send.last_attempt_outcome] ??
-                      `Last attempt: ${send.last_attempt_outcome}`}
+                      `Last attempt: ${send.last_attempt_outcome.replaceAll("_", " ")}`}
                     {send.last_attempt_at ? ` ${formatRelative(send.last_attempt_at)}` : ""}
                   </span>
                 ) : null}
@@ -86,7 +86,7 @@ export function ScheduledSends() {
             actions={
               <Button
                 variant="outline"
-                size="xs"
+                size="sm"
                 disabled={cancel.isPending}
                 onClick={() => cancel.mutate(send)}
               >

@@ -141,7 +141,7 @@ function ErrorAction({ fix, onRetry }: { fix: ErrorFix; onRetry?: () => void }) 
       return (
         <Button asChild variant="outline" size="sm">
           <Link to="/settings/$section" params={{ section: "token" }}>
-            Open token settings
+            Reconnect this browser
           </Link>
         </Button>
       );
@@ -319,10 +319,10 @@ export function FactList({
       {facts.map(([label, value]) => (
         <div
           key={label}
-          className="flex items-baseline justify-between gap-4 border-b border-border/60 py-1.5"
+          className="flex items-baseline justify-between gap-4 border-b border-rule-soft py-1.5"
         >
-          <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
-          <dd className="min-w-0 truncate text-right text-sm tabular-nums">{value}</dd>
+          <dt className="type-meta shrink-0 text-text-2">{label}</dt>
+          <dd className="type-meta min-w-0 break-words text-right text-text-1">{value}</dd>
         </div>
       ))}
     </dl>
@@ -330,7 +330,5 @@ export function FactList({
 }
 
 export function PageNote({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <p className={cn("mb-3 max-w-[65ch] text-xs text-muted-foreground", className)}>{children}</p>
-  );
+  return <p className={cn("mb-3 type-meta max-w-[65ch] text-text-2", className)}>{children}</p>;
 }

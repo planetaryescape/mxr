@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Check, ExternalLink, Mail, Package, ScanSearch, X } from "lucide-react";
+import { Package, ScanSearch } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -15,6 +15,9 @@ import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useHeldPending } from "@/hooks/useDelayedPending";
+import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
+
+const TOUCH = "pointer-coarse:h-11 pointer-coarse:min-w-11";
 
 const FILTERS: { id: DeliveryFilter; label: string }[] = [
   { id: "active", label: "On the way" },
@@ -31,6 +34,7 @@ export function DeliveriesRoute() {
     queryKey: ["deliveries", filter, account ?? "all"],
     queryFn: () => fetchDeliveries(filter, account),
   });
+  const singlePane = useMediaQuery(SINGLE_PANE_QUERY);
   const deliveriesHeld = useHeldPending(deliveries.isPending);
   const invalidate = () => qc.invalidateQueries({ queryKey: ["deliveries"] });
 
@@ -47,7 +51,7 @@ export function DeliveriesRoute() {
       toast.success(headline);
       void invalidate();
     },
-    onError: (e) => toast.error("Scan failed", { description: e.message }),
+    onError: (e) => toast.error("Couldn't look for deliveries", { description: e.message }),
   });
 
   const rows = deliveries.data?.deliveries ?? [];
@@ -64,10 +68,10 @@ export function DeliveriesRoute() {
   return (
     <Page
       title="Deliveries"
-      description="Packages detected in your mail. Mark one delivered, or dismiss a false positive."
+      description="Parcels mxr found in your mail."
       overflow={[
         {
-          label: scan.isPending ? "Scanning…" : "Scan for deliveries",
+          label: scan.isPending ? "Looking…" : "Look through recent mail again",
           icon: ScanSearch,
           onSelect: () => scan.mutate(),
           disabled: scan.isPending,
@@ -79,14 +83,14 @@ export function DeliveriesRoute() {
         <PageSkeleton rows={4} label="Loading deliveries" />
       ) : deliveries.isError ? (
         <PageError
-          title="Deliveries unavailable"
+          title="Couldn't load your deliveries"
           error={deliveries.error}
           onRetry={() => void deliveries.refetch()}
         />
       ) : rows.length === 0 ? (
         <PageEmpty
-          title={filter === "active" ? "Nothing on the way" : "No deliveries"}
-          body="Shipping emails are picked up after each sync. Scan now to check recent mail again."
+          title={filter === "active" ? "Nothing on the way" : "No deliveries yet"}
+          body="When a shop emails you about a parcel, it appears here with its latest status."
           action={
             <Button
               size="sm"
@@ -94,7 +98,7 @@ export function DeliveriesRoute() {
               onClick={() => scan.mutate()}
               disabled={scan.isPending}
             >
-              Scan for deliveries
+              Look through recent mail
             </Button>
           }
         />
@@ -114,43 +118,65 @@ export function DeliveriesRoute() {
               .filter(Boolean)
               .join(" · ");
             const threadId = delivery.thread_id;
+            const row = rowProps(delivery.id);
+            const status = (
+              <span className={statusTone(delivery.status)}>{statusLabel(delivery.status)}</span>
+            );
+            const actions = (
+              <>
+                {delivery.tracking_url ? (
+                  <RowVerb label="Track" href={delivery.tracking_url} className={TOUCH} />
+                ) : null}
+                {threadId ? (
+                  <RowVerb
+                    label="Open email"
+                    short="Email"
+                    className={TOUCH}
+                    onClick={() => openEmail(threadId)}
+                  />
+                ) : null}
+                {!delivery.delivered_at ? (
+                  <RowVerb
+                    label="Delivered"
+                    className={TOUCH}
+                    ariaLabel={`Mark ${title} delivered`}
+                    onClick={() => close.mutate({ delivery, title, as: "delivered" })}
+                  />
+                ) : null}
+                <RowVerb
+                  label="Dismiss"
+                  className={TOUCH}
+                  ariaLabel={`Dismiss ${title}`}
+                  onClick={() => close.mutate({ delivery, title, as: "dismissed" })}
+                />
+              </>
+            );
             return (
               <Row
                 accountId={delivery.account_id}
                 key={delivery.id}
-                {...rowProps(delivery.id)}
+                {...row}
                 lead={<Package aria-hidden className="size-4 text-text-3" />}
                 primary={title}
-                secondary={detail || undefined}
-                trail={
-                  <span className={statusTone(delivery.status)}>
-                    {statusLabel(delivery.status)}
-                  </span>
+                secondary={
+                  singlePane ? (
+                    <>
+                      {status}
+                      {eta ? ` · ${eta}` : ""}
+                    </>
+                  ) : (
+                    detail || undefined
+                  )
                 }
-                time={eta ? <span>{eta}</span> : undefined}
-                verbs={
-                  <>
-                    {delivery.tracking_url ? (
-                      <RowVerb label="Track" Icon={ExternalLink} href={delivery.tracking_url} />
-                    ) : null}
-                    {threadId ? (
-                      <RowVerb label="Open email" Icon={Mail} onClick={() => openEmail(threadId)} />
-                    ) : null}
-                    {!delivery.delivered_at ? (
-                      <RowVerb
-                        label="Delivered"
-                        Icon={Check}
-                        ariaLabel={`Mark ${title} delivered`}
-                        onClick={() => close.mutate({ delivery, title, as: "delivered" })}
-                      />
-                    ) : null}
-                    <RowVerb
-                      label="Dismiss"
-                      Icon={X}
-                      ariaLabel={`Dismiss ${title}`}
-                      onClick={() => close.mutate({ delivery, title, as: "dismissed" })}
-                    />
-                  </>
+                trail={singlePane ? undefined : status}
+                time={eta && !singlePane ? <span>{eta}</span> : undefined}
+                verbs={singlePane ? undefined : actions}
+                hint={
+                  singlePane && row.lit ? (
+                    <div className="flex flex-wrap items-center gap-x-2 px-3 text-text-2">
+                      {actions}
+                    </div>
+                  ) : undefined
                 }
               />
             );

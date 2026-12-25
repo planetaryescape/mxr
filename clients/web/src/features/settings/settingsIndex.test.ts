@@ -1,0 +1,35 @@
+import { expect, test } from "vitest";
+
+import { findSettings, SETTINGS } from "./settingsIndex";
+import { SECTION_GROUPS } from "./settingsSections";
+
+const SECTIONS = SECTION_GROUPS.flat();
+const first = (query: string) => findSettings(query, SECTIONS)[0];
+
+test.each([
+  ["dark mode", "Theme"],
+  ["density", "Row height"],
+  ["undo send", "Time to undo a send"],
+  ["chime", "Play a soft sound when I finish something"],
+  ["tracking pixels", "Always load images from"],
+  ["touch id", "Passkeys"],
+  ["bridge token", "Access key"],
+  ["hotkeys", "Single-key shortcuts"],
+])("%s finds %s", (query, label) => {
+  expect(findSettings(query, SECTIONS).map((match) => match.label)).toContain(label);
+});
+
+test("a setting's own name comes before settings that only mention it", () => {
+  expect(first("volume")?.label).toBe("Volume");
+  expect(first("theme")?.label).toBe("Theme");
+});
+
+test("finds nothing for an empty query or an unknown word", () => {
+  expect(findSettings("  ", SECTIONS)).toEqual([]);
+  expect(findSettings("zzzxqv", SECTIONS)).toEqual([]);
+});
+
+test("every setting belongs to a section that exists", () => {
+  const ids = new Set(SECTIONS.map((section) => section.id));
+  expect(SETTINGS.filter((setting) => !ids.has(setting.section))).toEqual([]);
+});

@@ -204,27 +204,27 @@ describe("DraftsRoute", () => {
     });
     renderWithClient(<DraftsRoute />);
 
-    expect(await screen.findByText("local only")).toBeVisible();
-    expect(screen.getByText("sync failed")).toBeVisible();
-    expect(screen.getByText("conflict")).toBeVisible();
+    expect(await screen.findByText("on this computer")).toBeVisible();
+    expect(screen.getByText("not saved online")).toBeVisible();
+    expect(screen.getByText("two versions")).toBeVisible();
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry sync" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save again" }));
     await waitFor(() => expect(api.retryDraftSync).toHaveBeenCalledWith("draft-failed"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Keep local" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep this version" }));
     await waitFor(() =>
       expect(api.resolveDraftConflict).toHaveBeenCalledWith("draft-conflict", "keep_local", 3),
     );
 
     const resolveCallsBeforeKeepRemote = api.resolveDraftConflict.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Keep remote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use the other version" }));
     expect(api.resolveDraftConflict).toHaveBeenCalledTimes(resolveCallsBeforeKeepRemote);
-    expect(screen.getByText(/Replace local draft with remote version\?/i)).toBeVisible();
-    expect(screen.getByText(/Edited both sides.*revision 3.*Apple Mail subject/i)).toBeVisible();
+    expect(screen.getByText("Use the other version?")).toBeVisible();
+    expect(screen.getByText(/Edited both sides.*Apple Mail subject/i)).toBeVisible();
 
     api.resolveDraftConflict.mockRejectedValueOnce(new Error("stale revision"));
     const fetchCallsBeforeError = api.fetchDrafts.mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Replace with remote" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace this version" }));
     await waitFor(() =>
       expect(api.resolveDraftConflict).toHaveBeenCalledWith("draft-conflict", "keep_remote", 3),
     );
@@ -259,8 +259,8 @@ describe("DraftsRoute", () => {
       });
       api.fetchOrphanedDrafts.mockResolvedValue([orphan]);
       renderWithClient(<DraftsRoute />);
-      expect(await screen.findByText("Send outcomes")).toBeVisible();
-      expect(await screen.findByText("Acceptance is uncertain. Do not resend.")).toBeVisible();
+      expect(await screen.findByText("Messages to check")).toBeVisible();
+      expect(await screen.findByText(/Don't send it again yet/)).toBeVisible();
       await waitFor(() =>
         expect(fetchSendOutcome).toHaveBeenCalledWith("account-1", "draft:draft-7", {
           target: window.location.origin,
@@ -273,7 +273,7 @@ describe("DraftsRoute", () => {
       expect(screen.queryByRole("button", { name: /Reset|Send now/ })).not.toBeInTheDocument();
       expect(api.resetOrphanedDraft).not.toHaveBeenCalled();
       expect(api.sendStoredDraft).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: "Check outcome" }));
+      fireEvent.click(screen.getByRole("button", { name: "Check again" }));
       await waitFor(() => expect(fetchSendOutcome).toHaveBeenCalledTimes(2));
     });
   });

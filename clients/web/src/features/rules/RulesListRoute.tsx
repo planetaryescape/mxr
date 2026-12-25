@@ -13,6 +13,7 @@ import {
   type RuleForm,
   type RuleListItem,
 } from "./api";
+import { describeRuleAction } from "./describeRule";
 import { Page } from "@/components/Page";
 import { PageEmpty, PageError, PageSkeleton, RuledList, RuledRow } from "@/components/PageParts";
 import {
@@ -27,7 +28,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { plural } from "@/lib/format";
+import { fetchCategories } from "@/features/mailbox/api";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
 export function RulesListRoute() {
@@ -55,7 +56,7 @@ export function RulesListRoute() {
       setConfirmDelete(null);
       void qc.invalidateQueries({ queryKey: ["rules"] });
     },
-    onError: (error) => toast.error("Delete failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't delete the rule", { description: error.message }),
   });
   const toggle = useMutation({
     mutationFn: async ({ rule, enabled }: { rule: RuleListItem; enabled: boolean }) => {
@@ -67,18 +68,21 @@ export function RulesListRoute() {
     },
     onSuccess: (_result, { rule, enabled }) => {
       if (hasCategoryActions(ruleForm(rule).action)) return;
-      toast.success(`${ruleName(rule)} ${enabled ? "enabled" : "disabled"}`);
+      toast.success(`${ruleName(rule)} ${enabled ? "is on" : "is off"}`);
       void qc.invalidateQueries({ queryKey: ["rules"] });
     },
     onError: (error, { rule }) =>
-      toast.error(`Could not update ${ruleName(rule)}`, { description: error.message }),
+      toast.error(`Couldn't change ${ruleName(rule)}`, { description: error.message }),
   });
+  const categories = useQuery({ queryKey: ["rule-categories"], queryFn: () => fetchCategories() });
+  const categoryName = (id: string) =>
+    categories.data?.find((category) => category.id === id)?.name;
   const rows = rules.data?.rules ?? [];
 
   return (
     <Page
       title="Rules"
-      description="What mxr does with new mail as it arrives. Test a rule before you turn it on."
+      description="What happens to new mail as it arrives."
       primary={
         rows.length > 0 ? (
           <Button size="sm" asChild>
@@ -94,14 +98,14 @@ export function RulesListRoute() {
         <PageSkeleton label="Loading rules" />
       ) : rules.isError ? (
         <PageError
-          title="Rules unavailable"
+          title="Couldn't load your rules"
           error={rules.error}
           onRetry={() => void rules.refetch()}
         />
       ) : rows.length === 0 ? (
         <PageEmpty
           title="No rules yet"
-          body="Write a condition, check the dry run, then save it."
+          body="A rule sorts, labels or archives new mail for you. You see what it would change before you save it."
           action={
             <Button size="sm" asChild>
               <Link to="/rules/$id" params={{ id: "new" }}>
@@ -111,22 +115,20 @@ export function RulesListRoute() {
           }
         />
       ) : (
-        <>
-          <p className="mb-2 text-xs tabular-nums text-muted-foreground">
-            {plural(rows.length, "rule")}, lowest priority number runs first
-          </p>
-          <RuledList label="Rules">
-            {rows.map((rule) => {
+        <RuledList label="Rules">
+          {rows
+            .toSorted((a, b) => (a.priority ?? 0) - (b.priority ?? 0))
+            .map((rule) => {
               const name = ruleName(rule);
               const enabled = rule.enabled !== false;
               return (
                 <RuledRow
                   key={`${name}-${rule.priority ?? 0}`}
-                  title={
-                    <span className={enabled ? undefined : "text-muted-foreground"}>{name}</span>
+                  title={<span className={enabled ? undefined : "text-text-2"}>{name}</span>}
+                  meta={`${rule.condition ?? "Some mail"} · ${describeRuleAction(rule.action ?? "", categoryName) || "Set up outside this page"}`}
+                  aside={
+                    <span className="max-sm:hidden">{enabled ? ruleRunLabel(rule) : "off"}</span>
                   }
-                  meta={`if ${String(rule.condition ?? "?")} then ${String(rule.action ?? "?")}`}
-                  aside={`priority ${rule.priority ?? 0} · ${ruleRunLabel(rule)}`}
                   onOpen={() => void navigate({ to: "/rules/$id", params: { id: name } })}
                   openLabel={`Edit ${name}`}
                   actions={
@@ -135,7 +137,7 @@ export function RulesListRoute() {
                         checked={enabled}
                         onCheckedChange={(next) => toggle.mutate({ rule, enabled: next })}
                         disabled={toggle.isPending || !canPersistRule(rule)}
-                        aria-label={`${enabled ? "Disable" : "Enable"} ${name}`}
+                        aria-label={`Run ${name}`}
                       />
                       <Button
                         variant="ghost"
@@ -151,8 +153,7 @@ export function RulesListRoute() {
                 />
               );
             })}
-          </RuledList>
-        </>
+        </RuledList>
       )}
       <AlertDialog
         open={confirmDelete !== null}

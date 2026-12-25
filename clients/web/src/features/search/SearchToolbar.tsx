@@ -77,7 +77,7 @@ export function SearchToolbar({
   ].filter(Boolean).length;
 
   return (
-    <div className="pt-0.5">
+    <div data-touch-pane="" className="pt-0.5">
       <form
         className="flex items-center gap-2"
         onSubmit={(event) => {
@@ -88,10 +88,10 @@ export function SearchToolbar({
         }}
       >
         <div className="relative min-w-0 flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-text-2" />
           <Input
             ref={inputRef}
-            aria-label="Search query"
+            aria-label="Search your mail"
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
@@ -102,7 +102,7 @@ export function SearchToolbar({
               }
             }}
             placeholder="from:ada has:attachment invoice"
-            className="h-10 pl-9 text-base"
+            className="h-10 pl-9 text-sm"
           />
         </div>
         <SyntaxHelp />
@@ -139,26 +139,26 @@ export function SearchToolbar({
               type="button"
               onClick={() => update({ q: removeSearchToken(q, token) })}
               className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs tabular-nums",
+                "type-meta inline-flex items-center gap-1 rounded-md border px-2 py-0.5",
                 token.kind === "operator"
-                  ? "border-primary/40 bg-primary-muted/50 text-foreground"
-                  : "border-border text-muted-foreground",
+                  ? "border-primary/40 bg-primary-muted/50 text-text-1"
+                  : "border-border text-text-2",
               )}
               aria-label={`Remove ${token.label}`}
             >
               {token.label}
-              <X className="size-3 opacity-60" />
+              <X className="size-3" />
             </button>
           ))}
         </div>
       ) : null}
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
         <Segmented
-          label="Search mode"
+          label="Search by"
           value={mode}
           options={[
-            ["lexical", "Exact"],
-            ["hybrid", "Hybrid"],
+            ["lexical", "Words"],
+            ["hybrid", "Words and meaning"],
             ["semantic", "Meaning"],
           ]}
           onChange={(value) => update({ mode: value as SearchMode })}
@@ -205,7 +205,7 @@ export function SearchToolbar({
               ["threads", "Conversations"],
               ["messages", "Messages"],
               ["attachments", "Attachments"],
-              ["triage", "Triage"],
+              ["triage", "What needs you"],
             ]}
           />
           <CompactSelect
@@ -215,22 +215,24 @@ export function SearchToolbar({
               update({ sort: value === "default" ? null : (value as SearchSort) })
             }
             options={[
-              ["default", "Default"],
-              ["relevance", "Best match"],
+              ["default", "Usual order"],
+              ["relevance", "Closest match"],
               ["newest", "Newest"],
               ["oldest", "Oldest"],
-              ...(scope === "triage" ? ([["verdict", "Verdict"]] as [string, string][]) : []),
+              ...(scope === "triage"
+                ? ([["verdict", "Needs you first"]] as [string, string][])
+                : []),
             ]}
           />
           {scope === "triage" ? (
             <CompactSelect
-              label="Verdict"
+              label="Kind"
               value={verdict ?? "ALL"}
               onChange={(value) => update({ verdict: value === "ALL" ? null : (value as Verdict) })}
               options={[
                 ["ALL", "Any"],
-                ["ACTION", "Action"],
-                ["FYI", "FYI"],
+                ["ACTION", "Needs you"],
+                ["FYI", "Good to know"],
                 ["ROUTINE", "Routine"],
               ]}
             />
@@ -258,7 +260,7 @@ export function SearchToolbar({
             onChange={(value) => update({ groupBy: value as SearchGroupBy })}
             options={[
               ["from", "Sender"],
-              ["list", "List"],
+              ["list", "Mailing list"],
               ["category", "Category"],
             ]}
           />
@@ -272,12 +274,12 @@ export function SearchToolbar({
                   q: `${q} ${facetOperator(groupBy)}:${quoteIfNeeded(facetValue(row.key, row.label))}`.trim(),
                 })
               }
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-sm border border-border px-2.5 py-0.5 text-xs hover:border-primary/60 hover:bg-accent"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-sm border border-border type-meta px-2.5 py-1 text-text-1 hover:bg-ink-lamp"
             >
               <span className="max-w-[16ch] truncate">{shortFacet(row.label)}</span>
               {/* Counts are messages; beside any other unit they would not add up to the rows. */}
               {scope === "messages" ? (
-                <span className="text-xs tabular-nums text-muted-foreground">{row.count}</span>
+                <span className="type-meta text-text-2">{row.count}</span>
               ) : null}
             </button>
           ))}

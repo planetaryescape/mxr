@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
   Clock,
-  Cloud,
   CloudOff,
   FileText,
   HardDrive,
@@ -42,9 +41,10 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { formatLongDate } from "@/lib/format";
+import { formatDayTime, formatWhen } from "@/lib/format";
 import { draftIntent, newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { useHeldPending } from "@/hooks/useDelayedPending";
+import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 
 export function DraftsRoute() {
   const queryClient = useQueryClient();
@@ -56,16 +56,16 @@ export function DraftsRoute() {
       toast.success("Draft deleted");
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     },
-    onError: (error) => toast.error("Delete failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't delete the draft", { description: error.message }),
   });
   const retrySync = useMutation({
     mutationFn: (draftId: string) => retryDraftSync(draftId),
     onSuccess: () => {
-      toast.success("Draft synced");
+      toast.success("Saved to your mail account");
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     },
     onError: (error) => {
-      toast.error("Draft sync failed", { description: error.message });
+      toast.error("Couldn't save to your mail account", { description: error.message });
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     },
   });
@@ -78,11 +78,11 @@ export function DraftsRoute() {
       resolution: DraftConflictResolution;
     }) => resolveDraftConflict(draft.id, resolution, draft.revision),
     onSuccess: () => {
-      toast.success("Draft conflict resolved");
+      toast.success("Kept one version");
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     },
     onError: (error) => {
-      toast.error("Could not resolve conflict", { description: error.message });
+      toast.error("Couldn't choose that version", { description: error.message });
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     },
   });
@@ -95,7 +95,7 @@ export function DraftsRoute() {
   return (
     <Page
       title="Drafts"
-      description="Drafts saved in mxr. Open one to keep writing."
+      description="Messages you started. Open one to keep writing."
       primary={
         <Button
           size="sm"
@@ -108,19 +108,19 @@ export function DraftsRoute() {
     >
       <ScheduledSends />
       <OrphanedDrafts />
-      <PageSection title="Drafts">
+      <PageSection title="Not sent yet">
         {drafts.isPending || draftsHeld ? (
           <PageSkeleton rows={5} label="Loading drafts" />
         ) : drafts.isError ? (
           <PageError
-            title="Drafts unavailable"
+            title="Couldn't load your drafts"
             error={drafts.error}
             onRetry={() => void drafts.refetch()}
           />
         ) : rows.length === 0 ? (
           <PageEmpty
-            title="No saved drafts"
-            body="A message you start and don’t send waits here."
+            title="No drafts"
+            body="When you start a message and don’t send it, it waits here."
           />
         ) : (
           <ul data-testid="draft-list" aria-label="Drafts">
@@ -169,6 +169,106 @@ function DraftRow({
   const reviewedRemoteDeleted = Boolean(reviewedKeepRemote?.conflict?.remote_deleted);
   const reviewedRemoteSent = Boolean(reviewedKeepRemote?.conflict?.remote_sent);
   const reviewedRemoteSubject = reviewedKeepRemote?.conflict?.subject?.trim();
+  const singlePane = useMediaQuery(SINGLE_PANE_QUERY);
+  const actions = (
+    <>
+      {draft.sync_state === "failed" ? (
+        <button
+          type="button"
+          disabled={syncBusy}
+          onClick={onRetrySync}
+          className="type-meta inline-flex h-7 items-center gap-1 px-1.5 text-signal hover:underline disabled:opacity-50"
+        >
+          <RefreshCw aria-hidden className="size-3.5" />
+          <span>Save again</span>
+        </button>
+      ) : null}
+      {draft.sync_state === "conflicted" ? (
+        <>
+          <button
+            type="button"
+            disabled={syncBusy}
+            onClick={() => onResolveConflict(draft, "keep_local")}
+            className="type-meta inline-flex h-7 items-center gap-1 px-1.5 text-signal hover:underline disabled:opacity-50"
+          >
+            <span>{draft.conflict?.remote_sent ? "Save as new draft" : "Keep this version"}</span>
+          </button>
+          <button
+            type="button"
+            disabled={syncBusy}
+            onClick={() => setReviewedKeepRemote(draft)}
+            className="type-meta inline-flex h-7 items-center gap-1 px-1.5 text-text-2 hover:underline disabled:opacity-50"
+          >
+            <span>
+              {draft.conflict?.remote_deleted ? "Delete this version" : "Use the other version"}
+            </span>
+          </button>
+          <AlertDialog
+            open={reviewedKeepRemote !== null}
+            onOpenChange={(open) => {
+              if (!open) setReviewedKeepRemote(null);
+            }}
+          >
+            <AlertDialogContent yesNo>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  {reviewedRemoteDeleted ? "Delete this version?" : "Use the other version?"}
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  {reviewedRemoteSent
+                    ? `“${reviewedSubject}” (to ${reviewedRecipients}) was sent from another mail app. Deleting removes the version here for good.`
+                    : reviewedRemoteDeleted
+                      ? `“${reviewedSubject}” (to ${reviewedRecipients}) was deleted in another mail app. Deleting removes the version here for good.`
+                      : `“${reviewedSubject}” (to ${reviewedRecipients}) will be replaced with the version from your other mail app${
+                          reviewedRemoteSubject ? ` (“${reviewedRemoteSubject}”)` : ""
+                        }. The changes you made here will be lost.`}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() => {
+                    if (!reviewedKeepRemote) return;
+                    const target = reviewedKeepRemote;
+                    setReviewedKeepRemote(null);
+                    onResolveConflict(target, "keep_remote");
+                  }}
+                >
+                  {reviewedRemoteDeleted ? "Delete this version" : "Replace this version"}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </>
+      ) : null}
+      <AlertDialog>
+        <AlertDialogTrigger asChild>
+          <button
+            type="button"
+            disabled={deleting}
+            aria-label={`Delete draft ${subject}`}
+            className="type-meta inline-flex h-7 items-center gap-1.5 px-1.5 text-danger hover:underline disabled:opacity-50"
+          >
+            <Trash2 aria-hidden className="size-3.5" />
+            <span>Delete</span>
+          </button>
+        </AlertDialogTrigger>
+        <AlertDialogContent yesNo>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this draft?</AlertDialogTitle>
+            <AlertDialogDescription>“{subject}” will be deleted for good.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={onDelete}>
+              Delete draft
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
   return (
     <Row
       accountId={draft.account_id}
@@ -190,15 +290,11 @@ function DraftRow({
         <>
           <DraftSyncBadge draft={draft} />
           {draft.send_at ? (
-            <span
-              className="inline-flex items-center gap-1 text-signal"
-              title={formatLongDate(draft.send_at)}
-            >
+            <span className="inline-flex items-center gap-1 text-signal">
               <Clock className="size-3.5" aria-hidden="true" />
-              scheduled
+              {formatDayTime(draft.send_at)}
             </span>
           ) : null}
-          {draft.content_kind === "html" ? <span>HTML</span> : null}
           {draft.attachment_count > 0 ? (
             <span className="inline-flex items-center gap-1">
               <Paperclip className="size-3.5" />
@@ -208,110 +304,15 @@ function DraftRow({
         </>
       }
       time={
-        <time dateTime={draft.updated_at} title={draft.updated_at_full}>
-          {draft.updated_at_relative}
+        <time dateTime={draft.updated_at} title={formatDayTime(draft.updated_at)}>
+          {formatWhen(draft.updated_at)}
         </time>
       }
-      verbs={
-        <>
-          {draft.sync_state === "failed" ? (
-            <button
-              type="button"
-              disabled={syncBusy}
-              onClick={onRetrySync}
-              className="inline-flex h-7 items-center gap-1 px-1.5 text-signal hover:underline disabled:opacity-50"
-            >
-              <RefreshCw aria-hidden className="size-3.5" />
-              <span>Retry sync</span>
-            </button>
-          ) : null}
-          {draft.sync_state === "conflicted" ? (
-            <>
-              <button
-                type="button"
-                disabled={syncBusy}
-                onClick={() => onResolveConflict(draft, "keep_local")}
-                className="inline-flex h-7 items-center gap-1 px-1.5 text-signal hover:underline disabled:opacity-50"
-              >
-                <span>{draft.conflict?.remote_sent ? "Save as new draft" : "Keep local"}</span>
-              </button>
-              <button
-                type="button"
-                disabled={syncBusy}
-                onClick={() => setReviewedKeepRemote(draft)}
-                className="inline-flex h-7 items-center gap-1 px-1.5 text-text-2 hover:underline disabled:opacity-50"
-              >
-                <span>{draft.conflict?.remote_deleted ? "Discard local" : "Keep remote"}</span>
-              </button>
-              <AlertDialog
-                open={reviewedKeepRemote !== null}
-                onOpenChange={(open) => {
-                  if (!open) setReviewedKeepRemote(null);
-                }}
-              >
-                <AlertDialogContent yesNo>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>
-                      {reviewedRemoteDeleted
-                        ? "Discard local draft?"
-                        : "Replace local draft with remote version?"}
-                    </AlertDialogTitle>
-                    <AlertDialogDescription>
-                      {reviewedRemoteSent
-                        ? `“${reviewedSubject}” (to ${reviewedRecipients}, revision ${reviewedKeepRemote?.revision ?? 0}) was sent from another mail client. Discarding removes this local draft revision permanently.`
-                        : reviewedRemoteDeleted
-                          ? `“${reviewedSubject}” (to ${reviewedRecipients}, revision ${reviewedKeepRemote?.revision ?? 0}) was deleted on the mail server. Discarding removes this local draft revision permanently.`
-                          : `“${reviewedSubject}” (to ${reviewedRecipients}, revision ${reviewedKeepRemote?.revision ?? 0}) will be replaced with the remote draft${
-                              reviewedRemoteSubject ? ` (“${reviewedRemoteSubject}”)` : ""
-                            }. Local edits in this revision will be overwritten.`}
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                      variant="destructive"
-                      onClick={() => {
-                        if (!reviewedKeepRemote) return;
-                        const target = reviewedKeepRemote;
-                        setReviewedKeepRemote(null);
-                        onResolveConflict(target, "keep_remote");
-                      }}
-                    >
-                      {reviewedRemoteDeleted ? "Discard local draft" : "Replace with remote"}
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </>
-          ) : null}
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <button
-                type="button"
-                disabled={deleting}
-                aria-label={`Delete draft ${subject}`}
-                className="inline-flex h-7 items-center gap-1.5 px-1.5 text-danger hover:text-danger disabled:opacity-50"
-              >
-                <Trash2 aria-hidden className="size-3.5" />
-                <span className="hidden sm:inline">Delete</span>
-              </button>
-            </AlertDialogTrigger>
-            <AlertDialogContent yesNo>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Delete this draft?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  “{subject}” will be permanently removed from mxr’s local draft store.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={onDelete}>
-                  Delete draft
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </>
+      verbs={singlePane ? undefined : actions}
+      hint={
+        singlePane && rowProps.lit ? (
+          <div className="flex flex-wrap items-center gap-x-2 px-3">{actions}</div>
+        ) : undefined
       }
     />
   );
@@ -319,61 +320,47 @@ function DraftRow({
 
 function DraftSyncBadge({ draft }: { draft: DraftSummary }) {
   switch (draft.sync_state) {
-    case "synced":
-      return (
-        <span
-          className="inline-flex items-center gap-1 text-text-3"
-          title={
-            draft.last_synced_at
-              ? `Synced ${formatLongDate(draft.last_synced_at)}`
-              : "Synced to provider"
-          }
-        >
-          <Cloud className="size-3.5" aria-hidden="true" />
-          synced
-        </span>
-      );
     case "syncing":
       return (
         <span className="inline-flex items-center gap-1 text-text-3">
           <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-          syncing
+          saving
         </span>
       );
     case "failed":
       return (
         <span
           className="inline-flex items-center gap-1 text-danger"
-          title={draft.sync_error ?? "Sync failed"}
+          title={draft.sync_error ?? "Not saved to your mail account"}
         >
           <CloudOff className="size-3.5" aria-hidden="true" />
-          sync failed
+          not saved online
         </span>
       );
     case "conflicted":
       return (
         <span
-          className="inline-flex items-center gap-1 text-warning"
+          className="inline-flex items-center gap-1 text-cue"
           title={
             draft.conflict?.remote_sent
-              ? "This draft was sent from another client while you edited it locally."
+              ? "This draft was sent from another mail app while you edited it here."
               : draft.conflict?.remote_deleted
-                ? "This draft was deleted on the mail server while you edited it locally."
-                : "Both mxr and another mail client edited this draft."
+                ? "This draft was deleted in another mail app while you edited it here."
+                : "This draft was changed here and in another mail app."
           }
         >
           <AlertTriangle className="size-3.5" aria-hidden="true" />
-          conflict
+          two versions
         </span>
       );
     case "local_only":
       return (
         <span
           className="inline-flex items-center gap-1 text-text-3"
-          title="Saved only on this machine"
+          title="Saved on this computer only"
         >
           <HardDrive className="size-3.5" aria-hidden="true" />
-          local only
+          on this computer
         </span>
       );
     default:

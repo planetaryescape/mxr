@@ -37,7 +37,8 @@ write with." when you have answered everyone.
 ## Turn sound on
 
 Sound is off until you turn it on. In the web app, open **Settings > Sound**
-and switch **Sound** on; the volume slider is there too. From the command
+and switch on **Play a soft sound when I finish something**; the volume slider
+is there too. From the command
 line:
 
 ```bash

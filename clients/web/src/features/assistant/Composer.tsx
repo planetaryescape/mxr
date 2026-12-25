@@ -8,7 +8,6 @@ import { KeyChip } from "@/components/KeyChip";
 import { isComposingKey } from "@/lib/keys/composition";
 import { formatChord } from "@/lib/keys/chord";
 import { focusActivePane } from "@/lib/keys/focusPane";
-import { cn } from "@/lib/utils";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 export function Composer({
@@ -42,13 +41,7 @@ export function Composer({
   };
 
   return (
-    <form
-      onSubmit={submit}
-      className={cn(
-        "border border-rule bg-ink-room focus-within:border-signal",
-        disabled && "opacity-60",
-      )}
-    >
+    <form onSubmit={submit} className="border border-rule bg-ink-room focus-within:border-signal">
       <textarea
         ref={input}
         aria-label="Message the assistant"
@@ -72,15 +65,15 @@ export function Composer({
         }}
         placeholder={
           disabled
-            ? "Set up a model to send. What you write stays here."
+            ? "Choose a model to send this. What you write stays here."
             : waiting
               ? "Esc to answer above, or write to move on"
               : "Ask about your mail, or say what to do"
         }
         rows={2}
-        className="type-body block max-h-48 min-h-14 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-text-1 outline-none placeholder:text-text-3"
+        className="type-body block max-h-48 min-h-14 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-text-1 outline-none placeholder:text-text-2"
       />
-      <div className="type-meta flex items-center gap-2 px-3 pb-2 text-text-3">
+      <div className="type-meta flex items-center gap-2 px-3 pb-2 text-text-2 pointer-coarse:pb-0">
         <span className="min-w-0 flex-1 truncate">
           {waiting && text.trim() ? "Sending this declines what is waiting above." : <ModelMenu />}
         </span>

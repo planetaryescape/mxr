@@ -246,7 +246,7 @@ describe("SearchResultsRoute", () => {
     expect(screen.queryByText("Subject 2")).not.toBeInTheDocument();
   });
 
-  test("no exact matches offers hybrid search", async () => {
+  test("no match for the words offers a search by meaning", async () => {
     searchApi.fetchSearch.mockResolvedValue({
       scope: "threads",
       sort: "relevance",
@@ -257,7 +257,7 @@ describe("SearchResultsRoute", () => {
     });
     renderWithQueryClient(<SearchResultsRoute />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Try hybrid search" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Search by meaning too" }));
 
     expect(router.navigate).toHaveBeenCalledWith({
       to: "/search",

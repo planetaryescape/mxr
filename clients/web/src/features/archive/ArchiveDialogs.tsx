@@ -138,12 +138,12 @@ export function RecordEditDialog({ record, onClose }: { record: RecordData; onCl
             />
           </label>
           {changed && after ? (
-            <p data-testid="record-edit-preview" className="text-xs text-muted-foreground">
+            <p data-testid="record-edit-preview" className="type-meta text-text-2">
               Saves as <span className="tabular-nums text-foreground">{after.value}</span>, from
               you, checked.
             </p>
           ) : changed && preview.isError ? (
-            <p className="text-xs text-destructive">{preview.error.message}</p>
+            <p className="type-meta text-destructive">{preview.error.message}</p>
           ) : existing ? (
             <Provenance field={existing} />
           ) : null}
@@ -229,7 +229,7 @@ export function ExportDialog({
         {preview.isLoading ? (
           <Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" />
         ) : preview.isError ? (
-          <p className="text-sm text-destructive">Preview failed: {preview.error.message}</p>
+          <p className="type-body text-destructive">Preview failed: {preview.error.message}</p>
         ) : data ? (
           <div className="grid gap-2 text-sm" data-testid="export-preview">
             <p className="text-foreground">{data.summary}</p>
@@ -254,7 +254,7 @@ export function ExportDialog({
               ))}
             </dl>
             {data.unchecked > 0 ? (
-              <p className="text-xs text-muted-foreground">
+              <p className="type-meta text-text-2">
                 Rows with an unchecked amount or date say so in the CSV's checked column.
               </p>
             ) : null}
@@ -313,7 +313,7 @@ export function PassToModeDialog({
         {preview.isLoading ? (
           <Loader2 className="mx-auto size-4 animate-spin text-muted-foreground" />
         ) : preview.isError ? (
-          <p className="text-sm text-destructive">Preview failed: {preview.error.message}</p>
+          <p className="type-body text-destructive">Preview failed: {preview.error.message}</p>
         ) : record ? (
           <div
             className="grid gap-1 border-l-2 border-primary pl-3 text-sm"
@@ -328,7 +328,7 @@ export function PassToModeDialog({
                 {record.reference_label} {record.reference}
               </p>
             ) : null}
-            <p className="text-xs text-muted-foreground">{preview.data?.message}</p>
+            <p className="type-meta text-text-2">{preview.data?.message}</p>
           </div>
         ) : null}
         <DialogFooter>

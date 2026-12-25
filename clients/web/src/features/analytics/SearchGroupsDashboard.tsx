@@ -43,10 +43,10 @@ export function SearchGroupsDashboard() {
   const rows = groups.data?.groups ?? [];
   return (
     <PageSection
-      title="Search groups"
+      title="Results"
       description={
         groups.data
-          ? `${plural(groups.data.total, "message")} in ${plural(rows.length, "group")}`
+          ? `${plural(groups.data.total, "email")} in ${plural(rows.length, "group")}`
           : undefined
       }
       actions={
@@ -60,37 +60,40 @@ export function SearchGroupsDashboard() {
     >
       <form onSubmit={submit} className="mb-3 flex max-w-xl gap-2">
         <Input
-          aria-label="Search query to group"
+          aria-label="Search to group"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="older_than:1y has:attachment"
-          className="h-8 flex-1 tabular-nums text-xs"
+          className="h-8 flex-1 text-sm"
         />
-        <Button type="submit" size="sm" disabled={!draft.trim()}>
-          Group
+        <Button type="submit" variant="outline" size="sm" disabled={!draft.trim()}>
+          Search
         </Button>
       </form>
-      <PageNote>Any search query works. Select a group to open its messages as a search.</PageNote>
+      <PageNote>Type any search. Choose a row to see its mail.</PageNote>
       {!query ? (
-        <PageEmpty title="Type a query to group" />
+        <PageEmpty
+          title="Nothing to group yet"
+          body="Type a search and its results appear here, counted by sender, list or category."
+        />
       ) : groups.isPending || groupsHeld ? (
         <PageSkeleton label="Grouping results" />
       ) : groups.isError ? (
         <PageError
-          title="Grouping failed"
+          title="Couldn't group that search"
           error={groups.error}
           onRetry={() => void groups.refetch()}
         />
       ) : rows.length === 0 ? (
-        <PageEmpty title="No matches" body="Try a broader query, or group by another field." />
+        <PageEmpty title="No matches" body="Try fewer words." />
       ) : (
         <BarList
-          label="Search groups"
+          label="Results by group"
           rows={rows.map((row) => ({
             id: row.key,
             label: row.label || row.key,
             value: row.count,
-            display: plural(row.count, "message"),
+            display: plural(row.count, "email"),
             meta: row.unread > 0 ? `${row.unread} unread` : undefined,
             onSelect: () => drill(drillQuery(query, groupBy, row.key)),
           }))}

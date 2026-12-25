@@ -47,20 +47,20 @@ export function CadenceDashboard() {
         expectedDays: expected.trim() ? Number(expected) : null,
       }),
     onSuccess: () => {
-      toast.success(`Watching ${email.trim()}`);
+      toast.success(`Added ${email.trim()}`);
       setEmail("");
       setExpected("");
       refresh();
     },
-    onError: (error) => toast.error("Could not watch contact", { description: error.message }),
+    onError: (error) => toast.error("Couldn't add that person", { description: error.message }),
   });
   const unwatch = useMutation({
     mutationFn: (target: string) => unwatchCadence({ accountId, email: target }),
     onSuccess: (_result, target) => {
-      toast.success(`Stopped watching ${target}`);
+      toast.success(`Removed ${target}`);
       refresh();
     },
-    onError: (error) => toast.error("Could not unwatch contact", { description: error.message }),
+    onError: (error) => toast.error("Couldn't remove that person", { description: error.message }),
   });
 
   const submit = (event: FormEvent) => {
@@ -69,33 +69,33 @@ export function CadenceDashboard() {
   };
 
   return (
-    <div className="grid gap-x-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-      <PageSection title="Overdue" description="Watched contacts quiet for longer than usual.">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+      <PageSection title="Late" description="Quiet for longer than usual.">
         {drift.isPending || driftHeld ? (
-          <PageSkeleton label="Loading cadence drift" />
+          <PageSkeleton label="Loading people who are late" />
         ) : drift.isError ? (
           <PageError
-            title="Cadence drift unavailable"
+            title="Couldn't load who is late"
             error={drift.error}
             onRetry={() => void drift.refetch()}
           />
         ) : drift.data.rows.length === 0 ? (
           <PageEmpty
-            title="Nobody is overdue"
+            title="Nobody is late"
             body={
               (watchlist.data?.entries.length ?? 0) === 0
-                ? "Watch a contact to be told when they go quiet longer than usual."
-                : "Every watched contact is within their usual rhythm."
+                ? "Add a person to your list. They appear here when they go quiet for longer than usual."
+                : "Everybody on your list has written as often as usual."
             }
           />
         ) : (
-          <RuledList label="Overdue contacts">
+          <RuledList label="People who are late">
             {drift.data.rows.map((row) => (
               <RuledRow
                 key={row.email}
                 title={row.display_name || row.email}
                 meta={`${row.email} · usually every ${formatDays(row.expected_days)} · last ${row.last_contact_at ? formatWhen(row.last_contact_at) : "never"}`}
-                aside={<span className="text-warning">{formatDays(row.drift_days)} late</span>}
+                aside={<span className="text-text-1">{formatDays(row.drift_days)} late</span>}
                 onOpen={() => drill(`from:${row.email}`)}
                 openLabel={`Search mail from ${row.email}`}
               />
@@ -103,56 +103,61 @@ export function CadenceDashboard() {
           </RuledList>
         )}
       </PageSection>
-      <PageSection title="Watchlist">
+      <PageSection title="Your list">
         <form onSubmit={submit} className="mb-3 flex gap-2">
           <Input
-            aria-label="Contact email to watch"
+            aria-label="Email address to add"
             type="email"
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             placeholder="person@example.com"
-            className="h-8 min-w-0 flex-1 text-xs"
+            className="h-8 min-w-0 flex-1 text-sm"
           />
           <Input
-            aria-label="Expected days between messages (optional)"
+            aria-label="Usual days between emails (optional)"
             type="number"
             min={1}
             value={expected}
             onChange={(event) => setExpected(event.target.value)}
             placeholder="days"
-            className="h-8 w-16 text-xs"
+            className="h-8 w-20 text-sm"
           />
-          <Button type="submit" size="sm" disabled={!email.trim() || watch.isPending}>
-            Watch
+          <Button
+            type="submit"
+            variant="outline"
+            size="sm"
+            disabled={!email.trim() || watch.isPending}
+          >
+            Add
           </Button>
         </form>
-        <PageNote>Leave days empty to learn the rhythm from past mail.</PageNote>
+        <PageNote>Leave the days empty and mxr works them out from past mail.</PageNote>
         {watchlist.isPending || watchlistHeld ? (
-          <PageSkeleton rows={3} label="Loading watchlist" />
+          <PageSkeleton rows={3} label="Loading your list" />
         ) : watchlist.isError ? (
           <PageError
-            title="Watchlist unavailable"
+            title="Couldn't load your list"
             error={watchlist.error}
             onRetry={() => void watchlist.refetch()}
           />
         ) : watchlist.data.entries.length === 0 ? (
-          <p className="py-2 text-sm text-muted-foreground">No watched contacts yet.</p>
+          <p className="py-2 type-body text-text-2">The people you add appear here.</p>
         ) : (
-          <RuledList label="Watched contacts">
+          <RuledList label="People on your list">
             {watchlist.data.entries.map((entry) => (
               <RuledRow
                 key={entry.email}
                 title={entry.email}
-                meta={`${entry.expected_days ? `every ${formatDays(entry.expected_days)}` : "learned rhythm"} · added ${formatRelative(entry.added_at)}${entry.note ? ` · ${entry.note}` : ""}`}
+                meta={`${entry.expected_days ? `every ${formatDays(entry.expected_days)}` : "as often as usual"} · added ${formatRelative(entry.added_at)}${entry.note ? ` · ${entry.note}` : ""}`}
                 actions={
                   <Button
                     variant="ghost"
-                    size="xs"
+                    size="sm"
                     disabled={unwatch.isPending}
                     onClick={() => unwatch.mutate(entry.email)}
-                    aria-label={`Stop watching ${entry.email}`}
+                    aria-label={`Remove ${entry.email}`}
                   >
-                    Unwatch
+                    Remove
                   </Button>
                 }
               />

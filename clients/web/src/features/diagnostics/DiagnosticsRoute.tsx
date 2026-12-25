@@ -16,10 +16,13 @@ import {
   useSemanticProfile,
 } from "./api";
 import { EventsPanel } from "./EventsPanel";
+import { describeHealth, type Health } from "./health";
 import { LogsPanel } from "./LogsPanel";
 import { OverviewPanel } from "./OverviewPanel";
-import { SemanticPanel } from "./SemanticPanel";
+import { SemanticDetails, SemanticPanel } from "./SemanticPanel";
 import { Page, PageTabs } from "@/components/Page";
+import { StatusDot } from "@/components/StatusDot";
+import { cn } from "@/lib/utils";
 import { ActivityBrowser } from "@/features/activity/ActivityRoute";
 
 export { DiagnosticValue } from "./DiagnosticValue";
@@ -47,49 +50,50 @@ export function DiagnosticsRoute() {
       await navigator.clipboard.writeText(result.content);
     },
     onSuccess: () => toast.success("Bug report copied", { description: "Paste it into an issue." }),
-    onError: (error) => toast.error("Bug report failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't copy the bug report", { description: error.message }),
   });
   const semanticBackfill = useMutation({
     mutationFn: backfillSemantic,
     onSuccess: () => {
-      toast.success("Semantic backfill queued");
+      toast.success("Preparing the missing emails");
       refreshSemanticHealth();
     },
-    onError: (error) => toast.error("Semantic backfill failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't prepare your emails", { description: error.message }),
   });
   const semanticEnable = useMutation({
     mutationFn: setSemanticEnabled,
     onSuccess: (_, enabled) => {
-      toast.success(enabled ? "Semantic search enabled" : "Semantic search disabled");
+      toast.success(enabled ? "Search by meaning is on" : "Search by meaning is off");
       refreshSemanticHealth();
     },
-    onError: (error) => toast.error("Semantic update failed", { description: error.message }),
+    onError: (error) =>
+      toast.error("Couldn't change search by meaning", { description: error.message }),
   });
   const semanticReindex = useMutation({
     mutationFn: reindexSemantic,
     onSuccess: () => {
-      toast.success("Semantic reindex queued");
+      toast.success("Preparing all your emails again");
       refreshSemanticHealth();
     },
-    onError: (error) => toast.error("Semantic reindex failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't prepare your emails", { description: error.message }),
   });
   const semanticInstall = useMutation({
     mutationFn: installSemanticProfile,
     onSuccess: (_, profile) => {
-      toast.success(`${profile} install queued`);
+      toast.success(`Installing ${profile}`);
       refreshSemanticHealth();
     },
-    onError: (error) =>
-      toast.error("Semantic profile install failed", { description: error.message }),
+    onError: (error, profile) =>
+      toast.error(`Couldn't install ${profile}`, { description: error.message }),
   });
   const semanticUse = useMutation({
     mutationFn: useSemanticProfile,
     onSuccess: (_, profile) => {
-      toast.success(`${profile} selected`);
+      toast.success(`Using ${profile}`);
       refreshSemanticHealth();
     },
-    onError: (error) =>
-      toast.error("Semantic profile switch failed", { description: error.message }),
+    onError: (error, profile) =>
+      toast.error(`Couldn't switch to ${profile}`, { description: error.message }),
   });
 
   function refreshSemanticHealth() {
@@ -99,11 +103,18 @@ export function DiagnosticsRoute() {
   }
 
   const panel = search.panel ?? "overview";
+  const health = describeHealth(status.data, status.isError);
+  const semanticBusy = [
+    semanticEnable,
+    semanticBackfill,
+    semanticReindex,
+    semanticInstall,
+    semanticUse,
+  ].some((change) => change.isPending);
   return (
     <Page
       title="Diagnostics"
-      description="Daemon health, sync, logs, events and semantic search."
-      width="full"
+      description={<HealthLine health={health} />}
       overflow={[
         {
           label: "Copy bug report",
@@ -127,38 +138,36 @@ export function DiagnosticsRoute() {
         />
       }
     >
-      <div className="mx-auto max-w-[84rem]">
-        {panel === "overview" ? (
-          <>
-            <OverviewPanel status={status} doctor={doctor} />
+      {panel === "overview" ? (
+        <OverviewPanel
+          status={status}
+          doctor={doctor}
+          meaning={
             <SemanticPanel
               status={semanticStatus}
               loading={semantic.isLoading}
-              enablePending={semanticEnable.isPending}
-              backfillPending={semanticBackfill.isPending}
-              reindexPending={semanticReindex.isPending}
-              installPending={semanticInstall.isPending}
-              usePending={semanticUse.isPending}
+              pending={semanticEnable.isPending}
               onSetEnabled={(enabled) => semanticEnable.mutate(enabled)}
+            />
+          }
+          meaningDetails={
+            <SemanticDetails
+              status={semanticStatus}
+              busy={semanticBusy}
               onBackfill={() => semanticBackfill.mutate()}
               onReindex={() => semanticReindex.mutate()}
               onInstall={(profile) => semanticInstall.mutate(profile)}
               onUse={(profile) => semanticUse.mutate(profile)}
             />
-          </>
-        ) : panel === "logs" ? (
-          <LogsPanel />
-        ) : panel === "events" ? (
-          <EventsPanel />
-        ) : (
-          <>
-            <p className="mb-4 max-w-[65ch] text-xs text-muted-foreground">
-              A local record of what you did in the TUI, CLI and web. It never leaves this machine.
-            </p>
-            <ActivityBrowser embedded />
-          </>
-        )}
-      </div>
+          }
+        />
+      ) : panel === "logs" ? (
+        <LogsPanel />
+      ) : panel === "events" ? (
+        <EventsPanel />
+      ) : (
+        <ActivityBrowser embedded />
+      )}
     </Page>
   );
 }
@@ -169,3 +178,17 @@ const PANELS: { id: DiagnosticsPanel; label: string }[] = [
   { id: "events", label: "Events" },
   { id: "activity", label: "Activity" },
 ];
+
+function HealthLine({ health }: { health: Health }) {
+  return (
+    <span role="status" className="inline-flex items-center gap-2">
+      <StatusDot
+        className={cn(
+          "size-2",
+          health.tone === "ok" ? "bg-ok" : health.tone === "warn" ? "bg-cue" : "bg-text-3",
+        )}
+      />
+      {health.sentence}
+    </span>
+  );
+}

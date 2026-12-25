@@ -99,16 +99,35 @@ const receivedDayYearFormat = new Intl.DateTimeFormat(undefined, {
   year: "numeric",
 });
 
+export function formatDate(value: string | Date | null | undefined): string {
+  const date = parse(value);
+  return date ? fullDateFormat.format(date) : "";
+}
+
+export function formatShortDate(value: string | Date | null | undefined): string {
+  const date = parse(value);
+  return date ? dayMonthFormat.format(date) : "";
+}
+
+export function formatDay(value: string | Date | null | undefined, now = new Date()): string {
+  const date = parse(value);
+  if (!date) return "";
+  return date.getFullYear() === now.getFullYear()
+    ? receivedDayFormat.format(date)
+    : receivedDayYearFormat.format(date);
+}
+
+export function formatDayTime(value: string | Date | null | undefined, now = new Date()): string {
+  const date = parse(value);
+  return date ? `${formatDay(date, now)}, ${formatTime(date)}` : "";
+}
+
 export function formatReceived(value: string | Date | null | undefined, now = new Date()): string {
   const date = parse(value);
   if (!date) return "";
   const time = formatTime(date);
   if (startOfDay(date) === startOfDay(now)) return `Today, ${time} · ${formatRelative(date, now)}`;
-  const day =
-    date.getFullYear() === now.getFullYear()
-      ? receivedDayFormat.format(date)
-      : receivedDayYearFormat.format(date);
-  return `${day}, ${time}`;
+  return `${formatDay(date, now)}, ${time}`;
 }
 
 export function formatLongDate(value: string | Date | null | undefined): string {

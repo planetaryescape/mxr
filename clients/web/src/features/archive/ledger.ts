@@ -6,6 +6,7 @@ import type {
   RecordKind,
   RecordMonth,
 } from "./api";
+import { formatDate } from "@/lib/format";
 
 export interface KindChip {
   id: "all" | "receipts" | "orders" | "trips" | "bills" | "documents";
@@ -61,20 +62,6 @@ export function amountUnchecked(record: RecordData): boolean {
   return record.unchecked_fields?.includes("amount") ?? false;
 }
 
-export function shortDate(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
-}
-
-export function longDate(iso: string | null | undefined): string {
-  if (!iso) return "";
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
-
 export function stepYear(
   years: readonly number[],
   current: number | null | undefined,
@@ -109,8 +96,8 @@ export function answerList(answer: RecordAnswer | undefined): RecordAnswerList |
 }
 
 export function matchSpan(list: RecordAnswerList): string {
-  const first = longDate(list.first);
-  const last = longDate(list.last);
+  const first = formatDate(list.first);
+  const last = formatDate(list.last);
   if (!first || !last) return first || last;
   return first === last ? first : `${first} to ${last}`;
 }

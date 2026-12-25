@@ -984,7 +984,7 @@ daemon started (`backfill_held`). Commands such as `mxr relationships rebuild`
 and `mxr deliveries scan` reach older mail; see
 [LLM features](/guides/llm-features/#background-ai-skips-the-mail-your-first-sync-downloaded).
 
-The web app's Settings > LLM panel edits the same keys through the daemon and
+The web app's **Settings > Assistant and summaries** panel edits the same keys through the daemon and
 reloads the provider immediately after save. `background_request_timeout_secs`,
 `gist_concurrency` and `[llm.fallback]` are config-file only; the panel keeps
 them as they are.

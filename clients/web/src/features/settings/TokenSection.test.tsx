@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function connect(token: string) {
-  fireEvent.change(screen.getByLabelText("Token"), { target: { value: token } });
+  fireEvent.change(screen.getByLabelText("Access key"), { target: { value: token } });
   fireEvent.click(screen.getByRole("button", { name: /Save and (reload|connect)/ }));
 }
 
@@ -45,7 +45,7 @@ test("a rejected token stays on the form and does not replace the stored token",
   render(<TokenSection />);
   connect("wrong-token");
 
-  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/token was rejected/i));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/key/i));
   await waitFor(() =>
     expect(screen.getByRole("button", { name: /Save and (reload|connect)/ })).toBeEnabled(),
   );

@@ -1,17 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 
 import { LlmRoutesPanel } from "./LlmRoutesPanel";
-import { Field } from "./settingsParts";
+import { Field, SettingGroup, ToggleSetting } from "./settingsParts";
 import { mxr } from "@/api/client";
 import { isGistQuery } from "@/features/thread/context/api";
-import { PageSkeleton } from "@/components/PageParts";
+import { Details } from "@/components/Details";
+import { PageError, PageSkeleton } from "@/components/PageParts";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -19,8 +18,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import { SectionHeading } from "@/components/SectionHeading";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 import type { components } from "@/api/generated";
 
@@ -46,8 +43,8 @@ const defaultLlmConfig: LlmConfig = {
 
 const llmOverrideFeatures = [
   { key: "summarize", label: "Summaries" },
-  { key: "relationship_summary", label: "Relationship summaries" },
-  { key: "commitments", label: "Commitments" },
+  { key: "relationship_summary", label: "Summaries of people" },
+  { key: "commitments", label: "Promises" },
 ] as const;
 
 export function LlmSettingsSection() {
@@ -60,270 +57,248 @@ export function LlmSettingsSection() {
     queryKey: ["llm-status"],
     queryFn: () => mxr().get("/api/v1/platform/llm/status"),
   });
-  const [draft, setDraft] = useState<LlmConfig | null>(null);
-  const draftHeld = useHeldPending(draft === null);
+  const [edits, setEdits] = useState<Partial<LlmConfig>>({});
   const currentStatus = status.data?.status;
   const configUnsupported = config.isError && isNotFoundError(config.error);
-
-  useEffect(() => {
-    if (config.data?.config) {
-      setDraft(normalizeLlmConfig(config.data.config));
-      return;
-    }
-    if (configUnsupported && currentStatus) {
-      setDraft(llmConfigFromStatus(currentStatus));
-    }
-  }, [config.data?.config, configUnsupported, currentStatus]);
+  const saved = config.data?.config
+    ? normalizeLlmConfig(config.data.config)
+    : configUnsupported && currentStatus
+      ? llmConfigFromStatus(currentStatus)
+      : null;
+  const held = useHeldPending(saved === null);
 
   const save = useMutation({
     mutationFn: (body: LlmConfig) => mxr().post("/api/v1/platform/llm/config", { body }),
-    onSuccess: (saved) => {
-      setDraft(saved.config);
-      toast.success("LLM config saved");
-      void qc.invalidateQueries({ queryKey: ["llm-config"] });
+    onSuccess: (response) => {
+      qc.setQueryData(["llm-config"], response);
+      toast.success("Saved");
       void qc.invalidateQueries({ queryKey: ["compose-models"] });
       void qc.invalidateQueries({ queryKey: ["llm-status"] });
       void qc.invalidateQueries({ predicate: isGistQuery });
     },
     onError: (error) =>
-      toast.error(
-        isNotFoundError(error)
-          ? "This daemon does not support saving LLM config yet"
-          : "Failed to save LLM config",
-      ),
+      toast.error("Couldn't save that", {
+        description: isNotFoundError(error) ? UPDATE_FIRST : error.message,
+      }),
   });
 
+  if (config.isError && !configUnsupported) {
+    return (
+      <PageError
+        title="Couldn't load these settings"
+        error={config.error}
+        onRetry={() => void config.refetch()}
+      />
+    );
+  }
+  if (!saved || held) return <PageSkeleton rows={4} label="Loading settings" />;
+
+  const shown = save.isPending ? save.variables : saved;
+  const draft: LlmConfig = { ...saved, ...edits };
+  const edit = (patch: Partial<LlmConfig>) => setEdits((current) => ({ ...current, ...patch }));
   const isValid =
-    draft !== null &&
     draft.base_url.trim().length > 0 &&
     draft.model.trim().length > 0 &&
     draft.context_window > 0 &&
     draft.request_timeout_secs > 0;
 
   return (
-    <div className="space-y-6">
-      <div className="space-y-4">
-        <section className="border-b border-border/60 pb-4">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <SectionHeading>Thread summaries and draft assist</SectionHeading>
-              <p className="mt-1 max-w-2xl text-xs text-muted-foreground">
-                mxr stores an environment variable name, not the API key. Leave it empty for Ollama
-                or LM Studio. A model named claude-... ignores the base URL and key variable: it
-                uses the keys stored with mxr llm key set.
-              </p>
-            </div>
-            {currentStatus ? (
-              <Badge variant="outline" className="tabular-nums text-muted-foreground">
-                provider: {currentStatus.provider}
-              </Badge>
-            ) : null}
+    <div>
+      {configUnsupported ? (
+        <Alert variant="warning" className="type-body mb-4">
+          {UPDATE_FIRST}
+        </Alert>
+      ) : null}
+      <ToggleSetting
+        id="llm-enabled"
+        label="Summaries and writing help"
+        description="Turns on summaries, briefings, drafts, and questions about your mail."
+        checked={shown.enabled}
+        disabled={configUnsupported || save.isPending}
+        onChange={(enabled) => save.mutate({ ...saved, enabled })}
+      />
+      <ToggleSetting
+        id="llm-allow-cloud-relationship-data"
+        label="Use details about people"
+        description="Lets a model on the internet read what mxr knows about your contacts and promises. A model on this computer never needs this."
+        checked={shown.allow_cloud_relationship_data ?? false}
+        disabled={configUnsupported || save.isPending}
+        onChange={(allow_cloud_relationship_data) =>
+          save.mutate({ ...saved, allow_cloud_relationship_data })
+        }
+      />
+
+      <form
+        className="mt-8"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!isValid || configUnsupported) return;
+          save.mutate(draft, { onSuccess: () => setEdits({}) });
+        }}
+      >
+        <SettingGroup label="Model" description={modelState(currentStatus)}>
+          <div className="grid gap-4 py-4 sm:grid-cols-2">
+            <Field label="Name" htmlFor="llm-model">
+              <Input
+                id="llm-model"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                className="h-8 text-sm"
+                value={draft.model}
+                onChange={(event) => edit({ model: event.target.value })}
+                placeholder={defaultLlmConfig.model}
+              />
+            </Field>
+            <Field label="Address" htmlFor="llm-base-url">
+              <Input
+                id="llm-base-url"
+                inputMode="url"
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                className="h-8 text-sm"
+                value={draft.base_url}
+                onChange={(event) => edit({ base_url: event.target.value })}
+                placeholder={defaultLlmConfig.base_url}
+              />
+            </Field>
           </div>
-        </section>
-
-        <LlmRoutesPanel features={currentStatus?.features} keys={currentStatus?.keys} />
-
-        {configUnsupported ? (
-          <Alert variant="warning" className="text-xs">
-            The running daemon exposes LLM status, but not editable LLM config yet. Restart mxr
-            daemon from this build or upgrade it to save changes.
-          </Alert>
-        ) : config.isError ? (
-          <Alert variant="destructive" className="text-xs">
-            Could not load LLM config.
-          </Alert>
-        ) : null}
-
-        {draft && !draftHeld ? (
-          <section className="space-y-4">
-            <div className="flex items-center justify-between border-b border-border/60 py-3">
-              <div>
-                <Label htmlFor="llm-enabled">Enable LLM features</Label>
-                <p className="mt-1 text-2xs text-muted-foreground">
-                  Summaries and draft assist use this provider after save.
-                </p>
+          <Details>
+            <div className="space-y-6 pb-2">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  label="API key variable"
+                  htmlFor="llm-key-env"
+                  hint="The name of the variable that holds the key, not the key. Leave it empty for Ollama or LM Studio."
+                >
+                  <Input
+                    id="llm-key-env"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    className="h-8 font-mono text-sm"
+                    value={draft.api_key_env}
+                    onChange={(event) => edit({ api_key_env: event.target.value })}
+                    placeholder="OPENAI_API_KEY"
+                  />
+                </Field>
+                <Field
+                  label="Context window"
+                  htmlFor="llm-context"
+                  hint="How much the model reads at once, in tokens."
+                >
+                  <Input
+                    id="llm-context"
+                    type="number"
+                    min={1}
+                    className="h-8 text-sm"
+                    value={draft.context_window}
+                    onChange={(event) => edit({ context_window: Number(event.target.value) })}
+                  />
+                </Field>
+                <Field label="Give up after (seconds)" htmlFor="llm-timeout">
+                  <Input
+                    id="llm-timeout"
+                    type="number"
+                    min={1}
+                    className="h-8 text-sm"
+                    value={draft.request_timeout_secs}
+                    onChange={(event) => edit({ request_timeout_secs: Number(event.target.value) })}
+                  />
+                </Field>
               </div>
-              <Switch
-                id="llm-enabled"
-                checked={draft.enabled}
-                onCheckedChange={(enabled) => setDraft({ ...draft, enabled })}
-              />
-            </div>
-            <div className="flex items-center justify-between gap-4 border-b border-border/60 py-3">
               <div>
-                <Label htmlFor="llm-allow-cloud-relationship-data">
-                  Allow relationship data with cloud LLMs
-                </Label>
-                <p className="mt-1 text-2xs text-muted-foreground">
-                  Required before relationship summaries, commitments, or voice-match checks use a
-                  non-local endpoint.
+                <p className="type-body font-medium text-text-1">A different model for one job</p>
+                <p className="type-meta mt-0.5 text-text-2">
+                  Leave a field empty to use the model above.
                 </p>
-              </div>
-              <Switch
-                id="llm-allow-cloud-relationship-data"
-                checked={draft.allow_cloud_relationship_data}
-                onCheckedChange={(allow_cloud_relationship_data) =>
-                  setDraft({ ...draft, allow_cloud_relationship_data })
-                }
-              />
-            </div>
-
-            <div className="grid gap-3 md:grid-cols-2">
-              <Field label="Base URL">
-                <Input
-                  aria-label="Base URL"
-                  value={draft.base_url}
-                  onChange={(event) => setDraft({ ...draft, base_url: event.target.value })}
-                  placeholder="http://localhost:11434/v1"
-                />
-              </Field>
-              <Field label="Model">
-                <Input
-                  aria-label="Model"
-                  value={draft.model}
-                  onChange={(event) => setDraft({ ...draft, model: event.target.value })}
-                  placeholder="qwen2.5:3b-instruct"
-                />
-              </Field>
-              <Field label="API key environment variable">
-                <Input
-                  aria-label="API key environment variable"
-                  value={draft.api_key_env}
-                  onChange={(event) => setDraft({ ...draft, api_key_env: event.target.value })}
-                  placeholder="OPENAI_API_KEY"
-                />
-              </Field>
-              <Field label="Context window">
-                <Input
-                  aria-label="Context window"
-                  type="number"
-                  min={1}
-                  value={draft.context_window}
-                  onChange={(event) =>
-                    setDraft({ ...draft, context_window: Number(event.target.value) })
-                  }
-                />
-              </Field>
-              <Field label="Request timeout seconds">
-                <Input
-                  aria-label="Request timeout"
-                  type="number"
-                  min={1}
-                  value={draft.request_timeout_secs}
-                  onChange={(event) =>
-                    setDraft({ ...draft, request_timeout_secs: Number(event.target.value) })
-                  }
-                />
-              </Field>
-            </div>
-
-            <div className="space-y-3 border-t border-border pt-4">
-              <div>
-                <h3 className="text-sm font-semibold">Feature overrides</h3>
-                <p className="mt-1 text-2xs text-muted-foreground">
-                  Leave fields blank to inherit the base provider. Use this for larger summary
-                  models or warmer draft models without changing every LLM feature.
-                </p>
-              </div>
-              <div className="space-y-2">
-                {llmOverrideFeatures.map((feature) => {
-                  const override = draft.overrides?.[feature.key] ?? null;
-                  return (
-                    <div
+                <div className="divide-y divide-rule-soft">
+                  {llmOverrideFeatures.map((feature) => (
+                    <OverrideRow
                       key={feature.key}
-                      className="grid gap-2 border-b border-border/60 py-3 lg:grid-cols-[180px_120px_1fr_1fr] lg:items-end"
-                    >
-                      <div>
-                        <div className="text-xs font-medium">{feature.label}</div>
-                        <div className="text-xs tabular-nums text-muted-foreground">
-                          {feature.key}
-                        </div>
-                      </div>
-                      <Field label="Enabled">
-                        <Select
-                          value={
-                            override?.enabled == null
-                              ? "inherit"
-                              : override.enabled
-                                ? "enabled"
-                                : "disabled"
-                          }
-                          onValueChange={(value) =>
-                            setDraft(
-                              updateLlmOverride(draft, feature.key, {
-                                enabled: value === "inherit" ? null : value === "enabled",
-                              }),
-                            )
-                          }
-                        >
-                          <SelectTrigger
-                            className="h-9 bg-background"
-                            aria-label={`${feature.label} enabled`}
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="inherit">Inherit</SelectItem>
-                            <SelectItem value="enabled">Enabled</SelectItem>
-                            <SelectItem value="disabled">Disabled</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                      <Field label="Model">
-                        <Input
-                          aria-label={`${feature.label} model`}
-                          value={override?.model ?? ""}
-                          onChange={(event) =>
-                            setDraft(
-                              updateLlmOverride(draft, feature.key, {
-                                model: emptyToNull(event.target.value),
-                              }),
-                            )
-                          }
-                          placeholder="inherit"
-                        />
-                      </Field>
-                      <Field label="Base URL">
-                        <Input
-                          aria-label={`${feature.label} base URL`}
-                          value={override?.base_url ?? ""}
-                          onChange={(event) =>
-                            setDraft(
-                              updateLlmOverride(draft, feature.key, {
-                                base_url: emptyToNull(event.target.value),
-                              }),
-                            )
-                          }
-                          placeholder="inherit"
-                        />
-                      </Field>
-                    </div>
-                  );
-                })}
+                      label={feature.label}
+                      override={draft.overrides?.[feature.key] ?? null}
+                      onChange={(patch) =>
+                        edit({ overrides: updateLlmOverride(draft, feature.key, patch).overrides })
+                      }
+                    />
+                  ))}
+                </div>
               </div>
+              <LlmRoutesPanel features={currentStatus?.features} keys={currentStatus?.keys} />
             </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-              <div className="text-2xs text-muted-foreground">
-                {currentStatus?.provider === "routed"
-                  ? `Claude keys: ${currentStatus.api_key_present ? "at least one present" : "none present"}`
-                  : currentStatus?.api_key_env
-                    ? `API key env ${currentStatus.api_key_env}: ${currentStatus.api_key_present ? "present" : "missing"}`
-                    : "No API key env configured."}
-              </div>
-              <Button
-                onClick={() => draft && save.mutate(draft)}
-                disabled={!isValid || save.isPending || configUnsupported}
-              >
-                {configUnsupported ? "Daemon update required" : "Save LLM config"}
-              </Button>
-            </div>
-          </section>
-        ) : (
-          <PageSkeleton rows={4} label="Loading LLM config" />
-        )}
-      </div>
+          </Details>
+          <div className="mt-4 flex justify-start">
+            <Button
+              type="submit"
+              size="sm"
+              disabled={
+                !isValid || save.isPending || configUnsupported || Object.keys(edits).length === 0
+              }
+            >
+              Save model
+            </Button>
+          </div>
+        </SettingGroup>
+      </form>
     </div>
+  );
+}
+
+const UPDATE_FIRST = "Update mxr on your computer, then restart it, to change these settings.";
+
+function modelState(status: LlmStatus | undefined): string {
+  if (!status) return "What writes the summaries and drafts.";
+  if (!status.enabled) return "Not in use while summaries and writing help are off.";
+  if (status.provider === "noop") return "Not set up yet. Enter a model and its address.";
+  if (status.api_key_env && !status.api_key_present)
+    return "The key for this model is missing. See Details.";
+  return `In use now: ${status.model}.`;
+}
+
+function OverrideRow({
+  label,
+  override,
+  onChange,
+}: {
+  label: string;
+  override: LlmOverrideConfig | null;
+  onChange: (patch: Partial<LlmOverrideConfig>) => void;
+}) {
+  return (
+    <fieldset className="grid gap-2 py-3 sm:grid-cols-[8rem_1fr_1fr]">
+      <legend className="type-meta mb-1.5 text-text-2">{label}</legend>
+      <Select
+        value={override?.enabled == null ? "inherit" : override.enabled ? "enabled" : "disabled"}
+        onValueChange={(value) =>
+          onChange({ enabled: value === "inherit" ? null : value === "enabled" })
+        }
+      >
+        <SelectTrigger className="h-8 text-sm" aria-label={`${label}: on or off`}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="inherit">Same as above</SelectItem>
+          <SelectItem value="enabled">On</SelectItem>
+          <SelectItem value="disabled">Off</SelectItem>
+        </SelectContent>
+      </Select>
+      <Input
+        aria-label={`${label}: model name`}
+        className="h-8 text-sm"
+        value={override?.model ?? ""}
+        onChange={(event) => onChange({ model: emptyToNull(event.target.value) })}
+        placeholder="Model name"
+      />
+      <Input
+        aria-label={`${label}: model address`}
+        className="h-8 text-sm"
+        value={override?.base_url ?? ""}
+        onChange={(event) => onChange({ base_url: emptyToNull(event.target.value) })}
+        placeholder="Address"
+      />
+    </fieldset>
   );
 }
 

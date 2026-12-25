@@ -1,9 +1,10 @@
 import { ActionKey } from "@/components/ActionKey";
+import { Details } from "@/components/Details";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 
-import { Field, SettingRow } from "./settingsParts";
+import { Field, SettingNote, SettingRow } from "./settingsParts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -57,25 +58,25 @@ export function MarginaliaSection() {
   const current = status.data;
   return (
     <div>
-      <p className="mb-5 max-w-prose text-sm text-muted-foreground">
-        Open a newsletter item in Marginalia <ActionKey id="reading.marginalia" /> for its themes,
-        margin notes and companion. The first time, mxr sends the item's text there; highlights you
-        make in Marginalia come back to the item here. Nothing is sent until you open one there.
-      </p>
+      <SettingNote className="mb-5">
+        Marginalia is a separate reading app. Open a newsletter there{" "}
+        <ActionKey id="reading.marginalia" /> and your highlights come back here. Nothing is sent
+        until you open one.
+      </SettingNote>
       {current?.connected ? (
         <>
           <SettingRow
             label="Connected"
             description={`${current.url ?? ""} · ${current.sent} item${current.sent === 1 ? "" : "s"} sent`}
           >
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 size="sm"
                 variant="outline"
                 disabled={sync.isPending}
                 onClick={() => sync.mutate()}
               >
-                {sync.isPending ? "Reading…" : "Read highlights back"}
+                {sync.isPending ? "Fetching…" : "Fetch highlights"}
               </Button>
               <Button
                 size="sm"
@@ -87,12 +88,12 @@ export function MarginaliaSection() {
               </Button>
             </div>
           </SettingRow>
-          <p className="mt-3 text-xs text-muted-foreground">
-            Disconnecting removes the token. Items already sent stay in Marginalia.
-          </p>
+          <SettingNote className="mt-3">
+            If you disconnect, items already sent stay in Marginalia.
+          </SettingNote>
         </>
       ) : (
-        <form className="max-w-md space-y-4" onSubmit={connect}>
+        <form className="max-w-md space-y-5" onSubmit={connect}>
           <Field label="Marginalia address" htmlFor="marginalia-url">
             <Input
               id="marginalia-url"
@@ -100,26 +101,27 @@ export function MarginaliaSection() {
               inputMode="url"
               autoComplete="url"
               placeholder="https://reader.example.com"
+              className="h-8 text-sm"
               value={url}
               onChange={(event) => setUrl(event.target.value)}
             />
           </Field>
-          <Field label="Token" htmlFor="marginalia-token">
+          <Field
+            label="Marginalia key"
+            htmlFor="marginalia-token"
+            hint="In Marginalia, open Account, then Connected apps, and create one."
+          >
             <Input
               id="marginalia-token"
               type="password"
               autoComplete="off"
               spellCheck={false}
               placeholder="mrg_…"
-              className="font-mono"
+              className="h-8 font-mono text-sm"
               value={token}
               onChange={(event) => setToken(event.target.value)}
             />
           </Field>
-          <p className="text-xs text-muted-foreground">
-            Create a token in Marginalia under Account, Connected apps. mxr checks it with
-            Marginalia, then keeps it in its secrets file.
-          </p>
           <Button
             type="submit"
             size="sm"
@@ -127,6 +129,12 @@ export function MarginaliaSection() {
           >
             {connection.isPending ? "Checking…" : "Connect"}
           </Button>
+          <Details>
+            <SettingNote>
+              mxr checks the key with Marginalia, then keeps it in the secrets file on the computer
+              that runs mxr.
+            </SettingNote>
+          </Details>
         </form>
       )}
     </div>

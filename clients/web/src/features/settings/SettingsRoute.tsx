@@ -1,168 +1,21 @@
-import { useQuery } from "@tanstack/react-query";
-import { Link, Navigate, useParams } from "@tanstack/react-router";
-import {
-  Bell,
-  BookOpen,
-  BookOpenText,
-  ChevronLeft,
-  ChevronRight,
-  Code2,
-  Info,
-  KeyRound,
-  Keyboard,
-  Mic,
-  Palette,
-  Pencil,
-  ShieldCheck,
-  SlidersHorizontal,
-  Volume2,
-  Users,
-} from "lucide-react";
-import { useEffect, useRef, type ComponentType, type ReactNode } from "react";
+import { Link, Navigate, useLocation, useNavigate, useParams } from "@tanstack/react-router";
+import { ChevronRight } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
 
-import { AppearanceSection } from "./AppearanceSection";
-import { ComposeSettingsSection } from "./ComposeSettingsSection";
-import { KeybindingsSection } from "./KeybindingsSection";
-import { LlmSettingsSection } from "./LlmSettingsSection";
-import { MarginaliaSection } from "./MarginaliaSection";
-import { NotificationsSection } from "./NotificationsSection";
-import { SoundSection } from "./SoundSection";
-import { ReaderSection } from "./ReaderSection";
-import { RemoteAccessSection } from "./RemoteAccessSection";
-import { SnippetsSection } from "./SnippetsSection";
-import { TokenSection } from "./TokenSection";
-import { VoiceSection } from "./VoiceSection";
-import { FactList, PageEmpty } from "@/components/PageParts";
-import { Page, pageTabClass } from "@/components/Page";
+import { findSettings, type SettingMatch } from "./settingsIndex";
+import { SettingsPaneProvider } from "./settingsParts";
+import { SECTION_GROUPS, SECTIONS, findSection, type SettingsSection } from "./settingsSections";
+import { SettingsResults, SettingsSearch } from "./SettingsSearch";
+import { Page } from "@/components/Page";
+import { PageEmpty } from "@/components/PageParts";
 import { Row } from "@/components/Row";
 import { Button } from "@/components/ui/button";
-import { fetchAdminStatus } from "@/features/diagnostics/api";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
-import { useScrollFade } from "@/hooks/useScrollFade";
 import { cn } from "@/lib/utils";
 
-interface SectionDef {
-  id: string;
-  label: string;
-  description: string;
-  icon: ComponentType<{ className?: string }>;
-  render: () => ReactNode;
-  aliases?: string[];
-}
-
-const SECTIONS: SectionDef[] = [
-  {
-    id: "theme",
-    label: "Appearance",
-    description: "Theme, density and motion.",
-    icon: Palette,
-    render: () => <AppearanceSection />,
-    aliases: ["density", "appearance"],
-  },
-  {
-    id: "reader",
-    label: "Reader",
-    description: "How mail lists and conversations open and render.",
-    icon: BookOpen,
-    render: () => <ReaderSection />,
-  },
-  {
-    id: "marginalia",
-    label: "Marginalia",
-    description: "The reading app newsletter items open in with M.",
-    icon: BookOpenText,
-    render: () => <MarginaliaSection />,
-  },
-  {
-    id: "keybindings",
-    label: "Keyboard",
-    description: "Every key, grouped by where it works.",
-    icon: Keyboard,
-    render: () => <KeybindingsSection />,
-  },
-  {
-    id: "notifications",
-    label: "Notifications",
-    description: "Browser alerts for new mail.",
-    icon: Bell,
-    render: () => <NotificationsSection />,
-  },
-  {
-    id: "sound",
-    label: "Sound",
-    description:
-      "Soft tones for send, archive, snooze and a cleared desk. Off unless you turn it on.",
-    icon: Volume2,
-    render: () => <SoundSection />,
-  },
-  {
-    id: "compose",
-    label: "Compose",
-    description: "Editor, undo send, default account and signatures.",
-    icon: Pencil,
-    render: () => <ComposeSettingsSection />,
-  },
-  {
-    id: "snippets",
-    label: "Snippets",
-    description: "Reusable text, expanded in compose with ;name.",
-    icon: Code2,
-    render: () => <SnippetsSection />,
-  },
-  {
-    id: "llm",
-    label: "Language model",
-    description: "The model behind summaries, briefings, draft assist and Ask your archive.",
-    icon: SlidersHorizontal,
-    render: () => <LlmSettingsSection />,
-  },
-  {
-    id: "voice",
-    label: "Voice",
-    description: "How you write, learned from sent mail so drafts sound like you.",
-    icon: Mic,
-    render: () => <VoiceSection />,
-  },
-  {
-    id: "devices",
-    label: "Devices & passkeys",
-    description: "Passkeys, QR sign-in, pending approvals and paired computers.",
-    icon: ShieldCheck,
-    render: () => <RemoteAccessSection />,
-    aliases: ["passkeys", "remote"],
-  },
-  {
-    id: "token",
-    label: "Bridge token",
-    description: "How this page authenticates to the local daemon.",
-    icon: KeyRound,
-    render: () => <TokenSection />,
-  },
-  {
-    id: "accounts",
-    label: "Accounts",
-    description: "Mailboxes connected to mxr.",
-    icon: Users,
-    render: () => (
-      <Button size="sm" variant="outline" asChild>
-        <Link to="/accounts">Manage accounts</Link>
-      </Button>
-    ),
-  },
-  {
-    id: "about",
-    label: "About",
-    description: "Versions and where this app gets its data.",
-    icon: Info,
-    render: () => <AboutSection />,
-  },
-];
-
-function findSection(id: string): SectionDef | undefined {
-  return SECTIONS.find((section) => section.id === id || section.aliases?.includes(id));
-}
-
 export const SETTINGS_INDEX = "all";
+
+const PARENT = { to: "/settings/all", label: "Settings" };
 
 export function SettingsRoute() {
   const { section: requested } = useParams({ from: "/settings/$section" });
@@ -177,145 +30,171 @@ export function SettingsRoute() {
     );
   }
 
-  return section ? (
-    <Page
-      eyebrow={narrow ? <BackToIndex /> : "Settings"}
-      title={section.label}
-      description={section.description}
-      width="narrow"
-      tabs={narrow ? undefined : <SectionTabs current={section.id} />}
-    >
-      {section.render()}
-    </Page>
-  ) : (
-    <Page eyebrow="Settings" title="Not found" width="narrow">
-      <PageEmpty
-        title={`There is no "${requested}" settings page`}
-        body="It may have moved. Pick a section from the list."
-        action={
-          <Button size="sm" variant="outline" asChild>
-            <Link to="/settings/$section" params={{ section: "theme" }}>
-              Open appearance settings
-            </Link>
-          </Button>
-        }
-      />
+  if (narrow) {
+    return (
+      <Page
+        parent={PARENT}
+        title={section?.label ?? "Not found"}
+        description={section?.description}
+        width="narrow"
+      >
+        {section ? (
+          <SectionContent section={section} heading="h2" />
+        ) : (
+          <MissingSection requested={requested} />
+        )}
+      </Page>
+    );
+  }
+
+  return (
+    <Page title="Settings" controls>
+      <div className="grid grid-cols-[13.5rem_minmax(0,44rem)] gap-x-12">
+        <SectionNav current={section?.id} />
+        <div className="min-w-0 pb-16">
+          {section ? (
+            <>
+              <h2 className="type-title text-text-1">{section.label}</h2>
+              <p className="type-body mb-4 mt-0.5 text-text-2">{section.description}</p>
+              <SectionContent section={section} heading="h3" />
+            </>
+          ) : (
+            <MissingSection requested={requested} />
+          )}
+        </div>
+      </div>
     </Page>
   );
 }
 
-const FADES: Record<string, string> = {
-  end: "[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)]",
-  start: "[mask-image:linear-gradient(to_right,transparent,black_2.5rem)]",
-  startend:
-    "[mask-image:linear-gradient(to_right,transparent,black_2.5rem,black_calc(100%-2.5rem),transparent)]",
-};
+function SectionContent({
+  section,
+  heading,
+}: {
+  section: SettingsSection;
+  heading: "h2" | "h3";
+}): ReactNode {
+  const { hash, state } = useLocation();
+  const visit = state.key ?? "first";
+  const pane = useMemo(
+    () => ({ heading, landing: hash.startsWith("setting-") ? { anchor: hash, visit } : null }),
+    [heading, hash, visit],
+  );
+  return <SettingsPaneProvider value={pane}>{section.render()}</SettingsPaneProvider>;
+}
 
-function SectionTabs({ current }: { current: string }) {
-  const strip = useRef<HTMLUListElement>(null);
-  const tabs = useScrollFade<HTMLElement>();
-  useEffect(() => {
-    const showCurrent = () =>
-      strip.current
-        ?.querySelector('[aria-current="page"]')
-        ?.scrollIntoView({ inline: "center", block: "nearest" });
-    showCurrent();
-    let mounted = true;
-    void document.fonts?.ready.then(() => mounted && showCurrent());
-    return () => {
-      mounted = false;
-    };
-  }, [current]);
+function MissingSection({ requested }: { requested: string }) {
   return (
-    <nav
-      ref={tabs.ref}
-      aria-label="Settings sections"
-      className={cn(
-        "overflow-x-auto [scrollbar-width:none]",
-        FADES[`${tabs.fadeStart ? "start" : ""}${tabs.fade ? "end" : ""}`],
-      )}
-    >
-      <ul ref={strip} className="-mb-px flex h-8 gap-6">
-        {SECTIONS.map(({ id, label }) => (
-          <li key={id} className="shrink-0">
-            <Link
-              to="/settings/$section"
-              params={{ section: id }}
-              aria-current={id === current ? "page" : undefined}
-              className={pageTabClass(id === current)}
-            >
-              {label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </nav>
+    <PageEmpty
+      title={`There is no “${requested}” page in Settings`}
+      body="It may have a new name. Search for the setting, or start with Appearance."
+      action={
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/settings/$section" params={{ section: "theme" }}>
+            Open Appearance
+          </Link>
+        </Button>
+      }
+    />
   );
 }
 
-function BackToIndex() {
+function useSettingsSearch() {
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
+  const matches = useMemo(() => findSettings(query, SECTIONS), [query]);
+  const open = (match: SettingMatch) => {
+    setQuery("");
+    void navigate({
+      to: "/settings/$section",
+      params: { section: match.section },
+      hash: match.anchor,
+    });
+  };
+  return {
+    searching: query.trim().length > 0,
+    field: <SettingsSearch query={query} matches={matches} onQuery={setQuery} onOpen={open} />,
+    list: <SettingsResults query={query} matches={matches} onPick={() => setQuery("")} />,
+  };
+}
+
+function SectionNav({ current }: { current: string | undefined }) {
+  const search = useSettingsSearch();
   return (
-    <Link
-      to="/settings/$section"
-      params={{ section: SETTINGS_INDEX }}
-      className="inline-flex items-center gap-1 hover:text-text-1"
-    >
-      <ChevronLeft aria-hidden className="size-3" />
-      Settings
-    </Link>
+    <div className="sticky top-0 -mt-5 -mx-1 max-h-[calc(100dvh-4rem)] self-start overflow-y-auto px-1 pb-6 pt-5">
+      {search.field}
+      <div className="mt-3">
+        {search.searching ? (
+          search.list
+        ) : (
+          <nav aria-label="Settings sections">
+            {SECTION_GROUPS.map((group) => (
+              <ul key={group[0]!.id} className="mt-3 flex flex-col gap-px first:mt-0">
+                {group.map(({ id, label, icon: Icon }) => {
+                  const active = id === current;
+                  return (
+                    <li key={id}>
+                      <Link
+                        to="/settings/$section"
+                        params={{ section: id }}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "type-body flex h-8 items-center gap-2.5 rounded-md px-2",
+                          active
+                            ? "bg-subtle font-medium text-text-1"
+                            : "text-text-2 hover:bg-subtle/60 hover:text-text-1",
+                        )}
+                      >
+                        <Icon
+                          aria-hidden
+                          className={cn("size-4 shrink-0", active ? "text-text-1" : "text-text-3")}
+                        />
+                        <span className="min-w-0 truncate">{label}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ))}
+          </nav>
+        )}
+      </div>
+    </div>
   );
 }
 
 function SectionIndex() {
+  const search = useSettingsSearch();
   return (
-    <Page title="Settings" description="Pick a section." width="narrow" className="px-0">
-      <ul aria-label="Settings sections">
-        {SECTIONS.map(({ id, label, description, icon: Icon }) => (
-          <Row
-            key={id}
-            lit={false}
-            lead={<Icon aria-hidden className="size-4 shrink-0 text-text-3" />}
-            primary={label}
-            secondary={description}
-            trail={<ChevronRight aria-hidden className="size-4" />}
-            renderMain={(content, className) => (
-              <Link to="/settings/$section" params={{ section: id }} className={className}>
-                {content}
-              </Link>
-            )}
-          />
-        ))}
-      </ul>
+    <Page title="Settings" width="narrow" className="px-0" controls>
+      <div>
+        <div className="px-5">{search.field}</div>
+        {search.searching ? (
+          <div className="mt-3 px-3">{search.list}</div>
+        ) : (
+          <nav aria-label="Settings sections" className="mt-3">
+            {SECTION_GROUPS.map((group) => (
+              <ul key={group[0]!.id} className="mt-4 first:mt-0">
+                {group.map(({ id, label, description, icon: Icon }) => (
+                  <Row
+                    key={id}
+                    lit={false}
+                    lead={<Icon aria-hidden className="size-4 shrink-0 text-text-3" />}
+                    primary={label}
+                    secondary={description}
+                    trail={<ChevronRight aria-hidden className="size-4" />}
+                    renderMain={(content, className) => (
+                      <Link to="/settings/$section" params={{ section: id }} className={className}>
+                        {content}
+                      </Link>
+                    )}
+                  />
+                ))}
+              </ul>
+            ))}
+          </nav>
+        )}
+      </div>
     </Page>
-  );
-}
-
-function AboutSection() {
-  const status = useQuery({
-    queryKey: ["admin-status"],
-    queryFn: fetchAdminStatus,
-    staleTime: 60_000,
-  });
-  const version = status.isPending
-    ? "Checking…"
-    : status.isError
-      ? "Unavailable"
-      : typeof status.data.daemon_version === "string" && status.data.daemon_version.trim()
-        ? status.data.daemon_version
-        : "Unavailable";
-  return (
-    <>
-      <FactList
-        columns={1}
-        facts={[
-          ["App", "mxr web"],
-          ["Connected daemon version", version],
-          ["Mail storage", "On the computer running mxr"],
-        ]}
-      />
-      <Button className="mt-4" size="sm" variant="outline" asChild>
-        <Link to="/diagnostics">Open diagnostics</Link>
-      </Button>
-    </>
   );
 }

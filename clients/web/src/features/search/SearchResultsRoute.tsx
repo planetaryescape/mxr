@@ -42,9 +42,9 @@ const UNIT: Record<Scope, string> = {
   triage: "result",
 };
 const MODE_PURPOSE: Record<SearchMode, string> = {
-  lexical: "Mail with these exact words.",
-  hybrid: "Mail with these words, or close in meaning.",
-  semantic: "Mail that means this, whatever the words.",
+  lexical: "Mail with these words.",
+  hybrid: "Mail with these words, or words that mean the same.",
+  semantic: "Mail that means this, whatever its words.",
 };
 const SEARCH_LENS = { kind: "search" } as const;
 
@@ -190,7 +190,7 @@ export function SearchResultsRoute() {
         purpose={q.trim() ? MODE_PURPOSE[mode] : "Find mail by words or by meaning."}
         meta={
           q && results.isSuccess
-            ? `${plural(total, UNIT[scope])}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "LLM call")}` : ""}`
+            ? `${plural(total, UNIT[scope])}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "message")} read by the assistant` : ""}`
             : null
         }
         onFilterKey={() => {
@@ -210,7 +210,7 @@ export function SearchResultsRoute() {
         onLoadMore={() => void results.fetchNextPage()}
         empty={
           q.trim() ? (
-            <NoResults q={q} mode={mode} onTryHybrid={() => update({ mode: "hybrid" })} />
+            <NoResults q={q} mode={mode} onSearchByMeaning={() => update({ mode: "hybrid" })} />
           ) : (
             <SearchStart
               saved={savedSearches.data?.searches ?? []}
@@ -232,11 +232,9 @@ export function SearchResultsRoute() {
         <DialogContent className="max-w-xl gap-0 p-0">
           <DialogHeader className="border-b border-border px-4 py-3">
             <DialogTitle>Saved searches</DialogTitle>
-            <DialogDescription>
-              Pinned ones lead the sidebar; g 1 to g 9 jump to them.
-            </DialogDescription>
+            <DialogDescription>Searches you pin come first in the sidebar.</DialogDescription>
           </DialogHeader>
-          <div className="max-h-[60vh] overflow-auto">
+          <div data-touch-pane="" className="max-h-[60vh] overflow-auto">
             <SavedSearchManager
               searches={savedSearches.data?.searches ?? []}
               onChange={() => {

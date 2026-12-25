@@ -92,9 +92,9 @@ authority decisions and clear saved mail.
 
 Press `?` in the web app to open the view's shortcuts; type to filter the
 list. The dialog links to the [account setup guide](/guides/accounts/).
-Open **Settings > About** to check the connected daemon version. It says
-mail is stored on the computer running mxr. If no version is available,
-About shows **Unavailable**.
+Open **Settings > About** to check your version. It also says where your mail
+is kept, and links to **Diagnostics**, which says in one line whether mxr is
+healthy.
 
 ## Install mxr as an app, and keep extensions out of its keys
 
@@ -131,7 +131,7 @@ toolbar popup both edit these rules.
 ## Browser notifications
 
 If your browser supports notifications, open **Settings → Notifications**.
-Enable **Browser notifications** and grant permission when the browser asks.
+Switch on **Notify me about new mail** and grant permission when the browser asks.
 Add addresses or domains such as `@example.com` to **VIPs**, or enable
 **Notify for all new mail**. Keep the app open to receive notifications.
 
@@ -162,8 +162,8 @@ loopback, useful on multi-user machines), set:
 auto_local_token = false
 ```
 
-In that mode the app falls back to a paste-token panel at
-`/settings/token`.
+In that mode the app asks for an access key at **Settings > Connection**
+(`/settings/token`).
 
 ## Port behavior
 
@@ -219,18 +219,19 @@ Set `MXR_BRIDGE_URL=http://127.0.0.1:9000` to override.
 Every page opens with the same header: a title, one line saying what the
 page is for, and at most one main button on the right. Anything else the page
 can do is in the **⋯** menu next to it, and a page with sections (Newsletters'
-Edition and Later, every Settings section on a wide screen, Screener's Queue
-and Decisions) shows
+Edition and Later, Screener's Waiting and Decided) shows
 them as tabs under the title. The header keeps the same height from page to
 page at a given width, so moving between pages never shifts what is under it.
 Filters and pickers, such as the Screener's account picker, sit at the top of
 the page's content instead.
 
-Settings is one page with one navigation. On a wide screen its sections
-(Appearance, Reader, Marginalia, Keyboard and the rest) are the tabs under the
-title, the current one underlined; the app's rail is the only left-hand menu.
-On a phone, **More > Settings** opens a list of sections, each of which opens
-on its own page with a **Settings** link back to the list. **Keyboard** lists
+On a wide screen, **Settings** shows its sections (Appearance, Reading,
+Keyboard and the rest) in a list on the left and the one you chose on the right.
+On a phone, **More > Settings** opens the list, and each section opens
+on its own page with a **Settings** link back to it. **Find a setting** at the
+top finds any setting by its name or by another word for it, such as "dark
+mode" or "undo send": press `g f` to get to it, `↓` to move in the matches and
+`Enter` to open one. **Keyboard** lists
 every key, changes an action's keys for the web app and the TUI together, and
 turns single-character shortcuts off
 ([how](/reference/keybindings/#customization)).
@@ -331,7 +332,8 @@ button at the top of the page; there is no second one.
 type what you remember, like "lisbon booking ref", and the answer card shows the field, where it came
 from and whether it is checked, with `y` to copy it, `Enter` for the PDF and
 `o` for the email. When no record matches, the card says so and shows what
-`mxr ask` found in all your mail. Below are the "Coming up" strip, kind
+`mxr ask` found in all your mail. Below are **Worth a look** (a price change or a missed charge),
+**Coming up** (what is still ahead), a kind
 segmented control (Receipts, Orders, Trips, Bills, Documents), filters (`g f`) and the
 ledger by month with totals. Select a record for its card on the right: every
 field with its source on hover, the word "unchecked" beside a field mxr isn't sure of,
@@ -537,8 +539,7 @@ somewhere better to go, names it ("Next: 3 in Todos"). A loading page draws rows
 in the shape of its own list, but only after 150 ms, so a page that answers
 from cache never flashes one. A failed page says what happened in plain words,
 what still works, and offers the one action that can help: **Try again** for a
-failure a retry can fix, **Copy start command** when mxr isn't running, **Open
-token settings** when this browser isn't recognised, and **Go to Inbox** for a
+failure a retry can fix, **Copy start command** when mxr isn't running, **Reconnect this browser** when this browser isn't recognised, and **Go to Inbox** for a
 conversation or item that can't be found. The raw error is under **Details**.
 When mxr isn't running, a strip above the page says how old the mail on screen
 is and carries **Copy start command**. The page doesn't repeat it.
@@ -669,10 +670,11 @@ button.
 
 The sidebar's **Drafts** entry is backed by mxr's local draft store. On Gmail
 and IMAP accounts that expose or allow a `\Drafts` mailbox (including iCloud
-Mail), saved drafts sync automatically in the background, show their sync state
-(`local_only`, `syncing`, `synced`, `failed`, or `conflicted`), and offer retry
-and conflict-resolution controls (`keep_local` submits immediately;
-`keep_remote` opens a confirmation dialog) from the list and compose editor
+Mail), saved drafts sync automatically in the background. The list marks only a draft
+that needs a look (**on this computer**, **saving**, **not saved online** or
+**two versions**), and offers another try
+and a choice between two versions (**Keep this version** acts at once;
+**Use the other version** asks first) from the list and compose editor
 banner. **Save to server draft** remains available for an immediate push.
 
 ## Search
@@ -683,25 +685,26 @@ To see all results even when a conversation is selected, press `⌘Enter`
 on Mac or `Ctrl+Enter` on Linux. The full results use the same keys and
 actions as a mailbox. Operators such as
 `from:` and `has:attachment` show as chips you can remove, and the Sender,
-List and Category facets under the query narrow it in one click. **Exact** is the default mode;
-**Hybrid** and **Meaning** add semantic matches when semantic search is on.
+List and Category choices in **Filters** narrow it in one click. **Words** is the default;
+**Words and meaning** and **Meaning** also find mail that says the same thing in
+other words, when [search by meaning](/guides/semantic-search/) is on.
 
 **Save** keeps the query as a saved search in the sidebar, and the first
 nine each have a go-to key. Select **Manage saved searches** to rename,
 edit, pin, recolour or delete a search.
 
-## Wrapped: story mode + copy
+## Review your mail over a period
 
-**Analytics → Wrapped** (`/analytics/wrapped`) sums up the chosen date range.
-It has two modes:
+**Analytics → Review** (`/analytics/wrapped`) sums up the chosen date range.
+It has two views:
 
-- **Standard**: sections for volume, when you get mail, people who wrote most,
+- **Everything**: sections for volume, when you get mail, people who wrote most,
   replies, storage and newsletters, and superlatives. Senders and threads in
   them open the matching search or conversation.
-- **Story mode**: one fact at a time (messages, busiest day, who wrote to you
+- **One at a time**: one fact on the screen (messages, busiest day, who wrote to you
   most, median reply time, storage, longest thread). The arrow keys or the
   previous and next buttons move between them. **Show everything** returns to
-  the standard view.
+  the full page.
 
 **Copy summary** copies a plain-text version of those facts to the clipboard.
 
@@ -726,13 +729,13 @@ password** writes the account's IMAP and SMTP passwords back to mxr's local
 secrets file; accounts that sign in with OAuth report that there is nothing
 to re-save.
 
-The **Screener** page has a **Queue** tab of first-time senders and a
-**Decisions** tab where you can **Clear** an earlier call. Each sender row has
+The **Screener** page has a **Waiting** tab of first-time senders and a
+**Decided** tab where you can **Decide again** about a sender. Each sender row has
 **Messages**, **Newsletters**, **Notices** and **Screen out**, shown on the lit
 row with `a`, `f`, `p` and `d` (`1` to `4` work too) to decide for that sender
 ([screener keys](/reference/keybindings/#screener)). With more than one account, a
-picker above the list chooses which account's queue you are screening. The
-queue lists the senders the Screener count counts: first seen in the last 14
+picker above the list chooses whose new senders you see. The
+list shows the senders the Screener count counts: first seen in the last 14
 days, mail in your inbox. **Show all senders** adds everyone without a
 decision, however old.
 
@@ -752,13 +755,13 @@ Each row has the merchant or carrier, status, expected or delivered date,
 items, order and tracking numbers, and:
 
 - **On the way / Delivered / All** filter tabs.
-- A **Mark delivered** button (for undelivered rows) and a **Dismiss** button
-  for a false positive.
+- **Delivered** (for a parcel that has not arrived) and **Dismiss** for a
+  false positive.
 - **Open email**, which opens the source conversation in All Mail, plus a
   **Track** link when the carrier provides a tracking URL.
 
-**Scan for deliveries** re-runs detection over recent mail and reports how
-many deliveries it found or updated. The daemon also scans after each sync.
+**Look through recent mail again** in the **⋯** menu repeats the search for
+parcels and says how many it found or updated. The daemon also scans after each sync.
 
 It reads `GET /mail/deliveries?filter=...`, posts to
 `/mail/deliveries/{id}/resolve` and `/dismiss`, and scans with
@@ -771,20 +774,21 @@ detected-invites list the [CLI and TUI](/guides/calendar-invites/) show,
 across all accounts. Each row shows the event summary, when, location and
 organizer, with:
 
-- **Accept** / **Tentative** / **Decline** buttons for invites that still
-  need a response, and a row menu with **Accept with comment**, **Maybe with
-  comment** and **Decline with comment**, which open the composer on a reply
+- **Accept** / **Maybe** / **Decline** buttons for invites that still
+  need a response, and a row menu with **Accept with a note**, **Maybe with
+  a note** and **Decline with a note**, which open the composer on a reply
   that carries the RSVP.
 - A short undo window before the RSVP is sent, as in the TUI and the
   in-thread invite card.
-- Your response (Accepted, Tentative, Declined) once you have answered.
+- Your response (Accepted, Maybe, Declined) once you have answered.
 - Cancelled invites struck through and updated invites flagged.
-- **Download .ics** to save the invite for your calendar app. It is in the
+- **Download calendar file** to save the invite for your calendar app. It is in the
   row menu while an invite still needs a response.
 
-**Detected events** below the invites lists bookings, appointments and tickets
+**Found in your mail** below the invites lists bookings, appointments and tickets
 found in other mail. Each row shows the kind, time, place, organizer, booking
-reference and stage. Rows with a known start time have **Download .ics**.
+reference and stage. Rows with a known start time have **Download
+calendar file**.
 
 It reads `GET /mail/invites?limit=...` and `GET /mail/events?limit=...`, exports
 through `GET /mail/events/{message_id}/ics`, and reuses the invite-reply action

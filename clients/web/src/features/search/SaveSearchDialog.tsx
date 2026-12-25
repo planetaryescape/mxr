@@ -26,7 +26,7 @@ export function SaveSearchDialog({
     <DialogContent className="max-w-md">
       <DialogHeader>
         <DialogTitle>Save this search</DialogTitle>
-        <DialogDescription className="text-xs tabular-nums">{q}</DialogDescription>
+        <DialogDescription className="type-body">{q}</DialogDescription>
       </DialogHeader>
       <form
         onSubmit={(event) => {

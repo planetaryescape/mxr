@@ -21,9 +21,11 @@ import {
   type AccountConfig,
 } from "./api";
 import { describeAuthSession, isTerminalAuthState } from "./authSession";
+import { mailService } from "./mailService";
 import { claimAccountReauthRequest } from "./reauthRequest";
 import { OnboardingRoute } from "@/features/onboarding/OnboardingRoute";
 import type { RuntimeAccount } from "@/features/compose/api";
+import { Details } from "@/components/Details";
 import { Page, PageSection } from "@/components/Page";
 import {
   FactList,
@@ -88,16 +90,16 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
   });
   const test = useMutation({
     mutationFn: () => testAccount(accountConfig(account)),
-    onSuccess: (result) => toast.success(result.result.summary || "Connection OK"),
-    onError: (error) => toast.error("Test failed", { description: error.message }),
+    onSuccess: (result) => toast.success(result.result.summary || "The connection works"),
+    onError: (error) => toast.error("Connection check failed", { description: error.message }),
   });
   const repair = useMutation({
     mutationFn: () => repairAccount(accountConfig(account)),
     onSuccess: () => {
-      toast.success("Account repair triggered");
+      toast.success("Password saved again");
       void qc.invalidateQueries({ queryKey: ["accounts"] });
     },
-    onError: (error) => toast.error("Repair failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't save the password", { description: error.message }),
   });
   const addAlias = useMutation({
     mutationFn: () => addAccountAddress(account?.account_id ?? "", alias),
@@ -116,11 +118,11 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
   const setPrimaryAlias = useMutation({
     mutationFn: (email: string) => setPrimaryAccountAddress(account?.account_id ?? "", email),
     onSuccess: () => {
-      toast.success("Primary address updated");
+      toast.success("Main address changed");
       void qc.invalidateQueries({ queryKey: ["account-addresses", account?.account_id] });
     },
     onError: (error) =>
-      toast.error("Could not change the primary address", { description: error.message }),
+      toast.error("Couldn't change the main address", { description: error.message }),
   });
   const makeDefault = useMutation({
     mutationFn: () => setDefaultAccount(account?.key ?? keyParam),
@@ -133,11 +135,10 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
   const disable = useMutation({
     mutationFn: () => disableAccount(account?.key ?? keyParam),
     onSuccess: () => {
-      toast.success("Account disabled");
+      toast.success("Account paused");
       void qc.invalidateQueries({ queryKey: ["accounts"] });
     },
-    onError: (error) =>
-      toast.error("Could not disable the account", { description: error.message }),
+    onError: (error) => toast.error("Couldn't pause the account", { description: error.message }),
   });
   const reauth = useMutation({
     mutationFn: () => startAuthSession(accountConfig(account), true),
@@ -150,18 +151,18 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
           "noopener,noreferrer",
         );
       }
-      toast.success("Auth session started");
+      toast.success("Sign-in started");
     },
-    onError: (error) => toast.error("Reauth failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't start the sign-in", { description: error.message }),
   });
   const completeReauth = useMutation({
     mutationFn: () => completeAuthSession(authSessionId ?? ""),
     onSuccess: () => {
-      toast.success("Reauthorization saved");
+      toast.success("Signed in");
       setAuthSessionId(null);
       void qc.invalidateQueries({ queryKey: ["accounts"] });
     },
-    onError: (error) => toast.error("Reauthorization failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't finish the sign-in", { description: error.message }),
   });
   const remove = useMutation({
     mutationFn: () => removeAccount(keyParam, purgeLocalData),
@@ -194,7 +195,7 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
     return (
       <Page title="Account" parent={PARENT}>
         <PageError
-          title="Account unavailable"
+          title="Couldn't load this account"
           error={accounts.error}
           onRetry={() => void accounts.refetch()}
         />
@@ -205,7 +206,7 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
       <Page title="Account not found" parent={PARENT}>
         <PageEmpty
           title={`No account called "${keyParam}"`}
-          body="It may have been removed from another client."
+          body="It may have been removed on another device."
           action={
             <Button size="sm" variant="outline" onClick={() => void navigate({ to: "/accounts" })}>
               All accounts
@@ -224,10 +225,17 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
     <Page
       parent={PARENT}
       title={account.name || account.email}
-      description={`${account.email} · ${account.provider_kind}${account.is_default ? " · default" : ""}${account.enabled ? "" : " · disabled"}`}
+      description={[
+        account.email,
+        mailService(account),
+        account.is_default ? "sends by default" : null,
+        account.enabled ? null : "paused",
+      ]
+        .filter(Boolean)
+        .join(" · ")}
       overflow={[
         {
-          label: test.isPending ? "Testing…" : "Test connection",
+          label: test.isPending ? "Checking…" : "Check the connection",
           onSelect: () => test.mutate(),
           disabled: test.isPending,
         },
@@ -247,7 +255,7 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
           ? []
           : [
               {
-                label: "Make default",
+                label: "Send from this by default",
                 icon: CheckCircle2,
                 onSelect: () => makeDefault.mutate(),
                 disabled: makeDefault.isPending,
@@ -255,275 +263,290 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
             ]),
       ]}
     >
-      {session ? (
-        <PageSection title="Sign in">
-          {session.user_code ? (
-            <div className="mb-2 font-mono text-2xl tracking-widest text-primary">
-              {session.user_code}
-            </div>
-          ) : null}
-          <p
-            role="status"
-            className={
-              authStatus.tone === "error"
-                ? "text-sm text-destructive"
-                : authStatus.tone === "ready"
-                  ? "text-sm text-success"
-                  : "text-sm text-muted-foreground"
-            }
-          >
-            {authStatus.text}
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {signInUrl && !isTerminalAuthState(session.state) ? (
-              <>
+      <div className="max-w-[44rem]">
+        {session ? (
+          <PageSection title="Sign in">
+            {session.user_code ? (
+              <div className="mb-2 font-mono text-2xl tracking-widest text-primary">
+                {session.user_code}
+              </div>
+            ) : null}
+            <p
+              role="status"
+              className={
+                authStatus.tone === "error"
+                  ? "type-body text-destructive"
+                  : authStatus.tone === "ready"
+                    ? "type-body text-success"
+                    : "type-body text-text-2"
+              }
+            >
+              {authStatus.text}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {signInUrl && !isTerminalAuthState(session.state) ? (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => window.open(signInUrl, "_blank", "noopener,noreferrer")}
+                  >
+                    Open sign-in
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      navigator.clipboard
+                        ?.writeText(signInUrl)
+                        .then(() => toast.success("Sign-in link copied"))
+                        .catch((error: Error) =>
+                          toast.error("Copy failed", { description: error.message }),
+                        );
+                    }}
+                  >
+                    Copy sign-in link
+                  </Button>
+                </>
+              ) : null}
+              <Button
+                size="sm"
+                disabled={session.state !== "authorized" || completeReauth.isPending}
+                onClick={() => completeReauth.mutate()}
+              >
+                Finish sign-in
+              </Button>
+              {isTerminalAuthState(session.state) && session.state !== "authorized" ? (
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => window.open(signInUrl, "_blank", "noopener,noreferrer")}
-                >
-                  Open sign-in
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
+                  disabled={reauth.isPending}
                   onClick={() => {
-                    navigator.clipboard
-                      ?.writeText(signInUrl)
-                      .then(() => toast.success("Sign-in link copied"))
-                      .catch((error: Error) =>
-                        toast.error("Copy failed", { description: error.message }),
-                      );
+                    setAuthSessionId(null);
+                    reauth.mutate();
                   }}
                 >
-                  Copy sign-in link
+                  Try sign-in again
                 </Button>
-              </>
-            ) : null}
-            <Button
-              size="sm"
-              disabled={session.state !== "authorized" || completeReauth.isPending}
-              onClick={() => completeReauth.mutate()}
-            >
-              Finish sign-in
-            </Button>
-            {isTerminalAuthState(session.state) && session.state !== "authorized" ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={reauth.isPending}
-                onClick={() => {
-                  setAuthSessionId(null);
-                  reauth.mutate();
-                }}
-              >
-                Try sign-in again
+              ) : null}
+              <Button variant="ghost" size="sm" onClick={() => setAuthSessionId(null)}>
+                Cancel
               </Button>
-            ) : null}
-            <Button variant="ghost" size="sm" onClick={() => setAuthSessionId(null)}>
-              Cancel
-            </Button>
-          </div>
+            </div>
+          </PageSection>
+        ) : null}
+
+        <PageSection title="New mail">
+          <AccountSyncDetails
+            accountId={account.account_id}
+            onSignIn={isOauthAccount(account) ? () => reauth.mutate() : undefined}
+          />
         </PageSection>
-      ) : null}
 
-      <PageSection title="Sync">
-        <AccountSyncDetails
-          accountId={account.account_id}
-          onSignIn={isOauthAccount(account) ? () => reauth.mutate() : undefined}
-        />
-      </PageSection>
-
-      <PageSection title="Connection">
-        <p className="text-sm text-muted-foreground">
-          {account.enabled ? "This mailbox is enabled." : "This mailbox is paused."}
-        </p>
-        <details className="mt-3 text-xs text-muted-foreground">
-          <summary className="w-fit cursor-pointer underline underline-offset-4">
-            Technical connection details
-          </summary>
-          <div className="mt-3">
-            <FactList
-              facts={[
-                ["Provider", account.provider_kind],
-                ["Sync", account.sync_kind ?? account.provider_kind],
-                ["Send", account.send_kind ?? (account.capabilities?.supports_send ? "yes" : "no")],
-                ["Status", account.enabled ? "enabled" : "disabled"],
-                ...capabilities.map(([name, value]): [string, string] => [
-                  name.replace(/_/g, " "),
-                  value ? "yes" : "no",
-                ]),
-              ]}
-            />
-          </div>
-        </details>
-        <div className="mt-3 flex gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => repair.mutate()}
-            disabled={repair.isPending}
-            title="Writes this account's IMAP/SMTP password back to mxr's local secrets file. For accounts that sign in with a password."
-          >
-            Re-save password
-          </Button>
-        </div>
-      </PageSection>
-
-      <PageSection title="Send-as addresses" description="Extra addresses you can send from.">
-        <form
-          className="mb-3 flex max-w-md gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (alias.trim()) addAlias.mutate();
-          }}
+        <PageSection
+          title="Your other addresses"
+          description="Other addresses that belong to you. You can send from them."
         >
-          <Input
-            aria-label="New address"
-            value={alias}
-            onChange={(event) => setAlias(event.target.value)}
-            placeholder="alias@example.com"
-            className="h-8 text-xs"
-          />
-          <Button type="submit" size="sm" disabled={!alias.trim() || addAlias.isPending}>
-            Add
-          </Button>
-        </form>
-        {addresses.isPending || addressesHeld ? (
-          <PageSkeleton rows={2} label="Loading addresses" />
-        ) : addresses.isError ? (
-          <PageError
-            title="Addresses unavailable"
-            error={addresses.error}
-            onRetry={() => void addresses.refetch()}
-          />
-        ) : (addresses.data?.addresses ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">Only {account.email}.</p>
-        ) : (
-          <RuledList label="Send-as addresses">
-            {(addresses.data?.addresses ?? []).map((address) => (
-              <RuledRow
-                key={address.email}
-                title={address.email}
-                meta={address.is_primary ? "primary" : undefined}
-                actions={
-                  <>
-                    {!address.is_primary ? (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        disabled={setPrimaryAlias.isPending}
-                        onClick={() => setPrimaryAlias.mutate(address.email)}
-                      >
-                        Make primary
-                      </Button>
-                    ) : null}
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button variant="ghost" size="xs" disabled={removeAlias.isPending}>
-                          Remove
+          <form
+            className="mb-3 flex max-w-md gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (alias.trim()) addAlias.mutate();
+            }}
+          >
+            <Input
+              aria-label="New address"
+              value={alias}
+              onChange={(event) => setAlias(event.target.value)}
+              placeholder="alias@example.com"
+              type="email"
+              autoCapitalize="none"
+              className="h-8 text-sm"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              variant="outline"
+              disabled={!alias.trim() || addAlias.isPending}
+            >
+              Add
+            </Button>
+          </form>
+          {addresses.isPending || addressesHeld ? (
+            <PageSkeleton rows={2} label="Loading addresses" />
+          ) : addresses.isError ? (
+            <PageError
+              title="Couldn't load your addresses"
+              error={addresses.error}
+              onRetry={() => void addresses.refetch()}
+            />
+          ) : (addresses.data?.addresses ?? []).length === 0 ? (
+            <p className="type-body text-text-2">
+              Only {account.email} for now. Addresses you add appear here.
+            </p>
+          ) : (
+            <RuledList label="Your other addresses">
+              {(addresses.data?.addresses ?? []).map((address) => (
+                <RuledRow
+                  key={address.email}
+                  title={address.email}
+                  meta={address.is_primary ? "Main address" : undefined}
+                  actions={
+                    <>
+                      {!address.is_primary ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={setPrimaryAlias.isPending}
+                          onClick={() => setPrimaryAlias.mutate(address.email)}
+                        >
+                          Make main
                         </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Remove {address.email}?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            You will no longer be able to send mail from this alias until you add it
-                            again.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            variant="destructive"
-                            onClick={() => removeAlias.mutate(address.email)}
-                          >
+                      ) : null}
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button variant="ghost" size="sm" disabled={removeAlias.isPending}>
                             Remove
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  </>
-                }
-              />
-            ))}
-          </RuledList>
-        )}
-      </PageSection>
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Remove {address.email}?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              You can't send from this address until you add it again.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+                            <AlertDialogAction
+                              variant="destructive"
+                              onClick={() => removeAlias.mutate(address.email)}
+                            >
+                              Remove
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </>
+                  }
+                />
+              ))}
+            </RuledList>
+          )}
+        </PageSection>
 
-      <PageSection title="Disable or remove">
-        <div className="flex flex-wrap items-center gap-2">
-          {account.enabled ? (
+        <PageSection title="Pause or remove">
+          <div className="flex flex-wrap items-center gap-2">
+            {account.enabled ? (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button variant="outline" size="sm" disabled={disable.isPending}>
+                    Pause this account
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Pause {account.email}?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      mxr stops checking and sending mail for this account. Mail already on this
+                      computer stays.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogAction variant="destructive" onClick={() => disable.mutate()}>
+                      Pause
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            ) : null}
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="outline" size="sm" disabled={disable.isPending}>
-                  Disable
+                <Button variant="destructive" size="sm" disabled={remove.isPending}>
+                  <Trash2 className="size-3" />
+                  Remove account
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Disable {account.email}?</AlertDialogTitle>
+                  <AlertDialogTitle>Remove {account.name || account.email}?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    The daemon stops syncing and sending for this account. Local mail stays on disk.
+                    mxr forgets this account. Your mail service keeps its copy. Choose if the copy
+                    on this computer goes too.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="purge-local-data"
+                    checked={purgeLocalData}
+                    onCheckedChange={(checked) => setPurgeLocalData(checked === true)}
+                  />
+                  <Label htmlFor="purge-local-data" className="type-body font-normal">
+                    Also delete the mail on this computer
+                  </Label>
+                </div>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction variant="destructive" onClick={() => disable.mutate()}>
-                    Disable
+                  <AlertDialogCancel disabled={remove.isPending}>Cancel</AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate()}
+                  >
+                    {purgeLocalData ? "Remove and delete the copy" : "Remove"}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
-          ) : null}
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button variant="destructive" size="sm" disabled={remove.isPending}>
-                <Trash2 className="size-3" />
-                Remove account
+          </div>
+        </PageSection>
+
+        <Details>
+          <FactList
+            facts={[
+              ["Provider", account.provider_kind],
+              ["Receives with", account.sync_kind ?? account.provider_kind],
+              [
+                "Sends with",
+                account.send_kind ?? (account.capabilities?.supports_send ? "yes" : "no"),
+              ],
+              ...capabilities.map(([name, value]): [string, string] => [
+                sentence(name),
+                value ? "yes" : "no",
+              ]),
+            ]}
+          />
+          {isOauthAccount(account) ? null : (
+            <div className="mt-4">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => repair.mutate()}
+                disabled={repair.isPending}
+              >
+                Save the password again
               </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Remove {account.name || account.email}?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  mxr forgets this account. Choose whether its synced mail is deleted from this
-                  machine too.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <div className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  id="purge-local-data"
-                  checked={purgeLocalData}
-                  onCheckedChange={(checked) => setPurgeLocalData(checked === true)}
-                />
-                <Label htmlFor="purge-local-data" className="text-sm font-normal">
-                  Also delete this account's local mail
-                </Label>
-              </div>
-              <AlertDialogFooter>
-                <AlertDialogCancel disabled={remove.isPending}>Cancel</AlertDialogCancel>
-                <AlertDialogAction
-                  variant="destructive"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate()}
-                >
-                  {purgeLocalData ? "Remove and delete mail" : "Remove"}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-      </PageSection>
+              <p className="type-meta mt-1.5 text-text-2">
+                Writes this account's password to the secrets file on the computer that runs mxr.
+              </p>
+            </div>
+          )}
+        </Details>
+      </div>
     </Page>
   );
+}
+
+function sentence(name: string): string {
+  const words = name.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 function providerName(account: RuntimeAccount): string {
   const kind = account.sync_kind ?? account.provider_kind;
   if (kind.includes("gmail")) return "Google";
   if (kind.includes("outlook")) return "Microsoft";
-  return account.provider_kind;
+  return "your mail service";
 }
 
 function isOauthAccount(account: RuntimeAccount): boolean {

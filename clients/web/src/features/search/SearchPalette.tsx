@@ -130,8 +130,8 @@ export function SearchPalette() {
         }}
       >
         <DialogTitle className="sr-only">Search mail</DialogTitle>
-        <div className="flex items-center border-b border-border bg-muted/30 px-4">
-          <Search className="mr-2 size-3.5 shrink-0 text-muted-foreground" />
+        <div className="flex items-center border-b border-rule-soft px-4">
+          <Search className="mr-2 size-3.5 shrink-0 text-text-2" />
           <Input
             ref={inputRef}
             value={query}
@@ -139,7 +139,7 @@ export function SearchPalette() {
               setQuery(event.target.value);
               setActiveIndex(-1);
             }}
-            placeholder="Search local mail..."
+            placeholder="Search your mail"
             aria-label="Search mail"
             aria-controls="search-palette-results"
             aria-activedescendant={activeRowId}
@@ -149,13 +149,11 @@ export function SearchPalette() {
 
         <div className="max-h-[56vh] overflow-y-auto p-2">
           {query.trim().length <= 1 ? (
-            <div className="px-3 py-8 text-center text-xs text-muted-foreground">
-              Type at least two characters to search mail.
+            <div className="px-3 py-8 text-center type-meta text-text-2">
+              Type two letters or more.
             </div>
           ) : suggestions.isLoading ? (
-            <div className="px-3 py-8 text-center text-xs text-muted-foreground">
-              Searching local mail...
-            </div>
+            <div className="px-3 py-8 text-center type-meta text-text-2">Searching…</div>
           ) : rows.length > 0 ? (
             <div id="search-palette-results" className="grid gap-1" role="listbox">
               {rows.map((row, index) => (
@@ -166,7 +164,7 @@ export function SearchPalette() {
                   role="option"
                   aria-selected={activeIndex === index}
                   className={cn(
-                    "grid w-full grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-3 rounded-md border-l-2 px-3 py-2 text-left text-xs outline-none",
+                    "grid w-full grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-3 rounded-md border-l-2 px-3 py-2 type-body text-left outline-none",
                     activeIndex === index
                       ? "border-l-primary bg-accent text-accent-foreground ring-1 ring-ring"
                       : "border-l-transparent hover:bg-muted/70",
@@ -175,34 +173,32 @@ export function SearchPalette() {
                   onClick={() => openRow(row)}
                   aria-label={`Open ${row.subject || "(no subject)"} from ${row.sender}`}
                 >
-                  <Mail className="size-3.5 text-muted-foreground" />
+                  <Mail className="size-3.5 text-text-2" />
                   <span className="min-w-0">
-                    <span className="block truncate font-medium">
+                    <span className="block truncate text-text-1">
                       {row.subject || "(no subject)"}
                     </span>
-                    <span className="block truncate text-2xs text-muted-foreground">
+                    <span className="block truncate type-meta text-text-2">
                       {row.sender} · {row.snippet}
                     </span>
                   </span>
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {row.date_label}
-                  </span>
+                  <span className="type-meta text-text-2">{row.date_label}</span>
                 </button>
               ))}
             </div>
           ) : (
-            <div className="px-3 py-8 text-center text-xs text-muted-foreground">
-              No quick matches. Press Enter to search all mail.
+            <div className="px-3 py-8 text-center type-meta text-text-2">
+              No match yet. Press Enter to search all your mail.
             </div>
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2 text-2xs text-muted-foreground">
-          <span>↑/↓ select · Enter open · ⌘/Ctrl+Enter search all · Esc close</span>
+        <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-2 type-meta text-text-2">
+          <span className="pointer-coarse:hidden">↑ ↓ choose · Enter open · Esc close</span>
           <Button
             type="button"
             variant="outline"
-            size="xs"
+            size="sm"
             onClick={goToSearch}
             disabled={!query.trim()}
           >

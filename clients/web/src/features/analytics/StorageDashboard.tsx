@@ -8,6 +8,7 @@ import {
   type AnalyticsRange,
   type StorageGroupBy,
 } from "./api";
+import { fileType } from "./fileType";
 import { BarList, Segmented, searchValue, useDrillToSearch } from "./analyticsParts";
 import { PageSection } from "@/components/Page";
 import {
@@ -25,7 +26,7 @@ import { useHeldPending } from "@/hooks/useDelayedPending";
 
 const GROUPS: { id: StorageGroupBy; label: string }[] = [
   { id: "sender", label: "Sender" },
-  { id: "mimetype", label: "MIME type" },
+  { id: "mimetype", label: "File type" },
   { id: "label", label: "Label" },
 ];
 
@@ -46,10 +47,12 @@ export function StorageDashboard({ range }: { range: AnalyticsRange }) {
 
   const searchField = { sender: "from", label: "label", mimetype: null }[groupBy];
   const needle = keyword.trim().toLowerCase();
-  const rows = (breakdown.data?.rows ?? []).filter((row) => row.key.toLowerCase().includes(needle));
+  const rows = (breakdown.data?.rows ?? []).filter((row) =>
+    `${row.key} ${groupBy === "mimetype" ? fileType(row.key) : ""}`.toLowerCase().includes(needle),
+  );
 
   return (
-    <div className="grid gap-x-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
       <PageSection
         title={`Storage by ${GROUPS.find((group) => group.id === groupBy)?.label.toLowerCase()}`}
         actions={
@@ -62,29 +65,33 @@ export function StorageDashboard({ range }: { range: AnalyticsRange }) {
         }
       >
         <PageNote>
-          Local message and attachment size across all dates.
-          {groupBy !== "mimetype" ? ` Select a row to search by ${groupBy}.` : null}
+          The size of the mail mxr keeps on this computer, from any date.
+          {groupBy !== "mimetype" ? " Choose a row to see its mail." : null}
         </PageNote>
         <Input
-          aria-label="Filter storage rows"
+          type="search"
+          name="storage-filter"
+          aria-label="Find in this list"
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
-          placeholder="Filter rows"
-          className="mb-3 h-8 max-w-xs text-xs"
+          placeholder="Find in this list"
+          className="mb-3 h-8 max-w-xs text-sm"
         />
         {breakdown.isPending || breakdownHeld ? (
           <PageSkeleton label="Loading storage" />
         ) : breakdown.isError ? (
           <PageError
-            title="Storage unavailable"
+            title="Couldn't load your storage"
             error={breakdown.error}
             onRetry={() => void breakdown.refetch()}
           />
         ) : rows.length === 0 ? (
           <PageEmpty
-            title={needle ? "No rows match the filter" : "No storage data yet"}
+            title={needle ? "Nothing matches" : "Nothing to show yet"}
             body={
-              needle ? "Clear the filter to see every row." : "Sync mail, then rebuild analytics."
+              needle
+                ? "Clear the search to see everything."
+                : "What takes up space appears here after mxr has read your mail."
             }
           />
         ) : (
@@ -92,10 +99,10 @@ export function StorageDashboard({ range }: { range: AnalyticsRange }) {
             label="Storage rows"
             rows={rows.map((row) => ({
               id: row.key,
-              label: row.key,
+              label: groupBy === "mimetype" ? fileType(row.key) : row.key,
               value: row.bytes,
               display: formatBytes(row.bytes),
-              meta: plural(row.count, "message"),
+              meta: plural(row.count, "email"),
               onSelect:
                 searchField === null
                   ? undefined
@@ -104,19 +111,22 @@ export function StorageDashboard({ range }: { range: AnalyticsRange }) {
           />
         )}
       </PageSection>
-      <PageSection title="Largest messages" description="Opens the sender's mail, as in the TUI.">
+      <PageSection title="Largest emails" description="Choose one to see that sender's mail.">
         {largest.isPending || largestHeld ? (
-          <PageSkeleton label="Loading largest messages" />
+          <PageSkeleton label="Loading the largest emails" />
         ) : largest.isError ? (
           <PageError
-            title="Largest messages unavailable"
+            title="Couldn't load the largest emails"
             error={largest.error}
             onRetry={() => void largest.refetch()}
           />
         ) : largest.data.rows.length === 0 ? (
-          <PageEmpty title="Nothing in this window" body="Widen the range to look further back." />
+          <PageEmpty
+            title="Nothing in this period"
+            body="Your largest emails appear here. Choose a longer period to see more."
+          />
         ) : (
-          <RuledList label="Largest messages">
+          <RuledList label="Largest emails">
             {largest.data.rows.map((row) => (
               <RuledRow
                 key={row.message_id}

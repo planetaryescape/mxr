@@ -35,6 +35,7 @@ import { invalidateMailQueries } from "@/features/mail-actions/mailQueryInvalida
 import { claimUndo, offerUndo } from "@/features/mail-actions/mailUndo";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { formatWhen, formatRelative, plural } from "@/lib/format";
 import { useScopeController } from "@/lib/keys/controllers";
@@ -84,7 +85,7 @@ const DISPOSITION_LABELS: Record<ScreenerDisposition, string> = {
   deny: "Screened out",
   feed: "Newsletters",
   paper_trail: "Notices",
-  unknown: "Unknown",
+  unknown: "Not decided",
 };
 
 export function ScreenerRoute({ account: linked }: { account?: string } = {}) {
@@ -100,19 +101,20 @@ export function ScreenerRoute({ account: linked }: { account?: string } = {}) {
   const accountPicker =
     accountList.length > 1 ? (
       <Select value={activeAccountId ?? undefined} onValueChange={setAccountId}>
-        <SelectTrigger className="h-8 w-[220px] text-xs" aria-label="Screener account">
-          <SelectValue placeholder="Select account" />
+        <SelectTrigger
+          className="h-8 w-auto max-w-full gap-2 text-sm"
+          aria-label="Screener account"
+        >
+          <SelectValue placeholder="Choose an account" />
         </SelectTrigger>
         <SelectContent>
           {accountList.map((item) => (
-            <SelectItem key={item.account_id} value={item.account_id} className="text-xs">
+            <SelectItem key={item.account_id} value={item.account_id} className="text-sm">
               {item.email}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
-    ) : account ? (
-      <span className="text-xs tabular-nums text-muted-foreground">{account.email}</span>
     ) : null;
 
   return (
@@ -120,8 +122,8 @@ export function ScreenerRoute({ account: linked }: { account?: string } = {}) {
       title="Screener"
       description={
         accountList.length > 1
-          ? "First-time senders wait here until you decide. Each account has its own queue."
-          : "First-time senders wait here until you decide."
+          ? "People who write to you for the first time wait here until you decide. Each account has its own list."
+          : "People who write to you for the first time wait here until you decide."
       }
       toolbar={accountPicker}
       tabs={
@@ -130,8 +132,8 @@ export function ScreenerRoute({ account: linked }: { account?: string } = {}) {
           value={tab}
           onChange={setTab}
           tabs={[
-            { id: "queue", label: "Queue" },
-            { id: "decisions", label: "Decisions" },
+            { id: "queue", label: "Waiting" },
+            { id: "decisions", label: "Decided" },
           ]}
         />
       }
@@ -140,14 +142,14 @@ export function ScreenerRoute({ account: linked }: { account?: string } = {}) {
         <PageSkeleton label="Loading accounts" />
       ) : accounts.isError ? (
         <PageError
-          title="Accounts unavailable"
+          title="Couldn't load your accounts"
           error={accounts.error}
           onRetry={() => void accounts.refetch()}
         />
       ) : !account ? (
         <PageEmpty
-          title="No account to screen"
-          body="Connect an account first; its unknown senders queue up here."
+          title="No account yet"
+          body="Add a mail account, and new senders wait here for your decision."
         />
       ) : tab === "queue" ? (
         <ScreenerQueue key={account.account_id} accountId={account.account_id} />
@@ -169,6 +171,7 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
     queryFn: () =>
       allSenders ? fetchScreenerQueue(accountId, true) : fetchScreenerQueue(accountId),
   });
+  const singlePane = useMediaQuery(SINGLE_PANE_QUERY);
   const queueHeld = useHeldPending(queue.isPending);
   const queueKey = ["screener", accountId];
   const decide = useMutation({
@@ -276,17 +279,22 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
   });
   usePageKeys(rows.length > 0 ? stripKeys("screener") : []);
 
-  if (queue.isPending || queueHeld) return <PageSkeleton label="Loading screener queue" />;
+  if (queue.isPending || queueHeld) return <PageSkeleton label="Loading senders" />;
   if (queue.isError)
     return (
       <PageError
-        title="Screener queue unavailable"
+        title="Couldn't load the senders"
         error={queue.error}
         onRetry={() => void queue.refetch()}
       />
     );
   const scope = (
-    <Button variant="link" size="xs" onClick={() => setAllSenders((current) => !current)}>
+    <Button
+      variant="link"
+      size="sm"
+      className="px-0"
+      onClick={() => setAllSenders((current) => !current)}
+    >
       {allSenders ? "Only new senders" : "Show all senders"}
     </Button>
   );
@@ -294,49 +302,63 @@ function ScreenerQueue({ accountId }: { accountId: string }) {
     return (
       <>
         <PageEmpty
-          title="Queue empty"
+          title="Nobody is waiting"
           body={
             allSenders
-              ? "Every sender has a decision."
-              : "No new senders are waiting. New ones land here before they reach your inbox."
+              ? "You have decided about every sender."
+              : "When somebody writes to you for the first time, they appear here before they reach your inbox."
           }
         />
-        <div className="mt-2 flex justify-center">{scope}</div>
+        <div className="mt-2">{scope}</div>
       </>
     );
 
   return (
     <>
-      <p className="type-meta mb-3 flex flex-wrap items-center gap-x-3 px-2 text-text-3">
+      <p className="type-meta mb-3 flex flex-wrap items-center gap-x-3 px-2 text-text-2">
         <span>
           {plural(rows.length, "sender")} {allSenders ? "without a decision." : "waiting."}
         </span>
         {scope}
       </p>
-      <ul aria-label="Screener queue" data-mode-pane="" tabIndex={-1} className="outline-none">
+      <ul aria-label="Senders waiting" data-mode-pane="" tabIndex={-1} className="outline-none">
         {rows.map((entry, index) => {
           const name = entry.display_name || entry.sender_email;
+          const lit = index === focused;
+          const choices = DECISIONS.map(({ disposition, label, key, Icon }) => (
+            <RowVerb
+              key={disposition}
+              keys={key}
+              label={label}
+              short={label}
+              Icon={singlePane ? undefined : Icon}
+              ariaLabel={`${label} ${entry.sender_email}`}
+              onClick={() => decideOn(entry, disposition)}
+            />
+          ));
           return (
             <Row
               key={entry.sender_email}
               accountId={accountId}
               data-testid="screener-row"
-              lit={index === focused}
+              lit={lit}
               via={via.current}
               lead={<Avatar name={name} />}
               primary={name}
-              secondary={`${entry.sender_email} · ${plural(entry.message_count, "message")} · ${entry.latest_subject}`}
+              secondary={
+                singlePane
+                  ? entry.latest_subject
+                  : `${entry.sender_email} · ${plural(entry.message_count, "message")} · ${entry.latest_subject}`
+              }
               time={<span>{formatWhen(entry.latest_at)}</span>}
-              verbs={DECISIONS.map(({ disposition, label, key, Icon }) => (
-                <RowVerb
-                  key={disposition}
-                  keys={key}
-                  label={label}
-                  Icon={Icon}
-                  ariaLabel={`${label} ${entry.sender_email}`}
-                  onClick={() => decideOn(entry, disposition)}
-                />
-              ))}
+              verbs={singlePane ? undefined : choices}
+              hint={
+                singlePane && lit ? (
+                  <div className="type-meta flex flex-wrap items-center gap-x-1 px-2 text-text-2">
+                    {choices}
+                  </div>
+                ) : undefined
+              }
               renderMain={(content, className) => (
                 <button
                   type="button"
@@ -368,12 +390,12 @@ function ScreenerDecisions({ accountId }: { accountId: string }) {
   const clear = useMutation({
     mutationFn: (senderEmail: string) => clearScreenerDecision({ accountId, senderEmail }),
     onSuccess: (_result, senderEmail) => {
-      toast.success(`Cleared decision for ${senderEmail}`);
+      toast.success(`${senderEmail} waits in the Screener again`);
       void qc.invalidateQueries({ queryKey: ["screener-decisions", accountId] });
       void qc.invalidateQueries({ queryKey: ["screener", accountId] });
       void invalidateMailQueries(qc);
     },
-    onError: (error) => toast.error("Clear failed", { description: error.message }),
+    onError: (error) => toast.error("Couldn't undo the decision", { description: error.message }),
   });
   const rows = decisions.data?.decisions ?? [];
 
@@ -381,7 +403,7 @@ function ScreenerDecisions({ accountId }: { accountId: string }) {
   if (decisions.isError)
     return (
       <PageError
-        title="Decisions unavailable"
+        title="Couldn't load your decisions"
         error={decisions.error}
         onRetry={() => void decisions.refetch()}
       />
@@ -390,12 +412,12 @@ function ScreenerDecisions({ accountId }: { accountId: string }) {
     return (
       <PageEmpty
         title="No decisions yet"
-        body="Senders you allow, deny or send to Newsletters or Notices are listed here, so you can undo a call."
+        body="Every sender you decide about is listed here, so you can change your mind."
       />
     );
 
   return (
-    <RuledList label="Screener decisions">
+    <RuledList label="Senders you decided about">
       {rows.map((decision) => (
         <RuledRow
           key={decision.sender_email}
@@ -404,11 +426,12 @@ function ScreenerDecisions({ accountId }: { accountId: string }) {
           actions={
             <Button
               variant="ghost"
-              size="xs"
+              size="sm"
               disabled={clear.isPending}
+              aria-label={`Decide again about ${decision.sender_email}`}
               onClick={() => clear.mutate(decision.sender_email)}
             >
-              Clear
+              Decide again
             </Button>
           }
         />

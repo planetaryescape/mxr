@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+export GITHUB_REPOSITORY=example/repo
+export FAKE="$tmp/api"
+mkdir -p "$tmp/bin" "$tmp/repo" "$FAKE"
+
+cat >"$tmp/bin/gh" <<'GH'
+#!/usr/bin/env bash
+set -euo pipefail
+filter=""
+path=""
+shift
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    --jq) filter="$2"; shift 2 ;;
+    --paginate) shift ;;
+    *) path="$1"; shift ;;
+  esac
+done
+case "$path" in
+  */commits/*/pulls) file=pulls ;;
+  */git/commits/*) file=commit ;;
+  */workflows/ci.yml/runs\?event=pull_request\&status=success\&head_sha=headsha) file=runs ;;
+  */actions/runs/*/jobs*) file="jobs-$(sed -E 's#.*/runs/([0-9]+)/jobs.*#\1#' <<<"$path")" ;;
+  *) echo "unexpected request: $path" >&2; exit 1 ;;
+esac
+[[ -f "$FAKE/$file" ]] || exit 1
+jq -r "$filter" "$FAKE/$file"
+GH
+chmod +x "$tmp/bin/gh"
+export PATH="$tmp/bin:$PATH"
+
+cd "$tmp/repo"
+git init -q
+git config user.email ci@example.test
+git config user.name 'CI test'
+mkdir -p src core/a
+echo one >src/main.rs
+echo '[package]' >core/a/Cargo.toml
+git add -A
+git commit -q -m base
+base="$(git rev-parse HEAD)"
+echo two >src/main.rs
+git commit -q -am change
+sha="$(git rev-parse HEAD)"
+
+scope="$tmp/scope"
+write_scope() {
+  local name value
+  : >"$scope"
+  for name in rust web apps_web docs expensive classifier swift blood; do
+    value=false
+    [[ " $* " == *" $name "* ]] && value=true
+    echo "$name=$value" >>"$scope"
+  done
+}
+write_jobs() {
+  local run="$1"
+  shift
+  printf '%s\n' "$@" | jq -R '{name: (. | sub("^[^|]*\\|"; "")), conclusion: (. | sub("\\|.*$"; ""))}' |
+    jq -s '{jobs: .}' >"$FAKE/jobs-$run"
+}
+reset_api() {
+  rm -f "$FAKE"/*
+  jq -n --arg sha "$sha" '[{number: 7, merge_commit_sha: $sha, merged_at: "2026-01-01", head: {sha: "headsha"}}]' >"$FAKE/pulls"
+  jq -n --arg tree "$(git rev-parse "$sha^{tree}")" '{tree: {sha: $tree}}' >"$FAKE/commit"
+  echo '{"workflow_runs": [{"id": 11}]}' >"$FAKE/runs"
+  write_jobs 11 'success|Clippy' 'success|Test (fast / no semantic)' 'success|Test (semantic-local)' \
+    'success|SDK Conformance Suite' 'success|Web Unit Tests' 'success|Raycast Typecheck and Tests' \
+    'skipped|Web E2E' 'skipped|Classifier Eval (full set)'
+}
+
+expect() {
+  local why="$1" want="$2" actual expected
+  actual="$(bash "$root/scripts/ci_reuse_pr_run.sh" "$base" "$sha" "$scope" 2>"$tmp/log")"
+  expected="$(cat "$scope")"
+  [[ "$want" == skip ]] && expected="$(sed 's/=true$/=false/' "$scope")"
+  if [[ "$actual" != "$expected" ]]; then
+    printf '%s: expected to %s\n%s\n' "$why" "$want" "$(cat "$tmp/log")" >&2
+    exit 1
+  fi
+}
+
+write_scope rust web
+reset_api
+expect 'the pull request passed the same files' skip
+
+write_scope rust classifier
+expect 'a suite in scope was skipped on the pull request' run
+
+write_scope apps_web web
+expect 'browser tests did not run on the pull request' run
+write_jobs 11 'success|Web Unit Tests' 'success|Raycast Typecheck and Tests' \
+  'success|SDK Conformance Suite' 'success|Web E2E (1)'
+expect 'browser tests passed on the pull request' skip
+
+write_scope rust
+reset_api
+write_jobs 11 'success|Clippy' 'skipped|Test (fast / no semantic)' \
+  'skipped|Test (semantic-local)' 'skipped|SDK Conformance Suite'
+expect 'only a draft run passed' run
+echo '{"workflow_runs": [{"id": 11}, {"id": 12}]}' >"$FAKE/runs"
+write_jobs 12 'success|Clippy' 'success|Test (fast / no semantic)' \
+  'success|Test (semantic-local)' 'success|SDK Conformance Suite'
+expect 'a later full run passed' skip
+
+reset_api
+echo '{"workflow_runs": []}' >"$FAKE/runs"
+expect 'no run passed' run
+
+reset_api
+echo '{"tree": {"sha": "0000"}}' >"$FAKE/commit"
+expect 'main has other files' run
+
+reset_api
+echo '[]' >"$FAKE/pulls"
+expect 'a direct push has no pull request' run
+
+reset_api
+jq -n '[{number: 7, merge_commit_sha: "other", merged_at: "2026-01-01", head: {sha: "headsha"}}]' >"$FAKE/pulls"
+expect 'the pull request merged as another commit' run
+
+for missing in pulls commit runs jobs-11; do
+  reset_api
+  rm "$FAKE/$missing"
+  expect "GitHub fails to return $missing" run
+done
+
+reset_api
+write_scope rust expensive
+expect 'a full run stays full' run
+
+write_scope
+expect 'an empty scope stays empty' run
+
+write_scope rust
+for manifest in core/a/Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml; do
+  git checkout -q -B manifest "$base"
+  mkdir -p "$(dirname "$manifest")"
+  echo changed >"$manifest"
+  git add -A
+  git commit -q -m "$manifest"
+  sha="$(git rev-parse HEAD)"
+  reset_api
+  expect "$manifest changed" run
+done
+
+lock() {
+  printf '[[package]]\nname = "mxr"\nversion = "%s"\n\n[[package]]\nname = "serde"\nversion = "%s"\nchecksum = "%s"\n' "$@" >Cargo.lock
+  printf '[workspace.package]\nversion = "%s"\n' "$1" >Cargo.toml
+  git add -A
+  git commit -q -m lock
+}
+git checkout -q -B release "$base"
+lock 0.1.0 1.0.0 aaa
+base="$(git rev-parse HEAD)"
+lock 0.1.1 1.0.0 aaa
+sha="$(git rev-parse HEAD)"
+reset_api
+expect 'a release changes only versions' skip
+lock 0.1.1 1.0.1 bbb
+sha="$(git rev-parse HEAD)"
+reset_api
+expect 'a dependency was updated' run
+
+while IFS= read -r job; do
+  if ! grep -Fxq "    name: ${job% (1)}" "$root/.github/workflows/ci.yml"; then
+    echo "ci.yml has no job named ${job}, so main would never reuse a run" >&2
+    exit 1
+  fi
+done < <(grep -E '^  needed\+=' "$root/scripts/ci_reuse_pr_run.sh" | grep -oE '"[^"]+"' | tr -d '"' | sort -u)
+
+echo "ci_reuse_pr_run_test: ok"

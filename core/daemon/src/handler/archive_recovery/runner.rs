@@ -36,6 +36,11 @@ async fn transition_with_history(
         }
         item.state = next;
         item.reason.clone_from(&reason);
+        if let Some(envelope) = completed_envelope {
+            item.prior_flags_bits = envelope.flags.bits();
+            item.prior_label_provider_ids
+                .clone_from(&envelope.label_provider_ids);
+        }
         let next_json = serde_json::to_string(&operation)?;
         let won = if let Some(envelope) = completed_envelope {
             let (summary, details) = super::super::mutations::mutation_log_entry(
@@ -359,6 +364,7 @@ pub(in crate::handler) async fn run(
         .iter()
         .filter(|item| {
             item.was_inbox
+                && names_inbox(&item.prior_label_provider_ids)
                 && matches!(
                     item.state,
                     ItemState::Completed | ItemState::ProviderSucceeded | ItemState::Unknown
@@ -371,6 +377,7 @@ pub(in crate::handler) async fn run(
             prior_flags_bits: item.prior_flags_bits,
             prior_label_provider_ids: item.prior_label_provider_ids.clone(),
             uncertain: item.state != ItemState::Completed,
+            flags_named_as_labels: 0,
             waiting: None,
         })
         .collect::<Vec<_>>();

@@ -20,10 +20,10 @@ Mail branch).
   deleted: the vanished-UID diff only runs within one validity, and QRESYNC
   sends no `VANISHED` across a reset. The row, its derived data and its
   files stay for good.
-- **A reused UID inherits the old message.** The refetch upserts a new email
-  under the same `folder:uid`, so it overwrites the old row in place and
-  keeps the old message's attachments, flags, pins, snoozes and derived
-  rows (summaries, decisions, vectors until re-ingest).
+- **A reused UID inherits the old message.** Fixed: the store compares the
+  Message-ID, or else the date, sender, subject and size, before it gives a row
+  to a known `folder:uid`. The old row keeps its state and gives up the UID, so
+  it becomes a stale row when no later sync finds the message again.
 
 ## What a design has to handle
 

@@ -963,65 +963,55 @@ async fn apply_mutation_batch_with(
         };
 
         for (index, envelope) in envelopes.iter().enumerate() {
-            let snapshot = undoable.then(|| UndoEntrySnapshot {
-                message_id: envelope.id.clone(),
-                account_id: envelope.account_id.clone(),
-                provider_id: envelope.provider_id.clone(),
-                prior_flags_bits: envelope.flags.bits(),
-                prior_label_provider_ids: envelope.label_provider_ids.clone(),
-                uncertain: false,
-                waiting: None,
-            });
-
-            let applied = match check.as_deref_mut() {
-                None if resolved.is_none() => {
-                    apply_mutation_to_envelope(state, provider.as_ref(), mutation_id, cmd, envelope)
+            #[cfg(test)]
+            if check.is_some() {
+                state.sweep_gate.before_provider.notify_one();
+            }
+            let provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
+            let mut sweep_hold = None;
+            let allowed = match check.as_deref_mut() {
+                None => Ok(true),
+                Some(check) => {
+                    let generation = state.sweep_gate.hold(&envelope.account_id).await;
+                    let allowed = check
+                        .allows(state, &envelope.account_id, *generation, &envelope.id)
                         .await
+                        .map_err(|error| error.to_string());
+                    sweep_hold = Some(generation);
+                    allowed
                 }
-                None => {
-                    let provider_guard =
-                        state.acquire_provider_operation(&envelope.account_id).await;
+            };
+            let current = match allowed {
+                Ok(false) => {
+                    left_out += 1;
+                    continue;
+                }
+                Ok(true) => {
+                    settled_envelope(state, provider.as_ref(), &provider_guard, &envelope.id).await
+                }
+                Err(error) => Err(error),
+            };
+            let (snapshot, applied) = match current {
+                Ok(current) => (
+                    undoable.then(|| UndoEntrySnapshot {
+                        flags_named_as_labels: flags_named_as_labels(cmd).bits(),
+                        ..undo_snapshot(&current)
+                    }),
                     apply_resolved_under_guard(
                         state,
                         provider.as_ref(),
                         &provider_guard,
                         mutation_id,
                         cmd,
-                        envelope,
+                        &current,
                         resolved,
                     )
-                    .await
-                }
-                Some(check) => {
-                    #[cfg(test)]
-                    state.sweep_gate.before_provider.notify_one();
-                    let provider_guard =
-                        state.acquire_provider_operation(&envelope.account_id).await;
-                    let generation = state.sweep_gate.hold(&envelope.account_id).await;
-                    match check
-                        .allows(state, &envelope.account_id, *generation, &envelope.id)
-                        .await
-                    {
-                        Ok(false) => {
-                            left_out += 1;
-                            continue;
-                        }
-                        Ok(true) => {
-                            apply_resolved_under_guard(
-                                state,
-                                provider.as_ref(),
-                                &provider_guard,
-                                mutation_id,
-                                cmd,
-                                envelope,
-                                resolved,
-                            )
-                            .await
-                        }
-                        Err(error) => Err(ApplyError::Failed(error.to_string())),
-                    }
-                }
+                    .await,
+                ),
+                Err(error) => (None, Err(ApplyError::Failed(error))),
             };
+            drop(sweep_hold);
+            drop(provider_guard);
             touched_ids.push(envelope.id.clone());
             if changes_labels(cmd) {
                 label_changed_in.insert(envelope.account_id.clone());
@@ -1053,7 +1043,6 @@ async fn apply_mutation_batch_with(
                     if let Some(snapshot) = snapshot {
                         failed_snapshots.push(UndoEntrySnapshot {
                             uncertain: true,
-                            waiting: None,
                             ..snapshot
                         });
                     }
@@ -1108,6 +1097,35 @@ async fn apply_mutation_batch_with(
         rate_limit,
         stale_label_counts,
     })
+}
+
+pub(super) fn undo_snapshot(envelope: &Envelope) -> UndoEntrySnapshot {
+    UndoEntrySnapshot {
+        message_id: envelope.id.clone(),
+        account_id: envelope.account_id.clone(),
+        provider_id: envelope.provider_id.clone(),
+        prior_flags_bits: envelope.flags.bits(),
+        prior_label_provider_ids: envelope.label_provider_ids.clone(),
+        uncertain: false,
+        flags_named_as_labels: 0,
+        waiting: None,
+    }
+}
+
+fn flags_named_as_labels(cmd: &MutationCommand) -> MessageFlags {
+    let named: Vec<&String> = match cmd {
+        MutationCommand::ModifyLabels { add, remove, .. } => add.iter().chain(remove).collect(),
+        MutationCommand::Move { target_label, .. } => vec![target_label],
+        _ => Vec::new(),
+    };
+    named
+        .into_iter()
+        .map(|label| match label.to_ascii_uppercase().as_str() {
+            "READ" | "SEEN" | "UNREAD" => MessageFlags::READ,
+            "STARRED" | "FLAGGED" => MessageFlags::STARRED,
+            _ => MessageFlags::empty(),
+        })
+        .collect()
 }
 
 const fn changes_labels(cmd: &MutationCommand) -> bool {
@@ -1768,6 +1786,23 @@ pub(super) async fn undo_mutation(state: &AppState, mutation_id: &str) -> Handle
             }
         }
     }
+    if matches!(
+        entry.kind,
+        UndoableMutationKind::Archive
+            | UndoableMutationKind::ReadAndArchive
+            | UndoableMutationKind::Trash
+            | UndoableMutationKind::Spam
+            | UndoableMutationKind::Labels
+    ) {
+        log_non_fatal(
+            "undo: mail that goes back to the Inbox may still show as done",
+            state
+                .store
+                .lift_done_marks_for_inbox_again(&entry.snapshots, entry.applied_at)
+                .await,
+        );
+    }
+
     let mut irreversible = 0u32;
     let mut retryable: Vec<UndoEntrySnapshot> = Vec::new();
     let mut reindex: Vec<mxr_core::MessageId> = Vec::new();
@@ -2026,26 +2061,6 @@ fn mutation_message_ids(cmd: &MutationCommand) -> &[mxr_core::MessageId] {
     }
 }
 
-async fn apply_mutation_to_envelope(
-    state: &AppState,
-    provider: &dyn mxr_core::MailSyncProvider,
-    mutation_id: &str,
-    cmd: &MutationCommand,
-    envelope: &Envelope,
-) -> Result<(), ApplyError> {
-    let provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
-    apply_resolved_under_guard(
-        state,
-        provider,
-        &provider_guard,
-        mutation_id,
-        cmd,
-        envelope,
-        None,
-    )
-    .await
-}
-
 async fn apply_resolved_under_guard(
     state: &AppState,
     provider: &dyn mxr_core::MailSyncProvider,
@@ -2055,8 +2070,6 @@ async fn apply_resolved_under_guard(
     envelope: &Envelope,
     resolved: Option<&ResolvedLabelEdit>,
 ) -> Result<(), ApplyError> {
-    let settled = settled_envelope(state, provider, provider_guard, &envelope.id).await?;
-    let envelope = settled.as_ref().unwrap_or(envelope);
     match resolved {
         Some(edit) => {
             apply_label_edit(
@@ -2082,16 +2095,13 @@ async fn settled_envelope(
     provider: &dyn mxr_core::MailSyncProvider,
     provider_guard: &tokio::sync::OwnedMutexGuard<()>,
     message_id: &mxr_core::MessageId,
-) -> Result<Option<Envelope>, String> {
-    if !super::provider_push::settle(state, provider, provider_guard, message_id).await? {
-        return Ok(None);
-    }
+) -> Result<Envelope, String> {
+    super::provider_push::settle(state, provider, provider_guard, message_id).await?;
     state
         .store
         .get_envelope(message_id)
         .await
         .map_err(|e| e.to_string())?
-        .map(Some)
         .ok_or_else(|| format!("Message not found: {message_id}"))
 }
 
@@ -4286,7 +4296,7 @@ pub(super) async fn set_flags(
     message_id: &mxr_core::MessageId,
     flags: mxr_core::MessageFlags,
 ) -> HandlerResult {
-    let mut envelope = state
+    let envelope = state
         .store
         .get_envelope(message_id)
         .await?
@@ -4303,11 +4313,7 @@ pub(super) async fn set_flags(
 
     let provider = state.get_provider(Some(&envelope.account_id))?;
     let provider_guard = state.acquire_provider_operation(&envelope.account_id).await;
-    if let Some(settled) =
-        settled_envelope(state, provider.as_ref(), &provider_guard, message_id).await?
-    {
-        envelope = settled;
-    }
+    let envelope = settled_envelope(state, provider.as_ref(), &provider_guard, message_id).await?;
     let provider_id = envelope.provider_id.clone();
     let mutation_id = uuid::Uuid::now_v7().to_string();
 
@@ -4495,6 +4501,17 @@ mod mutation_dedup_invariant_tests {
     };
     use std::time::Duration;
 
+    async fn apply_alone(
+        state: &AppState,
+        provider: &dyn mxr_core::MailSyncProvider,
+        mutation_id: &str,
+        cmd: &MutationCommand,
+        envelope: &Envelope,
+    ) -> Result<(), ApplyError> {
+        let guard = state.acquire_provider_operation(&envelope.account_id).await;
+        apply_resolved_under_guard(state, provider, &guard, mutation_id, cmd, envelope, None).await
+    }
+
     struct SlowMutationProvider {
         account_id: AccountId,
         calls: AtomicUsize,
@@ -4617,8 +4634,7 @@ mod mutation_dedup_invariant_tests {
             let cmd = cmd.clone();
             let envelope = envelope.clone();
             tokio::spawn(async move {
-                apply_mutation_to_envelope(&state, provider.as_ref(), mutation_id, &cmd, &envelope)
-                    .await
+                apply_alone(&state, provider.as_ref(), mutation_id, &cmd, &envelope).await
             })
         };
         let second = {
@@ -4627,8 +4643,7 @@ mod mutation_dedup_invariant_tests {
             let cmd = cmd.clone();
             let envelope = envelope.clone();
             tokio::spawn(async move {
-                apply_mutation_to_envelope(&state, provider.as_ref(), mutation_id, &cmd, &envelope)
-                    .await
+                apply_alone(&state, provider.as_ref(), mutation_id, &cmd, &envelope).await
             })
         };
 
@@ -4701,7 +4716,7 @@ mod mutation_dedup_invariant_tests {
             let cmd = MutationCommand::Archive {
                 message_ids: vec![envelope.id.clone()],
             };
-            apply_mutation_to_envelope(&state, provider.as_ref(), mutation_id, &cmd, envelope)
+            apply_alone(&state, provider.as_ref(), mutation_id, &cmd, envelope)
                 .await
                 .unwrap();
         }

@@ -258,13 +258,17 @@ Any other change to that message sends the waiting row first.
 
 The queue holds the message, not its address on the server. The address is
 read just before the change is sent. An IMAP folder can give an old number to
-another message, so the IMAP adapter first compares the Message-ID, or the
-size when there is none. On a difference it changes nothing; the daemon syncs
-once and tries the new address.
+another message, so the IMAP adapter first compares the Message-ID. When either
+side has none, the date, the sender, the subject and the size must all agree.
+On a difference it changes nothing; the daemon syncs once and tries the new
+address.
 
-The store applies the same rule to a sync. When a known number arrives with a
-different Message-ID, the stored message keeps its row, its Done marks and its
+The store applies the same rule to a sync. When a known number arrives with
+another message, the stored message keeps its row, its Done marks and its
 to-dos, and gives up the number. It has no address until a sync finds it again.
+A message with no Message-ID is found again only when one stored message in
+that folder has the same date, sender, subject and size. Two such messages stay
+apart: a Done that you must ask for again is better than one on the wrong mail.
 
 An IMAP server without `MOVE` moves a message in two steps: a copy and a
 delete. The connection can break between them, and the daemon can stop there.
@@ -276,7 +280,8 @@ change counts as refused.
 
 A sync can still download the old labels while a change waits. The sync lays
 the waiting change over what it downloads before it stores it, so the old
-state never shows. At the end of each pass, before the views refresh, the
+state never shows. It finds the waiting change by the id of the stored message,
+which can be older than the id the provider makes now. At the end of each pass, before the views refresh, the
 daemon does the same for a change made during the pass. A finished item does
 not come back.
 
@@ -288,6 +293,10 @@ A change that the server does not take ends in one of three ways:
 | It will never do this | The labels, flags and Done marks go back to what they were before the change, and the clients show a warning. |
 | Nothing clear, 8 times while syncs of the account succeed | The same as a refusal, but the warning says that the server may not match what you see. An offline account, a rate limit or a login problem never counts. |
 
+After a refusal on an account that changes labels in place, the daemon reads the
+message from the server again. What it had before the change can be older than
+what the server has now.
+
 `mxr doctor` lists changes that have failed at least once and still wait.
 
 An undo cancels a change that was never sent. On a folder-backed account, a
@@ -297,6 +306,24 @@ in the queue as the labels to go back to, and runs after the next sync.
 A second Done can come while the first one still waits. The undo record of the
 second then holds the first change. Undo of the second puts that change back
 in the queue, so the first Done still reaches the server.
+
+Every undo follows these rules:
+
+- The undo record is taken after the waiting change has reached the server, and
+  under the provider lock. When the waiting change cannot be sent, the new
+  change fails and there is no undo record.
+- An undo puts back only what its change touched. Undo of a read or star change
+  moves no message. `UNREAD` and `STARRED` in a list of labels repeat a flag, so
+  undo of a move leaves them alone, unless the change named one of them.
+- An undo that puts a message back in the Inbox also takes off a Done mark made
+  after the change. It does so before it asks the server, because the answer can
+  be lost.
+- To take a Done back, by undo or by a refusal, can lower a mark but never raise
+  it. An earlier Done that was taken back stays taken back.
+
+[A model test](../../core/daemon/src/handler/tests/undo_model.rs) runs many short
+sequences of changes, undos, syncs, lost answers and restarts against these
+rules.
 
 A restored backup does not bring back the queue. It first puts the messages
 back to their state before each unsent change, so the restored mail agrees

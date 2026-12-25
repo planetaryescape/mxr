@@ -169,8 +169,11 @@ fn binding(envelope: &Envelope, item: &ArchiveItemData) -> bool {
 const ALREADY_MOVED: &str = "An earlier change already took it out of Inbox";
 
 fn in_inbox(envelope: &Envelope) -> bool {
-    envelope
-        .label_provider_ids
+    names_inbox(&envelope.label_provider_ids)
+}
+
+fn names_inbox(labels: &[String]) -> bool {
+    labels
         .iter()
         .any(|label| label.eq_ignore_ascii_case("INBOX"))
 }

@@ -588,12 +588,11 @@ impl SyncEngine {
             }
 
             let waiting = WaitingChanges::load(&self.store, provider).await?;
-            for upsert in &mut upserts {
-                waiting.lay_over_message(upsert, &label_ids_by_provider_id);
-            }
             let vacated_threads = self
                 .store
-                .apply_sync_upserts(&mut upserts)
+                .apply_sync_upserts_with(&mut upserts, |stored_id, upsert| {
+                    waiting.lay_over_message(stored_id, upsert, &label_ids_by_provider_id);
+                })
                 .await
                 .map_err(|e| MxrError::Store(e.to_string()))?;
             touched_threads.extend(

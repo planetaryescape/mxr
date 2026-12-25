@@ -139,23 +139,33 @@ pub fn derive_imap_message_id(
 }
 
 pub(crate) fn is_message(found: &FetchedMessage, expected: &Envelope) -> bool {
-    let named = |header: Option<&str>| mxr_core::text::normalize_optional_message_id_header(header);
-    let header = found
+    let there = found
         .header
         .as_deref()
-        .and_then(|raw| mail_parser::MessageParser::default().parse(raw))
-        .and_then(|parsed| parsed.message_id().map(str::to_string));
-    match (
-        named(header.as_deref()),
-        named(expected.message_id_header.as_deref()),
-    ) {
+        .and_then(extract_raw_header_block)
+        .and_then(|raw| parse_headers_from_raw(&raw, found.internal_date).ok());
+    let named = |header: Option<&str>| mxr_core::text::normalize_optional_message_id_header(header);
+    let there_name = there
+        .as_ref()
+        .and_then(|there| named(there.message_id_header.as_deref()));
+    match (there_name, named(expected.message_id_header.as_deref())) {
         (Some(found), Some(expected)) => found == expected,
-        (None, None) => found
-            .size
-            .is_some_and(|size| u64::from(size) == expected.size_bytes),
+        (None, None) => {
+            found.size.map(u64::from) == Some(expected.size_bytes)
+                && there.is_some_and(|there| {
+                    let sender = there
+                        .from
+                        .map_or_else(|| UNKNOWN_SENDER.into(), |from| from.email);
+                    there.subject == expected.subject
+                        && there.date.timestamp() == expected.date.timestamp()
+                        && sender.eq_ignore_ascii_case(&expected.from.email)
+                })
+        }
         _ => false,
     }
 }
+
+const UNKNOWN_SENDER: &str = "unknown@unknown";
 
 pub(crate) fn imap_fetch_from_receiver(
     msg: &FetchedMessage,
@@ -261,7 +271,7 @@ pub(crate) fn imap_fetch_from_receiver(
         );
         Address {
             name: None,
-            email: "unknown@unknown".to_string(),
+            email: UNKNOWN_SENDER.to_string(),
         }
     });
 

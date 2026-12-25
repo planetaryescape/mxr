@@ -546,3 +546,10 @@ export function explainCategory(messageId: string, categoryId: string) {
     params: { query: { message_id: messageId, category_id: categoryId } },
   });
 }
+
+export function threadPageQuery(threadId: string, focusMessageId?: string) {
+  return {
+    queryKey: ["thread", threadId, "page", focusMessageId ?? ""],
+    queryFn: () => fetchThread(threadId, focusMessageId ? { focus: focusMessageId } : {}),
+  };
+}

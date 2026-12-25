@@ -1,8 +1,9 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { ReactNode } from "react";
 
+import { threadPageQuery } from "@/features/mailbox/api";
 import { useMailboxQuery } from "@/features/mailbox/useMailboxQuery";
 import { INBOX_FALLBACK } from "@/features/mailbox/lenses";
 import { useNowQuery } from "@/features/now/api";
@@ -37,7 +38,7 @@ function client() {
 
 test("Now uses the answer that was asked for before the page was drawn", async () => {
   const { queryClient, wrapper } = client();
-  readFirstPage(queryClient, "/");
+  void readFirstPage(queryClient, "/");
   const { result } = renderHook(() => useNowQuery(), { wrapper });
   await waitFor(() => expect(result.current.isSuccess).toBe(true));
   expect(asked).toEqual(["/api/v1/mail/now"]);
@@ -45,14 +46,26 @@ test("Now uses the answer that was asked for before the page was drawn", async (
 
 test("Inbox uses the answer that was asked for before the page was drawn", async () => {
   const { queryClient, wrapper } = client();
-  readFirstPage(queryClient, "/m/inbox");
+  void readFirstPage(queryClient, "/m/inbox");
   const { result } = renderHook(() => useMailboxQuery(INBOX_FALLBACK), { wrapper });
   await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
   expect(asked).toEqual(["/api/v1/mail/mailbox"]);
 });
 
+test("an opened email is asked for with its list before the page is drawn", async () => {
+  const { queryClient, wrapper } = client();
+  void readFirstPage(queryClient, "/m/inbox/thread-1");
+  const { result } = renderHook(() => useQuery(threadPageQuery("thread-1")), { wrapper });
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(asked.toSorted()).toEqual([
+    "/api/v1/mail/mailbox",
+    "/api/v1/mail/threads/thread-1",
+    "/api/v1/mail/threads/thread-1/context",
+  ]);
+});
+
 test("a page that does not start with a list asks for nothing early", () => {
   const { queryClient } = client();
-  readFirstPage(queryClient, "/settings");
+  void readFirstPage(queryClient, "/settings");
   expect(asked).toEqual([]);
 });

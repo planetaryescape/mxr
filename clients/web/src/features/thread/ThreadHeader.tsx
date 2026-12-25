@@ -327,7 +327,6 @@ function moreItems(state: {
   canGo: CanGo;
 }): MoreItem[] {
   return [
-    ...phoneItems(state.view, state.canGo),
     { label: "Reply", command: "reply", action: "mail.reply", icon: Reply },
     {
       label: "Reply all",
@@ -342,8 +341,9 @@ function moreItems(state: {
       icon: Forward,
       divider: true,
     },
+    ...phoneItems(state.view, state.canGo),
     {
-      label: "Move to mode…",
+      label: "Move to another mode…",
       command: "moveToMode",
       action: "modes.move",
       icon: Shuffle,
@@ -392,6 +392,7 @@ function moreItems(state: {
       action: "mail.trash",
       icon: Trash2,
       danger: true,
+      divider: true,
     },
     {
       label: "Mark as spam",
@@ -494,7 +495,11 @@ function MoreMenu({
           <MoreHorizontal aria-hidden className="size-4" strokeWidth={1.75} />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-h-[70vh] w-64 overflow-y-auto">
+      <DropdownMenuContent
+        align="end"
+        data-phone-sheet=""
+        className="max-h-[70vh] w-64 overflow-y-auto"
+      >
         {items.map((item) => {
           const keys = item.action ? shownShortcut(item.action) : undefined;
           return (

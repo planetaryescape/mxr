@@ -180,7 +180,7 @@ export const MailboxRow = memo(function MailboxRow({
           ) : null}
           {row.link_density === "heavy" ? <Link2 className="size-3.5" aria-hidden /> : null}
           {row.has_attachments ? <Paperclip className="size-3.5" aria-hidden /> : null}
-          {row.starred ? <Star className="size-3.5 fill-star text-star" aria-hidden /> : null}
+          {row.starred ? <Star className="size-3.5 fill-text-2 text-text-2" aria-hidden /> : null}
           {/* Where it went (Inbox only; elsewhere no chip scope is mounted). */}
           <ModeChip messageId={row.id} />
           {inInbox ? <span className="type-meta text-text-3">Inbox</span> : null}

@@ -1,10 +1,10 @@
-import { find as findLinks } from "linkifyjs";
 import { MoreHorizontal } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { plural } from "@/lib/format";
 
 import { findQuote } from "./context/askQuote";
+import { useLinkFinder } from "./linkFinder";
 import { LINK_MARK_ATTRIBUTE, sameLink } from "./linkHighlight";
 import { normalizeSegments, splitMessageText, type Segment } from "./textSegments";
 import { joinWrappedLines } from "./wrappedLines";
@@ -166,7 +166,9 @@ function Paragraphs({
 }
 
 function Linkified({ text, highlightLink }: { text: string; highlightLink?: string }) {
+  const findLinks = useLinkFinder();
   const nodes = useMemo(() => {
+    if (!findLinks) return [text];
     const links = findLinks(text, { defaultProtocol: "https" });
     if (links.length === 0) return [text];
     const out: ReactNode[] = [];
@@ -194,6 +196,6 @@ function Linkified({ text, highlightLink }: { text: string; highlightLink?: stri
     }
     if (cursor < text.length) out.push(text.slice(cursor));
     return out;
-  }, [text, highlightLink]);
+  }, [text, findLinks, highlightLink]);
   return <>{nodes}</>;
 }

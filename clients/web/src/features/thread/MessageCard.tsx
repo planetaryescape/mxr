@@ -34,7 +34,7 @@ import { CodeCard } from "./CodeCard";
 import { splitHtmlQuote } from "./htmlQuote";
 import { useInlineImages } from "./inlineImages";
 import { InviteCard } from "./InviteCard";
-import { MessageBody } from "./MessageBody";
+import { HtmlMessage } from "./HtmlMessage";
 import { MessageText } from "./MessageText";
 import { ParcelCard } from "./ParcelCard";
 import { PrivacyLine } from "./privacy/PrivacyLine";
@@ -173,7 +173,7 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
             <Star
               className={cn(
                 "size-3.5",
-                message.starred ? "fill-star text-star" : "text-muted-foreground",
+                message.starred ? "fill-text-2 text-text-2" : "text-muted-foreground",
               )}
             />
           </MessageAction>
@@ -334,7 +334,7 @@ export function MessageContent({
     return (
       <div>
         {privacy}
-        <MessageBody
+        <HtmlMessage
           html={rendered}
           allowRemoteImages={allowRemote}
           theme={theme ?? standardTheme}

@@ -248,6 +248,7 @@ export interface MutationResult {
 export interface MutationResponse {
   ok: boolean;
   error?: string;
+  unsure?: boolean;
   result?: MutationResult | null;
   unexpected?: string | null;
   snoozedIds?: string[];

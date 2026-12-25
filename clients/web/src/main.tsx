@@ -40,7 +40,7 @@ useUiPrefs.subscribe((state, prev) => {
 });
 
 const queryClient = getActiveQueryClient();
-if (queryClient) readFirstPage(queryClient, window.location.pathname);
+const firstAnswers = queryClient && readFirstPage(queryClient, window.location.pathname);
 
 const touched = watchFirstTouch();
 const updateApp = registerSW({
@@ -74,10 +74,12 @@ listenForInstallPrompt();
 const root = document.getElementById("root");
 if (!root) throw new Error("missing #root");
 
-createRoot(root).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+void Promise.resolve(firstAnswers).finally(() =>
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ),
 );
 
 function refreshKeys(): void {

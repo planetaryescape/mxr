@@ -38,7 +38,7 @@ import { ContextBlock, ContextChip, hasContextDetails } from "./context/ContextB
 import { isLongThread } from "./context/longThread";
 import { firstName } from "./context/contextFormat";
 import { HeadersDialog } from "./HeadersDialog";
-import { standaloneHtmlDocument } from "./MessageBody";
+import { loadMessageBody } from "./HtmlMessage";
 import { MessageCard } from "./MessageCard";
 import { OtherAccountLine } from "./OtherAccountLine";
 import { initialExpanded, initialLanding } from "./threadExpansion";
@@ -448,12 +448,12 @@ export function ThreadReader({
       const message = messages[focusIndex] ?? messages.at(-1);
       if (message) setHeadersFor(message.id);
     },
-    openOriginal: () => {
+    openOriginal: async () => {
       const message = messages[focusIndex] ?? messages.at(-1);
       const body = message ? bodies.get(message.id) : undefined;
       const html = body?.text_html;
       const doc = html
-        ? standaloneHtmlDocument(html, remoteAllowed)
+        ? (await loadMessageBody()).standaloneHtmlDocument(html, remoteAllowed)
         : `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><pre style="white-space:pre-wrap;font:14px/1.5 ui-monospace,monospace;padding:24px">${escapeHtml(body?.text_plain ?? body?.reader_text ?? "")}</pre>`;
       const url = URL.createObjectURL(new Blob([doc], { type: "text/html" }));
       window.open(url, "_blank", "noopener,noreferrer");
@@ -680,7 +680,7 @@ export function ThreadReader({
             }
           />
           {/* ComposeHost portals the inline reply composer here. */}
-          <div id="inline-composer-slot" className="px-5 pt-4 empty:hidden" />
+          <div id="inline-composer-slot" className="px-5 pt-4 empty:hidden max-sm:pb-4" />
         </ModeFrame>
       </div>
       {headersFor ? (

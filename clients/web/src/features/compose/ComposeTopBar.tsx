@@ -76,19 +76,19 @@ export function ComposeTopBar({
             <DropdownMenuContent align="end" className="w-52">
               <DropdownMenuItem disabled={busy} onSelect={() => onRefresh()}>
                 <RefreshCw className="size-3.5" />
-                {recovery ? "Open saved draft" : "Refresh from daemon"}
+                {recovery ? "Open saved draft" : "Reload draft"}
                 <DropdownMenuShortcut>⇧⌘R</DropdownMenuShortcut>
               </DropdownMenuItem>
               {onRecovery ? (
                 <DropdownMenuItem disabled={busy} onSelect={() => onRecovery()}>
                   <RefreshCw className="size-3.5" />
-                  Open preserved edits
+                  Open the edits mxr kept
                 </DropdownMenuItem>
               ) : null}
               {canServerSave ? (
                 <DropdownMenuItem disabled={busy} onSelect={() => onServerSave()}>
                   <Cloud className="size-3.5" />
-                  Save to server draft
+                  Save to your mail service
                   <DropdownMenuShortcut>⇧⌘S</DropdownMenuShortcut>
                 </DropdownMenuItem>
               ) : null}

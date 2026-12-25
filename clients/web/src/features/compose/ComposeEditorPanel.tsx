@@ -157,12 +157,12 @@ export function ComposeEditorPanel({
           role="group"
           aria-label="Reply audience and sender"
         >
-          <div className="mx-auto flex min-h-10 w-full max-w-[860px] items-center gap-2 px-4 py-1.5 text-xs">
+          <div className="mx-auto flex min-h-10 w-full max-w-[860px] flex-wrap items-center gap-x-2 px-4 py-1.5 text-xs">
             <Button
               ref={editRecipientsButton}
               variant="ghost"
               size="sm"
-              className="min-w-0 flex-1 justify-start truncate px-1 text-left font-normal"
+              className="h-auto min-h-7 min-w-0 flex-[1_1_18rem] justify-start px-1 text-left font-normal pointer-coarse:min-h-11"
               onClick={() => {
                 setHeadersOpen(true);
                 controller.setShowCc(Boolean(draft.frontmatter.cc.trim()));
@@ -172,10 +172,12 @@ export function ComposeEditorPanel({
               aria-label={`Edit recipients: To ${audience}, ${replyKind}`}
               aria-expanded={headersOpen}
             >
-              <span className="truncate text-foreground">To {audience}</span>
+              <span className="line-clamp-2 min-w-0 whitespace-normal text-foreground [overflow-wrap:anywhere]">
+                To {audience}
+              </span>
               <span className="shrink-0 text-muted-foreground">· {replyKind}</span>
             </Button>
-            <div aria-label="From account" className="max-w-[45%] shrink-0">
+            <div aria-label="From account" className="min-w-0 max-w-full max-sm:flex-[1_1_10rem]">
               <FromControl
                 accounts={controller.runtimeAccounts}
                 value={draft.accountId}

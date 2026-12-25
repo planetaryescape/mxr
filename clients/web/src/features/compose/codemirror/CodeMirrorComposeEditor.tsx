@@ -69,12 +69,12 @@ const tokenTheme = EditorView.theme({
   ".cm-scroller": {
     overflow: "auto",
     lineHeight: "1.65",
-    fontFamily: "var(--font-mono)",
+    fontFamily: "var(--font-sans)",
   },
   ".cm-content": {
     minHeight: "100%",
     padding: "20px 20px 56px 20px",
-    fontFamily: "var(--font-mono)",
+    fontFamily: "var(--font-sans)",
     caretColor: "var(--foreground)",
   },
   ".cm-gutters": { display: "none" },
@@ -93,8 +93,10 @@ const inlineTheme = EditorView.theme({
   ".cm-content": { minHeight: "320px" },
 });
 
-const vimCursorTheme = Prec.highest(
+const vimTheme = Prec.highest(
   EditorView.theme({
+    ".cm-scroller": { fontFamily: "var(--font-mono)" },
+    ".cm-content": { fontFamily: "var(--font-mono)" },
     ".cm-fat-cursor": {
       background: "color-mix(in oklab, var(--foreground) 35%, transparent)",
     },
@@ -183,7 +185,7 @@ export function CodeMirrorComposeEditor({
           ),
           basicSetup,
           markdown(),
-          vimKeys ? [vimCursorTheme, vim()] : [],
+          vimKeys ? [vimTheme, vim()] : [],
           tokenTheme,
           inlineLayout.of(initialInlineRef.current ? inlineTheme : []),
           editableLayout.of([
@@ -273,7 +275,7 @@ export function CodeMirrorComposeEditor({
   }, [echoes, value, modelSpans]);
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
+    <div data-vim-keys={vimKeys ? "" : undefined} className="relative flex h-full min-h-0 flex-col">
       <div ref={hostRef} className="min-h-0 flex-1" />
       {!vimKeys ? null : quiet ? (
         <span

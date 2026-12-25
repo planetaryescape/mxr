@@ -236,7 +236,10 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           onInteractOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
             const target = event.target instanceof Element ? event.target : null;
-            if (target?.closest(".cm-editor, [aria-expanded='true']")) {
+            if (
+              target?.closest("[data-vim-keys] .cm-editor, [aria-expanded='true']") ||
+              target?.closest(".cm-editor")?.querySelector(".cm-tooltip, .cm-panel")
+            ) {
               event.preventDefault();
               return;
             }

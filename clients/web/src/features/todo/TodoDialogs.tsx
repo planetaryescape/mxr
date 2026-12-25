@@ -72,7 +72,11 @@ const TODO_KINDS = [
 ] as const;
 
 const EDIT_FIELDS = [
-  { field: "title", label: "What to do", hint: "Starts with the verb: Pay council tax" },
+  {
+    field: "title",
+    label: "What to do",
+    hint: "Starts with the verb: Pay council tax",
+  },
   { field: "counterparty", label: "Who", hint: "Camden Council" },
   { field: "amount", label: "Amount", hint: "£142.00" },
   { field: "due", label: "Due", hint: "fri 9 oct, in 2w; empty clears it" },
@@ -84,7 +88,11 @@ function dueValue(todo: Todo): string {
   const date = new Date(todo.due_at);
   return Number.isNaN(date.getTime())
     ? ""
-    : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    : date.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
 }
 
 export function TodoEditDialog({ todo, onClose }: { todo: Todo; onClose: () => void }) {
@@ -202,7 +210,11 @@ export function MakeTodoDialog({
     event.preventDefault();
     if (!title.trim()) return;
     onClose();
-    void makeTodo({ messageId, title: title.trim(), due: due.trim() || undefined });
+    void makeTodo({
+      messageId,
+      title: title.trim(),
+      due: due.trim() || undefined,
+    });
   }
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>

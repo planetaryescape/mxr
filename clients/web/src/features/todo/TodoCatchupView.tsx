@@ -89,11 +89,9 @@ function PlainRow({
           {todo.unread ? <span className="sr-only">Unseen. </span> : null}
           <span className={cn("text-base", rowPrimaryTone(todo.unread))}>{todo.title}</span>
           {party ? <span className="text-sm text-muted-foreground">{party}</span> : null}
-          {todo.amount ? (
-            <span className="font-mono text-sm tabular-nums">{todo.amount.display}</span>
-          ) : null}
+          {todo.amount ? <span className="tabular-nums text-sm">{todo.amount.display}</span> : null}
         </div>
-        <p className="mt-0.5 font-mono text-2xs text-foreground/80">{todo.when_label}</p>
+        <p className="mt-0.5 text-xs tabular-nums text-foreground/80">{todo.when_label}</p>
         <p className="mt-0.5 text-xs text-fg-2">{todo.why}</p>
       </div>
       <div className="flex shrink-0 gap-2">{children}</div>

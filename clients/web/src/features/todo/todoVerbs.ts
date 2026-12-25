@@ -3,7 +3,13 @@ import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { toast } from "sonner";
 import { create } from "zustand";
 
-import { claimUndo, offerUndo, type UndoReverse } from "@/features/mail-actions/mailUndo";
+import { announceChangeFailure } from "@/features/mail-actions/changeFailure";
+import {
+  announcePending,
+  claimUndo,
+  offerUndo,
+  type UndoReverse,
+} from "@/features/mail-actions/mailUndo";
 import { markModeDone } from "@/features/modes/modeDone";
 import { soundFor, VERB_FEEDBACK, type Verb } from "@/features/mail-actions/verbFeedback";
 import { playSound } from "@/features/sound/player";
@@ -41,7 +47,10 @@ export const useTodoHidden = create<TodoHiddenState>((set) => ({
   hidden: new Set(),
   leave: (ids) => set((s) => ({ leaving: new Set([...s.leaving, ...ids]) })),
   hide: (ids) =>
-    set((s) => ({ leaving: without(s.leaving, ids), hidden: new Set([...s.hidden, ...ids]) })),
+    set((s) => ({
+      leaving: without(s.leaving, ids),
+      hidden: new Set([...s.hidden, ...ids]),
+    })),
   show: (ids) =>
     set((s) =>
       ids.some((id) => s.hidden.has(id) || s.leaving.has(id))
@@ -77,10 +86,12 @@ async function withUndo(
     message: (change: TodoChange) => string;
     reverse: ((change: TodoChange) => UndoReverse | null) | null;
     failure: string;
+    pending?: string;
     ids?: readonly string[];
   },
 ): Promise<TodoChange | null> {
   const claim = claimUndo();
+  if (options.pending) announcePending(verb, options.pending, claim);
   try {
     const change = await run();
     const did = change.changed.length > 0;
@@ -99,7 +110,7 @@ async function withUndo(
     return change;
   } catch (error) {
     claim.settle(null);
-    toast.error(options.failure, { description: errorText(error) });
+    announceChangeFailure(options.failure, error);
     return null;
   } finally {
     await refreshTodos({ guide: verb === "todo-done" });
@@ -143,6 +154,10 @@ export function markDone(todos: readonly Todo[], how: LeaveVia = "pointer") {
     message: (change) => titled(change, VERB_FEEDBACK["todo-done"].pastTense),
     reverse: reopen,
     failure: "Couldn't tick it off",
+    pending:
+      todos.length === 1 && todos[0]
+        ? `${VERB_FEEDBACK["todo-done"].pastTense}: ${todos[0].title}`
+        : undefined,
     ids,
   });
 }
@@ -167,7 +182,7 @@ async function tickOffOnce(todo: Todo, how: LeaveVia): Promise<void> {
   }
   startLeaving([todo.id], how);
   try {
-    await markModeDone("todo", [threadId], { todoIds: [todo.id] });
+    await markModeDone("todo", [threadId], { todoIds: [todo.id], name: todo.title });
   } finally {
     await refreshTodos({ guide: true });
     useTodoHidden.getState().show([todo.id]);
@@ -179,7 +194,9 @@ export function resolveSuggestion(todo: Todo, action: "preview" | "accept" | "di
   if (!offer || refuseWhileDaemonDown("review the email")) return;
   if (action === "preview") {
     return resolveTodoSuggestion(todo.id, offer.id, "preview", true).catch((error) => {
-      toast.error("Couldn't review that email update", { description: errorText(error) });
+      toast.error("Couldn't review that email update", {
+        description: errorText(error),
+      });
       return null;
     });
   }
@@ -236,6 +253,7 @@ export function scheduleRow(todo: Todo, at: string, label: string) {
   const previous = todo.scheduled_for ?? null;
   return withUndo("todo-schedule", () => scheduleTodo(todo.id, at), {
     message: () => `Scheduled for ${label}: ${todo.title}`,
+    pending: `Scheduled for ${label}: ${todo.title}`,
     reverse: () => undoBy((expiresAt) => scheduleTodo(todo.id, previous, expiresAt)),
     failure: "Couldn't schedule it",
   });

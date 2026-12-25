@@ -45,11 +45,18 @@ export async function performUndo(mutationId: string, expiresAt: number): Promis
   }
 }
 
+const LOST_UNDO = ["window expired", "irreversible", "expired or already undone"];
+
 function isRetryableUndo(message: string): boolean {
-  return message.includes("can be retried with the same undo");
+  return !LOST_UNDO.some((reason) => message.includes(reason));
 }
 
-function offerRetry(undoIds: string[], description: string, expiresAt: number): boolean {
+function offerRetry(
+  undoIds: string[],
+  description: string,
+  expiresAt: number,
+  partLost = false,
+): boolean {
   const duration = expiresAt - Date.now();
   if (duration <= 0) return false;
   const retry = async () => {
@@ -57,7 +64,9 @@ function offerRetry(undoIds: string[], description: string, expiresAt: number): 
     if (!expired && refuseWhileDaemonDown("undo")) return false;
     useUndo.getState().retireUndo(retry);
     if (expired) return false;
-    return undoIds.length === 1 ? performUndo(undoIds[0]!, expiresAt) : undoAll(undoIds, expiresAt);
+    return undoIds.length === 1 && !partLost
+      ? performUndo(undoIds[0]!, expiresAt)
+      : undoAll(undoIds, expiresAt, partLost);
   };
   useUndo.getState().recordUndo(retry, undoIds.at(-1), expiresAt);
   toast.error("Some messages weren't restored", {
@@ -223,12 +232,16 @@ export function offerUndo(
   return undo;
 }
 
-export async function undoAll(undoIds: string[], expiresAt: number): Promise<boolean> {
+export async function undoAll(
+  undoIds: string[],
+  expiresAt: number,
+  partLost = false,
+): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
   const toastId = `undo-${undoIds.join(",")}`;
   if (undoIds.length > 1) toast.loading("Undoing…", { id: toastId });
   const finishBy = Date.now() + UNDO_RUN_MS;
-  let ok = true;
+  let lost = partLost;
   const retryable: string[] = [];
   let retryMessage = "";
   for (const id of undoIds.toReversed()) {
@@ -236,21 +249,22 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
       // oxlint-disable-next-line no-await-in-loop
       await undoMutation(id, finishBy);
     } catch (error) {
-      ok = false;
       const message = error instanceof Error ? error.message : String(error);
       if (isRetryableUndo(message)) {
         retryable.unshift(id);
         retryMessage = message;
+      } else {
+        lost = true;
       }
     }
   }
   await invalidateMailQueries().catch(() => undefined);
-  if (ok) {
+  if (!lost && retryable.length === 0) {
     toast.success("Undone", { id: toastId });
     return true;
   }
   toast.dismiss(toastId);
-  if (retryable.length === 0 || !offerRetry(retryable, retryMessage, undoDeadline()))
+  if (retryable.length === 0 || !offerRetry(retryable, retryMessage, undoDeadline(), lost))
     toast.error("Part of the batch couldn't be undone", {
       description: "Its undo window may have passed.",
     });

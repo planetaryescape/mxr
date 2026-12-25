@@ -62,3 +62,24 @@ it("an undo that starts in time reverses every part, however long it takes", asy
     vi.useRealTimers();
   }
 });
+
+it("a part that lost its connection can be retried, and a lost part is never called undone", async () => {
+  undoMutation.mockReset();
+  undoMutation.mockImplementation(async (id) => {
+    if (id === "a") throw new Error("undo: window expired for mutation `a`");
+    if (id === "b") throw new Error("Failed to fetch");
+  });
+  expect(await undoAll(["a", "b", "c"], undoDeadline())).toBe(false);
+  const retry = useUndo.getState().lastUndo;
+  expect(retry).toBeTypeOf("function");
+
+  undoMutation.mockReset();
+  undoMutation.mockResolvedValue(undefined);
+  toastError.mockReset();
+  expect(await retry?.()).toBe(false);
+  expect(undoMutation.mock.calls.map(([id]) => id)).toEqual(["b"]);
+  expect(toastError).toHaveBeenCalledWith(
+    "Part of the batch couldn't be undone",
+    expect.anything(),
+  );
+});

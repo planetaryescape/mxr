@@ -10,6 +10,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/features/mail-actions/dialogs/ConfirmDialog";
 import { useMailDialogs } from "@/features/mail-actions/mailDialogStore";
 import { useSelection } from "@/state/selectionStore";
+import { useUndo } from "@/state/undoStore";
 
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: () => ({
@@ -99,6 +100,7 @@ beforeEach(() => {
   act(() => {
     useSelection.setState({ scope: null, ids: new Set(), lastClickedId: null });
     useMailDialogs.setState({ dialog: null });
+    useUndo.setState({ lastUndoAt: 0 });
   });
 });
 
@@ -172,6 +174,17 @@ test("clearing the selection starts again from the top", async () => {
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("1,000 selected"));
   pick("Clear selection");
   expect(screen.getByRole("button", { name: /Select all/ })).toBeTruthy();
+});
+
+test("clearing the selection after an action goes on to the next conversations", async () => {
+  show(<Results pageSize={400} total={SELECT_ALL_LIMIT + 500} />);
+  pick(/Select all/);
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("1,000 selected"));
+  act(() => useUndo.getState().recordUndo(async () => true));
+  pick("Clear selection");
+  pick(/Select the next/);
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("500 selected"));
+  expect(useSelection.getState().ids.has(rowKey(row(SELECT_ALL_LIMIT)))).toBe(true);
 });
 
 test("a conversation that left the list does not come back selected", () => {

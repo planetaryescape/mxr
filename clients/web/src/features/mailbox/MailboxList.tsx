@@ -32,6 +32,7 @@ import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useSelection } from "@/state/selectionStore";
 import { cn } from "@/lib/utils";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+import { useUndo } from "@/state/undoStore";
 import type { LampVia } from "@/components/Row";
 import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
@@ -189,6 +190,7 @@ export function MailboxList({
   const [gathering, setGathering] = useState(false);
   const [lastTaken, setLastTaken] = useState<string | null>(null);
   const gatherRun = useRef(0);
+  const takenAt = useRef(0);
   const stopGathering = useCallback(() => {
     gatherRun.current += 1;
     setGathering(false);
@@ -240,7 +242,7 @@ export function MailboxList({
   };
   const clearSelection = () => {
     stopGathering();
-    setLastTaken(null);
+    if (useUndo.getState().lastUndoAt < takenAt.current) setLastTaken(null);
     useSelection.getState().clear();
     scrollRef.current?.focus({ preventScroll: true });
   };
@@ -404,6 +406,7 @@ export function MailboxList({
         description: "Finish with these, then select again for the rest.",
       });
       setLastTaken(batch.at(-1) ?? null);
+      takenAt.current = Date.now();
       stopGathering();
     }
   }, [batchEnd, gathering, oneSelectionIsEnough, rows, batchStart, stopGathering]);

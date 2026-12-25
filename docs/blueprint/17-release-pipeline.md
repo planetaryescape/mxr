@@ -18,10 +18,13 @@ A push to `main` does not repeat suites that its pull request already passed.
 
 - the commit is the merge of a pull request, and its files are identical to the
   files at the head of that pull request
-- one successful CI run on that head passed every suite in the push's lanes, so
-  a draft run, which skips the heavy suites, does not count
+- that head contained all of `main`, and the pull request never changed its base
+  branch, so its CI runs tested those same files
+- one successful CI run on that head, started in the last 24 hours, passed every
+  job in the push's lanes. A draft run, which skips the heavy suites, does not
+  count. The time limit keeps the dependency audits recent
 - no Cargo manifest, lockfile, toolchain file or `.cargo` setting changed, apart
-  from versions, because only `main` saves the Rust caches
+  from mxr's own version, because only `main` saves the Rust caches
 
 In every other case, including a GitHub API error, the push runs its lanes in
 full. The always-on checks below run on every push.

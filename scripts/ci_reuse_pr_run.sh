@@ -24,13 +24,16 @@ in_scope() {
 
 needed=()
 if in_scope rust; then
-  needed+=("Clippy" "Test (fast / no semantic)" "Test (semantic-local)" "SDK Conformance Suite")
+  needed+=("cargo deny" "Architecture Boundaries" "Adapter Skeleton Example" "Transport Skeleton Example")
+  needed+=("Rust SDK Package" "Format" "Clippy" "Test (fast / no semantic)" "Test (semantic-local)")
+  needed+=("Test Quality Audit (non-blocking)" "SDK Conformance Suite" "SQLx Offline" "Rustdoc")
 fi
 if in_scope web; then
-  needed+=("Web Unit Tests" "Raycast Typecheck and Tests" "SDK Conformance Suite")
+  needed+=("Test Quality Audit (non-blocking)" "TypeScript SDK (mxr-sdk)" "SDK Conformance Suite")
+  needed+=("Raycast Typecheck and Tests" "Web Unit Tests")
 fi
 if in_scope apps_web; then
-  needed+=("Web E2E (1)")
+  needed+=("Build E2E Daemon" "Web E2E (1)")
 fi
 if in_scope docs; then
   needed+=("Docs Build")
@@ -42,7 +45,7 @@ if in_scope swift; then
   needed+=("Swift SDK (MxrSDK)")
 fi
 if in_scope blood; then
-  needed+=("Blood SDK (mxr_sdk)")
+  needed+=("Blood SDK (mxr_sdk)" "Email To-Dos Windows (x86_64) / Build Email To-Dos Windows x86_64")
 fi
 
 if [[ "${#needed[@]}" -eq 0 ]]; then
@@ -54,9 +57,13 @@ fi
 if ! git rev-parse --verify --quiet --end-of-options "${before}^{commit}" >/dev/null; then
   run_everything "the commit before this push is unknown"
 fi
+release_version() {
+  git show "$1:Cargo.toml" 2>/dev/null | awk '!line && /^version = "/ { line = $0 } END { print line }' || true
+}
 manifest_changes="$(git diff -U0 "$before" "$sha" -- \
   ':(glob)**/Cargo.toml' ':(glob)**/Cargo.lock' ':(glob)**/rust-toolchain*' .cargo)"
-if grep -vE '^(\+\+\+|---) ' <<<"$manifest_changes" | grep -E '^[+-]' | grep -qvE '^[+-]version = "[^"]*"$'; then
+if grep -vE '^(\+\+\+|---) ' <<<"$manifest_changes" | grep -E '^[+-]' |
+  grep -vFx -e "-$(release_version "$before")" -e "+$(release_version "$sha")" >/dev/null; then
   run_everything "Rust dependencies or settings changed, and only main saves the build caches"
 fi
 
@@ -74,8 +81,21 @@ if [[ "$head_tree" != "$(git rev-parse "${sha}^{tree}")" ]]; then
   run_everything "main's files differ from the files that #${number} tested"
 fi
 
+behind="$(gh api "repos/${repo}/compare/${before}...${head}" --jq .behind_by)" ||
+  run_everything "GitHub did not compare #${number} with main"
+if [[ "$behind" != 0 ]]; then
+  run_everything "#${number} did not contain all of main, so its runs tested other files"
+fi
+
+base_changes="$(gh api --paginate "repos/${repo}/issues/${number}/timeline?per_page=100" \
+  --jq '.[] | select(.event == "base_ref_changed" or .event == "automatic_base_change_succeeded") | .event')" ||
+  run_everything "GitHub did not return the history of #${number}"
+if [[ -n "$base_changes" ]]; then
+  run_everything "#${number} changed its base branch, so its runs may have tested other files"
+fi
+
 runs="$(gh api "repos/${repo}/actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=${head}" \
-  --jq '.workflow_runs[].id')" ||
+  --jq '.workflow_runs[] | select(.created_at > (now - 86400 | todate)) | .id')" ||
   run_everything "GitHub did not return the pull request's runs"
 
 for run in $runs; do

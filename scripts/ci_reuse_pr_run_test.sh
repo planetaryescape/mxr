@@ -25,6 +25,8 @@ done
 case "$path" in
   */commits/*/pulls) file=pulls ;;
   */git/commits/*) file=commit ;;
+  */compare/*...headsha) file=compare ;;
+  */issues/7/timeline*) file=timeline ;;
   */workflows/ci.yml/runs\?event=pull_request\&status=success\&head_sha=headsha) file=runs ;;
   */actions/runs/*/jobs*) file="jobs-$(sed -E 's#.*/runs/([0-9]+)/jobs.*#\1#' <<<"$path")" ;;
   *) echo "unexpected request: $path" >&2; exit 1 ;;
@@ -65,14 +67,22 @@ write_jobs() {
   printf '%s\n' "$@" | jq -R '{name: (. | sub("^[^|]*\\|"; "")), conclusion: (. | sub("\\|.*$"; ""))}' |
     jq -s '{jobs: .}' >"$FAKE/jobs-$run"
 }
+write_runs() {
+  printf '%s\n' "$@" | jq -s '{workflow_runs: map({id: ., created_at: (now | todate)})}' >"$FAKE/runs"
+}
+light=('success|cargo deny' 'success|Architecture Boundaries' 'success|Adapter Skeleton Example'
+  'success|Transport Skeleton Example' 'success|Rust SDK Package' 'success|Format' 'success|Clippy'
+  'success|Test Quality Audit (non-blocking)' 'success|SQLx Offline' 'success|Rustdoc')
+heavy=('success|Test (fast / no semantic)' 'success|Test (semantic-local)' 'success|SDK Conformance Suite')
+web=('success|TypeScript SDK (mxr-sdk)' 'success|Raycast Typecheck and Tests' 'success|Web Unit Tests')
 reset_api() {
   rm -f "$FAKE"/*
   jq -n --arg sha "$sha" '[{number: 7, merge_commit_sha: $sha, merged_at: "2026-01-01", head: {sha: "headsha"}}]' >"$FAKE/pulls"
   jq -n --arg tree "$(git rev-parse "$sha^{tree}")" '{tree: {sha: $tree}}' >"$FAKE/commit"
-  echo '{"workflow_runs": [{"id": 11}]}' >"$FAKE/runs"
-  write_jobs 11 'success|Clippy' 'success|Test (fast / no semantic)' 'success|Test (semantic-local)' \
-    'success|SDK Conformance Suite' 'success|Web Unit Tests' 'success|Raycast Typecheck and Tests' \
-    'skipped|Web E2E' 'skipped|Classifier Eval (full set)'
+  echo '{"behind_by": 0}' >"$FAKE/compare"
+  echo '[{"event": "merged"}]' >"$FAKE/timeline"
+  write_runs 11
+  write_jobs 11 "${light[@]}" "${heavy[@]}" "${web[@]}" 'skipped|Web E2E' 'skipped|Classifier Eval (full set)'
 }
 
 expect() {
@@ -95,19 +105,36 @@ expect 'a suite in scope was skipped on the pull request' run
 
 write_scope apps_web web
 expect 'browser tests did not run on the pull request' run
-write_jobs 11 'success|Web Unit Tests' 'success|Raycast Typecheck and Tests' \
-  'success|SDK Conformance Suite' 'success|Web E2E (1)'
+write_jobs 11 "${light[@]}" "${heavy[@]}" "${web[@]}" 'success|Build E2E Daemon' 'success|Web E2E (1)'
 expect 'browser tests passed on the pull request' skip
 
 write_scope rust
 reset_api
-write_jobs 11 'success|Clippy' 'skipped|Test (fast / no semantic)' \
-  'skipped|Test (semantic-local)' 'skipped|SDK Conformance Suite'
+write_jobs 11 "${light[@]}" "${heavy[@]/success/skipped}"
 expect 'only a draft run passed' run
-echo '{"workflow_runs": [{"id": 11}, {"id": 12}]}' >"$FAKE/runs"
-write_jobs 12 'success|Clippy' 'success|Test (fast / no semantic)' \
-  'success|Test (semantic-local)' 'success|SDK Conformance Suite'
+write_runs 11 12
+write_jobs 12 "${light[@]}" "${heavy[@]}"
 expect 'a later full run passed' skip
+
+reset_api
+write_scope blood
+write_jobs 11 'success|Blood SDK (mxr_sdk)'
+expect 'the Windows app did not build on the pull request' run
+
+write_scope rust
+reset_api
+echo '{"behind_by": 1}' >"$FAKE/compare"
+expect 'main had a change that the pull request did not contain' run
+
+for event in base_ref_changed automatic_base_change_succeeded; do
+  reset_api
+  jq -n --arg event "$event" '[{event: $event}]' >"$FAKE/timeline"
+  expect "the pull request had $event" run
+done
+
+reset_api
+echo '{"workflow_runs": [{"id": 11, "created_at": "2020-01-01T00:00:00Z"}]}' >"$FAKE/runs"
+expect 'the run is too old for its dependency audits' run
 
 reset_api
 echo '{"workflow_runs": []}' >"$FAKE/runs"
@@ -125,7 +152,7 @@ reset_api
 jq -n '[{number: 7, merge_commit_sha: "other", merged_at: "2026-01-01", head: {sha: "headsha"}}]' >"$FAKE/pulls"
 expect 'the pull request merged as another commit' run
 
-for missing in pulls commit runs jobs-11; do
+for missing in pulls commit compare timeline runs jobs-11; do
   reset_api
   rm "$FAKE/$missing"
   expect "GitHub fails to return $missing" run
@@ -168,11 +195,39 @@ sha="$(git rev-parse HEAD)"
 reset_api
 expect 'a dependency was updated' run
 
+base="$(git rev-parse HEAD)"
+seq 20000 | sed 's/^/checksum = /' >>Cargo.lock
+git commit -q -am 'large lockfile change'
+sha="$(git rev-parse HEAD)"
+reset_api
+expect 'a large lockfile change' run
+
+printf '[dependencies.serde]\nversion = "1.0"\n' >core/a/Cargo.toml
+git commit -q -am 'dependency table'
+base="$(git rev-parse HEAD)"
+printf '[dependencies.serde]\nversion = "1.1"\n' >core/a/Cargo.toml
+git commit -q -am 'dependency requirement'
+sha="$(git rev-parse HEAD)"
+reset_api
+expect 'a dependency table asks for another version' run
+
 while IFS= read -r job; do
-  if ! grep -Fxq "    name: ${job% (1)}" "$root/.github/workflows/ci.yml"; then
+  name="${job% (1)}"
+  if ! grep -Fxq "    name: ${name% / Build*}" "$root/.github/workflows/ci.yml"; then
     echo "ci.yml has no job named ${job}, so main would never reuse a run" >&2
     exit 1
   fi
 done < <(grep -E '^  needed\+=' "$root/scripts/ci_reuse_pr_run.sh" | grep -oE '"[^"]+"' | tr -d '"' | sort -u)
+
+while IFS= read -r name; do
+  if ! grep -E '^  needed\+=' "$root/scripts/ci_reuse_pr_run.sh" | grep -F "\"${name}" >/dev/null; then
+    echo "main can skip ${name}, but scripts/ci_reuse_pr_run.sh does not check that it passed" >&2
+    exit 1
+  fi
+done < <(awk '
+  /^  [a-z0-9-]+:$/ { name = "" }
+  /^    name: / { name = substr($0, 11) }
+  /needs\.changes\.outputs\.(rust|web|apps_web|docs|classifier|swift|blood) == / && !/github.event_name == .pull_request. &&/ && name { print name; name = "" }
+' "$root/.github/workflows/ci.yml")
 
 echo "ci_reuse_pr_run_test: ok"

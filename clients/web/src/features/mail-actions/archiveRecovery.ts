@@ -79,6 +79,20 @@ export function needsRecovery(operation: ArchiveOperation): boolean {
     operation.items.some((item) => item.state !== "completed")
   );
 }
+function forgetSettledArchives(): void {
+  let retained: ArchiveOperation[];
+  try {
+    retained = retainedArchives();
+  } catch {
+    return;
+  }
+  for (const operation of retained) {
+    if (needsRecovery(operation)) continue;
+    localStorage.removeItem(
+      `${journalPrefix(operation.binding?.target)}${operation.identity.operation_id}`,
+    );
+  }
+}
 export function retainArchive(operation: ArchiveOperation): void {
   const key = `${journalPrefix(operation.binding?.target)}${operation.identity.operation_id}`;
   const prior = localStorage.getItem(key);
@@ -252,6 +266,7 @@ async function settleWithinLimit(
     return waitForOutcome(operation, await queryArchive(operation, signal), seen);
   }
   try {
+    forgetSettledArchives();
     const requested = new Set(ids);
     const candidates = overlappingArchives(requested);
     if (candidates.length > 0) {
@@ -297,13 +312,20 @@ async function settleWithinLimit(
     window.clearTimeout(timer);
   }
 }
-const NAMED_FAILURES = 3;
 function describeIncomplete(items: ArchiveOperation["items"]): string {
-  const named = items
-    .slice(0, NAMED_FAILURES)
-    .map((item) => `${item.message_id} ${item.state}: ${item.reason ?? "Query again"}`);
-  const more = items.length - named.length;
-  return [...named, ...(more > 0 ? [`and ${plural(more, "more message")}`] : [])].join("; ");
+  const stopped = items.filter((item) => item.state === "not_executed").length;
+  const unsure = items.length - stopped;
+  const reason = items.find((item) => item.reason)?.reason;
+  return [
+    stopped > 0 ? `${plural(stopped, "message")} did not change` : null,
+    unsure > 0
+      ? `${plural(unsure, "message")} may have changed: open Archive recovery to check`
+      : null,
+    reason?.replace(/\.$/, "") ?? null,
+  ]
+    .filter((part) => part !== null)
+    .map((part) => `${part}.`)
+    .join(" ");
 }
 function completedItems(operation: ArchiveOperation): number {
   return operation.items.filter((item) => item.state === "completed").length;
@@ -315,10 +337,7 @@ export async function archiveMessagesRecoverably(
   const outcome = await settleWithinLimit(ids, report);
   const succeeded = completedItems(outcome);
   const incomplete = outcome.items.filter((item) => item.state !== "completed");
-  const error =
-    incomplete.length > 0
-      ? `Archive operation ${outcome.identity.operation_id}: ${succeeded} confirmed complete; ${describeIncomplete(incomplete)}. Unknown effects may have applied. Open Archive recovery; do not create another operation.`
-      : undefined;
+  const error = incomplete.length > 0 ? describeIncomplete(incomplete) : undefined;
   return {
     ok: incomplete.length === 0,
     error,

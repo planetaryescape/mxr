@@ -15,6 +15,7 @@ import type { MailAction, MailActionPayload } from "./pendingMailOps";
 import { toneFor, type Verb } from "./verbFeedback";
 
 export const UNDO_WINDOW_MS = 60_000;
+const SLOW_UNDO_MS = 500;
 export type UndoReverse = (expiresAt: number) => Promise<boolean>;
 
 export function undoDeadline(): number {
@@ -23,14 +24,17 @@ export function undoDeadline(): number {
 
 export async function performUndo(mutationId: string, expiresAt: number): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
+  const toastId = `undo-${mutationId}`;
+  const slow = setTimeout(() => toast.loading("Undoing…", { id: toastId }), SLOW_UNDO_MS);
   try {
-    await undoMutation(mutationId, expiresAt);
+    await undoMutation(mutationId, expiresAt).finally(() => clearTimeout(slow));
     const undo = useUndo.getState();
     if (undo.lastMutationId === mutationId) undo.recordNoUndo();
-    toast.success("Undone");
+    toast.success("Undone", { id: toastId });
     await invalidateMailQueries();
     return true;
   } catch (error) {
+    toast.dismiss(toastId);
     const message = error instanceof Error ? error.message : String(error);
     if (!isRetryableUndo(message) || !offerRetry([mutationId], message, expiresAt)) {
       toast.error("Undo failed", { description: message });
@@ -233,13 +237,16 @@ export async function undoAll(undoIds: string[], expiresAt: number): Promise<boo
     }
   }
   await invalidateMailQueries().catch(() => undefined);
+  if (ok) {
+    toast.success("Undone", { id: toastId });
+    return true;
+  }
   toast.dismiss(toastId);
-  if (ok) toast.success("Undone");
-  else if (retryable.length === 0 || !offerRetry(retryable, retryMessage, expiresAt))
+  if (retryable.length === 0 || !offerRetry(retryable, retryMessage, expiresAt))
     toast.error("Part of the batch couldn't be undone", {
       description: "Its undo window may have passed.",
     });
-  return ok;
+  return false;
 }
 
 async function wakeSnoozed(ids: string[], expiresAt: number): Promise<boolean> {

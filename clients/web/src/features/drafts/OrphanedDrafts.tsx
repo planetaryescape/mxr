@@ -70,7 +70,7 @@ function OutcomeRow({ reference }: { reference: SendReference }) {
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">Send {reference.draftId}</div>
         <div className="text-2xs text-muted-foreground">{description}</div>
-        <div className="truncate font-mono text-2xs">
+        <div className="truncate text-xs tabular-nums">
           {outcome.data?.outcome?.identity.operation_id ?? reference.operationId}
         </div>
         {outcome.error && <div role="alert">{outcome.error.message}</div>}
@@ -131,10 +131,7 @@ export function OrphanedDrafts() {
     <section aria-labelledby="orphaned-drafts-heading" className="mb-8">
       <div className="mb-2 flex items-center gap-2 border-b border-border pb-1.5">
         <AlertTriangle className="size-3.5 text-warning" aria-hidden="true" />
-        <h2
-          id="orphaned-drafts-heading"
-          className="font-mono text-2xs uppercase tracking-[0.12em] text-warning"
-        >
+        <h2 id="orphaned-drafts-heading" className="text-xs font-semibold text-warning">
           Send outcomes
         </h2>
       </div>

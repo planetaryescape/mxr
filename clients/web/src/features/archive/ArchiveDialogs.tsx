@@ -139,8 +139,8 @@ export function RecordEditDialog({ record, onClose }: { record: RecordData; onCl
           </label>
           {changed && after ? (
             <p data-testid="record-edit-preview" className="text-xs text-muted-foreground">
-              Saves as <span className="font-mono text-foreground">{after.value}</span>, from you,
-              checked.
+              Saves as <span className="tabular-nums text-foreground">{after.value}</span>, from
+              you, checked.
             </p>
           ) : changed && preview.isError ? (
             <p className="text-xs text-destructive">{preview.error.message}</p>
@@ -235,21 +235,21 @@ export function ExportDialog({
             <p className="text-foreground">{data.summary}</p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-muted-foreground">
               <dt>Rows</dt>
-              <dd data-testid="export-rows" className="font-mono tabular-nums text-foreground">
+              <dd data-testid="export-rows" className="tabular-nums text-foreground">
                 {data.rows}
               </dd>
               <dt>Unchecked</dt>
-              <dd data-testid="export-unchecked" className="font-mono tabular-nums text-foreground">
+              <dd data-testid="export-unchecked" className="tabular-nums text-foreground">
                 {data.unchecked}
               </dd>
               <dt>No PDF</dt>
-              <dd data-testid="export-missing" className="font-mono tabular-nums text-foreground">
+              <dd data-testid="export-missing" className="tabular-nums text-foreground">
                 {data.missing_pdfs}
               </dd>
               {data.totals.map((total) => (
                 <div key={total.currency} className="contents">
                   <dt>Total {total.currency}</dt>
-                  <dd className="font-mono tabular-nums text-foreground">{total.display}</dd>
+                  <dd className="tabular-nums text-foreground">{total.display}</dd>
                 </div>
               ))}
             </dl>
@@ -322,11 +322,9 @@ export function PassToModeDialog({
             <p className="font-medium">
               {record.kind_label}: {[record.issuer, record.title].filter(Boolean).join(", ")}
             </p>
-            {record.amount ? (
-              <p className="font-mono tabular-nums">{record.amount.display}</p>
-            ) : null}
+            {record.amount ? <p className="tabular-nums">{record.amount.display}</p> : null}
             {record.reference ? (
-              <p className="font-mono">
+              <p className="tabular-nums">
                 {record.reference_label} {record.reference}
               </p>
             ) : null}

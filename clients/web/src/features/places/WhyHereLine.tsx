@@ -44,7 +44,7 @@ export function WhyHereLine({
   const flags: string[] = [];
   if (data.mail_kind.corrected) flags.push("You chose");
   if (assessment?.not_sure) flags.push("Not sure");
-  if (assessment?.fallback) flags.push("Provisional");
+  if (assessment?.fallback) flags.push("May move");
   if (assessment?.pending_body) flags.push("Waiting for full email");
   const hasDetails = Boolean(
     assessment &&
@@ -95,21 +95,19 @@ export function WhyHereLine({
       </div>
       {hasDetails && assessment ? (
         <details className="text-text-3">
-          <summary className="cursor-pointer select-none hover:text-text-2">
-            Classification details
-          </summary>
+          <summary className="cursor-pointer select-none hover:text-text-2">Why it is here</summary>
           <dl className="mt-1.5 grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1 border-l border-rule pl-3 text-text-2">
-            <dt className="text-text-3">Rule</dt>
+            <dt className="text-text-3">Because</dt>
             <dd>{assessment.deciding.reason || assessment.deciding.rule}</dd>
             {assessment.not_sure ? (
               <>
-                <dt className="text-text-3">Uncertain</dt>
+                <dt className="text-text-3">Not sure</dt>
                 <dd className="text-cue">{assessment.not_sure}</dd>
               </>
             ) : null}
             {assessment.overridden.length > 0 ? (
               <>
-                <dt className="text-text-3">Also matched</dt>
+                <dt className="text-text-3">It could also be</dt>
                 <dd>
                   {assessment.overridden.map((claim) => claim.reason || claim.rule).join(" · ")}
                 </dd>

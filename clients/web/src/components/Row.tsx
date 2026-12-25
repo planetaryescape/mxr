@@ -24,6 +24,7 @@ export interface RowProps extends Omit<ComponentPropsWithoutRef<"li">, "children
   primary: ReactNode;
   secondary?: ReactNode;
   secondaryDesktopOnly?: boolean;
+  wrap?: boolean;
   trail?: ReactNode;
   time?: ReactNode;
   verbs?: ReactNode;
@@ -48,6 +49,7 @@ export const Row = memo(function Row({
   primary,
   secondary,
   secondaryDesktopOnly = false,
+  wrap = false,
   trail,
   time,
   verbs,
@@ -70,7 +72,15 @@ export const Row = memo(function Row({
       {unread ? <span className="sr-only">{unreadLabel}. </span> : null}
       {leadControl ? null : lead}
       <span className="min-w-0 flex-1">
-        <span className={cn("type-body block truncate", primaryTone)}>{primary}</span>
+        <span
+          className={cn(
+            "type-body block",
+            wrap ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate",
+            primaryTone,
+          )}
+        >
+          {primary}
+        </span>
         {secondary ? (
           <span
             className={cn(
@@ -99,13 +109,16 @@ export const Row = memo(function Row({
         className,
       )}
     >
-      {/* The lamp surface is the one mark of where you are: no leading-edge
-          hairline, so nothing sits at a different inset from anything else. */}
-      <div className="relative isolate flex h-(--row-height) items-center gap-3 px-3">
+      <div
+        className={cn(
+          "relative isolate flex items-center gap-3 px-3",
+          wrap ? "min-h-(--row-height) py-1.5" : "h-(--row-height)",
+        )}
+      >
         <span
           aria-hidden
           className={cn(
-            "absolute inset-0 -z-10 bg-ink-lamp opacity-0",
+            "absolute inset-0 -z-10 rounded-lg bg-selection opacity-0",
             lit && "opacity-100",
             via === "pointer" && "transition-[opacity] duration-fast",
           )}
@@ -118,10 +131,8 @@ export const Row = memo(function Row({
               <div
                 className={cn(
                   "flex min-w-0 items-center gap-2.5 max-sm:overflow-hidden",
-                  verbs &&
-                    (lit
-                      ? "hidden"
-                      : "pointer-fine:group-hover/row:hidden group-focus-within/row:hidden"),
+                  verbs && "pointer-fine:group-hover/row:hidden group-focus-within/row:hidden",
+                  verbs && lit && "pointer-coarse:hidden",
                 )}
               >
                 {trail}
@@ -132,9 +143,8 @@ export const Row = memo(function Row({
               <div
                 className={cn(
                   "min-w-0 items-center gap-1 text-text-2 max-sm:overflow-hidden",
-                  lit
-                    ? "flex"
-                    : "hidden pointer-fine:group-hover/row:flex group-focus-within/row:flex",
+                  "hidden pointer-fine:group-hover/row:flex group-focus-within/row:flex",
+                  lit && "pointer-coarse:flex",
                 )}
               >
                 {verbs}
@@ -192,7 +202,7 @@ export function RowVerb({
   nameFrom?: "sm" | "list" | "list-or-touch";
 }) {
   const classes = cn(
-    "inline-flex h-7 items-center gap-1.5 whitespace-nowrap px-1.5 hover:text-text-1 focus-visible:text-text-1",
+    "inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-1.5 hover:bg-subtle hover:text-text-1 focus-visible:text-text-1 pointer-coarse:h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center",
     Icon && "max-sm:min-w-9 max-sm:justify-center",
     className,
   );

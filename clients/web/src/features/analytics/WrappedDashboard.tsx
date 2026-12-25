@@ -233,10 +233,7 @@ function WrappedStory({ summary }: { summary: WrappedSummary }) {
       }}
       className="border-y border-border px-6 py-16 text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div
-        className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground"
-        aria-live="polite"
-      >
+      <div className="text-xs font-semibold text-muted-foreground" aria-live="polite">
         {index + 1} of {tiles.length}
       </div>
       <SectionHeading as="h3" className="mt-8">

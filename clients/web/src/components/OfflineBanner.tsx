@@ -3,20 +3,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { copyCommand, START_COMMAND } from "@/lib/copyCommand";
+import { formatTime } from "@/lib/format";
 import { useDaemonDown } from "@/lib/daemonAvailability";
 import { getBridgeBaseUrl } from "@/lib/tokenStorage";
 import { cn } from "@/lib/utils";
 import { useConnectionStore } from "@/state/connectionStore";
 
 const STREAM_BANNER_DELAY_MS = 30_000;
-
-function clockTime(at: number): string {
-  return new Date(at).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  });
-}
 
 function Banner({
   kind,
@@ -35,7 +28,7 @@ function Banner({
     <div
       data-offline-banner={kind}
       role={role}
-      className="type-body pointer-events-auto flex w-full max-w-xl flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border-strong bg-ink-lamp px-4 py-2.5 text-text-1 shadow-xl"
+      className="type-body flex w-full flex-wrap items-center gap-x-3 gap-y-1 border-b border-rule-soft bg-ink-lamp px-5 py-2 text-text-1"
     >
       <span aria-hidden className="shrink-0 text-cue">
         {icon}
@@ -67,7 +60,7 @@ export function OfflineBanner() {
   return (
     <div
       className={cn(
-        "pointer-events-none absolute inset-x-3 top-3 z-30 flex justify-center duration-fast",
+        "shrink-0 duration-fast",
         present ? "animate-in fade-in-0" : "animate-out fade-out-0 fill-mode-forwards",
       )}
     >
@@ -122,8 +115,9 @@ function useBannerContent(): ReactNode {
     const actual = protocolMismatch.actualProtocol ?? "missing";
     return (
       <Banner kind="protocol" role="alert" icon={<AlertTriangle className="size-4" />}>
-        mxr needs updating. This web app expects IPC v{protocolMismatch.requiredProtocol}; mxr
-        reports v{actual}. Update: {protocolMismatch.updateSteps.join(" · ")}.
+        mxr needs updating: this page and mxr are different versions (
+        {protocolMismatch.requiredProtocol} and {actual}).{" "}
+        {protocolMismatch.updateSteps.join(" · ")}.
       </Banner>
     );
   }
@@ -133,7 +127,8 @@ function useBannerContent(): ReactNode {
     if (browserOffline || !["localhost", "mxr.localhost", "127.0.0.1", "[::1]"].includes(host)) {
       return (
         <Banner kind="daemon" role="status" icon={<WifiOff className="size-4" />}>
-          Offline (read-only). Saved mail stays readable; changes resume once mxr reconnects.
+          {browserOffline ? <>You&apos;re offline.</> : <>mxr isn&apos;t answering.</>} You can read
+          saved mail. Changes work again when you reconnect.
         </Banner>
       );
     }
@@ -148,8 +143,10 @@ function useBannerContent(): ReactNode {
           </Button>
         }
       >
-        mxr isn&apos;t running. Showing what was loaded
-        {lastAnsweredAt ? ` at ${clockTime(lastAnsweredAt)}` : ""} (read-only).
+        mxr isn&apos;t running. Showing mail
+        {lastAnsweredAt ? ` as of ${formatTime(new Date(lastAnsweredAt))}` : " loaded earlier"}. To
+        start it, open the mxr app or run <code className="font-mono">{START_COMMAND}</code> in a
+        terminal.
       </Banner>
     );
   }
@@ -157,8 +154,7 @@ function useBannerContent(): ReactNode {
   if (offlineSince && now - offlineSince >= STREAM_BANNER_DELAY_MS) {
     return (
       <Banner kind="stream" role="status" icon={<RefreshCw className="size-4" />}>
-        Live updates are paused while mxr reconnects. Mail still loads; new mail shows up once
-        it&apos;s back.
+        mxr is reconnecting. You can still read your mail. New mail shows when it&apos;s back.
       </Banner>
     );
   }

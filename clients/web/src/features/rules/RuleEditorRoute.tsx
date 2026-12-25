@@ -49,6 +49,8 @@ import { fetchSearch } from "@/features/search/api";
 import { formatRelative, plural } from "@/lib/format";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
+const PARENT = { to: "/rules", label: "Rules" };
+
 const emptyRule: RuleForm = {
   name: "",
   condition: "",
@@ -99,13 +101,13 @@ export function RuleEditorRoute() {
 
   if (!isNew && (formQuery.isPending || formQueryHeld))
     return (
-      <Page title="Rule" eyebrow="Rules" width="default">
+      <Page title="Rule" parent={PARENT} width="default">
         <PageSkeleton label="Loading rule" />
       </Page>
     );
   if (!isNew && formQuery.isError)
     return (
-      <Page title="Rule" eyebrow="Rules">
+      <Page title="Rule" parent={PARENT}>
         <PageError
           title="Rule unavailable"
           error={formQuery.error}
@@ -285,7 +287,7 @@ function RuleEditor({ id, saved }: { id: string; saved: RuleForm | null }) {
 
   return (
     <Page
-      eyebrow="Rules"
+      parent={PARENT}
       title={isNew ? "New rule" : saved.name}
       description="Preview what a rule matches before you save or apply it."
       overflow={

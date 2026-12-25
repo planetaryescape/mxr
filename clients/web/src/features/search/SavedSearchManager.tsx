@@ -81,7 +81,7 @@ export function SavedSearchManager({
             </li>
           ) : (
             <li key={search.id} className="group flex items-center gap-3 px-4 py-2.5">
-              <span className="w-8 shrink-0 font-mono text-2xs text-muted-foreground">
+              <span className="w-8 shrink-0 text-xs tabular-nums text-muted-foreground">
                 {index < 9 ? `g ${index + 1}` : ""}
               </span>
               <button
@@ -90,7 +90,7 @@ export function SavedSearchManager({
                 className="min-w-0 flex-1 text-left"
               >
                 <span className="block truncate text-sm font-medium">{search.name}</span>
-                <span className="block truncate font-mono text-2xs text-muted-foreground">
+                <span className="block truncate text-xs tabular-nums text-muted-foreground">
                   {search.query}
                 </span>
               </button>
@@ -206,7 +206,7 @@ function EditSavedSearch({
         aria-label="Query"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        className="h-8 font-mono text-xs"
+        className="h-8 tabular-nums text-xs"
       />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>

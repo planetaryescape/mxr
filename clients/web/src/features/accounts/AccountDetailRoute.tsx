@@ -51,6 +51,8 @@ import { Label } from "@/components/ui/label";
 import { AccountSyncDetails } from "@/features/freshness/AccountSyncHealth";
 import { useHeldPending } from "@/hooks/useDelayedPending";
 
+const PARENT = { to: "/accounts", label: "Accounts" };
+
 export function AccountDetailRoute() {
   const { key } = useParams({ from: "/accounts/$key" });
   if (key === "new") return <OnboardingRoute />;
@@ -184,13 +186,13 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
 
   if (accounts.isPending || accountsHeld)
     return (
-      <Page title="Account" eyebrow="Accounts">
+      <Page title="Account" parent={PARENT}>
         <PageSkeleton rows={4} label="Loading account" />
       </Page>
     );
   if (accounts.isError)
     return (
-      <Page title="Account" eyebrow="Accounts">
+      <Page title="Account" parent={PARENT}>
         <PageError
           title="Account unavailable"
           error={accounts.error}
@@ -200,7 +202,7 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
     );
   if (!account)
     return (
-      <Page title="Account not found" eyebrow="Accounts">
+      <Page title="Account not found" parent={PARENT}>
         <PageEmpty
           title={`No account called "${keyParam}"`}
           body="It may have been removed from another client."
@@ -220,7 +222,7 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
 
   return (
     <Page
-      eyebrow="Accounts"
+      parent={PARENT}
       title={account.name || account.email}
       description={`${account.email} · ${account.provider_kind}${account.is_default ? " · default" : ""}${account.enabled ? "" : " · disabled"}`}
       overflow={[

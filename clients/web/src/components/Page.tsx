@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from "react";
 
+import type { ParentPage } from "@/components/ParentLink";
 import { PageFrame, type PageAction } from "@/components/PageFrame";
 import { cn } from "@/lib/utils";
 import { SectionHeading } from "@/components/SectionHeading";
@@ -11,6 +12,7 @@ import { shownShortcut } from "@/lib/actions/definition";
 import { useKeymapVersion } from "@/state/keymapStore";
 
 export function Page({
+  parent,
   title,
   description,
   eyebrow,
@@ -23,6 +25,7 @@ export function Page({
   children,
   className,
 }: {
+  parent?: ParentPage;
   title: string;
   description?: ReactNode;
   eyebrow?: ReactNode;
@@ -64,6 +67,7 @@ export function Page({
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background outline-none"
     >
       <PageFrame
+        parent={parent}
         eyebrow={eyebrow}
         title={title}
         purpose={description}
@@ -120,7 +124,7 @@ export function PageSection({
 
 export function pageTabClass(active: boolean): string {
   return cn(
-    "type-body inline-flex h-8 shrink-0 items-center border-b-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-signal",
+    "type-body inline-flex h-8 pointer-coarse:h-11 pointer-coarse:min-w-11 shrink-0 items-center border-b-2 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-signal",
     active
       ? "border-signal font-semibold text-text-1"
       : "border-transparent text-text-2 hover:text-text-1",
@@ -139,7 +143,11 @@ export function PageTabs<T extends string>({
   label: string;
 }) {
   return (
-    <div role="tablist" aria-label={label} className="-mb-px flex h-8 items-center gap-6">
+    <div
+      role="tablist"
+      aria-label={label}
+      className="-mb-px flex h-8 pointer-coarse:h-11 items-center gap-6"
+    >
       {tabs.map((tab) => (
         <button
           key={tab.id}

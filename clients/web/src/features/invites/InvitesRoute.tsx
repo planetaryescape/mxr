@@ -80,9 +80,7 @@ function formatAllDayRange(startDate: Date, endDate: Date | null): string {
   const startLabel = ALL_DAY_DATE_FORMAT.format(startDate);
   if (!endDate) return startLabel;
   const inclusiveEndMs =
-    endDate.getTime() > startDate.getTime()
-      ? endDate.getTime() - 86_400_000
-      : endDate.getTime();
+    endDate.getTime() > startDate.getTime() ? endDate.getTime() - 86_400_000 : endDate.getTime();
   const inclusiveEnd = new Date(inclusiveEndMs);
   const endLabel = ALL_DAY_DATE_FORMAT.format(inclusiveEnd);
   return endLabel === startLabel ? startLabel : `${startLabel} to ${endLabel}`;
@@ -95,10 +93,7 @@ function handleDownloadIcs(messageId: string): void {
   });
 }
 
-async function runCalDavPush(
-  messageId: string,
-  invalidate: () => Promise<void>,
-): Promise<void> {
+async function runCalDavPush(messageId: string, invalidate: () => Promise<void>): Promise<void> {
   try {
     const preview = await pushCalendarEventCalDav(messageId, { dryRun: true });
     const lines = [
@@ -121,10 +116,7 @@ async function runCalDavPush(
   }
 }
 
-async function runCalDavDelete(
-  messageId: string,
-  invalidate: () => Promise<void>,
-): Promise<void> {
+async function runCalDavDelete(messageId: string, invalidate: () => Promise<void>): Promise<void> {
   try {
     const preview = await deleteCalendarEventCalDav(messageId, { dryRun: true });
     const message = `Remove "${preview.title}" from CalDAV?\nTarget: ${preview.target_url}`;
@@ -213,9 +205,7 @@ function InviteRow({
           ) : metadata.is_update ? (
             <span className="text-cue">Updated</span>
           ) : viewerPartstat && !showActions ? (
-            <span className={PARTSTAT_TONE[viewerPartstat]}>
-              {PARTSTAT_LABELS[viewerPartstat]}
-            </span>
+            <span className={PARTSTAT_TONE[viewerPartstat]}>{PARTSTAT_LABELS[viewerPartstat]}</span>
           ) : null}
         </span>
       }
@@ -512,7 +502,7 @@ export function InvitesRoute() {
           ) : null}
           {extraEvents.length > 0 || events.isError || events.isPending ? (
             <section aria-label="Detected events" className="space-y-2">
-              <h2 className="text-xs font-medium uppercase tracking-wide text-text-3 px-2">
+              <h2 className="text-xs font-medium font-semibold text-text-3 px-2">
                 Detected events
               </h2>
               {events.isError ? (

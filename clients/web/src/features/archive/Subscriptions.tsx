@@ -53,7 +53,7 @@ const SubscriptionRow = memo(function SubscriptionRow({
           </span>
           <span
             data-testid="subscription-amount"
-            className="inline-flex items-center justify-end gap-1.5 font-mono tabular-nums text-foreground"
+            className="inline-flex items-center justify-end gap-1.5 tabular-nums text-foreground"
           >
             {subscription.amount && subscriptionAmountUnchecked(subscription) ? (
               <OpenDot label="amount unchecked" />
@@ -109,7 +109,7 @@ export function SubscriptionsList({
         <p data-testid="subscription-totals" className="mx-5 mt-2 text-sm text-foreground">
           <span className="font-medium">{plural(data.live, "live subscription")}</span>
           {data.totals.map((total) => (
-            <span key={total.currency} className="ml-3 font-mono tabular-nums">
+            <span key={total.currency} className="ml-3 tabular-nums">
               {total.per_month.display} a month · {total.per_year.display} a year
             </span>
           ))}
@@ -163,7 +163,7 @@ export function SubscriptionCard({
       className="grid gap-3 px-5 py-4"
     >
       <header>
-        <p className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">
+        <p className="text-xs font-semibold text-muted-foreground">
           {subscription.cadence_label} · {subscription.status}
         </p>
         <h2 className="mt-1 text-md font-semibold text-foreground">{subscription.title}</h2>
@@ -180,7 +180,7 @@ export function SubscriptionCard({
               <dt className="text-xs text-muted-foreground">{field.label}</dt>
               <dd className="min-w-0">
                 <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                  <span className="font-mono tabular-nums text-foreground">{field.value}</span>
+                  <span className="tabular-nums text-foreground">{field.value}</span>
                   {field.field === "amount" ? (
                     <button
                       type="button"
@@ -203,7 +203,7 @@ export function SubscriptionCard({
           <SectionHeading as="h3">Price changes</SectionHeading>
           <ul data-testid="price-changes" className="mt-1 grid gap-0.5 text-sm">
             {subscription.price_changes.map((change) => (
-              <li key={change.record_id} className="font-mono tabular-nums">
+              <li key={change.record_id} className="tabular-nums">
                 {change.label}
               </li>
             ))}
@@ -215,10 +215,10 @@ export function SubscriptionCard({
         <ul data-testid="subscription-charges" className="mt-1 grid gap-0.5 text-xs">
           {subscription.charges.toReversed().map((charge) => (
             <li key={charge.record_ids[0]} className="flex items-center gap-3">
-              <span className="w-24 shrink-0 font-mono tabular-nums text-muted-foreground">
+              <span className="w-24 shrink-0 tabular-nums text-muted-foreground">
                 {longDate(charge.date)}
               </span>
-              <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+              <span className="inline-flex items-center gap-1.5 tabular-nums">
                 {charge.checked ? null : <OpenDot />}
                 {charge.amount?.display ?? "no amount"}
               </span>

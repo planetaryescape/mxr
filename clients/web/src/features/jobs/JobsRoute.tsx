@@ -59,7 +59,7 @@ function JobRow({ job }: { job: JobData }) {
     <li className="border-b border-border/60 px-2 py-3">
       <div className="flex items-baseline justify-between gap-3">
         <span className="text-sm font-medium">{job.kind.replace(/_/g, " ")}</span>
-        <span className={cn("font-mono text-2xs", STATUS_TONE[job.status])}>{job.status}</span>
+        <span className={cn("text-xs tabular-nums", STATUS_TONE[job.status])}>{job.status}</span>
       </div>
       <div className="mt-2 h-1.5 overflow-hidden bg-muted" aria-hidden="true">
         <div
@@ -67,7 +67,7 @@ function JobRow({ job }: { job: JobData }) {
           style={{ width: `${pct}%` }}
         />
       </div>
-      <div className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-2xs text-muted-foreground">
+      <div className="mt-1.5 flex flex-wrap gap-x-3 text-xs tabular-nums text-muted-foreground">
         <span>
           {progress.completed.toLocaleString()} of {plural(progress.total, "message")} ({pct}%)
         </span>

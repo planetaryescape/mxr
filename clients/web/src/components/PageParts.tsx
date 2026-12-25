@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -211,6 +212,7 @@ export function PageEmpty({
   body,
   action,
   glyph,
+  icon,
   moment,
   framed = false,
 }: {
@@ -218,10 +220,11 @@ export function PageEmpty({
   body?: ReactNode;
   action?: ReactNode;
   glyph?: ModeGlyphId;
+  icon?: LucideIcon;
   moment?: ReactNode;
   framed?: boolean;
 }) {
-  const Glyph = glyph ? MODE_GLYPHS[glyph] : null;
+  const Glyph = glyph ? MODE_GLYPHS[glyph] : icon;
   return (
     <StateColumn framed={framed} testId="page-empty" className="flex flex-col items-start gap-1">
       {moment ? <div className="mb-4 animate-in fade-in-0 duration-base">{moment}</div> : null}
@@ -318,9 +321,7 @@ export function FactList({
           key={label}
           className="flex items-baseline justify-between gap-4 border-b border-border/60 py-1.5"
         >
-          <dt className="font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">
-            {label}
-          </dt>
+          <dt className="text-xs font-semibold text-muted-foreground">{label}</dt>
           <dd className="min-w-0 truncate text-right text-sm tabular-nums">{value}</dd>
         </div>
       ))}

@@ -60,7 +60,9 @@ export function SenderProfilePanel({
           <h3 className="break-words text-sm font-semibold">
             {profile.display_name || profile.email}
           </h3>
-          <div className="break-all font-mono text-2xs text-muted-foreground">{profile.email}</div>
+          <div className="break-all text-xs tabular-nums text-muted-foreground">
+            {profile.email}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {profile.is_list_sender ? <Badge variant="secondary">List sender</Badge> : null}

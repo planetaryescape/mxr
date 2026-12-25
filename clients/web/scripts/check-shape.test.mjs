@@ -10,13 +10,10 @@ describe("check-shape: round and large radii are caught", () => {
     ['<span className="rounded-full" />', "rounded-full"],
     ['<span className="md:rounded-full bg-muted" />', "rounded-full"],
     ['<span className="hover:rounded-t-full" />', "rounded-t-full"],
-    ['<div className="rounded-lg border" />', "rounded-lg"],
-    ['<div className="rounded-xl" />', "rounded-xl"],
-    ['<div className="rounded-2xl" />', "rounded-2xl"],
-    ['<div className="rounded-tl-xl" />', "rounded-tl-xl"],
-    ['<div className="rounded-[8px]" />', "rounded-[8px]"],
-    ['<div className="rounded-[0.5rem]" />', "rounded-[0.5rem]"],
-    ['<div className="rounded-[3.5px]" />', "rounded-[3.5px]"],
+    ['<div className="rounded-3xl" />', "rounded-3xl"],
+    ['<div className="rounded-tl-4xl" />', "rounded-tl-4xl"],
+    ['<div className="rounded-[15px]" />', "rounded-[15px]"],
+    ['<div className="rounded-[1rem]" />', "rounded-[1rem]"],
     ['<div className={cn("x", on ? "rounded-full" : "")} />', "rounded-full"],
   ])("%s", (source, expected) => {
     expect(messages(source).join("\n")).toContain(expected);
@@ -24,9 +21,13 @@ describe("check-shape: round and large radii are caught", () => {
 
   test("reports the line of each finding, in order", () => {
     expect(
-      checkScript('<a>\n<b className="rounded-xl" />\n<c className="rounded-full" />'),
+      checkScript('<a>\n<b className="rounded-3xl" />\n<c className="rounded-full" />'),
     ).toEqual([
-      { line: 2, message: "rounded-xl: surfaces are square and controls use rounded-md (3px)" },
+      {
+        line: 2,
+        message:
+          "rounded-3xl: controls use rounded-md, rows rounded-lg, surfaces rounded-xl, dialogs rounded-2xl",
+      },
       {
         line: 3,
         message: "rounded-full: round is for Avatar, UnreadDot, StatusDot and CountBadge",
@@ -38,6 +39,7 @@ describe("check-shape: round and large radii are caught", () => {
 describe("check-shape: valid shapes pass", () => {
   test.each([
     '<div className="rounded-none rounded-sm rounded-md" />',
+    '<div className="rounded-lg rounded-xl rounded-2xl rounded-tl-xl" />',
     '<div className="rounded-[3px] rounded-[2px] rounded-[0.125rem]" />',
     '<div className="rounded-[inherit]" />',
     '<div className="rounded-t-md rounded-bl-sm" />',
@@ -65,7 +67,7 @@ describe("check-shape: the round components", () => {
   });
 
   test("allowing round does not allow large radii", () => {
-    expect(checkScript('<span className="rounded-xl" />', { round: true })).toHaveLength(1);
+    expect(checkScript('<span className="rounded-3xl" />', { round: true })).toHaveLength(1);
   });
 
   test("the allowlist names whole files, not directories or prefixes", () => {

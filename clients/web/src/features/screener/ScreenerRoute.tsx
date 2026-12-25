@@ -112,7 +112,7 @@ export function ScreenerRoute({ account: linked }: { account?: string } = {}) {
         </SelectContent>
       </Select>
     ) : account ? (
-      <span className="font-mono text-2xs text-muted-foreground">{account.email}</span>
+      <span className="text-xs tabular-nums text-muted-foreground">{account.email}</span>
     ) : null;
 
   return (

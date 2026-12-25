@@ -46,7 +46,7 @@ function SearchHelp({
                   className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent"
                 >
                   <span className="flex-1 truncate text-sm">{item.name}</span>
-                  <span className="truncate font-mono text-2xs text-muted-foreground">
+                  <span className="truncate text-xs tabular-nums text-muted-foreground">
                     {item.query}
                   </span>
                 </button>
@@ -65,7 +65,7 @@ function SearchHelp({
               <button
                 type="button"
                 onClick={() => onRun(operator)}
-                className="inline-flex min-h-[24px] items-center py-1 font-mono text-xs text-primary hover:underline"
+                className="inline-flex min-h-[24px] items-center py-1 tabular-nums text-xs text-primary hover:underline"
               >
                 {operator}
               </button>

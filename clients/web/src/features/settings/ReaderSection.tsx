@@ -76,7 +76,7 @@ export function ReaderSection() {
                 key={sender}
                 className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 pl-3"
               >
-                <span className="min-w-0 truncate font-mono text-xs">
+                <span className="min-w-0 truncate tabular-nums text-xs">
                   {sender} · {theme === "dark" ? "Dark" : "Original"}
                 </span>
                 <Button
@@ -96,7 +96,7 @@ export function ReaderSection() {
         label="Always load images from"
         description="Remote images are blocked until you allow them. Senders you always allow are listed here."
       >
-        <span className="font-mono text-2xs text-muted-foreground">
+        <span className="text-xs tabular-nums text-muted-foreground">
           {prefs.remoteImageSenders.length === 0
             ? "none yet"
             : `${prefs.remoteImageSenders.length} allowed`}
@@ -109,7 +109,7 @@ export function ReaderSection() {
               key={sender}
               className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 pl-3"
             >
-              <span className="truncate font-mono text-xs">{sender}</span>
+              <span className="truncate tabular-nums text-xs">{sender}</span>
               <Button
                 variant="ghost"
                 size="icon-xs"

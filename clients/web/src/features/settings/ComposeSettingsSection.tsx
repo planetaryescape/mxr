@@ -126,11 +126,12 @@ export function ComposeSettingsSection() {
           />
           <SelectSetting<ComposeEditor>
             label="Editor"
-            description="CodeMirror with vim keys, or a rich-text editor."
+            description="How you type a message. Vim keys start ready to type."
             value={composeEditor}
             options={[
-              { value: "codemirror-vim", label: "CodeMirror (vim)" },
+              { value: "markdown", label: "Plain text" },
               { value: "tiptap", label: "Rich text" },
+              { value: "codemirror-vim", label: "Vim keys" },
             ]}
             onChange={setComposeEditor}
           />
@@ -170,7 +171,7 @@ export function ComposeSettingsSection() {
                   >
                     <div>
                       <div className="font-medium">{account.name || account.email}</div>
-                      <div className="font-mono text-2xs text-muted-foreground">
+                      <div className="text-xs tabular-nums text-muted-foreground">
                         {account.email}
                       </div>
                     </div>

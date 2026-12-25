@@ -183,7 +183,7 @@ export function RecordCard({
   return (
     <article aria-label="Record" data-testid="record-card" className="grid gap-3 px-5 py-4">
       <header>
-        <p className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">
+        <p className="text-xs font-semibold text-muted-foreground">
           {record.kind_label}
           {record.source_count > 1 ? ` · ${record.source_count} emails` : ""}
         </p>
@@ -196,7 +196,7 @@ export function RecordCard({
         {fields.map((field) => (
           <CardLine key={field.field} label={field.label}>
             <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-0.5">
-              <span className="font-mono tabular-nums text-foreground">{field.value}</span>
+              <span className="tabular-nums text-foreground">{field.value}</span>
               {field.field === "reference" || field.field === "amount" ? (
                 <Tip label={withKey("Copy", copyAction(field.field))}>
                   <button
@@ -283,7 +283,7 @@ export function RecordCard({
           <ul className="mt-1 grid gap-0.5 text-xs">
             {record.sources.map((source) => (
               <li key={source.message_id} className="flex min-w-0 gap-2">
-                <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
+                <span className="shrink-0 tabular-nums text-muted-foreground">
                   <Received value={source.date} />
                 </span>
                 <span className="shrink-0 text-muted-foreground">{source.stage}</span>
@@ -359,12 +359,12 @@ export function AnswerCard({
       data-testid="answer-card"
       className="mx-5 mt-3 border-l-2 border-primary bg-surface px-4 py-3"
     >
-      <p className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">Answer</p>
+      <p className="text-xs font-semibold text-muted-foreground">Answer</p>
       <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-sm text-muted-foreground">{card.label}</span>
         <span
           data-testid="answer-value"
-          className="font-mono text-xl font-semibold tracking-tight text-foreground"
+          className="tabular-nums text-xl font-semibold tracking-tight text-foreground"
         >
           {card.value}
         </span>

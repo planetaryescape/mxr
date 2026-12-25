@@ -26,7 +26,7 @@ import { installSoundFeedback } from "@/features/sound/feedback";
 import { useDesktopMenu } from "@/hooks/useDesktopMenu";
 import { useKeepTypedWhileOpening } from "@/features/compose/typedWhileOpening";
 import { useKeyDispatcher } from "@/hooks/useKeyDispatcher";
-import { NARROW_SHELL_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
+import { NARROW_SHELL_QUERY, PHONE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { SIDEBAR_ID, SIDEBAR_SIZE, useResizableSidebar } from "@/hooks/useResizableSidebar";
 import { setRuntimeNavigate } from "@/lib/actions";
 import { installKeyHints } from "@/lib/actions/keyHints";
@@ -95,6 +95,7 @@ export function AppShell() {
   useEffect(() => installKeyHints(), []);
   const sidebarCollapsed = useUiPrefs((s) => s.sidebarCollapsed);
   const narrow = useMediaQuery(NARROW_SHELL_QUERY);
+  const phone = useMediaQuery(PHONE_QUERY);
   const rightRail = useModals((s) => s.rightRail);
   const helpOpen = useModals((s) => s.helpOpen);
   const setHelpOpen = useModals((s) => s.setHelpOpen);
@@ -176,7 +177,7 @@ export function AppShell() {
       {onboardingOnlyShell ? (
         <div className="flex h-dvh min-h-0 flex-col bg-background">
           <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-6">
-            <span className="font-mono text-sm font-semibold">mxr</span>
+            <span className="text-sm font-semibold">mxr</span>
             <ArchiveRecoveryPanel />
           </header>
           <main id="main" className="flex min-h-0 flex-1 flex-col">
@@ -223,8 +224,8 @@ export function AppShell() {
                     label="Resize sidebar"
                     minPx={200}
                     maxPx={400}
-                    defaultPx={248}
-                    getWidth={() => sidebar.panelRef.current?.getSize().inPixels ?? 248}
+                    defaultPx={232}
+                    getWidth={() => sidebar.panelRef.current?.getSize().inPixels ?? 232}
                     onResize={(px) => sidebar.panelRef.current?.resize(`${px}px`)}
                     onDoubleClick={sidebar.handleProps.onDoubleClick}
                   />
@@ -238,9 +239,11 @@ export function AppShell() {
                   data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
                   data-rightrail-open={rightRail ? "true" : "false"}
                 >
-                  <header className="app-shell-topbar">
-                    <Topbar />
-                  </header>
+                  {phone ? (
+                    <header className="app-shell-topbar">
+                      <Topbar />
+                    </header>
+                  ) : null}
                   {/* A press in a page takes the keys back from the sidebar
                       (`h` gave it them); the list and reader name themselves. */}
                   <main

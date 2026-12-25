@@ -102,12 +102,12 @@ export function AccountsListRoute() {
                     {account.name || account.email}
                     {account.enabled ? <SyncHealthWords accountId={account.account_id} /> : null}
                     {account.is_default ? (
-                      <span className="rounded-sm bg-primary-muted px-1.5 font-mono text-2xs text-primary">
+                      <span className="rounded-sm bg-primary-muted px-1.5 text-xs tabular-nums text-primary">
                         default
                       </span>
                     ) : null}
                     {!account.enabled ? (
-                      <span className="font-mono text-2xs text-muted-foreground">disabled</span>
+                      <span className="text-xs tabular-nums text-muted-foreground">disabled</span>
                     ) : null}
                   </span>
                 }

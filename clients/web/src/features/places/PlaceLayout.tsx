@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { LIST_PANE_SIZE } from "@/features/mailbox/listPane";
-import { FramePanesContext, READER_TOOLBAR_HEIGHT } from "@/components/PageFrame";
+import { FramePanesContext } from "@/components/PageFrame";
 import { ReaderNavContext, type ReaderNav } from "@/features/mailbox/readerNav";
 import { useAdvanceOnRemoval, useRouteStillShows } from "@/hooks/useAdvanceOnRemoval";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
@@ -22,6 +22,7 @@ export function PlaceLayout({
   threadIds,
   wideReader = false,
   keepSearch = NO_KEYS,
+  detail,
   children,
 }: {
   basePath: "/newsletters" | "/notices" | "/todos" | "/records";
@@ -29,6 +30,7 @@ export function PlaceLayout({
   threadIds: () => string[];
   wideReader?: boolean;
   keepSearch?: readonly string[];
+  detail?: ReactNode;
   children: ReactNode;
 }) {
   const navigate = useNavigate();
@@ -38,8 +40,9 @@ export function PlaceLayout({
   const readerLayout = useUiPrefs((s) => s.readerLayout);
   const setActivePane = useMailboxPane((s) => s.setActivePane);
   const hideList = threadOpen && (singlePane || wideReader || readerLayout === "full");
-  const split = threadOpen && !hideList;
-  const panes = useMemo(() => ({ split, inset: READER_TOOLBAR_HEIGHT }), [split]);
+  const showDetail = Boolean(detail) && !threadOpen && !singlePane;
+  const split = (threadOpen && !hideList) || showDetail;
+  const panes = useMemo(() => ({ split }), [split]);
   const pane = useSplitPane(`place${basePath.replace("/", ":")}`, LIST_PANE_SIZE, {
     active: split,
   });
@@ -91,7 +94,9 @@ export function PlaceLayout({
     selectedId: params.threadId ?? null,
     onAdvance: (next, from) => {
       if (from !== null && !stillShows(from)) return;
-      open(next, { focusReader: useMailboxPane.getState().activePane === "reader" });
+      open(next, {
+        focusReader: useMailboxPane.getState().activePane === "reader",
+      });
     },
     onEmpty: (removed) => {
       if (stillShows(removed)) close();
@@ -132,7 +137,7 @@ export function PlaceLayout({
           />
           <ResizablePanel
             id="place-reader"
-            data-parked={!threadOpen || undefined}
+            data-parked={!(threadOpen || showDetail) || undefined}
             {...pane.otherPanelProps}
             className="flex min-h-0 min-w-0"
           >
@@ -140,6 +145,8 @@ export function PlaceLayout({
               <div className="reader-arrive flex min-h-0 min-w-0 flex-1">
                 <Outlet />
               </div>
+            ) : showDetail ? (
+              detail
             ) : null}
           </ResizablePanel>
         </ResizablePanelGroup>

@@ -135,7 +135,7 @@ function IdentityForm({
             aria-invalid={!tagValid}
             aria-describedby={`identity-tag-help-${account.account_id}`}
             onChange={(event) => setTag(event.target.value.toUpperCase())}
-            className="w-24 font-mono"
+            className="w-24 tabular-nums"
           />
           <p
             id={`identity-tag-help-${account.account_id}`}

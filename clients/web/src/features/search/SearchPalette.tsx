@@ -184,7 +184,9 @@ export function SearchPalette() {
                       {row.sender} · {row.snippet}
                     </span>
                   </span>
-                  <span className="font-mono text-2xs text-muted-foreground">{row.date_label}</span>
+                  <span className="text-xs tabular-nums text-muted-foreground">
+                    {row.date_label}
+                  </span>
                 </button>
               ))}
             </div>

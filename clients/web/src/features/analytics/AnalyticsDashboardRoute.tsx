@@ -24,6 +24,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+const PARENT = { to: "/analytics", label: "Analytics" };
+
 type DashboardId =
   | "storage"
   | "stale"
@@ -100,7 +102,7 @@ export function AnalyticsDashboardRoute() {
 
   return (
     <Page
-      eyebrow="Analytics"
+      parent={PARENT}
       title={current?.label ?? "Analytics"}
       description={current?.description}
       width="full"

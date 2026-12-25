@@ -2,7 +2,7 @@ import { ActionKey } from "@/components/ActionKey";
 import { RefreshCw } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { ConnectionPill } from "@/components/ConnectionPill";
+import { ConnectionNotice } from "@/components/ConnectionNotice";
 import { AccountMark } from "@/components/AccountMark";
 import { KeyChip } from "@/components/KeyChip";
 import { InstallOffer } from "@/features/install/InstallOffer";
@@ -10,13 +10,13 @@ import { useSyncHealthToasts } from "@/features/freshness/AccountSyncHealth";
 import { useAccountIdentities } from "@/features/accounts/useAccountIdentities";
 import { useFreshnessLive } from "@/features/freshness/api";
 import { FreshnessIndicator } from "@/features/freshness/FreshnessIndicator";
-import { syncNow } from "@/features/mailbox/actions";
 import {
   pageKeyHints,
   useActionContext,
   useActionPrimaryHints,
   type ShortcutHint,
 } from "@/lib/actions";
+import { useDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useConnectionStore } from "@/state/connectionStore";
@@ -31,6 +31,7 @@ export function StatusBar() {
   const pendingPrefix = useKeyScope((s) => s.pendingPrefix);
   const deadEnd = useKeyScope((s) => s.deadEnd);
   const moved = useKeyScope((s) => s.moved);
+  const daemonDown = useDaemonDown();
   const setHelpOpen = useModals((s) => s.setHelpOpen);
   const ctx = useActionContext();
   const pageKeys = usePageKeysStore((s) => s.ids);
@@ -47,63 +48,40 @@ export function StatusBar() {
 
   return (
     <>
-      <ConnectionPill />
-      <span aria-hidden className="text-faint">
-        │
-      </span>
+      <ConnectionNotice />
       {sync ? (
-        <span className="inline-flex items-center gap-1.5" role="status">
-          <RefreshCw className="size-3 animate-spin text-primary" />
+        <span className="inline-flex shrink-0 items-center gap-1.5" role="status">
+          <RefreshCw className="size-3 animate-spin text-text-2" />
           <span>
-            syncing {sync.total > 0 ? `${sync.current}/${plural(sync.total, "message")}` : "…"}
+            {sync.total > 0
+              ? `Checking mail: ${sync.current} of ${plural(sync.total, "message")}`
+              : "Checking mail"}
           </span>
-          <span aria-hidden className="h-1 w-16 overflow-hidden bg-muted">
-            <span
-              className="block h-full origin-left bg-primary transition-transform"
-              style={{
-                transform: `scaleX(${sync.total > 0 ? Math.min(1, sync.current / sync.total) : 0.05})`,
-              }}
-            />
-          </span>
-        </span>
-      ) : (
-        <button
-          type="button"
-          onClick={() => void syncNow()}
-          className="inline-flex items-center gap-1 rounded-sm px-1 hover:bg-muted hover:text-foreground"
-          aria-label="Sync now"
-        >
-          <RefreshCw className="size-3" />
-          sync
-        </button>
-      )}
-      {reindex ? (
-        <span>
-          Search index {Math.round((reindex.current / Math.max(1, reindex.total)) * 100)}%
         </span>
       ) : null}
-      <span aria-hidden className="text-faint">
-        │
-      </span>
-      <FreshnessIndicator
-        reason={reason}
-        note={note}
-        leading={
-          litIdentity ? (
-            <>
-              <AccountMark identity={litIdentity} />
-              <span>{litIdentity.name}</span>
-              <span aria-hidden className="text-faint">
-                ·
-              </span>
-            </>
-          ) : null
-        }
-      />
+      {reindex ? (
+        <span className="shrink-0">
+          Preparing search: {Math.round((reindex.current / Math.max(1, reindex.total)) * 100)}%
+        </span>
+      ) : null}
+      {daemonDown ? null : (
+        <FreshnessIndicator
+          reason={reason}
+          note={note}
+          leading={
+            litIdentity ? (
+              <>
+                <AccountMark identity={litIdentity} />
+                <span className="mx-1">{litIdentity.name}</span>
+              </>
+            ) : null
+          }
+        />
+      )}
       <span className="ml-auto flex min-w-0 shrink items-center gap-3">
         {pendingPrefix ? (
           <span aria-live="polite" className="inline-flex items-center gap-1 text-foreground">
-            <KeyChip className="border-primary/60 text-primary">{pendingPrefix}</KeyChip>…
+            <KeyChip>{pendingPrefix}</KeyChip>…
           </span>
         ) : moved ? (
           <span aria-live="polite" className="inline-flex items-center gap-1 text-foreground">
@@ -128,7 +106,7 @@ export function StatusBar() {
           className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 hover:bg-muted hover:text-foreground"
         >
           <ActionKey id="shell.help" />
-          <span>keys</span>
+          <span>All keys</span>
         </button>
       </span>
     </>

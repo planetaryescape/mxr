@@ -35,33 +35,45 @@ function litRowBox(): DOMRect | null {
   return document.querySelector<HTMLElement>('[data-lit="true"]')?.getBoundingClientRect() ?? null;
 }
 
-function useOneAtATime(preferred: ToastCorner): ToastCorner {
+function mainEdge(): number {
+  return document.getElementById("main")?.getBoundingClientRect().left ?? 0;
+}
+
+interface ToastPlace {
+  corner: ToastCorner;
+  left: number;
+}
+
+function useOneAtATime(preferred: ToastCorner): ToastPlace {
   const toasts = useSonner().toasts.filter((item) => item.id !== KEY_HINT_ID);
-  const [corner, setCorner] = useState(preferred);
+  const [place, setPlace] = useState<ToastPlace>({ corner: preferred, left: 0 });
   const newest = toasts[0]?.id;
   useEffect(() => {
     for (const older of toasts.slice(1)) toast.dismiss(older.id);
   }, [toasts]);
   useEffect(() => {
     if (newest === undefined) {
-      setCorner(preferred);
+      setPlace({ corner: preferred, left: mainEdge() });
       return;
     }
     const mobile = window.innerWidth < MOBILE_WIDTH;
-    setCorner(
-      cornerAvoiding(preferred, litRowBox(), {
+    const left = mainEdge();
+    setPlace({
+      left,
+      corner: cornerAvoiding(preferred, litRowBox(), {
+        left,
         width: window.innerWidth - pxVar("--shell-assistant-w", 0),
         height: window.innerHeight,
         top: pxVar("--shell-topbar-h", 48) + 12,
         bottom: mobile ? 72 : pxVar("--shell-statusbar-h", 28) + 12,
       }),
-    );
+    });
   }, [newest, preferred]);
-  return corner;
+  return place;
 }
 
-export function Toaster({ position: preferred = "bottom-right" }: { position?: ToastCorner }) {
-  const position = useOneAtATime(preferred);
+export function Toaster({ position: preferred = "bottom-left" }: { position?: ToastCorner }) {
+  const { corner: position, left } = useOneAtATime(preferred);
   const theme = useUiPrefs((s) => s.theme);
   const resolved =
     theme === "system" ? "system" : theme === "light" || theme === "paper" ? "light" : "dark";
@@ -76,7 +88,9 @@ export function Toaster({ position: preferred = "bottom-right" }: { position?: T
         offset={
           position === "top-right"
             ? { top: BELOW_TOPBAR, right: BESIDE_ASSISTANT }
-            : { bottom: ABOVE_STATUSBAR, right: BESIDE_ASSISTANT }
+            : position === "bottom-left"
+              ? { bottom: ABOVE_STATUSBAR, left: left + 16 }
+              : { bottom: ABOVE_STATUSBAR, right: BESIDE_ASSISTANT }
         }
         mobileOffset={
           position === "top-right" ? { top: BELOW_TOPBAR } : { bottom: ABOVE_MOBILE_TABS }
@@ -137,7 +151,7 @@ export function UndoLabel() {
   return (
     <span className="inline-flex items-center gap-1.5">
       Undo
-      <kbd aria-hidden className="font-mono text-2xs">
+      <kbd aria-hidden className="text-xs tabular-nums">
         u
       </kbd>
     </span>

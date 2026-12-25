@@ -6,12 +6,18 @@ import {
   ChevronsRight,
   Ellipsis,
   FolderOpen,
+  PenSquare,
+  Search,
+  Settings,
   Shield,
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef } from "react";
 
 import { AccountMark } from "@/components/AccountMark";
 import { AccountSwitcher } from "@/components/AccountSwitcher";
+import { ActionKey } from "@/components/ActionKey";
+import { AssistantToggle } from "@/components/AssistantToggle";
+import { DemoMark } from "@/components/DemoMark";
 import {
   isEntryActive,
   mailEntries,
@@ -25,15 +31,18 @@ import { UnreadDot } from "@/components/UnreadDot";
 import { ThemePicker } from "@/components/ThemePicker";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useSettling } from "@/features/modes/settling";
 import { useRowAccountMark } from "@/features/accounts/useAccountIdentities";
 import { useArchiveResumeSearch } from "@/features/archive/archiveNavigation";
+import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStore";
 import { useDeskQuery, type Desk } from "@/features/desk/api";
 import { lensesFromShell } from "@/features/mailbox/lenses";
 import { useShellQuery } from "@/features/mailbox/useMailboxQuery";
+import { ArchiveRecoveryPanel } from "@/features/mail-actions/ArchiveRecoveryPanel";
 import { useRailQuery } from "@/features/modes/rail";
 import { labelColor } from "@/features/thread/LabelBadge";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
-import { shownShortcut } from "@/lib/actions/definition";
+import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { plural } from "@/lib/format";
 import { formatChord } from "@/lib/keys/chord";
 import { useScopeController } from "@/lib/keys/controllers";
@@ -245,14 +254,17 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
         setActivePane("sidebar");
       }}
     >
-      <div className="border-b border-rule-soft p-2">
+      <div className={cn("flex shrink-0 flex-col gap-2 p-2", collapsed && "items-center")}>
         <AccountSwitcher collapsed={collapsed} />
+        <SidebarActions collapsed={collapsed} />
+        {collapsed ? null : <DemoMark />}
+        <ArchiveRecoveryPanel />
       </div>
 
       <div
         ref={listRef}
         tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-2 outline-none"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2 outline-none"
         data-active-pane={sidebarFocused ? "true" : undefined}
       >
         {sections.map((section) => {
@@ -262,7 +274,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
             <nav
               key={section.id}
               aria-label={section.title ?? "Places"}
-              className={cn(section.id !== "places" && "mt-3")}
+              className={cn("flex flex-col gap-px", section.id !== "places" && "mt-4")}
             >
               {section.title ? (
                 <button
@@ -271,7 +283,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
                   aria-expanded={!isFolded}
                   data-nav-index={headerIndex >= 0 ? headerIndex : undefined}
                   className={cn(
-                    "type-eyebrow group mb-0.5 flex w-full items-center gap-1 rounded-sm px-2 py-1 text-text-3 hover:text-text-2",
+                    "type-eyebrow group mb-0.5 flex w-full items-center gap-1 rounded-md px-2 py-1 text-text-3 hover:text-text-2",
                     sidebarFocused &&
                       headerIndex >= 0 &&
                       clamp(focusIndex) === headerIndex &&
@@ -306,7 +318,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
                     return section.id === "places" &&
                       (entry.key === "messages" || entry.key === "inbox") ? (
                       <Fragment key={entry.key}>
-                        <div aria-hidden className="mx-2 my-1.5 border-t border-rule-soft" />
+                        <div aria-hidden className="h-3" />
                         {link}
                       </Fragment>
                     ) : (
@@ -320,11 +332,22 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
 
       <div
         className={cn(
-          "flex border-t border-rule-soft p-1.5",
-          collapsed ? "flex-col items-center gap-1" : "items-center justify-between",
+          "flex shrink-0 gap-0.5 p-2",
+          collapsed ? "flex-col items-center" : "items-center",
         )}
       >
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="text-text-2" asChild>
+              <Link to="/settings" aria-label="Settings">
+                <Settings className="size-4" />
+              </Link>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="right">{withKey("Settings", "nav.settings")}</TooltipContent>
+        </Tooltip>
         <ThemePicker />
+        <AssistantToggle />
         {collapsed ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -349,7 +372,7 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
               size="icon-sm"
               onClick={() => setCollapsed(!userCollapsed)}
               aria-label={userCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-              className="text-text-3"
+              className={cn("text-text-2", !collapsed && "ml-auto")}
             >
               {userCollapsed ? (
                 <ChevronsRight className="size-4" />
@@ -363,6 +386,64 @@ export function Sidebar({ collapsed }: { collapsed: boolean }) {
           </TooltipContent>
         </Tooltip>
       </div>
+    </div>
+  );
+}
+
+function SidebarActions({ collapsed }: { collapsed: boolean }) {
+  const setSearchOpen = useModals((s) => s.setSearchPaletteOpen);
+  const compose = (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="default"
+          size="icon-sm"
+          className="shrink-0"
+          onClick={() => useComposeUi.getState().openCompose(newMessageIntent(), "overlay")}
+          aria-label="Compose new email"
+        >
+          <PenSquare className="size-4" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side={collapsed ? "right" : "bottom"}>
+        {withKey("New message", "shell.compose")}
+      </TooltipContent>
+    </Tooltip>
+  );
+  if (collapsed) {
+    return (
+      <>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="secondary"
+              size="icon-sm"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search mail"
+            >
+              <Search className="size-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="right">{withKey("Search", "shell.search-palette")}</TooltipContent>
+        </Tooltip>
+        {compose}
+      </>
+    );
+  }
+  return (
+    <div className="flex items-center gap-1.5">
+      <Button
+        variant="secondary"
+        size="sm"
+        className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal text-text-2"
+        onClick={() => setSearchOpen(true)}
+        aria-label="Search mail"
+      >
+        <Search className="size-3.5" />
+        <span className="min-w-0 flex-1 truncate text-left">Search</span>
+        <ActionKey id="shell.search-palette" />
+      </Button>
+      {compose}
     </div>
   );
 }
@@ -399,6 +480,7 @@ function SidebarLink({
 }) {
   const count = entry.count && entry.count > 0 ? entry.count : null;
   const accountMark = useRowAccountMark(entry.accountId);
+  const settling = useSettling(entry.key);
   const link = (
     <Link
       to={entry.to}
@@ -410,21 +492,21 @@ function SidebarLink({
       aria-current={active ? "page" : undefined}
       aria-label={collapsed ? `${entry.label}${count ? `, ${count}` : ""}` : undefined}
       className={cn(
-        "group relative flex h-8 items-center gap-2.5 px-2 text-sm",
-        collapsed && "justify-center px-0",
+        "group relative flex h-8 items-center gap-2.5 rounded-md px-2 text-sm",
+        collapsed && "w-10 justify-center px-0",
         active
-          ? "bg-ink-lamp font-medium text-text-1"
-          : "text-text-2 hover:bg-ink-lamp/60 hover:text-text-1",
+          ? "bg-subtle font-medium text-text-1"
+          : "text-text-2 hover:bg-subtle/60 hover:text-text-1",
         focused && "ring-1 ring-inset ring-sidebar-ring",
       )}
     >
-      <NavMark entry={entry} className={active ? "text-text-2" : "text-text-3"} />
+      <NavMark entry={entry} className={active ? "text-text-1" : "text-text-3"} />
       {!collapsed && accountMark ? <AccountMark identity={accountMark} /> : null}
       {!collapsed ? (
         <span className="min-w-0 flex-1 truncate">
           {entry.label}
           {entry.early ? (
-            <span data-testid="rail-early" className="type-meta ml-1.5 uppercase text-text-3">
+            <span data-testid="rail-early" className="type-meta ml-1.5 text-text-3">
               early
             </span>
           ) : null}
@@ -438,9 +520,11 @@ function SidebarLink({
       {!collapsed && count ? (
         <span
           data-testid="rail-count"
+          aria-busy={settling["aria-busy"]}
           className={cn(
             "type-meta group-hover:hidden",
             entry.quietCount ? "text-text-3" : "font-semibold text-unread-marker",
+            settling.className,
           )}
         >
           {count > 9999 ? "9999+" : count.toLocaleString()}
@@ -458,7 +542,7 @@ function SidebarLink({
       <TooltipContent side="right">
         {entry.label}
         {entry.shortcut ? (
-          <span className="ml-2 font-mono text-text-3">{formatChord(entry.shortcut)}</span>
+          <span className="ml-2 text-text-3">{formatChord(entry.shortcut)}</span>
         ) : null}
       </TooltipContent>
     </Tooltip>

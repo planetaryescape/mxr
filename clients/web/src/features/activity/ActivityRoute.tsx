@@ -226,7 +226,7 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
             value={prefix}
             onChange={(e) => setPrefix(e.target.value)}
             placeholder="mail."
-            className="h-8 font-mono text-xs"
+            className="h-8 tabular-nums text-xs"
           />
         </div>
         <div className="space-y-1">
@@ -255,7 +255,7 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
 
       <div className="min-w-0">
         <div className="mb-2 flex min-h-8 items-center justify-between gap-3">
-          <span className="font-mono text-2xs text-muted-foreground">
+          <span className="text-xs tabular-nums text-muted-foreground">
             {selectedIds.size > 0
               ? `${selectedIds.size} selected`
               : count.data
@@ -290,7 +290,7 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
         ) : (
           <div className="overflow-x-auto border-y border-border/60">
             <table className="w-full text-sm">
-              <thead className="border-b border-border/60 font-mono text-2xs uppercase tracking-[0.08em] text-muted-foreground">
+              <thead className="border-b border-border/60 text-xs font-semibold text-muted-foreground">
                 <tr>
                   <th className="w-8 px-2 py-2 text-left">
                     <Checkbox
@@ -330,20 +330,22 @@ export function ActivityBrowser({ embedded = false }: ActivityBrowserProps) {
                         onCheckedChange={() => setSelectedIds(toggle(selectedIds, entry.id))}
                       />
                     </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 font-mono text-2xs tabular-nums">
+                    <td className="whitespace-nowrap px-2 py-1.5 text-xs tabular-nums">
                       {formatTimestamp(entry.ts)}
                     </td>
-                    <td className="px-2 py-1.5 font-mono text-2xs text-primary">{entry.source}</td>
+                    <td className="px-2 py-1.5 text-xs tabular-nums text-primary">
+                      {entry.source}
+                    </td>
                     <td title={entry.action} className="whitespace-nowrap px-2 py-1.5 text-sm">
                       {describeAction(entry.action)}
                     </td>
-                    <td className="whitespace-nowrap px-2 py-1.5 font-mono text-2xs text-muted-foreground">
+                    <td className="whitespace-nowrap px-2 py-1.5 text-xs tabular-nums text-muted-foreground">
                       {entry.target_kind && entry.target_id
                         ? `${entry.target_kind}:${entry.target_id.slice(0, 12)}`
                         : (entry.target_kind ?? "")}
                     </td>
                     <td className="px-2 py-1.5 text-2xs">{entry.tier}</td>
-                    <td className="max-w-[400px] truncate px-2 py-1.5 font-mono text-2xs text-muted-foreground">
+                    <td className="max-w-[400px] truncate px-2 py-1.5 text-xs tabular-nums text-muted-foreground">
                       {entry.redacted
                         ? "(redacted)"
                         : entry.context
@@ -429,9 +431,7 @@ export function ActivityRoute() {
 function FilterGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
     <fieldset>
-      <legend className="mb-1.5 font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">
-        {label}
-      </legend>
+      <legend className="mb-1.5 text-xs font-semibold text-muted-foreground">{label}</legend>
       <div className="flex flex-wrap gap-1">{children}</div>
     </fieldset>
   );
@@ -452,7 +452,7 @@ function Chip({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "h-6 rounded-md border px-2 font-mono text-2xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "h-6 rounded-md border px-2 text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active
           ? "border-primary/50 bg-primary-muted text-foreground"
           : "border-border text-muted-foreground hover:text-foreground",

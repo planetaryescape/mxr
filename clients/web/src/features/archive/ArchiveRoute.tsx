@@ -629,7 +629,7 @@ function Ledger({
                 Ask Records
               </label>
               <div className="relative">
-                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs text-muted-foreground">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 tabular-nums text-xs text-muted-foreground">
                   /
                 </span>
                 <Input

@@ -78,14 +78,16 @@ export function RulesListRoute() {
   return (
     <Page
       title="Rules"
-      description="Automations the daemon runs during sync. Dry-run a rule before you trust it."
+      description="What mxr does with new mail as it arrives. Test a rule before you turn it on."
       primary={
-        <Button size="sm" asChild>
-          <Link to="/rules/$id" params={{ id: "new" }}>
-            <Plus className="size-3" />
-            New rule
-          </Link>
-        </Button>
+        rows.length > 0 ? (
+          <Button size="sm" asChild>
+            <Link to="/rules/$id" params={{ id: "new" }}>
+              <Plus className="size-3" />
+              New rule
+            </Link>
+          </Button>
+        ) : undefined
       }
     >
       {rules.isPending || rulesHeld ? (
@@ -110,7 +112,7 @@ export function RulesListRoute() {
         />
       ) : (
         <>
-          <p className="mb-2 font-mono text-2xs text-muted-foreground">
+          <p className="mb-2 text-xs tabular-nums text-muted-foreground">
             {plural(rows.length, "rule")}, lowest priority number runs first
           </p>
           <RuledList label="Rules">

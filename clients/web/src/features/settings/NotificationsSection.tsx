@@ -77,7 +77,7 @@ export function NotificationsSection() {
               key={item}
               className="flex items-center justify-between gap-3 border-b border-border/60 py-1.5 pl-3"
             >
-              <span className="truncate font-mono text-xs">{item}</span>
+              <span className="truncate tabular-nums text-xs">{item}</span>
               <Button
                 variant="ghost"
                 size="icon-xs"

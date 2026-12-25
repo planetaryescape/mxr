@@ -117,7 +117,7 @@ export function HelpDialog({ open, onOpenChange }: HelpDialogProps) {
             <div className="columns-1 gap-8 md:columns-2">
               {visible.map((section) => (
                 <section key={section.id} className="mb-5 break-inside-avoid">
-                  <h2 className="mb-1.5 border-b border-border pb-1 font-mono text-2xs uppercase tracking-wider text-muted-foreground">
+                  <h2 className="mb-1.5 border-b border-border pb-1 text-xs font-semibold text-muted-foreground">
                     {section.title}
                   </h2>
                   <ul>

@@ -37,7 +37,7 @@ Motion explains change and never decorates (D134). Durations are the `--motion-d
 - **Overlays.** `scrimMotion` fades a scrim in over 120ms and `sheetMotion` rises a sheet 8px over 180ms. Dialogs, alert dialogs, the More sheet and the compose sheet use them.
 - **Landing.** `Row` takes `land`, the message and thread ids it stands for; when the assistant or a sync changes one of them it wears a 2px signal underline that fades over 600ms (`landingStore`). The assistant's lists catch up after the mark, so a changed row is held for the 600ms; a sync's new row appears with the mark and nothing is held.
 - **Finishing.** The low tide plays in `PageEmpty`'s `moment` slot, once per mode per day (`features/low-tide/lowTideMemory.ts`): Messages when Your turn is clear, To do when nothing is due today or earlier, Updates when its digest is let go. Archive has none. Reduced motion shows the words and the scene's still frame, with nothing animating (a picture is not motion; D134).
-- **Toasts.** One at a time, 5 seconds (8 with Undo), a single line, in the corner that leaves the lit row clear (`toastPlacement.ts`). See `docs/web-app-controls.md`.
+- **Toasts.** One at a time, 5 seconds (8 with Undo), over the list and clear of the lit row (`toastPlacement.ts`). A change calls `announcePending` first, so its toast shows before the daemon replies (D208). See `docs/web-app-controls.md`.
 - **Skeletons.** `PageSkeleton` bars pulse only without reduced motion. A page that loads through `useDelayedPending` shows nothing for 150ms and holds a skeleton shown for at least 400ms.
 
 ## Icons for model features

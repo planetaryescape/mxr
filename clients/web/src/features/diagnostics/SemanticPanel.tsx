@@ -89,7 +89,7 @@ export function SemanticPanel({
                   className="grid gap-2 border-b border-border/60 py-2.5 md:grid-cols-[1fr_auto] md:items-center"
                 >
                   <div>
-                    <div className="font-mono text-xs text-foreground">{profile}</div>
+                    <div className="tabular-nums text-xs text-foreground">{profile}</div>
                     <div className="mt-1 text-2xs text-muted-foreground">
                       {record
                         ? `${record.status} · ${record.backend} · ${record.dimensions} dims · ${record.progress_completed.toLocaleString()} of ${record.progress_total.toLocaleString()} indexed`

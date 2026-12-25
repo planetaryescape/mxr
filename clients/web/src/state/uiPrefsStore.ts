@@ -5,7 +5,8 @@ export type Theme = "midnight" | "light" | "eclipse" | "paper" | "system";
 export type Density = "compact" | "regular" | "comfortable";
 export type MotionPref = "system" | "reduced" | "full";
 export type ContrastPref = "system" | "standard" | "increased";
-export type ComposeEditor = "codemirror-vim" | "tiptap";
+export const COMPOSE_EDITORS = ["markdown", "codemirror-vim", "tiptap"] as const;
+export type ComposeEditor = (typeof COMPOSE_EDITORS)[number];
 export type EmailHtmlTheme = "auto" | "dark" | "original";
 export type ExplicitEmailHtmlTheme = Exclude<EmailHtmlTheme, "auto">;
 export interface EmailHtmlSenderOverride {
@@ -128,7 +129,7 @@ export const useUiPrefs = create<UiPrefsState>()(
       motion: "system",
       contrast: "system",
       sidebarCollapsed: false,
-      composeEditor: "codemirror-vim",
+      composeEditor: "markdown",
       composeEditorByDraft: {},
       emailHtmlTheme: "auto",
       emailHtmlSenderOverrides: [],
@@ -315,7 +316,7 @@ function readComposeEditorByDraft(
   if (!value || Array.isArray(value)) return {};
   return Object.fromEntries(
     Object.entries(value).filter(
-      ([key, editor]) => key.length > 0 && (editor === "codemirror-vim" || editor === "tiptap"),
+      ([key, editor]) => key.length > 0 && COMPOSE_EDITORS.includes(editor),
     ),
   );
 }

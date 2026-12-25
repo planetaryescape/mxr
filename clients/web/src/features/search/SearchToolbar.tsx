@@ -139,7 +139,7 @@ export function SearchToolbar({
               type="button"
               onClick={() => update({ q: removeSearchToken(q, token) })}
               className={cn(
-                "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-2xs",
+                "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs tabular-nums",
                 token.kind === "operator"
                   ? "border-primary/40 bg-primary-muted/50 text-foreground"
                   : "border-border text-muted-foreground",
@@ -277,7 +277,7 @@ export function SearchToolbar({
               <span className="max-w-[16ch] truncate">{shortFacet(row.label)}</span>
               {/* Counts are messages; beside any other unit they would not add up to the rows. */}
               {scope === "messages" ? (
-                <span className="font-mono text-2xs text-muted-foreground">{row.count}</span>
+                <span className="text-xs tabular-nums text-muted-foreground">{row.count}</span>
               ) : null}
             </button>
           ))}

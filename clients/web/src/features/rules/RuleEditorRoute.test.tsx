@@ -1,5 +1,6 @@
 /* @vitest-environment jsdom */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -9,6 +10,7 @@ import { RuleEditorRoute } from "./RuleEditorRoute";
 vi.mock("@tanstack/react-router", () => ({
   useParams: () => ({ id: "new" }),
   useNavigate: () => async () => {},
+  Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 
 function mount(categoryError = false, multipleCategories = false) {

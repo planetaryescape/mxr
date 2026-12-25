@@ -90,7 +90,7 @@ export function VoiceSection() {
         />
       ) : profile ? (
         <div className="space-y-5">
-          <p className="font-mono text-2xs text-muted-foreground">
+          <p className="text-xs tabular-nums text-muted-foreground">
             Built {formatRelative(profile.computed_at)} from{" "}
             {plural(profile.msg_count_used, "sent message")}
           </p>

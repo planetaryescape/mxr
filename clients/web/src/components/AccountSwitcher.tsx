@@ -80,7 +80,7 @@ export function AccountSwitcher({ collapsed = false }: { collapsed?: boolean }) 
               className="h-7 min-w-7 justify-center"
             />
           ) : (
-            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary-muted font-mono text-2xs font-semibold text-primary">
+            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary-muted text-xs font-semibold text-primary">
               {scoped || rows.length === 1 ? initials(title) : <Layers className="size-3.5" />}
             </span>
           )}
@@ -89,7 +89,7 @@ export function AccountSwitcher({ collapsed = false }: { collapsed?: boolean }) 
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold leading-tight">{title}</span>
                 {subtitle ? (
-                  <span className="block truncate font-mono text-2xs text-muted-foreground">
+                  <span className="block truncate text-xs tabular-nums text-muted-foreground">
                     {subtitle}
                   </span>
                 ) : null}
@@ -100,7 +100,7 @@ export function AccountSwitcher({ collapsed = false }: { collapsed?: boolean }) 
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
-        <DropdownMenuLabel className="font-mono text-2xs uppercase tracking-wider text-muted-foreground">
+        <DropdownMenuLabel className="text-xs font-semibold text-muted-foreground">
           Show mail from
         </DropdownMenuLabel>
         {accounts.isLoading ? (
@@ -128,13 +128,13 @@ export function AccountSwitcher({ collapsed = false }: { collapsed?: boolean }) 
               {chip ? (
                 <AccountMark identity={chip} />
               ) : (
-                <span className="grid size-5 place-items-center rounded-sm bg-muted font-mono text-2xs">
+                <span className="grid size-5 place-items-center rounded-sm bg-muted text-xs tabular-nums">
                   {initials(row.name || row.email)}
                 </span>
               )}
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{row.name || row.email}</span>
-                <span className="block truncate font-mono text-2xs text-muted-foreground">
+                <span className="block truncate text-xs tabular-nums text-muted-foreground">
                   {row.email}
                 </span>
               </span>

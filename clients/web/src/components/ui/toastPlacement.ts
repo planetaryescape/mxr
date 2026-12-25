@@ -1,4 +1,4 @@
-export type ToastCorner = "top-right" | "bottom-right";
+export type ToastCorner = "top-right" | "bottom-right" | "bottom-left";
 
 interface Box {
   left: number;
@@ -12,6 +12,7 @@ const GUTTER = 16;
 const TOAST_HEIGHT = 72;
 
 interface Viewport {
+  left: number;
   width: number;
   height: number;
   top: number;
@@ -25,6 +26,10 @@ function toastBox(corner: ToastCorner, view: Viewport): Box {
     return { left: right - width, right, top: view.top, bottom: view.top + TOAST_HEIGHT };
   }
   const bottom = view.height - view.bottom;
+  if (corner === "bottom-left") {
+    const left = view.left + GUTTER;
+    return { left, right: left + width, top: bottom - TOAST_HEIGHT, bottom };
+  }
   return { left: right - width, right, top: bottom - TOAST_HEIGHT, bottom };
 }
 
@@ -37,6 +42,6 @@ export function cornerAvoiding(
   view: Viewport,
 ): ToastCorner {
   if (!litRow || !overlaps(toastBox(preferred, view), litRow)) return preferred;
-  const other = preferred === "top-right" ? "bottom-right" : "top-right";
+  const other = preferred === "bottom-right" ? "top-right" : "bottom-right";
   return overlaps(toastBox(other, view), litRow) ? preferred : other;
 }

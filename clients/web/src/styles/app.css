@@ -10,6 +10,12 @@
 @import "./shadcn.css";
 @import "tw-animate-css";
 
+@media (min-width: 640px) {
+  :root {
+    --shell-topbar-h: 0px;
+  }
+}
+
 /* `dark:` utilities follow the resolved theme scheme, not a `.dark` class. */
 @custom-variant dark (&:where([data-scheme="dark"], [data-scheme="dark"] *));
 
@@ -49,6 +55,11 @@
 @utility countdown-drain {
   animation: countdown-drain var(--countdown-duration) linear forwards;
   transform-origin: left;
+}
+
+[data-sonner-toaster]:hover .undo-drain,
+[data-sonner-toaster]:focus-within .undo-drain {
+  animation-play-state: paused;
 }
 
 :root[data-motion="reduced"] .countdown-drain {
@@ -226,7 +237,7 @@
 
 /*
  * App shell. A resizable sidebar beside the shell grid (AppShell.tsx):
- * topbar, main and status bar bands, and the right rail as a second
+ * main and status bar bands (a top bar on phones), and the right rail as a second
  * column when open. Below 1280px the sidebar is pinned to its icon rail,
  * with no handle, so list and reader keep their width; below 1024px the
  * right rail becomes an overlay sheet instead of a column. The pins beat
@@ -246,9 +257,8 @@
   min-width: 0;
   height: 100%;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--shell-topbar-h) minmax(0, 1fr) var(--shell-statusbar-h);
+  grid-template-rows: minmax(0, 1fr) var(--shell-statusbar-h);
   grid-template-areas:
-    "topbar"
     "main"
     "statusbar";
 }
@@ -256,7 +266,6 @@
 .app-shell[data-rightrail-open="true"] {
   grid-template-columns: minmax(0, 1fr) var(--shell-rightrail-w);
   grid-template-areas:
-    "topbar topbar"
     "main rightrail"
     "statusbar statusbar";
 }
@@ -278,7 +287,6 @@
   .app-shell[data-rightrail-open="true"] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      "topbar"
       "main"
       "statusbar";
   }
@@ -331,7 +339,6 @@
 
 .app-shell-topbar {
   grid-area: topbar;
-  border-bottom: 1px solid var(--border);
   background-color: var(--background);
   display: flex;
   align-items: center;
@@ -491,17 +498,15 @@
 .app-shell-statusbar {
   grid-area: statusbar;
   position: relative;
-  border-top: 1px solid var(--border);
-  background-color: var(--sidebar);
+  border-top: 1px solid var(--rule-soft);
+  background-color: var(--background);
   display: flex;
   align-items: center;
   min-width: 0;
   padding: 0 calc(var(--spacing) * 3);
   gap: calc(var(--spacing) * 3);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   color: var(--muted-foreground);
-  font-family: var(--font-mono);
-  font-variation-settings: var(--rec-mono);
 }
 
 /*
@@ -536,6 +541,10 @@
   max-width: 44rem;
 }
 
+.mode-frame[data-frame="focus"] {
+  max-width: 52rem;
+}
+
 .mode-frame[data-frame="full"] {
   max-width: none;
 }
@@ -556,7 +565,7 @@
 }
 
 @container mode-page (min-width: 1280px) {
-  .mode-frame[data-frame="wide"] {
+  .mode-frame:is([data-frame="wide"], [data-frame="focus"]) {
     max-width: var(--frame-wide);
   }
   .mode-columns[data-split="true"] {
@@ -665,18 +674,9 @@ svg.low-tide {
   }
 }
 
-/*
- * Avatar initials on a tint of their hue (see components/avatarTone.ts).
- * On light themes the hue alone is too pale for 11px text on its own tint,
- * so the ink is pulled toward the foreground.
- */
 .avatar-tone {
-  background-color: color-mix(in oklab, var(--tone) 20%, transparent);
-  color: var(--tone);
-}
-
-[data-scheme="light"] .avatar-tone {
-  color: color-mix(in oklab, var(--tone) 55%, var(--foreground));
+  background-color: var(--subtle);
+  color: var(--text-2);
 }
 
 /*
@@ -717,7 +717,7 @@ svg.low-tide {
 }
 
 /*
- * Toasts (D140): a confirmation sits on the overlay surface in the first text
+ * Toasts (D208): a confirmation sits on the overlay surface in the first text
  * tier, with a small status-coloured icon and a quiet Undo; the page's loudest
  * thing is never the thing you just did. Sonner's rich colours stay on for
  * warning and error only, mapped to the theme's solid tone and that tone's

@@ -114,7 +114,7 @@ export function LlmSettingsSection() {
               </p>
             </div>
             {currentStatus ? (
-              <Badge variant="outline" className="font-mono text-muted-foreground">
+              <Badge variant="outline" className="tabular-nums text-muted-foreground">
                 provider: {currentStatus.provider}
               </Badge>
             ) : null}
@@ -235,7 +235,7 @@ export function LlmSettingsSection() {
                     >
                       <div>
                         <div className="text-xs font-medium">{feature.label}</div>
-                        <div className="font-mono text-2xs text-muted-foreground">
+                        <div className="text-xs tabular-nums text-muted-foreground">
                           {feature.key}
                         </div>
                       </div>

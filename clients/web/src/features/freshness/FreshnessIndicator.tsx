@@ -20,6 +20,8 @@ import {
   type Freshness,
   type SyncHealth,
 } from "./copy";
+import { Button } from "@/components/ui/button";
+import { syncNow } from "@/features/mailbox/actions";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatLongDate, formatTime, formatWhen, startOfDay } from "@/lib/format";
@@ -102,7 +104,7 @@ export function FreshnessIndicator({
         type="button"
         className={cn(
           "inline-flex shrink-0 items-center gap-1.5 rounded-sm px-1 hover:bg-muted hover:text-foreground",
-          compact && "h-8 font-mono text-2xs text-muted-foreground",
+          compact && "h-8 text-xs tabular-nums text-muted-foreground",
         )}
         aria-label={
           compact
@@ -111,10 +113,12 @@ export function FreshnessIndicator({
         }
         data-testid="freshness-trigger"
       >
-        <StatusDot
-          data-tone={healthTone(sync.health)}
-          className={cn("size-1.5", DOT_TONE[healthTone(sync.health)])}
-        />
+        {calm ? null : (
+          <StatusDot
+            data-tone={healthTone(sync.health)}
+            className={cn("size-1.5", DOT_TONE[healthTone(sync.health)])}
+          />
+        )}
         <span>{latest}</span>
       </button>
     </PopoverTrigger>
@@ -148,9 +152,6 @@ export function FreshnessIndicator({
       </Popover>
       {compact ? null : (
         <>
-          <span aria-hidden className="text-faint">
-            ·
-          </span>
           {calm && reason ? (
             <span
               data-testid="status-reason"
@@ -161,9 +162,7 @@ export function FreshnessIndicator({
               {reasonText(reason)}
               {note ? ` · ${note}` : ""}
             </span>
-          ) : calm ? (
-            <span className="truncate">{sync.line}</span>
-          ) : (
+          ) : calm ? null : (
             <Link
               {...syncDetailsLink(sync)}
               className="inline-flex min-w-0 items-center gap-1 rounded-sm px-1 text-warning hover:bg-muted"
@@ -240,10 +239,21 @@ function ArrivalsPanel({
               onClick={onNavigate}
               className="shrink-0 underline-offset-2 hover:text-foreground hover:underline"
             >
-              Sync details
+              Details
             </Link>
           )}
         </p>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="mt-2 w-full"
+          onClick={() => {
+            onNavigate();
+            void syncNow();
+          }}
+        >
+          Check for new mail
+        </Button>
       </div>
     </div>
   );
@@ -276,7 +286,7 @@ function ArrivalRow({ arrival, onOpen }: { arrival: Arrival; onOpen: () => void 
       className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 px-3 py-1.5 hover:bg-muted focus-visible:bg-muted"
       data-testid="freshness-arrival"
     >
-      <time dateTime={arrival.received_at} className="font-mono text-2xs text-muted-foreground">
+      <time dateTime={arrival.received_at} className="text-xs tabular-nums text-muted-foreground">
         {when}
       </time>
       <span className="truncate text-foreground">{senderName(arrival)}</span>

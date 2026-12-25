@@ -123,7 +123,7 @@ CommandItem.displayName = CommandPrimitive.Item.displayName;
 
 const CommandShortcut = ({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) => (
   <span
-    className={cn("ml-auto font-mono text-2xs tracking-wider text-muted-foreground", className)}
+    className={cn("ml-auto text-xs tabular-nums tracking-wider text-muted-foreground", className)}
     {...props}
   />
 );

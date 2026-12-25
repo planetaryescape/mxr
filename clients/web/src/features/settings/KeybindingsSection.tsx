@@ -118,7 +118,7 @@ export function KeybindingsSection() {
       <div className="space-y-6">
         {keySections.map((section) => (
           <section key={section.id}>
-            <h3 className="mb-1.5 border-b border-border pb-1 font-mono text-2xs uppercase tracking-wider text-muted-foreground">
+            <h3 className="mb-1.5 border-b border-border pb-1 text-xs font-semibold text-muted-foreground">
               {section.title}
             </h3>
             <ul className="grid gap-x-8 md:grid-cols-2">
@@ -258,7 +258,7 @@ function KeyEditor({
         value={text}
         onChange={(event) => setText(event.target.value)}
         placeholder="x, g x, Mod+Shift+k (empty: palette only)"
-        className="h-8 font-mono text-xs"
+        className="h-8 tabular-nums text-xs"
         autoFocus
       />
       <p className="text-2xs text-muted-foreground" aria-live="polite">

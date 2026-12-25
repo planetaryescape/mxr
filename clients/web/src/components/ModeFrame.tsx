@@ -2,7 +2,7 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
-export type FrameWidth = "list" | "reader" | "reading" | "wide" | "narrow" | "full";
+export type FrameWidth = "list" | "reader" | "reading" | "wide" | "focus" | "narrow" | "full";
 
 export function ModeFrame({
   width = "list",

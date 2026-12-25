@@ -64,7 +64,7 @@ export function SearchGroupsDashboard() {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="older_than:1y has:attachment"
-          className="h-8 flex-1 font-mono text-xs"
+          className="h-8 flex-1 tabular-nums text-xs"
         />
         <Button type="submit" size="sm" disabled={!draft.trim()}>
           Group

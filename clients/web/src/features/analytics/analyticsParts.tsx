@@ -47,13 +47,11 @@ export function BarList({
             <div className="flex items-baseline gap-3">
               <span className="min-w-0 flex-1 truncate text-sm">{row.label}</span>
               {row.meta ? (
-                <span className="shrink-0 font-mono text-2xs text-muted-foreground">
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                   {row.meta}
                 </span>
               ) : null}
-              <span className="w-20 shrink-0 text-right font-mono text-2xs tabular-nums">
-                {row.display}
-              </span>
+              <span className="w-20 shrink-0 text-right text-xs tabular-nums">{row.display}</span>
             </div>
             <div className="mt-1 h-1.5 bg-muted/60" aria-hidden="true">
               <div className="h-1.5 bg-chart-1" style={{ width }} />
@@ -95,9 +93,7 @@ export function Figure({
 }) {
   return (
     <div className="min-w-0">
-      <div className="font-mono text-2xs uppercase tracking-[0.12em] text-muted-foreground">
-        {label}
-      </div>
+      <div className="text-xs font-semibold text-muted-foreground">{label}</div>
       <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight">{value}</div>
       {caption ? <div className="mt-0.5 text-xs text-muted-foreground">{caption}</div> : null}
     </div>

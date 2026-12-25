@@ -1797,7 +1797,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D212: A large change shows one toast with a progress bar
 
-**Chosen**: A change to 200 or more messages shows one toast from start to finish: a title, a bar and a count, then the result with Undo in the same toast. Changes that run at the same time share the toast, with a bar for each. Another toast can pass in front without closing it. You have a minute to start Undo after the change ends. An undo that has started runs to its end, because mxr keeps the undo of every part for 15 minutes. A part that fails for a reason that can pass, such as a lost connection, gets **Retry**. After Archive, the toast says how many messages were already archived. A page reload asks first while a change still waits for its turn.
+**Chosen**: A change to 200 or more messages shows one toast from start to finish: a title, a bar and a count, then the result with Undo in the same toast. Changes that run at the same time share the toast, with a bar for each. Another toast can pass in front without closing it. You have a minute to start Undo after the change ends. An undo that has started works through every part. mxr can undo a part for 15 minutes after the change, so the undo stops after 14 minutes and says if a part was not restored. A part that fails for a reason that can pass, such as a lost connection, gets **Retry**. After Archive, the toast says how many messages were already archived. A page reload asks first while a change still waits for its turn.
 
 **Considered**: One toast for each change; a page for background work only.
 

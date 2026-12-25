@@ -21,6 +21,8 @@ test("one word searches as it is; anything else searches as an exact phrase", ()
   expect(searchForSelection("Re: from:maya")).toBe('"Re: from:maya"');
   expect(searchForSelection('the "final" plan')).toBe('"the final plan"');
   expect(searchForSelection(" \n ")).toBe("");
+  for (const word of ["or", "AND", "Not", "around"])
+    expect(searchForSelection(word)).toBe(`"${word}"`);
 });
 
 test("a long selection is cut at a word", () => {

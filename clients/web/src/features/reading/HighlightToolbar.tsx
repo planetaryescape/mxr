@@ -86,6 +86,7 @@ export function HighlightToolbar({
       {existing ? (
         <ExistingControls
           highlight={existing}
+          text={target.text}
           itemKey={itemKey}
           onOpenMarginalia={onOpenMarginalia}
         />
@@ -130,14 +131,7 @@ export function HighlightToolbar({
           >
             Highlight with note
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => useModals.getState().openSearchPalette(searchForSelection(target.text))}
-          >
-            Search
-            <ActionKey id="shell.search-palette" />
-          </Button>
+          <SearchButton text={target.text} />
         </div>
       )}
     </div>,
@@ -145,12 +139,27 @@ export function HighlightToolbar({
   );
 }
 
+function SearchButton({ text }: { text: string }) {
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() => useModals.getState().openSearchPalette(searchForSelection(text))}
+    >
+      Search
+      <ActionKey id="shell.search-palette" />
+    </Button>
+  );
+}
+
 function ExistingControls({
   highlight,
+  text,
   itemKey,
   onOpenMarginalia,
 }: {
   highlight: ReadingHighlight;
+  text: string;
   itemKey: string;
   onOpenMarginalia: () => void;
 }) {
@@ -162,6 +171,7 @@ function ExistingControls({
         <Button size="sm" variant="ghost" onClick={onOpenMarginalia}>
           Open in Marginalia
         </Button>
+        <SearchButton text={text} />
       </div>
     );
   }
@@ -197,6 +207,7 @@ function ExistingControls({
       >
         Remove
       </Button>
+      <SearchButton text={text} />
     </div>
   );
 }

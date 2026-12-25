@@ -190,6 +190,7 @@ export function MailboxList({
   const [gathering, setGathering] = useState(false);
   const [lastTaken, setLastTaken] = useState<string | null>(null);
   const gatherRun = useRef(0);
+  const gatherScope = useRef(scopeKey);
   const takenAt = useRef(0);
   const stopGathering = useCallback(() => {
     gatherRun.current += 1;
@@ -200,7 +201,7 @@ export function MailboxList({
     setSelectionScope(scopeKey);
     setVisualAnchor(null);
     setLastTaken(null);
-    stopGathering();
+    return stopGathering;
   }, [scopeKey, setSelectionScope, stopGathering]);
 
   useEffect(() => {
@@ -237,6 +238,7 @@ export function MailboxList({
       return;
     }
     gatherRun.current += 1;
+    gatherScope.current = scopeKey;
     setGathering(true);
     if (rows.length < batchEnd) void loadRest(gatherRun.current);
   };
@@ -393,7 +395,7 @@ export function MailboxList({
   showRowRef.current = showRow;
 
   useEffect(() => {
-    if (!gathering) return;
+    if (!gathering || gatherScope.current !== scopeKey) return;
     const batch = rows.slice(batchStart, batchEnd).map(rowKey);
     useSelection.getState().selectMany(batch);
     const finished = oneSelectionIsEnough || rows.length >= batchEnd;
@@ -409,7 +411,7 @@ export function MailboxList({
       takenAt.current = Date.now();
       stopGathering();
     }
-  }, [batchEnd, gathering, oneSelectionIsEnough, rows, batchStart, stopGathering]);
+  }, [batchEnd, gathering, oneSelectionIsEnough, rows, batchStart, scopeKey, stopGathering]);
 
   const rowIds = useMemo(() => rows.map(rowKey), [rows]);
   useAdvanceOnRemoval({

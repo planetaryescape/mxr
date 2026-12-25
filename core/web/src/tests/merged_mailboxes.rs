@@ -509,21 +509,28 @@ async fn a_saved_search_pages_past_its_first_page() {
 }
 
 #[tokio::test]
-async fn a_search_row_whose_thread_is_unknown_still_covers_the_message_it_shows() {
+async fn a_search_row_whose_thread_is_unknown_still_covers_its_matches() {
     let temp = TempDir::new().unwrap();
     let world = World::new();
-    let found = envelope(&world.gmail, &ThreadId::new(), "The match", 5);
+    let thread = ThreadId::new();
+    let mut found = envelope(&world.gmail, &thread, "The match", 5);
+    found.flags = MessageFlags::READ;
+    let mut older = envelope(&world.gmail, &thread, "An older match", 50);
+    older.flags = MessageFlags::empty();
     let (_ipc, addr) = serve_world(
         temp.path().join("mxr.sock"),
         &world,
-        vec![found.clone()],
+        vec![found.clone(), older.clone()],
         Vec::new(),
         Vec::new(),
     )
     .await;
 
-    let json = get_path(addr, "search?q=match&scope=threads").await;
-    assert_eq!(search_rows(&json)[0]["message_ids"], ids(&[&found]));
+    let rows = search_rows(&get_path(addr, "search?q=match&scope=threads").await);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["message_ids"], ids(&[&found, &older]));
+    assert_eq!(rows[0]["message_count"], 2);
+    assert_eq!(rows[0]["unread"], true);
 }
 
 fn search_rows(json: &serde_json::Value) -> Vec<serde_json::Value> {

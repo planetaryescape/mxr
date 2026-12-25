@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.395](https://github.com/planetaryescape/mxr/compare/v0.6.394...v0.6.395) (2026-12-25)
+
+
+### Features
+
+* offer your own Google app beside mxr's when you add Gmail ([#1467](https://github.com/planetaryescape/mxr/issues/1467)) ([294fbad](https://github.com/planetaryescape/mxr/commit/294fbad7f3d4c1b7db27b89346325776dca570c2))
+
+
+### Bug Fixes
+
+* save a new account without waiting for mail indexing ([#1468](https://github.com/planetaryescape/mxr/issues/1468)) ([9cfe61b](https://github.com/planetaryescape/mxr/commit/9cfe61b05149633ebde7c7a92ccdc6de64084977))
+
 ## [0.6.394](https://github.com/planetaryescape/mxr/compare/v0.6.393...v0.6.394) (2026-12-25)
 
 

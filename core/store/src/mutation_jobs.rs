@@ -132,6 +132,29 @@ impl super::Store {
         Ok(result.rows_affected() == 1)
     }
 
+    /// The outcomes, the local mail changes and their history share a commit,
+    /// and only the CAS winner writes them.
+    pub async fn compare_exchange_archive_job_with_mail(
+        &self,
+        job_id: &str,
+        expected: &str,
+        next: &str,
+        messages: &[crate::MessageChange],
+    ) -> Result<bool, sqlx::Error> {
+        let mut transaction = self.writer().begin_with("BEGIN IMMEDIATE").await?;
+        let result = sqlx::query("UPDATE mutation_jobs SET data_json = ?, status = 'recoverable' WHERE job_id = ? AND kind = 'recoverable_archive' AND data_json = ?")
+            .bind(next).bind(job_id).bind(expected).execute(&mut *transaction).await?;
+        if result.rows_affected() == 0 {
+            return Ok(false);
+        }
+        let accounts =
+            crate::mail_change::write_messages_on(&mut transaction, messages, chrono::Utc::now())
+                .await?;
+        crate::mail_change::recount_labels_on(&mut transaction, accounts).await?;
+        transaction.commit().await?;
+        Ok(true)
+    }
+
     /// Completion and its history event share a commit; only the CAS winner logs it.
     pub async fn compare_exchange_archive_job_with_event(
         &self,

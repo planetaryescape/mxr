@@ -37,48 +37,65 @@ pub struct MessageChange {
 impl super::Store {
     pub async fn apply_mail_change(&self, change: &MailChange) -> Result<(), sqlx::Error> {
         let now = Utc::now();
-        let mut accounts: BTreeSet<String> = BTreeSet::new();
         let mut tx = self.writer().begin_with("BEGIN IMMEDIATE").await?;
         for message_id in &change.cancelled_pushes {
             cancel_push_on(&mut tx, message_id).await?;
         }
-        for message in &change.messages {
-            write_message(&mut tx, message, now).await?;
-            accounts.insert(message.account_id.as_str());
-            if let Some(push) = &message.push {
-                queue_push_on(&mut tx, push, now).await?;
-            }
-            if let Some((summary, details)) = &message.log {
-                let message_id = message.message_id.as_str();
-                insert_event_refs_on(
-                    &mut tx,
-                    "info",
-                    "mutation",
-                    summary,
-                    EventLogRefs {
-                        account_id: Some(&message.account_id),
-                        message_id: Some(message_id.as_str()),
-                        rule_id: None,
-                    },
-                    details.as_deref(),
-                )
-                .await?;
-            }
-        }
+        let accounts = write_messages_on(&mut tx, &change.messages, now).await?;
         upsert_marks_on(&mut tx, &change.marks, now).await?;
         put_back_marks_on(&mut tx, &change.mark_priors).await?;
         dismiss_importance_for_threads_on(&mut tx, &change.dismissed_threads, now).await?;
         if let Some(entry) = &change.undo {
             write_undo_entry_on(&mut tx, entry).await?;
         }
-        for account in accounts {
-            sqlx::query(RECOUNT_LABELS_SQL)
-                .bind(account)
-                .execute(&mut *tx)
-                .await?;
-        }
+        recount_labels_on(&mut tx, accounts).await?;
         tx.commit().await
     }
+}
+
+pub(crate) async fn write_messages_on(
+    conn: &mut sqlx::SqliteConnection,
+    messages: &[MessageChange],
+    now: DateTime<Utc>,
+) -> Result<BTreeSet<String>, sqlx::Error> {
+    let mut accounts = BTreeSet::new();
+    for message in messages {
+        write_message(conn, message, now).await?;
+        accounts.insert(message.account_id.as_str());
+        if let Some(push) = &message.push {
+            queue_push_on(conn, push, now).await?;
+        }
+        if let Some((summary, details)) = &message.log {
+            let message_id = message.message_id.as_str();
+            insert_event_refs_on(
+                conn,
+                "info",
+                "mutation",
+                summary,
+                EventLogRefs {
+                    account_id: Some(&message.account_id),
+                    message_id: Some(message_id.as_str()),
+                    rule_id: None,
+                },
+                details.as_deref(),
+            )
+            .await?;
+        }
+    }
+    Ok(accounts)
+}
+
+pub(crate) async fn recount_labels_on(
+    conn: &mut sqlx::SqliteConnection,
+    accounts: BTreeSet<String>,
+) -> Result<(), sqlx::Error> {
+    for account in accounts {
+        sqlx::query(RECOUNT_LABELS_SQL)
+            .bind(account)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn write_message(

@@ -91,6 +91,34 @@ pub trait MailSyncProvider: Send + Sync {
             .map_err(MutationFailure::Unknown)
     }
 
+    /// The most messages [`Self::modify_labels_together`] takes in one
+    /// provider call. 1 means the provider has no grouped call.
+    fn label_group_limit(&self) -> usize {
+        1
+    }
+
+    /// Apply one label change to many messages. Answers one outcome per id, in
+    /// the order given. As in [`Self::apply_mutation_classified`], only proof
+    /// of non-acceptance may answer `NotAccepted`.
+    async fn modify_labels_together(
+        &self,
+        mutation_id: &str,
+        provider_message_ids: &[String],
+        add: &[String],
+        remove: &[String],
+    ) -> Vec<std::result::Result<(), MutationFailure>> {
+        let mut outcomes = Vec::with_capacity(provider_message_ids.len());
+        for provider_message_id in provider_message_ids {
+            let mutation = Mutation::ModifyLabels {
+                provider_message_id: provider_message_id.clone(),
+                add: add.to_vec(),
+                remove: remove.to_vec(),
+            };
+            outcomes.push(self.apply_mutation_classified(mutation_id, &mutation).await);
+        }
+        outcomes
+    }
+
     async fn create_label(&self, _name: &str, _color: Option<&str>) -> Result<Label> {
         Err(MxrError::Provider(
             "Label creation not supported".to_string(),

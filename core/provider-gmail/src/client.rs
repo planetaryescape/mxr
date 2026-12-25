@@ -88,6 +88,12 @@ pub trait GmailApi: Send + Sync {
         add_labels: &[&str],
         remove_labels: &[&str],
     ) -> Result<(), GmailError>;
+    async fn batch_modify_messages(
+        &self,
+        message_ids: &[String],
+        add_labels: &[&str],
+        remove_labels: &[&str],
+    ) -> Result<(), GmailError>;
     async fn trash_message(&self, message_id: &str) -> Result<(), GmailError>;
     async fn send_message(
         &self,
@@ -815,6 +821,15 @@ impl GmailApi for GmailClient {
         remove_labels: &[&str],
     ) -> Result<(), GmailError> {
         Self::modify_message(self, message_id, add_labels, remove_labels).await
+    }
+
+    async fn batch_modify_messages(
+        &self,
+        message_ids: &[String],
+        add_labels: &[&str],
+        remove_labels: &[&str],
+    ) -> Result<(), GmailError> {
+        Self::batch_modify_messages(self, message_ids, add_labels, remove_labels).await
     }
 
     async fn trash_message(&self, message_id: &str) -> Result<(), GmailError> {

@@ -260,6 +260,25 @@ over what the sync stored. A finished item does not come back.
 If the mail server refuses a change because the message is gone, the queue
 drops it and records a warning event. The local change stays.
 
+## Archive sends messages in groups
+
+[The Archive runner](../../core/daemon/src/handler/archive_recovery/runner.rs)
+takes up to 50 messages of one account at a time when the provider has a
+grouped label call. Gmail has one, `messages.batchModify`. For each group:
+
+1. One commit records the intent to send for every message in it.
+2. One provider call removes the Inbox label. It answers one outcome for each
+   message.
+3. One commit writes the outcomes, the local labels and the history.
+
+A crash or a lost answer after step 1 leaves those messages `unknown`, and mxr
+does not send them again. If step 3 fails, the messages keep a
+`provider_succeeded` receipt. A message that left the Inbox after the review is
+left out of the call.
+
+IMAP, JMAP and POP3 have no grouped call here, so Archive still sends their
+messages one at a time.
+
 For folder-backed providers, archive/restore style mutations should reconcile through provider sync instead of optimistic local label edits. That keeps store/search aligned with provider truth even when a move materializes as delete+create. A mode change on these accounts marks the messages Done at once and moves them when the queue reaches the server.
 
 ## Attachment handling

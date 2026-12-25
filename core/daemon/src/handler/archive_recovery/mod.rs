@@ -7,6 +7,7 @@ use mxr_protocol::{
 };
 use std::sync::Arc;
 
+mod group;
 mod runner;
 #[cfg(test)]
 pub(super) use runner::run as run_for_test;

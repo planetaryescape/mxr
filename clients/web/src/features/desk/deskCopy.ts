@@ -37,7 +37,7 @@ export function deskHeadline(desk: Desk, now = new Date()): DeskHeadline {
   }
   const anythingElse = desk.waiting.total + desk.people_new.total > 0;
   const calm =
-    counts.length > 0 ? null : anythingElse ? "No replies owed." : "Nothing needs you right now.";
+    counts.length > 0 ? null : anythingElse ? "No replies owed." : "Nobody is waiting for you.";
 
   const sub: string[] = [];
   if (desk.waiting.total > 0) {

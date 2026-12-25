@@ -87,7 +87,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
   useEffect(() => {
     const dropRepeats = (event: KeyboardEvent) => {
       if (!event.repeat || ownsKeyboard(event.target)) return;
-      if (event.key === "j" || event.key === "Tab") event.preventDefault();
+      if (event.key === "n" || event.key === "Tab") event.preventDefault();
     };
     window.addEventListener("keydown", dropRepeats, true);
     return () => window.removeEventListener("keydown", dropRepeats, true);

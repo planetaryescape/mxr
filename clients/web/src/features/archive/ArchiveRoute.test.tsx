@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import type { RecordLedger, RecordSubscriptions } from "./api";
@@ -200,4 +200,33 @@ describe("Records actions while subscriptions are displayed", () => {
       "That works on a record: choose All to return to the ledger, or p for this issuer",
     );
   });
+});
+
+test("a new price sits under Recent changes, never under Coming up, and opens its subscription", async () => {
+  mocks.ledger.current = {
+    header: "Records has one record",
+    records: [recordFixture()],
+    months: [],
+    matching: 1,
+    total: 1,
+    filter: {},
+    facets: { checked: 0, has_pdf: 0, issuers: [], kinds: [], unchecked: 0, years: [] },
+    coming_up: [],
+    recent: [
+      {
+        kind: "price_change",
+        label: "Netflix now costs £12.99",
+        at: "2026-12-01T09:00:00Z",
+        record_id: "rec_netflix",
+        group_id: subscriptionsFixture().subscriptions[0]!.id,
+      },
+    ],
+  };
+  mocks.subscriptions.current = subscriptionsFixture();
+
+  render(<ArchiveRoute />);
+  expect(screen.queryByRole("region", { name: "Coming up" })).toBeNull();
+  const recent = screen.getByRole("region", { name: "Recent changes" });
+  fireEvent.click(within(recent).getByRole("button", { name: "Netflix now costs £12.99" }));
+  expect((await screen.findAllByTestId("subscription-row"))[0]).toHaveTextContent("Netflix");
 });

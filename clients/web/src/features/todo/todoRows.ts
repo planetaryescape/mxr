@@ -134,7 +134,7 @@ export function provenanceSummary(fields: readonly TodoField[]): {
 }
 
 const SOURCE_SHORT: Record<string, string> = {
-  schema: "schema.org",
+  schema: "data the sender put in the email",
   ics: "the invite",
   rule: "a rule",
   table: "the lead-time table",

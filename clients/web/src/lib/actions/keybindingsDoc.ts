@@ -121,7 +121,7 @@ const OVERLAYS: { scope: string; title: string; intro: string }[] = [
   {
     scope: "label-picker",
     title: "Labels",
-    intro: "`l` labels and `v` moves. Letters type into its filter, and `Enter` ticks a label.",
+    intro: "`T` labels and `v` moves. Letters type into its filter, and `Enter` ticks a label.",
   },
   {
     scope: "categories",

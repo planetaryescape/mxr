@@ -42,6 +42,7 @@ import {
   type RecordAnswer,
   type RecordFilter,
   type RecordLedger,
+  type RecordMoment,
   type RecordSubscription,
 } from "./api";
 import {
@@ -246,6 +247,38 @@ interface LedgerProps {
   onMoreMatches: () => void;
 }
 
+function MomentList({
+  title,
+  testId,
+  moments,
+  onOpen,
+}: {
+  title: string;
+  testId: string;
+  moments: readonly RecordMoment[];
+  onOpen: (moment: RecordMoment) => void;
+}) {
+  if (moments.length === 0) return null;
+  return (
+    <section aria-label={title} data-testid={testId} className="mx-5 mt-4">
+      <SectionHeading>{title}</SectionHeading>
+      <ul className="mt-1 grid gap-0.5 text-sm">
+        {moments.map((moment) => (
+          <li key={`${moment.kind}-${moment.record_id}`}>
+            <button
+              type="button"
+              className="min-h-8 text-left text-foreground hover:underline"
+              onClick={() => onOpen(moment)}
+            >
+              {moment.label}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Ledger({
   ledger,
   guide,
@@ -407,6 +440,18 @@ function Ledger({
     if (!next) return;
     via.current = "key";
     select(next);
+  };
+  const openMoment = (moment: RecordMoment) => {
+    if (SUBSCRIPTION_SIGNALS.has(moment.kind) && moment.group_id) {
+      setSection("subscriptions");
+      setSubscriptionId(moment.group_id);
+      if (singlePane) setCardOpen(true);
+      return;
+    }
+    const target = records.find((record) => record.id === moment.record_id);
+    if (!target) return;
+    select(target);
+    if (singlePane) setCardOpen(true);
   };
   const years = ledger.facets.years.map((year) => Number(year.value)).filter(Number.isFinite);
   const stepTo = (delta: -1 | 1) =>
@@ -675,38 +720,18 @@ function Ledger({
             {/* A listed query is not narrowed by the ledger's chips and filters. */}
             {list ? null : (
               <>
-                {ledger.coming_up.length > 0 ? (
-                  <section aria-label="Coming up" data-testid="coming-up" className="mx-5 mt-4">
-                    <SectionHeading>Coming up</SectionHeading>
-                    <ul className="mt-1 grid gap-0.5 text-sm">
-                      {ledger.coming_up.map((moment) => (
-                        <li key={`${moment.kind}-${moment.record_id}`}>
-                          <button
-                            type="button"
-                            className="min-h-8 text-left text-foreground hover:underline"
-                            onClick={() => {
-                              if (SUBSCRIPTION_SIGNALS.has(moment.kind) && moment.group_id) {
-                                setSection("subscriptions");
-                                setSubscriptionId(moment.group_id);
-                                if (singlePane) setCardOpen(true);
-                                return;
-                              }
-                              const target = records.find(
-                                (record) => record.id === moment.record_id,
-                              );
-                              if (target) {
-                                select(target);
-                                if (singlePane) setCardOpen(true);
-                              }
-                            }}
-                          >
-                            {moment.label}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ) : null}
+                <MomentList
+                  title="Coming up"
+                  testId="coming-up"
+                  moments={ledger.coming_up}
+                  onOpen={openMoment}
+                />
+                <MomentList
+                  title="Recent changes"
+                  testId="recent-changes"
+                  moments={ledger.recent ?? []}
+                  onOpen={openMoment}
+                />
 
                 <div className="mx-5 mt-4 flex items-center gap-3">
                   <div

@@ -2167,7 +2167,7 @@ An open dialog takes every key until it closes. `Esc` closes any of them without
 
 #### Labels
 
-`l` labels and `v` moves. Letters type into its filter, and `Enter` ticks a label.
+`T` labels and `v` moves. Letters type into its filter, and `Enter` ticks a label.
 
 | Key | Action | Note |
 |-----|--------|------|

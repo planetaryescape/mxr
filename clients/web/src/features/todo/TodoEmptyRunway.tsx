@@ -77,16 +77,24 @@ export function TodoUncertainty({ items, onOpenSource }: UncertaintyProps) {
 
 export function TodoEmptyRunway({
   runway,
-  body,
+  lead,
+  addOne,
   onOpenSource,
 }: {
-  runway: TodoRunway;
-  body: string;
+  runway: Pick<TodoRunway, "might_need_you">;
+  lead: string;
+  addOne: string;
   onOpenSource: UncertaintyProps["onOpenSource"];
 }) {
+  const waiting = Boolean(runway.might_need_you?.length);
   return (
     <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-      <PageEmpty framed glyph="todo" title="Nothing here yet" body={body} />
+      <PageEmpty
+        framed
+        glyph="todo"
+        title={waiting && lead ? lead : "Nothing here yet"}
+        body={waiting ? addOne : [lead, addOne].filter(Boolean).join(" ")}
+      />
       <ModeFrame>
         <TodoUncertainty items={runway.might_need_you} onOpenSource={onOpenSource} />
       </ModeFrame>

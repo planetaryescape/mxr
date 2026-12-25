@@ -98,15 +98,15 @@ impl Held {
                 "imap_gives_no_verdict" => {
                     "your mail server doesn't give mxr a verified sender".to_string()
                 }
-                "gmail_verdict_unproven" => "mxr could not verify Gmail’s receiver evidence for this message".to_string(),
+                "gmail_verdict_unproven" => "Gmail didn't confirm who sent it".to_string(),
                 "not_recorded" => "it arrived before mxr kept sender checks".to_string(),
                 "no_verdict_header" => "your provider didn't say who sent it".to_string(),
-                "ambiguous_verdict" => "your provider's sender check was ambiguous".to_string(),
-                "no_receipt_time" => "your provider gave no authenticated handling time".to_string(),
+                "ambiguous_verdict" => "your provider wasn't sure who sent it".to_string(),
+                "no_receipt_time" => "your provider didn't confirm when it arrived".to_string(),
                 _ => "your provider did not confirm the sender".to_string(),
             },
-            Self::ParcelNotTied => "mxr can't tie this parcel to one verified email yet".into(),
-            Self::TooOld => "its verified receiver handling time is outside the day-long window".into(),
+            Self::ParcelNotTied => "mxr can't match this parcel to one verified email yet".into(),
+            Self::TooOld => "it arrived more than a day ago".into(),
             Self::Backfill => "it was fetched as history, not a new arrival".into(),
             Self::MailingList => "it came through a mailing list".into(),
             Self::ThinHistory => format!(

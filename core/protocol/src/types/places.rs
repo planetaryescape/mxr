@@ -95,7 +95,7 @@ pub enum KindRuleData {
 pub struct MailKindData {
     pub kind: SenderKindData,
     pub rule: KindRuleData,
-    /// A short human reason, e.g. "automated sender, has List-Unsubscribe".
+    /// A short human reason, e.g. "automated sender, with an unsubscribe link".
     pub reason: String,
     /// True when the user chose this kind for the sender.
     pub corrected: bool,

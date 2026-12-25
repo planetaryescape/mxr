@@ -15,13 +15,13 @@ use super::{DeliveryItemData, ModeDoneOutcomeData};
 /// The words Notices teaches itself with (D118, the #284 copy).
 pub mod updates_copy {
     pub const HEADER: &str = "Notifications gathered twice a day. Read the digest, then let go.";
-    pub const NEVER_HAD_ANY: &str = "Notifications from services and apps land here and are gathered into a digest at 08:00 and 16:30. Anything that needs you, like a failed payment, shows first with a suggested to-do.";
+    pub const NEVER_HAD_ANY: &str = "Notifications from services and apps land here and are gathered into a digest twice a day. Anything that needs you, like a failed payment, shows first with a suggested to-do.";
     /// Filled by code: "Nothing new since 08:00. Next digest at 16:30." A
     /// time that is not today names its day.
     pub const CLEAR_FOR_NOW: &str = "Nothing new since {cut}. Next digest at {next}.";
-    pub const ABOUT: &str = "Notices gathers notifications into a digest at 08:00 and 16:30, one line per source, like your bank or GitHub, with what changed first. Anything that needs you sits at the top with a suggested to-do that t adds, so you can read this and let it go.";
+    pub const ABOUT: &str = "Notices gathers notifications into a digest twice a day, one line per source, like your bank or GitHub, with what changed first. Anything that needs you sits at the top with a suggested to-do that t adds, so you can read this and let it go.";
     pub const LANDS_HERE: &str = "Notifications from services and apps: builds, parcels, sign-in alerts, statements, reports and receipts.";
-    pub const WHY: &str = "Here because: {evidence} ({source}). In the {cut} digest.";
+    pub const WHY: &str = "Here because: {evidence}. In the {cut} digest.";
     pub const FIRST_RUN_LINE: &str = "Notifications, twice a day";
     /// Marks a needs-you line already handed to Todos.
     pub const IN_TODO: &str = "already in Todos";
@@ -264,7 +264,7 @@ pub struct UpdateLineData {
     /// (accounts.google.com)", the sending host beside the display name.
     pub todo_title: String,
     /// A sign-in alert, failed payment or delivery problem not yet in
-    /// Todos: "Suggested to-do: new sign-in alert (rule). t adds it." mxr
+    /// Todos: "Suggested to-do: new sign-in alert. t adds it." mxr
     /// makes it automatically only with verified receiver evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub todo_suggestion: Option<String>,
@@ -272,7 +272,7 @@ pub struct UpdateLineData {
     /// Only on alerts (new sign-in, failed payment, delivery problem).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_todo: Option<AutoTodoData>,
-    /// "Here because: automated sender, not a person (rule). In the 08:00
+    /// "Here because: automated sender, not a person. In the 08:00
     /// digest."
     pub why: String,
     pub setting: UpdateSourceSettingData,
@@ -282,6 +282,9 @@ pub struct UpdateLineData {
     pub suggestion: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub provenance: Vec<UpdateProvenanceData>,
+    /// The clock times in `time_label`, `why` and the tracker's `detail`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// The outcome of automatic to-do creation for one alert (blueprint 22,
@@ -410,6 +413,9 @@ pub struct UpdatesDigestData {
     /// Sources seen in this account's Notices, and how many are muted.
     pub source_total: u32,
     pub muted_total: u32,
+    /// The clock times in `cut`, `since.label` and `empty_state`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// Returned by `Request::LetGoDigest`.

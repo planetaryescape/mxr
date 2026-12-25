@@ -349,8 +349,8 @@ async fn message_purpose_and_attention_agree_without_rewriting_history() {
         "a team FYI does not linger as Quiet in Messages"
     );
     for (message, reason) in [
-        (&invoice, "structured billing document"),
-        (&report, "informational update"),
+        (&invoice, mxr_core::assessment::BILLING_DOCUMENT),
+        (&report, mxr_core::assessment::FOR_INFORMATION),
     ] {
         let ResponseData::MessageKind { mail_kind, .. } = request(
             &fx,
@@ -634,6 +634,13 @@ async fn the_window_runs_from_the_visit_before_and_a_quick_return_keeps_it() {
         .await
         .unwrap();
     assert_eq!(second.since_label, "08:12");
+    assert_eq!(
+        second.clock_times,
+        [mxr_protocol::ClockTimeData {
+            text: "08:12".into(),
+            at: second.since,
+        }]
+    );
     let again = arrivals_at(
         &fx.state,
         None,

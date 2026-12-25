@@ -313,7 +313,7 @@ pub struct MessagesRowData {
     pub pinned: bool,
     pub unread: bool,
     /// "Here because: Samir asked you a question, and you write to him
-    /// often (rule)."
+    /// often."
     pub why: String,
 }
 

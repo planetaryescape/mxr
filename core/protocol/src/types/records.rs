@@ -252,6 +252,9 @@ pub struct RecordData {
     /// The card only: how many other records this issuer has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub issuer_records: Option<u32>,
+    /// The clock times in `detail_line` and `fields`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// Which records a list or an export covers. Every condition is optional.

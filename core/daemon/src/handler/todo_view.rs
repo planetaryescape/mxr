@@ -3,8 +3,8 @@ use crate::state::AppState;
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone, Utc};
 use mxr_core::id::AccountId;
 use mxr_protocol::{
-    todo_copy, TodoActionData, TodoActionKindData, TodoAmountData, TodoData, TodoFieldData,
-    TodoLooksDoneData, TodoNextData, TodoStateData, TodoWeekData,
+    todo_copy, ClockTimeData, TodoActionData, TodoActionKindData, TodoAmountData, TodoData,
+    TodoFieldData, TodoLooksDoneData, TodoNextData, TodoStateData, TodoWeekData,
 };
 use mxr_store::{TodoRecord, TodoState};
 use mxr_todo::action_link::action_label;
@@ -52,6 +52,13 @@ where
     let kind = TodoKind::parse(&record.kind).unwrap_or(TodoKind::Other);
     let fields = FieldSources::from_json(&record.field_sources);
     let overdue = record.due_at.is_some_and(|due| due < now);
+    let when_label = when_label(record, kind, now, tz);
+    let clock_times = ClockTimeData::list(
+        record
+            .due_at
+            .filter(|due| when_label.ends_with(&time_label(*due, tz))),
+        tz,
+    );
     TodoData {
         id: record.id.clone(),
         account_id: record.account_id.clone(),
@@ -97,7 +104,8 @@ where
         origin: record.origin.clone(),
         why: why_line(record),
         next: next_line(kind, record),
-        when_label: when_label(record, kind, now, tz),
+        when_label,
+        clock_times,
         overdue,
         runway: runway(record, now),
         action: action(record, kind),
@@ -138,13 +146,14 @@ where
 }
 
 fn why_line(record: &TodoRecord) -> String {
-    if record.has_stored_asks() {
+    if record.has_stored_asks() && !record.reason.starts_with('"') {
         return record.reason.clone();
     }
-    format!(
-        "Here because: {}.",
-        record.reason.trim().trim_end_matches('.')
-    )
+    let reason = mxr_todo::detect::reason_without_layer(&record.reason);
+    if record.has_stored_asks() {
+        return reason.to_string();
+    }
+    format!("Here because: {}.", reason.trim().trim_end_matches('.'))
 }
 
 fn next_line(kind: TodoKind, record: &TodoRecord) -> Option<String> {
@@ -595,7 +604,7 @@ mod tests {
             data.amount.as_ref().map(|a| a.display.as_str()),
             Some("£142.00")
         );
-        assert_eq!(data.why, "Here because: \"payment due 9 October\" (rule).");
+        assert_eq!(data.why, "Here because: \"payment due 9 October\".");
         let action = data.action.expect("action");
         assert_eq!(action.label, "Open email to pay");
         assert_eq!(action.kind, TodoActionKindData::OpenEmail);

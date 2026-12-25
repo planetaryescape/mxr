@@ -224,6 +224,9 @@ pub struct ArrivalsData {
     pub track_record: Option<String>,
     /// The never-bury rules that are live, for the line's `?`.
     pub never_bury: String,
+    /// The clock times in `since_label`, `line` and `clear_line`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }
 
 /// One email in an arrivals list.
@@ -243,7 +246,7 @@ pub struct ArrivalItemData {
     pub arrived_in: ArrivalBucketData,
     /// Where it is now, after any correction.
     pub bucket: ArrivalBucketData,
-    /// "has List-Unsubscribe".
+    /// "has an unsubscribe link".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// The chip: "→ Notices · automated sender".

@@ -69,8 +69,7 @@ pub struct ModeGuideData {
     /// How the mode works in one or two sentences. Only `?` and `mxr modes
     /// explain` show it: nothing teaches at the top of the page.
     pub about: String,
-    /// How every row's why line reads: `{evidence}` and `{source}` are
-    /// filled per row.
+    /// How every row's why line reads: `{evidence}` is filled per row.
     pub why_template: String,
     /// Every key the mode answers to, with its verb, for `?` and the footer.
     pub keys: Vec<ModeKeyData>,
@@ -249,7 +248,7 @@ pub const TODO_GUIDE: ModeGuideCopy = ModeGuideCopy {
     clear_for_now: todo_copy::CLEAR_FOR_NOW,
     lands_here: "Bills, failed payments, renewals, invites to answer, links to verify, forms to sign and promises you made.",
     about: todo_copy::ABOUT,
-    why_template: "Here because: \"{evidence}\" ({source}).",
+    why_template: "Here because: \"{evidence}\".",
     keys: TODO_KEYS,
     first_run_line: todo_copy::FIRST_RUN_LINE,
     hints: &[
@@ -289,7 +288,7 @@ pub const NOW_GUIDE: ModeGuideCopy = ModeGuideCopy {
     never_had_any: now_copy::NEVER_HAD_ANY,
     add_one: "",
     clear_for_now: now_copy::CLEAR,
-    lands_here: "People waiting on you, things due soon, the latest notices and, after 17:00, one thing to read.",
+    lands_here: "People waiting on you, things due soon, the latest notices and, in the evening, one thing to read.",
     about: now_copy::ABOUT,
     why_template: "Here because: {evidence}.",
     keys: NOW_KEYS,
@@ -335,7 +334,7 @@ pub const MESSAGES_GUIDE: ModeGuideCopy = ModeGuideCopy {
     clear_for_now: messages_copy::CLEAR,
     lands_here: messages_copy::LANDS_HERE,
     about: messages_copy::ABOUT,
-    why_template: "Here because: {evidence} ({source}).",
+    why_template: "Here because: {evidence}.",
     keys: MESSAGES_KEYS,
     first_run_line: messages_copy::FIRST_RUN_LINE,
     hints: &[
@@ -381,7 +380,7 @@ pub const ARCHIVE_GUIDE: ModeGuideCopy = ModeGuideCopy {
     clear_for_now: archive_copy::CLEAR_FOR_NOW,
     lands_here: archive_copy::LANDS_HERE,
     about: archive_copy::ABOUT,
-    why_template: "Here because: {evidence} ({source}).",
+    why_template: "Here because: {evidence}.",
     keys: ARCHIVE_KEYS,
     first_run_line: archive_copy::FIRST_RUN_LINE,
     hints: &[
@@ -468,7 +467,7 @@ pub const READING_GUIDE: ModeGuideCopy = ModeGuideCopy {
     clear_for_now: reading_copy::CLEAR_FOR_NOW,
     lands_here: reading_copy::LANDS_HERE,
     about: reading_copy::ABOUT,
-    why_template: "Here because: {evidence} ({source}). {fades}",
+    why_template: "Here because: {evidence}. {fades}",
     keys: READING_KEYS,
     first_run_line: reading_copy::FIRST_RUN_LINE,
     hints: &[READING_FADING_HINT, READING_LINK_HINT],

@@ -84,7 +84,7 @@ fn cached_headerless_document_has_one_purpose_across_cli_json_surfaces() {
     assert!(why["mail_kind"]["reason"]
         .as_str()
         .unwrap()
-        .contains("structured billing document"));
+        .contains("a bill with a reference"));
     let modes = run_json(
         &instance,
         &data_dir,
@@ -114,7 +114,7 @@ fn cached_headerless_document_has_one_purpose_across_cli_json_surfaces() {
     assert!(arrived["reason"]
         .as_str()
         .unwrap()
-        .contains("structured billing document"));
+        .contains("a bill with a reference"));
     let messages = run_json(
         &instance,
         &data_dir,

@@ -169,7 +169,19 @@ async fn the_cut_splits_the_digest_from_since_and_sources_fold_by_signal() {
     assert_eq!(digest.since.message_count, 1);
     assert!(digest.since.lines[0].message_ids.contains(&after.id));
     assert!(digest.since.label.starts_with("arriving for "));
+    let total = format!(
+        "{} notices from {} sources in all.",
+        digest.message_count, digest.source_count
+    );
     assert!(digest.headline.contains("changed"), "{}", digest.headline);
+    assert!(digest.headline.ends_with(&total), "{}", digest.headline);
+    let cut_time = mxr_protocol::ClockTimeData {
+        text: digest.cut.label.clone(),
+        at: cut,
+    };
+    assert!(digest.clock_times.contains(&cut_time));
+    assert!(vercel.why.contains(&cut_time.text), "{}", vercel.why);
+    assert!(vercel.clock_times.contains(&cut_time));
 }
 
 #[tokio::test]

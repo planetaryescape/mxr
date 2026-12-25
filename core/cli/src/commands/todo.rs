@@ -1346,7 +1346,7 @@ mod tests {
             "counterparty": "Eve\u{9b}31m",
             "state": "open",
             "origin": "rule",
-            "why": "Here because: \"due\u{2066} 9 October\" (rule).",
+            "why": "Here because: \"due\u{2066} 9 October\".",
             "when_label": "act by Fri 9 Oct",
             "overdue": false,
             "fields": [],

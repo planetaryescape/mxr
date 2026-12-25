@@ -463,6 +463,7 @@ mod tests {
         let at = chrono::Utc::now();
         let evil = "Evil\u{1b}[2J\nName";
         let line = UpdateLineData {
+            clock_times: Vec::new(),
             id: "x".into(),
             section: UpdateSectionData::Routine,
             account_id: mxr_core::id::AccountId::new(),
@@ -500,6 +501,7 @@ mod tests {
             provenance: Vec::new(),
         };
         let digest = UpdatesDigestData {
+            clock_times: Vec::new(),
             generated_at: at,
             header: String::new(),
             cut: UpdatesCutData {

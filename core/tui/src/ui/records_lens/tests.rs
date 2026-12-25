@@ -64,6 +64,7 @@ pub(crate) fn record(
         fields.push(field("reference", "Order", reference, "schema", true));
     }
     RecordData {
+        clock_times: Vec::new(),
         id: id.into(),
         account_id: AccountId::new(),
         kind,

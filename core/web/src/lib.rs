@@ -3512,7 +3512,7 @@ fn compose_issue_view(issue: ComposeValidation) -> ComposeIssueView {
     match issue {
         ComposeValidation::MissingRecipients => ComposeIssueView {
             severity: "error",
-            message: "No recipients (to: field is empty)".into(),
+            message: "Add at least one recipient".into(),
         },
         ComposeValidation::Error(message) => ComposeIssueView {
             severity: "error",
@@ -3625,7 +3625,7 @@ fn validate_compose_submission(
         match issue {
             ComposeValidation::MissingRecipients => {
                 return Err(BridgeError::InvalidDraft(
-                    "Draft errors: No recipients (to: field is empty)".into(),
+                    "Draft errors: Add at least one recipient".into(),
                 ))
             }
             ComposeValidation::Error(message) => {

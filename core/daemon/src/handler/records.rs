@@ -5,12 +5,12 @@ use crate::state::AppState;
 use chrono::{DateTime, Datelike, Local, NaiveDate, TimeZone, Timelike, Utc};
 use mxr_core::id::{AccountId, AttachmentId, MessageId};
 use mxr_protocol::{
-    archive_copy, ArchiveAskFiltersData, RecordAmountData, RecordAnswerCardData, RecordAnswerData,
-    RecordAnswerListData, RecordAnswerModeData, RecordChangeData, RecordData, RecordDocumentData,
-    RecordEditData, RecordExportData, RecordFacetCountData, RecordFacetsData, RecordFallbackData,
-    RecordFieldData, RecordFilterData, RecordFirstRunData, RecordGroupData, RecordIssuerData,
-    RecordKindData, RecordLedgerData, RecordMomentData, RecordMonthData, RecordSourceData,
-    RecordUndoData, ResponseData,
+    archive_copy, ArchiveAskFiltersData, ClockTimeData, RecordAmountData, RecordAnswerCardData,
+    RecordAnswerData, RecordAnswerListData, RecordAnswerModeData, RecordChangeData, RecordData,
+    RecordDocumentData, RecordEditData, RecordExportData, RecordFacetCountData, RecordFacetsData,
+    RecordFallbackData, RecordFieldData, RecordFilterData, RecordFirstRunData, RecordGroupData,
+    RecordIssuerData, RecordKindData, RecordLedgerData, RecordMomentData, RecordMonthData,
+    RecordSourceData, RecordUndoData, ResponseData,
 };
 use mxr_records::answer::{self, AnswerField, Candidate};
 use mxr_records::export::{self, ExportRow};
@@ -637,8 +637,26 @@ fn to_data(record: &ArchiveRecord, ctx: &Context, full: bool, now: DateTime<Utc>
             span_end: group.span_end,
         })
     });
+    let clock_times = ClockTimeData::list(
+        won.iter()
+            .filter(|value| FieldName::parse(&value.field).is_some_and(FieldName::is_date))
+            .filter_map(|value| DateTime::from_timestamp(value.value_int?, 0))
+            .chain(
+                [
+                    record.ledger_date(),
+                    record.span_start,
+                    record.warranty_until,
+                    record.valid_until,
+                ]
+                .into_iter()
+                .flatten(),
+            )
+            .filter(|at| !is_day(*at)),
+        &Local,
+    );
     RecordData {
         id: record.id.clone(),
+        clock_times,
         account_id: record.account_id.clone(),
         kind: kind_data(&record.kind),
         kind_label: kind.label().to_string(),

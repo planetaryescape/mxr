@@ -21,7 +21,7 @@ pub mod now_copy {
     /// Followed by when the next to-do shows up, where one is due to.
     pub const CLEAR: &str = "Clear.";
     /// The full explanation `?` leads with. Nothing shows it unasked.
-    pub const ABOUT: &str = "Now shows at most ten things: people waiting on you, things due soon, the latest notices and, after 17:00, one thing to read. Acting on a row here does it in that row's own mode.";
+    pub const ABOUT: &str = "Now shows at most ten things: people waiting on you, things due soon, the latest notices and, in the evening, one thing to read. Acting on a row here does it in that row's own mode.";
 }
 
 /// A person row: a desk row from You owe, New from people or Waiting on.
@@ -223,4 +223,7 @@ pub struct NowData {
     pub breakthrough_total: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unaccounted: Option<UnaccountedInboxData>,
+    /// The clock times in `empty_state`, for a client that writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clock_times: Vec<super::ClockTimeData>,
 }

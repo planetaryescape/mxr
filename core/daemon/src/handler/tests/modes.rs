@@ -425,7 +425,7 @@ async fn automated_mail_is_in_updates_a_receipt_also_in_archive_and_archive_neve
     assert_eq!(modes(&notification), [ModeKindData::Updates]);
     assert_eq!(
         notification.modes[0].reason,
-        "Here because: automated sender (rule)."
+        "Here because: automated sender."
     );
     let record = membership(&fx, &receipt_thread).await;
     assert_eq!(

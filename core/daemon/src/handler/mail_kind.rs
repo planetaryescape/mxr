@@ -771,67 +771,73 @@ pub(super) fn stored_classification(
 }
 
 fn reason(signals: &KindSignals<'_>, classification: Classification) -> String {
-    let list_headers = if signals.has_unsubscribe {
-        ", has List-Unsubscribe"
+    use mxr_core::assessment as words;
+
+    let list = if signals.has_unsubscribe {
+        ", with an unsubscribe link"
     } else if signals.has_list_id {
         ", sent to a mailing list"
     } else {
         ""
     };
     match classification.rule {
-        KindRuleData::Fallback => mxr_core::assessment::UNSURE.into(),
+        KindRuleData::Fallback => words::UNSURE,
         KindRuleData::Decision => match classification.kind {
             SenderKind::Person => "you marked this sender as a person",
             SenderKind::List => "you moved this sender to Newsletters",
             SenderKind::Automated => "you moved this sender to Notices",
             SenderKind::Denied => "you screened this sender out",
-        }
-        .to_string(),
-        KindRuleData::Delivery => "delivery update".to_string(),
-        KindRuleData::Invite => "calendar invite".to_string(),
-        KindRuleData::AutomatedAddress => format!("automated sender{list_headers}"),
-        KindRuleData::AutomatedDomain => format!("automated sending domain{list_headers}"),
-        KindRuleData::NewsletterAddress => format!("newsletter address{list_headers}"),
-        KindRuleData::NewsletterDomain => format!("newsletter sending domain{list_headers}"),
-        KindRuleData::NoReplyAddress if signals.has_unsubscribe || signals.evidence.headers.unsubscribe => {
-            "no-reply sender, has List-Unsubscribe".to_string()
-        }
-        KindRuleData::NoReplyAddress => "no-reply sender, no list headers".to_string(),
-        KindRuleData::TransactionAlert => "bank or card transaction alert".to_string(),
-        _ if !classification.because.is_empty() => classification.because.to_string(),
-        KindRuleData::RoleAddress if signals.written_to || signals.sender.wrote_to => "a role address".to_string(),
-        KindRuleData::RoleAddress => "a role address you have never written to".to_string(),
-        KindRuleData::BulkSender if signals.evidence.headers.auto_generated => "message declares itself automatically generated".to_string(),
-        KindRuleData::BulkSender => match purpose_evidence(signals).purpose {
-            MessagePurpose::BillingDocument => "structured billing document: document reference, date, order or amount, and delivery framing".to_string(),
-            MessagePurpose::Informational => "informational update: FYI or report delivery, recipient context, and no directed request".to_string(),
-            _ => "automatic message-purpose evidence".to_string(),
         },
-        KindRuleData::TemplatedSender => {
-            "repeated subject templates with bulk precedence, and no correspondence history"
-                .to_string()
+        KindRuleData::Delivery => "delivery update",
+        KindRuleData::Invite => "calendar invite",
+        KindRuleData::AutomatedAddress | KindRuleData::AutomatedDomain => {
+            return format!("automated sender{list}")
         }
-        KindRuleData::ListId if signals.has_unsubscribe => {
-            "mailing list, has List-Unsubscribe".to_string()
+        KindRuleData::NewsletterAddress | KindRuleData::NewsletterDomain => {
+            return format!("from a newsletter address{list}")
         }
-        KindRuleData::ListId => "mailing list".to_string(),
-        KindRuleData::ListUnsubscribe => "has List-Unsubscribe".to_string(),
-        KindRuleData::ListSender => "sends to mailing lists".to_string(),
-        KindRuleData::Person if purpose_evidence(signals).human_reply && signals.reply_request => "authored reply with a request directed to an owned recipient".to_string(),
-        KindRuleData::Person if purpose_evidence(signals).human_reply => "authored reply in existing correspondence; no new directed request detected".to_string(),
-        KindRuleData::Person if signals.reply_request => "authored request directed to an owned recipient".to_string(),
-        KindRuleData::Person => {
-            "possible personal mail; no decisive list or automation evidence".to_string()
+        KindRuleData::NoReplyAddress => words::NO_REPLY,
+        KindRuleData::TransactionAlert => "bank or card transaction alert",
+        _ if !classification.because.is_empty() => {
+            return words::in_current_words(classification.because.to_string())
         }
-        KindRuleData::Copied => COPIED_REASON.to_string(),
-        KindRuleData::Content => "what the email says".to_string(),
-        KindRuleData::WrittenTo => WRITTEN_TO_REASON.to_string(),
-        KindRuleData::Moved => "you moved this email".to_string(),
-        KindRuleData::CustomRule => format!(
-            "sorted by rule: {}",
-            signals.treatment.map_or("", |(_, name)| name)
-        ),
+        KindRuleData::RoleAddress if signals.written_to || signals.sender.wrote_to => {
+            words::TEAM_ADDRESS
+        }
+        KindRuleData::RoleAddress => words::TEAM_ADDRESS_NEVER_WRITTEN_TO,
+        KindRuleData::BulkSender if signals.evidence.headers.auto_generated => {
+            words::SAYS_AUTOMATIC
+        }
+        KindRuleData::BulkSender => match purpose_evidence(signals).purpose {
+            MessagePurpose::BillingDocument => words::BILLING_DOCUMENT,
+            MessagePurpose::Informational => words::FOR_INFORMATION,
+            _ => words::SENT_AUTOMATICALLY,
+        },
+        KindRuleData::TemplatedSender => words::REPEATS_SUBJECTS,
+        KindRuleData::ListId => words::MAILING_LIST,
+        KindRuleData::ListUnsubscribe => words::HAS_UNSUBSCRIBE,
+        KindRuleData::ListSender => "from someone who sends to mailing lists",
+        KindRuleData::Person if purpose_evidence(signals).human_reply => {
+            if signals.reply_request {
+                words::REPLY_THAT_ASKS
+            } else {
+                words::REPLY_TO_YOU
+            }
+        }
+        KindRuleData::Person if signals.reply_request => words::ASKS_YOU,
+        KindRuleData::Person => words::PERHAPS_A_PERSON,
+        KindRuleData::Copied => COPIED_REASON,
+        KindRuleData::Content => "what the email says",
+        KindRuleData::WrittenTo => WRITTEN_TO_REASON,
+        KindRuleData::Moved => "you moved this email",
+        KindRuleData::CustomRule => {
+            return format!(
+                "sorted by rule: {}",
+                signals.treatment.map_or("", |(_, name)| name)
+            )
+        }
     }
+    .to_string()
 }
 
 pub(super) const fn rule_tag(rule: KindRuleData) -> &'static str {
@@ -1078,7 +1084,7 @@ mod tests {
         assert_eq!(classify(&document).kind, SenderKind::Automated);
         assert!(describe(&document)
             .reason
-            .contains("structured billing document"));
+            .contains("a bill with a reference"));
         assert_eq!(
             classify(&KindSignals {
                 has_unsubscribe: true,
@@ -1154,8 +1160,8 @@ mod tests {
         assert!(
             matches!(
                 (described.rule, described.reason.as_str()),
-                (KindRuleData::ListId, "mailing list, has List-Unsubscribe")
-                    | (KindRuleData::ListUnsubscribe, "has List-Unsubscribe")
+                (KindRuleData::ListId, "sent to a mailing list")
+                    | (KindRuleData::ListUnsubscribe, "has an unsubscribe link")
             ),
             "{described:?}"
         );
@@ -1165,7 +1171,7 @@ mod tests {
             ..signals("editor@weekly.example")
         });
         assert_eq!(unsubscribe_only.rule, KindRuleData::ListUnsubscribe);
-        assert_eq!(unsubscribe_only.reason, "has List-Unsubscribe");
+        assert_eq!(unsubscribe_only.reason, "has an unsubscribe link");
     }
 
     #[test]
@@ -1331,7 +1337,7 @@ mod tests {
         assert_eq!(described.rule, KindRuleData::TemplatedSender);
         assert_eq!(
             described.reason,
-            "repeated subject templates with bulk precedence, and no correspondence history"
+            "the sender uses the same subjects again and again"
         );
     }
 

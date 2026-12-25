@@ -289,14 +289,14 @@ fn why_line(
     };
     match (band, turn) {
         (MessagesBandData::YourTurn, Some(row)) => {
-            format!("Here because: {who} {}, and {history} (rule).", row.reason)
+            format!("Here because: {who} {}, and {history}.", row.reason)
         }
         (MessagesBandData::Quiet, _) => format!(
-            "Here because: nothing needs you here since {} (rule).",
+            "Here because: nothing needs you here since {}.",
             day_label(last_at, now, &Local)
         ),
         _ => format!(
-            "Here because: {history}; last {} (rule).",
+            "Here because: {history}; last {}.",
             day_label(last_at, now, &Local)
         ),
     }

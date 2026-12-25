@@ -362,13 +362,20 @@ for motion), implement the command in the view's controller, done.
   reaches them too. Starring stars the listed messages.
 - Search results and saved searches in conversation view get their
   `message_ids` from `matched_thread_rows` in the bridge: every message of the
-  matched thread, without trash and spam unless the match is there itself. The
-  row still shows the message that matched.
+  matched thread, without trash and spam unless a match is there, and without a
+  draft that did not match. The row shows the first message that matched; its
+  count and unread mark describe `message_ids`. When an account's labels are
+  unknown, the row covers the matches alone.
+- `MailboxList` drops ids from the selection when their rows leave an
+  unfiltered list. After a full batch of 1,000 it remembers the last row taken,
+  and the next Select all starts after it.
 - Batches of 200 or more show one progress toast (`bulkProgress.tsx`). Its
   numbers come from `bulkProgressStore`, so an update never raises a toast
   again; two batches share the toast. All except Archive, Route and Snooze run
   as daemon mutation jobs;
-  Undo reverses every chunk. Snooze undoes by waking the messages.
+  Undo reverses every chunk. The daemon keeps a job's undo for 15 minutes
+  (`JOB_UNDO_WINDOW_SECS`), so the client's 60 s decides only when an undo may
+  start. Snooze undoes by waking the messages.
 - `u` (or `z`) undoes the newest action for 60 s. The daemon records undo for
   archive, trash, spam, read changes, stars, moves and label edits (moves and
   label edits restore the prior label set; a star restores each message's

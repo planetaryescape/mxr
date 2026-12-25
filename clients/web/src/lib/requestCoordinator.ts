@@ -26,9 +26,14 @@ type ComposeEntry = {
   tail: Promise<void>;
 };
 
+function keepPageOpen(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+}
+
 export class WebRequestCoordinator {
   private replaceable = new Map<string, ReplaceableEntry>();
   private mutationTail: Promise<void> = Promise.resolve();
+  private waitingMutations = 0;
   private compose = new Map<string, ComposeEntry>();
 
   async runReplaceable<T>(
@@ -64,9 +69,13 @@ export class WebRequestCoordinator {
     const target = getBridgeBaseUrl();
     const owner = selectedWorkspace();
     const generation = workspaceGeneration();
+    this.waitingMutations += 1;
+    if (this.waitingMutations === 1) window.addEventListener("beforeunload", keepPageOpen);
     const run = this.mutationTail
       .catch(() => undefined)
       .then(() => {
+        this.waitingMutations -= 1;
+        if (this.waitingMutations === 0) window.removeEventListener("beforeunload", keepPageOpen);
         assertTarget(target);
         if (generation !== workspaceGeneration()) throw new WorkspaceConflictError();
         if (owner) assertWorkspaceBinding(owner);

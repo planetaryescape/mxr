@@ -2,7 +2,8 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { fetchMailbox, fetchShell, mailboxKey, shellKey } from "./api";
 import type { MailLens } from "./lenses";
-import type { MailboxResponse, MessageGroupView } from "./types";
+import { mergeGroups } from "./repeatedRows";
+import type { MailboxResponse } from "./types";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
 const MAILBOX_PAGE_SIZE = 150;
@@ -58,29 +59,10 @@ export function mergeMailboxPages(
 ): MailboxResponse | undefined {
   const first = pages[0];
   if (!first) return undefined;
-  const groups: MessageGroupView[] = [];
-  const groupIndexes = new Map<string, number>();
-  const seen = new Set<string>();
-
-  for (const page of pages) {
-    for (const group of page.mailbox.groups) {
-      const rows = group.rows.filter((row) => {
-        const key = view === "threads" ? row.thread_id || row.id : row.id;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-      if (rows.length === 0) continue;
-      const existing = groupIndexes.get(group.id);
-      if (existing === undefined) {
-        groupIndexes.set(group.id, groups.length);
-        groups.push({ ...group, rows });
-      } else {
-        const current = groups[existing]!;
-        groups[existing] = { ...current, rows: [...current.rows, ...rows] };
-      }
-    }
-  }
+  const groups = mergeGroups(
+    pages.flatMap((page) => page.mailbox.groups),
+    (row) => (view === "threads" ? row.thread_id || row.id : row.id),
+  );
   const last = pages.at(-1) ?? first;
   return {
     ...first,

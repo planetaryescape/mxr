@@ -344,6 +344,8 @@ export async function archiveMessagesRecoverably(
     result: {
       requested: outcome.items.length,
       succeeded,
+      unchanged: outcome.items.filter((item) => item.state === "completed" && !item.was_inbox)
+        .length,
       skipped: 0,
       failed: incomplete.length,
       accounts: [...new Set(outcome.items.map((item) => item.account_id))].map((accountId) => {

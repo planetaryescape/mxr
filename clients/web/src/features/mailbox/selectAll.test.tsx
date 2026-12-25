@@ -4,6 +4,7 @@ import { useRef, useState, type ReactElement } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { MailboxList, SELECT_ALL_LIMIT, type LoadedPage } from "./MailboxList";
+import { rowKey } from "./rowKey";
 import type { MessageRowView } from "./types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/features/mail-actions/dialogs/ConfirmDialog";
@@ -26,6 +27,14 @@ const mutations = vi.hoisted(() => ({
 vi.mock("@/features/mail-actions/mailMutations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/mail-actions/mailMutations")>()),
   ...mutations,
+}));
+
+const keyHints = vi.hoisted(() => ({
+  notePointerCommand: vi.fn<(scope: string, command: string) => void>(),
+}));
+vi.mock("@/lib/actions/keyHints", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/actions/keyHints")>()),
+  ...keyHints,
 }));
 
 const row = (n: number): MessageRowView => ({
@@ -114,6 +123,18 @@ test("archiving or marking the lot as read shows the full count first", async ()
   expect(useMailDialogs.getState().dialog).toMatchObject({ action: "archive" });
 });
 
+test("the key tip waits for a single conversation, so a bulk change shows one toast", async () => {
+  keyHints.notePointerCommand.mockClear();
+  show(<Results pageSize={3} total={3} />);
+  pick(/Select all/);
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("All 3 selected"));
+  pick("Archive");
+  expect(keyHints.notePointerCommand).not.toHaveBeenCalled();
+  act(() => useSelection.setState({ ids: new Set([rowKey(row(0))]) }));
+  pick("Archive");
+  expect(keyHints.notePointerCommand).toHaveBeenCalledWith("list", "archive");
+});
+
 test("a page that will not load leaves a true count, not a claim of all", async () => {
   show(<Results pageSize={100} total={340} failAfter={200} />);
   pick(/Select all/);
@@ -125,6 +146,40 @@ test("one selection stops at the limit", async () => {
   show(<Results pageSize={400} total={SELECT_ALL_LIMIT + 500} />);
   pick(/Select all/);
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("1,000 selected"));
+});
+
+test("when the changed rows stay in the results, the next selection takes the rest", async () => {
+  show(<Results pageSize={400} total={SELECT_ALL_LIMIT + 500} />);
+  pick(/Select all/);
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("1,000 selected"));
+  act(() => useSelection.getState().clear());
+
+  pick(/Select the next/);
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("500 selected"));
+  const { ids } = useSelection.getState();
+  expect(ids.has(rowKey(row(SELECT_ALL_LIMIT)))).toBe(true);
+  expect(ids.has(rowKey(row(SELECT_ALL_LIMIT - 1)))).toBe(false);
+  expect(screen.getByRole("listbox").getAttribute("aria-activedescendant")).toContain(
+    rowKey(row(SELECT_ALL_LIMIT)),
+  );
+  act(() => useSelection.getState().clear());
+  expect(screen.getByRole("button", { name: /Select all/ })).toBeTruthy();
+});
+
+test("clearing the selection starts again from the top", async () => {
+  show(<Results pageSize={400} total={SELECT_ALL_LIMIT + 500} />);
+  pick(/Select all/);
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("1,000 selected"));
+  pick("Clear selection");
+  expect(screen.getByRole("button", { name: /Select all/ })).toBeTruthy();
+});
+
+test("a conversation that left the list does not come back selected", () => {
+  const view = render(<List rows={rowsUpTo(3)} />);
+  pick(/Select all results/);
+  view.rerender(<List rows={rowsUpTo(2)} />);
+  view.rerender(<List rows={rowsUpTo(3)} />);
+  expect(screen.getByRole("status").textContent).toBe("2 selected");
 });
 
 test("a filtered list selects only what the filter shows", () => {
@@ -201,7 +256,7 @@ test("one search result with several messages changes all of them, and the quest
     />,
   );
   expect(screen.getByRole("alertdialog").textContent).toContain("Archive 1 conversation?");
-  expect(screen.getByRole("alertdialog").textContent).toContain("21 messages will change");
+  expect(screen.getByRole("alertdialog").textContent).toContain("It has 21 messages");
   fireEvent.click(screen.getByRole("button", { name: "Archive" }));
   expect(mutations.performMailAction).toHaveBeenCalledExactlyOnceWith("archive", messages);
 });

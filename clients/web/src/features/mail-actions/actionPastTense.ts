@@ -56,7 +56,7 @@ function labelChangeVerb(payload?: MailActionPayload): string {
   return VERB_FEEDBACK.labels.pastTense;
 }
 
-function failurePhrase(
+function changePhrase(
   action: MailAction,
   payload: MailActionPayload | undefined,
   form: "base" | "partial",
@@ -74,9 +74,9 @@ function failurePhrase(
     const add = payload?.add ?? [];
     const remove = payload?.remove ?? [];
     if (add.length === 1 && remove.length === 0)
-      return failurePhrase("label-add", { label: add[0] }, form);
+      return changePhrase("label-add", { label: add[0] }, form);
     if (remove.length === 1 && add.length === 0) {
-      return failurePhrase("label-remove", { label: remove[0] }, form);
+      return changePhrase("label-remove", { label: remove[0] }, form);
     }
   }
   return template;
@@ -87,7 +87,15 @@ export function failureTitle(
   payload: MailActionPayload | undefined,
   object: string,
 ): string {
-  return `Couldn't ${failurePhrase(action, payload, "base").replace("{}", object)}`;
+  return `Couldn't ${changePhrase(action, payload, "base").replace("{}", object)}`;
+}
+
+export function doneTitle(
+  action: MailAction,
+  payload: MailActionPayload | undefined,
+  object: string,
+): string {
+  return changePhrase(action, payload, "partial").replace("{}", object);
 }
 
 export function partialFailureTitle(
@@ -95,5 +103,5 @@ export function partialFailureTitle(
   payload: MailActionPayload | undefined,
   object: string,
 ): string {
-  return `${failurePhrase(action, payload, "partial").replace("{}", object)}; the rest failed`;
+  return `${doneTitle(action, payload, object)}; the rest failed`;
 }

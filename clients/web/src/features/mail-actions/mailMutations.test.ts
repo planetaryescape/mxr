@@ -432,7 +432,7 @@ describe("undo", () => {
     expect(api.undoMutation).not.toHaveBeenCalled();
   });
 
-  test("the Retry toast uses the original Undo deadline", async () => {
+  test("Retry stays open for a minute after the undo that partly failed, then lapses", async () => {
     vi.useFakeTimers();
     api.archiveMessages.mockResolvedValue(ok(2, "mut-retry"));
     api.undoMutation.mockRejectedValueOnce(new Error("can be retried with the same undo"));
@@ -443,12 +443,33 @@ describe("undo", () => {
     const retry = toast.error.mock.calls[0]?.[1]?.action;
     if (!retry) throw new Error("Undo did not offer a retry");
 
-    await vi.advanceTimersByTimeAsync(1_000);
+    api.undoMutation.mockRejectedValueOnce(new Error("can be retried with the same undo"));
+    await vi.advanceTimersByTimeAsync(30_000);
     retry.onClick();
     await vi.advanceTimersByTimeAsync(0);
+    expect(api.undoMutation).toHaveBeenCalledTimes(2);
 
-    expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith("mut-retry", expect.any(Number));
+    const lastRetry = toast.error.mock.calls[1]?.[1]?.action;
+    await vi.advanceTimersByTimeAsync(60_000);
+    lastRetry?.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.undoMutation).toHaveBeenCalledTimes(2);
     expect(useUndo.getState().lastUndo).toBeNull();
+  });
+
+  test.each([
+    [5, 4, "Archived 1 message. 4 already archived"],
+    [3, 3, "Already archived: 3 messages"],
+  ])("Archive of %i messages says that %i were already archived", async (all, unchanged, says) => {
+    api.archiveMessages.mockResolvedValue({
+      ok: true,
+      result: { requested: all, succeeded: all, unchanged, skipped: 0, failed: 0 },
+    });
+    await performMailAction(
+      "archive",
+      Array.from({ length: all }, (_, index) => `m-${index}`),
+    );
+    expect(toast.info).toHaveBeenCalledWith(says, expect.anything());
   });
 
   test("Undo from the toast reverses the mutation and refreshes search results too", async () => {

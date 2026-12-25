@@ -110,7 +110,7 @@ export function BulkActionBar({
   const verbs = createMailVerbs({ getTarget, composeSurface: "overlay", intercept });
   const run = (command: string) => {
     verbs[command]?.();
-    notePointerCommand("list", command);
+    if (count === 1) notePointerCommand("list", command);
   };
 
   return (

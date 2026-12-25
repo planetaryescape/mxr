@@ -108,6 +108,7 @@ function domId(row: MessageRowView): string {
 const ROW_ESTIMATE = { compact: 44, regular: 52, comfortable: 60 } as const;
 
 export const SELECT_ALL_LIMIT = 1_000;
+const LIMIT_LABEL = SELECT_ALL_LIMIT.toLocaleString();
 
 const GIST_LOOKAHEAD = 10;
 const GIST_REQUEST_DELAY_MS = 150;
@@ -186,6 +187,7 @@ export function MailboxList({
   }, [flat]);
 
   const [gathering, setGathering] = useState(false);
+  const [lastTaken, setLastTaken] = useState<string | null>(null);
   const gatherRun = useRef(0);
   const stopGathering = useCallback(() => {
     gatherRun.current += 1;
@@ -195,23 +197,22 @@ export function MailboxList({
   useEffect(() => {
     setSelectionScope(scopeKey);
     setVisualAnchor(null);
+    setLastTaken(null);
     stopGathering();
   }, [scopeKey, setSelectionScope, stopGathering]);
 
-  const moreToSelect = hasMore && !filtering;
   useEffect(() => {
-    if (!gathering) return;
-    useSelection.getState().selectMany(rows.slice(0, SELECT_ALL_LIMIT).map(rowKey));
-    if (rows.length >= SELECT_ALL_LIMIT && (moreToSelect || rows.length > SELECT_ALL_LIMIT)) {
-      toast.info(`Selected the first ${SELECT_ALL_LIMIT.toLocaleString()}`, {
-        description: "Finish with these, then select all again for the rest.",
-      });
-      stopGathering();
-    } else if (!moreToSelect) {
-      stopGathering();
-    }
-  }, [gathering, moreToSelect, rows, stopGathering]);
+    if (!filtering) useSelection.getState().keepOnly(rowIndexById);
+  }, [filtering, rowIndexById]);
 
+  const moreToSelect = hasMore && !filtering;
+  const taken = lastTaken === null || filtering ? 0 : (rowIndexById.get(lastTaken) ?? -1) + 1;
+  const start = taken < rows.length || moreToSelect ? taken : 0;
+  const end = start + SELECT_ALL_LIMIT;
+  const nextCount = moreToSelect
+    ? SELECT_ALL_LIMIT
+    : Math.min(SELECT_ALL_LIMIT, rows.length - start);
+  const oneSelectionIsEnough = !moreToSelect && rows.length <= end;
   const loadRest = async (run: number): Promise<void> => {
     const page = await onLoadMore?.();
     if (!page || run !== gatherRun.current) return;
@@ -227,16 +228,19 @@ export function MailboxList({
   const selectAll = () => {
     if (gathering) return;
     scrollRef.current?.focus({ preventScroll: true });
-    if (!moreToSelect && rows.length <= SELECT_ALL_LIMIT) {
-      useSelection.getState().selectMany(rows.map(rowKey));
+    if (oneSelectionIsEnough) {
+      useSelection.getState().selectMany(rows.slice(start).map(rowKey));
+      if (start > 0) showRow(rows[start]);
+      setLastTaken(null);
       return;
     }
     gatherRun.current += 1;
     setGathering(true);
-    if (rows.length < SELECT_ALL_LIMIT) void loadRest(gatherRun.current);
+    if (rows.length < end) void loadRest(gatherRun.current);
   };
   const clearSelection = () => {
     stopGathering();
+    setLastTaken(null);
     useSelection.getState().clear();
     scrollRef.current?.focus({ preventScroll: true });
   };
@@ -377,6 +381,32 @@ export function MailboxList({
     },
     [flatIndexById, virtualizer],
   );
+
+  const showRow = (row: MessageRowView | undefined) => {
+    if (!row) return;
+    setFocusedId(rowKey(row));
+    scrollToRow(row, "start");
+  };
+  const showRowRef = useRef(showRow);
+  showRowRef.current = showRow;
+
+  useEffect(() => {
+    if (!gathering) return;
+    const batch = rows.slice(start, end).map(rowKey);
+    useSelection.getState().selectMany(batch);
+    const finished = oneSelectionIsEnough || rows.length >= end;
+    if (finished && start > 0) showRowRef.current(rows[start]);
+    if (oneSelectionIsEnough) {
+      setLastTaken(null);
+      stopGathering();
+    } else if (rows.length >= end) {
+      toast.info(`Selected the ${start === 0 ? "first" : "next"} ${LIMIT_LABEL}`, {
+        description: "Finish with these, then select again for the rest.",
+      });
+      setLastTaken(batch.at(-1) ?? null);
+      stopGathering();
+    }
+  }, [end, gathering, oneSelectionIsEnough, rows, start, stopGathering]);
 
   const rowIds = useMemo(() => rows.map(rowKey), [rows]);
   useAdvanceOnRemoval({
@@ -650,7 +680,9 @@ export function MailboxList({
           hasMore={moreToSelect}
           gathering={gathering}
           filtering={filtering}
-          selectAllLabel={selectAllLabel}
+          selectAllLabel={
+            start > 0 ? `Select the next ${nextCount.toLocaleString()}` : selectAllLabel
+          }
           onSelectAll={selectAll}
           onClear={clearSelection}
         />

@@ -49,9 +49,9 @@ describe("bulk progress", () => {
 
     act(() => {
       const id = batch.finish();
-      toast.info("Moved to Trash 400 messages", { id: id ?? undefined, description: undefined });
+      toast.info("Moved 400 messages to Trash", { id: id ?? undefined, description: undefined });
     });
-    await screen.findByText("Moved to Trash 400 messages");
+    await screen.findByText("Moved 400 messages to Trash");
     expect(shown()).toEqual([card]);
     expect(screen.queryByRole("progressbar")).toBeNull();
   });

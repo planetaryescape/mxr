@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 
 import { ActionKey } from "@/components/ActionKey";
 import { Button } from "@/components/ui/button";
+import { KEEPS_FRAME_SELECTION } from "@/features/thread/messageFrameFocus";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { readSelectedText, searchForSelection, type SelectedText } from "@/lib/selectedText";
 import { selectionAnchor } from "@/lib/selectionAnchor";
@@ -25,6 +26,7 @@ export function SelectionSearch() {
       role="toolbar"
       aria-label="Selected text"
       data-testid="selection-search"
+      {...{ [KEEPS_FRAME_SELECTION]: true }}
       style={selectionAnchor(selected.rect, 60, touch)}
       onMouseDown={(event) => event.preventDefault()}
       className="z-50 border border-border bg-popover p-1 text-popover-foreground shadow-md animate-in fade-in-0 duration-fast"

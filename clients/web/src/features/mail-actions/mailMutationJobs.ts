@@ -7,6 +7,7 @@ import type { MailAction, MailActionPayload } from "./pendingMailOps";
 export const JOB_THRESHOLD = 200;
 
 type JobMutationCommand = components["schemas"]["MutationCommand"];
+type Job = components["schemas"]["JobData"];
 
 export function jobCommand(
   action: MailAction,
@@ -61,14 +62,28 @@ export async function runAsJob(
   return awaitJob(started.job_id, report);
 }
 
+const JOB_READS = 10;
+const JOB_READ_PAUSE_MS = 1_500;
+
+async function fetchJob(jobId: string, reads = JOB_READS): Promise<Job> {
+  try {
+    const { job } = await mxr().get("/api/v1/mail/jobs/{job_id}", {
+      params: { path: { job_id: jobId } },
+    });
+    return job;
+  } catch (error) {
+    if (reads <= 1) throw error;
+    await new Promise((resolve) => setTimeout(resolve, JOB_READ_PAUSE_MS));
+    return fetchJob(jobId, reads - 1);
+  }
+}
+
 export async function awaitJob(jobId: string, report?: ReportProgress): Promise<MutationResponse> {
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop
     await new Promise((resolve) => setTimeout(resolve, 600));
     // oxlint-disable-next-line no-await-in-loop
-    const { job } = await mxr().get("/api/v1/mail/jobs/{job_id}", {
-      params: { path: { job_id: jobId } },
-    });
+    const job = await fetchJob(jobId);
     const { completed, total } = job.progress;
     if (job.status === "queued" || job.status === "running") {
       report?.(completed, total);

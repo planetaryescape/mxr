@@ -68,7 +68,7 @@ export const SETTINGS: readonly SettingEntry[] = [
   },
   { section: "sound", label: "Volume", words: "loud quiet audio" },
   { section: "sound", label: "After sending", words: "send chime tone" },
-  { section: "sound", label: "After archiving", words: "archive done chime tone" },
+  { section: "sound", label: "After finishing or archiving", words: "archive done to-do tick chime tone" },
   { section: "sound", label: "After snoozing", words: "snooze later chime tone" },
   { section: "sound", label: "When nothing is left", words: "all done zero inbox finished" },
   { section: "compose", label: "Draft with", words: "model ai write reply generate" },

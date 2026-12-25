@@ -12,6 +12,7 @@ import { useStartMxr } from "@/features/desktop/startMxr";
 import { StartMxrButton } from "@/features/desktop/StartMxrButton";
 import { copyCommand, START_COMMAND, UPDATE_COMMAND } from "@/lib/copyCommand";
 import { useDaemonDown } from "@/lib/daemonAvailability";
+import { SoundOffer } from "@/features/sound/SoundOffer";
 import { cn } from "@/lib/utils";
 
 function StateColumn({
@@ -246,6 +247,7 @@ export function PageEmpty({
       <h2 className="type-heading text-text-1">{title}</h2>
       {body ? <p className="type-body max-w-[65ch] text-text-2">{body}</p> : null}
       {action ? <div className="mt-3">{action}</div> : null}
+      {moment ? <SoundOffer /> : null}
     </StateColumn>
   );
 }

@@ -26,7 +26,7 @@ import {
 
 const EVENTS = [
   { key: "sent", label: "After sending" },
-  { key: "archived", label: "After archiving" },
+  { key: "archived", label: "After finishing or archiving" },
   { key: "snoozed", label: "After snoozing" },
 ] as const satisfies readonly { key: keyof ChimeSettings; label: string }[];
 
@@ -113,7 +113,7 @@ export function SoundSection() {
       <ToggleSetting
         id="sound-enabled"
         label="Play a soft sound when I finish something"
-        description="When you send, archive or snooze, and when nothing is left. Silent while mxr is in the background."
+        description="When you finish a to-do, send, archive or snooze, and when nothing is left. Silent while mxr is in the background."
         checked={config.enabled}
         onChange={(enabled) => {
           update({ enabled });

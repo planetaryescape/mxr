@@ -49,6 +49,7 @@ When you edit `.github/workflows/`, run the workflow contract tests before pushi
 
 ```bash
 bash scripts/ci_workflow_test.sh
+bash scripts/retry_unassigned_jobs_test.sh
 bash scripts/release_workflow_test.sh
 ```
 

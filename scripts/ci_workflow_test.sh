@@ -48,6 +48,24 @@ if ! grep -Fq 'bash scripts/ci_workflow_test.sh' <<<"$release_gates_block"; then
   echo "Release Gate Scripts must run the workflow regression test." >&2
   exit 1
 fi
+if ! grep -Fq 'bash scripts/retry_unassigned_jobs_test.sh' <<<"$release_gates_block"; then
+  echo "Release Gate Scripts must run the unassigned-job retry regression test." >&2
+  exit 1
+fi
+
+retry_workflow=".github/workflows/retry-unassigned-jobs.yml"
+if ! grep -Fq 'bash scripts/retry_unassigned_jobs.sh' "$retry_workflow"; then
+  echo "Retry Unassigned Jobs must execute the tested retry script." >&2
+  exit 1
+fi
+if ! grep -Fq 'contents: read' "$retry_workflow"; then
+  echo "Retry Unassigned Jobs must grant contents: read so the retry script can be checked out." >&2
+  exit 1
+fi
+if grep -Fq 'gh api -X POST' "$retry_workflow"; then
+  echo "Retry Unassigned Jobs must not keep an inline job re-run API call." >&2
+  exit 1
+fi
 
 sdk_conformance_block="$(sed -n '/^  sdk-conformance:/,/^  raycast:/p' "$workflow")"
 if ! grep -Fq 'bash scripts/check-sdk-conformance.sh' <<<"$sdk_conformance_block"; then

@@ -61,7 +61,6 @@
   "clients/web/src/features/thread/ThreadReader.tsx": 1,
   "clients/web/src/features/todo/TodoCorrectionDialog.tsx": 1,
   "clients/web/src/features/todo/TodoDialogs.tsx": 1,
-  "clients/web/src/features/todo/TodoRow.tsx": 1,
   "clients/web/src/features/updates/UpdateLineRow.tsx": 4,
   "clients/web/src/features/updates/UpdatesDialogs.tsx": 1,
   "clients/web/src/lib/keys/composition.ts": 1,

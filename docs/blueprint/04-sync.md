@@ -315,6 +315,9 @@ Archive finds the Inbox by its role. Gmail and IMAP call it `INBOX`, but a JMAP
 mailbox id can be any string. The JMAP adapter changes the system names to the
 ids of the server. JMAP keeps every email in at least one mailbox, so an email
 that only leaves the Inbox goes to the Archive mailbox.
+An email that only comes back to the Inbox leaves the Archive mailbox. Undo
+names the Archive mailbox too when the email was there before the change, and
+the email then stays in both.
 
 ## Bulk changes and undo use the same groups
 
@@ -326,8 +329,11 @@ call for both.
 - Each message has its own outcome, and only a message that the provider
   accepted changes on this computer.
 - When the outcome of a message is unknown, mxr does not send it again on its
-  own. Undo tells you how many messages it restored and how many it did not. When
-  you run the same undo again, it tries only the rest.
+  own. One answer that takes more than 60 seconds makes the whole group
+  unknown. The messages stay here as they were until the next sync shows the
+  state of the server. The same change can be made again, and Undo reverses it
+  if the server made it. Undo tells you how many messages it restored and how
+  many it did not. When you run the same undo again, it tries only the rest.
 - A provider without a grouped call gets one call for each message.
 
 For folder-backed providers, archive/restore style mutations should reconcile through provider sync instead of optimistic local label edits. That keeps store/search aligned with provider truth even when a move materializes as delete+create. A mode change on these accounts marks the messages Done at once and moves them when the queue reaches the server.

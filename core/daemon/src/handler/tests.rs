@@ -800,6 +800,7 @@ mod folder_queue;
 mod forwarding;
 mod freshness;
 mod html_drafts;
+mod jmap_archive;
 mod legacy_transport;
 mod llm_routes;
 mod messages;

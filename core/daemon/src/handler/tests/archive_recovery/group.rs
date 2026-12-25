@@ -131,6 +131,35 @@ async fn archive_group_that_loses_its_answer_stays_unknown_and_is_never_sent_aga
 }
 
 #[tokio::test]
+async fn messages_with_an_unclear_archive_can_be_archived_again() {
+    let (state, provider, operation) = fixture_of(4).await;
+    provider.group_label_changes(4);
+    provider.fail_mutations_after_accepting(true);
+    submit(&state, &operation).await.unwrap();
+    wait(&state, &operation).await;
+    provider.fail_mutations_after_accepting(false);
+
+    let identity = ArchiveIdentityData {
+        operation_id: uuid::Uuid::now_v7().to_string(),
+        ..operation.identity.clone()
+    };
+    let ResponseData::ArchiveOperation { operation: again } =
+        super::super::super::archive_recovery::preview(&state, &identity, &mutation(&operation))
+            .await
+            .unwrap()
+    else {
+        panic!("preview");
+    };
+    submit(&state, &again).await.unwrap();
+
+    let outcome = wait(&state, &again).await;
+    assert_eq!(states(&outcome), vec![ItemState::Completed; 4]);
+    for item in &outcome.items {
+        assert!(!in_inbox(&state, &item.message_id).await);
+    }
+}
+
+#[tokio::test]
 async fn archive_group_leaves_out_a_message_that_left_the_inbox_after_the_review() {
     let (state, provider, operation) = fixture_of(4).await;
     provider.group_label_changes(4);

@@ -2662,6 +2662,21 @@ pub(crate) fn inbox_provider_id(labels: &[mxr_core::types::Label]) -> String {
         .map_or_else(|| "INBOX".to_string(), |label| label.provider_id.clone())
 }
 
+/// The Archive mailbox of a server that keeps archived mail in one, for a
+/// message that `prior` says was already there.
+///
+/// A message that only comes back to the Inbox leaves Archive on JMAP. Undo
+/// names Archive as well when the message was in both, and so keeps it there.
+pub(crate) fn archive_held_before<'a>(
+    labels: &'a [mxr_core::types::Label],
+    prior: &[String],
+) -> Option<&'a mxr_core::types::Label> {
+    labels
+        .iter()
+        .find(|label| label.role == Some(mxr_core::types::Role::Archive))
+        .filter(|label| prior.contains(&label.provider_id))
+}
+
 fn is_flag_only_label_ref(reference: &str) -> bool {
     matches!(
         reference.to_ascii_uppercase().as_str(),

@@ -326,6 +326,20 @@ async fn a_group_that_loses_its_answer_is_not_sent_again_and_can_still_be_revers
 }
 
 #[tokio::test]
+async fn a_group_that_lost_its_answer_can_be_asked_for_again() {
+    let (fx, ids) = fixture(60).await;
+    fx.fake.fail_mutations_after_accepting(true);
+    run_job(&fx, trash(&ids)).await;
+    assert_eq!(count_with(&fx, &ids, "INBOX").await, 60);
+
+    fx.fake.fail_mutations_after_accepting(false);
+    let again = run_job(&fx, trash(&ids)).await;
+
+    assert_eq!(again.status, JobStatusData::Succeeded);
+    assert_eq!(count_with(&fx, &ids, "TRASH").await, 60);
+}
+
+#[tokio::test]
 async fn an_undo_that_loses_its_answer_says_so_and_waits_to_be_asked_again() {
     let (fx, ids) = fixture(60).await;
     let job = run_job(&fx, trash(&ids)).await;

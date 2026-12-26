@@ -20,7 +20,7 @@ export interface NotNowPicker {
 }
 
 export async function replyLaterNow(messageId: string): Promise<void> {
-  const claim = claimUndo();
+  const claim = claimUndo({ about: null });
   try {
     await setReplyLater(messageId, true);
   } catch (error) {

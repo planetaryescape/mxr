@@ -341,13 +341,15 @@ export function ThreadReader({
   ) => {
     if (archivePending.current) return;
     archivePending.current = true;
+    const wasListed = nav?.isListed?.(data.thread.id) ?? true;
     const release = nav?.expectRemoval?.(data.thread.id, direction);
     void run()
       .then((outcome) => {
         const changed = outcome.ok || (outcome.response?.result?.succeeded ?? 0) > 0;
         release?.(changed);
         const remainsInList = nav?.isListed?.(data.thread.id) ?? true;
-        if (outcome.ok && remainsInList && routeStillShows(data.thread.id)) leave(direction);
+        if (outcome.ok && (remainsInList || !wasListed) && routeStillShows(data.thread.id))
+          leave(direction);
       })
       .finally(() => {
         archivePending.current = false;

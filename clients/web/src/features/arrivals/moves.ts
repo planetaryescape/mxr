@@ -82,7 +82,9 @@ export async function performMove(
   options: { askInToast?: boolean } = {},
 ): Promise<MoveOutcome | null> {
   if (refuseWhileDaemonDown("move it")) return null;
-  const claim = claimUndo();
+  const claim = claimUndo({
+    about: request.sender ? undefined : { messageIds: [request.messageId] },
+  });
   try {
     const outcome = await moveMessage(request);
     const shown = options.askInToast === false ? { ...outcome, ask_sender: null } : outcome;

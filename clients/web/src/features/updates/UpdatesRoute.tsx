@@ -187,10 +187,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   );
   const current = rows[index]?.line;
   const lineIds = useMemo(() => rows.map((row) => row.line.id), [rows]);
+  const openEmailStays = Boolean(params.threadId && nav?.isHeld?.(params.threadId));
   useAdvanceOnRemoval({
     ids: lineIds,
     selectedId: cursorId,
-    onAdvance: (next) => setCursorId(next),
+    onAdvance: (next) => setCursorId(openEmailStays ? null : next),
     onEmpty: () => setCursorId(null),
   });
   const folded = useCallback(

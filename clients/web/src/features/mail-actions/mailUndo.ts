@@ -7,6 +7,7 @@ import { undoMutation, unsnoozeMessage } from "@/features/mailbox/api";
 import type { MutationResponse } from "@/features/mailbox/types";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
+import { beginOwnChange, type ChangeScope } from "@/state/ownChangeStore";
 import { useUndo } from "@/state/undoStore";
 import { doneTitle, verb } from "./actionPastTense";
 import { ProgressBar } from "./bulkProgress";
@@ -100,12 +101,17 @@ export interface UndoClaim {
   settle: (undo: (() => Promise<boolean>) | null) => void;
 }
 
-export function claimUndo({ touchesMail = true } = {}): UndoClaim {
+export function claimUndo({
+  touchesMail = true,
+  about,
+}: { touchesMail?: boolean; about?: ChangeScope | null } = {}): UndoClaim {
+  const change = touchesMail && about !== null ? beginOwnChange(about) : null;
   let settle!: UndoClaim["settle"];
   const settled = new Promise<(() => Promise<boolean>) | null>((resolve) => {
     settle = resolve;
   });
   const run = async () => {
+    change?.forget();
     useUndo.getState().retireUndo(run);
     undoAsked.get(run)?.();
     const announced = announcedToasts.get(run);
@@ -119,6 +125,7 @@ export function claimUndo({ touchesMail = true } = {}): UndoClaim {
   return {
     run,
     settle: (undo) => {
+      change?.end();
       const unanswered = pendingToasts.get(run);
       if (unanswered) toast.dismiss(unanswered);
       pendingToasts.delete(run);

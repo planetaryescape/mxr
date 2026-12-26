@@ -120,6 +120,7 @@ function LensView({ lens }: { lens: MailLens }) {
     <ListWithReader
       basePath={lens.path}
       title={lens.label}
+      keepOpened={lens.section === "saved"}
       meta={counts ? countLine(groups, mailbox.hasNextPage, listMode, counts.total ?? 0) : null}
       groups={groups}
       scopeKey={`${lens.key}|${account ?? "all"}|${listMode}`}

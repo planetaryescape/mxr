@@ -19,6 +19,7 @@ import { NextPlace } from "@/features/modes/NextPlace";
 import { useModeDone } from "@/features/modes/modeDone";
 import { PlaceLayout } from "@/features/places/PlaceLayout";
 import { useRowSwipe, SwipeLayer, type SwipeLayerHandle } from "@/features/swipe/RowSwipe";
+import { useReaderNav } from "@/features/mailbox/readerNav";
 import { useAdvanceOnRemoval } from "@/hooks/useAdvanceOnRemoval";
 import { useDelayedPending } from "@/hooks/useDelayedPending";
 import { pickSearch, useSearchParam } from "@/hooks/useSearchParam";
@@ -309,10 +310,12 @@ function Bands({
   );
   const current: EditionEntry | undefined = entries[index];
   const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);
+  const nav = useReaderNav();
+  const openEmailStays = Boolean(params.threadId && nav?.isHeld?.(params.threadId));
   useAdvanceOnRemoval({
     ids: entryKeys,
     selectedId: cursorKey,
-    onAdvance: (next) => setCursorKey(next),
+    onAdvance: (next) => setCursorKey(openEmailStays ? null : next),
     onEmpty: () => setCursorKey(null),
   });
   const listRef = useRef<HTMLDivElement>(null);

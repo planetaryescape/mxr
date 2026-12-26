@@ -98,7 +98,9 @@ async function carryOut(
     .getState()
     .add({ id: opId, action, messageIds: new Set(ids), payload: options.payload });
   if (isDestructive(action)) useSelection.getState().clear();
-  const claim = options.silent ? null : claimUndo();
+  const claim = options.silent
+    ? null
+    : claimUndo({ about: LEAVES_A_LIST.has(action) ? { messageIds: ids } : null });
   const progress =
     claim && ids.length >= JOB_THRESHOLD
       ? startBulkProgress(
@@ -172,6 +174,8 @@ const DESTRUCTIVE = new Set<MailAction>([
   "label-remove",
   "snooze",
 ]);
+
+const LEAVES_A_LIST = new Set<MailAction>([...DESTRUCTIVE, "labels"]);
 
 export function isDestructive(action: MailAction): boolean {
   return DESTRUCTIVE.has(action);

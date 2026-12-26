@@ -59,7 +59,8 @@ unsubscribe, needs one request per list. Unsubscribe from each list by its
 message id: `mxr unsubscribe MESSAGE_ID --dry-run`, then `--yes`.
 
 `--search` narrows an address, and it cannot be combined with `--purge`, which
-acts on the sender's whole footprint.
+acts on all the sender's newsletters. Other mail from that address, such as a
+letting agent's reply, stays where it is.
 
 The dry run shows the request before anything is sent:
 

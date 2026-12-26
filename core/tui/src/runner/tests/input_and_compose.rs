@@ -237,36 +237,31 @@ fn desk_with(rows: Vec<mxr_sdk::types::DeskRowData>) -> crate::app::DeskPageStat
 }
 
 #[test]
-fn unsubscribe_opens_confirm_modal_and_scopes_archive_to_sender_and_account() {
+fn unsubscribe_opens_confirm_modal_and_scopes_archive_to_the_newsletters_of_sender_and_account() {
     let mut app = App::new();
     let account_id = AccountId::new();
-    let other_account_id = AccountId::new();
-    let target = make_unsubscribe_envelope(
-        account_id.clone(),
-        "news@example.com",
-        UnsubscribeMethod::HttpLink {
-            url: "https://example.com/unsub".into(),
-        },
-    );
-    let same_sender_same_account = make_unsubscribe_envelope(
+    let link = || UnsubscribeMethod::HttpLink {
+        url: "https://example.com/unsub".into(),
+    };
+    let target = make_unsubscribe_envelope(account_id.clone(), "news@example.com", link());
+    let another_issue = make_unsubscribe_envelope(account_id.clone(), "news@example.com", link());
+    let personal_email = make_unsubscribe_envelope(
         account_id.clone(),
         "news@example.com",
         UnsubscribeMethod::None,
     );
-    let same_sender_other_account = make_unsubscribe_envelope(
-        other_account_id,
-        "news@example.com",
-        UnsubscribeMethod::None,
-    );
-    let different_sender_same_account =
-        make_unsubscribe_envelope(account_id, "other@example.com", UnsubscribeMethod::None);
+    let issue_in_other_account =
+        make_unsubscribe_envelope(AccountId::new(), "news@example.com", link());
+    let issue_from_other_sender =
+        make_unsubscribe_envelope(account_id, "other@example.com", link());
 
     app.mailbox.envelopes = vec![target.clone()];
     app.mailbox.all_envelopes = vec![
         target.clone(),
-        same_sender_same_account.clone(),
-        same_sender_other_account,
-        different_sender_same_account,
+        another_issue.clone(),
+        personal_email,
+        issue_in_other_account,
+        issue_from_other_sender,
     ];
 
     app.apply(Action::Unsubscribe);
@@ -278,11 +273,10 @@ fn unsubscribe_opens_confirm_modal_and_scopes_archive_to_sender_and_account() {
         .expect("unsubscribe modal should open");
     assert_eq!(pending.sender_email, "news@example.com");
     assert_eq!(pending.method_label, "browser link");
-    assert_eq!(pending.archive_message_ids.len(), 2);
-    assert!(pending.archive_message_ids.contains(&target.id));
-    assert!(pending
-        .archive_message_ids
-        .contains(&same_sender_same_account.id));
+    assert_eq!(
+        pending.archive_message_ids,
+        vec![target.id, another_issue.id]
+    );
 }
 
 fn requested(app: &App) -> Vec<Command> {

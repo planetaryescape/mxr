@@ -4393,6 +4393,10 @@ struct SenderFootprintSelection {
     envelopes: Vec<Envelope>,
 }
 
+fn is_from_a_list(envelope: &Envelope) -> bool {
+    !matches!(envelope.unsubscribe, UnsubscribeMethod::None)
+}
+
 async fn select_sender_footprint(
     state: &AppState,
     address: &str,
@@ -4435,6 +4439,9 @@ async fn select_sender_footprint(
             Some(next) if next > offset => offset = next,
             _ => break,
         }
+    }
+    if envelopes.iter().any(is_from_a_list) {
+        envelopes.retain(is_from_a_list);
     }
     Ok(SenderFootprintSelection {
         address,

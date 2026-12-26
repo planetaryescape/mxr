@@ -17,7 +17,7 @@ Options:
 
 
       --search <SEARCH>
-          Scope an address's unsubscribe to matching mail. Not with --purge, which acts on the whole sender footprint
+          Scope an address's unsubscribe to matching mail. Not with --purge, which acts on all the sender's newsletters
 
       --account <ACCOUNT>
 
@@ -26,10 +26,10 @@ Options:
 
 
       --purge
-          Unsubscribe, then mark read and archive the sender's whole footprint
+          Unsubscribe, then mark read and archive the sender's newsletters. Other mail from the address stays
 
       --archive-on-no-method
-          With --purge, archive the footprint even if no List-Unsubscribe method exists
+          With --purge, archive all the sender's mail if there is no way to unsubscribe
 
       --keep-mail
           With --purge, unsubscribe using the previewed method and keep existing mail

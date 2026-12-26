@@ -173,17 +173,36 @@ export function localComposeIssues(draft: ComposeDraftState): ComposeIssue[] {
 }
 
 export function splitAddresses(value: string): string[] {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
+  const entries: string[] = [];
+  let start = 0;
+  let quoted = false;
+  let comments = 0;
+  for (let at = 0; at < value.length; at += 1) {
+    const char = value[at];
+    if (char === "\\") at += 1;
+    else if (char === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (char === "(") comments += 1;
+    else if (char === ")") comments -= 1;
+    else if (char === "," && comments === 0) {
+      entries.push(value.slice(start, at));
+      start = at + 1;
+    }
+  }
+  const whole = quoted || comments !== 0 ? value.split(",") : [...entries, value.slice(start)];
+  return whole.map((entry) => entry.trim()).filter(Boolean);
+}
+
+export function plainName(name: string): string {
+  const quoted = name.trim().match(/^"(.*)"$/);
+  return quoted ? (quoted[1] ?? "").replace(/\\(.)/g, "$1") : name.trim();
 }
 
 export function addressList(value: string): { name: string | null; email: string }[] {
   return splitAddresses(value).map((entry) => {
     const match = entry.match(/^(.*?)\s*<([^>]+)>$/);
     if (!match) return { name: null, email: entry };
-    const name = match[1]?.trim() ?? "";
+    const name = plainName(match[1] ?? "");
     return { name: name || null, email: (match[2] ?? "").trim() };
   });
 }

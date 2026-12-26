@@ -5,6 +5,8 @@ import {
   addressList,
   applyPrefill,
   draftFromSession,
+  localComposeIssues,
+  splitAddresses,
   type ComposeDraftState,
 } from "./composeDraft";
 
@@ -72,5 +74,21 @@ describe("addressList", () => {
       { name: "Pat Lee", email: "pat@example.com" },
       { name: null, email: "sam@example.com" },
     ]);
+  });
+});
+
+describe("a comma inside a quoted name", () => {
+  const value = '"Doe, Jane" <jane@example.com>, sam@example.com';
+
+  test("does not split the address or stop the send", () => {
+    expect(splitAddresses(value)).toEqual(['"Doe, Jane" <jane@example.com>', "sam@example.com"]);
+    expect(addressList(value)[0]).toEqual({ name: "Doe, Jane", email: "jane@example.com" });
+    const base = draft("Hello");
+    const letter = { ...base, frontmatter: { ...base.frontmatter, to: value } };
+    expect(localComposeIssues(letter)).toEqual([]);
+  });
+
+  test("a quote that is never closed does not hide the next address", () => {
+    expect(splitAddresses('"Doe, sam@example.com')).toEqual(['"Doe', "sam@example.com"]);
   });
 });

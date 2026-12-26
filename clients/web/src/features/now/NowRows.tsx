@@ -49,6 +49,7 @@ function NowRow({
   trail,
   time,
   verbs,
+  verbsKeepPlace,
   unread,
 }: {
   item: NowItem;
@@ -61,6 +62,7 @@ function NowRow({
   trail?: ReactNode;
   time?: ReactNode;
   verbs?: ReactNode;
+  verbsKeepPlace?: boolean;
   unread?: boolean;
 }) {
   const mark = useRowAccountMark(nowRowAccount(item));
@@ -83,6 +85,7 @@ function NowRow({
       trail={trail}
       time={time}
       verbs={verbs}
+      verbsKeepPlace={verbsKeepPlace}
       wrap
       onClick={() => state.onSelect(item, "pointer")}
       renderMain={(content, className) => (
@@ -224,6 +227,7 @@ export const TodoRow = memo(function TodoRow({
           {dueText}
         </span>
       }
+      verbsKeepPlace
       verbs={
         <RowVerb
           keys={shownShortcut("now.done")}
@@ -328,6 +332,7 @@ export const ReadingRow = memo(function ReadingRow({
       primary={pick.subject}
       secondary={from}
       trail={<ModeMarks modes={marksOf(modes, "reading")} />}
+      verbsKeepPlace
       verbs={
         <RowVerb
           keys={shownShortcut("now.done")}

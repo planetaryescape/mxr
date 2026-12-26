@@ -216,7 +216,7 @@ export const MessageCard = forwardRef<HTMLElement, MessageCardProps>(function Me
             <div className="mb-2 text-xs font-semibold text-muted-foreground">
               {plural(attachments.length, "attachment")}
             </div>
-            <div className="grid gap-2 @2xl:grid-cols-2">
+            <div className={cn("grid gap-2", attachments.length > 1 && "@2xl:grid-cols-2")}>
               {attachments.map((attachment) => (
                 <AttachmentActions
                   key={attachment.id ?? attachment.filename}

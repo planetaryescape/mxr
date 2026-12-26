@@ -53,3 +53,12 @@ test("a short window puts the toast at the top when the bottom has no free place
     "top-right",
   );
 });
+
+test("a toast on a phone stands above the tip instead of half over it", () => {
+  const phone = { left: 0, width: 390, height: 844, top: 60, bottom: 72 };
+  const tip = { left: 20, right: 370, top: 721, bottom: 791 };
+  expect(toastSpot("bottom-left", { row: null, controls: null, tip }, phone)).toEqual({
+    corner: "bottom-left",
+    lift: 135,
+  });
+});

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { fetchWrapped, type AnalyticsRange, type WrappedSummary } from "./api";
-import { fileType } from "./fileType";
+import { fileType } from "@/lib/fileType";
 import {
   BarList,
   Figure,

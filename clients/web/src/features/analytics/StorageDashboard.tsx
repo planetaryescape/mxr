@@ -8,7 +8,7 @@ import {
   type AnalyticsRange,
   type StorageGroupBy,
 } from "./api";
-import { fileType } from "./fileType";
+import { fileType } from "@/lib/fileType";
 import { BarList, Segmented, searchValue, useDrillToSearch } from "./analyticsParts";
 import { PageSection } from "@/components/Page";
 import {

@@ -54,6 +54,8 @@ import {
   cutLabel,
   cutLine,
   digestRows,
+  firstStaying,
+  selectableIds,
   openableLink,
   routineLine,
   SECTION_TITLE,
@@ -193,7 +195,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
       : undefined,
   );
   const current = rows[index]?.line;
-  const lineIds = useMemo(() => rows.map((row) => row.line.id), [rows]);
+  const lineIds = useMemo(() => selectableIds(rows, leaving), [leaving, rows]);
   const openEmailStays = Boolean(params.threadId && nav?.isHeld?.(params.threadId));
   useAdvanceOnRemoval({
     ids: lineIds,
@@ -397,7 +399,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
           setLetGoOpen(true);
         }
       : undefined,
-    letGoSource: () => current && letGoLine(current),
+    letGoSource: () => {
+      const { leaving: going, hidden: gone } = useUpdatesHidden.getState();
+      const line = firstStaying(rows, index, (id) => going.has(id) || gone.has(id));
+      if (line) letGoLine(line);
+    },
     needsMe: () => current && !current.in_todo && needs(current),
     tune: () => {
       if (answerPendingSenderAsk()) return;

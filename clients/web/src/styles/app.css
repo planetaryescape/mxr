@@ -768,9 +768,16 @@ section:has(
 
 :root [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
   font-family: var(--font-sans);
-  /* A short drop-in and fade: sonner's own times, on the motion tokens. */
+  /* A toast fades where it stands. Sliding in would cross the lit row. */
   transition-duration: var(--motion-duration-slow);
   transition-timing-function: var(--motion-ease);
+}
+
+:root [data-sonner-toaster] [data-sonner-toast][data-mounted="false"],
+:root
+  [data-sonner-toaster]
+  [data-sonner-toast][data-removed="true"][data-front="true"][data-swipe-out="false"] {
+  --y: translateY(0);
 }
 
 :root [data-sonner-toast][data-type="success"] [data-icon] {

@@ -143,7 +143,7 @@ export function ComposeActionBar({
               <ChevronDown className="size-3.5" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-64">
+          <DropdownMenuContent align="start" className="w-72">
             <DropdownMenuItem onSelect={() => onSendLater()}>
               <Clock className="size-3.5" />
               Send later…

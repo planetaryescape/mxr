@@ -39,6 +39,12 @@ function litRowBox(): DOMRect | null {
   return document.querySelector<HTMLElement>('[data-lit="true"]')?.getBoundingClientRect() ?? null;
 }
 
+function tipBox(): DOMRect | null {
+  return (
+    document.querySelector<HTMLElement>('[data-testid="hint"]')?.getBoundingClientRect() ?? null
+  );
+}
+
 function mainEdge(): number {
   return document.getElementById("main")?.getBoundingClientRect().left ?? 0;
 }
@@ -105,6 +111,7 @@ function useOneAtATime(preferred: ToastCorner): ToastPlace {
       const keepClear = {
         row: litRowBox(),
         controls: controls?.getBoundingClientRect() ?? null,
+        tip: tipBox(),
       };
       const next = toastSpot(preferred, keepClear, view, spot);
       spot = next;

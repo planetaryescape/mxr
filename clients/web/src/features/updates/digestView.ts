@@ -83,6 +83,23 @@ export function digestRows(
   };
 }
 
+export function selectableIds(
+  rows: readonly DigestRow[],
+  leaving: ReadonlySet<string>,
+): readonly string[] {
+  return rows.flatMap(({ line }) => (leaving.has(line.id) ? [] : [line.id]));
+}
+
+export function firstStaying(
+  rows: readonly DigestRow[],
+  from: number,
+  isGoing: (id: string) => boolean,
+): UpdateLine | undefined {
+  return [...rows.slice(from), ...rows.slice(0, from).toReversed()].find(
+    ({ line }) => !isGoing(line.id),
+  )?.line;
+}
+
 export function routineLine(routine: DigestRows["routine"]): string {
   return `${SECTION_TITLE.routine} · ${plural(routine.sources, "source")}`;
 }

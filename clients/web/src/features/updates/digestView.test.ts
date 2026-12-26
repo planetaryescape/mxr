@@ -3,6 +3,8 @@ import { describe, expect, test } from "vitest";
 import {
   canLetGoSource,
   digestRows,
+  firstStaying,
+  selectableIds,
   letGoDetail,
   letGoQuestion,
   letGoRefusal,
@@ -136,4 +138,17 @@ describe("the question before you let go", () => {
       "Mail that arrived after this digest stays. Undo puts it all back.",
     );
   });
+});
+
+test("a row that is leaving cannot be selected, so a quick second key takes the next one", () => {
+  const { rows } = digestRows(digestFixture(), { routineOpen: true });
+  const [first, ...others] = rows.map((row) => row.line.id);
+  expect(selectableIds(rows, new Set([first!]))).toEqual(others);
+  const last = rows.length - 1;
+  const pick = (from: number, ...going: string[]) =>
+    firstStaying(rows, from, (id) => going.includes(id))?.id;
+  expect(pick(0)).toBe(first);
+  expect(pick(0, first!)).toBe(others[0]);
+  expect(pick(last, others.at(-1)!)).toBe(others.at(-2) ?? first);
+  expect(pick(0, first!, ...others)).toBeUndefined();
 });

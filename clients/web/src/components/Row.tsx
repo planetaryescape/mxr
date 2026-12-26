@@ -167,7 +167,7 @@ export const Row = memo(function Row({
                   over && (lit ? "bg-selection" : "bg-background"),
                   "hidden pointer-fine:group-hover/row:flex group-focus-within/row:flex",
                   lit && "pointer-coarse:flex",
-                  verbsKeepPlace && "max-sm:pointer-coarse:flex",
+                  verbsKeepPlace && "max-sm:pointer-coarse:flex max-sm:pointer-coarse:-ml-2",
                   verbsKeepPlace && !lit && "max-sm:pointer-coarse:invisible",
                   !verbsOnTouch && "pointer-coarse:@max-xl/list:hidden!",
                 )}

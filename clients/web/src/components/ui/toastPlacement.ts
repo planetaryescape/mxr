@@ -41,11 +41,13 @@ const overlaps = (a: Box, b: Box) =>
 
 export function toastSpot(
   preferred: ToastCorner,
-  keepClear: { row: Box | null; controls: Box | null },
+  keepClear: { row: Box | null; controls: Box | null; tip?: Box | null },
   view: Viewport,
   now?: Spot,
 ): Spot {
-  const boxes = [keepClear.row, keepClear.controls].filter((box) => box !== null);
+  const boxes = [keepClear.row, keepClear.controls, keepClear.tip].filter(
+    (box) => box !== null && box !== undefined,
+  );
   const isFree = (spot: Spot) => {
     const box = toastBox(spot, view);
     return box.top >= view.top && !boxes.some((other) => overlaps(box, other));

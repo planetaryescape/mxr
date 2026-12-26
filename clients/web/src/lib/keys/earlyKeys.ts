@@ -83,9 +83,10 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
 
   const followsLostKey = (event: KeyboardEvent) => {
     if (lostAt === null) return false;
+    const typed = belongsToTyping(event);
     const sameBurst = Date.now() - lostAt < TYPING_PAUSE_MS;
-    lostAt = belongsToTyping(event) && sameBurst ? Date.now() : null;
-    return lostAt !== null;
+    lostAt = sameBurst && (typed || event.metaKey || event.ctrlKey) ? Date.now() : null;
+    return typed && lostAt !== null;
   };
 
   const replay = () => {

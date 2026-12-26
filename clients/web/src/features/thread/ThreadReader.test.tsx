@@ -2,12 +2,14 @@
 
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { performMailAction } from "@/features/mail-actions/mailMutations";
+import { useComposeUi } from "@/features/compose/composeUiStore";
 import { MailboxList } from "@/features/mailbox/MailboxList";
+import { ReaderNavContext, type ReaderNav } from "@/features/mailbox/readerNav";
 import type { MutationResponse, ThreadResponse } from "@/features/mailbox/types";
 import { getRegistry, snapshotActionContext } from "@/lib/actions";
 import { installKeyDispatcher } from "@/lib/keys/dispatcher";
@@ -33,6 +35,11 @@ vi.mock("@/features/llm/useLlmStatus", () => ({
 const mailbox = vi.hoisted(() => ({
   fetchThread: vi.fn<(id: string, page?: unknown) => Promise<ThreadResponse>>(),
   markReadMessages: vi.fn<(ids: string[], read: boolean) => Promise<MutationResponse>>(),
+}));
+const archiveMessages = vi.hoisted(() => vi.fn<() => Promise<MutationResponse>>());
+vi.mock("@/features/mail-actions/archiveRecovery", () => ({
+  archiveMessagesRecoverably: archiveMessages,
+  retainedArchive: () => undefined,
 }));
 vi.mock("@/features/mailbox/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/mailbox/api")>()),
@@ -351,4 +358,84 @@ describe("ThreadReader auto-read", () => {
       }
     },
   );
+});
+
+describe("Archive in the reader", () => {
+  const data: ThreadResponse = {
+    ...thread,
+    thread: { ...thread.thread, message_count: 1, message_ids: ["m1"] },
+    messages: [row("m1")],
+  };
+  const done: MutationResponse = {
+    ok: true,
+    result: { requested: 1, succeeded: 1, skipped: 0, failed: 0 },
+  };
+
+  function ListedReader({ nav }: { nav: ReaderNav }) {
+    const [client] = useState(createQueryClient);
+    return (
+      <QueryClientProvider client={client}>
+        <TooltipProvider>
+          <ReaderNavContext.Provider value={nav}>
+            <ThreadReader data={data} />
+          </ReaderNavContext.Provider>
+        </TooltipProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  async function archive(beforeAnswer: () => void) {
+    let answer: (() => void) | undefined;
+    archiveMessages.mockReset().mockReturnValue(
+      new Promise((resolve) => {
+        answer = () => resolve(done);
+      }),
+    );
+    const open = vi.fn<ReaderNav["open"]>();
+    const nav: ReaderNav = {
+      threadIds: () => ["thread-1", "thread-2"],
+      open,
+      close: vi.fn<ReaderNav["close"]>(),
+      isListed: () => true,
+    };
+    const uninstall = installKeyDispatcher(window, {
+      registry: getRegistry(),
+      context: snapshotActionContext,
+      mac: false,
+    });
+    try {
+      act(() => useMailboxPane.getState().setActivePane("reader"));
+      render(<ListedReader nav={nav} />);
+      fireEvent.keyDown(document.body, { key: "e" });
+      beforeAnswer();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      const early = open.mock.calls.length;
+      await act(async () => answer?.());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      return { early, moves: open.mock.calls };
+    } finally {
+      uninstall();
+    }
+  }
+
+  afterEach(() => act(() => useComposeUi.setState({ intent: null })));
+
+  test("opens the next email before mxr answers", async () => {
+    const { early, moves } = await archive(() => undefined);
+    expect(early).toBe(1);
+    expect(moves[0]?.[0]).toBe("thread-2");
+  });
+
+  test("stays while a letter is open in it, also after mxr answers", async () => {
+    const { moves } = await archive(() =>
+      act(() =>
+        useComposeUi.setState({
+          intent: { key: "reply", title: "Reply", kind: "reply", messageId: "m1" },
+          surface: "inline",
+        }),
+      ),
+    );
+    expect(archiveMessages).toHaveBeenCalledOnce();
+    expect(moves).toEqual([]);
+  });
 });

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock } from "lucide-react";
 import { toast } from "sonner";
@@ -26,6 +26,8 @@ function recipients(send: ScheduledSend): string {
   return all.map((address) => address.name || address.email).join(", ");
 }
 
+const sendKey = (send: ScheduledSend) => `${send.draft_id}@${send.send_at}`;
+
 function isMissingEndpoint(error: Error): boolean {
   return "status" in error && (error.status === 404 || error.status === 405);
 }
@@ -42,6 +44,7 @@ export function useScheduledSends() {
 export function ScheduledSends() {
   const qc = useQueryClient();
   const sends = useScheduledSends();
+  const [stopped, setStopped] = useState<ReadonlySet<string>>(new Set());
   const cancel = useMutation({
     mutationFn: (send: ScheduledSend) => {
       stopSendHere(send.draft_id);
@@ -111,13 +114,17 @@ export function ScheduledSends() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={cancel.isPending}
+                disabled={cancel.isPending || stopped.has(sendKey(send))}
                 onClick={() => {
                   const waiting = useWaitingSends
                     .getState()
                     .waiting.find((here) => here.draftId === send.draft_id);
-                  if (waiting) waiting.onUndo();
-                  else cancel.mutate(send);
+                  if (!waiting) {
+                    cancel.mutate(send);
+                    return;
+                  }
+                  setStopped((keys) => new Set(keys).add(sendKey(send)));
+                  waiting.onUndo();
                 }}
               >
                 Cancel send

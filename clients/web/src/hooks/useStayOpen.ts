@@ -3,6 +3,7 @@ import { useMemo, useRef } from "react";
 import { useComposeUi } from "@/features/compose/composeUiStore";
 import {
   projectRows,
+  removesFromLens,
   rowMessageIds,
   usePendingMailOps,
 } from "@/features/mail-actions/pendingMailOps";
@@ -108,7 +109,10 @@ export function useStayInGroups(
       return groups;
     }
     const now = new Map(groups.map((group) => [group.id, group.rows]));
-    const before = new Map(last.map((group) => [group.id, projectRows(group.rows, ops, STAYING)]));
+    const flags = ops.filter((op) => !removesFromLens(op, STAYING));
+    const before = new Map(
+      last.map((group) => [group.id, projectRows(group.rows, flags, STAYING)]),
+    );
     const held = holdPlace(
       groups,
       last,

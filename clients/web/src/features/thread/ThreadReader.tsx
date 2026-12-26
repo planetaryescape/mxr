@@ -50,7 +50,6 @@ import { NO_NEXT, useThreadSiblings } from "./useThreadSiblings";
 import { useThreadSummary } from "./useThreadSummary";
 
 const LANDING_MARGIN_PX = 160;
-const GO_ON_MS = 150;
 
 export function ThreadReader({
   data,
@@ -344,20 +343,21 @@ export function ThreadReader({
     const { id } = data.thread;
     if (archivePending.current === id) return;
     archivePending.current = id;
-    const wasListed = nav?.isListed?.(id) ?? true;
+    const stillListed = () => nav?.isListed?.(id) ?? true;
+    const wasListed = stillListed();
     const release = nav?.expectRemoval?.(id, direction);
     const goOn = window.setTimeout(() => {
-      if (!wasListed || letterIsOpen() || !routeStillShows(id)) return;
+      if (!wasListed || !stillListed() || letterIsOpen() || !routeStillShows(id)) return;
       release?.(true);
       leave(direction);
-    }, GO_ON_MS);
+    });
     void run()
       .then((outcome) => {
         window.clearTimeout(goOn);
         const changed = outcome.ok || (outcome.response?.result?.succeeded ?? 0) > 0;
         release?.(changed);
-        const remainsInList = nav?.isListed?.(id) ?? true;
-        if (outcome.ok && (remainsInList || !wasListed) && routeStillShows(id)) leave(direction);
+        const done = outcome.ok && (stillListed() || !wasListed);
+        if (done && !letterIsOpen() && routeStillShows(id)) leave(direction);
       })
       .finally(() => {
         if (archivePending.current === id) archivePending.current = null;

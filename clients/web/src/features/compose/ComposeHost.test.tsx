@@ -280,6 +280,7 @@ describe("ComposeHost send safety", () => {
       undefined,
       1,
       "draft-1:1",
+      true,
     );
     await waitFor(() => expect(toasts.success).toHaveBeenCalledWith("Message sent"));
     expect(toasts.error).not.toHaveBeenCalled();
@@ -321,6 +322,18 @@ describe("ComposeHost send safety", () => {
     expect(fireEvent.keyDown(subject, { key: "e" })).toBe(false);
     expect(fireEvent.keyDown(subject, { key: "Backspace" })).toBe(false);
     expect(fireEvent.paste(subject)).toBe(false);
+    expect(fireEvent.cut(subject)).toBe(false);
+    expect(fireEvent.drop(subject)).toBe(false);
+    expect(
+      subject.dispatchEvent(
+        new InputEvent("beforeinput", {
+          bubbles: true,
+          cancelable: true,
+          inputType: "historyUndo",
+        }),
+      ),
+    ).toBe(false);
+    expect(fireEvent.click(screen.getByRole("button", { name: "Cc" }))).toBe(false);
     expect(fireEvent.keyDown(subject, { key: "Tab" })).toBe(true);
 
     await act(async () => checked());
@@ -464,6 +477,23 @@ describe("ComposeHost send safety", () => {
     });
     await waitFor(() => expect(toasts.warning).toHaveBeenCalledWith("Not sent", expect.anything()));
     expect(api.sendComposeSession).not.toHaveBeenCalled();
+  });
+
+  test("a stop that lands between the last check and the send says so, and is not undone", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.sendComposeSession.mockRejectedValue(
+      new BridgeRequestError(404, "no send waiting", "send_not_scheduled"),
+    );
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() => expect(toasts.warning).toHaveBeenCalledWith("Not sent", expect.anything()));
+    expect(toasts.error).not.toHaveBeenCalled();
+    expect(toasts.success).not.toHaveBeenCalled();
   });
 
   test("a second press on Undo does not claim the send is under way", async () => {

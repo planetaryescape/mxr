@@ -1,13 +1,7 @@
 import { Tip } from "@/components/Tip";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Maximize2, Minimize2, PictureInPicture2, X } from "lucide-react";
-import {
-  useEffect,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type SyntheticEvent,
-} from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 
 import { PageError } from "@/components/PageParts";
@@ -60,6 +54,7 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
   const inThread = surface === "inline" && inlineAvailable;
   const visibleSurface = inThread ? "inline" : surface === "fullscreen" ? "fullscreen" : "overlay";
 
+  const letterRef = useLockedLetter(controller.sendLocked);
   const controllerRef = useRef(controller);
   controllerRef.current = controller;
   const typed = useTypedWhileOpening((s) => s.typed);
@@ -178,14 +173,6 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     void controller.requestClose().then(focusPaneIfNothingHasIt);
   }
 
-  function keepOutWhileSending(event: SyntheticEvent<HTMLDivElement>) {
-    if (!controller.sendLocked || !(event.target instanceof Node)) return;
-    if (!event.currentTarget.contains(event.target)) return;
-    if (event.nativeEvent instanceof KeyboardEvent && !changesText(event.nativeEvent)) return;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-
   const chrome = (
     <div
       data-compose-surface
@@ -195,8 +182,6 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           ? "rounded-xl bg-background sm:min-h-[320px]"
           : "h-full bg-ink-overlay shadow-2xl sm:rounded-2xl",
       )}
-      onKeyDownCapture={keepOutWhileSending}
-      onPasteCapture={keepOutWhileSending}
       onKeyDown={(event) => {
         if (isComposeActionChord(event, "compose.fullscreen")) {
           event.preventDefault();
@@ -244,7 +229,9 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           </Tip>
         </span>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col">{body}</div>
+      <div ref={letterRef} className="flex min-h-0 flex-1 flex-col">
+        {body}
+      </div>
     </div>
   );
 
@@ -301,6 +288,26 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
+}
+
+const CHANGES = ["keydown", "beforeinput", "paste", "cut", "drop", "click"] as const;
+
+function useLockedLetter(locked: boolean) {
+  const letterRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const letter = letterRef.current;
+    if (!locked || !letter) return;
+    const keepOut = (event: Event) => {
+      if (event instanceof KeyboardEvent && !changesText(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const lock = new AbortController();
+    for (const change of CHANGES)
+      letter.addEventListener(change, keepOut, { capture: true, signal: lock.signal });
+    return () => lock.abort();
+  }, [locked]);
+  return letterRef;
 }
 
 function changesText(event: KeyboardEvent): boolean {

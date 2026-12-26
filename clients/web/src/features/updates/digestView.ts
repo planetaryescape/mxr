@@ -144,6 +144,13 @@ export function tuneToast(sourceName: string, setting: UpdateSetting): string {
   return `${sourceName}: ${effect[setting]}.`;
 }
 
+export function letGoTitle(line: UpdateLine, count: number): string {
+  const source = displaySourceName(line.source_name);
+  return count === 1 && line.fact
+    ? `Let go: ${line.fact}, ${source}`
+    : `Let go of ${plural(count, "notice")} from ${source}`;
+}
+
 export interface TrackState {
   steps: string[];
   step: number | null;

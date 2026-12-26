@@ -153,7 +153,15 @@ async function carryOut(
     finishProgress();
     usePendingMailOps.getState().remove(opId);
     const response = failedResponse(error);
-    const undo = claim && response ? keepPartialUndo(response, claim.run) : null;
+    const changed = (response?.result?.succeeded ?? 0) - (response?.result?.unchanged ?? 0);
+    const undo =
+      claim && response
+        ? keepPartialUndo(
+            response,
+            claim.run,
+            successMessage(action, changed, options.payload, options.name),
+          )
+        : null;
     const toastId =
       claim && !(error instanceof ArchiveUnsettledError) ? takeToast(claim) : undefined;
     claim?.settle(undo);

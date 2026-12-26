@@ -28,7 +28,7 @@ import {
   type UpdateSetting,
   type UpdatesLetGo,
 } from "./api";
-import { displaySourceName, tuneToast } from "./digestView";
+import { displaySourceName, letGoTitle, tuneToast } from "./digestView";
 
 interface UpdatesHiddenState {
   leaving: ReadonlySet<string>;
@@ -77,14 +77,16 @@ function errorText(error: unknown): string {
 
 export const LET_GO_ASKS_ABOVE = 20;
 
-export type LetGoSelection = Pick<UpdatesLetGo, "selection_token" | "line">;
+export type LetGoSelection = Pick<UpdatesLetGo, "selection_token" | "line" | "message_count">;
 type Selected = LetGoSelection | (() => Promise<LetGoSelection | null>);
 
+const NOTHING_TO_LET_GO = "Nothing to let go of.";
 const inFlightLetGo = new Set<string>();
 
 export async function letGo(
   { selection, ...input }: Omit<LetGoInput, "dryRun" | "selectionToken"> & { selection: Selected },
   lineIds: readonly string[],
+  titleFor?: (count: number) => string,
 ): Promise<UpdatesLetGo | null> {
   if (refuseWhileDaemonDown("let go")) return null;
   const flightKey = `${input.account ?? "all"}:${input.sourceKey ?? "all"}:${input.cut}`;
@@ -96,8 +98,13 @@ export async function letGo(
   try {
     const selected = typeof selection === "function" ? await selection() : selection;
     if (selected === null) return null;
+    if (selected.message_count === 0) {
+      settled = true;
+      toast.info(NOTHING_TO_LET_GO);
+      return null;
+    }
     claimed = claimUndo();
-    announcePending("digest-let-go", selected.line, claimed);
+    announcePending("digest-let-go", titleFor?.(selected.message_count) ?? selected.line, claimed);
     const result = await letGoRequest({
       ...input,
       selectionToken: selected.selection_token,
@@ -111,14 +118,18 @@ export async function letGo(
           return undone;
         }
       : null;
-    if (result.message_count > 0) {
-      const sound = soundFor("digest-let-go");
-      if (sound) playSound(sound);
+    if (result.message_count === 0) {
+      claimed.settle(null);
+      settled = true;
+      toast.info(NOTHING_TO_LET_GO);
+      return result;
     }
+    const sound = soundFor("digest-let-go");
+    if (sound) playSound(sound);
     claimed.settle(
       offerUndo(
         "digest-let-go",
-        result.message_count > 0 ? result.line : "Nothing to let go of.",
+        titleFor?.(result.message_count) ?? result.line,
         `updates-let-go-${mutationId ?? lineIds.join(",")}`,
         reverse,
         claimed.run,
@@ -141,14 +152,18 @@ export async function letGo(
     useUpdatesHidden.getState().show(lineIds);
     return null;
   } finally {
-    inFlightLetGo.delete(flightKey);
     if (settled) await refreshUpdates();
+    inFlightLetGo.delete(flightKey);
     useUpdatesHidden.getState().show(lineIds);
   }
 }
 
 export function letGoSource(line: UpdateLine, cut: string, selection: Selected) {
-  return letGo({ account: line.account_id, cut, sourceKey: line.source_key, selection }, [line.id]);
+  return letGo(
+    { account: line.account_id, cut, sourceKey: line.source_key, selection },
+    [line.id],
+    (count) => letGoTitle(line, count),
+  );
 }
 
 export function letGoSmallSource(line: UpdateLine, cut: string, ask: () => void) {

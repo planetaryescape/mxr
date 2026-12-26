@@ -107,6 +107,7 @@ export function claimUndo({
   touchesMail = true,
   about,
 }: { touchesMail?: boolean; about?: ChangeScope | null } = {}): UndoClaim {
+  const restore = touchesMail ? snapshotLists() : null;
   const change = touchesMail && about !== null ? beginOwnChange(about) : null;
   let settle!: UndoClaim["settle"];
   const settled = new Promise<(() => Promise<boolean>) | null>((resolve) => {
@@ -122,7 +123,7 @@ export function claimUndo({
     return undo ? undo() : false;
   };
   if (change) claimedChanges.set(run, change);
-  if (touchesMail) restores.set(run, snapshotLists());
+  if (restore) restores.set(run, restore);
   forgetUndo();
   useUndo.getState().recordUndo(run);
   return {
@@ -156,10 +157,10 @@ export function successMessage(
   return doneTitle(action, payload, plural(count, "message"));
 }
 
-function alreadyArchived(changed: number, unchanged: number): string {
+function alreadyArchived(changed: number, unchanged: number, name?: string): string {
   return changed > 0
-    ? `Archived ${plural(changed, "message")}. ${unchanged.toLocaleString()} already archived`
-    : `Already archived: ${plural(unchanged, "message")}`;
+    ? `${name ? `Archived: ${name}` : `Archived ${plural(changed, "message")}`}. ${unchanged.toLocaleString()} already archived`
+    : `Already archived: ${name ?? plural(unchanged, "message")}`;
 }
 
 export function announceSuccess(
@@ -174,7 +175,7 @@ export function announceSuccess(
   const unchanged = response.result?.unchanged ?? 0;
   const message =
     unchanged > 0
-      ? alreadyArchived(count - unchanged, unchanged)
+      ? alreadyArchived(count - unchanged, unchanged, name)
       : successMessage(action, count, payload, name);
   const mutationId = response.result?.mutation_id;
   const reverse = daemonReverse(response);
@@ -205,11 +206,13 @@ function daemonReverse(response: MutationResponse): UndoReverse | null {
 export function keepPartialUndo(
   response: MutationResponse,
   claim: () => Promise<boolean>,
+  title: string,
 ): (() => Promise<boolean>) | null {
   const reverse = daemonReverse(response);
   return reverse
     ? registerUndo(reverse, {
         claim,
+        title,
         mutationId: response.result?.mutation_id ?? undefined,
         undoIds: response.result?.undo_ids,
         restoreSnapshot: true,
@@ -228,8 +231,9 @@ interface UndoRegistration {
 
 export function registerUndo(
   reverse: UndoReverse,
-  { claim, mutationId, undoIds = [], toastId, title, restoreSnapshot }: UndoRegistration,
+  { claim, mutationId, undoIds = [], toastId: shownAs, title, restoreSnapshot }: UndoRegistration,
 ): () => Promise<boolean> {
+  const toastId = shownAs ?? (title ? `undo-of-${(pendingSequence += 1)}` : undefined);
   const expiresAt = undoDeadline();
   const restore = claim && restoreSnapshot ? restores.get(claim) : undefined;
   const change = claim && claimedChanges.get(claim);

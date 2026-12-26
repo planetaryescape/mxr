@@ -41,6 +41,7 @@ const toast = vi.hoisted(() => ({
   info: vi.fn<
     (message: string, options?: { action?: { label: string; onClick: () => void } }) => void
   >(),
+  dismiss: vi.fn<() => void>(),
 }));
 vi.mock("sonner", () => ({ toast }));
 

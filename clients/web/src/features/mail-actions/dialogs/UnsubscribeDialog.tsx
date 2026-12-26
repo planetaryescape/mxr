@@ -81,12 +81,15 @@ export function UnsubscribeDialog({
           return;
         }
         const mutationId = outcome.mutation_id;
+        const archived = plural(outcome.archived_count, "message");
         const undo = mutationId
-          ? registerUndo((expiresAt) => performUndo(mutationId, expiresAt), { mutationId })
+          ? registerUndo((expiresAt, toastId) => performUndo(mutationId, expiresAt, toastId), {
+              mutationId,
+              title: `Archived ${archived} from ${sender.name ?? address}`,
+            })
           : null;
         if (!undo) useUndo.getState().recordNoUndo();
         const page = pageToFinish(outcome);
-        const archived = plural(outcome.archived_count, "message");
         toast.success(archivedMessage(archived, page, opened, noMethod), {
           duration: undo ? UNDO_TOAST_DURATION_MS : undefined,
           action: undo ? { label: "Undo archive", onClick: () => void undo() } : undefined,

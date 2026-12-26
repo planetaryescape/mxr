@@ -16,7 +16,6 @@ import { onMailChangedEvent } from "./mailQueryInvalidation";
 import { claimUndo, offerUndo } from "./mailUndo";
 import { projectGroups, usePendingMailOps, type LensIdentity } from "./pendingMailOps";
 
-const UNDO_TOAST = { id: expect.stringMatching(/^undo-/) };
 const shownToastId = () => toast.info.mock.calls.at(-1)?.[1]?.id;
 const undoneToast = (id: string | number | undefined, description: string) => ({
   id,
@@ -312,7 +311,10 @@ describe("performMailAction", () => {
     );
     runLatestUndo();
     await vi.waitFor(() =>
-      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Undone", UNDO_TOAST),
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Undone",
+        expect.objectContaining({ description: "Moved 250 messages to Trash" }),
+      ),
     );
     expect(api.undoMutation.mock.calls.map(([id]) => id)).toEqual(["job-b", "job-a"]);
   });
@@ -648,6 +650,18 @@ describe("undo", () => {
       Array.from({ length: all }, (_, index) => `m-${index}`),
     );
     expect(toast.info).toHaveBeenCalledWith(says, expect.anything());
+  });
+
+  test("a named archive keeps its name when one part was already archived", async () => {
+    api.archiveMessages.mockResolvedValue({
+      ok: true,
+      result: { requested: 2, succeeded: 2, unchanged: 1, skipped: 0, failed: 0 },
+    });
+    await performMailAction("archive", ["m-1", "m-2"], { name: "Pricing copy, Ruth" });
+    expect(toast.info).toHaveBeenCalledWith(
+      "Archived: Pricing copy, Ruth. 1 already archived",
+      expect.anything(),
+    );
   });
 
   test("Undo from the toast reverses the mutation and refreshes search results too", async () => {

@@ -7,6 +7,7 @@ import { mxr } from "@/api/client";
 import { requestCoordinator } from "@/lib/requestCoordinator";
 import {
   discardComposeSession,
+  isSendHeld,
   setComposeAudience,
   type ComposeFrontmatter,
   type ComposeSessionResponse,
@@ -52,7 +53,8 @@ import { useComposeAutosave } from "./session/useComposeAutosave";
 import { useComposeSend, type ComposeSessionOptions } from "./session/useComposeSend";
 import { useDraftAssist } from "./session/useDraftAssist";
 import { useOpenElsewhere } from "./session/useOpenElsewhere";
-import { leavingAs, type Leaving } from "@/state/waitingSendsStore";
+import type { WorkspaceBinding } from "@/lib/workspaceOwner";
+import { leavingAs, notLeaving, type Leaving } from "@/state/waitingSendsStore";
 import { mapModelSpans, NO_SPANS } from "./assist/modelSpans";
 import { useDraftSaveActions } from "./session/useDraftSaveActions";
 import { useSenderAccounts } from "./session/useSenderAccounts";
@@ -99,7 +101,23 @@ export function useComposeSession(
     meta: { keepThroughGaps: true },
   });
 
-  const sayLeaving = useEffectEvent((how: Leaving) => options.onLeaving?.(how));
+  const sayLeaving = useEffectEvent((draftId: string, how: Leaving) =>
+    options.onLeaving?.(draftId, how),
+  );
+  const [checks, setChecks] = useState(0);
+  const openUnlessHeld = useEffectEvent(
+    async (draftId: string, binding: WorkspaceBinding | undefined, isCurrent: () => boolean) => {
+      const held = await isSendHeld(draftId, binding).catch(() => true);
+      if (!isCurrent()) return;
+      if (held) {
+        sayLeaving(draftId, "handed");
+        return;
+      }
+      notLeaving(draftId);
+      const opened = await sessionQuery.refetch();
+      if (!opened.isError) setChecks((count) => count + 1);
+    },
+  );
   const [draft, setDraft] = useState<ComposeDraftState | null>(null);
   const draftRef = useRef<ComposeDraftState | null>(null);
   draftRef.current = draft;
@@ -205,8 +223,15 @@ export function useComposeSession(
     const session = sessionQuery.data?.session;
     if (!session) return;
     const leaving = leavingAs(session.draftId);
-    if (leaving) {
-      sayLeaving(leaving);
+    if (session.draftId && leaving === "handed") {
+      let current = true;
+      void openUnlessHeld(session.draftId, session.binding, () => current);
+      return () => {
+        current = false;
+      };
+    }
+    if (session.draftId && leaving) {
+      sayLeaving(session.draftId, leaving);
       return;
     }
     const baseDraft = withUnfinished(draftFromSession(session));
@@ -227,6 +252,7 @@ export function useComposeSession(
     rememberActiveDraft(intent.key, next);
   }, [
     intent,
+    checks,
     sessionQuery.data?.session,
     sessionQuery.data?.retainedSnapshot,
     sessionQuery.data?.preservedRecoveryPath,

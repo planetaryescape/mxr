@@ -1,6 +1,6 @@
 import type { Action } from "@/lib/actions/types";
 
-import { keyInit, pressAgain } from "./earlyKeys";
+import { keyInit, pressAgain, type LostLetter } from "./earlyKeys";
 
 export const HOLD_REPLY_MS = 5000;
 const CHECK_MS = 16;
@@ -17,7 +17,7 @@ export interface OpeningEmail {
   onStopped: (key: string) => void;
   onNoEmail: (key: string) => void;
   startedNone: (action: Action) => boolean;
-  onLetterLost: (heard: () => void) => () => void;
+  onLetterLost: (heard: (lost: LostLetter) => void) => () => void;
 }
 
 export type Erase = "word" | "line";

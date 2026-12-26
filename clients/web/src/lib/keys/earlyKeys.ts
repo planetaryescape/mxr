@@ -50,7 +50,12 @@ export function mayRunLate(action: Pick<Action, "id" | "group">): boolean {
   );
 }
 
-export type ListKey = "moves" | "opens" | "replies";
+export type ListKey = "moves" | "opens" | "replies" | "undoes";
+
+export interface LostLetter {
+  typed?: boolean;
+  mayUndo?: boolean;
+}
 
 export interface EarlyKeys {
   ready: () => boolean;
@@ -77,7 +82,7 @@ interface KeptKey {
 export interface EarlyKeyKeeper {
   keep: (event: KeyboardEvent, token: string) => void;
   drop: () => void;
-  lose: (typing?: boolean) => void;
+  lose: (lost?: LostLetter) => void;
   isReplaying: () => boolean;
   followsLostKey: (event: KeyboardEvent, listKey: () => ListKey | null) => boolean;
 }
@@ -89,6 +94,7 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
 
   let lostAt: number | null = null;
   let words = false;
+  let undoable = false;
   let lastKey = "";
   let replyLater: ReturnType<typeof setTimeout> | undefined;
 
@@ -98,11 +104,12 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
     lostAt = null;
   };
 
-  const lose = (typing = true) => {
+  const lose = ({ typed = true, mayUndo = false }: LostLetter = {}) => {
     clearTimeout(replyLater);
     kept = [];
     lostAt = Date.now();
-    words = typing;
+    words = typed;
+    undoable = mayUndo;
     lastKey = "";
   };
 
@@ -117,6 +124,11 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
     lastKey = event.key;
     if (!typed) return false;
     const kind = listKey();
+    if (kind === "undoes") {
+      const undoes = undoable && (!words || event.metaKey || event.ctrlKey);
+      words ||= !undoes;
+      return !undoes;
+    }
     if (kind === "replies" && !words) {
       const init = keyInit(event);
       replyLater = setTimeout(() => {

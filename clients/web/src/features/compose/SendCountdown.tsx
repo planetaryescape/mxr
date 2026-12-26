@@ -9,6 +9,8 @@ const OUTCOME_WORDS = {
   stopped: "Stopped. In Drafts",
 } satisfies Record<SendOutcome, string>;
 
+const STILL_SENDING = "This message is still sending. Undo the send to change it.";
+
 let lastId = 0;
 
 function useSecondsLeft(deadline: number): number {
@@ -42,11 +44,13 @@ function SendCountdownBar({ seconds }: { seconds: number }) {
 }
 
 function WaitingRow({ send, takesU }: { send: WaitingSend; takesU: boolean }) {
+  const askedFor = useWaitingSends((s) => s.askedFor === send.draftId);
   return (
     <li className="flex items-center gap-2">
       <span className="min-w-0 flex-1">
         <span className="block truncate">{send.label ?? send.summary}</span>
         <SendCountdownTitle deadline={send.deadline} />
+        {askedFor && <span className="block">{STILL_SENDING}</span>}
       </span>
       <button
         type="button"
@@ -78,7 +82,7 @@ function SendsList() {
 }
 
 function present(toastId: string): void {
-  const { waiting, settled } = useWaitingSends.getState();
+  const { waiting, settled, askedFor } = useWaitingSends.getState();
   const options = {
     id: toastId,
     duration: Infinity,
@@ -94,6 +98,7 @@ function present(toastId: string): void {
       description: (
         <>
           <span className="block">{only.summary}</span>
+          {askedFor === only.draftId && <span className="block">{STILL_SENDING}</span>}
           <SendCountdownBar seconds={only.seconds} />
         </>
       ),
@@ -108,10 +113,20 @@ function present(toastId: string): void {
   });
 }
 
+export function showStillSending(draftId: string): boolean {
+  const { toastId: before, waiting } = useWaitingSends.getState();
+  if (!waiting.some((send) => send.draftId === draftId)) return false;
+  const toastId = `waiting-sends-${++lastId}`;
+  useWaitingSends.setState({ toastId, askedFor: draftId });
+  if (before) toast.dismiss(before);
+  present(toastId);
+  return true;
+}
+
 function refresh(): void {
   const { toastId, waiting } = useWaitingSends.getState();
   if (waiting.length === 0) {
-    useWaitingSends.setState({ toastId: null, settled: [] });
+    useWaitingSends.setState({ toastId: null, settled: [], askedFor: null });
     if (toastId) toast.dismiss(toastId);
   } else if (toastId) present(toastId);
 }
@@ -144,6 +159,7 @@ export function showSendCountdown({
   useWaitingSends.setState({
     toastId,
     waiting: [...before.waiting, send].toSorted((a, b) => a.deadline - b.deadline),
+    askedFor: null,
   });
   present(toastId);
   return {

@@ -1,6 +1,6 @@
 import { useLeavingAs } from "@/state/waitingSendsStore";
 
-const WORDS = { sending: "Sending:", sent: "Sent:" } as const;
+const WORDS = { sending: "Sending:", handed: "Sending:", sent: "Sent:" } as const;
 
 export function DraftWord({ draftId }: { draftId: string }) {
   const leaving = useLeavingAs(draftId);

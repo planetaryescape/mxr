@@ -246,7 +246,7 @@ afterEach(async () => {
   act(() => useComposeUi.setState({ intent: null, expected: null, surface: "overlay" }));
   act(() => useConnectionStore.getState().setState({ daemonDown: false }));
   useUndo.setState({ pendingSends: [] });
-  useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
+  useWaitingSends.setState({ toastId: null, waiting: [], settled: [], askedFor: null });
   useLeavingDrafts.setState({ drafts: new Map() });
   vi.useRealTimers();
   await act(async () => {
@@ -425,10 +425,9 @@ describe("ComposeHost send safety", () => {
     await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
 
     open();
-    await waitFor(() =>
-      expect(toasts.info).toHaveBeenCalledWith("That message is still sending", expect.anything()),
-    );
-    expect(useComposeUi.getState().intent).toBeNull();
+    await waitFor(() => expect(useComposeUi.getState().intent).toBeNull());
+    expect(useWaitingSends.getState().askedFor).toBe("draft-1");
+    expect(useComposeUi.getState().lostLetter).toEqual({ typed: false, mayUndo: true });
 
     act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
     const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
@@ -494,6 +493,42 @@ describe("ComposeHost send safety", () => {
       expect(api.sendComposeSession).not.toHaveBeenCalled();
     },
   );
+
+  test("a letter left to mxr is not called sent, and opens once mxr no longer holds it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.updateComposeSession.mockResolvedValue(session({ kind: "reply" }));
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply" }));
+    const reply = { key: "compose:reply:m1", title: "Reply", kind: "reply", messageId: "m1" };
+    const open = () =>
+      act(() => useComposeUi.getState().openCompose({ ...reply, kind: "reply" }, "overlay"));
+    renderHost();
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    api.isSendHeld.mockRejectedValue(new DaemonUnavailableError());
+    api.releaseHeldSend.mockRejectedValue(new DaemonUnavailableError());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() =>
+      expect(toasts.warning).toHaveBeenCalledWith("mxr isn't running", expect.anything()),
+    );
+
+    api.isSendHeld.mockResolvedValue(true);
+    open();
+    await waitFor(() =>
+      expect(toasts.info).toHaveBeenCalledWith("That message is still sending", {
+        id: "message-leaving",
+        description: "To change it, cancel the send in Drafts.",
+      }),
+    );
+    expect(useComposeUi.getState().intent).toBeNull();
+
+    api.isSendHeld.mockResolvedValue(false);
+    open();
+    expect(await screen.findByRole("button", { name: "Send⌘↵" })).toBeTruthy();
+    expect(toasts.info).not.toHaveBeenCalledWith("That message was sent", expect.anything());
+  });
 
   test("undo stops the send the daemon holds before it says cancelled", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

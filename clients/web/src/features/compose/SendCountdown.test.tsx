@@ -18,7 +18,7 @@ afterEach(async () => {
   const { useWaitingSends } = await import("@/state/waitingSendsStore");
   act(() => {
     toast.dismiss();
-    useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
+    useWaitingSends.setState({ toastId: null, waiting: [], settled: [], askedFor: null });
   });
   cleanup();
   vi.unstubAllGlobals();
@@ -68,6 +68,26 @@ describe("emails waiting to go out", () => {
     });
     await screen.findByText("1 email waiting");
     expect(screen.getByText("Sent", { exact: false }).textContent).toContain("To Sam.");
+  });
+
+  test("asked for again, it comes back in front with its Undo and the reason", async () => {
+    const send = await mount();
+    const { showStillSending } = await import("./SendCountdown");
+    let sam!: ReturnType<typeof send>;
+    act(() => {
+      sam = send("To Sam.");
+    });
+    await act(async () => {
+      toast.success("Archived");
+    });
+    act(() => expect(showStillSending("To Sam.")).toBe(true));
+    const reason = await screen.findByText(/still sending/);
+    const front = reason.closest<HTMLElement>("[data-sonner-toast]")!;
+    expect(front.textContent).toContain("To Sam.");
+    expect(front.dataset.front).toBe("true");
+    act(() => within(front).getByRole("button", { name: /Undo/ }).click());
+    expect(sam.onUndo).toHaveBeenCalledOnce();
+    expect(showStillSending("To Jon.")).toBe(false);
   });
 
   test("two to the same person are told apart by their subject", async () => {

@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { ComposeEditorPanel } from "./ComposeEditorPanel";
 import { htmlDraftRefusal, HtmlDraftNotice } from "./HtmlDraftNotice";
 import { useComposeUi, type ComposeSurface } from "./composeUiStore";
+import { showStillSending } from "./SendCountdown";
 import { isComposeActionChord } from "./session/composeShortcuts";
 import { useTypedWhileOpening } from "./typedWhileOpening";
 import { useComposeSession, type ComposeController, type ComposeIntent } from "./useComposeSession";
@@ -43,12 +44,15 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     focusPaneIfNothingHasIt();
   };
   const controller = useComposeSession(intent, {
-    onLeaving: (how) => {
+    onLeaving: (draftId, how) => {
+      const typed = useTypedWhileOpening.getState().typed !== "";
       closeThisSession();
-      useComposeUi.getState().loseExpected();
+      const mayUndo = how === "sending" && showStillSending(draftId);
+      useComposeUi.getState().loseExpected({ typed: typed || !mayUndo, mayUndo });
+      if (mayUndo) return;
       toast.info(how === "sent" ? "That message was sent" : "That message is still sending", {
         id: "message-leaving",
-        description: how === "sent" ? undefined : "Undo the send to change it.",
+        description: how === "handed" ? "To change it, cancel the send in Drafts." : undefined,
       });
     },
     onSent: closeThisSession,

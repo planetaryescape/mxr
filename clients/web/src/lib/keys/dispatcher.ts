@@ -50,6 +50,7 @@ export const REPEATABLE_ACTION_IDS: ReadonlySet<string> = new Set([
   "reader.prev-message",
 ]);
 
+const UNDOES: ReadonlySet<string> = new Set(["mail.undo", "mail.undo-chord"]);
 const OPENS = /^shell\.help$|^updates\.peek$|\.open(?:-email|-document)?$/;
 
 export interface DispatcherOptions {
@@ -103,7 +104,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       })
     : null;
 
-  const stopHearing = opening?.onLetterLost(() => keeper?.lose());
+  const stopHearing = opening?.onLetterLost((lost) => keeper?.lose(lost));
 
   const leaveHeldReply = () => {
     if (heldReply?.isHolding()) heldReply.stop();
@@ -131,7 +132,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       options.onMoved?.(binding.action, binding.movedTo ?? binding.action.shortcut ?? null);
     } else {
       invokeAction(binding.action, ctx, "key");
-      if (opening?.startedNone(binding.action)) keeper?.lose(false);
+      if (opening?.startedNone(binding.action)) keeper?.lose({ typed: false });
     }
   };
 
@@ -146,6 +147,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     const id = registry.resolve(token, options.context().scopes)?.action.id;
     if (id && REPEATABLE_ACTION_IDS.has(id)) return "moves";
     if (opening?.startsALetter(token)) return "replies";
+    if (id && UNDOES.has(id)) return "undoes";
     return id && OPENS.test(id) ? "opens" : null;
   };
 
@@ -265,7 +267,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     }
     if (opening?.startsALetter(token)) {
       event.preventDefault();
-      keeper?.lose(false);
+      keeper?.lose({ typed: false });
       opening.onNoEmail(token);
     }
   };

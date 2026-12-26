@@ -8,6 +8,7 @@ import type { Action, ActionContext, ActionScope } from "@/lib/actions/types";
 
 import { setController } from "./controllers";
 import { installKeyDispatcher } from "./dispatcher";
+import type { LostLetter } from "./earlyKeys";
 
 const ALL_SCOPES: ActionScope[] = ["global", "sidebar", "list", "reader", "screener", "todo"];
 
@@ -256,7 +257,7 @@ describe("a reply asked for while the next email opens", () => {
   let noEmail: string[];
   let reply: ReturnType<typeof runAction>;
   let archive: ReturnType<typeof runAction>;
-  let loseLetter: () => void;
+  let loseLetter: (lost: LostLetter) => void;
 
   beforeEach(() => {
     uninstall();
@@ -363,10 +364,34 @@ describe("a reply asked for while the next email opens", () => {
   test("the rest of a sentence is dropped when the page gives up on a letter", () => {
     const down = runAction("list.down", "j");
     registry.define(down.action);
-    loseLetter();
+    loseLetter({});
     type("jee");
     expect(down.run).not.toHaveBeenCalled();
     expect(archive.run).not.toHaveBeenCalled();
+  });
+
+  test("a reply refused because its send still waits lets Undo work at once", () => {
+    const undo = runAction("mail.undo", "u");
+    const chord = runAction("mail.undo-chord", "Mod+z");
+    registry.defineMany([undo.action, chord.action]);
+    loseLetter({ typed: false, mayUndo: true });
+    type("u");
+    expect(undo.run).toHaveBeenCalledOnce();
+    type("sue");
+    expect(undo.run).toHaveBeenCalledOnce();
+    expect(archive.run).not.toHaveBeenCalled();
+    press({ key: "z", code: "KeyZ", metaKey: true });
+    expect(chord.run).toHaveBeenCalledOnce();
+  });
+
+  test("words on their way to a refused reply undo nothing", () => {
+    const undo = runAction("mail.undo", "u");
+    registry.define(undo.action);
+    loseLetter({ typed: true, mayUndo: true });
+    type("u");
+    loseLetter({ typed: false });
+    type("u");
+    expect(undo.run).not.toHaveBeenCalled();
   });
 
   test("waits for the email, and the words after it go to the letter", () => {

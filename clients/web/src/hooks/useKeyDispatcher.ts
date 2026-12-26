@@ -102,7 +102,7 @@ export function useKeyDispatcher(): void {
           startedNone,
           onLetterLost: (heard) =>
             useComposeUi.subscribe((now, before) => {
-              if (now.lettersLost !== before.lettersLost) heard();
+              if (now.lostLetter && now.lostLetter !== before.lostLetter) heard(now.lostLetter);
             }),
         },
       }),

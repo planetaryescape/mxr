@@ -10,7 +10,12 @@ import { Button } from "@/components/ui/button";
 import { formatDayTime, formatRelative } from "@/lib/format";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { hearOtherWindows, tellOtherWindows } from "@/state/sendNews";
-import { stopSendHere, useWaitingSends, wasStoppedHere } from "@/state/waitingSendsStore";
+import {
+  notLeaving,
+  stopSendHere,
+  useWaitingSends,
+  wasStoppedHere,
+} from "@/state/waitingSendsStore";
 
 const OUTCOME_TEXT: Record<string, string> = {
   sent: "The last attempt sent it",
@@ -51,6 +56,7 @@ export function ScheduledSends() {
       return cancelScheduledSend(send.draft_id);
     },
     onSuccess: (_result, send) => {
+      notLeaving(send.draft_id);
       tellOtherWindows({ stoppedDraftId: send.draft_id });
       toast.success(`Send cancelled. "${send.subject.trim() || "(no subject)"}" is in Drafts`);
       void qc.invalidateQueries({ queryKey: ["scheduled-sends"] });

@@ -23,15 +23,17 @@ interface WaitingSendsState {
   toastId: string | null;
   waiting: readonly WaitingSend[];
   settled: readonly SettledSend[];
+  askedFor: string | null;
 }
 
 export const useWaitingSends = create<WaitingSendsState>(() => ({
   toastId: null,
   waiting: [],
   settled: [],
+  askedFor: null,
 }));
 
-export type Leaving = "sending" | "sent";
+export type Leaving = "sending" | "handed" | "sent";
 
 export const useLeavingDrafts = create<{ drafts: ReadonlyMap<string, Leaving> }>(() => ({
   drafts: new Map(),
@@ -42,7 +44,8 @@ export function markLeaving(draftId: string, how: Leaving): void {
 }
 
 export function notLeaving(draftId: string): void {
-  if (leavingAs(draftId) !== "sending") return;
+  const how = leavingAs(draftId);
+  if (!how || how === "sent") return;
   useLeavingDrafts.setState(({ drafts }) => ({
     drafts: new Map([...drafts].filter(([id]) => id !== draftId)),
   }));

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
+import type { LostLetter } from "@/lib/keys/earlyKeys";
 import type { ComposeKind, InviteReplyAction } from "./api";
 import type { ComposeIntent } from "./useComposeSession";
 
@@ -16,7 +17,7 @@ export interface ComposeCommands {
 export interface ComposeUiState {
   intent: ComposeIntent | null;
   expected: (() => void) | null;
-  lettersLost: number;
+  lostLetter: LostLetter | null;
   surface: ComposeSurface;
   commands: ComposeCommands | null;
   openCompose: (intent: ComposeIntent, surface?: ComposeSurface) => void;
@@ -26,14 +27,14 @@ export interface ComposeUiState {
   expectLetter: (cancel: () => void) => void;
   stopExpecting: () => void;
   cancelExpected: () => void;
-  loseExpected: () => void;
+  loseExpected: (lost?: LostLetter) => void;
   setCommands: (commands: ComposeCommands | null) => void;
 }
 
 export const useComposeUi = create<ComposeUiState>((set, get) => ({
   intent: null,
   expected: null,
-  lettersLost: 0,
+  lostLetter: null,
   surface: "overlay",
   commands: null,
   openCompose: (
@@ -58,7 +59,7 @@ export const useComposeUi = create<ComposeUiState>((set, get) => ({
     get().expected?.();
     set({ expected: null });
   },
-  loseExpected: () => set(({ lettersLost }) => ({ expected: null, lettersLost: lettersLost + 1 })),
+  loseExpected: (lost = {}) => set({ expected: null, lostLetter: { ...lost } }),
   setCommands: (commands) => set({ commands }),
 }));
 

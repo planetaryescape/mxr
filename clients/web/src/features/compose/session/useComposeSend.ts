@@ -58,7 +58,7 @@ import {
 import { emitSendEvent } from "./sendEvents";
 
 export interface ComposeSessionOptions {
-  onLeaving?: (how: Leaving) => void;
+  onLeaving?: (draftId: string, how: Leaving) => void;
   onSent?: () => void;
   onQueued?: () => void;
   onCancelled?: () => void;
@@ -604,10 +604,10 @@ export function useComposeSend({
     const forgetOnLeave = () => forgetActiveDraft(intent.key, sendReference.binding);
     const daemonHasIt = () => {
       markSessionFinished();
-      markLeaving(sendReference.draftId, "sent");
       forgetOnLeave();
       refreshWaiting();
       releaseSendLock();
+      markLeaving(sendReference.draftId, "handed");
       emitSendEvent({ kind: "sent", ...sendEvent });
     };
     const settleUndo = (released: Released) => {

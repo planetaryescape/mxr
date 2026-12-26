@@ -77,8 +77,31 @@ test("an early key that changes mail is dropped with every key after it", async 
   fireEvent.keyDown(document.body, { key: "j" });
   await load();
   expect(log).toEqual(["messages.down"]);
-  fireEvent.keyDown(document.body, { key: "e" });
+});
+
+test("letters typed straight after a lost key are not commands, until a pause", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const press = (key: string, after: number) => {
+    vi.setSystemTime(Date.now() + after);
+    fireEvent.keyDown(document.body, { key });
+  };
+  press("e", 0);
+  await load();
+  press("j", 400);
+  press("e", 900);
+  press("j", 900);
+  expect(log).toEqual([]);
+  press("j", 1000);
+  press("e", 100);
   expect(log).toEqual(["messages.down", "messages.done"]);
+});
+
+test("a click ends the wait after a lost key", async () => {
+  fireEvent.keyDown(document.body, { key: "e" });
+  await load();
+  fireEvent.pointerDown(document.body);
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(log).toEqual(["messages.down"]);
 });
 
 test("a click before the key list loads drops the early keys", async () => {

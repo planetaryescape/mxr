@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Users } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Reply, Users } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   memo,
@@ -386,6 +386,7 @@ const PersonRow = memo(function PersonRow({
           <>
             <RowVerb
               nameFrom="list-or-touch"
+              Icon={Reply}
               keys={shownShortcut("messages.reply")}
               label="reply"
               className="pointer-coarse:hidden"
@@ -394,6 +395,7 @@ const PersonRow = memo(function PersonRow({
             />
             <RowVerb
               nameFrom="list-or-touch"
+              Icon={Check}
               keys={shownShortcut("messages.done")}
               label="done here"
               ariaLabel={withKey("Done here", "messages.done")}

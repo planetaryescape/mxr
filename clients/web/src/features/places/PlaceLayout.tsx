@@ -11,6 +11,7 @@ import { pickSearch } from "@/hooks/useSearchParam";
 import { useSplitPane } from "@/hooks/useSplitPane";
 import { ownsKeyboard } from "@/lib/keys/dispatcher";
 import { refocusPaneAfter } from "@/lib/keys/focusPane";
+import { useKeysFollowThread } from "@/features/mailbox/useKeysFollowThread";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
@@ -47,13 +48,11 @@ export function PlaceLayout({
     active: split,
   });
 
-  useEffect(() => {
-    if (!threadOpen && useMailboxPane.getState().activePane === "reader") setActivePane("mailbox");
-  }, [setActivePane, threadOpen]);
+  const takeKeys = useKeysFollowThread(params.threadId);
 
   const open = useCallback(
     (threadId: string, options?: { focusReader?: boolean; messageId?: string }) => {
-      setActivePane(options?.focusReader === false ? "mailbox" : "reader");
+      takeKeys(threadId, options);
       void navigate({
         to: `${basePath}/${encodeURIComponent(threadId)}`,
         search: (prev: Record<string, unknown>) => ({
@@ -62,7 +61,7 @@ export function PlaceLayout({
         }),
       } as never);
     },
-    [basePath, keepSearch, navigate, setActivePane],
+    [basePath, keepSearch, navigate, takeKeys],
   );
   const close = useCallback(() => {
     setActivePane("mailbox");

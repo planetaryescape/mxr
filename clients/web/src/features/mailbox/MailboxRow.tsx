@@ -1,4 +1,14 @@
-import { Check, ClipboardList, Link2, Paperclip, Star, type LucideIcon } from "lucide-react";
+import {
+  Archive,
+  Check,
+  ClipboardList,
+  Clock,
+  Link2,
+  Paperclip,
+  Star,
+  StarOff,
+  type LucideIcon,
+} from "lucide-react";
 import { memo, type MouseEvent } from "react";
 
 import { isInInbox } from "./inboxLabel";
@@ -19,10 +29,15 @@ import { useKeymapVersion } from "@/state/keymapStore";
 
 export type RowQuickAction = "archive" | "trash" | "toggleRead" | "toggleStar" | "snooze";
 
-const QUICK_VERBS: readonly { action: RowQuickAction; id: string; label: string }[] = [
-  { action: "archive", id: "mail.archive", label: "archive" },
-  { action: "snooze", id: "mail.snooze", label: "snooze" },
-  { action: "toggleStar", id: "mail.star", label: "star" },
+const QUICK_VERBS: readonly {
+  action: RowQuickAction;
+  id: string;
+  label: string;
+  Icon: LucideIcon;
+}[] = [
+  { action: "archive", id: "mail.archive", label: "archive", Icon: Archive },
+  { action: "snooze", id: "mail.snooze", label: "snooze", Icon: Clock },
+  { action: "toggleStar", id: "mail.star", label: "star", Icon: Star },
 ];
 
 interface MailboxRowProps {
@@ -199,6 +214,7 @@ export const MailboxRow = memo(function MailboxRow({
               <RowVerb
                 plain
                 nameFrom="list-or-touch"
+                Icon={rowAction.icon}
                 keys={shownShortcut("list.row-action")}
                 label={rowAction.label}
                 title={rowAction.describe(row)}
@@ -216,6 +232,7 @@ export const MailboxRow = memo(function MailboxRow({
                     nameFrom="list"
                     className="pointer-coarse:@max-xl/list:hidden"
                     key={verb.action}
+                    Icon={verb.action === "toggleStar" && row.starred ? StarOff : verb.Icon}
                     keys={shownShortcut(verb.id)}
                     label={verb.action === "toggleStar" && row.starred ? "unstar" : verb.label}
                     onClick={() => onQuickAction(row, verb.action)}

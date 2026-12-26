@@ -187,9 +187,17 @@ export const Row = memo(function Row({
 });
 
 const NAME_FROM = {
-  sm: "hidden sm:inline",
-  list: "hidden @xl/list:inline",
-  "list-or-touch": "hidden pointer-coarse:inline @xl/list:inline",
+  sm: { name: "hidden sm:inline", icon: "sm:hidden", keyBesideIcon: "max-sm:hidden" },
+  list: {
+    name: "hidden @3xl/list:inline",
+    icon: "@3xl/list:hidden",
+    keyBesideIcon: "@max-3xl/list:hidden",
+  },
+  "list-or-touch": {
+    name: "hidden pointer-coarse:inline @3xl/list:inline",
+    icon: "pointer-coarse:hidden @3xl/list:hidden",
+    keyBesideIcon: "@max-3xl/list:hidden",
+  },
 } as const;
 
 export function RowVerb({
@@ -224,15 +232,16 @@ export function RowVerb({
     Icon && "max-sm:min-w-9 max-sm:justify-center",
     className,
   );
+  const shows = NAME_FROM[nameFrom];
   const content = (
     <>
       {keys ? (
-        <KeyChip className={cn("h-4 px-1 pointer-coarse:hidden", Icon && "max-sm:hidden")}>
+        <KeyChip className={cn("h-4 px-1 pointer-coarse:hidden", Icon && shows.keyBesideIcon)}>
           {keys}
         </KeyChip>
       ) : null}
-      {Icon ? <Icon aria-hidden className="size-4 sm:hidden" /> : null}
-      <span className={NAME_FROM[nameFrom]}>{label}</span>
+      {Icon ? <Icon aria-hidden className={cn("size-4", shows.icon)} /> : null}
+      <span className={shows.name}>{label}</span>
       {Icon || nameFrom !== "sm" ? null : (
         <span className="sm:hidden">{short ?? label.split(" ")[0]}</span>
       )}

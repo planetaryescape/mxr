@@ -28,14 +28,14 @@ export function useGotIt(scope: string, onSent?: (plan: AckPlan) => void) {
     abort.current?.abort();
     abort.current = null;
     const entry = undoEntry.current;
-    if (entry) useUndo.getState().clearPendingSendCancel(entry);
+    if (entry) useUndo.getState().dropPendingSend(entry);
     undoEntry.current = null;
   }, []);
 
   const send = useCallback(async (plan: AckPlan, mine: number) => {
     if (mine !== generation.current) return;
     const entry = undoEntry.current;
-    if (entry) useUndo.getState().clearPendingSendCancel(entry);
+    if (entry) useUndo.getState().dropPendingSend(entry);
     undoEntry.current = null;
     timer.current = null;
     setPending(null);
@@ -91,7 +91,7 @@ export function useGotIt(scope: string, onSent?: (plan: AckPlan) => void) {
         toast.info("Got it cancelled. Nothing was sent.");
       };
       undoEntry.current = cancel;
-      useUndo.getState().setPendingSendCancel(cancel);
+      useUndo.getState().addPendingSend(cancel);
       setPending({ plan, endsAt });
       timer.current = setTimeout(() => void send(plan, mine), endsAt - Date.now());
     },

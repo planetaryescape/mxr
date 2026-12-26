@@ -94,7 +94,10 @@ function formatToken(token: KeyToken, mac: boolean): string {
   const parts = token.split("+");
   const key = parts.at(-1) === "" ? "+" : (parts.at(-1) ?? "");
   const modifiers = parts.slice(0, parts.at(-1) === "" ? -2 : -1);
-  const label = DISPLAY[key] ?? (modifiers.length > 0 ? key.toUpperCase() : key);
+  const label =
+    mac && key === "Enter" && modifiers.length > 0
+      ? "↵"
+      : (DISPLAY[key] ?? (modifiers.length > 0 ? key.toUpperCase() : key));
   const prefix = modifiers
     .map((modifier) => {
       if (modifier === "Mod") return mac ? "⌘" : "Ctrl+";

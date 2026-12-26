@@ -328,6 +328,21 @@ export function MessageContent({
     />
   ) : null;
 
+  const text =
+    view === "plain"
+      ? (body.text_plain ?? body.reader_text ?? "")
+      : (body.reader_text ?? body.text_plain ?? "");
+  const readable = (
+    <MessageText
+      text={text}
+      showQuotes={showQuotes}
+      showSignature={showSignature}
+      plain={view === "plain"}
+      highlight={askQuote}
+      highlightLink={highlightLink}
+    />
+  );
+
   if (view === "formatted" && html && parts) {
     const expandedQuote = showQuotes || showHtmlQuote;
     const rendered = expandedQuote ? html : parts.main;
@@ -341,6 +356,15 @@ export function MessageContent({
           highlight={askQuote}
           highlightLink={highlightLink}
           onInteract={() => useMailboxPane.getState().setActivePane("reader")}
+          textInstead={
+            text.trim() ? (
+              readable
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                The formatted view didn't load. Reload the page to see this message.
+              </p>
+            )
+          }
         />
         {parts.hasQuote && !showQuotes ? (
           <button
@@ -356,10 +380,6 @@ export function MessageContent({
     );
   }
 
-  const text =
-    view === "plain"
-      ? (body.text_plain ?? body.reader_text ?? "")
-      : (body.reader_text ?? body.text_plain ?? "");
   if (!text.trim()) {
     return html ? (
       <p className="text-sm text-muted-foreground">
@@ -373,14 +393,7 @@ export function MessageContent({
   return (
     <>
       {privacy}
-      <MessageText
-        text={text}
-        showQuotes={showQuotes}
-        showSignature={showSignature}
-        plain={view === "plain"}
-        highlight={askQuote}
-        highlightLink={highlightLink}
-      />
+      {readable}
     </>
   );
 }
@@ -512,7 +525,12 @@ function MessageMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-xs" aria-label="More for this message">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="pointer-coarse:size-11"
+          aria-label="More for this message"
+        >
           <MoreHorizontal className="size-3.5 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>

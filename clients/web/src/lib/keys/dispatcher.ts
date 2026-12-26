@@ -95,7 +95,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
 
   const fire = (binding: Binding, ctx: ActionContext) => {
     if (keeper?.isReplaying() && !mayRunLate(binding.action)) {
-      keeper.drop();
+      keeper.lose();
       return;
     }
     if (binding.moved) {
@@ -146,6 +146,10 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     if (buffer.length === 0 && options.singleKeysOff?.() && isCharacterKey(token)) return;
     if (early && !early.ready()) {
       if (!EDITING_CHORDS.has(token) && !BROWSER_RESERVED.has(token)) keeper?.keep(event, token);
+      return;
+    }
+    if (keeper?.followsLostKey(event)) {
+      event.preventDefault();
       return;
     }
 

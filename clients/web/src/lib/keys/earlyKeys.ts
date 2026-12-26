@@ -1,6 +1,7 @@
 import type { Action, ActionGroup } from "@/lib/actions/types";
 
 export const EARLY_KEY_MS = 3000;
+export const TYPING_PAUSE_MS = 1000;
 
 const HARMLESS_GROUPS: ReadonlySet<ActionGroup> = new Set([
   "Navigate",
@@ -36,7 +37,9 @@ interface KeptKey {
 export interface EarlyKeyKeeper {
   keep: (event: KeyboardEvent, token: string) => void;
   drop: () => void;
+  lose: () => void;
   isReplaying: () => boolean;
+  followsLostKey: (event: KeyboardEvent) => boolean;
 }
 
 export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
@@ -44,8 +47,24 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
   let replaying = false;
   let loading = false;
 
+  let lostAt: number | null = null;
+
   const drop = () => {
     kept = [];
+    lostAt = null;
+  };
+
+  const lose = () => {
+    kept = [];
+    lostAt = Date.now();
+  };
+
+  const followsLostKey = (event: KeyboardEvent) => {
+    if (lostAt === null) return false;
+    const typed = event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey;
+    const sameBurst = Date.now() - lostAt < TYPING_PAUSE_MS;
+    lostAt = typed && sameBurst ? Date.now() : null;
+    return lostAt !== null;
   };
 
   const replay = () => {
@@ -81,5 +100,5 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
       });
   };
 
-  return { keep, drop, isReplaying: () => replaying };
+  return { keep, drop, lose, isReplaying: () => replaying, followsLostKey };
 }

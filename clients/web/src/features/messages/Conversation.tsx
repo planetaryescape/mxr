@@ -211,14 +211,17 @@ function AsSent({
       </p>
     );
   }
+  const plain = (
+    <pre className="whitespace-pre-wrap p-3 font-sans text-sm leading-6">
+      {body.text_plain ?? body.reader_text ?? ""}
+    </pre>
+  );
   return (
     <div data-testid="as-sent" className="w-full rounded-md border border-border">
       {body.text_html ? (
-        <HtmlMessage html={body.text_html} theme={theme} />
+        <HtmlMessage html={body.text_html} theme={theme} textInstead={plain} />
       ) : (
-        <pre className="whitespace-pre-wrap p-3 font-sans text-sm leading-6">
-          {body.text_plain ?? ""}
-        </pre>
+        plain
       )}
     </div>
   );

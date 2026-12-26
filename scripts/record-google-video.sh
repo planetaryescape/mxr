@@ -19,7 +19,7 @@ export MXR_CONFIG_DIR="$test_dir/config" MXR_DATA_DIR="$test_dir/data"
 export MXR_SOCKET_PATH="$test_dir/run/mxr.sock" MXR_INSTANCE=mxr-video MXR_KEYCHAIN=off
 export EMAIL_TODOS_APP_DIR="$test_dir/Applications"
 engine="$app/Contents/MacOS/mxr-engine"
-trap '"$engine" daemon stop --confirm' EXIT
+trap '"$engine" web stop || true; "$engine" daemon stop --confirm' EXIT
 if [ -n "$check_seconds" ]; then
   "$engine" web --session-json --no-open
   sleep "$check_seconds"

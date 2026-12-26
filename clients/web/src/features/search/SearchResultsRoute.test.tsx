@@ -267,6 +267,26 @@ describe("SearchResultsRoute", () => {
     });
   });
 
+  test("a search for a name after from: offers the name as words", async () => {
+    router.search = { ...router.search, q: "from:samir" };
+    searchApi.fetchSearch.mockResolvedValue({
+      scope: "threads",
+      sort: "relevance",
+      mode: "lexical",
+      total: 0,
+      has_more: false,
+      groups: [],
+    });
+    renderWithQueryClient(<SearchResultsRoute />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Search for samir" }));
+
+    expect(router.navigate).toHaveBeenCalledWith({
+      to: "/search",
+      search: expect.objectContaining({ q: "samir" }),
+    });
+  });
+
   test("trashing every result says nothing is left, not that the words are wrong", async () => {
     router.search = { ...router.search, q: "from:ada" };
     renderWithQueryClient(<SearchResultsRoute />);

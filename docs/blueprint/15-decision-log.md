@@ -1855,7 +1855,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D211: Select all is always visible above a list
 
-**Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. The label says what "all" covers: **Select all results** in search and **Select all shown** in a filtered list. After 1,000, the button becomes **Select the next 1,000**, so mail that stays in the results is not taken twice. If you clear a selection without an action, it starts again from the top. A search result in conversation view covers the whole conversation, with your replies. It leaves out mail in Trash or Spam unless a match is there, and it leaves out drafts unless only drafts matched. The count beside a result is the number of messages an action covers. Mail that leaves the list also leaves the selection. Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
+**Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. The label says what "all" covers: **Select all results** in search and **Select all shown** in a filtered list. After 1,000, the button becomes **Select the next 1,000**, so mail that stays in the results is not taken twice. If you clear a selection without an action, it starts again from the top. A search result in conversation view covers the whole conversation, with your replies. It leaves out mail in Trash or Spam unless a match is there, and it leaves out drafts unless only drafts matched. The count beside a result is the number of messages an action covers. Mail that leaves the list also leaves the selection, but an email that you ticked yourself keeps its row until you untick it or act on it (D275). Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
 
 **Considered**: Showing the bar only after the first row is selected (the old behaviour); selecting only the loaded rows; changing only the message that matched the search, which left the rest of each conversation in the Inbox.
 
@@ -2505,10 +2505,40 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D276: Drafts shows an email that counts down, and its "Cancel send" is Undo
 
-**Chosen**: An email moves to "Scheduled" in Drafts as soon as mxr holds it. In the window that sends it, "Cancel send" there does the same as Undo in the countdown: the countdown ends and the letter opens again. In other windows it cancels the send and keeps the letter in Drafts.
+**Chosen**: An email moves to "Scheduled" in Drafts as soon as mxr holds it. In the window that sends it, "Cancel send" there does the same as Undo in the countdown: the countdown ends and the letter opens again. In other windows it cancels the send and keeps the letter in Drafts. The countdown in the first window then ends at once.
 
 **Considered**: Hiding the email in Drafts until it leaves. Cancelling the send in Drafts but leaving the countdown on the screen.
 
 **Why**: The email stayed under "Not sent yet" for the whole countdown. A person could open it there and type, or delete it, and then the send failed with an error about revisions.
 
 **Trade-offs accepted**: The countdown and Drafts show the same email at the same time.
+
+## D277: A draft is saved without an address that is not finished
+
+**Chosen**: When a field holds text that is not an address yet, such as a name, mxr saves the draft without that text. The text stays in the field while the composer is open. Send stays off until the person finishes or removes it, and the message says which text it is.
+
+**Considered**: Refusing to save, as before. Saving the text as an address.
+
+**Why**: A name in To stopped every save of the letter, and the reason was in internal words. A person could lose a long letter because of one field.
+
+**Trade-offs accepted**: If the composer closes, the unfinished text is lost. The letter is not.
+
+## D278: Undo goes back through the changes of the last minute
+
+**Chosen**: Each press of `u` takes back one mail change, from the newest to the oldest, for one minute. The toast names the change that it took back. A change that cannot be undone ends the way back, so undo never skips over it. After a reload, only the last change can be undone (D228).
+
+**Considered**: Undo for the last change only, as before.
+
+**Why**: A person who archives fast sees a mistake one email too late. In the review, three archives in five seconds gave one undo, and then "Nothing to undo".
+
+**Trade-offs accepted**: A person who presses `u` too often takes back more than they wanted. There is no redo.
+
+## D279: The reader goes on at once after Archive
+
+**Chosen**: Archive in the reader opens the next email after 150 ms, before mxr answers. If the archive fails, a message says so, and the email is back in its list.
+
+**Considered**: Waiting for the answer, as before in Notices, Todos and Newsletters.
+
+**Why**: In Notices the archived email stayed on the screen for up to 4.4 seconds, and a second Archive in that time did nothing.
+
+**Trade-offs accepted**: After a failure the person is on the next email and must go back.

@@ -229,7 +229,12 @@ export function SearchResultsRoute() {
           foundFor === searchScope ? (
             <ResultsCleared />
           ) : q.trim() ? (
-            <NoResults q={q} mode={mode} onSearchByMeaning={() => update({ mode: "hybrid" })} />
+            <NoResults
+              q={q}
+              mode={mode}
+              onSearchByMeaning={() => update({ mode: "hybrid" })}
+              onSearch={(query) => update({ q: query })}
+            />
           ) : (
             <SearchStart
               saved={savedSearches.data?.searches ?? []}

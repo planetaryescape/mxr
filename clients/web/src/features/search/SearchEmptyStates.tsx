@@ -1,10 +1,15 @@
+import { useEffect, useState } from "react";
+
 import { Button } from "@/components/ui/button";
 import { PageEmpty } from "@/components/PageParts";
 import { useFreshnessQuery } from "@/features/freshness/api";
+import { nameAsWords } from "@/lib/searchNames";
 import { searchSyntaxRows } from "@/lib/searchSyntax";
 import { useConnectionStore } from "@/state/connectionStore";
 import type { SearchMode } from "./api";
 import { SectionHeading } from "@/components/SectionHeading";
+
+const AFTER_SYNC_MS = 2_000;
 
 export function SearchStart({
   saved,
@@ -82,16 +87,25 @@ export function NoResults({
   q,
   mode,
   onSearchByMeaning,
+  onSearch,
 }: {
   q: string;
   mode: SearchMode;
   onSearchByMeaning: () => void;
+  onSearch: (q: string) => void;
 }) {
   const progress = useConnectionStore((s) => s.syncProgress !== undefined);
   const accounts = useFreshnessQuery().data?.accounts;
-  const syncing = progress || accounts?.some((account) => account.sync_in_progress);
+  const syncing =
+    progress ||
+    accounts?.some(
+      (account) =>
+        account.sync_in_progress || (!account.last_sync_ok_at && !account.last_sync_error),
+    );
+  const stillReading = useLinger(Boolean(syncing));
+  const words = nameAsWords(q);
   const hasOperators = /\w+:/.test(q);
-  if (syncing)
+  if (stillReading)
     return (
       <PageEmpty
         framed
@@ -104,14 +118,25 @@ export function NoResults({
       framed
       title="No matches"
       body={
-        hasOperators
-          ? "Check the words with a colon. from: and to: need a name or an address, for example from:ada."
-          : mode === "lexical"
-            ? "No message has these exact words. A search by meaning also finds messages that say it another way."
-            : "Try fewer words, or different ones."
+        words
+          ? "from: and to: need a whole address, for example from:ada@example.com. To find a person by name, search for the name on its own."
+          : hasOperators
+            ? "Check the words with a colon, for example is:unread or has:attachment."
+            : mode === "lexical"
+              ? "No message has these exact words. A search by meaning also finds messages that say it another way."
+              : "Try fewer words, or different ones."
       }
       action={
-        mode === "lexical" && !hasOperators ? (
+        words ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="pointer-coarse:h-11"
+            onClick={() => onSearch(words)}
+          >
+            Search for {words}
+          </Button>
+        ) : mode === "lexical" && !hasOperators ? (
           <Button
             variant="outline"
             size="sm"
@@ -124,6 +149,19 @@ export function NoResults({
       }
     />
   );
+}
+
+function useLinger(active: boolean): boolean {
+  const [lingers, setLingers] = useState(active);
+  useEffect(() => {
+    if (active) {
+      setLingers(true);
+      return;
+    }
+    const timer = window.setTimeout(() => setLingers(false), AFTER_SYNC_MS);
+    return () => window.clearTimeout(timer);
+  }, [active]);
+  return active || lingers;
 }
 
 export function ResultsCleared() {

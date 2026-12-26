@@ -4015,7 +4015,7 @@ contexts = "all"
 [[action]]
 id = "analytics.refresh-contacts"
 label = "Refresh contacts"
-description = "Rebuild relationship + contact analytics"
+description = "Count again how often you write to each person, and who answers"
 group = "Analytics"
 scopes = ["global"]
 palette_only = true

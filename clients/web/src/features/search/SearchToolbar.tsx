@@ -102,7 +102,7 @@ export function SearchToolbar({
                   setActivePane("mailbox");
                 }
               }}
-              placeholder="from:ada has:attachment invoice"
+              placeholder="invoice has:attachment newer_than:30d"
               className="h-10 pl-9 text-sm"
             />
           </div>

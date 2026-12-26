@@ -75,6 +75,33 @@ test("keyboard-only triage: open, archive-and-advance, find it in All Mail, undo
   await expect(rowById(page, first!)).toBeVisible();
 });
 
+test("an email opened from a search for unread mail stays open after it is read", async ({
+  page,
+}) => {
+  await openList(page, "/search?q=is%3Aunread");
+  const [first, second] = await renderedRowIds(page);
+  expect(first && second).toBeTruthy();
+  const readSent = page.waitForResponse((response) => response.url().endsWith("/mutations/read"));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/search\/[^/?]+\?/);
+  const openedUrl = page.url();
+  expect((await readSent).ok()).toBe(true);
+  const searched = await page.waitForResponse(
+    (response) => response.url().includes("/api/v1/mail/search?") && response.ok(),
+  );
+  // SAFETY: the bridge answers this path with the typed search response.
+  const answer = (await searched.json()) as { groups: { rows: { thread_id: string }[] }[] };
+  const found = answer.groups.flatMap((group) => group.rows.map((row) => row.thread_id));
+  expect(found).not.toContain(decodeURIComponent(new URL(openedUrl).pathname.split("/").at(-1)!));
+
+  await expect(rowById(page, first!)).toBeVisible();
+  expect(page.url()).toBe(openedUrl);
+  await page.keyboard.press("e");
+  await expect(rowById(page, first!)).toHaveCount(0);
+  await expect(page).not.toHaveURL(openedUrl);
+  await expect(page).toHaveURL(/\/search\/[^/?]+\?/);
+});
+
 function conversationPattern(stableName: string): RegExp {
   const parts = stableName.split(", ");
   const subject = parts.pop()!.replace(/^Re: /, "");

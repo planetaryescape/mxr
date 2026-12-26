@@ -67,7 +67,7 @@ case "$method $path" in
   "GET repos/example/mxr/actions/workflows/9/runs?branch=topic&event=pull_request&per_page=1")
     cat "$FAKE/newest.json"
     ;;
-  "POST repos/example/mxr/actions/jobs/"*"/rerun")
+  "POST repos/example/mxr/actions/jobs/"*"/rerun"|"POST repos/example/mxr/actions/runs/100/rerun-failed-jobs")
     echo '{}'
     ;;
   *)
@@ -260,5 +260,48 @@ status=0
 run_retry || status=$?
 assert_status 1 "$status" "run-500"
 echo "retry_unassigned_jobs_test: run-500 ok"
+
+setup
+cat > "$FAKE/jobs.json" <<'EOF'
+{"jobs":[
+  {"id":11,"name":"Clippy","conclusion":"success","runner_id":7,"steps":[{},{}],"check_run_url":"https://api.github.com/repos/example/mxr/check-runs/11"},
+  {"id":22,"name":"Swift SDK (MxrSDK)","conclusion":"cancelled","runner_id":0,"steps":[],"check_run_url":"https://api.github.com/repos/example/mxr/check-runs/22"},
+  {"id":23,"name":"Raycast Typecheck and Tests","conclusion":"cancelled","runner_id":0,"steps":[],"check_run_url":"https://api.github.com/repos/example/mxr/check-runs/23"},
+  {"id":24,"name":"Build","conclusion":"skipped","runner_id":0,"steps":[],"check_run_url":"https://api.github.com/repos/example/mxr/check-runs/24"}
+]}
+EOF
+for id in 22 23; do
+  cat > "$FAKE/annotations-$id.json" <<'EOF'
+[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]
+EOF
+done
+status=0
+run_retry || status=$?
+assert_status 0 "$status" "several-unassigned"
+assert_log_has "repos/example/mxr/actions/runs/100/rerun-failed-jobs" "several-unassigned"
+assert_log_lacks "actions/jobs/22/rerun" "several-unassigned"
+assert_output_has "Started jobs 22 23 again." "several-unassigned"
+echo "retry_unassigned_jobs_test: several-unassigned ok"
+
+setup
+cat > "$FAKE/jobs.json" <<'EOF'
+{"jobs":[
+  {"id":11,"name":"Clippy","conclusion":"failure","runner_id":7,"steps":[{},{}],"check_run_url":"https://api.github.com/repos/example/mxr/check-runs/11"},
+  {"id":22,"name":"Swift SDK (MxrSDK)","conclusion":"cancelled","runner_id":0,"steps":[],"check_run_url":"https://api.github.com/repos/example/mxr/check-runs/22"},
+  {"id":23,"name":"Raycast Typecheck and Tests","conclusion":"cancelled","runner_id":0,"steps":[],"check_run_url":"https://api.github.com/repos/example/mxr/check-runs/23"},
+  {"id":24,"name":"Build","conclusion":"skipped","runner_id":0,"steps":[],"check_run_url":"https://api.github.com/repos/example/mxr/check-runs/24"}
+]}
+EOF
+for id in 22 23; do
+  cat > "$FAKE/annotations-$id.json" <<'EOF'
+[{"message":"The job was not acquired by Runner of type hosted even after multiple attempts"}]
+EOF
+done
+status=0
+run_retry || status=$?
+assert_status 0 "$status" "real-failure"
+assert_log_has "repos/example/mxr/actions/jobs/22/rerun" "real-failure"
+assert_log_lacks "rerun-failed-jobs" "real-failure"
+echo "retry_unassigned_jobs_test: real-failure ok"
 
 echo "retry_unassigned_jobs_test: ok"

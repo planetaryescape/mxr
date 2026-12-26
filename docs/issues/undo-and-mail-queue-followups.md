@@ -64,3 +64,12 @@ mxr knows such a message by its date, sender, subject and size
 `core/store/src/message.rs`). When the server later reports one of them
 differently for the same message, mxr stores it as a second message. No real
 server is known to do this.
+
+## In the web app, one slow change holds back the changes after it
+
+The page sends one change at a time, in the order that you made them
+(`enqueueMutation` in `clients/web/src/lib/requestCoordinator.ts`). When the
+answer to one change takes five seconds, a later change to another email reaches
+the engine only after it. The rows change at once and nothing is lost. A queue
+for each email would remove the wait. It must keep undo and bulk changes in
+order.

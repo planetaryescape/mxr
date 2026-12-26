@@ -2686,3 +2686,73 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The words "okay I will be there" opened the email with `o`, moved with `k`, and started Reply all with `a`. Command-Enter then sent the rest of the sentence.
 
 **Trade-offs accepted**: The letter opens 0.6 seconds later, only in the moment after a refused reply key.
+
+## D294: A conversation never hides or denies the reply that you just sent
+
+**Chosen**: A send counts your history with that person at once. If mxr has a sent email that is not counted yet, Messages leaves out the line about your history (as in D291). When you come back to a conversation, the page keeps the newest copy that it has and asks the engine again.
+
+**Considered**: The exact count of sent emails each time a page opens. It costs a query for each person in a long list.
+
+**Why**: After "Message sent", the conversation could stay without the reply for up to 28 seconds. After a first reply, the page said "You haven't written to Noor yet" above that reply for minutes.
+
+**Trade-offs accepted**: The line about your history can go away for a moment after a send.
+
+## D295: A file over the limit does not stop the files beside it
+
+**Chosen**: When you add several files, mxr attaches each file that it can. One message names each file that it left out, with the reason: a folder, a file over 25 MB, or a file that it could not read.
+
+**Considered**: Attach nothing when one file is too large, as before.
+
+**Why**: A folder or a failed upload already left the other files alone. A large file did not.
+
+**Trade-offs accepted**: You must read the message to know that the large file is not in the letter. It stays until you close it.
+
+## D296: The Notices line on Now shows one fact and names the rest
+
+**Chosen**: The line gives the first notice in full, then only the names of the next senders and a count of the rest. It wraps, so nothing is cut.
+
+**Considered**: Every fact in one cut line, as before; only names.
+
+**Why**: The cut line showed one sender of five on every screen size.
+
+**Trade-offs accepted**: You read the other facts in Notices. The row is two or more lines high on a phone.
+
+## D297: A letter waits for its files
+
+**Chosen**: While a file uploads, no way to send works: not the button, not a key, not Send later. The page says "Not sent yet. Your files are still uploading." An upload and a save take turns, so a letter never conflicts with itself. If you close the letter during an upload, it closes when the files are attached, and says so.
+
+**Considered**: Send by itself when the upload ends. If a file then failed, the letter would leave without it, or it would wait with no one looking.
+
+**Why**: Command-Enter sent the letter without its files when an upload was slow. A save during an upload said "Not saved", and both of its buttons lost something: the file or the text.
+
+**Trade-offs accepted**: You press Send again when the files are attached. Text that you type during an upload is kept in the browser and goes to mxr when the upload ends.
+
+## D298: A failure stays on screen for its full time
+
+**Chosen**: A new toast no longer takes away a failure. The two newest failures stay above it, each for its full time or until you close it. All other toasts still show one at a time.
+
+**Considered**: One toast at a time for everything, as in D208; a list of failures on its own page.
+
+**Why**: In quick triage, "Couldn't archive" showed for 0.2 seconds, and then the next "Archived" took its place. The email was still in the inbox, and nothing said so.
+
+**Trade-offs accepted**: Up to three toasts can be on screen after two failures. They cover more of the list for five seconds.
+
+## D299: Archive recovery speaks in plain words
+
+**Chosen**: The window names each email, says how its archive stands ("2 of 3 archived. 1 message did not change."), and has the buttons Check again, Archive now and Archive the rest. The ids are under "Details for a bug report". A second snooze of an email that is snoozed already moves the time, also when two windows snooze it at once.
+
+**Considered**: Only a plainer error message, with the window as it was.
+
+**Why**: The message and the window showed ids, "undispatched items" and "Provider acceptance is uncertain". With two windows, the snooze showed a database error.
+
+**Trade-offs accepted**: An archive that started in an older version shows a count in place of the name of the email.
+
+## D300: Rich text keeps its formatting in the sent email
+
+**Chosen**: The Rich text editor reads and writes the letter as Markdown, the same text that the other editors use. Bold, italic, strike, code, links, lists, quotes, headings and line breaks stay when you change the editor, close the letter or send it. What this editor cannot draw, for example a table, stays as it was written. A small form in the letter asks for the address of a link. After you choose an editor, the cursor is in the letter.
+
+**Considered**: The Markdown add-on of the editor library. Removing Rich text.
+
+**Why**: Rich text saved the words only, so the recipient got no bold, no lists and no links. On a busy computer it stopped with "Something went wrong". The link button used a browser prompt, which the Mac app does not show. The add-on lost tables and images, made a heading from a typed `#`, and put `&amp;` in the plain text of the email.
+
+**Trade-offs accepted**: The first edit in Rich text can write the same formatting in another way, for example `*` bullets become `-`. A line break inside a paragraph becomes a line break in the sent email. Two formats that touch in the middle of a word can show their signs.

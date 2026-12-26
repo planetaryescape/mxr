@@ -137,7 +137,7 @@ The gist, the AI overview and AI drafts carry the model mark (`gemma4 · local`)
 | Control | Reason |
 |---|---|
 | Popout, fullscreen, close | The sheet's surfaces; popout and fullscreen sit over a scrim. |
-| Rich text / Markdown | The shared segmented control; the vim mode line shows only in Markdown. |
+| Plain text, Rich text, Vim keys | A choice in Writing options (`⋯`), for this draft only; the vim mode line shows only with Vim keys. |
 | Search: Exact / Hybrid / Meaning | Discoverability: the mode that is on. |
 | Search: Filters | Everything else (Show, Sort, Account, narrow-by chips), behind `g f`, so one result does not sit under a dozen controls. |
 

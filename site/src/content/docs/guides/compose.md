@@ -683,4 +683,5 @@ conversation's reply slot.
 
 A new message opens in **Plain text**, where you can type Markdown. The editor
 menu in the message also has **Rich text** and **Vim keys**. To use one of them
-for every message, set **Editor** in **Settings > Compose**.
+for every message, set **Editor** in **Settings > Compose**. Rich text shows your
+formatting as you write. Formatting stays when you change the editor.

@@ -204,7 +204,7 @@ Every control has a visible hover and focus state, and controls sit at least 8px
 
 ## Feedback
 
-- **Toasts (D208, D288):** bottom left of the page, over the list (top right in Focus), never over the selected row or a letter's buttons, one at a time, `--ink-overlay`. A toast shows when you act and names the item ("Archived: Lease renewal, Sam Okafor"), with Undo on `u` and a bar for the time left. 5s, or 8s with Undo.
+- **Toasts (D208, D288, D298):** bottom left of the page, over the list (top right in Focus), never over the selected row or a letter's buttons, one at a time, `--ink-overlay`. Up to two failures stay above the newest toast for their full time. A toast shows when you act and names the item ("Archived: Lease renewal, Sam Okafor"), with Undo on `u` and a bar for the time left. 5s, or 8s with Undo.
 - **Settling (D208):** counts that a change affects take the third text tier after 300ms until the daemon confirms it (`useSettling`).
 - **Change landing (D134):** the `Landing` wrapper underlines changed rows for 600ms when an `MailChanged` event arrives from anything but this page's own action.
 - **In progress:** one line in the status bar (`StatusActivity`), for sync, sweeps and assistant turns.

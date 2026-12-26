@@ -361,9 +361,9 @@ and polls the outcome.
 
 The web app waits while the Archive makes progress. After 60 seconds with no
 progress it stops waiting, so your next mail
-action can run. If it had not sent the submission, the error says that mxr did
-not submit the Archive. If it had sent it, the **Archive not confirmed** warning
-names the operation. The daemon may still be archiving, and some or all of the
+action can run. If it had not sent the archive to the daemon, the error says that
+mxr did not start it. If it had sent it, you see the **Archive not confirmed**
+warning. The daemon may still be archiving, and some or all of the
 messages may be archived. The web app offers no **Undo** after this warning.
 While that operation is still running, or its submission has no answer, an
 Archive that includes one of its messages does not start.
@@ -371,11 +371,12 @@ Archive that includes one of its messages does not start.
 If the action loses its response, choose **Archive recovery** at the top of the sidebar.
 On a phone, look for **Recovery** or the Archive icon. The button shows how many
 operations need recovery. If the button shows a warning icon, open the dialog
-for the error details. Choose **Query outcome** for the operation. Use
-**Submit reviewed selection** or **Resume undispatched items** to send that same
-reviewed operation again and continue its `pending` items. An
-`unknown` item may have reached the provider; query again and do not start a
-second Archive action for it.
+for the error details. It names each archive and says how it stands. Choose
+**Check again** to ask the daemon. Use **Archive now** or **Archive the rest** to
+send the same archive again and continue the messages that did not start. If the
+mail server did not confirm a message, it may be archived already: check again,
+and do not archive it a second time. **Details for a bug report** shows the
+operation ID and the state of each message.
 
 ## Newsletters and triage
 
@@ -629,8 +630,9 @@ Tab stays inside it, `Esc` saves the draft and leaves (inside the Markdown
 editor `Esc` stays with vim, so use `:q`), and focus goes back to where you
 were. On a phone it covers the whole screen. New messages start in the To
 field and replies in the body. The editor is Markdown with normal typing by
-default; choose **Vim keys** in Settings if you want them. **Writing options** changes Rich text or Markdown for this draft only;
-**Settings → Compose** remains the default for new drafts. Snippets are in
+default; choose **Vim keys** in Settings if you want them. **Writing options** has Plain text, Rich text and Vim keys, and changes this draft only;
+**Settings → Compose** remains the default for new drafts. Rich text shows bold, italic, lists,
+quotes and links as you write, and sends them that way. Snippets are in
 Writing options; signatures fold under the message body. Send timing and reply
 actions are in More send options.
 

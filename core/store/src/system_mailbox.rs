@@ -68,7 +68,7 @@ macro_rules! role_filter {
 }
 
 /// The ordered thread page for a role comes from `thread_role_pages` (migration
-/// 111): a maintained one-row-per-(role, account, thread) summary of the
+/// 112): a maintained one-row-per-(role, account, thread) summary of the
 /// thread's newest date in that role. It is written by triggers in the same
 /// transaction as the message and label writes that change it, so the page is
 /// an ordered index range scan that stops at LIMIT instead of grouping every
@@ -393,6 +393,9 @@ impl super::Store {
         Ok(envelopes)
     }
 }
+
+#[cfg(test)]
+mod star_removal_tests;
 
 #[cfg(test)]
 mod tests {

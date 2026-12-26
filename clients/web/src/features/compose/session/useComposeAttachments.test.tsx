@@ -3,7 +3,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { MutableRefObject, SetStateAction } from "react";
 import type { components } from "@/api/generated";
 import type { ComposeDraftState } from "./composeDraft";
-import { useComposeAttachments } from "./useComposeAttachments";
+import { toast } from "sonner";
+
+import { droppedFiles, useComposeAttachments } from "./useComposeAttachments";
 
 interface UploadFixtureRequest {
   operation: "begin" | "chunk" | "finalize";
@@ -19,7 +21,12 @@ vi.mock("../api", () => ({
   uploadComposeAttachment: api.upload,
   supportsDraftAttachmentUpload: api.supports,
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn<() => void>(), success: vi.fn<() => void>() } }));
+vi.mock("sonner", () => ({
+  toast: {
+    error: vi.fn<typeof import("sonner").toast.error>(),
+    success: vi.fn<typeof import("sonner").toast.success>(),
+  },
+}));
 
 function fixture(): ComposeDraftState {
   return {
@@ -50,15 +57,16 @@ function setup() {
   const hook = renderHook(() => useComposeAttachments({ draftRef, setDraft, setDirty }));
   return { ...hook, draftRef, setDraft, setDirty };
 }
-function clientFile(length: number) {
+function clientFile(length: number, name = "notes.bin") {
   const bytes = new Uint8Array(length);
-  const file = new File([bytes], "notes.bin", { type: "application/octet-stream" });
+  const file = new File([bytes], name, { type: "application/octet-stream" });
   const read = vi.fn<() => Promise<ArrayBuffer>>(async () => bytes.buffer);
   Object.defineProperty(file, "arrayBuffer", { value: read });
   return { file, read };
 }
 
 beforeEach(() => {
+  vi.mocked(toast.error).mockClear();
   api.upload.mockReset();
   api.supports.mockReset();
   api.supports.mockResolvedValue(true);
@@ -107,4 +115,45 @@ test("an upload completed after switching drafts cannot attach to the new draft"
   expect(state.draftRef.current?.frontmatter.attach).toEqual([]);
   expect(state.setDraft).not.toHaveBeenCalled();
   expect(state.setDirty).not.toHaveBeenCalled();
+});
+
+test("a file that fails leaves the files after it alone, and is named", async () => {
+  const state = setup();
+  const [first, second, third] = ["a.txt", "b.txt", "c.txt"].map((name) => clientFile(3, name));
+  second!.read.mockRejectedValue(new Error("disk full"));
+  await act(() => state.result.current.addFiles([first!.file, second!.file, third!.file]));
+  expect(state.draftRef.current?.frontmatter.attach).toHaveLength(2);
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+    "Couldn't attach b.txt",
+    expect.objectContaining({ description: "disk full", duration: Infinity }),
+  );
+});
+
+test("every file and folder that was not attached is named", async () => {
+  const state = setup();
+  const [first, second] = ["a.txt", "b.txt"].map((name) => clientFile(3, name));
+  second!.read.mockRejectedValue(new Error("Disk full."));
+  await act(() => state.result.current.addFiles([first!.file, second!.file], ["Photos"]));
+  expect(state.draftRef.current?.frontmatter.attach).toHaveLength(1);
+  expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+    "Couldn't attach 2 of 3 files",
+    expect.objectContaining({
+      description: "Photos: It is a folder. Attach the files in it. b.txt: Disk full.",
+    }),
+  );
+});
+
+test("a dropped folder is told from the files beside it", () => {
+  const file = new File(["x"], "a.txt");
+  const item = (name: string, isDirectory: boolean) => ({
+    kind: "file",
+    webkitGetAsEntry: () => ({ name, isDirectory }),
+    getAsFile: () => (isDirectory ? new File([], name) : file),
+  });
+  const data = { items: [item("a.txt", false), item("Photos", true)] };
+  // SAFETY: the function reads only the items of the transfer.
+  expect(droppedFiles(data as unknown as DataTransfer)).toEqual({
+    files: [file],
+    folders: ["Photos"],
+  });
 });

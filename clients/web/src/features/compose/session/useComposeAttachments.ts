@@ -17,6 +17,45 @@ interface ComposeAttachmentsInput {
   setDirty: Dispatch<SetStateAction<boolean>>;
 }
 
+interface FailedFile {
+  name: string;
+  reason: string;
+}
+
+export function droppedFiles(data: DataTransfer) {
+  const files: File[] = [];
+  const folders: string[] = [];
+  for (const item of data.items) {
+    const entry = item.kind === "file" ? item.webkitGetAsEntry() : null;
+    const file = item.getAsFile();
+    if (entry?.isDirectory) folders.push(entry.name);
+    else if (file) files.push(file);
+  }
+  return { files, folders };
+}
+
+function sayNotAttached(failed: readonly FailedFile[], asked: number): void {
+  const [first] = failed;
+  if (!first) return;
+  const sameReason = failed.every(({ reason }) => reason === first.reason);
+  const names = failed.map(({ name }) => name).join(", ");
+  toast.error(
+    failed.length === 1
+      ? `Couldn't attach ${first.name}`
+      : `Couldn't attach ${failed.length} of ${asked} files`,
+    {
+      id: "attach-failed",
+      duration: Infinity,
+      description:
+        failed.length === 1
+          ? first.reason
+          : sameReason
+            ? `${names} · ${first.reason}`
+            : failed.map(({ name, reason }) => `${name}: ${reason}`).join(" "),
+    },
+  );
+}
+
 const MB = 1024 * 1024;
 const LARGEST_FILE_MB = 25;
 
@@ -24,11 +63,19 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
   const [uploading, setUploading] = useState(0);
   const [uploadProgress, setUploadProgress] = useState<ComposeUploadProgress[]>([]);
 
-  async function addFiles(files: FileList | File[]) {
+  async function addFiles(files: FileList | File[], folders: readonly string[] = []) {
     const current = draftRef.current;
     if (!current) return;
     const fileList = Array.from(files);
-    if (fileList.length === 0) return;
+    const asked = fileList.length + folders.length;
+    const failed: FailedFile[] = folders.map((name) => ({
+      name,
+      reason: "It is a folder. Attach the files in it.",
+    }));
+    if (fileList.length === 0) {
+      sayNotAttached(failed, asked);
+      return;
+    }
     const tooLarge = fileList.find((file) => file.size > LARGEST_FILE_MB * MB);
     if (tooLarge) {
       toast.error(`${tooLarge.name} is ${Math.ceil(tooLarge.size / MB)} MB`, {
@@ -36,7 +83,8 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
       });
       return;
     }
-    if (!current.draftId) {
+    const { draftId } = current;
+    if (!draftId) {
       toast.error("Save this draft before uploading attachments");
       return;
     }
@@ -49,74 +97,82 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
       ...items,
       ...batch.map((entry) => ({ id: entry.id, name: entry.file.name })),
     ]);
-    let failing = fileList[0]?.name ?? "";
+    let revision = current.revision;
+    const upload = async (id: string, file: File): Promise<boolean> => {
+      const bytes = await file.arrayBuffer();
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const sha256 = Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+      const resourceId = crypto.randomUUID();
+      const declared = await uploadComposeAttachment({
+        draftPath: current.draftPath,
+        accountId: current.accountId,
+        operation: "begin",
+        metadata: {
+          id: resourceId,
+          draft_id: draftId,
+          account_id: current.accountId,
+          filename: file.name,
+          mime_type: file.type || "application/octet-stream",
+          length_bytes: bytes.byteLength,
+          sha256,
+        },
+      });
+      revision = declared.revision;
+      for (let offset = 0; offset < bytes.byteLength; offset += 256 * 1024) {
+        const chunk = new Uint8Array(bytes.slice(offset, offset + 256 * 1024));
+        let binary = "";
+        for (const byte of chunk) binary += String.fromCharCode(byte);
+        await uploadComposeAttachment({
+          draftPath: current.draftPath,
+          accountId: current.accountId,
+          operation: "chunk",
+          resourceId,
+          offset,
+          contentBase64: btoa(binary),
+        });
+      }
+      const uploaded = await uploadComposeAttachment({
+        draftPath: current.draftPath,
+        accountId: current.accountId,
+        operation: "finalize",
+        resourceId,
+        expectedRevision: revision,
+      });
+      revision = uploaded.revision;
+      if (draftRef.current?.draftPath !== current.draftPath) return false;
+      setDraft((latest) =>
+        latest && latest.draftPath === current.draftPath
+          ? {
+              ...latest,
+              revision: uploaded.revision,
+              frontmatter: {
+                ...latest.frontmatter,
+                attach: [...latest.frontmatter.attach, uploaded.path],
+              },
+            }
+          : latest,
+      );
+      setDirty(true);
+      setUploadProgress((items) => items.filter((item) => item.id !== id));
+      return true;
+    };
     try {
       if (!(await supportsDraftAttachmentUpload()))
         throw new Error("This version of mxr cannot store attachments. Update mxr first.");
-      let revision = current.revision;
       for (const { id, file } of batch) {
-        failing = file.name;
-        const bytes = await file.arrayBuffer();
-        const digest = await crypto.subtle.digest("SHA-256", bytes);
-        const sha256 = Array.from(new Uint8Array(digest), (byte) =>
-          byte.toString(16).padStart(2, "0"),
-        ).join("");
-        const resourceId = crypto.randomUUID();
-        const declared = await uploadComposeAttachment({
-          draftPath: current.draftPath,
-          accountId: current.accountId,
-          operation: "begin",
-          metadata: {
-            id: resourceId,
-            draft_id: current.draftId,
-            account_id: current.accountId,
-            filename: file.name,
-            mime_type: file.type || "application/octet-stream",
-            length_bytes: bytes.byteLength,
-            sha256,
-          },
-        });
-        revision = declared.revision;
-        for (let offset = 0; offset < bytes.byteLength; offset += 256 * 1024) {
-          const chunk = new Uint8Array(bytes.slice(offset, offset + 256 * 1024));
-          let binary = "";
-          for (const byte of chunk) binary += String.fromCharCode(byte);
-          await uploadComposeAttachment({
-            draftPath: current.draftPath,
-            accountId: current.accountId,
-            operation: "chunk",
-            resourceId,
-            offset,
-            contentBase64: btoa(binary),
-          });
+        try {
+          if (!(await upload(id, file))) return;
+        } catch (error) {
+          failed.push({ name: file.name, reason: errorMessage(error) });
+          setUploadProgress((items) => items.filter((item) => item.id !== id));
         }
-        const uploaded = await uploadComposeAttachment({
-          draftPath: current.draftPath,
-          accountId: current.accountId,
-          operation: "finalize",
-          resourceId,
-          expectedRevision: revision,
-        });
-        revision = uploaded.revision;
-        if (draftRef.current?.draftPath !== current.draftPath) return;
-        setDraft((latest) =>
-          latest && latest.draftPath === current.draftPath
-            ? {
-                ...latest,
-                revision: uploaded.revision,
-                frontmatter: {
-                  ...latest.frontmatter,
-                  attach: [...latest.frontmatter.attach, uploaded.path],
-                },
-              }
-            : latest,
-        );
-        setDirty(true);
-        setUploadProgress((items) => items.filter((item) => item.id !== id));
       }
     } catch (error) {
-      toast.error(`Couldn't attach ${failing}`, { description: errorMessage(error) });
+      failed.push(...fileList.map(({ name }) => ({ name, reason: errorMessage(error) })));
     } finally {
+      sayNotAttached(failed, asked);
       setUploading((value) => Math.max(0, value - fileList.length));
       const batchIds = new Set<string>(batch.map((entry) => entry.id));
       setUploadProgress((items) => items.filter((item) => !batchIds.has(item.id)));

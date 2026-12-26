@@ -43,6 +43,7 @@ import { SendConfirmDialog } from "./SendConfirmDialog";
 import { SendLaterDialog } from "./SendLaterDialog";
 import { SignaturePicker } from "./SignaturePicker";
 import { SnippetPicker } from "./SnippetPicker";
+import { droppedFiles } from "./session/useComposeAttachments";
 import type { ComposeController, ComposeUploadProgress } from "./useComposeSession";
 import { pressedOverlayKey } from "@/lib/keys/overlayKeys";
 import { useKeymapVersion } from "@/state/keymapStore";
@@ -130,7 +131,8 @@ export function ComposeEditorPanel({
     event.preventDefault();
     dragDepth.current = 0;
     setDragActive(false);
-    void controller.addFiles(event.dataTransfer.files);
+    const { files, folders } = droppedFiles(event.dataTransfer);
+    void controller.addFiles(files, folders);
   }
 
   const folded = quiet && !headersOpen;

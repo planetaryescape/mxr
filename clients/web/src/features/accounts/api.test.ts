@@ -20,6 +20,32 @@ function startBody(): Record<string, unknown> {
   return opts?.body ?? {};
 }
 
+describe("new account configs", () => {
+  test("a new account never asks to become the default sender", () => {
+    const configs = [
+      gmailAccountConfig("user@gmail.com"),
+      outlookAccountConfig("user@outlook.com"),
+      outlookWorkAccountConfig("user@firm.co.uk"),
+      imapAccountConfig({
+        name: "",
+        email: "user@example.com",
+        imapHost: "imap.example.com",
+        imapPort: 993,
+        imapMaxConnections: 4,
+        smtpHost: "smtp.example.com",
+        smtpPort: 587,
+        username: "user@example.com",
+        imapUsername: "",
+        smtpUsername: "",
+        password: "test",
+        smtpPassword: "",
+      }),
+    ];
+
+    expect(configs.map((config) => config.is_default)).toEqual([false, false, false, false]);
+  });
+});
+
 describe("startAuthSession flow selection", () => {
   afterEach(() => vi.clearAllMocks());
 

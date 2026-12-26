@@ -839,6 +839,33 @@ async fn auth_session_poller_aborts_after_max_consecutive_failures() {
     );
 }
 
+#[test]
+fn saving_a_new_or_edited_account_never_asks_to_become_the_default_sender() {
+    for is_new_account in [true, false] {
+        let mut app = App::new();
+        app.screen = Screen::Accounts;
+        app.accounts.page.accounts = vec![test_draft_account(AccountId::new(), false)];
+        app.accounts.page.selected_index = 0;
+        let form = &mut app.accounts.page.form;
+        form.visible = true;
+        form.is_new_account = is_new_account;
+        form.mode = AccountFormMode::ImapSmtp;
+        form.key = "side".into();
+        form.email = "me@example.com".into();
+        form.imap_host = "imap.example.com".into();
+        form.imap_port = "993".into();
+        form.imap_password = "imap-secret".into();
+        form.smtp_host = "smtp.example.com".into();
+        form.smtp_port = "587".into();
+        form.smtp_password = "smtp-secret".into();
+
+        app.apply(Action::SaveAccountForm);
+
+        let pending = app.accounts.pending_save.take().unwrap();
+        assert!(!pending.is_default, "new account: {is_new_account}");
+    }
+}
+
 fn imap_form_with_email(email: &str) -> App {
     let mut app = App::new();
     app.screen = Screen::Accounts;

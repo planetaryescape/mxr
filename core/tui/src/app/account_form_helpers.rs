@@ -42,7 +42,7 @@ impl App {
         }
     }
 
-    pub(super) fn account_form_data(&self, is_default: bool) -> mxr_sdk::types::AccountConfigData {
+    pub(super) fn account_form_data(&self) -> mxr_sdk::types::AccountConfigData {
         let form = &self.accounts.page.form;
         let key = form.key.trim().to_string();
         let name = if form.name.trim().is_empty() {
@@ -183,7 +183,7 @@ impl App {
             enabled: true,
             sync,
             send,
-            is_default,
+            is_default: false,
         }
     }
 

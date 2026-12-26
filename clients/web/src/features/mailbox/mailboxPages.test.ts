@@ -163,6 +163,19 @@ describe("reloadPages", () => {
     expect(shownIds(reloaded)).toEqual(after);
   });
 
+  test("a list of a few pages is read again whole, so its count is true", async () => {
+    const all = names(0, 239);
+    const { state, readPage } = server(all);
+    const loaded = await loadAll(readPage);
+    state.list = all.filter((_, index) => index % 9 !== 0);
+    const changed = { mode: "threads", view: ["t1"], changed: true, readPage } as const;
+    const partly = await reloadPages({ pages: loaded, ...changed });
+    state.list = all;
+    const whole = await reloadPages({ pages: partly, ...changed });
+    expect(shownIds(whole)).toEqual(all);
+    expect(isLastPageOld(whole)).toBe(false);
+  });
+
   test("undo puts the row back where it was", async () => {
     const all = names(0, 600);
     const archived = all.toSpliced(200, 1);

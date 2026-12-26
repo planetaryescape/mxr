@@ -36,7 +36,7 @@ export async function performUndo(
 ): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
   const slow = setTimeout(() => showUndoing(toastId, count), SLOW_UNDO_MS);
-  const change = beginMailChange();
+  const change = beginMailChange(undefined, { holdLists: true });
   try {
     await undoMutation(mutationId, expiresAt).finally(() => clearTimeout(slow));
     const undo = useUndo.getState();
@@ -338,14 +338,22 @@ export function announcePending(kind: Verb, title: string, claim: UndoClaim): vo
   const id = `pending-${(pendingSequence += 1)}`;
   pendingToasts.set(claim.run, id);
   announcedToasts.set(claim.run, id);
-  toast[toneFor(kind)](title, undoToast(id, undefined, claim.run));
+  toast[toneFor(kind)](title, undoToast(id, undefined, claim.run, true));
 }
 
-function undoToast(id: string, detail: string | undefined, undo: () => Promise<boolean>) {
+function undoToast(
+  id: string,
+  detail: string | undefined,
+  undo: () => Promise<boolean>,
+  unanswered = false,
+) {
   return {
     id,
-    duration: UNDO_TOAST_DURATION_MS,
-    description: createElement(UndoDetail, { detail, durationMs: UNDO_TOAST_DURATION_MS }),
+    duration: unanswered ? Infinity : UNDO_TOAST_DURATION_MS,
+    description: createElement(UndoDetail, {
+      detail,
+      durationMs: unanswered ? undefined : UNDO_TOAST_DURATION_MS,
+    }),
     action: { label: createElement(UndoLabel), onClick: () => void undo() },
   };
 }
@@ -390,7 +398,7 @@ export async function undoAll(
 ): Promise<boolean> {
   if (Date.now() >= expiresAt || refuseWhileDaemonDown("undo")) return false;
   if (undoIds.length > 1) showUndoneSoFar(toastId, 0, undoIds.length);
-  const change = beginMailChange();
+  const change = beginMailChange(undefined, { holdLists: true });
   const finishBy = Date.now() + UNDO_RUN_MS;
   let lost = partLost;
   const retryable: string[] = [];

@@ -194,6 +194,11 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               </button>
             </Tip>
           ) : null}
+          {trailing && trailing.kind !== "todo_suggestion" && trailing.kind !== "in_todo" ? (
+            <span className="type-meta ml-2 whitespace-nowrap text-text-3 sm:hidden">
+              {trailing.text}
+            </span>
+          ) : null}
         </>
       }
       secondary={
@@ -221,11 +226,13 @@ export const UpdateLineRow = memo(function UpdateLineRow({
           <span className="inline-flex items-center gap-2">
             <ModeMarks modes={otherModes(modes, "updates")} />
             {trailing ? (
-              <TrailingValue
-                item={trailing}
-                todoTitle={line.todo_title}
-                onNeedsMe={() => onNeedsMe(line)}
-              />
+              <span className="max-sm:hidden">
+                <TrailingValue
+                  item={trailing}
+                  todoTitle={line.todo_title}
+                  onNeedsMe={() => onNeedsMe(line)}
+                />
+              </span>
             ) : null}
           </span>
         ) : null

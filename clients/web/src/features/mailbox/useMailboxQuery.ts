@@ -133,7 +133,8 @@ export function useMailboxQuery(lens: MailLens | null) {
     const page = await fetchNextPage({ cancelRefetch: false });
     return { failed: page.isFetchNextPageError, hasMore: page.hasNextPage };
   }, [fetchNextPage, refetch]);
-  return { query, onViewChange, loadMore };
+  const hasMore = query.hasNextPage || (query.data !== undefined && isLastPageOld(heldPages()));
+  return { query, hasMore, onViewChange, loadMore };
 }
 
 function byOffset(pages: readonly MailboxPage[]): Map<number, MailboxPage> {

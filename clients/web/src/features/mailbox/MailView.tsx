@@ -108,7 +108,7 @@ export function MailView({ route }: { route: LensRoute }) {
 }
 
 function LensView({ lens }: { lens: MailLens }) {
-  const { query: mailbox, onViewChange, loadMore } = useMailboxQuery(lens);
+  const { query: mailbox, hasMore, onViewChange, loadMore } = useMailboxQuery(lens);
   const groups = useProjectedGroups(mailbox.data?.mailbox.groups, lens.identity);
   const listMode = useUiPrefs((s) => s.listMode);
   const setListMode = useUiPrefs((s) => s.setListMode);
@@ -121,15 +121,11 @@ function LensView({ lens }: { lens: MailLens }) {
       basePath={lens.path}
       title={lens.label}
       keepOpened={lens.section === "saved"}
-      meta={
-        counts
-          ? (kept) => countLine(groups, mailbox.hasNextPage, listMode, counts.total ?? 0, kept)
-          : null
-      }
+      meta={counts ? (kept) => countLine(groups, hasMore, listMode, counts.total ?? 0, kept) : null}
       groups={groups}
       scopeKey={`${lens.key}|${account ?? "all"}|${listMode}`}
       status={mailbox}
-      hasMore={mailbox.hasNextPage}
+      hasMore={hasMore}
       loadingMore={mailbox.isFetchingNextPage}
       onLoadMore={loadMore}
       onViewChange={onViewChange}

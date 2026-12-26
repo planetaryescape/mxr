@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import type { MessageRowView } from "@/features/mailbox/types";
 
 import type { MailTarget } from "./target";
@@ -23,7 +24,7 @@ export function targetName(target: MailTarget): string | undefined {
   return target.conversations === 1 && target.primary ? rowName(target.primary) : undefined;
 }
 
-export function UndoDetail({ detail, durationMs }: { detail?: string; durationMs: number }) {
+export function UndoDetail({ detail, durationMs }: { detail?: string; durationMs?: number }) {
   return (
     <>
       {detail ? <span className="block">{detail}</span> : null}
@@ -33,8 +34,11 @@ export function UndoDetail({ detail, durationMs }: { detail?: string; durationMs
         className="mt-2 block h-0.5 w-full overflow-hidden rounded-sm bg-rule-soft"
       >
         <span
-          className="countdown-drain undo-drain block h-full w-full bg-text-3"
-          style={{ "--countdown-duration": `${durationMs}ms` } as React.CSSProperties}
+          className={cn(
+            "block h-full w-full bg-text-3",
+            durationMs && "countdown-drain undo-drain",
+          )}
+          style={{ "--countdown-duration": `${durationMs ?? 0}ms` } as React.CSSProperties}
         />
       </span>
     </>

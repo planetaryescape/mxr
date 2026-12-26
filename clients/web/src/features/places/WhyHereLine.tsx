@@ -62,10 +62,12 @@ export function WhyHereLine({
           <span>
             {whyHere(data.mail_kind)}
             {also ? ` ${also}` : ""}
+            {flags.length > 0 ? " ·" : ""}
           </span>
-          {flags.map((flag) => (
+          {flags.map((flag, at) => (
             <span key={flag} className={flag === "Not sure" ? "text-text-1" : "text-text-2"}>
-              · {flag}
+              {flag}
+              {at < flags.length - 1 ? " ·" : ""}
             </span>
           ))}
         </span>

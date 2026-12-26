@@ -21,6 +21,7 @@ interface Entry {
 }
 
 const VIEW_MARGIN_ROWS = 50;
+const WHOLE_LIST_PAGES = 4;
 const MUST_READ = -1;
 
 export function rowKeyIn(mode: ListMode, row: MessageRowView): string {
@@ -114,6 +115,7 @@ function pagesInView(
   mode: ListMode,
   view: RowKeys,
 ): ReadonlySet<number> {
+  if (pages.length <= WHOLE_LIST_PAGES) return new Set(pages.keys());
   const entries = listEntries(pages, mode);
   const shown = new Set(view);
   const near = new Set<number>();

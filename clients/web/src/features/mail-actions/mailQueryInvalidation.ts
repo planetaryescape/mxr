@@ -61,6 +61,7 @@ interface PlannedReload {
 interface MailReloads {
   planned: PlannedReload | null;
   changing: number;
+  holding: number;
   heard: boolean;
   waiting: boolean;
 }
@@ -70,7 +71,7 @@ const reloads = new WeakMap<QueryClient, MailReloads>();
 function reloadsOf(qc: QueryClient): MailReloads {
   const held = reloads.get(qc);
   if (held) return held;
-  const fresh = { planned: null, changing: 0, heard: false, waiting: false };
+  const fresh = { planned: null, changing: 0, holding: 0, heard: false, waiting: false };
   reloads.set(qc, fresh);
   return fresh;
 }
@@ -91,12 +92,26 @@ export async function reloadStaleMailQueries(qc: QueryClient): Promise<void> {
   });
 }
 
+function letWaitersGo(plan: PlannedReload | null): void {
+  if (!plan) return;
+  plan.finish();
+  const { promise, resolve } = withResolvers();
+  plan.done = promise;
+  plan.finish = resolve;
+}
+
 function planReload(qc: QueryClient, delay: number, ownChange: boolean): Promise<void> {
   const state = reloadsOf(qc);
   const at = Date.now() + delay;
   const run = async () => {
     const plan = state.planned;
     if (!plan) return;
+    if (state.holding > 0) {
+      letWaitersGo(plan);
+      plan.at = Date.now() + HOLD_FOR_CHANGE_MS;
+      plan.timer = setTimeout(() => void run(), HOLD_FOR_CHANGE_MS);
+      return;
+    }
     state.planned = null;
     state.waiting = false;
     await qc
@@ -146,15 +161,23 @@ export interface MailChange {
   abandoned: () => void;
 }
 
-export function beginMailChange(qc: QueryClient | null = getActiveQueryClient()): MailChange {
+export function beginMailChange(
+  qc: QueryClient | null = getActiveQueryClient(),
+  { holdLists = false }: { holdLists?: boolean } = {},
+): MailChange {
   if (!qc) return { settled: () => Promise.resolve(), abandoned: () => undefined };
   const state = reloadsOf(qc);
   state.changing += 1;
+  if (holdLists) {
+    state.holding += 1;
+    letWaitersGo(state.planned);
+  }
   let open = true;
   const end = () => {
     if (!open) return;
     open = false;
     state.changing -= 1;
+    if (holdLists) state.holding -= 1;
     if (state.changing === 0) state.heard = false;
   };
   return {
@@ -163,7 +186,8 @@ export function beginMailChange(qc: QueryClient | null = getActiveQueryClient())
       end();
       markPagesChanged(qc, messageIds);
       state.waiting = true;
-      await planReload(qc, heard ? 0 : EVENT_WAIT_MS, true);
+      const reloaded = planReload(qc, heard ? 0 : EVENT_WAIT_MS, true);
+      if (state.holding === 0) await reloaded;
     },
     abandoned: end,
   };

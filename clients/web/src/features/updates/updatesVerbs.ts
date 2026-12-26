@@ -30,14 +30,23 @@ import {
   type UpdateSetting,
   type UpdatesLetGo,
 } from "./api";
-import { displaySourceName, letGoTitle, sharesSource, tuneToast, type Refusal } from "./digestView";
+import {
+  displaySourceName,
+  letGoAllTitle,
+  letGoTitle,
+  sharesSource,
+  tuneToast,
+  type Refusal,
+} from "./digestView";
 
 interface UpdatesHiddenState {
   leaving: ReadonlySet<string>;
   hidden: ReadonlySet<string>;
+  letGo: ReadonlyMap<string, number>;
   leave: (ids: readonly string[]) => void;
   hide: (ids: readonly string[]) => void;
   show: (ids: readonly string[]) => void;
+  count: (id: string, notices: number) => void;
 }
 
 const without = (set: ReadonlySet<string>, ids: readonly string[]) =>
@@ -46,15 +55,21 @@ const without = (set: ReadonlySet<string>, ids: readonly string[]) =>
 export const useUpdatesHidden = create<UpdatesHiddenState>((set) => ({
   leaving: new Set(),
   hidden: new Set(),
+  letGo: new Map(),
   leave: (ids) => set((s) => ({ leaving: new Set([...s.leaving, ...ids]) })),
   hide: (ids) =>
     set((s) => ({ leaving: without(s.leaving, ids), hidden: new Set([...s.hidden, ...ids]) })),
   show: (ids) =>
     set((s) =>
       ids.some((id) => s.hidden.has(id) || s.leaving.has(id))
-        ? { leaving: without(s.leaving, ids), hidden: without(s.hidden, ids) }
+        ? {
+            leaving: without(s.leaving, ids),
+            hidden: without(s.hidden, ids),
+            letGo: new Map([...s.letGo].filter(([id]) => !ids.includes(id))),
+          }
         : s,
     ),
+  count: (id, notices) => set((s) => ({ letGo: new Map([...s.letGo, [id, notices]]) })),
 }));
 
 function startLeaving(ids: readonly string[]): void {
@@ -84,7 +99,10 @@ export function refuse({ title, description }: Refusal): void {
 
 export const LET_GO_ASKS_ABOVE = 20;
 
-export type LetGoSelection = Pick<UpdatesLetGo, "selection_token" | "line" | "message_count">;
+export type LetGoSelection = Pick<
+  UpdatesLetGo,
+  "selection_token" | "source_count" | "message_count"
+>;
 type Selected = LetGoSelection | (() => Promise<LetGoSelection | null>);
 
 const NOTHING_TO_LET_GO = "Nothing to let go of.";
@@ -110,8 +128,14 @@ export async function letGo(
       toast.info(NOTHING_TO_LET_GO);
       return null;
     }
+    if (lineIds.length === 1 && lineIds[0])
+      useUpdatesHidden.getState().count(lineIds[0], selected.message_count);
     claimed = claimUndo();
-    announcePending("digest-let-go", titleFor?.(selected.message_count) ?? selected.line, claimed);
+    announcePending(
+      "digest-let-go",
+      titleFor?.(selected.message_count) ?? letGoAllTitle(selected),
+      claimed,
+    );
     const result = await letGoRequest({
       ...input,
       selectionToken: selected.selection_token,
@@ -136,7 +160,7 @@ export async function letGo(
     claimed.settle(
       offerUndo(
         "digest-let-go",
-        titleFor?.(result.message_count) ?? result.line,
+        titleFor?.(result.message_count) ?? letGoAllTitle(result),
         `updates-let-go-${mutationId ?? lineIds.join(",")}`,
         reverse,
         claimed.run,

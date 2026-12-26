@@ -31,7 +31,11 @@ export interface DigestRows {
 
 export function digestRows(
   digest: UpdatesDigest,
-  options: { routineOpen: boolean; hidden?: ReadonlySet<string> },
+  options: {
+    routineOpen: boolean;
+    hidden?: ReadonlySet<string>;
+    letGo?: ReadonlyMap<string, number>;
+  },
 ): DigestRows {
   const hidden = options.hidden ?? new Set<string>();
   const visible = (lines: UpdateLine[]) => lines.filter((line) => !hidden.has(line.id));
@@ -57,7 +61,11 @@ export function digestRows(
     bySection,
     shown: {
       sources: Math.max(0, digest.source_count - gone.length),
-      messages: Math.max(0, digest.message_count - gone.reduce((sum, line) => sum + line.count, 0)),
+      messages: Math.max(
+        0,
+        digest.message_count -
+          gone.reduce((sum, line) => sum + (options.letGo?.get(line.id) ?? line.count), 0),
+      ),
     },
     routine: {
       sources: routine.length,
@@ -276,6 +284,12 @@ export function letGoQuestion(counts: LetGoCounts): string {
   return shown > 0
     ? `Let go of ${plural(shown, "notice")} from ${plural(counts.source_count, "source")}?`
     : `Let go of ${plural(counts.hidden_count, "hidden notice")}?`;
+}
+
+export function letGoAllTitle(
+  counts: Pick<UpdatesLetGo, "message_count" | "source_count">,
+): string {
+  return `Let go of ${plural(counts.message_count, "notice")} from ${plural(counts.source_count, "source")}`;
 }
 
 export function letGoDetail(counts: LetGoCounts): string {

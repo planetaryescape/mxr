@@ -148,6 +148,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const params = useParams({ strict: false }) as { threadId?: string };
   const activePane = useMailboxPane((s) => s.activePane);
   const hidden = useUpdatesHidden((s) => s.hidden);
+  const letGoCounts = useUpdatesHidden((s) => s.letGo);
   const settling = useSettling("updates");
   const [routineOpen, setRoutineOpen] = useState(false);
   const [cursorId, setCursorId] = useSearchParam("row");
@@ -161,7 +162,10 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     bySection,
     routine,
     shown: totals,
-  } = useMemo(() => digestRows(digest, { routineOpen, hidden }), [digest, routineOpen, hidden]);
+  } = useMemo(
+    () => digestRows(digest, { routineOpen, hidden, letGo: letGoCounts }),
+    [digest, routineOpen, hidden, letGoCounts],
+  );
   const memberThreads = useMemo(
     () =>
       [

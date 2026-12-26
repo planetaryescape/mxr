@@ -52,6 +52,49 @@ describe("reloading mail after a change", () => {
     expect(reloads).toBe(1);
   });
 
+  test("an undo holds the lists until it ends, then reloads them once", async () => {
+    onMailChangedEvent(qc);
+    const undo = beginMailChange(qc, { holdLists: true });
+    await vi.advanceTimersByTimeAsync(3_000);
+    onMailChangedEvent(qc);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(reloads).toBe(0);
+
+    const settled = undo.settled();
+    await vi.advanceTimersByTimeAsync(0);
+    await settled;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(reloads).toBe(1);
+  });
+
+  test("an action that an undo follows does not wait for that undo", async () => {
+    const action = beginMailChange(qc);
+    let ended = false;
+    void action.settled().then(() => (ended = true));
+    const undo = beginMailChange(qc, { holdLists: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ended).toBe(true);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(reloads).toBe(0);
+
+    let undone = false;
+    void undo.settled().then(() => (undone = true));
+    expect(undone).toBe(false);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(undone).toBe(true);
+    expect(reloads).toBe(1);
+  });
+
+  test("an undo that fails still shows the mail that changed meanwhile", async () => {
+    const undo = beginMailChange(qc, { holdLists: true });
+    onMailChangedEvent(qc);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(reloads).toBe(0);
+    undo.abandoned();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(reloads).toBe(1);
+  });
+
   test("mail another client changed appears while a long change still runs", async () => {
     beginMailChange(qc);
     onMailChangedEvent(qc);

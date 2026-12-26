@@ -51,7 +51,7 @@ const WRAP_ROW = {
 } as const;
 
 const VERBS_OVER =
-  "pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:right-full pointer-fine:pl-6 pointer-fine:[mask-image:linear-gradient(to_right,transparent,black_1.25rem)]";
+  "pointer-fine:absolute pointer-fine:inset-y-0 pointer-fine:right-full pointer-fine:pr-1.5 pointer-fine:pl-6 pointer-fine:[mask-image:linear-gradient(to_right,transparent,black_1.25rem)]";
 
 export const Row = memo(function Row({
   lit,

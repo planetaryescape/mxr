@@ -43,6 +43,17 @@ test("the count drops as soon as a source is let go, before the daemon answers",
   expect(routine.sources).toBe(digest.routine.length - 1);
 });
 
+test("a row that stands for more notices than it shows takes them all off the count", () => {
+  const digest = digestFixture();
+  const gone = digest.routine[0]!;
+  const { shown } = digestRows(digest, {
+    routineOpen: false,
+    hidden: new Set([gone.id]),
+    letGo: new Map([[gone.id, gone.count + 5]]),
+  });
+  expect(shown.messages).toBe(digest.message_count - gone.count - 5);
+});
+
 describe("what a line offers", () => {
   test("a line that needs you never opens a link", () => {
     const link = { url: "https://myaccount.google.com/", domain: "google.com" };

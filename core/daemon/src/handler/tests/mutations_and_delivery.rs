@@ -565,6 +565,14 @@ async fn async_mutation_job_reports_progress_and_undo_ids_for_large_batch() {
         "large jobs should surface all chunk undo ids; got {:?}",
         job.undo_ids
     );
+    let finished_at = job.finished_at.unwrap() / 1000;
+    for undo_id in &job.undo_ids {
+        let entry = state.store.read_undo_entry(undo_id).await.unwrap().unwrap();
+        assert!(
+            entry.expires_at >= finished_at + 10 * 60,
+            "chunk {undo_id} must outlive the job and its undo"
+        );
+    }
 
     for id in ids.iter().take(5) {
         let envelope = state.store.get_envelope(id).await.unwrap().unwrap();

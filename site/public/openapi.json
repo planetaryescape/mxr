@@ -10,7 +10,7 @@
     "license": {
       "name": "MIT OR Apache-2.0"
     },
-    "version": "0.6.395"
+    "version": "0.6.396"
   },
   "paths": {
     "/api/v1/admin/activity": {
@@ -41201,6 +41201,13 @@
                     "type": "null"
                   }
                 ]
+              },
+              "thread_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ThreadId"
+                },
+                "description": "Return these threads (at most 500), in this order, instead of a\npage. Only `account_id` still filters. Unknown ids are left out,\nexcept under an account allowlist, where they are an error."
               }
             }
           },
@@ -43186,6 +43193,11 @@
               },
               "name": {
                 "type": "string"
+              },
+              "offset": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
               }
             }
           },

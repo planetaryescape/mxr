@@ -268,6 +268,29 @@ impl super::Store {
         Ok(live.into_iter().collect())
     }
 
+    /// Move the expiry of these entries to `expires_at`, never to an earlier
+    /// time.
+    pub async fn extend_undo_entries(
+        &self,
+        mutation_ids: &[String],
+        expires_at: i64,
+    ) -> Result<(), sqlx::Error> {
+        if mutation_ids.is_empty() {
+            return Ok(());
+        }
+        let ids = super::encode_json(&mutation_ids)?;
+        sqlx::query(
+            "UPDATE mutation_undo_log
+             SET expires_at = MAX(expires_at, ?1)
+             WHERE mutation_id IN (SELECT value FROM json_each(?2))",
+        )
+        .bind(expires_at)
+        .bind(ids)
+        .execute(self.writer())
+        .await?;
+        Ok(())
+    }
+
     /// Drop every entry whose `expires_at` is at or before `now`. Bounds
     /// the table size under heavy mutation traffic.
     pub async fn prune_expired_undo_entries(&self, now: i64) -> Result<u64, sqlx::Error> {

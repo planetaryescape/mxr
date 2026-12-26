@@ -1540,6 +1540,11 @@ async fn search_endpoint_proxies_results() {
                     envelopes: vec![envelope.clone()],
                 },
             }),
+            Request::ListThreads { .. } => Some(Response::Ok {
+                data: ResponseData::Threads {
+                    threads: vec![sample_thread(&envelope)],
+                },
+            }),
             Request::ListLabels { .. } => Some(Response::Ok {
                 data: ResponseData::Labels { labels: Vec::new() },
             }),

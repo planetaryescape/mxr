@@ -121,7 +121,10 @@ classify_path() {
   esac
 
   case "$path" in
-    .github/workflows/*|scripts/ci_change_scope.sh|scripts/ci_change_scope_test.sh|scripts/ci_workflow_test.sh)
+    .github/workflows/blood-todos-windows.yml)
+      blood=true
+      ;;
+    .github/workflows/ci.yml|scripts/ci_change_scope.sh)
       rust=true
       web=true
       docs=true

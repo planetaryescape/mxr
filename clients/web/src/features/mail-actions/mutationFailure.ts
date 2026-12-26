@@ -39,7 +39,7 @@ function describeFailure(response: MutationResponse, requestedFallback: number):
       .map((account) => `${account.account_name}: ${account.error}`) ?? [];
   const summary =
     result.succeeded > 0
-      ? `Only ${result.succeeded} of ${plural(requested, "message")} changed`
+      ? `${plural(requested - result.succeeded, "message")} did not change`
       : "No messages changed";
   return accountErrors.length > 0 ? `${summary}. ${accountErrors.join("; ")}` : `${summary}.`;
 }

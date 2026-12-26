@@ -1794,3 +1794,33 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: A list on the last page needs no answer, so it is not a tour (D118). A list that includes apps with no build for the computer sends people to a dead end. The iPhone app is not on the App Store, and Email To-Dos has no build for Intel Macs, so neither is shown there. The Mac app already contains mxr, and a second copy makes the two restart each other's daemon ([issue](../issues/two-mxr-copies-restart-each-other.md)), so the command-line tool is not offered.
 
 **Trade-offs accepted**: The TUI has no page for this, because a person in a terminal can run `mxr apps`. MCP has no tool for it, because an agent must not install software without the person. A failed install gives one general reason unless the installer could not be downloaded; the daemon log has the details.
+
+## D211: Select all is always visible above a list
+
+**Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. The label says what "all" covers: **Select all results** in search and **Select all shown** in a filtered list. After 1,000, the button becomes **Select the next 1,000**, so mail that stays in the results is not taken twice. If you clear a selection without an action, it starts again from the top. A search result in conversation view covers the whole conversation, with your replies. It leaves out mail in Trash or Spam unless a match is there, and it leaves out drafts unless only drafts matched. The count beside a result is the number of messages an action covers. Mail that leaves the list also leaves the selection. Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
+
+**Considered**: Showing the bar only after the first row is selected (the old behaviour); selecting only the loaded rows; changing only the message that matched the search, which left the rest of each conversation in the Inbox.
+
+**Why**: BK searches, selects all, then archives or marks as read many times a day. BK could not find Select all, because nothing showed it before a row was selected.
+
+**Trade-offs accepted**: The bar takes one row of height on every list. More than 1,000 conversations need a second pass.
+
+## D212: A large change shows one toast with a progress bar
+
+**Chosen**: A change to 200 or more messages shows one toast from start to finish: a title, a bar and a count, then the result with Undo in the same toast. Changes that run at the same time share the toast, with a bar for each. Another toast can pass in front without closing it. You have a minute to start Undo after the change ends. An undo that has started works through every part. mxr can undo a part for 15 minutes after the change, so the undo stops after 14 minutes and says if a part was not restored. A part that fails for a reason that can pass, such as a lost connection, gets **Retry**. After Archive, the toast says how many messages were already archived. A page reload asks first while a change still waits for its turn.
+
+**Considered**: One toast for each change; a page for background work only.
+
+**Why**: Each progress update raised its toast again, and the rule of one toast at a time closed the other one. With two large changes, the toasts replaced each other several times a second until both ended.
+
+**Trade-offs accepted**: While another toast is in front, the bar is behind it for a few seconds.
+
+## D213: Selected text offers Search
+
+**Chosen**: Select text in an email or on a page and a small Search button shows beside it. `/` does the same. A word that is cut by the selection counts as a whole word, and two or more words search as an exact phrase.
+
+**Considered**: Replacing the browser's right-click menu; searching at once without showing the words.
+
+**Why**: BK asked for it. The search box shows the words first, so you can change them. The browser's own menu keeps Copy and Look Up.
+
+**Trade-offs accepted**: While text is selected, `/` does not open an empty search box.

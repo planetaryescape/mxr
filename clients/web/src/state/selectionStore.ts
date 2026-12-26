@@ -8,6 +8,7 @@ export interface SelectionState {
   toggle: (id: string) => void;
   selectRange: (ids: string[]) => void;
   selectMany: (ids: string[]) => void;
+  keepOnly: (present: ReadonlyMap<string, unknown>) => void;
   clear: () => void;
   has: (id: string) => boolean;
   size: () => number;
@@ -39,6 +40,11 @@ export const useSelection = create<SelectionState>((set, get) => ({
   },
   selectMany: (ids) => {
     set({ ids: new Set(ids) });
+  },
+  keepOnly: (present) => {
+    const { ids } = get();
+    const kept = [...ids].filter((id) => present.has(id));
+    if (kept.length < ids.size) set({ ids: new Set(kept) });
   },
   clear: () => set({ ids: new Set(), lastClickedId: null }),
   has: (id) => get().ids.has(id),

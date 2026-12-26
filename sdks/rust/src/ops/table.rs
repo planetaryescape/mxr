@@ -215,7 +215,7 @@ operations! {
     /// `Thread` carries its full `message_ids` member list.
     ListThreads {
         optional { account_id: types::AccountId, label_id: types::LabelId, sort: types::SortOrder, label_role: String [into] }
-        default { limit: u32 = 50, offset: u32 = 0 }
+        default { limit: u32 = 50, offset: u32 = 0, thread_ids: Vec<types::ThreadId> = Default::default() }
     } -> Vec<types::Thread> {
         types::Reply::Threads { threads } => threads,
     }
@@ -771,7 +771,7 @@ operations! {
     RunSavedSearch {
         required { name: String [into] }
         optional { account_id: types::AccountId }
-        default { limit: u32 = 50 }
+        default { limit: u32 = 50, offset: u32 = 0 }
     } -> replies::SearchResults {
         types::Reply::SearchResults { results, total, has_more, next_offset, explain, limit, degraded } => replies::SearchResults { results, total, has_more, next_offset, explain, limit, degraded },
     }

@@ -27,6 +27,8 @@ import { focusActivePane } from "@/lib/keys/focusPane";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 
+import { useKeysFollowThread } from "./useKeysFollowThread";
+
 export interface ListStatus {
   isLoading: boolean;
   isError: boolean;
@@ -52,6 +54,7 @@ interface ListWithReaderProps extends Pick<
   | "swipeActions"
   | "rowGists"
   | "modeChips"
+  | "selectAllLabel"
 > {
   basePath: string;
   title: string;
@@ -121,19 +124,17 @@ export function ListWithReader({
   const panes = useMemo(() => ({ split, inset: READER_TOOLBAR_HEIGHT }), [split]);
   const pane = useSplitPane("mail-list", LIST_PANE_SIZE, { active: split });
 
-  useEffect(() => {
-    if (!threadOpen && useMailboxPane.getState().activePane === "reader") setActivePane("mailbox");
-  }, [setActivePane, threadOpen]);
+  const takeKeys = useKeysFollowThread(threadId);
 
   const open = useCallback(
     (id: string, options?: { focusReader?: boolean }) => {
-      setActivePane(options?.focusReader === false ? "mailbox" : "reader");
+      takeKeys(id, options);
       void navigate({
         to: `${basePath}/${encodeURIComponent(id)}`,
         search: preserveSearch ? (previous: Record<string, unknown>) => previous : undefined,
       });
     },
-    [basePath, navigate, preserveSearch, setActivePane],
+    [basePath, navigate, preserveSearch, takeKeys],
   );
   const close = useCallback(() => {
     setActivePane("mailbox");
@@ -169,7 +170,7 @@ export function ListWithReader({
   const listLoad = useRef(listProps);
   listLoad.current = listProps;
   const loadMore = useCallback(() => {
-    if (!listLoad.current.loadingMore) listLoad.current.onLoadMore?.();
+    if (!listLoad.current.loadingMore) void listLoad.current.onLoadMore?.();
   }, []);
   const nav = useMemo<ReaderNav>(
     () => ({
@@ -291,6 +292,7 @@ export function ListWithReader({
               ) : (
                 <MailboxList
                   {...listProps}
+                  filtering={Boolean(filter.trim())}
                   groups={visibleGroups}
                   scopeKey={scopeKey}
                   onFilter={onFilterKey ?? openFilter}

@@ -32,6 +32,7 @@ import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useSelection } from "@/state/selectionStore";
 import { cn } from "@/lib/utils";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+import { useUndo } from "@/state/undoStore";
 import type { LampVia } from "@/components/Row";
 import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
@@ -46,7 +47,8 @@ export interface MailboxListProps {
   hasMore?: boolean;
   onFilter?: () => void;
   loadingMore?: boolean;
-  onLoadMore?: () => void;
+  onLoadMore?: () => Promise<LoadedPage>;
+  filtering?: boolean;
   readOnly?: boolean;
   rowAction?: RowAction;
   onRowActionKey?: () => void;
@@ -59,6 +61,12 @@ export interface MailboxListProps {
   swipeActions?: (row: MessageRowView) => SwipeMap;
   rowGists?: boolean;
   modeChips?: boolean;
+  selectAllLabel?: string;
+}
+
+export interface LoadedPage {
+  failed: boolean;
+  hasMore: boolean;
 }
 
 export interface RowRenderState {
@@ -100,6 +108,9 @@ function domId(row: MessageRowView): string {
 
 const ROW_ESTIMATE = { compact: 44, regular: 52, comfortable: 60 } as const;
 
+export const SELECT_ALL_LIMIT = 1_000;
+const LIMIT_LABEL = SELECT_ALL_LIMIT.toLocaleString();
+
 const GIST_LOOKAHEAD = 10;
 const GIST_REQUEST_DELAY_MS = 150;
 
@@ -131,6 +142,7 @@ export function MailboxList({
   onFilter,
   loadingMore = false,
   onLoadMore,
+  filtering = false,
   readOnly = false,
   rowAction,
   onRowActionKey,
@@ -143,6 +155,7 @@ export function MailboxList({
   swipeActions,
   rowGists = false,
   modeChips = false,
+  selectAllLabel,
 }: MailboxListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const density = useUiPrefs((s) => s.density);
@@ -174,13 +187,84 @@ export function MailboxList({
     return map;
   }, [flat]);
 
-  useEffect(() => setSelectionScope(scopeKey), [scopeKey, setSelectionScope]);
-  useEffect(() => setVisualAnchor(null), [scopeKey]);
+  const [gathering, setGathering] = useState(false);
+  const [lastTaken, setLastTaken] = useState<string | null>(null);
+  const gatherRun = useRef(0);
+  const gatherScope = useRef(scopeKey);
+  const takenAt = useRef(0);
+  const stopGathering = useCallback(() => {
+    gatherRun.current += 1;
+    setGathering(false);
+  }, []);
+
+  useEffect(() => {
+    setSelectionScope(scopeKey);
+    setVisualAnchor(null);
+    setLastTaken(null);
+    return stopGathering;
+  }, [scopeKey, setSelectionScope, stopGathering]);
+
+  useEffect(() => {
+    if (!filtering) useSelection.getState().keepOnly(rowIndexById);
+  }, [filtering, rowIndexById]);
+
+  const moreToSelect = hasMore && !filtering;
+  const taken = lastTaken === null || filtering ? 0 : (rowIndexById.get(lastTaken) ?? -1) + 1;
+  const batchStart = taken < rows.length || moreToSelect ? taken : 0;
+  const batchEnd = batchStart + SELECT_ALL_LIMIT;
+  const nextCount = moreToSelect
+    ? SELECT_ALL_LIMIT
+    : Math.min(SELECT_ALL_LIMIT, rows.length - batchStart);
+  const oneSelectionIsEnough = !moreToSelect && rows.length <= batchEnd;
+  const loadRest = async (run: number): Promise<void> => {
+    const page = await onLoadMore?.();
+    if (!page || run !== gatherRun.current) return;
+    if (page.failed) {
+      stopGathering();
+      toast.error("Couldn't select everything", {
+        description: "Only the mail that loaded is selected. Try Select all again.",
+      });
+      return;
+    }
+    if (page.hasMore) await loadRest(run);
+  };
+  const selectAll = () => {
+    if (gathering) return;
+    scrollRef.current?.focus({ preventScroll: true });
+    if (oneSelectionIsEnough) {
+      useSelection.getState().selectMany(rows.slice(batchStart).map(rowKey));
+      if (batchStart > 0) showRow(rows[batchStart]);
+      setLastTaken(null);
+      return;
+    }
+    gatherRun.current += 1;
+    gatherScope.current = scopeKey;
+    setGathering(true);
+    if (rows.length < batchEnd) void loadRest(gatherRun.current);
+  };
+  const clearSelection = () => {
+    stopGathering();
+    if (useUndo.getState().lastUndoAt < takenAt.current) setLastTaken(null);
+    useSelection.getState().clear();
+    scrollRef.current?.focus({ preventScroll: true });
+  };
+
+  const openIsNotListed = useMemo(
+    () => activeThreadId !== undefined && !rows.some((row) => row.thread_id === activeThreadId),
+    [activeThreadId, rows],
+  );
+  const placedFor = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (rows.length === 0 || placedFor.current === activeThreadId) return;
+    placedFor.current = activeThreadId;
+    if (openIsNotListed) setFocusedId(null);
+  }, [activeThreadId, openIsNotListed, rows.length]);
 
   const focusedIndex = (() => {
     if (rows.length === 0) return -1;
     const index = focusedId ? rowIndexById.get(focusedId) : undefined;
     if (index !== undefined) return index;
+    if (openIsNotListed) return -1;
     return Math.min(lastIndexRef.current, rows.length - 1);
   })();
   const focusedRow = focusedIndex >= 0 ? rows[focusedIndex] : undefined;
@@ -190,7 +274,7 @@ export function MailboxList({
   }, [focusedId, focusedIndex, focusedRow]);
 
   const focusedThreadId = focusedRow?.thread_id;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!activeThreadId || focusedThreadId === activeThreadId) return;
     const row = rows.find((item) => item.thread_id === activeThreadId);
     if (row) setFocusedId(rowKey(row));
@@ -248,7 +332,7 @@ export function MailboxList({
   useEffect(() => {
     const last = virtualItems.at(-1);
     if (!last || !hasMore || loadingMore || !onLoadMore) return;
-    if (last.index >= flat.length - 10) onLoadMore();
+    if (last.index >= flat.length - 10) void onLoadMore();
   }, [flat.length, hasMore, loadingMore, onLoadMore, virtualItems]);
 
   const focusedDomIdRef = useRef<string | null>(null);
@@ -313,6 +397,33 @@ export function MailboxList({
     },
     [flatIndexById, virtualizer],
   );
+
+  const showRow = (row: MessageRowView | undefined) => {
+    if (!row) return;
+    setFocusedId(rowKey(row));
+    scrollToRow(row, "start");
+  };
+  const showRowRef = useRef(showRow);
+  showRowRef.current = showRow;
+
+  useEffect(() => {
+    if (!gathering || gatherScope.current !== scopeKey) return;
+    const batch = rows.slice(batchStart, batchEnd).map(rowKey);
+    useSelection.getState().selectMany(batch);
+    const finished = oneSelectionIsEnough || rows.length >= batchEnd;
+    if (finished && batchStart > 0) showRowRef.current(rows[batchStart]);
+    if (oneSelectionIsEnough) {
+      setLastTaken(null);
+      stopGathering();
+    } else if (rows.length >= batchEnd) {
+      toast.info(`Selected the ${batchStart === 0 ? "first" : "next"} ${LIMIT_LABEL}`, {
+        description: "Finish with these, then select again for the rest.",
+      });
+      setLastTaken(batch.at(-1) ?? null);
+      takenAt.current = Date.now();
+      stopGathering();
+    }
+  }, [batchEnd, gathering, oneSelectionIsEnough, rows, batchStart, scopeKey, stopGathering]);
 
   const rowIds = useMemo(() => rows.map(rowKey), [rows]);
   useAdvanceOnRemoval({
@@ -388,12 +499,17 @@ export function MailboxList({
 
   const getTarget = (): MailTarget | null => {
     if (readOnly) return null;
+    if (gathering) {
+      toast.info("Still selecting", { id: "still-selecting", description: "Press Esc to stop." });
+      return null;
+    }
     const selected = selectedRows();
     if (selected.length > 0) return targetFromRows(selected, "list");
     return focusedRow ? targetFromRows([focusedRow], "list") : null;
   };
 
   const selectWhere = (predicate: (row: MessageRowView) => boolean) => {
+    stopGathering();
     useSelection.getState().selectMany(rows.filter(predicate).map(rowKey));
   };
 
@@ -434,8 +550,8 @@ export function MailboxList({
         setVisualAnchor(null);
         return;
       }
-      if (useSelection.getState().ids.size > 0) {
-        useSelection.getState().clear();
+      if (gathering || useSelection.getState().ids.size > 0) {
+        clearSelection();
         return;
       }
       onCloseThread?.();
@@ -445,6 +561,7 @@ export function MailboxList({
       : {
           toggleSelect: () => {
             if (!focusedRow) return;
+            stopGathering();
             useSelection.getState().toggle(rowKey(focusedRow));
             moveTo(focusedIndex + 1);
           },
@@ -463,8 +580,8 @@ export function MailboxList({
               duration: 2500,
             });
           },
-          selectAll: () => selectWhere(() => true),
-          selectNone: () => useSelection.getState().clear(),
+          selectAll,
+          selectNone: clearSelection,
           selectRead: () => selectWhere((row) => !row.unread),
           selectUnread: () => selectWhere((row) => row.unread),
           selectStarred: () => selectWhere((row) => row.starred),
@@ -537,20 +654,24 @@ export function MailboxList({
     rows.length > 0,
   );
 
-  const onToggleSelection = useCallback((row: MessageRowView, shift: boolean) => {
-    const selection = useSelection.getState();
-    const { rows: current, rowIndexById: indexById } = rowsRef.current;
-    if (shift && selection.lastClickedId) {
-      const a = indexById.get(selection.lastClickedId);
-      const b = indexById.get(rowKey(row));
-      if (a !== undefined && b !== undefined) {
-        const [start, end] = a < b ? [a, b] : [b, a];
-        selection.selectRange(current.slice(start, end + 1).map(rowKey));
-        return;
+  const onToggleSelection = useCallback(
+    (row: MessageRowView, shift: boolean) => {
+      stopGathering();
+      const selection = useSelection.getState();
+      const { rows: current, rowIndexById: indexById } = rowsRef.current;
+      if (shift && selection.lastClickedId) {
+        const a = indexById.get(selection.lastClickedId);
+        const b = indexById.get(rowKey(row));
+        if (a !== undefined && b !== undefined) {
+          const [start, end] = a < b ? [a, b] : [b, a];
+          selection.selectRange(current.slice(start, end + 1).map(rowKey));
+          return;
+        }
       }
-    }
-    selection.toggle(rowKey(row));
-  }, []);
+      selection.toggle(rowKey(row));
+    },
+    [stopGathering],
+  );
 
   const handleOpen = useCallback(
     (row: MessageRowView) => {
@@ -568,6 +689,21 @@ export function MailboxList({
 
   return (
     <div className="@container relative flex min-h-0 flex-1 flex-col">
+      {readOnly ? null : (
+        <BulkActionBar
+          rows={rows}
+          getTarget={getTarget}
+          intercept={interceptVerb}
+          hasMore={moreToSelect}
+          gathering={gathering}
+          filtering={filtering}
+          selectAllLabel={
+            batchStart > 0 ? `Select the next ${nextCount.toLocaleString()}` : selectAllLabel
+          }
+          onSelectAll={selectAll}
+          onClear={clearSelection}
+        />
+      )}
       <div
         ref={scrollRef}
         role="listbox"
@@ -651,9 +787,6 @@ export function MailboxList({
           </div>
         ) : null}
       </div>
-      {readOnly ? null : (
-        <BulkActionBar rows={rows} getTarget={getTarget} intercept={interceptVerb} />
-      )}
     </div>
   );
 }

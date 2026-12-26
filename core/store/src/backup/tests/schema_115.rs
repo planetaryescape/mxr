@@ -45,6 +45,11 @@ async fn a_backup_from_before_alerts_had_a_date_is_inspectable() {
 }
 
 #[tokio::test]
+async fn a_backup_from_before_the_star_removal_repair_is_inspectable() {
+    inspect_released_backup(137).await;
+}
+
+#[tokio::test]
 async fn a_backup_from_before_delivery_dismissals_is_inspectable() {
     inspect_released_backup(135).await;
 }
@@ -107,7 +112,7 @@ async fn delivery_dismissals_round_trip_through_backup_and_restore() {
         stage.path(),
         populate(source.path(), stage.path()).await.unwrap(),
     );
-    assert_eq!(manifest.schema_version, 137);
+    assert_eq!(manifest.schema_version, 138);
     inspect(stage.path()).await.unwrap();
     std::fs::copy(stage.path().join("mxr.db"), restored.path().join("mxr.db")).unwrap();
     retire_restored(&restored.path().join("mxr.db"))

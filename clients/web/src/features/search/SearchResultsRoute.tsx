@@ -29,7 +29,8 @@ import { fetchAccounts } from "@/features/accounts/api";
 import { isRestoredProfile, useRecoveryStatus } from "@/features/recovery/RecoveryNotice";
 import { useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
 import { ListWithReader } from "@/features/mailbox/ListWithReader";
-import type { MessageGroupView, MessageRowView } from "@/features/mailbox/types";
+import { mergeGroups } from "@/features/mailbox/repeatedRows";
+import type { MessageRowView } from "@/features/mailbox/types";
 import { plural } from "@/lib/format";
 import { runReplaceableQuery } from "@/lib/requestCoordinator";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -124,14 +125,24 @@ export function SearchResultsRoute() {
   const merged = useMemo(
     () =>
       mergeGroups(
-        (results.data?.pages ?? []).flatMap((page) => page.groups),
-        scope === "threads",
+        (results.data?.pages ?? [])
+          .flatMap((page) => page.groups)
+          .map((group) =>
+            scope === "threads"
+              ? Object.assign({}, group, { rows: group.rows.map(asConversation) })
+              : group,
+          ),
+        resultKey,
       ),
     [results.data, scope],
   );
   const groups = useProjectedGroups(merged, SEARCH_LENS);
   const loaded = groups.reduce((sum, group) => sum + group.rows.length, 0);
   const total = results.data?.pages[0]?.total ?? loaded;
+  const counted =
+    scope === "threads" && results.hasNextPage
+      ? `${loaded.toLocaleString()}+ conversations`
+      : plural(scope === "threads" ? loaded : total, UNIT[scope]);
   const llmCalls = results.data?.pages[0]?.llm_calls;
 
   const save = useMutation({
@@ -186,11 +197,12 @@ export function SearchResultsRoute() {
       <ListWithReader
         basePath="/search"
         preserveSearch
+        selectAllLabel="Select all results"
         title={q.trim() || "Search"}
         purpose={q.trim() ? MODE_PURPOSE[mode] : "Find mail by words or by meaning."}
         meta={
           q && results.isSuccess
-            ? `${plural(total, UNIT[scope])}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "LLM call")}` : ""}`
+            ? `${counted}${scope === "triage" && typeof llmCalls === "number" ? ` · ${plural(llmCalls, "LLM call")}` : ""}`
             : null
         }
         onFilterKey={() => {
@@ -207,7 +219,12 @@ export function SearchResultsRoute() {
         }
         hasMore={results.hasNextPage}
         loadingMore={results.isFetchingNextPage}
-        onLoadMore={() => void results.fetchNextPage()}
+        onLoadMore={() =>
+          results.fetchNextPage({ cancelRefetch: false }).then((page) => ({
+            failed: page.isFetchNextPageError,
+            hasMore: page.hasNextPage,
+          }))
+        }
         empty={
           q.trim() ? (
             <NoResults q={q} mode={mode} onTryHybrid={() => update({ mode: "hybrid" })} />
@@ -264,19 +281,6 @@ function asConversation(row: MessageRowView): MessageRowView {
     : row;
 }
 
-function mergeGroups(groups: MessageGroupView[], conversations: boolean): MessageGroupView[] {
-  const merged = new Map<string, MessageGroupView>();
-  const seen = new Set<string>();
-  for (const group of groups) {
-    const rows = (conversations ? group.rows.map(asConversation) : group.rows).filter((row) => {
-      const key = `${row.kind}:${row.kind === "thread" ? row.thread_id : row.id}:${row.attachment_id ?? ""}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-    const existing = merged.get(group.id);
-    if (existing) existing.rows.push(...rows);
-    else merged.set(group.id, { ...group, rows: [...rows] });
-  }
-  return [...merged.values()];
+function resultKey(row: MessageRowView): string {
+  return `${row.kind}:${row.kind === "thread" ? row.thread_id : row.id}:${row.attachment_id ?? ""}`;
 }

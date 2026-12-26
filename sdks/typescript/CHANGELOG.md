@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.15](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.14...mxr-sdk-v0.1.15) (2026-12-26)
+
+
+### Features
+
+* choose and install other mxr apps at the end of setup ([#1501](https://github.com/planetaryescape/mxr/issues/1501)) ([9219557](https://github.com/planetaryescape/mxr/commit/9219557b8cc5403f89b9af5863d95f1b990d38db))
+
 ## [0.1.14](https://github.com/planetaryescape/mxr/compare/mxr-sdk-v0.1.13...mxr-sdk-v0.1.14) (2026-12-24)
 
 

@@ -1825,7 +1825,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D208: A toast names the item, shows at once, and sits over the list
 
-**Chosen**: A toast appears when you act, not when the daemon replies. It names what changed ("Archived: Lease renewal, Sam Okafor"), and says on a second line what else happened. It has Undo with `u`, and a thin bar that shows the time left. When the daemon refuses, the row comes back and an error says so. When the reply is lost, a warning says "Not sure that was saved", because the change may have landed. A let go shows the sentence from its preview. Toasts sit at the bottom left of the page, over the list, and move away from the selected row. This replaces the place and the wording in D140. One toast at a time, 5 seconds or 8 with Undo, stays. Only an error is a filled block; a warning has a coloured icon.
+**Chosen**: A toast appears when you act, not when the daemon replies. It names what changed ("Archived: Lease renewal, Sam Okafor"), and says on a second line what else happened. It has Undo with `u`, and a thin bar that shows the time left. When the daemon refuses, the row comes back and an error says so. When the reply is lost, a warning says "Not sure that was saved", because the change may have landed. A let go shows the sentence from its preview. Toasts sit at the bottom left of the page, over the list, and move away from the selected row. When a toast would cover the buttons of an open letter, it moves up above them. A toast with Undo stays until the daemon answers, and its 8 seconds start then. This replaces the place and the wording in D140. One toast at a time, 5 seconds or 8 with Undo, stays. Only an error is a filled block; a warning has a coloured icon.
 
 **Considered**: Waiting for the reply, which took up to 5 seconds on a large let go; "Archived 1 message"; the bottom right corner, where the toast covered the reply actions.
 
@@ -2585,10 +2585,20 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D284: Send works while a draft saves
 
-**Chosen**: The automatic save of a draft never turns off Send, Discard or the other buttons. Send and Discard wait for the save that runs, and then act on the last saved draft.
+**Chosen**: The automatic save of a draft never turns off Send, Discard or the other buttons. Send and Discard wait for the save that runs, and then act on the last saved draft. No new save starts during a discard. When a save failed, Send says that the email is not saved, gives the reason, and offers Retry.
 
 **Considered**: Buttons that are off during each save, as before.
 
 **Why**: The automatic save starts one second after the last key press. A click on Send at that moment did nothing and gave no message.
 
 **Trade-offs accepted**: On a slow connection, Send takes longer by the time that the save needs.
+
+## D285: A count is exact only when the whole list is fresh
+
+**Chosen**: While an undo runs, the lists keep the mail that they had before the change, and read it again once when the undo ends. A list of up to 600 rows is always read again as a whole. In a longer list, the page reads only the part that you see. Until it has read the rest, the count shows a plus ("750+ conversations"), and Select all reads the rest before it says "All".
+
+**Considered**: Reading only the rows in view for each list, as before.
+
+**Why**: After the undo of a large archive, the page counted old rows. It said 222 conversations when there were 239, and "All 233 selected" was false.
+
+**Trade-offs accepted**: A change in a list of 151 to 600 rows needs up to three more requests. New mail does not show during an undo.

@@ -177,7 +177,8 @@ decisions. Rules the app holds:
   them all.
 - Bottom left of the page, over the list and above the status bar or the
   phone's tab bar; top right in Focus, where the composer sits at the bottom.
-  When the lit row is under it, the toast takes another corner.
+  When the lit row is under it, the toast takes another corner. When it would
+  cover the buttons of an open letter, it moves up above them.
 - It shows when you act, before the daemon replies, and names the item ("Done:
   Fix payment"). A second line says what else happened. An `Undo u` button and
   a bar for the time left show when the change can be undone.

@@ -16,7 +16,7 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 - **Payment details with provenance.** Selecting a bill or payment to-do extracts the payee, bank details, reference and amount with source quotes and a verification check before you pay.
 - **Original email and attachments.** Read the source email beside the to-do in Clean, Plain or HTML mode (`F` cycles modes, `⇧F` opens HTML in your browser, `⇧O` opens attachments).
 - **Full Neovim keyboard navigation.** Move with `H`, `J`, `K`, `L`, scroll details or email with `Ctrl+D` and `Ctrl+U`, mark done with `E`, set deadlines with `⇧D` and snooze in one key (`V` evening, `M` tomorrow, `D` in 3 days, `W` next week, `B` custom).
-- **Inline diagnostics.** If `mxr` is stopped or unreachable, the error screen identifies the cause and runs allowlisted recovery commands such as `mxr status` or `mxr daemon start` inline.
+- **Inline diagnostics.** If `mxr` is stopped or unreachable, the error screen identifies the cause and runs allowlisted recovery commands such as `mxr status` or `mxr restart` inline.
 
 ## Platform support
 
@@ -28,6 +28,10 @@ It focuses on two daily jobs: clearing the to-dos `mxr` extracts from your mail,
 | **Web** | `dist/web/surface.wasm` (~485 KB gzip, 0 Wasm imports) | In-app launcher shortcut, `localStorage` preferences | Browser `localStorage` |
 
 ## Install
+
+If you already use mxr, open **Settings → Apps** and select **Install** next to
+Email To-Dos. This works on Macs with Apple silicon and on Linux x86_64. In a
+terminal, run `mxr apps install email-todos`.
 
 ### macOS installer (.dmg)
 
@@ -51,7 +55,7 @@ Download [email-todos-linux-x86_64.tar.gz](https://github.com/planetaryescape/mx
 
 ### Requirements
 
-- [mxr CLI](/getting-started/install/) installed and connected to a local or paired mailbox.
+- The [Mac app](/guides/desktop-app/) or the [mxr CLI](/getting-started/install/), connected to a local or paired mailbox.
 - [Blood](https://blood-lang.org/) `0.0.22` on your `PATH` (when building locally from source).
 - Node.js 24 (only for the local browser WebAssembly host).
 
@@ -84,7 +88,11 @@ email-todos
 node clients/blood-todos/web-host/server.mjs
 ```
 
-Open `http://127.0.0.1:4173` in your browser. The local server binds to loopback only and forwards actions to your configured `mxr` binary.
+Open `http://127.0.0.1:4173` in your browser. The local server binds to loopback only and forwards actions to your configured `mxr` binary. It looks for `mxr` in the Homebrew folders and on your `PATH`, not inside the Mac app. If you have only the Mac app, start it like this:
+
+```bash
+MXR_BIN=/Applications/mxr.app/Contents/MacOS/mxr-engine node clients/blood-todos/web-host/server.mjs
+```
 
 ## Configure Settings and Quick Launcher
 

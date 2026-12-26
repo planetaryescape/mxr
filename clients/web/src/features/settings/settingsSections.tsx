@@ -5,6 +5,7 @@ import {
   Info,
   KeyRound,
   Keyboard,
+  LayoutGrid,
   MessageSquareText,
   PenLine,
   Palette,
@@ -33,6 +34,7 @@ import { SoundSection } from "./SoundSection";
 import { TokenSection } from "./TokenSection";
 import { VoiceSection } from "./VoiceSection";
 import { AccountsList, AddAccountButton } from "@/features/accounts/AccountsList";
+import { SettingsApps } from "@/features/apps/AppList";
 
 export interface SettingsSection extends SearchableSection {
   icon: LucideIcon;
@@ -132,6 +134,13 @@ export const SECTION_GROUPS: readonly (readonly SettingsSection[])[] = [
       description: "Send newsletters to Marginalia, a separate reading app.",
       icon: BookOpenText,
       render: () => <MarginaliaSection />,
+    },
+    {
+      id: "apps",
+      label: "Apps",
+      description: "Other mxr apps you can add.",
+      icon: LayoutGrid,
+      render: () => <SettingsApps />,
     },
     {
       id: "devices",

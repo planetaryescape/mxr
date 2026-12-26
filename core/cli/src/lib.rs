@@ -389,6 +389,10 @@ async fn run_parsed_cli(mut cli: Cli, host: &dyn DaemonHost) -> anyhow::Result<(
             .await?;
             anyhow::Ok(())
         }),
+        Some(Command::Apps { action, format }) => boxed(move || async move {
+            crate::server::ensure_daemon_running().await?;
+            commands::apps::run(action, format).await
+        }),
         Some(Command::Accounts { action, format }) => boxed(move || async move {
             if !matches!(action, Some(cli::AccountsAction::Repair { .. })) {
                 crate::server::ensure_daemon_running().await?;

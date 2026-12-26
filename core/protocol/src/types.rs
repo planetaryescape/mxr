@@ -1040,6 +1040,10 @@ pub enum Request {
     DiscoverAccountSettings {
         email: String,
     },
+    ListCompanionApps,
+    InstallCompanionApp {
+        app: CompanionAppIdData,
+    },
     DisableAccountConfig {
         key: String,
     },
@@ -3553,6 +3557,8 @@ impl Request {
             | Self::SetDefaultAccount { .. }
             | Self::TestAccountConfig { .. }
             | Self::DiscoverAccountSettings { .. }
+            | Self::ListCompanionApps
+            | Self::InstallCompanionApp { .. }
             | Self::DisableAccountConfig { .. }
             | Self::RemoveAccountConfig { .. }
             | Self::RepairAccountConfig { .. }
@@ -4504,6 +4510,10 @@ pub enum ResponseData {
     AccountDiscovery {
         discovery: AccountDiscoveryData,
     },
+    CompanionApps {
+        computer: String,
+        apps: Vec<CompanionAppData>,
+    },
     AuthSession {
         session: AuthSessionData,
     },
@@ -5429,6 +5439,7 @@ impl ResponseData {
             | Self::AccountsConfig { .. }
             | Self::AccountOperation { .. }
             | Self::AccountDiscovery { .. }
+            | Self::CompanionApps { .. }
             | Self::AuthSession { .. }
             | Self::RuleFormData { .. }
             | Self::RuleDryRun { .. }
@@ -6634,6 +6645,41 @@ pub enum TlsMode {
     Implicit,
     Starttls,
     None,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum CompanionAppIdData {
+    EmailTodos,
+    Raycast,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum CompanionAppStateData {
+    NotInstalled,
+    Installing,
+    Installed,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct CompanionAppData {
+    pub id: CompanionAppIdData,
+    pub name: String,
+    pub description: String,
+    pub state: CompanionAppStateData,
+    /// Why the last install failed and what to do next.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    pub guide_url: String,
+    /// Set when only this store can install the app. Open it instead of
+    /// sending `InstallCompanionApp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

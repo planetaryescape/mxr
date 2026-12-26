@@ -245,7 +245,7 @@ fn classify_load_error(raw: str) -> ErrorDetail {
             eyebrow: "MXR DAEMON STOPPED"
             cause: "No local mxr daemon is listening on this machine."
             next_step: "Start the local mxr daemon, then press R to retry."
-            fix_command: "mxr daemon start"
+            fix_command: "mxr restart"
             technical: raw.trim()
         }
     }

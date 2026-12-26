@@ -137,7 +137,8 @@ export function startDaemonAvailability(queryClient: QueryClient): () => void {
       eventGapOpen = false;
       readAgainAfterGap(queryClient);
     }
-    if (isDaemonDown() ? state === "connected" : dropped) void probeDaemon();
+    if (isDaemonDown() ? state === "connected" : dropped || state === "reconnecting")
+      void probeDaemon();
   });
 
   const offLifecycle = daemonEvents.subscribe((event) => {

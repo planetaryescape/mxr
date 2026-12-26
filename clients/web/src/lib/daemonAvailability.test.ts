@@ -116,6 +116,19 @@ describe("daemon availability", () => {
     expect(onlineManager.isOnline()).toBe(false);
   });
 
+  test("a daemon that answers once while it stops is still found stopped at the next failed reconnect", async () => {
+    stop = startDaemonAvailability(new QueryClient());
+    socket.listener?.({ state: "connected" });
+    socket.listener?.({ state: "reconnecting" });
+    await settle();
+    expect(isDaemonDown()).toBe(false);
+
+    daemonUp = false;
+    socket.listener?.({ state: "reconnecting" });
+    await settle();
+    expect(isDaemonDown()).toBe(true);
+  });
+
   test("a change is refused, and said so, only while the daemon is down", async () => {
     stop = startDaemonAvailability(new QueryClient());
     expect(refuseWhileDaemonDown("archive")).toBe(false);

@@ -940,6 +940,15 @@ mod workflow_policy_tests {
         }
         assert!(remote_read_allowed(&crate::Request::GetSemanticStatus));
         assert!(!remote_read_allowed(&crate::Request::ListAccountsConfig));
+        for request in [
+            crate::Request::ListCompanionApps,
+            crate::Request::InstallCompanionApp {
+                app: crate::CompanionAppIdData::EmailTodos,
+            },
+        ] {
+            assert!(!remote_read_allowed(&request));
+            assert!(!remote_admin_allowed(&request));
+        }
         assert!(!remote_admin_allowed(&crate::Request::ListAccountsConfig));
     }
     #[test]

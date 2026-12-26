@@ -818,6 +818,8 @@ async fn dispatch(
             accounts::test_account(state, account.clone()).await
         }
         Request::DiscoverAccountSettings { email } => accounts::discover_settings(email).await,
+        Request::ListCompanionApps => Ok(state.companion_apps.list()),
+        Request::InstallCompanionApp { app } => state.companion_apps.install(*app),
         Request::DisableAccountConfig { key } => accounts::disable_account(state, key).await,
         Request::RemoveAccountConfig {
             key,

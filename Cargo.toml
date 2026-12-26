@@ -429,6 +429,7 @@ chrono-tz = { workspace = true }
 constant_time_eq = { workspace = true }
 csv = { workspace = true }
 dirs = { workspace = true }
+gethostname = "1.1"
 futures = { workspace = true }
 hickory-resolver = { workspace = true }
 htmlescape = { workspace = true }

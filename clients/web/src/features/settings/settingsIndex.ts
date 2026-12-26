@@ -108,6 +108,11 @@ export const SETTINGS: readonly SettingEntry[] = [
     label: "Marginalia address",
     words: "reading app newsletters highlights connect",
   },
+  {
+    section: "apps",
+    label: "More mxr apps",
+    words: "install download email to-dos todos raycast extension companion",
+  },
   { section: "devices", label: "Passkeys", words: "sign in touch id face id security key" },
   { section: "devices", label: "Sign in another browser or phone", words: "qr code scan mobile" },
   { section: "devices", label: "Waiting for approval", words: "approve requests pending" },

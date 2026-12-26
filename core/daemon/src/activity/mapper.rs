@@ -908,6 +908,8 @@ pub fn map_request(
         | Request::CancelAuthSession { .. }
         | Request::TestAccountConfig { .. }
         | Request::DiscoverAccountSettings { .. }
+        | Request::ListCompanionApps
+        | Request::InstallCompanionApp { .. }
         | Request::DisableAccountConfig { .. }
         | Request::RepairAccountConfig { .. }
         | Request::AddAccountAddress { .. }

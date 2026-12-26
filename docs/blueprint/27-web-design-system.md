@@ -24,7 +24,7 @@ Each theme defines the same roles. Values below are Midnight (the default) and L
 | Room | `--ink-room` | `#151518` | `#f5f5f7` | Sidebar and status bar. One step from the page, so it recedes. |
 | Desk | `--ink-desk` | `#0c0c0e` | `#ffffff` | The page: lists and the space around them. |
 | Lamp | `--ink-lamp` | `#151517` | `#f2f2f5` | Hover, quiet panels and the reader page. |
-| Selection | `--selection` | `#17263d` | `#e4eefd` | The selected row (D205). |
+| Selection | `--selection` | `#17263d` | `#e4eefd` | The selected row (D271). |
 | Overlay | `--ink-overlay` | `#1e1e20` | `#ffffff` | Compose, palette, sheets, menus, on a scrim. |
 | Scrim | `--scrim` | `rgb(3 3 3 / 0.55)` | `rgb(29 29 32 / 0.18)` | Behind overlays. |
 
@@ -45,7 +45,7 @@ Today's five tiers (`--foreground`, `--fg-2`, `--muted-foreground`, `--subtle-fo
 | Role | Token | Midnight | Light | Rule |
 |---|---|---|---|---|
 | Accent | `--signal` | `#4d9bff` | `#0a62dc` | Focus rings, links, change landing. Never decoration. |
-| Main button | `--action` | `#0560bf` | `#005ad1` | The one filled button of a page or a sheet. Darker than the accent, so it does not shout (D205). |
+| Main button | `--action` | `#0560bf` | `#005ad1` | The one filled button of a page or a sheet. Darker than the accent, so it does not shout (D271). |
 | Accent soft | `--signal-soft` | `#082a52` | `#e7f1ff` | Selected segment, text selection. |
 | Needs you | `--cue` | `#f1b651` | `#975800` | Money, stars, warnings, and dates that are due or late. Under 3% of a screen. |
 | Failure | `--danger` | `#fb756e` | `#cb131c` | Failed states and destructive verbs only. |
@@ -67,7 +67,7 @@ The generator is `styles/themeGenerator.ts` with each theme's inputs in `styles/
 
 ## Type
 
-The computer's own font (D205): San Francisco on a Mac, Segoe UI on Windows. Figures that line up use tabular numbers, not a fixed-width font. `--font-mono` is only for codes, raw headers and the vim editor.
+The computer's own font (D271): San Francisco on a Mac, Segoe UI on Windows. Figures that line up use tabular numbers, not a fixed-width font. `--font-mono` is only for codes, raw headers and the vim editor.
 
 | Role | Class | Size / line height | Weight | Used for |
 |---|---|---|---|---|

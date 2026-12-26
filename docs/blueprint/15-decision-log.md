@@ -963,7 +963,7 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 
 ## D126: Recursive with all its axes, and a type scale that is actually used
 
-**Replaced 2026-12-24**: the font and the sizes, by D205; the use of type roles stays.
+**Replaced 2026-12-24**: the font and the sizes, by D271; the use of type roles stays.
 
 **Chosen**: The app loads Recursive's full variable font (`@fontsource-variable/recursive/full.css`, about 305 KB for Latin, served locally and cached by the PWA) instead of `mono.css` (about 73 KB, `wght` and `MONO` only), so the reading voice can use the `CASL` axis DESIGN.md describes. Six roles replace ad hoc sizes: display 28px (page titles on wide screens, the reader title), title 20px, heading 15px semibold, body 14px, reading 16px (`CASL` 0.3), meta 12px mono, and eyebrow 11px mono caps with one tracking value (0.08em). `scripts/check-type-scale.mjs` gains a check that pages use the role classes, not raw scale steps, for titles and headings. Details in [27](27-web-design-system.md#type).
 
@@ -1099,7 +1099,7 @@ Outlook blocks and bounded earlier cached text rather than a separate splitter.
 
 ## D139: Four themes from one generator, Midnight first
 
-**Replaced 2026-12-24**: the Midnight and Light colours, by D205; the generator stays.
+**Replaced 2026-12-24**: the Midnight and Light colours, by D271; the generator stays.
 
 **Chosen**: Midnight stays the default, with Light, Paper and Eclipse. All four are generated from three inputs each (base, accent, contrast) in OKLCH, as Linear did, so a new theme is three values. Every theme is checked at the same widths in the design gate. Paper stops using its accent for unread and badges (they read as error red today). Editor themes (BK's April list: catppuccin, gruvbox, nightfox, kanagawa) wait for Q4.
 
@@ -1793,15 +1793,15 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 **Trade-offs accepted**: A routine "new sign-in" notice no longer interrupts, even when the sign-in is not yours. It stays in Notices. The prompt was tuned on one mailbox, so another can score differently. `eval_judge_on_exported_mail` in `importance_watch.rs` repeats the measurement on exported mail.
 
-## D205: The desktop and web apps use the computer's own font, and colour is quiet
+## D205: Setup offers other mxr apps once, and installs only what you choose
 
-**Chosen**: The app uses the system font (San Francisco on a Mac, Segoe UI on Windows). Fixed-width type is only for codes, addresses in raw headers and the vim editor. There are seven type roles, from 12px to 26px, and no capitals style. Midnight is a neutral near-black with one blue for selection and links. Light is a white page with a light grey sidebar. A filled button uses a deeper blue, `--action`, so it does not shout. The selected row has its own colour, `--selection`. Amber means money, a star or a warning. An avatar has one neutral colour. This replaces the font part of D126 and the Midnight and Light colours of D139.
+**Chosen**: After an account connects, the First sync page lists the other mxr apps that this computer can run. Nothing is selected. Each app has one line, its state and one button. **Settings → Apps** and `mxr apps` show the same list. The daemon decides what fits the computer, so each client shows the same answer. It installs Email To-Dos with the published install script from the release tag it was built from. For Raycast it gives the store page, because only Raycast can install an extension. A paired device cannot list or install apps. A browser that holds the bridge token can be on another computer, for example through an SSH tunnel, and mxr cannot detect that. So each list names the computer that gets the app.
 
-**Considered**: Keeping Recursive and its mono labels; keeping navy and cyan; one colour per person.
+**Considered**: A separate setup step that you must answer or skip. Selecting the common apps for you. Listing every client with a link. Building an installer into the Mac app. Offering the command-line tool to people who have the Mac app.
 
-**Why**: The review of 24 December 2026 found 5 to 7 text sizes on each screen, and fixed-width type on 39 of 96 text items on Now. The strongest button on Notices was the one that clears everything. Avatar colours looked like status colours. The iOS app and the email to-do app already use the system font and neutral surfaces, and BK preferred both. Without the web font, a new browser downloads 182 KB less.
+**Why**: A list on the last page needs no answer, so it is not a tour (D118). A list that includes apps with no build for the computer sends people to a dead end. The iPhone app is not on the App Store, and Email To-Dos has no build for Intel Macs, so neither is shown there. The Mac app already contains mxr, and a second copy makes the two restart each other's daemon ([issue](../issues/two-mxr-copies-restart-each-other.md)), so the command-line tool is not offered.
 
-**Trade-offs accepted**: The app shares less of its look with the website, which keeps Recursive. The TUI keeps its own palette.
+**Trade-offs accepted**: The TUI has no page for this, because a person in a terminal can run `mxr apps`. MCP has no tool for it, because an agent must not install software without the person. A failed install gives one general reason unless the installer could not be downloaded; the daemon log has the details.
 
 ## D206: Controls, rows and panels have soft corners
 
@@ -2452,3 +2452,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: Beside an open email, "archive" came up under the middle of the row, so a click to open the email archived it.
 
 **Trade-offs accepted**: On a narrow list, the keys of the buttons show only in the tooltip.
+
+## D271: The desktop and web apps use the computer's own font, and colour is quiet
+
+**Chosen**: The app uses the system font (San Francisco on a Mac, Segoe UI on Windows). Fixed-width type is only for codes, addresses in raw headers and the vim editor. There are seven type roles, from 12px to 26px, and no capitals style. Midnight is a neutral near-black with one blue for selection and links. Light is a white page with a light grey sidebar. A filled button uses a deeper blue, `--action`, so it does not shout. The selected row has its own colour, `--selection`. Amber means money, a star or a warning. An avatar has one neutral colour. This replaces the font part of D126 and the Midnight and Light colours of D139.
+
+**Considered**: Keeping Recursive and its mono labels; keeping navy and cyan; one colour per person.
+
+**Why**: The review of 24 December 2026 found 5 to 7 text sizes on each screen, and fixed-width type on 39 of 96 text items on Now. The strongest button on Notices was the one that clears everything. Avatar colours looked like status colours. The iOS app and the email to-do app already use the system font and neutral surfaces, and BK preferred both. Without the web font, a new browser downloads 182 KB less.
+
+**Trade-offs accepted**: The app shares less of its look with the website, which keeps Recursive. The TUI keeps its own palette.

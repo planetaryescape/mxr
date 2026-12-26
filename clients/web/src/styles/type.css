@@ -1,5 +1,5 @@
 /*
- * Type roles (docs/blueprint/27, D205). A page has one title, then headings,
+ * Type roles (docs/blueprint/27, D271). A page has one title, then headings,
  * then body; size steps mean hierarchy. These are the only places a size and
  * a weight are chosen together, so a screen asks for a role (`type-title`),
  * never a size plus a weight. Sizes are in rem so browser zoom and text size

@@ -18,6 +18,7 @@ pub(crate) mod bridge;
 pub mod bug_report;
 pub(crate) mod caldav;
 pub(crate) mod chimes;
+pub(crate) mod companion_apps;
 pub(crate) mod event_changes;
 #[doc(hidden)]
 pub mod handler;

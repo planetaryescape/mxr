@@ -2645,6 +2645,8 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 **Trade-offs accepted**: A sentence that starts with `j`, `k` or `o` can move the selection or open an email. It cannot change mail.
 
+**Changed 2026-12-26**: when a reply key answers after such a key, by D293.
+
 ## D290: Several shortcuts change as one
 
 **Chosen**: The form in Settings, Keyboard asks about all its fields in one request and saves them in one write (`actions` in `POST /platform/keymap`). Two actions can exchange keys. The form refuses the same key in two fields before it asks.
@@ -2654,3 +2656,33 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: "Undo last action" has two sets of keys in one form, so the form must save or refuse as one.
 
 **Trade-offs accepted**: An older engine refuses the new request. The app and its engine come in one download.
+
+## D291: mxr says nothing about your history with a person until it has counted it
+
+**Chosen**: The engine counts the emails between you and each person every five minutes. Until it has counted a person, Messages leaves out the line about your history and gives only the reason that it knows ("Samir replied to your message"). When the count is ready, Messages reads it again.
+
+**Considered**: "You and Samir are new to each other", as before; a count at the moment the page opens.
+
+**Why**: The old line was false for a person you had written to for years, and it stayed until you opened another person.
+
+**Trade-offs accepted**: The line appears a little after the page on a new mailbox. The command line and the terminal app still print the word "new" in their lists for a person who is not counted.
+
+## D292: The Mac app says that a file is saved only when it is
+
+**Chosen**: The Mac app tells the page how each download ended: saved, failed, or no Downloads folder. The page says "Downloading…" until then. A failure names the file and stays until you close it. If the Downloads folder is missing, the app makes it.
+
+**Considered**: "Attachment downloaded" as soon as the page hands the file to the app, as before, with a second message for a failure.
+
+**Why**: With no Downloads folder, the app said that the file was downloaded, and there was no file.
+
+**Trade-offs accepted**: A browser does not tell the page how a download ends, so there the message still comes when the browser takes the file.
+
+## D293: After a refused reply key, the next reply key waits for a pause
+
+**Chosen**: After "You can't reply from here", a reply key (`r`, `a` or `f`) starts a letter only when no other key follows it for 0.6 seconds. The list keys still work at once, as in D289.
+
+**Considered**: Reply keys that do nothing until a pause of one second. A person who presses `j` and then `r` would get no answer.
+
+**Why**: The words "okay I will be there" opened the email with `o`, moved with `k`, and started Reply all with `a`. Command-Enter then sent the rest of the sentence.
+
+**Trade-offs accepted**: The letter opens 0.6 seconds later, only in the moment after a refused reply key.

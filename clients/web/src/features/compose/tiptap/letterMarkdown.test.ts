@@ -33,7 +33,7 @@ test.each([
   "```js\nconst a = `b`;\n\n- not a list\n```",
   "[the plan](https://x.test/a_b?c=1&d=2) https://bare.test/a_b me@x.test <https://z.test>",
   '[the plan](https://x.test "Title") and [another][ref]\n\n[ref]: https://ref.test',
-  "5 * 3 * 2 = 30, snake_case_name, R&D, 1 < 2 and \\*stars\\*",
+  "5 * 3 * 2 = 30, snake_case_name, R&D, 1 < 2 and &#42;stars&#42;",
   "Fish & <b>chips</b> ![pic](cid:abc)",
   "  indented text",
   "Ends with a `` tick ` `` mark",
@@ -46,6 +46,7 @@ test.each([
   ["Things:\n* one\n* two", "Things:\n\n- one\n- two"],
   ["__bold__ and *it*", "**bold** and _it_"],
   ["R&amp;D and 5 \\* 3", "R&D and 5 * 3"],
+  ["\\*stars\\* here", "&#42;stars* here"],
 ])("a letter written another way reads the same: %j", (source, tidy) => {
   expect(reopened(source)).toBe(tidy);
   expect(reopened(tidy)).toBe(tidy);
@@ -64,6 +65,8 @@ const text = (words: string, ...marks: string[]) => ({
   text: words,
   marks: marks.map((type) => ({ type })),
 });
+
+const sentHtml = (source: string) => String(marked.parse(source.replaceAll("&#38;", "&amp;")));
 
 test("formatted words with spaces at their ends still send as formatted", () => {
   const source = letterSource({
@@ -111,12 +114,19 @@ test.each([
   "    four spaces",
   "__init__ and `ticks`",
   "~~tilde~~",
+  "<!--",
+  "<pre",
+  "a *b* https://ci.x.test/_next/a[1]?q=*b",
+  "*https://x.test/a_b* and _https://x.test/c*d_",
+  "*sam*@x.test and 4*5*3",
+  "Sam <sam@x.test>",
+  "_https://people.example/~alex/plan.pdf_ costs 4*5*3",
+  "Rooms ~~50 to ~~60, see https://en.example/wiki/Bath_(Somerset)",
+  "Ask first_last@x.test about *this* and _that_",
+  "C:\\_work\\*.txt and *more*",
 ])("typed text is sent as it looks: %j", (typed) => {
   const doc = { type: "doc", content: [{ type: "paragraph", content: [text(typed)] }] };
-  const page = new DOMParser().parseFromString(
-    String(marked.parse(letterSource(doc))),
-    "text/html",
-  );
+  const page = new DOMParser().parseFromString(sentHtml(letterSource(doc)), "text/html");
   expect(page.body.querySelectorAll("p").length).toBe(1);
   expect(page.body.querySelector("p > *:not(a)")).toBeNull();
   expect(page.body.textContent.replace(/\u00a0/g, " ").trim()).toBe(typed.trim());
@@ -130,10 +140,8 @@ const link = (words: string, href: string) => ({
   marks: [{ type: "link", attrs: { href } }],
 });
 const sentPage = (...content: object[]) =>
-  new DOMParser().parseFromString(
-    String(marked.parse(letterSource({ type: "doc", content }))),
-    "text/html",
-  ).body;
+  new DOMParser().parseFromString(sentHtml(letterSource({ type: "doc", content })), "text/html")
+    .body;
 
 test("an inner list that starts empty, or at 2, leaves the line above it as it is", () => {
   const item = (...content: object[]) => block("listItem", ...content);
@@ -176,5 +184,27 @@ test("two typed lines that look like a heading stay two lines", () => {
     text("# x"),
   ];
   const source = letterSource({ type: "doc", content: [{ type: "paragraph", content: lines }] });
-  expect(source).toBe("Sam  \n\\---  \n\\# x");
+  expect(source).toBe("Sam  \n&#45;--  \n&#35; x");
+});
+
+test.each(["<!--", "<pre", "<script", "<div"])(
+  "a line with only %s keeps the lines after it",
+  (line) => {
+    const page = sentPage(block("paragraph", text(line)), block("paragraph", text("See you.")));
+    expect([...page.querySelectorAll("p")].map((p) => p.textContent)).toEqual([line, "See you."]);
+  },
+);
+
+test("an address between < and > stays a link that ends before the >", () => {
+  const typed = "Join <https://zoom.test/j/1?pwd=a_b> *now*, <team>";
+  const page = sentPage(block("paragraph", text(typed)));
+  expect(page.querySelector("a")?.getAttribute("href")).toBe("https://zoom.test/j/1?pwd=a_b");
+  expect(page.textContent.trim()).toBe("Join https://zoom.test/j/1?pwd=a_b *now*, <team>");
+});
+
+test("a web address is written as it was typed, also beside signs that need care", () => {
+  const typed = "Rooms 4*5*3, https://people.example/~alex/a_b_(c).pdf and *you*";
+  const source = letterSource({ type: "doc", content: [block("paragraph", text(typed))] });
+  expect(source).toContain("https://people.example/~alex/a_b_(c).pdf");
+  expect(source).not.toContain("\\");
 });

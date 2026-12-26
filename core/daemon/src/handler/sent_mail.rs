@@ -65,7 +65,9 @@ async fn append_sent_to_server(
 
 fn sent_body_parts(content: &DraftContent) -> (String, Option<String>) {
     match content {
-        DraftContent::Markdown { source } => (source.clone(), None),
+        DraftContent::Markdown { source } => {
+            (mxr_outbound::render::render_markdown(source).plain, None)
+        }
         DraftContent::Html { html, text } => (
             text.clone()
                 .unwrap_or_else(|| mxr_outbound::html::generate_text_alternative(html)),

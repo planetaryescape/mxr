@@ -19,6 +19,7 @@ import type { ThreadResponse } from "@/features/mailbox/types";
 import { showResolvedToast } from "@/features/promises/resolvedToast";
 import { SINGLE_PANE_QUERY, useMediaQuery } from "@/hooks/useMediaQuery";
 import { useRouteStillShows } from "@/hooks/useAdvanceOnRemoval";
+import { letterIsOpen } from "@/hooks/useStayOpen";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { getRuntimeNavigate } from "@/lib/actions/runtime";
 import { useScopeController } from "@/lib/keys/controllers";
@@ -49,6 +50,7 @@ import { NO_NEXT, useThreadSiblings } from "./useThreadSiblings";
 import { useThreadSummary } from "./useThreadSummary";
 
 const LANDING_MARGIN_PX = 160;
+const GO_ON_MS = 150;
 
 export function ThreadReader({
   data,
@@ -146,7 +148,7 @@ export function ThreadReader({
   const target = () => targetFromThread(data, messages);
   const getThreadMessageIds = useEffectEvent(() => target().messageIds);
   const autoReadSettled = useRef(false);
-  const archivePending = useRef(false);
+  const archivePending = useRef<string | null>(null);
   const routeStillShows = useRouteStillShows();
   useEffect(() => {
     if (autoReadSettled.current) return;
@@ -339,20 +341,26 @@ export function ThreadReader({
     run: () => ReturnType<typeof performMailAction> = () =>
       performMailAction("archive", target().messageIds, { name: targetName(target()) }),
   ) => {
-    if (archivePending.current) return;
-    archivePending.current = true;
-    const wasListed = nav?.isListed?.(data.thread.id) ?? true;
-    const release = nav?.expectRemoval?.(data.thread.id, direction);
+    const { id } = data.thread;
+    if (archivePending.current === id) return;
+    archivePending.current = id;
+    const wasListed = nav?.isListed?.(id) ?? true;
+    const release = nav?.expectRemoval?.(id, direction);
+    const goOn = window.setTimeout(() => {
+      if (!wasListed || letterIsOpen() || !routeStillShows(id)) return;
+      release?.(true);
+      leave(direction);
+    }, GO_ON_MS);
     void run()
       .then((outcome) => {
+        window.clearTimeout(goOn);
         const changed = outcome.ok || (outcome.response?.result?.succeeded ?? 0) > 0;
         release?.(changed);
-        const remainsInList = nav?.isListed?.(data.thread.id) ?? true;
-        if (outcome.ok && (remainsInList || !wasListed) && routeStillShows(data.thread.id))
-          leave(direction);
+        const remainsInList = nav?.isListed?.(id) ?? true;
+        if (outcome.ok && (remainsInList || !wasListed) && routeStillShows(id)) leave(direction);
       })
       .finally(() => {
-        archivePending.current = false;
+        if (archivePending.current === id) archivePending.current = null;
       });
   };
   const verbs = createMailVerbs({
@@ -512,6 +520,12 @@ export function ThreadReader({
         if (label.kind !== "system") seen.set(label.id, label);
     return [...seen.values()];
   }, [messages]);
+  const inInbox = messages.some((message) =>
+    message.labels?.some((label) => label.name.toUpperCase() === "INBOX"),
+  );
+  const [seen, setSeen] = useState({ id: data.thread.id, inInbox });
+  if (seen.id !== data.thread.id || (inInbox && !seen.inInbox))
+    setSeen({ id: data.thread.id, inInbox });
   const newest = messages.at(-1);
   const recipients = (newest?.to?.length ?? 0) + (newest?.cc?.length ?? 0);
   const canReplyAll = recipients > 1 || data.thread.participants.length > 2;
@@ -531,6 +545,7 @@ export function ThreadReader({
       <ThreadHeader
         data={data}
         labels={labels}
+        leftInbox={seen.inInbox && !inInbox}
         starred={messages.some((message) => message.starred)}
         canReplyAll={canReplyAll}
         hasAttachments={hasAttachments}

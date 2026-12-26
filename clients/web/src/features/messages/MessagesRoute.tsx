@@ -68,6 +68,8 @@ import {
   afterDone,
   type Arrival,
   cursorRows,
+  listedPeople,
+  withListed,
   withNext,
   newTopicAddress,
   openThreads,
@@ -214,7 +216,7 @@ function unopenedSubject(
 }
 
 function MessagesBody({
-  data,
+  data: served,
   stale,
   loading,
   skeleton,
@@ -239,6 +241,16 @@ function MessagesBody({
     if (filterFocusRequest > 0) focusFilterBar();
   }, [filterFocusRequest]);
   const [asSent, setAsSent] = useState<string | null>(null);
+  const scope = useUiPrefs((s) => s.accountScope) ?? "all";
+  const answered = useMemo(() => listedPeople(served), [served]);
+  const { items: people } = useStayListed(answered, {
+    openId: search.person ?? null,
+    scope: `${scope}|${JSON.stringify(filterOf(search))}`,
+  });
+  const data = useMemo(
+    () => (people === answered ? served : withListed(served, people)),
+    [answered, people, served],
+  );
   const rows = useMemo(() => cursorRows(data, quietOpen), [data, quietOpen]);
   const firstTopics = useMemo(
     () =>
@@ -254,16 +266,6 @@ function MessagesBody({
     () => [...data.your_turn, ...data.pinned, ...data.recent, ...data.quiet],
     [data],
   );
-  const listedPeople = useMemo(
-    () =>
-      allRows.map((row) => ({ id: row.id, threadIds: row.topics.map((item) => item.thread_id) })),
-    [allRows],
-  );
-  const scope = useUiPrefs((s) => s.accountScope) ?? "all";
-  const { items: people } = useStayListed(listedPeople, {
-    openId: search.person ?? null,
-    scope,
-  });
   const peopleIds = useMemo(() => new Set(people.map((row) => row.id)), [people]);
   const selectedId = search.person ?? linked?.id ?? null;
   const selected: MessagesRow | undefined = allRows.find((row) => row.id === selectedId);

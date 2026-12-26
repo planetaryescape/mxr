@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useComposeUi } from "@/features/compose/composeUiStore";
 import type { MessageGroupView, MessageRowView } from "@/features/mailbox/types";
 import { beginOwnChange, useOwnChanges, type ChangeScope } from "@/state/ownChangeStore";
+import { useSelection } from "@/state/selectionStore";
 
 import { useAdvanceOnRemoval } from "./useAdvanceOnRemoval";
 import { letterIsOpen, useStayInGroups, useStayListed } from "./useStayOpen";
@@ -72,6 +73,7 @@ function openLetter() {
 beforeEach(() => {
   vi.useFakeTimers();
   useOwnChanges.setState({ changes: [] });
+  useSelection.getState().clear();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -189,6 +191,46 @@ describe("rows in groups", () => {
       ["older", "b", "c"],
     ]);
     change({ messageIds: ["a"] });
+    expect(shape(result.current)).toEqual([["older", "b", "c"]]);
+  });
+
+  test("undo puts an email that was opened back in its place", () => {
+    const { rerender, result } = list(true);
+    rerender({ now: groups({ older: ["b", "c"] }), openId: "b" });
+    let archive: ReturnType<typeof beginOwnChange>;
+    act(() => {
+      archive = beginOwnChange({ threadIds: ["b"] });
+      archive.end();
+    });
+    rerender({ now: groups({ older: ["c"] }), openId: "c" });
+    expect(shape(result.current)).toEqual([
+      ["today", "a"],
+      ["older", "c"],
+    ]);
+    act(() => archive.forget());
+    expect(shape(result.current)).toEqual([
+      ["today", "a"],
+      ["older", "b", "c"],
+    ]);
+  });
+
+  test("a ticked email keeps its row until it is unticked", () => {
+    const { rerender, result } = list(false);
+    act(() => useSelection.getState().selectMany(["thread-a"]));
+    rerender({ now: groups({ older: ["b", "c"] }), openId: "b" });
+    expect(shape(result.current)).toEqual([
+      ["today", "a"],
+      ["older", "b", "c"],
+    ]);
+    act(() => useSelection.getState().clear());
+    expect(shape(result.current)).toEqual([["older", "b", "c"]]);
+  });
+
+  test("a ticked email that is archived here leaves at once", () => {
+    const { rerender, result } = list(false);
+    act(() => useSelection.getState().selectMany(["thread-a", "thread-b"]));
+    change({ threadIds: ["a"] });
+    rerender({ now: groups({ older: ["b", "c"] }), openId: "b" });
     expect(shape(result.current)).toEqual([["older", "b", "c"]]);
   });
 

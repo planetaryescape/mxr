@@ -71,6 +71,7 @@ const run = (command: string) => () => runPointerCommand("reader", command);
 interface ThreadHeaderProps {
   data: ThreadResponse;
   labels: MessageLabelView[];
+  leftInbox: boolean;
   starred: boolean;
   canReplyAll: boolean;
   hasAttachments: boolean;
@@ -83,6 +84,7 @@ interface ThreadHeaderProps {
 export function ThreadHeader({
   data,
   labels,
+  leftInbox,
   starred,
   canReplyAll,
   hasAttachments,
@@ -179,6 +181,7 @@ export function ThreadHeader({
         freshness={
           <span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1">
             <ReaderModesLine threadId={data.thread.id} inline />
+            <span role="status">{leftInbox ? "No longer in the inbox" : null}</span>
             {labels.length > 0 ? (
               <span className="flex min-w-0 flex-wrap items-center gap-1">
                 {labels.map((label) => (
@@ -265,7 +268,9 @@ function ViewSwitch({ view }: { view: ReaderView }) {
               <DropdownMenuRadioItem key={option.id} value={option.id}>
                 {option.label}
                 {keys[option.id] ? (
-                  <DropdownMenuShortcut>{formatChord(keys[option.id]!)}</DropdownMenuShortcut>
+                  <DropdownMenuShortcut className="pointer-coarse:hidden">
+                    {formatChord(keys[option.id]!)}
+                  </DropdownMenuShortcut>
                 ) : null}
               </DropdownMenuRadioItem>
             ))}

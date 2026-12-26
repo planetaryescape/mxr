@@ -11,6 +11,10 @@ const TYPING_KEYS: ReadonlySet<string> = new Set([
   "ArrowRight",
   "ArrowUp",
   "ArrowDown",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
 ]);
 
 const TEXT_CHORDS: ReadonlySet<string> = new Set(["a", "c", "v", "x", "z"]);

@@ -6,10 +6,12 @@ import {
   rowMessageIds,
   usePendingMailOps,
 } from "@/features/mail-actions/pendingMailOps";
+import { rowKey } from "@/features/mailbox/rowKey";
 import type { MessageGroupView, MessageRowView, ThreadResponse } from "@/features/mailbox/types";
 import { holdPlace } from "@/lib/holdPlace";
 import { getActiveQueryClient } from "@/lib/queryClient";
 import { changedHere, useOwnChanges } from "@/state/ownChangeStore";
+import { useSelection } from "@/state/selectionStore";
 
 export interface Listed {
   id: string;
@@ -48,8 +50,8 @@ function useStays<T>({ openId, scope, keepOpened = false }: StayOpen) {
     const { openedAt } = memory.current;
     if (!keepOpened) for (const id of openedAt.keys()) if (id !== openId) openedAt.delete(id);
     if (openId && !openedAt.has(openId)) openedAt.set(openId, Date.now());
-    return ({ id, threadIds, messageIds = [] }: Listed): boolean => {
-      const since = openedAt.get(id);
+    return ({ id, threadIds, messageIds = [] }: Listed, selected = false): boolean => {
+      const since = openedAt.get(id) ?? (selected ? 0 : undefined);
       if (since === undefined) return false;
       return !changedHere(
         changes,
@@ -65,11 +67,11 @@ function useStays<T>({ openId, scope, keepOpened = false }: StayOpen) {
   return { memory, stays };
 }
 
-export function useStayListed(
-  items: readonly Listed[],
+export function useStayListed<T extends Listed>(
+  items: readonly T[],
   options: StayOpen,
-): { items: readonly Listed[]; isHeld: (id: string) => boolean } {
-  const { memory, stays } = useStays<Listed>(options);
+): { items: readonly T[]; isHeld: (id: string) => boolean } {
+  const { memory, stays } = useStays<T>(options);
   return useMemo(() => {
     const held = holdPlace(items, memory.current.last, (item) => item.id, stays);
     memory.current.last = held;
@@ -89,13 +91,19 @@ export function useStayInGroups(
 ): readonly MessageGroupView[] {
   const { memory, stays } = useStays<MessageGroupView>(options);
   const ops = usePendingMailOps((s) => s.ops);
+  const selection = useSelection((s) => s.ids);
   return useMemo(() => {
     const listed = new Set(groups.flatMap((group) => group.rows.map((row) => row.thread_id)));
+    const { last, openedAt } = memory.current;
+    const remembered = (row: MessageRowView) =>
+      !listed.has(row.thread_id) && (openedAt.has(row.thread_id) || selection.has(rowKey(row)));
     const staying = (row: MessageRowView) =>
-      !listed.has(row.thread_id) &&
-      stays({ id: row.thread_id, threadIds: [row.thread_id], messageIds: rowMessageIds(row) });
-    const { last } = memory.current;
-    if (!last.some((group) => group.rows.some(staying))) {
+      remembered(row) &&
+      stays(
+        { id: row.thread_id, threadIds: [row.thread_id], messageIds: rowMessageIds(row) },
+        selection.has(rowKey(row)),
+      );
+    if (!last.some((group) => group.rows.some(remembered))) {
       memory.current.last = groups;
       return groups;
     }
@@ -105,13 +113,19 @@ export function useStayInGroups(
       groups,
       last,
       (group) => group.id,
-      (group) => group.rows.some(staying),
+      (group) => group.rows.some(remembered),
     ).map((group) =>
       Object.assign({}, group, {
-        rows: [...holdPlace(now.get(group.id) ?? [], before.get(group.id) ?? [], rowId, staying)],
+        rows: [
+          ...holdPlace(now.get(group.id) ?? [], before.get(group.id) ?? [], rowId, remembered),
+        ],
       }),
     );
     memory.current.last = held;
-    return held;
-  }, [groups, memory, ops, stays]);
+    if (!held.some((group) => group.rows.some(staying))) return groups;
+    return held.flatMap((group) => {
+      const rows = group.rows.filter((row) => listed.has(row.thread_id) || staying(row));
+      return rows.length > 0 ? [Object.assign({}, group, { rows })] : [];
+    });
+  }, [groups, memory, ops, selection, stays]);
 }

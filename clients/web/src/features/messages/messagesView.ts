@@ -37,6 +37,36 @@ export function cursorRows(data: MessagesData, quietOpen: boolean): MessagesRow[
   return [...data.your_turn, ...data.recent, ...(quietOpen ? data.quiet : [])];
 }
 
+export type ListedPerson = {
+  id: string;
+  threadIds: readonly string[];
+  band: Band;
+  row: MessagesRow;
+};
+
+export function listedPeople(data: MessagesData): ListedPerson[] {
+  return (["your_turn", "pinned", "recent", "quiet"] as const).flatMap((band) =>
+    data[band].map((row) => ({
+      id: row.id,
+      threadIds: row.topics.map((topic) => topic.thread_id),
+      band,
+      row,
+    })),
+  );
+}
+
+export function withListed(data: MessagesData, people: readonly ListedPerson[]): MessagesData {
+  const rowsIn = (band: Band) =>
+    people.flatMap((person) => (person.band === band ? [person.row] : []));
+  return {
+    ...data,
+    your_turn: rowsIn("your_turn"),
+    pinned: rowsIn("pinned"),
+    recent: rowsIn("recent"),
+    quiet: rowsIn("quiet"),
+  };
+}
+
 export function rowGone(row: MessagesRow, hidden: ReadonlySet<string>): boolean {
   return (
     row.topics.some((topic) => hidden.has(topic.thread_id)) &&

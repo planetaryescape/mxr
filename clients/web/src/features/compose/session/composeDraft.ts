@@ -180,7 +180,7 @@ export function splitAddresses(value: string): string[] {
   for (let at = 0; at < value.length; at += 1) {
     const char = value[at];
     if (char === "\\") at += 1;
-    else if (char === '"') quoted = !quoted;
+    else if (char === '"' && comments === 0) quoted = !quoted;
     else if (quoted) continue;
     else if (char === "(") comments += 1;
     else if (char === ")") comments -= 1;

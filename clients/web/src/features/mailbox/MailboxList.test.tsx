@@ -70,7 +70,11 @@ function row(n: number, overrides: Partial<MessageRowView> = {}): MessageRowView
 const rows = [row(1), row(2, { unread: true }), row(3), row(4, { unread: true })];
 const groups: MessageGroupView[] = [{ id: "today", label: "Today", rows }];
 
-function Inbox(props: Omit<MailboxListProps, "scopeKey" | "empty" | "label">) {
+type InboxProps = Omit<MailboxListProps, "scopeKey" | "empty" | "label" | "groups"> & {
+  groups: MessageGroupView[];
+};
+
+function Inbox(props: InboxProps) {
   const projected = useProjectedGroups(props.groups, { kind: "inbox" });
   return (
     <MailboxList
@@ -87,13 +91,13 @@ let onOpenRow: ReturnType<typeof vi.fn<MailboxListProps["onOpenRow"]>>;
 let onCloseThread: ReturnType<typeof vi.fn<() => void>>;
 let uninstall: () => void;
 
-function renderList(props: Partial<MailboxListProps> = {}) {
+function renderList(props: Partial<InboxProps> = {}) {
   const view = render(
     <Inbox groups={groups} onOpenRow={onOpenRow} onCloseThread={onCloseThread} {...props} />,
   );
   return {
     ...view,
-    rerenderList: (next: Partial<MailboxListProps>) =>
+    rerenderList: (next: Partial<InboxProps>) =>
       view.rerender(
         <Inbox
           groups={groups}

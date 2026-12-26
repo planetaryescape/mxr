@@ -571,6 +571,28 @@ describe("ComposeHost keeps what is typed while it opens", () => {
   });
 });
 
+test("a character typed with Option on a Mac is kept, and a shortcut with Command is not", async () => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  api.startComposeSession.mockReturnValue(new Promise<ComposeSessionResponse>(() => undefined));
+  const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+  window.addEventListener("keydown", shortcut);
+  function Shell() {
+    useKeepTypedWhileOpening();
+    return <ComposeHost />;
+  }
+  renderHost(<Shell />);
+  openNewMessage();
+  fireEvent.keyDown(document.body, { key: "#", altKey: true });
+  fireEvent.keyDown(document.body, { key: "7" });
+  fireEvent.keyDown(document.body, { key: "€", altKey: true });
+  expect(shortcut).not.toHaveBeenCalled();
+  expect(await screen.findByRole("status")).toHaveTextContent("#7€");
+  fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+  expect(shortcut).toHaveBeenCalledOnce();
+  window.removeEventListener("keydown", shortcut);
+  vi.restoreAllMocks();
+});
+
 test("a composer that opened itself, as in Focus, leaves the page its keys", () => {
   const shortcut = vi.fn<(event: KeyboardEvent) => void>();
   window.addEventListener("keydown", shortcut);
@@ -1113,6 +1135,32 @@ describe("saved draft discard preview", () => {
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Message body" })).toHaveFocus(),
     );
+  });
+
+  test("nothing is saved again while mxr discards the draft", async () => {
+    api.restoreComposeSession.mockResolvedValue(session({ draftId: "slow-discard", revision: 1 }));
+    let answer!: (value: unknown) => void;
+    api.discardComposeSession.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderHost();
+    act(() => useComposeUi.getState().openCompose(draftIntent("slow-discard"), "overlay"));
+    fireEvent.change(await screen.findByLabelText("Subject"), { target: { value: "Last words" } });
+    fireEvent.keyDown(screen.getByRole("button", { name: "More compose actions" }), {
+      key: "Backspace",
+      metaKey: true,
+    });
+    await screen.findByText("Discard draft?");
+    fireEvent.click(screen.getByRole("button", { name: /^Discard/ }));
+    await waitFor(() => expect(api.discardComposeSession).toHaveBeenCalledOnce());
+    const saves = api.updateComposeSession.mock.calls.length;
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1_500)));
+    expect(api.updateComposeSession.mock.calls).toHaveLength(saves);
+    await act(async () => answer({ ok: true }));
+    await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    expect(api.updateComposeSession.mock.calls).toHaveLength(saves);
   });
 
   test("editor deletion chords never ask to delete a saved draft", async () => {

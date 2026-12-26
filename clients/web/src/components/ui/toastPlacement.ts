@@ -10,6 +10,7 @@ interface Box {
 const TOAST_WIDTH = 356;
 const GUTTER = 16;
 const TOAST_HEIGHT = 72;
+const LIFT_GAP = 12;
 
 interface Viewport {
   left: number;
@@ -31,6 +32,16 @@ function toastBox(corner: ToastCorner, view: Viewport): Box {
     return { left, right: left + width, top: bottom - TOAST_HEIGHT, bottom };
   }
   return { left: right - width, right, top: bottom - TOAST_HEIGHT, bottom };
+}
+
+export function liftAbove(
+  corner: ToastCorner,
+  controls: Box | null,
+  view: Viewport,
+): number | null {
+  if (!controls || corner === "top-right" || !overlaps(toastBox(corner, view), controls))
+    return null;
+  return Math.round(view.height - controls.top + LIFT_GAP);
 }
 
 const overlaps = (a: Box, b: Box) =>

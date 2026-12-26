@@ -1,5 +1,7 @@
 import type { Action, ActionGroup } from "@/lib/actions/types";
 
+import { typesCharacter } from "./chord";
+
 export const EARLY_KEY_MS = 3000;
 export const TYPING_PAUSE_MS = 1000;
 
@@ -116,7 +118,7 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
 
   const keep = (event: KeyboardEvent, token: string) => {
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
-    if (!early.isBound(token) && !(plain && kept.length > 0)) return;
+    if (!early.isBound(token) && !((plain || typesCharacter(event)) && kept.length > 0)) return;
     event.preventDefault();
     if (event.repeat) return;
     kept = [...kept, { init: keyInit(event), at: Date.now() }];

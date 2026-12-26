@@ -64,7 +64,16 @@ export function KeybindingsSection() {
   const remapped = useKeymapStore((state) => state.remapped);
   const problems = useKeymapStore((state) => state.problems);
   useKeymapStore((state) => state.version);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ row: string; closed: readonly string[] } | null>(null);
+  const closeEditor = (row: string, id: string, actionIds: readonly string[]) => {
+    const closed = [...(editing?.row === row ? editing.closed : []), id];
+    const left = actionIds.find((other) => !closed.includes(other));
+    setEditing(left ? { row, closed } : null);
+    const next = left
+      ? `#${CSS.escape(`keys-${left}`)}`
+      : `[data-keys-editor="${CSS.escape(row)}"]`;
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(next)?.focus());
+  };
   const keylessHints: ShortcutHint[] = remapped.flatMap((id) => {
     const action = getRegistry().get(id);
     return action && chordsOf(action).length === 0
@@ -138,7 +147,8 @@ export function KeybindingsSection() {
                   ...new Set(actions.flatMap((action) => chordsOf(action).slice(0, 2))),
                 ];
                 const changed = actions.some(({ id }) => remapped.includes(id));
-                const editingThis = editing === `${section.id}:${hint.id}`;
+                const rowId = `${section.id}:${hint.id}`;
+                const editingThis = editing?.row === rowId;
                 return (
                   <li key={hint.id} className="type-body py-1.5 text-text-1">
                     <div className="flex items-center gap-3">
@@ -171,32 +181,31 @@ export function KeybindingsSection() {
                         aria-label={`Change keys for ${hint.label}`}
                         title={`Change keys for ${hint.label}`}
                         aria-expanded={editingThis}
-                        data-keys-editor={`${section.id}:${hint.id}`}
-                        onClick={() => setEditing(editingThis ? null : `${section.id}:${hint.id}`)}
+                        data-keys-editor={rowId}
+                        onClick={() => setEditing(editingThis ? null : { row: rowId, closed: [] })}
                       >
                         <Pencil />
                       </Button>
                     </div>
-                    {(editingThis ? actions : []).map((action, at) => (
-                      <KeyEditor
-                        key={action.id}
-                        id={action.id}
-                        label={at === 0 ? action.label : `${action.label} (second shortcut)`}
-                        keys={chordsOf(action)}
-                        remapped={remapped.includes(action.id)}
-                        onClose={() => {
-                          const opener = `${section.id}:${hint.id}`;
-                          setEditing(null);
-                          requestAnimationFrame(() =>
-                            document
-                              .querySelector<HTMLElement>(
-                                `[data-keys-editor="${CSS.escape(opener)}"]`,
-                              )
-                              ?.focus(),
-                          );
-                        }}
-                      />
-                    ))}
+                    {(editingThis ? actions : []).map((action, at) =>
+                      editing?.closed.includes(action.id) ? null : (
+                        <KeyEditor
+                          key={action.id}
+                          id={action.id}
+                          label={at === 0 ? action.label : `${action.label} (second shortcut)`}
+                          keys={chordsOf(action)}
+                          first={at === 0}
+                          remapped={remapped.includes(action.id)}
+                          onClose={() =>
+                            closeEditor(
+                              rowId,
+                              action.id,
+                              actions.map(({ id }) => id),
+                            )
+                          }
+                        />
+                      ),
+                    )}
                   </li>
                 );
               })}
@@ -212,12 +221,14 @@ function KeyEditor({
   id,
   label,
   keys,
+  first,
   remapped,
   onClose,
 }: {
   id: string;
   label: string;
   keys: string[];
+  first: boolean;
   remapped: boolean;
   onClose: () => void;
 }) {
@@ -275,7 +286,7 @@ function KeyEditor({
         onChange={(event) => setText(event.target.value)}
         placeholder="x, g x, Mod+Shift+k"
         className="h-8 text-sm"
-        autoFocus
+        autoFocus={first}
       />
       <p className="type-meta text-text-2" aria-live="polite">
         {unchanged

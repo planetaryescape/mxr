@@ -124,13 +124,22 @@ export function useComposeSession(
   const ccInputRef = useRef<HTMLInputElement>(null);
   const bccInputRef = useRef<HTMLInputElement>(null);
 
+  const discardSession = useMutation({
+    mutationFn: async (opened: ComposeDraftState) => {
+      await requestCoordinator.settleCompose(
+        composeQueueKey(opened.draftPath, opened.recoverySourcePath),
+      );
+      await discardDraftOrItsTrace(draftRef.current ?? opened);
+    },
+  });
+
   const autosave = useComposeAutosave({
     intentKey: intent.key,
     queryClient,
     draft,
     draftRef,
     operationLockRef: audienceOperationLockedRef,
-    operationPaused: changingAudience,
+    operationPaused: changingAudience || discardSession.isPending,
     setDraft,
     dirty,
     setDirty,
@@ -187,15 +196,6 @@ export function useComposeSession(
       setLastSavedAt,
       focusEditor: assist.focusEditor,
     });
-  const discardSession = useMutation({
-    mutationFn: async (opened: ComposeDraftState) => {
-      await requestCoordinator.settleCompose(
-        composeQueueKey(opened.draftPath, opened.recoverySourcePath),
-      );
-      await discardDraftOrItsTrace(draftRef.current ?? opened);
-    },
-  });
-
   useEffect(() => {
     const session = sessionQuery.data?.session;
     if (!session) return;
@@ -577,9 +577,11 @@ export function useComposeSession(
   async function discardDraft() {
     const current = draftRef.current;
     if (!current) return;
+    audienceOperationLockedRef.current = true;
     try {
       await discardSession.mutateAsync(current);
     } catch (error) {
+      audienceOperationLockedRef.current = false;
       toast.error("Discard failed", { description: errorMessage(error) });
       return;
     }

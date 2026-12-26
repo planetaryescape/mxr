@@ -1,7 +1,7 @@
 /* @vitest-environment jsdom */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { components } from "@/api/generated";
@@ -64,5 +64,20 @@ describe("KeybindingsSection", () => {
     expect(await form.findByText(/is bound to mail.archive, mail.star/)).toBeVisible();
     expect(save).toBeDisabled();
     expect(updateKeys).not.toHaveBeenCalledWith(expect.anything(), false);
+  });
+
+  it("keeps the change to one shortcut when the other one is saved", async () => {
+    updateKeys.mockResolvedValue(answer({ saved: true }));
+    renderSection();
+    fireEvent.click(screen.getAllByLabelText("Change keys for Undo last action")[0]!);
+    const [first, second] = screen.getAllByLabelText(/Keys for Undo last action/);
+    expect(first).toHaveFocus();
+    fireEvent.change(first!, { target: { value: "u, y" } });
+    fireEvent.change(second!, { target: { value: "Mod+Shift+u" } });
+    const save = within(first!.closest("form")!).getByText("Save").closest("button")!;
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(first).not.toBeInTheDocument());
+    expect(second).toHaveValue("Mod+Shift+u");
   });
 });

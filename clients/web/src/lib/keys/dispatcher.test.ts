@@ -253,6 +253,7 @@ describe("a reply asked for while the next email opens", () => {
   let gaveUp: string[];
   let another: string[];
   let stopped: string[];
+  let noEmail: string[];
   let reply: ReturnType<typeof runAction>;
   let archive: ReturnType<typeof runAction>;
 
@@ -262,6 +263,7 @@ describe("a reply asked for while the next email opens", () => {
     gaveUp = [];
     another = [];
     stopped = [];
+    noEmail = [];
     reply = runAction("mail.reply", "r");
     archive = runAction("mail.archive", "e");
     registry.defineMany([reply.action, archive.action]);
@@ -272,17 +274,28 @@ describe("a reply asked for while the next email opens", () => {
       mac: true,
       early: { ready: () => true, load: () => Promise.resolve(), isBound: () => true },
       opening: {
+        startsALetter: (token) => token === "r" || token === "f",
         holds: (token) => arrival === "coming" && token === "r",
         email: () => "next",
         arrival: () => arrival,
         onGiveUp: (key) => gaveUp.push(key),
         onAnother: (key) => another.push(key),
         onStopped: (key) => stopped.push(key),
+        onNoEmail: (key) => noEmail.push(key),
       },
     });
   });
 
   const type = (text: string) => [...text].forEach((key) => press({ key }));
+
+  test("says so on a page with no email to answer, and drops the words", () => {
+    type("fee");
+    expect(noEmail).toEqual(["f"]);
+    expect(archive.run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_100);
+    type("e");
+    expect(archive.run).toHaveBeenCalledOnce();
+  });
 
   test("waits for the email, and the words after it go to the letter", () => {
     type("reed");

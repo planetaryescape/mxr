@@ -71,6 +71,7 @@ export function useKeyDispatcher(): void {
           isBound: (token) => isBoundKey(token, isMacPlatform()),
         },
         opening: {
+          startsALetter,
           holds: (token) => emailIsOpening() && startsALetter(token),
           email: emailToOpen,
           arrival: arrivalOf,
@@ -85,6 +86,11 @@ export function useKeyDispatcher(): void {
           onStopped: (key) =>
             toast.info("No letter started", {
               description: `Press ${key} again when you see the email.`,
+            }),
+          onNoEmail: (key) =>
+            toast.info("No email to answer here", {
+              id: "no-letter",
+              description: `Open one from Inbox or Search, then press ${key}.`,
             }),
         },
       }),

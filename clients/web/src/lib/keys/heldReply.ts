@@ -6,12 +6,14 @@ const CHECK_MS = 16;
 export type Arrival = "coming" | "here" | "another";
 
 export interface OpeningEmail {
+  startsALetter: (token: string) => boolean;
   holds: (token: string) => boolean;
   email: () => string | null;
   arrival: (email: string | null) => Arrival;
   onGiveUp: (key: string) => void;
   onAnother: (key: string) => void;
   onStopped: (key: string) => void;
+  onNoEmail: (key: string) => void;
 }
 
 export type Erase = "word" | "line";

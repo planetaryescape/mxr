@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLlmStatus } from "@/features/llm/useLlmStatus";
 import { cn } from "@/lib/utils";
+import { setLetterControls } from "@/state/letterControlsStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { ComposeActionBar, type TextChoice } from "./ComposeActionBar";
 import { ComposeIssueSummary } from "./ComposeIssueSummary";
@@ -477,86 +478,88 @@ export function ComposeEditorPanel({
         </div>
       ) : null}
 
-      <Collapsible
-        open={controller.signatureFoldOpen}
-        onOpenChange={controller.setSignatureFoldOpen}
-        className="shrink-0 border-t border-border"
-      >
-        <div className="mx-auto w-full max-w-[860px] px-5">
-          <CollapsibleTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-8 px-1 text-xs text-muted-foreground">
-              Signature
-            </Button>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className="flex flex-wrap gap-2 pb-2" aria-label="Saved signatures">
-              {controller.signatureList.length ? (
-                controller.signatureList.map((signature) => (
-                  <Button
-                    key={signature.id}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => controller.insertSignature(signature.body)}
-                  >
-                    {signature.name}
-                  </Button>
-                ))
-              ) : (
-                <p className="py-1 text-xs text-muted-foreground">No saved signatures.</p>
-              )}
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => controller.setSignaturePickerOpen(true)}
-              >
-                Browse signatures…
+      <div ref={setLetterControls} className="shrink-0">
+        <Collapsible
+          open={controller.signatureFoldOpen}
+          onOpenChange={controller.setSignatureFoldOpen}
+          className="shrink-0 border-t border-border"
+        >
+          <div className="mx-auto w-full max-w-[860px] px-5">
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm" className="h-8 px-1 text-xs text-muted-foreground">
+                Signature
               </Button>
-            </div>
-          </CollapsibleContent>
-        </div>
-      </Collapsible>
-
-      {draft.frontmatter.attach.length > 0 ||
-      controller.uploadProgress.length > 0 ||
-      controller.visibleIssues.length > 0 ? (
-        <div className="shrink-0 border-t border-border">
-          <div className="mx-auto w-full max-w-[860px] space-y-2 px-5 py-2">
-            {draft.frontmatter.attach.length > 0 || controller.uploadProgress.length > 0 ? (
-              <AttachmentList
-                attachments={draft.frontmatter.attach}
-                uploads={controller.uploadProgress}
-                onRemove={controller.removeAttachment}
-              />
-            ) : null}
-            <ComposeIssueSummary issues={controller.visibleIssues} />
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <div className="flex flex-wrap gap-2 pb-2" aria-label="Saved signatures">
+                {controller.signatureList.length ? (
+                  controller.signatureList.map((signature) => (
+                    <Button
+                      key={signature.id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => controller.insertSignature(signature.body)}
+                    >
+                      {signature.name}
+                    </Button>
+                  ))
+                ) : (
+                  <p className="py-1 text-xs text-muted-foreground">No saved signatures.</p>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => controller.setSignaturePickerOpen(true)}
+                >
+                  Browse signatures…
+                </Button>
+              </div>
+            </CollapsibleContent>
           </div>
-        </div>
-      ) : null}
+        </Collapsible>
 
-      <ComposeActionBar
-        onSend={controller.requestSend}
-        onSendLater={controller.requestSendLater}
-        onSendAndArchive={
-          controller.intent.messageId ? controller.requestSendAndArchive : undefined
-        }
-        onSendAndRemind={controller.requestSendAndRemind}
-        onSendAndRemindCustom={() => controller.setRemindDialogOpen(true)}
-        onAttach={controller.handleAttachShortcut}
-        uploading={controller.uploading}
-        busy={controller.busy}
-        saveStatus={controller.saveStatus}
-        dirty={controller.dirty}
-        saveError={controller.saveError}
-        onRetrySave={controller.retrySave}
-        choices={textChoices(controller)}
-        editorPreference={editorPreference}
-        onEditorChange={(editor) => setComposeEditorForDraft(draftEditorKey, editor)}
-        onOpenSnippets={() => controller.setSnippetPickerOpen(true)}
-        onOpenSignatures={() => controller.setSignaturePickerOpen(true)}
-        onDiscard={folded ? controller.requestDiscard : undefined}
-      />
+        {draft.frontmatter.attach.length > 0 ||
+        controller.uploadProgress.length > 0 ||
+        controller.visibleIssues.length > 0 ? (
+          <div className="shrink-0 border-t border-border">
+            <div className="mx-auto w-full max-w-[860px] space-y-2 px-5 py-2">
+              {draft.frontmatter.attach.length > 0 || controller.uploadProgress.length > 0 ? (
+                <AttachmentList
+                  attachments={draft.frontmatter.attach}
+                  uploads={controller.uploadProgress}
+                  onRemove={controller.removeAttachment}
+                />
+              ) : null}
+              <ComposeIssueSummary issues={controller.visibleIssues} />
+            </div>
+          </div>
+        ) : null}
+
+        <ComposeActionBar
+          onSend={controller.requestSend}
+          onSendLater={controller.requestSendLater}
+          onSendAndArchive={
+            controller.intent.messageId ? controller.requestSendAndArchive : undefined
+          }
+          onSendAndRemind={controller.requestSendAndRemind}
+          onSendAndRemindCustom={() => controller.setRemindDialogOpen(true)}
+          onAttach={controller.handleAttachShortcut}
+          uploading={controller.uploading}
+          busy={controller.busy}
+          saveStatus={controller.saveStatus}
+          dirty={controller.dirty}
+          saveError={controller.saveError}
+          onRetrySave={controller.retrySave}
+          choices={textChoices(controller)}
+          editorPreference={editorPreference}
+          onEditorChange={(editor) => setComposeEditorForDraft(draftEditorKey, editor)}
+          onOpenSnippets={() => controller.setSnippetPickerOpen(true)}
+          onOpenSignatures={() => controller.setSignaturePickerOpen(true)}
+          onDiscard={folded ? controller.requestDiscard : undefined}
+        />
+      </div>
 
       <input
         ref={controller.fileInputRef}

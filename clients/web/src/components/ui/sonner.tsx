@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { toast, Toaster as SonnerToaster, useSonner } from "sonner";
 
 import { useBulkProgress } from "@/state/bulkProgressStore";
+import { useLetterControls } from "@/state/letterControlsStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useWaitingSends } from "@/state/waitingSendsStore";
 
-import { cornerAvoiding, type ToastCorner } from "./toastPlacement";
+import { cornerAvoiding, liftAbove, type ToastCorner } from "./toastPlacement";
 
 export const TOAST_DURATION_MS = 5_000;
 export const UNDO_TOAST_DURATION_MS = 8_000;
@@ -27,6 +28,7 @@ const ICONS = {
 const KEY_HINT_ID = "key-hint";
 
 const MOBILE_WIDTH = 600;
+const TOAST_LEAVES_MS = 500;
 
 function pxVar(name: string, fallback: number): number {
   const value = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
@@ -44,13 +46,15 @@ function mainEdge(): number {
 interface ToastPlace {
   corner: ToastCorner;
   left: number;
+  lift: number | null;
 }
 
 function useOneAtATime(preferred: ToastCorner): ToastPlace {
   const toasts = useSonner().toasts.filter((item) => item.id !== KEY_HINT_ID);
   const running = useBulkProgress((s) => s.toastId);
   const sending = useWaitingSends((s) => s.toastId);
-  const [place, setPlace] = useState<ToastPlace>({ corner: preferred, left: 0 });
+  const [place, setPlace] = useState<ToastPlace>({ corner: preferred, left: 0, lift: null });
+  const controls = useLetterControls((s) => s.element);
   const newest = toasts[0]?.id;
   useEffect(() => {
     for (const older of toasts.slice(1))
@@ -58,30 +62,41 @@ function useOneAtATime(preferred: ToastCorner): ToastPlace {
   }, [toasts, running, sending]);
   useEffect(() => {
     if (newest === undefined) {
-      setPlace({ corner: preferred, left: mainEdge() });
-      return;
+      const gone = setTimeout(
+        () => setPlace({ corner: preferred, left: mainEdge(), lift: null }),
+        TOAST_LEAVES_MS,
+      );
+      return () => clearTimeout(gone);
     }
     const mobile = window.innerWidth < MOBILE_WIDTH;
     const left = mainEdge();
-    setPlace({
+    const view = {
       left,
-      corner: cornerAvoiding(preferred, litRowBox(), {
-        left,
-        width: window.innerWidth - pxVar("--shell-assistant-w", 0),
-        height: window.innerHeight,
-        top: pxVar("--shell-topbar-h", 48) + 12,
-        bottom: mobile ? 72 : pxVar("--shell-statusbar-h", 28) + 12,
-      }),
-    });
-  }, [newest, preferred]);
+      width: window.innerWidth - pxVar("--shell-assistant-w", 0),
+      height: window.innerHeight,
+      top: pxVar("--shell-topbar-h", 48) + 12,
+      bottom: mobile ? 72 : pxVar("--shell-statusbar-h", 28) + 12,
+    };
+    const corner = cornerAvoiding(preferred, litRowBox(), view);
+    const measure = () => {
+      const lift = liftAbove(corner, controls?.getBoundingClientRect() ?? null, view);
+      setPlace({ left, corner, lift });
+    };
+    measure();
+    if (!controls) return;
+    const moved = new ResizeObserver(measure);
+    moved.observe(controls);
+    return () => moved.disconnect();
+  }, [newest, preferred, controls]);
   return place;
 }
 
 export function Toaster({ position: preferred = "bottom-left" }: { position?: ToastCorner }) {
-  const { corner: position, left } = useOneAtATime(preferred);
+  const { corner: position, left, lift } = useOneAtATime(preferred);
   const theme = useUiPrefs((s) => s.theme);
   const resolved =
     theme === "system" ? "system" : theme === "light" || theme === "paper" ? "light" : "dark";
+  const bottom = lift ?? ABOVE_STATUSBAR;
   const container = useRef<HTMLDivElement>(null);
   useEffect(() => (container.current ? tendToasts(container.current) : undefined), []);
   return (
@@ -94,11 +109,11 @@ export function Toaster({ position: preferred = "bottom-left" }: { position?: To
           position === "top-right"
             ? { top: BELOW_TOPBAR, right: BESIDE_ASSISTANT }
             : position === "bottom-left"
-              ? { bottom: ABOVE_STATUSBAR, left: left + 16 }
-              : { bottom: ABOVE_STATUSBAR, right: BESIDE_ASSISTANT }
+              ? { bottom, left: left + 16 }
+              : { bottom, right: BESIDE_ASSISTANT }
         }
         mobileOffset={
-          position === "top-right" ? { top: BELOW_TOPBAR } : { bottom: ABOVE_MOBILE_TABS }
+          position === "top-right" ? { top: BELOW_TOPBAR } : { bottom: lift ?? ABOVE_MOBILE_TABS }
         }
         duration={TOAST_DURATION_MS}
         visibleToasts={1}
@@ -163,7 +178,7 @@ export function UndoLabel() {
   return (
     <span className="inline-flex items-center gap-1.5">
       Undo
-      <kbd aria-hidden className="text-xs tabular-nums">
+      <kbd aria-hidden className="text-xs tabular-nums pointer-coarse:hidden">
         u
       </kbd>
     </span>

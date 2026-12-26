@@ -249,6 +249,12 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       }
       event.preventDefault();
       options.onDeadEnd?.(chord);
+      return;
+    }
+    if (opening?.startsALetter(token)) {
+      event.preventDefault();
+      keeper?.lose();
+      opening.onNoEmail(token);
     }
   };
 

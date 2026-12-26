@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect } from "react";
 import { create } from "zustand";
 
+import { typesCharacter } from "@/lib/keys/chord";
 import { isComposingKey } from "@/lib/keys/composition";
 
 import { useComposeUi } from "./composeUiStore";
@@ -99,8 +100,8 @@ function keepKey(event: KeyboardEvent): void {
   const state = useTypedWhileOpening.getState();
   if (inserting || state.phase === "over" || isComposingKey(event)) return;
   if (state.phase !== "delivering" && belongsElsewhere(event.target)) return;
-  const altGraph = event.getModifierState("AltGraph");
-  if (event.metaKey || ((event.ctrlKey || event.altKey) && !altGraph)) return;
+  const typed = typesCharacter(event, undefined, event.getModifierState("AltGraph"));
+  if (!typed && (event.metaKey || event.ctrlKey || event.altKey)) return;
   if (event.key === "Tab") return;
   if (event.key === "Escape") {
     if (state.phase !== "opening") return;
@@ -114,7 +115,7 @@ function keepKey(event: KeyboardEvent): void {
     event.preventDefault();
     return;
   }
-  if (event.key.length === 1) state.keep(state.typed + event.key);
+  if (typed) state.keep(state.typed + event.key);
   else if (event.key === "Enter") state.keep(`${state.typed}\n`);
   else if (event.key === "Backspace") state.keep(state.typed.slice(0, -1));
   else return;

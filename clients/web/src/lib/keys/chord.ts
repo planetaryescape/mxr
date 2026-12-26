@@ -58,6 +58,16 @@ export function tokenFromEvent(
   return key;
 }
 
+export function typesCharacter(
+  event: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey">,
+  mac = isMacPlatform(),
+  altGraph = false,
+): boolean {
+  if ([...event.key].length !== 1 || event.metaKey) return false;
+  if (altGraph) return true;
+  return !event.ctrlKey && (mac || !event.altKey);
+}
+
 function isAltComposed(
   event: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey">,
   key: string,

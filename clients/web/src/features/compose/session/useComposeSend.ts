@@ -232,33 +232,41 @@ export function useComposeSend({
     void runSendPipeline();
   }
 
-  async function saveBefore(step: "send" | "schedule"): Promise<boolean> {
+  async function savedBefore(step: "send" | "schedule", retry: () => void): Promise<boolean> {
+    let failure = "The text changed while it was saving.";
     try {
       await saveCurrentDraft();
-      return true;
     } catch (error) {
       if (error instanceof SentElsewhereError) {
         toast.error("Already sent", { description: "Another window sent this message." });
         return false;
       }
-      toast.error(`Save before ${step} failed`, { description: errorMessage(error) });
-      return true;
+      failure = errorMessage(error);
     }
+    const current = draftRef.current;
+    if (current && isCurrentDraftSaved(current)) return true;
+    if (current?.recoverySourcePath) {
+      toast.error("Not sent yet", { description: "Choose which text to keep first." });
+      return false;
+    }
+    toast.error(
+      step === "send"
+        ? "Not sent, because it isn't saved"
+        : "Not scheduled, because it isn't saved",
+      {
+        description: failure,
+        action: { label: "Retry", onClick: retry },
+      },
+    );
+    return false;
   }
 
   async function runSendPipeline() {
-    if (!(await saveBefore("send"))) {
-      releaseSendLock();
-      return;
-    }
+    const retry = () => startSendPipeline(archiveAfterSendRef.current, remindAfterSendRef.current);
+    const saved = await savedBefore("send", retry);
     const current = draftRef.current;
-    if (!current || !isCurrentDraftSaved(current)) {
+    if (!saved || !current) {
       releaseSendLock();
-      toast.error(current?.recoverySourcePath ? "Not sent yet" : "Draft changed while saving", {
-        description: current?.recoverySourcePath
-          ? "Choose which text to keep first."
-          : "Retry send after the latest save.",
-      });
       return;
     }
     setCheckingSafety(true);
@@ -318,16 +326,8 @@ export function useComposeSend({
   }
 
   async function runScheduleSend(at: Date, label?: string) {
-    if (!(await saveBefore("schedule"))) return;
+    if (!(await savedBefore("schedule", () => void scheduleSend(at, label)))) return;
     const current = draftRef.current;
-    if (!current || !isCurrentDraftSaved(current)) {
-      toast.error(current?.recoverySourcePath ? "Not sent yet" : "Draft changed while saving", {
-        description: current?.recoverySourcePath
-          ? "Choose which text to keep first."
-          : "Retry scheduling after the latest save.",
-      });
-      return;
-    }
     let scheduledDraftId: string;
     try {
       scheduledDraftId = await scheduleSession.mutateAsync(at);

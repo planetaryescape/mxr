@@ -177,10 +177,22 @@ export function MailboxList({
   useEffect(() => setSelectionScope(scopeKey), [scopeKey, setSelectionScope]);
   useEffect(() => setVisualAnchor(null), [scopeKey]);
 
+  const openIsNotListed = useMemo(
+    () => activeThreadId !== undefined && !rows.some((row) => row.thread_id === activeThreadId),
+    [activeThreadId, rows],
+  );
+  const placedFor = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (rows.length === 0 || placedFor.current === activeThreadId) return;
+    placedFor.current = activeThreadId;
+    if (openIsNotListed) setFocusedId(null);
+  }, [activeThreadId, openIsNotListed, rows.length]);
+
   const focusedIndex = (() => {
     if (rows.length === 0) return -1;
     const index = focusedId ? rowIndexById.get(focusedId) : undefined;
     if (index !== undefined) return index;
+    if (openIsNotListed) return -1;
     return Math.min(lastIndexRef.current, rows.length - 1);
   })();
   const focusedRow = focusedIndex >= 0 ? rows[focusedIndex] : undefined;
@@ -190,7 +202,7 @@ export function MailboxList({
   }, [focusedId, focusedIndex, focusedRow]);
 
   const focusedThreadId = focusedRow?.thread_id;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!activeThreadId || focusedThreadId === activeThreadId) return;
     const row = rows.find((item) => item.thread_id === activeThreadId);
     if (row) setFocusedId(rowKey(row));

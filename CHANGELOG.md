@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.397](https://github.com/planetaryescape/mxr/compare/v0.6.396...v0.6.397) (2026-12-26)
+
+
+### Features
+
+* choose and install other mxr apps at the end of setup ([#1501](https://github.com/planetaryescape/mxr/issues/1501)) ([9219557](https://github.com/planetaryescape/mxr/commit/9219557b8cc5403f89b9af5863d95f1b990d38db))
+* select all, search selected text, and one progress toast for bulk changes ([#1493](https://github.com/planetaryescape/mxr/issues/1493)) ([90d2094](https://github.com/planetaryescape/mxr/commit/90d209403f50e3840a1e6d50c0576ff16b8a707a))
+
+
+### Bug Fixes
+
+* answer bad assistant and redact requests with 404 and 400 ([#1476](https://github.com/planetaryescape/mxr/issues/1476)) ([51dc7cd](https://github.com/planetaryescape/mxr/commit/51dc7cd35ae51af42d275082d193daa1bb560908))
+* keep a conversation in Inbox and All mail when its star is removed ([#1477](https://github.com/planetaryescape/mxr/issues/1477)) ([e714ab1](https://github.com/planetaryescape/mxr/commit/e714ab134483576a6385cf6c5ce518a771622482))
+* keep keys on the open email when its list does not hold it ([#1506](https://github.com/planetaryescape/mxr/issues/1506)) ([36bcdd4](https://github.com/planetaryescape/mxr/commit/36bcdd46810313d7c2b1ff56e03116a4e680b26a))
+
+
+### Performance
+
+* let checkouts share compiled crates in scripts/cargo-test ([#1487](https://github.com/planetaryescape/mxr/issues/1487)) ([be0dfeb](https://github.com/planetaryescape/mxr/commit/be0dfeb60f471e37a3b8eaef2f5cf319afdee642))
+
 ## [0.6.396](https://github.com/planetaryescape/mxr/compare/v0.6.395...v0.6.396) (2026-12-25)
 
 

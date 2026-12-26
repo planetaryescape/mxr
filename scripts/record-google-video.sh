@@ -1,13 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 app="${MXR_APP:-/Applications/mxr.app}"
+check_seconds="${MXR_CHECK_ONLY:-}"
+for name in ${!MXR_@}; do unset "$name"; done
 test_dir="$HOME/mxr-video-test"
 version="$(defaults read "$app/Contents/Info" CFBundleShortVersionString)"
 if [ "$(printf '%s\n' 0.6.397 "$version" | sort -V | head -1)" != 0.6.397 ]; then
   echo "This Mac has mxr $version. Update mxr to 0.6.397 or later, then run this again."
   exit 1
 fi
-if [ -z "${MXR_CHECK_ONLY:-}" ] && pgrep -x mxr-desktop >/dev/null; then
+if [ -z "$check_seconds" ] && pgrep -x mxr-desktop >/dev/null; then
   echo "mxr is open. Quit it with Cmd+Q, then run this again."
   exit 1
 fi
@@ -18,9 +20,9 @@ export MXR_SOCKET_PATH="$test_dir/run/mxr.sock" MXR_INSTANCE=mxr-video MXR_KEYCH
 export EMAIL_TODOS_APP_DIR="$test_dir/Applications"
 engine="$app/Contents/MacOS/mxr-engine"
 trap '"$engine" daemon stop --confirm' EXIT
-if [ -n "${MXR_CHECK_ONLY:-}" ]; then
+if [ -n "$check_seconds" ]; then
   "$engine" web --session-json --no-open
-  sleep "$MXR_CHECK_ONLY"
+  sleep "$check_seconds"
   exit
 fi
 echo "Test copy of mxr. Your own mail is not in it."

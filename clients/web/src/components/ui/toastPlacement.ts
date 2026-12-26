@@ -15,6 +15,7 @@ export interface Spot {
 const TOAST_WIDTH = 356;
 const GUTTER = 16;
 const TALLEST_TOAST = 112;
+const TOAST_GAP = 14;
 const LIFT_GAP = 12;
 
 interface Viewport {
@@ -25,15 +26,16 @@ interface Viewport {
   bottom: number;
 }
 
-function toastBox({ corner, lift }: Spot, view: Viewport): Box {
+function toastBox({ corner, lift }: Spot, view: Viewport, count: number): Box {
+  const height = count * TALLEST_TOAST + (count - 1) * TOAST_GAP;
   const width = Math.min(TOAST_WIDTH, view.width - GUTTER * 2);
   const right = view.width - GUTTER;
   if (corner === "top-right") {
-    return { left: right - width, right, top: view.top, bottom: view.top + TALLEST_TOAST };
+    return { left: right - width, right, top: view.top, bottom: view.top + height };
   }
   const bottom = view.height - (lift ?? view.bottom);
   const left = corner === "bottom-left" ? view.left + GUTTER : right - width;
-  return { left, right: left + width, top: bottom - TALLEST_TOAST, bottom };
+  return { left, right: left + width, top: bottom - height, bottom };
 }
 
 const overlaps = (a: Box, b: Box) =>
@@ -44,12 +46,13 @@ export function toastSpot(
   keepClear: { row: Box | null; controls: Box | null; tip?: Box | null },
   view: Viewport,
   now?: Spot,
+  count = 1,
 ): Spot {
   const boxes = [keepClear.row, keepClear.controls, keepClear.tip].filter(
     (box) => box !== null && box !== undefined,
   );
   const isFree = (spot: Spot) => {
-    const box = toastBox(spot, view);
+    const box = toastBox(spot, view, count);
     return box.top >= view.top && !boxes.some((other) => overlaps(box, other));
   };
   const above = boxes

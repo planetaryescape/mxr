@@ -60,3 +60,26 @@ test("a toast moves above Send when the window gets narrower", async () => {
   expect(list().style.getPropertyValue("--offset-bottom")).toBe("112px");
   act(() => useLetterControls.setState({ element: null }));
 });
+
+const shown = () =>
+  [...document.querySelectorAll('[data-sonner-toast][data-removed="false"][data-visible="true"]')]
+    .map((item) => item.querySelector("[data-title]")?.textContent)
+    .toSorted();
+
+test("a later success leaves a failure on screen, and takes the place of the last success", async () => {
+  render(<Toaster />);
+  act(() => void toast.error("Couldn't archive Lease renewal"));
+  await screen.findByText("Couldn't archive Lease renewal");
+  act(() => void toast.success("Archived: Site visit"));
+  await screen.findByText("Archived: Site visit");
+  act(() => void toast.success("Archived: Deposit"));
+  await waitFor(() =>
+    expect(shown()).toEqual(["Archived: Deposit", "Couldn't archive Lease renewal"]),
+  );
+});
+
+test("the last two failures stay, and an older one makes room", async () => {
+  render(<Toaster />);
+  act(() => void ["One", "Two", "Three"].map((name) => toast.error(name)));
+  await waitFor(() => expect(shown()).toEqual(["Three", "Two"]));
+});

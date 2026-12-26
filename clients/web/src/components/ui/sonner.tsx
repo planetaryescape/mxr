@@ -64,6 +64,24 @@ interface ToastPlace extends Spot {
   left: number;
 }
 
+const KEPT_FAILURES = 2;
+
+type ShownToast = ReturnType<typeof useSonner>["toasts"][number];
+
+function failuresToKeep(toasts: readonly ShownToast[]): ReadonlySet<ShownToast["id"]> {
+  return new Set(
+    toasts
+      .filter(({ type }) => type === "error" || type === "warning")
+      .slice(0, KEPT_FAILURES)
+      .map(({ id }) => id),
+  );
+}
+
+function toastsInView(toasts: readonly ShownToast[]): number {
+  const kept = failuresToKeep(toasts);
+  return Math.max(1, toasts.findLastIndex(({ id }) => kept.has(id)) + 1);
+}
+
 function whenThePageMoves(measure: () => void): () => void {
   let frame = 0;
   const soon = () => {
@@ -86,16 +104,19 @@ function whenThePageMoves(measure: () => void): () => void {
   };
 }
 
-function useOneAtATime(preferred: ToastCorner): ToastPlace {
-  const toasts = useSonner().toasts.filter((item) => item.id !== KEY_HINT_ID);
+function useOneAtATime(preferred: ToastCorner): ToastPlace & { inView: number } {
+  const all = useSonner().toasts;
+  const toasts = all.filter((item) => item.id !== KEY_HINT_ID);
+  const inView = toastsInView(all);
   const running = useBulkProgress((s) => s.toastId);
   const sending = useWaitingSends((s) => s.toastId);
   const [place, setPlace] = useState<ToastPlace>({ corner: preferred, left: 0, lift: null });
   const controls = useLetterControls((s) => s.element);
   const newest = toasts[0]?.id;
   useEffect(() => {
-    for (const older of toasts.slice(1))
-      if (older.id !== running && older.id !== sending) toast.dismiss(older.id);
+    const kept = failuresToKeep(toasts);
+    for (const { id } of toasts.slice(1))
+      if (id !== running && id !== sending && !kept.has(id)) toast.dismiss(id);
   }, [toasts, running, sending]);
   useEffect(() => {
     if (newest === undefined) {
@@ -113,7 +134,7 @@ function useOneAtATime(preferred: ToastCorner): ToastPlace {
         controls: controls?.getBoundingClientRect() ?? null,
         tip: tipBox(),
       };
-      const next = toastSpot(preferred, keepClear, view, spot);
+      const next = toastSpot(preferred, keepClear, view, spot, inView);
       spot = next;
       setPlace((old) =>
         old.corner === next.corner && old.lift === next.lift && old.left === view.left
@@ -129,12 +150,12 @@ function useOneAtATime(preferred: ToastCorner): ToastPlace {
       stop();
       moved?.disconnect();
     };
-  }, [newest, preferred, controls]);
-  return place;
+  }, [newest, preferred, controls, inView]);
+  return { ...place, inView };
 }
 
 export function Toaster({ position: preferred = "bottom-left" }: { position?: ToastCorner }) {
-  const { corner: position, left, lift } = useOneAtATime(preferred);
+  const { corner: position, left, lift, inView } = useOneAtATime(preferred);
   const theme = useUiPrefs((s) => s.theme);
   const resolved =
     theme === "system" ? "system" : theme === "light" || theme === "paper" ? "light" : "dark";
@@ -158,7 +179,8 @@ export function Toaster({ position: preferred = "bottom-left" }: { position?: To
           position === "top-right" ? { top: BELOW_TOPBAR } : { bottom: lift ?? ABOVE_MOBILE_TABS }
         }
         duration={TOAST_DURATION_MS}
-        visibleToasts={1}
+        visibleToasts={inView}
+        expand={inView > 1}
         closeButton
         icons={ICONS}
         toastOptions={{

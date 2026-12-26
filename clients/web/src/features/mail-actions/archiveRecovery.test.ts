@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -203,7 +203,7 @@ test("Archive recovery signals a journal error without opening the dialog", () =
 
   expect(screen.getByRole("alert")).toHaveTextContent("Archive recovery needs attention");
   fireEvent.click(screen.getByRole("button", { name: "Archive recovery needs attention" }));
-  expect(screen.getByRole("alert")).toHaveTextContent("Archive recovery journal is malformed");
+  expect(screen.getByRole("alert")).toHaveTextContent("record of an earlier archive is damaged");
 
   localStorage.removeItem(key);
   fireEvent(window, new StorageEvent("storage", { key }));
@@ -220,10 +220,53 @@ test("Archive recovery shows a failed query beside an unreadable journal", async
   localStorage.setItem(key, "{}");
   fireEvent(window, new StorageEvent("storage", { key }));
   fireEvent.click(screen.getByRole("button", { name: "Archive recovery needs attention" }));
-  fireEvent.click(screen.getByRole("button", { name: "Query outcome" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
 
   expect(await screen.findByText(/mxr isn't running/)).toBeVisible();
-  expect(screen.getByText(/Archive recovery journal is malformed/)).toBeVisible();
+  expect(screen.getByText(/record of an earlier archive is damaged/)).toBeVisible();
+});
+
+test("Archive recovery names the email and says in plain words how its archive stands", () => {
+  const archive = {
+    ...operation(["m-1", "m-2", "m-3"]),
+    name: "Lease renewal, Sam Okafor",
+    accepted: true,
+  };
+  archive.items[0]!.state = "completed";
+  archive.items[2]!.state = "unknown";
+  retainArchive(archive);
+  render(createElement(ArchiveRecoveryPanel));
+  fireEvent.click(screen.getByRole("button", { name: "Archive recovery (1)" }));
+  const dialog = screen.getByRole("dialog", { name: "Archive recovery" });
+  expect(dialog).toHaveTextContent("Lease renewal, Sam Okafor");
+  expect(dialog).toHaveTextContent(
+    "1 of 3 archived. 1 message did not change. The mail server didn't confirm 1 message.",
+  );
+  expect(screen.getByRole("button", { name: "Archive the rest" })).toBeVisible();
+});
+
+test("Archive recovery says what a check found, then archives and goes away", async () => {
+  const bridge = fakeBridge();
+  await performMailAction("read", ["m-3"]);
+  bridge.answer = (reviewed) => reviewed;
+  await performMailAction("archive", ["m-1"]);
+  render(createElement(ArchiveRecoveryPanel));
+  fireEvent.click(screen.getByRole("button", { name: "Archive recovery (1)" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByText("Checked. This archive did not start.")).toBeVisible();
+
+  let checks = 0;
+  bridge.answer = (reviewed) => ({
+    ...reviewed,
+    accepted: true,
+    running: (checks += 1) < 3,
+    items: reviewed.items.map((item) => ({ ...item, state: "completed" })),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Archive now" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), {
+    timeout: 3_000,
+  });
+  expect(checks).toBe(3);
 });
 
 test("Archive recovery is one named icon in the narrow sidebar and still opens", () => {
@@ -276,9 +319,7 @@ describe("Archive wait limit", () => {
       "Archive not confirmed for 2 messages",
       expect.objectContaining({
         id,
-        description: expect.stringMatching(
-          new RegExp(`${id}.*may still be running.*0 of 2.*may be archived`),
-        ),
+        description: expect.stringMatching(/may still be running: 0 of 2 archived so far/),
       }),
     );
     expect(toast.error).not.toHaveBeenCalled();
@@ -311,7 +352,7 @@ describe("Archive wait limit", () => {
       expect(toast.warning).toHaveBeenCalledWith(
         "Archive not confirmed for 1 message",
         expect.objectContaining({
-          description: expect.stringMatching(new RegExp(`${retained.identity.operation_id}.*may`)),
+          description: expect.stringMatching(/stopped waiting after 60 seconds.*may/),
         }),
       );
     },
@@ -464,7 +505,9 @@ describe("Archive wait limit", () => {
       expect(retainedArchives()).toEqual([]);
       expect(toast.error).toHaveBeenCalledWith(
         "Couldn't archive 1 message",
-        expect.objectContaining({ description: expect.stringContaining("didn't submit") }),
+        expect.objectContaining({
+          description: expect.stringContaining("didn't start this archive"),
+        }),
       );
     },
   );
@@ -475,7 +518,6 @@ describe("Archive wait limit", () => {
     const first = performMailAction("archive", ["m-1", "m-2"]);
     await vi.advanceTimersByTimeAsync(WAIT_LIMIT_MS);
     await first;
-    const id = onlyRetained().identity.operation_id;
 
     await expect(performMailAction("archive", ["m-2", "m-4"])).resolves.toMatchObject({
       ok: false,
@@ -494,7 +536,7 @@ describe("Archive wait limit", () => {
     expect(toast.error).toHaveBeenLastCalledWith(
       "Couldn't archive 1 message",
       expect.objectContaining({
-        description: expect.stringMatching(new RegExp(`couldn't check.*${id}`)),
+        description: expect.stringMatching(/couldn't check your last archive of it/),
       }),
     );
     expect(bridge.count("/preview")).toBe(1);

@@ -25,7 +25,7 @@ export async function runAction(
   const payload = options.payload;
   switch (action) {
     case "archive":
-      return archiveMessagesRecoverably(ids, report, onStarted);
+      return archiveMessagesRecoverably(ids, report, onStarted, options.name);
     case "trash":
       return trashMessages(ids);
     case "spam":

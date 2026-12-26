@@ -92,8 +92,9 @@ export function announceFailure(
   const title = partial
     ? partialTitle(action, payload, `${changed.toLocaleString()} of ${plural(total, "message")}`)
     : failureTitle(action, payload, name ?? (total ? plural(total, "message") : "the messages"));
+  const stillShown = toast.getToasts().some(({ id }) => id === toastId);
   toast[partial ? "warning" : "error"](title, {
-    id: toastId,
+    id: stillShown ? toastId : undefined,
     description: undo
       ? `${error.message.replace(/\.?$/, ".")} Press u to undo what changed.`
       : error.message,

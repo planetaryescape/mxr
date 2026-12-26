@@ -159,7 +159,10 @@ export function ComposeEditorPanel({
 
   return (
     <div
-      className="flex min-w-0 flex-1 flex-col overflow-hidden"
+      className={cn(
+        "flex min-w-0 flex-1 flex-col",
+        inline ? "overflow-hidden" : "scroll-pb-28 overflow-x-hidden overflow-y-auto",
+      )}
       onKeyDown={controller.handleComposeKeyDown}
       inert={controller.changingAudience || undefined}
     >
@@ -364,7 +367,7 @@ export function ComposeEditorPanel({
         className={
           inline
             ? "relative flex min-h-40 flex-[1_0_auto] flex-col overflow-visible sm:min-h-[320px]"
-            : "relative min-h-0 flex-1 overflow-hidden"
+            : "relative min-h-24 flex-1 overflow-hidden"
         }
         onKeyDownCapture={(event) => {
           if (!controller.canUndoAccept || !isUndoChord(event)) return;
@@ -478,11 +481,17 @@ export function ComposeEditorPanel({
         </div>
       ) : null}
 
-      <div ref={setLetterControls} className="shrink-0">
+      <div
+        ref={setLetterControls}
+        className={cn("shrink-0", !inline && "sticky bottom-0 z-10 bg-ink-overlay")}
+      >
         <Collapsible
           open={controller.signatureFoldOpen}
           onOpenChange={controller.setSignatureFoldOpen}
-          className="shrink-0 border-t border-border"
+          className={cn(
+            "shrink-0 border-t border-border",
+            !inline && "[@media(max-height:600px)]:hidden",
+          )}
         >
           <div className="mx-auto w-full max-w-[860px] px-5">
             <CollapsibleTrigger asChild>
@@ -684,22 +693,21 @@ function AttachmentList({
     return <div className="text-2xs text-muted-foreground">No attachments</div>;
   }
   return (
-    <div className="flex flex-1 flex-wrap gap-1.5">
+    <div
+      aria-live="polite"
+      className="flex max-h-28 flex-1 flex-wrap gap-1.5 overflow-y-auto [@media(max-height:600px)]:flex-nowrap [@media(max-height:600px)]:overflow-x-auto [@media(max-height:600px)]:*:shrink-0"
+    >
       {uploads.map((upload) => (
         <Badge
           key={upload.id}
           variant="outline"
           className="max-w-full bg-background py-1 text-muted-foreground"
         >
-          {upload.done ? (
-            <Paperclip className="size-3" />
-          ) : (
-            <Loader2 className="size-3 animate-spin" />
-          )}
+          <Loader2 className="size-3 animate-spin" />
           <span className="max-w-[220px] truncate" title={upload.name}>
             {upload.name}
           </span>
-          <span className="text-2xs">{upload.done ? "uploaded" : "uploading…"}</span>
+          <span className="text-2xs">uploading…</span>
         </Badge>
       ))}
       {attachments.map((path) => (

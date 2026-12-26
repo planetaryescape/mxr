@@ -9,7 +9,6 @@ import { errorMessage, type ComposeDraftState } from "./composeDraft";
 export interface ComposeUploadProgress {
   id: string;
   name: string;
-  done: boolean;
 }
 
 interface ComposeAttachmentsInput {
@@ -48,7 +47,7 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
     }));
     setUploadProgress((items) => [
       ...items,
-      ...batch.map((entry) => ({ id: entry.id, name: entry.file.name, done: false })),
+      ...batch.map((entry) => ({ id: entry.id, name: entry.file.name })),
     ]);
     try {
       if (!(await supportsDraftAttachmentUpload()))
@@ -111,11 +110,8 @@ export function useComposeAttachments({ draftRef, setDraft, setDirty }: ComposeA
             : latest,
         );
         setDirty(true);
-        setUploadProgress((items) =>
-          items.map((item) => (item.id === id ? { ...item, done: true } : item)),
-        );
+        setUploadProgress((items) => items.filter((item) => item.id !== id));
       }
-      toast.success(`Attached ${fileList.length} ${fileList.length === 1 ? "file" : "files"}`);
     } catch (error) {
       toast.error("Attachment failed", { description: errorMessage(error) });
     } finally {

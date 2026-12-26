@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   sessionStorage.clear();
   localStorage.clear();
-  useUndo.setState({ pendingSends: [] });
+  useUndo.setState({ pendingSends: [], sentAt: 0 });
   useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
   vi.clearAllMocks();
   vi.mocked(isSendHeld).mockResolvedValue(true);

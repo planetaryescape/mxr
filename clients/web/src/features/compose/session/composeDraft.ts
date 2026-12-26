@@ -173,7 +173,7 @@ function isFinishedAddress(entry: string): boolean {
   return quotes % 2 === 1 && FINISHED_ADDRESS.test((named[2] ?? "").trim());
 }
 
-const RECIPIENT_FIELDS = ["to", "cc", "bcc"] as const;
+export const RECIPIENT_FIELDS = ["to", "cc", "bcc"] as const;
 
 type Recipients = Pick<ComposeFrontmatter, (typeof RECIPIENT_FIELDS)[number]>;
 

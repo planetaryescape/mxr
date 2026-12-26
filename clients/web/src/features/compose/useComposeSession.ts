@@ -36,6 +36,7 @@ import {
   type ComposeDraftState,
   type ComposeIntent,
 } from "./session/composeDraft";
+import { forgetUnfinished, withUnfinished } from "./session/unfinishedRecipients";
 import type { ComposeController } from "./session/composeController";
 import { handleComposeShortcut } from "./session/composeShortcuts";
 import { useCollaboratorSuggestions } from "./session/useCollaboratorSuggestions";
@@ -193,7 +194,7 @@ export function useComposeSession(
   useEffect(() => {
     const session = sessionQuery.data?.session;
     if (!session) return;
-    const baseDraft = draftFromSession(session);
+    const baseDraft = withUnfinished(draftFromSession(session));
     const { draft: loaded, changed } = applyPrefill(baseDraft, intent);
     const next = { ...loaded, preservedRecoveryPath: sessionQuery.data?.preservedRecoveryPath };
     setDraft(next);
@@ -580,6 +581,7 @@ export function useComposeSession(
     }
     autosave.markSessionFinished();
     forgetActiveDraft(intent.key, current.binding);
+    forgetUnfinished(current.draftId);
     setDiscardConfirmOpen(false);
     toast.success("Draft discarded");
     if (options.onDiscarded) {
@@ -795,7 +797,7 @@ function saySaved(draft: ComposeDraftState) {
   const [issue] = unfinishedAddressIssues(draft);
   if (issue)
     toast.success("Saved as draft", {
-      description: `${issue.message}, so it is not in the draft.`,
+      description: `${issue.message}. Only this computer keeps it with the draft.`,
     });
   else toast.success("Saved as draft");
 }

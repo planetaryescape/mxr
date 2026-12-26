@@ -6,7 +6,7 @@ import { runLatestUndo, useUndo } from "./undoStore";
 
 beforeEach(() => {
   vi.useFakeTimers();
-  useUndo.setState({ lastUndoAt: 0, pendingSends: [] });
+  useUndo.setState({ lastUndoAt: 0, pendingSends: [], sentAt: 0 });
   useUndo.getState().clear();
 });
 
@@ -102,5 +102,23 @@ describe("undo, one step at a time", () => {
 
     expect([runLatestUndo(), runLatestUndo(), runLatestUndo()]).toEqual(["mail", "send", "mail"]);
     expect(undone).toEqual(["star", "send", "archive"]);
+  });
+
+  test("an email that has left is named once before an older change is undone", () => {
+    const undone: string[] = [];
+    change("archive", undone);
+    vi.advanceTimersByTime(1000);
+    useUndo.getState().noteSent(Date.now());
+    vi.advanceTimersByTime(1000);
+    change("star", undone);
+
+    expect([runLatestUndo(), runLatestUndo(), runLatestUndo()]).toEqual(["mail", "sent", "mail"]);
+    expect(undone).toEqual(["star", "archive"]);
+  });
+
+  test("an email that left more than a minute ago is not named", () => {
+    useUndo.getState().noteSent(Date.now());
+    vi.advanceTimersByTime(61_000);
+    expect(runLatestUndo()).toBeNull();
   });
 });

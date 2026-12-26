@@ -28,6 +28,7 @@ import {
   errorMessage,
   type ComposeDraftState,
 } from "./composeDraft";
+import { keepUnfinished } from "./unfinishedRecipients";
 import { isGoneDraft, SentElsewhereError } from "./goneDraft";
 
 const SAVE_DELAY_MS = 1000;
@@ -399,6 +400,7 @@ export function useComposeAutosave({
         preservedFingerprintRef.current = `${response.session.draftPath}:${savedFingerprint}`;
       else lastSavedFingerprintRef.current = savedFingerprint;
       if (snapshot.binding) assertWorkspaceBinding(snapshot.binding);
+      keepUnfinished(response.session.draftId ?? snapshot.draftId, snapshot.frontmatter);
       const latest = draftRef.current;
       if (latest && draftFingerprint(latest) === savedFingerprint) {
         const savedSession = {

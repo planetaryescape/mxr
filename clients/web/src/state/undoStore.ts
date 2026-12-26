@@ -27,6 +27,7 @@ export interface UndoState {
   lastUndoAt: number;
   earlier: readonly EarlierUndo[];
   pendingSends: readonly PendingSendUndo[];
+  sentAt: number;
   recordUndo: (run: UndoRun, mutationId?: string, expiresAt?: number) => void;
   replaceUndo: (claim: UndoRun, run: UndoRun, mutationId?: string, expiresAt?: number) => void;
   recordNoUndo: (claim?: UndoRun) => void;
@@ -35,6 +36,7 @@ export interface UndoState {
   setLastUndo: (undo: UndoRun | null) => void;
   addPendingSend: (cancel: () => void, askedAt?: number) => void;
   dropPendingSend: (cancel: () => void) => void;
+  noteSent: (askedAt: number) => void;
   clear: () => void;
 }
 
@@ -44,6 +46,7 @@ export const useUndo = create<UndoState>((set, get) => ({
   lastUndoAt: 0,
   earlier: [],
   pendingSends: [],
+  sentAt: 0,
   recordUndo: (run, mutationId, expiresAt) => {
     setDeadline(run, expiresAt);
     const { lastUndo, lastUndoAt, lastMutationId, earlier } = get();
@@ -124,6 +127,7 @@ export const useUndo = create<UndoState>((set, get) => ({
     }),
   dropPendingSend: (cancel) =>
     set({ pendingSends: get().pendingSends.filter((send) => send.cancel !== cancel) }),
+  noteSent: (askedAt) => set({ sentAt: Math.max(get().sentAt, askedAt) }),
   clear: () => set({ lastMutationId: null, lastUndo: null, earlier: [] }),
 }));
 
@@ -132,7 +136,7 @@ function setDeadline(run: UndoRun, expiresAt: number | undefined): void {
   else undoDeadlines.set(run, expiresAt);
 }
 
-export function runLatestUndo(): "send" | "mail" | null {
+export function runLatestUndo(): "send" | "sent" | "mail" | null {
   const state = useUndo.getState();
   let { lastUndo } = state;
   if (lastUndo && Date.now() >= (undoDeadlines.get(lastUndo) ?? Infinity)) {
@@ -140,7 +144,12 @@ export function runLatestUndo(): "send" | "mail" | null {
     lastUndo = null;
   }
   const send = state.pendingSends.at(-1);
-  const undoAt = (lastUndo && broughtBackFrom.get(lastUndo)) ?? state.lastUndoAt;
+  const undoAt = lastUndo ? (broughtBackFrom.get(lastUndo) ?? state.lastUndoAt) : 0;
+  const { sentAt } = state;
+  if (Date.now() - sentAt < EARLIER_UNDO_MS && sentAt >= Math.max(undoAt, send?.at ?? 0)) {
+    useUndo.setState({ sentAt: 0 });
+    return "sent";
+  }
   if (send && (!lastUndo || send.at >= undoAt)) {
     send.cancel();
     return "send";

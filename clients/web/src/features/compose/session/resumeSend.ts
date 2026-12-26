@@ -190,6 +190,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
   }
   rememberComposeBinding(send.draftPath, send.binding);
 
+  const askedAt = send.deadline - useUiPrefs.getState().undoSendSeconds * 1000;
   const refreshDrafts = () => {
     void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     void queryClient.invalidateQueries({ queryKey: ["scheduled-sends"] });
@@ -241,7 +242,10 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
         toast.info("Waiting for the mail server", {
           description: "mxr sends your message when the server is back. Do not send it again.",
         });
-      else if (!countdown.tellBesideOthers("sent")) toast.success(VERB_FEEDBACK.send.pastTense);
+      else {
+        useUndo.getState().noteSent(askedAt);
+        if (!countdown.tellBesideOthers("sent")) toast.success(VERB_FEEDBACK.send.pastTense);
+      }
     } catch (error) {
       if (wasStopped(error)) {
         toast.warning("Not sent", { description: STOPPED_ELSEWHERE });
@@ -270,6 +274,5 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     onUndo: cancel,
   });
   const timer = window.setTimeout(() => void finish(), seconds * 1000);
-  const askedAt = send.deadline - useUiPrefs.getState().undoSendSeconds * 1000;
   useUndo.getState().addPendingSend(cancel, askedAt);
 }

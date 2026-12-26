@@ -35,7 +35,7 @@ import { newMessageIntent, useComposeUi } from "@/features/compose/composeUiStor
 import { holdTypeAhead } from "@/lib/keys/typeAhead";
 import { readSelectedText, searchForSelection } from "@/lib/selectedText";
 import { useModals } from "@/state/modalStore";
-import { runLatestUndo } from "@/state/undoStore";
+import { runLatestUndo, useUndo } from "@/state/undoStore";
 
 import { getRuntimeNavigate } from "./runtime";
 import type { ActionBehavior } from "./types";
@@ -46,8 +46,16 @@ function go(to: string): () => void {
 
 function undoLast(): void {
   useModals.getState().setCommandPaletteOpen(false);
-  if (!runLatestUndo())
+  const undone = runLatestUndo();
+  if (undone === "sent") {
+    toast.info("The last email is already sent", {
+      description: useUndo.getState().lastUndo
+        ? "Press u again to undo the change before it."
+        : undefined,
+    });
+  } else if (!undone) {
     toast.info("Nothing to undo", { description: "mxr can undo the changes of the last minute." });
+  }
 }
 
 export const navigationActions: ActionBehavior[] = [

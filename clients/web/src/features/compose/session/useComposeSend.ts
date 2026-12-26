@@ -421,7 +421,8 @@ export function useComposeSend({
     archiveAfterSendRef.current = false;
     const remind = remindAfterSendRef.current;
     remindAfterSendRef.current = null;
-    const sendEvent = { intentKey: intent.key, sendId: `${intent.key}@${Date.now()}` };
+    const askedAt = Date.now();
+    const sendEvent = { intentKey: intent.key, sendId: `${intent.key}@${askedAt}` };
 
     const archiveSource = async () => {
       if (!archiveSourceId) return;
@@ -451,6 +452,7 @@ export function useComposeSend({
       }
       markSessionFinished();
       forgetActiveDraft(intent.key, sendReference.binding);
+      useUndo.getState().noteSent(askedAt);
       emitSendEvent({
         kind: "sent",
         ...sendEvent,
@@ -672,6 +674,7 @@ export function useComposeSend({
         });
         return;
       }
+      useUndo.getState().noteSent(askedAt);
       toast.info("mxr is sending it", {
         description: remind ? "No reminder was set." : undefined,
       });
@@ -712,7 +715,7 @@ export function useComposeSend({
     pendingCancelsRef.current.add(cancelThis);
     waitingSends.add(cancelThis);
     window.addEventListener("beforeunload", warnBeforeUnload);
-    useUndo.getState().addPendingSend(cancel);
+    useUndo.getState().addPendingSend(cancel, askedAt);
     options.onQueued?.();
   }
 

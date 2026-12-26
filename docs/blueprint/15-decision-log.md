@@ -2515,17 +2515,17 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D277: A draft is saved without an address that is not finished
 
-**Chosen**: When a field holds text that is not an address yet, such as a name, mxr saves the draft without that text. The text stays in the field while the composer is open. Send stays off until the person finishes or removes it, and the message says which text it is.
+**Chosen**: When a field holds text that is not an address yet, such as a name, mxr saves the draft without that text. The browser or Mac app keeps the text for that draft and puts it back when the draft opens again on the same computer, if the other recipients did not change. mxr keeps it for the last 20 such drafts, and removes it when the person finishes, removes or discards it. Send stays off until the person finishes or removes it, and the message says which text it is.
 
 **Considered**: Refusing to save, as before. Saving the text as an address.
 
 **Why**: A name in To stopped every save of the letter, and the reason was in internal words. A person could lose a long letter because of one field.
 
-**Trade-offs accepted**: If the composer closes, the unfinished text is lost. The letter is not.
+**Trade-offs accepted**: On another computer the unfinished text is not there. The letter is.
 
 ## D278: Undo goes back through the changes of the last minute
 
-**Chosen**: Each press of `u` takes back one mail change, from the newest to the oldest, for one minute. The toast names the change that it took back. A change that cannot be undone ends the way back, so undo never skips over it. After a reload, only the last change can be undone (D228).
+**Chosen**: Each press of `u` takes back one mail change, from the newest to the oldest, for one minute. The toast names the change that it took back. A change that cannot be undone ends the way back, so undo never skips over it. For an email that has left, the first press says that it is already sent. The next press goes on to the change before it. After a reload, only the last change can be undone (D228).
 
 **Considered**: Undo for the last change only, as before.
 
@@ -2535,11 +2535,11 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D279: The reader goes on at once after Archive
 
-**Chosen**: Archive in the reader opens the next email after 150 ms, before mxr answers. If the archive fails, a message says so, and the email is back in its list.
+**Chosen**: Archive in the reader opens the next email at once, before mxr answers. The reader does not leave an email while a letter is open in it. If the archive fails, a message says so, and the email is back in its list.
 
 **Considered**: Waiting for the answer, as before in Notices, Todos and Newsletters.
 
-**Why**: In Notices the archived email stayed on the screen for up to 4.4 seconds, and a second Archive in that time did nothing.
+**Why**: In Notices the archived email stayed on the screen for up to 4.4 seconds, and a second Archive in that time did nothing. A short wait of 150 ms was also wrong: `e` and then a fast `r` opened a reply to the archived email, and in Inbox to the next one.
 
 **Trade-offs accepted**: After a failure the person is on the next email and must go back.
 

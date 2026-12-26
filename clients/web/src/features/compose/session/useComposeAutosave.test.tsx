@@ -137,3 +137,24 @@ test("a save finishing after a session switch cannot copy identity or revision t
   hook.result.current.markSessionFinished();
   hook.unmount();
 });
+
+test.each(["Hi Alex,\n\n", "Thanks for the ", "\n\nBelow"])(
+  "a save leaves %j as it was typed",
+  async (typed) => {
+    update.mockResolvedValue(session("/tmp/typed.md", 2, typed.trim()));
+    const hook = setup("/tmp/typed.md");
+    act(() =>
+      hook.result.current.setDraft((current) =>
+        current ? { ...current, bodyMarkdown: typed } : current,
+      ),
+    );
+    await act(() => hook.result.current.saveCurrentDraft());
+    expect(update.mock.calls[0]?.[0].body).toBe(typed);
+    const { draft, isCurrentDraftSaved } = hook.result.current;
+    expect(draft?.bodyMarkdown).toBe(typed);
+    expect(draft?.revision).toBe(2);
+    expect(draft && isCurrentDraftSaved(draft)).toBe(true);
+    hook.result.current.markSessionFinished();
+    hook.unmount();
+  },
+);

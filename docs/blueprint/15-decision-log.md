@@ -1797,7 +1797,7 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 ## D211: Select all is always visible above a list
 
-**Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. The label says what "all" covers: **Select all results** in search and **Select all shown** in a filtered list. After 1,000, the button becomes **Select the next 1,000**, so mail that stays in the results is not taken twice. If you clear a selection without an action, it starts again from the top. A search result in conversation view covers the whole conversation, with your replies. It leaves out mail in Trash or Spam unless a match is there, and it leaves out drafts unless only drafts matched. The count beside a result is the number of messages an action covers. Mail that leaves the list also leaves the selection. Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
+**Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. The label says what "all" covers: **Select all results** in search and **Select all shown** in a filtered list. After 1,000, the button becomes **Select the next 1,000**, so mail that stays in the results is not taken twice. If you clear a selection without an action, it starts again from the top. A search result in conversation view covers the whole conversation, with your replies. It leaves out mail in Trash or Spam unless a match is there, and it leaves out drafts unless only drafts matched. The count beside a result is the number of messages an action covers. Mail that leaves the list also leaves the selection, but an email that you ticked yourself keeps its row until you untick it or act on it (D275). Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.
 
 **Considered**: Showing the bar only after the first row is selected (the old behaviour); selecting only the loaded rows; changing only the message that matched the search, which left the rest of each conversation in the Inbox.
 
@@ -1824,3 +1824,13 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: BK asked for it. The search box shows the words first, so you can change them. The browser's own menu keeps Copy and Look Up.
 
 **Trade-offs accepted**: While text is selected, `/` does not open an empty search box.
+
+## D275: An open email closes or gives way only to a change made in this window
+
+**Chosen**: The web app opens the next email when a person archives, trashes, snoozes, moves or finishes the open one in this window. When the open email leaves its list for another reason, it stays open and its row keeps its place. A search also keeps each email that was opened in it, until the search changes. While a letter is open, only an action on that same conversation can close it.
+
+**Considered**: Opening the next email each time the open one leaves the list, as before. Closing the email when it leaves the list.
+
+**Why**: In a search for unread mail, opening an email marks it as read, so it left the list and the next one opened. One Enter opened 22 emails in 25 seconds. When a second tab archived a conversation, the letter closed in the first tab and the rest of the sentence ran as shortcuts, which archived four other conversations.
+
+**Trade-offs accepted**: A search for unread mail can show emails that are read now. An email that was archived somewhere else stays in the list until the person leaves it.

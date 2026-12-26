@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { UNDO_TOAST_DURATION_MS } from "@/components/ui/sonner";
 import { VERB_FEEDBACK } from "@/features/mail-actions/verbFeedback";
 import { archiveMessages } from "@/features/mailbox/api";
+import { beginOwnChange } from "@/state/ownChangeStore";
 import { detectComposePromises } from "@/features/promises/api";
 import { offerPromises } from "@/features/promises/promiseOffers";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
@@ -381,6 +382,7 @@ export function useComposeSend({
 
     const archiveSource = async () => {
       if (!archiveSourceId) return;
+      const change = beginOwnChange({ messageIds: [archiveSourceId] });
       try {
         if (sendReference.binding) assertWorkspaceBinding(sendReference.binding);
         await archiveMessages([archiveSourceId]);
@@ -389,6 +391,8 @@ export function useComposeSend({
         toast.success("Conversation archived");
       } catch (error) {
         toast.error("Archive after send failed", { description: errorMessage(error) });
+      } finally {
+        change.end();
       }
     };
     const afterSend = async (response: Awaited<ReturnType<typeof sendComposeSession>>) => {

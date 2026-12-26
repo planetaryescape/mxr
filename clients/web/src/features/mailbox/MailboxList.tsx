@@ -38,7 +38,7 @@ import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 
 export interface MailboxListProps {
-  groups: MessageGroupView[];
+  groups: readonly MessageGroupView[];
   scopeKey: string;
   activeThreadId?: string;
   previewOnFocus?: boolean;
@@ -93,7 +93,7 @@ const QUICK_ACTION_IDS: Record<RowQuickAction, (row: MessageRowView) => string> 
   snooze: () => "mail.snooze",
 };
 
-function flatten(groups: MessageGroupView[]): FlatItem[] {
+function flatten(groups: readonly MessageGroupView[]): FlatItem[] {
   const items: FlatItem[] = [];
   for (const group of groups) {
     items.push({ kind: "header", id: `header-${group.id}`, group });

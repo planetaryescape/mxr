@@ -1244,6 +1244,14 @@ async fn a_sent_reply_clears_your_turn_joins_the_thread_and_announces_modes_chan
         ResponseData::Draft { draft } => draft,
         other => panic!("expected a reply draft, got {other:?}"),
     };
+    fx.state.store.refresh_contacts().await.unwrap();
+    let mut counted = fx.state.contacts_refresh.subscribe_refreshed();
+    let before = person(&fx, SAMIR, Some(&thread)).await;
+    assert!(
+        before.relationship_line.starts_with("You haven't written"),
+        "{}",
+        before.relationship_line
+    );
     let mut edited = draft.clone();
     edited.content = mxr_core::types::DraftContent::markdown("Looks good, shipping today.");
     let saved = match request(&fx, Request::UpdateDraft { draft: edited }).await {
@@ -1289,6 +1297,12 @@ async fn a_sent_reply_clears_your_turn_joins_the_thread_and_announces_modes_chan
     );
 
     let page = person(&fx, SAMIR, Some(&thread)).await;
+    assert!(
+        !page.relationship_line.contains("haven't"),
+        "the page never denies the reply it shows: {}",
+        page.relationship_line
+    );
+    assert!(!page.row.why.contains("haven't"), "{}", page.row.why);
     let conversation = page.conversation.expect("person conversation");
     assert!(
         conversation
@@ -1314,5 +1328,16 @@ async fn a_sent_reply_clears_your_turn_joins_the_thread_and_announces_modes_chan
     assert!(
         thread_messages.iter().any(|msg| msg.id == sent_id),
         "sent reply appears in GetThread immediately"
+    );
+
+    tokio::time::timeout(std::time::Duration::from_secs(30), counted.recv())
+        .await
+        .expect("a send counts the history again by itself")
+        .unwrap();
+    let page = person(&fx, SAMIR, Some(&thread)).await;
+    assert!(
+        page.relationship_line.starts_with("You've written once"),
+        "{}",
+        page.relationship_line
     );
 }

@@ -11,6 +11,7 @@ use tokio::time::Duration;
 /// during heavy traffic into a single refresh — the user pays the
 /// writer cost once per quiet period instead of once per sync tick.
 const DEBOUNCE: Duration = Duration::from_secs(10);
+const SOON: Duration = Duration::from_millis(100);
 
 #[derive(Clone)]
 pub struct ContactsRefreshHandle {
@@ -21,6 +22,7 @@ pub struct ContactsRefreshHandle {
 enum ContactsRefreshCommand {
     Enqueue {
         account_ids: Vec<AccountId>,
+        soon: bool,
         resp: oneshot::Sender<Result<(), String>>,
     },
     Shutdown {
@@ -46,17 +48,26 @@ impl ContactsRefreshHandle {
             let pending = pending.clone();
             async move {
                 let mut debounce: Option<tokio::time::Instant> = None;
+                let mut hurried = false;
                 loop {
                     if let Some(deadline) = debounce {
                         tokio::select! {
                             biased;
                             command = rx.recv() => match command {
-                                Some(ContactsRefreshCommand::Enqueue { account_ids, resp }) => {
+                                Some(ContactsRefreshCommand::Enqueue { account_ids, soon, resp }) => {
                                     if let Ok(mut pending) = pending.lock() {
                                         pending.extend(account_ids);
                                     }
                                     let _ = resp.send(Ok(()));
-                                    debounce = Some(tokio::time::Instant::now() + debounce_window);
+                                    let now = tokio::time::Instant::now();
+                                    debounce = Some(if soon {
+                                        deadline.min(now + SOON)
+                                    } else if hurried {
+                                        deadline
+                                    } else {
+                                        now + debounce_window
+                                    });
+                                    hurried |= soon;
                                 }
                                 Some(ContactsRefreshCommand::Shutdown { resp }) => {
                                     let _ = resp.send(());
@@ -86,12 +97,20 @@ impl ContactsRefreshHandle {
                         }
                     } else {
                         match rx.recv().await {
-                            Some(ContactsRefreshCommand::Enqueue { account_ids, resp }) => {
+                            Some(ContactsRefreshCommand::Enqueue {
+                                account_ids,
+                                soon,
+                                resp,
+                            }) => {
                                 if let Ok(mut pending) = pending.lock() {
                                     pending.extend(account_ids);
                                 }
                                 let _ = resp.send(Ok(()));
-                                debounce = Some(tokio::time::Instant::now() + debounce_window);
+                                hurried = soon;
+                                debounce = Some(
+                                    tokio::time::Instant::now()
+                                        + if soon { SOON } else { debounce_window },
+                                );
                             }
                             Some(ContactsRefreshCommand::Shutdown { resp }) => {
                                 let _ = resp.send(());
@@ -113,10 +132,19 @@ impl ContactsRefreshHandle {
     }
 
     pub async fn enqueue_accounts(&self, account_ids: &[AccountId]) -> Result<(), String> {
+        self.enqueue(account_ids, false).await
+    }
+
+    pub async fn enqueue_soon(&self, account_id: &AccountId) -> Result<(), String> {
+        self.enqueue(std::slice::from_ref(account_id), true).await
+    }
+
+    async fn enqueue(&self, account_ids: &[AccountId], soon: bool) -> Result<(), String> {
         let (resp_tx, resp_rx) = oneshot::channel();
         self.tx
             .send(ContactsRefreshCommand::Enqueue {
                 account_ids: account_ids.to_vec(),
+                soon,
                 resp: resp_tx,
             })
             .await
@@ -171,6 +199,36 @@ mod tests {
                 .await
                 .is_err()
         );
+
+        handle.request_shutdown().await.expect("shutdown");
+        worker.await.expect("worker joins");
+    }
+
+    #[tokio::test]
+    async fn a_send_is_counted_at_once_and_later_mail_does_not_put_it_off() {
+        let store = Arc::new(Store::in_memory().await.expect("in-memory store"));
+        let (handle, worker) = ContactsRefreshHandle::start_with_debounce(
+            store,
+            Arc::new(Semaphore::new(1)),
+            Duration::from_secs(600),
+        );
+        let mut refreshed = handle.subscribe_refreshed();
+        let account = AccountId::new();
+
+        handle
+            .enqueue_accounts(std::slice::from_ref(&account))
+            .await
+            .expect("enqueued");
+        handle.enqueue_soon(&account).await.expect("enqueued");
+        handle
+            .enqueue_accounts(std::slice::from_ref(&account))
+            .await
+            .expect("enqueued");
+
+        tokio::time::timeout(Duration::from_secs(5), refreshed.recv())
+            .await
+            .expect("the send does not wait for the quiet period")
+            .expect("channel open");
 
         handle.request_shutdown().await.expect("shutdown");
         worker.await.expect("worker joins");

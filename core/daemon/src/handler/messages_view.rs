@@ -84,6 +84,7 @@ pub(super) struct RowContext<'a> {
     pub facts: &'a HashMap<String, PersonFacts>,
     pub names: &'a HashMap<String, String>,
     pub pinned: &'a HashSet<String>,
+    pub uncounted: &'a HashSet<String>,
     pub now: DateTime<Utc>,
 }
 
@@ -103,8 +104,9 @@ impl RowContext<'_> {
 
     pub(super) fn merged_facts(&self, primary: &str) -> Option<PersonFacts> {
         let mut merged: Option<PersonFacts> = None;
-        for address in self.people.addresses(primary) {
-            let Some(facts) = self.facts.get(&address) else {
+        let addresses = self.people.addresses(primary);
+        for address in &addresses {
+            let Some(facts) = self.facts.get(address) else {
                 continue;
             };
             merged = Some(match merged {
@@ -121,7 +123,12 @@ impl RowContext<'_> {
                 }
             });
         }
-        merged
+        merged.filter(|facts| {
+            facts.total_outbound > 0
+                || !addresses
+                    .iter()
+                    .any(|address| self.uncounted.contains(address))
+        })
     }
 }
 

@@ -599,6 +599,11 @@ pub(super) async fn finish_accepted_send(
                 });
             }
         };
+    if state.config_snapshot().relationships_enabled() {
+        if let Err(error) = state.contacts_refresh.enqueue_soon(&draft.account_id).await {
+            tracing::warn!(%error, "contacts refresh enqueue failed after a send");
+        }
+    }
     let linked = match state
         .store
         .link_send_local_message(identity, &local_message_id)

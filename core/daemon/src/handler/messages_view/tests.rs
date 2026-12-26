@@ -119,6 +119,7 @@ fn a_person_with_several_threads_is_one_row_with_your_turn_first() {
         facts: &facts,
         names: &names,
         pinned: &pinned,
+        uncounted: &HashSet::new(),
         now: now(),
     };
     let row = build_row(

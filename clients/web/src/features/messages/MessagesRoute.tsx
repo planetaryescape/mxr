@@ -47,6 +47,7 @@ import { focusActivePane } from "@/lib/keys/focusPane";
 import { HOLD_REPLY_MS } from "@/lib/keys/heldReply";
 
 import {
+  refreshAnswered,
   refreshMessages,
   LOADING_MESSAGES,
   setPinned,
@@ -353,7 +354,7 @@ function MessagesBody({
     if (threadId || !search.person || search.topic || !shownTopic || !page) return;
     const current = stillOpen.has(shownTopic) ? shownTopic : stillOpen.values().next().value;
     if (!current) return;
-    if (current === shownTopic) rememberTopicPage(search.person, current, page);
+    if (current === shownTopic) rememberTopicPage(search.person, current);
     select(search.person, { topic: current });
   }, [page, search.person, search.topic, select, shownTopic, stillOpen, threadId]);
 
@@ -471,13 +472,14 @@ function MessagesBody({
     void gotIt.start(conversation.thread_id);
   };
 
-  const replyKeys = useRef(new Set<string>());
+  const repliedTo = useRef(new Map<string, string>());
   useEffect(
     () =>
       onSendEvent((event) => {
-        if (!replyKeys.current.has(event.intentKey)) return;
+        const thread = repliedTo.current.get(event.intentKey);
+        if (!thread) return;
         if (event.kind === "queued") nextYourTurn();
-        if (event.kind === "sent") void refreshMessages();
+        if (event.kind === "sent") void refreshAnswered(thread);
       }),
     [nextYourTurn],
   );
@@ -491,7 +493,7 @@ function MessagesBody({
         contextTitle: conversation.subject,
         quiet: true,
       };
-      replyKeys.current.add(intent.key);
+      repliedTo.current.set(intent.key, conversation.thread_id);
       setPageOpen(true);
       useComposeUi.getState().openCompose(intent, "inline");
     },
@@ -833,7 +835,7 @@ function MessagesBody({
     },
     sendNext: () => {
       const commands = useComposeUi.getState().commands;
-      if (commands && replyKeys.current.has(commands.intentKey)) commands.send();
+      if (commands && repliedTo.current.has(commands.intentKey)) commands.send();
     },
     escape: () => {
       if (closeHint) {

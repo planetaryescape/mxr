@@ -5,38 +5,74 @@ import { TOAST_DURATION_MS } from "@/components/ui/sonner";
 
 import { desktopApp } from "./desktopApp";
 
-const ATTACHMENT_TOAST_ID = "attachment";
+const PROGRESS_ID = "attachment";
 export const DOWNLOAD_EVENT = "mxr:download";
 
-let expected = 0;
+let running = 0;
+let waiting: string[] = [];
+let together: string[] = [];
+
+const failureId = (file: string) => `attachment-failed:${file}`;
 
 export function sayDownloading(filename: string): void {
   if (!desktopApp()?.reportsDownloads) return;
-  toast.loading("Downloading…", { id: ATTACHMENT_TOAST_ID, description: filename });
+  running += 1;
+  toast.loading("Downloading…", { id: PROGRESS_ID, description: filename });
 }
 
 export function sayDownloaded(filename: string, tried: "open" | "download"): void {
   if (desktopApp()?.reportsDownloads) {
-    expected += 1;
+    waiting.push(filename);
     return;
   }
-  saved(tried === "open" ? `${filename} · open it from Downloads` : filename);
+  saved(filename, filename, tried === "open" ? " · open it from Downloads" : "");
 }
 
 export function sayOpening(filename: string): void {
+  running = Math.max(0, running - 1);
+  forgetSaved();
   succeed("Opening attachment", filename);
 }
 
-export function sayDownloadFailed(title: "Open failed" | "Download failed", detail: string): void {
-  toast.error(title, { id: ATTACHMENT_TOAST_ID, description: detail, duration: Infinity });
+export function sayDownloadFailed(
+  title: "Open failed" | "Download failed",
+  file: string,
+  detail: string,
+): void {
+  running = Math.max(0, running - 1);
+  if (running === 0 && together.length === 0) toast.dismiss(PROGRESS_ID);
+  toast.error(title, { id: failureId(file), description: detail, duration: Infinity });
 }
 
 function succeed(title: string, description: string): void {
-  toast.success(title, { id: ATTACHMENT_TOAST_ID, description, duration: TOAST_DURATION_MS });
+  toast.success(title, {
+    id: PROGRESS_ID,
+    description,
+    duration: TOAST_DURATION_MS,
+    onAutoClose: forgetSaved,
+    onDismiss: forgetSaved,
+  });
 }
 
-function saved(description: string): void {
-  succeed("Attachment downloaded", description);
+function forgetSaved(): void {
+  together = [];
+}
+
+function saved(asked: string, file: string, place: string, places = ""): void {
+  running = Math.max(0, running - 1);
+  toast.dismiss(failureId(asked));
+  together = [...together, file];
+  if (together.length === 1) succeed("Attachment downloaded", `${file}${place}`);
+  else succeed(`${together.length} attachments downloaded`, `${together.join(", ")}${places}`);
+}
+
+function takeWaiting(file: string): string | undefined {
+  const asked = file.replace(/ \(\d+\)(?=\.[^.]*$|$)/, "");
+  const exact = waiting.findIndex((name) => name === file || name === asked);
+  const at = Math.max(0, exact);
+  const taken = waiting[at];
+  waiting = waiting.filter((_, index) => index !== at);
+  return taken;
 }
 
 interface DownloadReport {
@@ -61,18 +97,19 @@ export function useDownloadReports(): void {
       if (!(event instanceof CustomEvent) || !isReport(event.detail)) return;
       const { name, outcome } = event.detail;
       const file = name || "The file";
-      const wasExpected = expected > 0;
-      if (wasExpected) expected -= 1;
+      const asked = takeWaiting(name);
       if (outcome === "saved") {
-        if (wasExpected) saved(`${file} is in Downloads`);
+        if (asked) saved(asked, file, " is in Downloads", " are in Downloads");
       } else if (outcome === "no-folder") {
         sayDownloadFailed(
           "Download failed",
+          asked ?? file,
           `${file} was not saved. mxr can't find or make your Downloads folder.`,
         );
       } else {
         sayDownloadFailed(
           "Download failed",
+          asked ?? file,
           `${file} isn't in Downloads. Check that the folder has room and that mxr may use it, then try again.`,
         );
       }

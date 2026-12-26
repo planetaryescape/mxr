@@ -174,7 +174,11 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       wrap="phone"
       verbsKeepPlace
       primary={
-        <span className={note ? "max-sm:flex max-sm:items-baseline" : undefined}>
+        <span
+          className={
+            note ? "max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-2" : undefined
+          }
+        >
           <span
             data-testid="update-source"
             title={line.source_name}
@@ -204,7 +208,7 @@ export const UpdateLineRow = memo(function UpdateLineRow({
             </Tip>
           ) : null}
           {note ? (
-            <span className="type-meta ml-2 min-w-0 truncate text-text-3 sm:hidden">{note}</span>
+            <span className="type-meta min-w-0 truncate text-text-3 sm:hidden">{note}</span>
           ) : null}
         </span>
       }

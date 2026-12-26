@@ -46,6 +46,7 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
       const reason = error instanceof Error ? error.message : String(error);
       sayDownloadFailed(
         action === "open" ? "Open failed" : "Download failed",
+        filename,
         `${filename} · ${reason}`,
       );
     } finally {
@@ -63,7 +64,7 @@ export function AttachmentActions({ attachment, messageId, className }: Attachme
     >
       <Paperclip className="size-3 shrink-0 text-muted-foreground" />
       <div className="min-w-0 flex-1">
-        <div title={filename} className="truncate font-medium text-foreground">
+        <div title={filename} className="line-clamp-2 wrap-anywhere font-medium text-foreground">
           {filename}
         </div>
         <div className="text-xs tabular-nums text-muted-foreground">

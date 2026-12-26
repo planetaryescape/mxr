@@ -43,8 +43,7 @@ export function WhyHereLine({
   const here = HOME_MODE[assessment?.home ?? data.mail_kind.kind];
   const flags: string[] = [];
   if (data.mail_kind.corrected) flags.push("You chose");
-  if (assessment?.not_sure) flags.push("Not sure");
-  if (assessment?.fallback) flags.push("May move");
+  if (assessment?.not_sure && !assessment.fallback) flags.push("Not sure");
   if (assessment?.pending_body) flags.push("Waiting for full email");
   const hasDetails = Boolean(
     assessment &&

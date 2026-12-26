@@ -109,9 +109,14 @@ export async function fetchPerson(
 const personKey = (account: string | null, person: string | null, topic: string | null) =>
   [...MESSAGES_KEY, "person", account ?? "all", person, topic] as const;
 
-export function rememberTopicPage(person: string, topic: string, page: PersonPage): void {
+export function rememberTopicPage(person: string, topic: string): void {
   const account = useUiPrefs.getState().accountScope;
-  getActiveQueryClient()?.setQueryData(personKey(account, person, topic), page);
+  const client = getActiveQueryClient();
+  const page = client?.getQueryState<PersonPage>(personKey(account, person, null));
+  const topicKey = personKey(account, person, topic);
+  if (!client || !page?.data || page.isInvalidated) return;
+  if ((client.getQueryState(topicKey)?.dataUpdatedAt ?? 0) >= page.dataUpdatedAt) return;
+  client.setQueryData(topicKey, page.data, { updatedAt: page.dataUpdatedAt });
 }
 
 export function usePersonQuery(person: string | null, topic: string | null) {
@@ -161,6 +166,17 @@ export async function mergePeople(
 export async function setPinned(accountId: string, email: string, pinned: boolean): Promise<void> {
   const path = pinned ? "/api/v1/platform/cadence/watch" : "/api/v1/platform/cadence/unwatch";
   await mxr().post(path, { body: { account_id: accountId, email } });
+}
+
+export async function refreshAnswered(threadId: string): Promise<void> {
+  await refreshMessages();
+  await getActiveQueryClient()?.refetchQueries({
+    queryKey: [...MESSAGES_KEY, "person"],
+    type: "inactive",
+    predicate: ({ state }) =>
+      // SAFETY: only person pages are stored under this key.
+      (state.data as PersonPage | undefined)?.conversation?.thread_id === threadId,
+  });
 }
 
 export async function refreshMessages(): Promise<void> {

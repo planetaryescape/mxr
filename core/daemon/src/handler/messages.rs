@@ -49,6 +49,7 @@ pub(super) struct Gathered {
     pub names: HashMap<String, String>,
     pub pinned: HashSet<String>,
     pub outbound: HashSet<MessageId>,
+    pub uncounted: HashSet<String>,
 }
 
 impl Gathered {
@@ -59,6 +60,7 @@ impl Gathered {
             facts: &self.facts,
             names: &self.names,
             pinned: &self.pinned,
+            uncounted: &self.uncounted,
             now,
         }
     }
@@ -332,12 +334,20 @@ async fn gather(
         .into_iter()
         .collect();
     wanted.sort_unstable();
-    let facts = store
+    let facts: HashMap<String, PersonFacts> = store
         .people_facts(account_id, &wanted)
         .await?
         .into_iter()
         .map(|facts| (facts.email.clone(), facts))
         .collect();
+    let never_written: Vec<String> = facts
+        .values()
+        .filter(|facts| facts.total_outbound == 0)
+        .map(|facts| facts.email.clone())
+        .collect();
+    let uncounted = store
+        .addresses_written_to(account_id, &never_written)
+        .await?;
 
     Ok(Gathered {
         account_id: account_id.clone(),
@@ -348,6 +358,7 @@ async fn gather(
         names: names.into_iter().map(|(k, (_, name))| (k, name)).collect(),
         pinned,
         outbound,
+        uncounted,
     })
 }
 

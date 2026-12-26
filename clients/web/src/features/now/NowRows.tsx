@@ -13,7 +13,8 @@ import { dueFace, URGENCY_CLASS, type Urgency } from "@/features/todo/todoFacts"
 import { rowParty } from "@/features/todo/todoRows";
 import { otherModes, type ThreadModes } from "@/features/modes/membership";
 import { NewSenderChips } from "@/features/modes/NewSenderChips";
-import { displaySourceName } from "@/features/updates/digestView";
+import type { UpdateLine } from "@/features/updates/api";
+import { displaySourceName, splitSourceName } from "@/features/updates/digestView";
 import { inReaderClock } from "@/lib/readerClock";
 import { useClockLabel } from "@/lib/minuteClock";
 import { shownShortcut, withKey } from "@/lib/actions/definition";
@@ -241,6 +242,8 @@ export const TodoRow = memo(function TodoRow({
   );
 });
 
+const sourceName = (line: UpdateLine) => displaySourceName(splitSourceName(line).name);
+
 export const UpdatesRow = memo(function UpdatesRow({
   item,
   onLetGo,
@@ -249,6 +252,10 @@ export const UpdatesRow = memo(function UpdatesRow({
   useKeymapVersion();
   const card = item.card;
   const lines = card.lines ?? [];
+  const [first, ...rest] = lines;
+  const others = [...new Set(rest.map(sourceName))].filter(
+    (name) => !first || name !== sourceName(first),
+  );
   const needsLook = lines.filter((line) => line.section === "needs_a_look").length;
   const headlineCountsLook = /\bneeds?\s+a\s+look\b/i.test(card.headline || card.line);
   return (
@@ -260,7 +267,7 @@ export const UpdatesRow = memo(function UpdatesRow({
       primary={<span data-testid="now-updates-line">{card.headline || card.line}</span>}
       secondary={
         lines.length > 0 ? (
-          <>
+          <span className="block whitespace-normal">
             {needsLook > 0 && !headlineCountsLook ? (
               <span data-testid="now-updates-look" className="text-cue">
                 {needsLook} need{needsLook === 1 ? "s" : ""} a look
@@ -272,15 +279,19 @@ export const UpdatesRow = memo(function UpdatesRow({
                 {" · "}
               </span>
             ) : null}
-            {lines.map((line, at) => (
-              <span key={line.id} data-testid="now-updates-item">
-                {at > 0 ? " · " : null}
-                <span className="text-text-1">{displaySourceName(line.source_name)}</span>:{" "}
-                {line.fact}
+            {first ? (
+              <span data-testid="now-updates-item">
+                <span className="text-text-1">{sourceName(first)}</span>: {first.fact}
               </span>
-            ))}
+            ) : null}
+            {others.length > 0 ? (
+              <span data-testid="now-updates-others" className="text-text-1">
+                {" · "}
+                {others.join(", ")}
+              </span>
+            ) : null}
             {card.more_line ? ` · ${card.more_line}` : null}
-          </>
+          </span>
         ) : (
           card.more_line || undefined
         )

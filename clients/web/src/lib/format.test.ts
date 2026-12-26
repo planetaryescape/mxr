@@ -76,6 +76,12 @@ const receivedDayYear = (date: Date) =>
   }).format(date);
 
 describe("formatReceived: when an open email arrived, always in plain sight", () => {
+  test("an email that has arrived is never in the future", () => {
+    const soon = new Date(NOW.getTime() + 20_000);
+    expect(formatReceived(soon, NOW)).toBe(`Today, ${formatTime(soon)} · just now`);
+    const wrongClock = new Date(NOW.getTime() + 2 * 3_600_000);
+    expect(formatReceived(wrongClock, NOW)).toBe(`Today, ${formatTime(wrongClock)}`);
+  });
   test("today shows the time and how long ago", () => {
     const earlier = at(2026, 8, 26, 12, 2);
     expect(formatReceived(earlier, NOW)).toBe(`Today, ${formatTime(earlier)} · 3 hours ago`);

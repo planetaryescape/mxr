@@ -38,10 +38,10 @@ const report = (name: string, outcome: string) =>
     window.dispatchEvent(new CustomEvent(DOWNLOAD_EVENT, { detail: { name, outcome } }));
   });
 
-const download = () =>
+const download = (file = "report.pdf") =>
   act(() => {
-    sayDownloading("report.pdf");
-    sayDownloaded("report.pdf", "download");
+    sayDownloading(file);
+    sayDownloaded(file, "download");
   });
 
 const shell: DesktopApp = {
@@ -74,7 +74,32 @@ test.each([
   report("report.pdf", outcome);
   expect(await screen.findByText("Download failed")).toBeVisible();
   expect(screen.getAllByText(text)[0]).toBeVisible();
-  expect(screen.queryByText("Downloading…")).toBeNull();
+  await waitFor(() => expect(screen.queryByText("Downloading…")).toBeNull());
+});
+
+test("two files that finish together are both named", async () => {
+  window.mxrDesktop = shell;
+  render(<App />);
+  download("a.pdf");
+  download("b.pdf");
+  report("a.pdf", "saved");
+  report("b (1).pdf", "saved");
+  expect(await screen.findByText("2 attachments downloaded")).toBeVisible();
+  expect(screen.getByText("a.pdf, b (1).pdf are in Downloads")).toBeVisible();
+});
+
+test("a good download leaves the failure of another file on the screen", async () => {
+  window.mxrDesktop = shell;
+  render(<App />);
+  download("a.pdf");
+  report("a.pdf", "failed");
+  download("b.pdf");
+  report("b.pdf", "saved");
+  expect(await screen.findByText("b.pdf is in Downloads")).toBeInTheDocument();
+  expect(screen.getAllByText(/^a\.pdf isn't in Downloads/)[0]).toBeInTheDocument();
+  download("a.pdf");
+  report("a.pdf", "saved");
+  await waitFor(() => expect(screen.queryByText(/^a\.pdf isn't in Downloads/)).toBeNull());
 });
 
 test("a saved export has its own message, so this one stays quiet", async () => {

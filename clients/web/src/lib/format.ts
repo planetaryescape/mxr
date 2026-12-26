@@ -144,8 +144,10 @@ export function formatReceived(value: string | Date | null | undefined, now = ne
   const date = parse(value);
   if (!date) return "";
   const time = formatTime(date);
-  if (startOfDay(date) === startOfDay(now)) return `Today, ${time} · ${formatRelative(date, now)}`;
-  return `${formatDay(date, now)}, ${time}`;
+  if (startOfDay(date) !== startOfDay(now)) return `${formatDay(date, now)}, ${time}`;
+  const ahead = date.getTime() - now.getTime();
+  if (ahead >= 60_000) return `Today, ${time}`;
+  return `Today, ${time} · ${formatRelative(ahead > 0 ? now : date, now)}`;
 }
 
 export function formatLongDate(value: string | Date | null | undefined): string {

@@ -9,6 +9,7 @@ import { PageFrame } from "@/components/PageFrame";
 import { ArrivalsSection } from "@/features/arrivals/ArrivalsLine";
 import { moveCommands, nowMoveSubject } from "@/features/arrivals/moveSubjects";
 import { replyIntent, useComposeUi } from "@/features/compose/composeUiStore";
+import { sayNoLetter } from "@/features/compose/noLetter";
 import { FinishingMoment } from "@/features/low-tide/FinishingMoment";
 import { useLowTide } from "@/features/low-tide/lowTideMemory";
 import { PageEmpty, PageError } from "@/components/PageParts";
@@ -229,7 +230,10 @@ function NowBody({ now }: { now: Now }) {
     [dismissFromMode, dismissLetGo, fold],
   );
   const reply = useCallback((item: NowItem, mode: "single" | "all" | "forward" = "single") => {
-    if (item.kind !== "person") return;
+    if (item.kind !== "person") {
+      sayNoLetter(mode);
+      return;
+    }
     useComposeUi.getState().openCompose(replyIntent(item.person.row.message_id, mode), "overlay");
   }, []);
   const makeTodo = useCallback((item: NowItem) => {

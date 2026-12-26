@@ -8,6 +8,7 @@ import {
   replyIntent,
   useComposeUi,
 } from "@/features/compose/composeUiStore";
+import { sayNoLetter } from "@/features/compose/noLetter";
 import { onSendEvent } from "@/features/compose/session/sendEvents";
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { describeTarget } from "@/features/mail-actions/mailVerbs";
@@ -43,6 +44,7 @@ import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useScopeController } from "@/lib/keys/controllers";
 import { focusActivePane } from "@/lib/keys/focusPane";
+import { HOLD_REPLY_MS } from "@/lib/keys/heldReply";
 
 import {
   refreshMessages,
@@ -511,17 +513,36 @@ function MessagesBody({
   const replyTo = useCallback(
     (id: string, all: boolean | null) => {
       const row = allRows.find((candidate) => candidate.id === id);
-      if (!row || row.draft) {
+      if (!row) return;
+      if (row.draft) {
         openRow(id);
-        return;
+      } else {
+        const thread =
+          (id === selectedId ? topic : undefined) ??
+          openThreads(row, excludedDone).values().next().value ??
+          firstThread(row);
+        setResume({ person: id, thread, replyAll: all });
+        select(id, { open: true, topic: thread });
       }
-      const thread = openThreads(row, excludedDone).values().next().value ?? firstThread(row);
-      setResume({ person: id, thread, replyAll: all });
-      select(id, { open: true, topic: thread });
+      useComposeUi.getState().expectLetter(() => setResume(null));
     },
-    [allRows, excludedDone, openRow, select],
+    [allRows, excludedDone, openRow, select, selectedId, topic],
   );
   const pageReady = Boolean(page && page.row.id === selectedId && !person.isPlaceholderData);
+  useEffect(() => {
+    if (!resume) return;
+    const giveUp = setTimeout(() => {
+      if (!useComposeUi.getState().expected) return;
+      setResume(null);
+      toast.info("The conversation isn't open yet", {
+        description: "Reply again when you see it.",
+      });
+    }, HOLD_REPLY_MS);
+    return () => {
+      clearTimeout(giveUp);
+      useComposeUi.getState().stopExpecting();
+    };
+  }, [resume]);
   const resumeReached = useRef(false);
   useEffect(() => {
     if (!resume) {
@@ -762,6 +783,11 @@ function MessagesBody({
   const opened = pageOpen && selectedId !== null;
   usePageKeys(stripKeys(opened ? "messages" : litId ? "messages.lit" : "messages.empty"));
   useShortcutScope("messages", true);
+  const replyFromKey = (all: true | null) => {
+    if (opened && pageReady) openReply(all ?? replyAll);
+    else if (litId) replyTo(litId, all);
+    else sayNoLetter(all ? "all" : "single");
+  };
   useScopeController("messages", {
     down: () => move(1),
     up: () => move(-1),
@@ -788,8 +814,8 @@ function MessagesBody({
         (currentTopic ?? topicTrigger)?.focus();
       });
     },
-    reply: () => (opened ? openReply(replyAll) : litId && replyTo(litId, null)),
-    replyAll: () => (opened ? openReply(true) : litId && replyTo(litId, true)),
+    reply: () => replyFromKey(null),
+    replyAll: () => replyFromKey(true),
     gotIt: startGotIt,
     done: () => (opened || !litId ? done("key") : doneUnopened(litId, "key")),
     makeTodo: () => void makeTodo(),
@@ -834,7 +860,8 @@ function MessagesBody({
 
   const rowVerbs = {
     open: openRow,
-    reply: (id: string) => (id === selectedId ? openReply(replyAll) : replyTo(id, null)),
+    reply: (id: string) =>
+      id === selectedId && pageReady ? openReply(replyAll) : replyTo(id, null),
     done: (id: string) =>
       id === selectedId && pageReady ? done("pointer") : doneUnopened(id, "pointer"),
   };

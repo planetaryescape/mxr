@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import { cancelAutoReminder } from "@/features/compose/api";
 import { newMessageIntent, replyIntent, useComposeUi } from "@/features/compose/composeUiStore";
+import { sayNoLetter } from "@/features/compose/noLetter";
 import {
   cancelInviteResponse,
   respondToInvite,
@@ -108,7 +109,12 @@ export function createMailVerbs(hooks: MailVerbHooks): ScopeController {
   };
 
   const openReply = (mode: "single" | "all" | "forward") => () => {
-    const target = single(hooks.getTarget(), mode === "forward" ? "Forward" : "Reply");
+    const chosen = hooks.getTarget();
+    if (!chosen) {
+      sayNoLetter(mode);
+      return;
+    }
+    const target = single(chosen, mode === "forward" ? "Forward" : "Reply");
     if (!target?.primary) return;
     useComposeUi
       .getState()

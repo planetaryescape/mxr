@@ -243,7 +243,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   cleanup();
-  act(() => useComposeUi.setState({ intent: null, surface: "overlay" }));
+  act(() => useComposeUi.setState({ intent: null, expected: null, surface: "overlay" }));
   act(() => useConnectionStore.getState().setState({ daemonDown: false }));
   useUndo.setState({ pendingSends: [] });
   useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
@@ -591,6 +591,40 @@ test("a character typed with Option on a Mac is kept, and a shortcut with Comman
   expect(shortcut).toHaveBeenCalledOnce();
   window.removeEventListener("keydown", shortcut);
   vi.restoreAllMocks();
+});
+
+test("words typed before a letter is on its way stay for it, and Escape or a click cancels it", async () => {
+  api.startComposeSession.mockReturnValue(new Promise<ComposeSessionResponse>(() => undefined));
+  const shortcut = vi.fn<(event: KeyboardEvent) => void>();
+  window.addEventListener("keydown", shortcut);
+  function Shell() {
+    useKeepTypedWhileOpening();
+    return <ComposeHost />;
+  }
+  renderHost(<Shell />);
+  const cancel = vi.fn<() => void>();
+  const announce = () => act(() => useComposeUi.getState().expectLetter(cancel));
+
+  announce();
+  fireEvent.keyDown(document.body, { key: "Escape" });
+  expect(cancel).toHaveBeenCalledOnce();
+  announce();
+  fireEvent.keyDown(document.body, { key: "e" });
+  fireEvent.pointerDown(document.body);
+  expect(cancel).toHaveBeenCalledTimes(2);
+  expect(shortcut).not.toHaveBeenCalled();
+  fireEvent.keyDown(document.body, { key: "j" });
+  expect(shortcut).toHaveBeenCalledOnce();
+
+  announce();
+  fireEvent.keyDown(document.body, { key: "H" });
+  fireEvent.keyDown(document.body, { key: "i" });
+  openNewMessage();
+  fireEvent.keyDown(document.body, { key: "e" });
+  expect(await screen.findByRole("status")).toHaveTextContent("Hie");
+  expect(shortcut).toHaveBeenCalledOnce();
+  expect(cancel).toHaveBeenCalledTimes(2);
+  window.removeEventListener("keydown", shortcut);
 });
 
 test("a composer that opened itself, as in Focus, leaves the page its keys", () => {

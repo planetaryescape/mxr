@@ -282,6 +282,7 @@ describe("a reply asked for while the next email opens", () => {
         onAnother: (key) => another.push(key),
         onStopped: (key) => stopped.push(key),
         onNoEmail: (key) => noEmail.push(key),
+        startedNone: ({ id }) => id === "now.reply",
       },
     });
   });
@@ -291,6 +292,17 @@ describe("a reply asked for while the next email opens", () => {
   test("says so on a page with no email to answer, and drops the words", () => {
     type("fee");
     expect(noEmail).toEqual(["f"]);
+    expect(archive.run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_100);
+    type("e");
+    expect(archive.run).toHaveBeenCalledOnce();
+  });
+
+  test("drops the words after a reply key that starts no letter", () => {
+    const nothing = runAction("now.reply", "f");
+    registry.define(nothing.action);
+    type("fee");
+    expect(nothing.run).toHaveBeenCalledOnce();
     expect(archive.run).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1_100);
     type("e");

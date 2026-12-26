@@ -107,7 +107,9 @@ function keepKey(event: KeyboardEvent): void {
     if (state.phase !== "opening") return;
     event.preventDefault();
     event.stopPropagation();
-    useComposeUi.getState().closeCompose();
+    const { expected, cancelExpected, closeCompose } = useComposeUi.getState();
+    if (expected) cancelExpected();
+    else closeCompose();
     return;
   }
   event.stopPropagation();
@@ -136,6 +138,7 @@ function deliver(event: FocusEvent): void {
 
 function leave(event: PointerEvent): void {
   const target = event.target instanceof Element ? event.target : null;
+  useComposeUi.getState().cancelExpected();
   if (useTypedWhileOpening.getState().phase !== "delivering" && !target?.closest(SURFACE))
     useTypedWhileOpening.getState().over();
 }
@@ -145,9 +148,15 @@ export function useKeepTypedWhileOpening(): void {
 
   useLayoutEffect(() => {
     const unsubscribe = useComposeUi.subscribe((state, previous) => {
-      if (state.intent?.key === previous.intent?.key) return;
-      if (state.intent && !state.intent.opensItself) useTypedWhileOpening.getState().start();
-      else useTypedWhileOpening.setState({ phase: "over", typed: "" });
+      if (state.expected) {
+        if (state.expected !== previous.expected) useTypedWhileOpening.getState().start();
+        return;
+      }
+      const came = previous.expected !== null;
+      if (state.intent?.key === previous.intent?.key && !came) return;
+      if (state.intent && !state.intent.opensItself) {
+        if (!came) useTypedWhileOpening.getState().start();
+      } else useTypedWhileOpening.setState({ phase: "over", typed: "" });
     });
     window.addEventListener("keydown", keepKey, true);
     window.addEventListener("pointerdown", leave, true);

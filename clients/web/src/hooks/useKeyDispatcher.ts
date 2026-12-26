@@ -2,10 +2,12 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 
 import { useComposeUi } from "@/features/compose/composeUiStore";
+import { LETTER_ACTIONS, sayNoLetter } from "@/features/compose/noLetter";
 import { useMailDialogs } from "@/features/mail-actions/mailDialogStore";
 import { getRegistry, snapshotActionContext } from "@/lib/actions";
 import { isBoundKey } from "@/lib/actions/definition";
 import { chordsOf } from "@/lib/actions/registry";
+import type { Action } from "@/lib/actions/types";
 import { bootActionCatalog, isKeyCatalogLoaded } from "@/lib/actions/servedKeymap";
 import { isMacPlatform } from "@/lib/keys/chord";
 import { getController } from "@/lib/keys/controllers";
@@ -25,7 +27,7 @@ export function shortcutsSuspended(): boolean {
   return window.location.pathname.startsWith("/compose");
 }
 
-const OPENS_A_LETTER = ["mail.reply", "mail.reply-all", "mail.forward"];
+const LETTER_COMMANDS: ReadonlySet<string> = new Set(["reply", "replyAll", "forward"]);
 
 function emailIsOpening(): boolean {
   const { threadId, leaving } = useOpenThread.getState();
@@ -44,11 +46,20 @@ function arrivalOf(email: string | null): Arrival {
   return emailIsOpening() ? "coming" : "here";
 }
 
-function startsALetter(token: string): boolean {
-  return OPENS_A_LETTER.some((id) => {
-    const action = getRegistry().get(id);
+function letterFrom(token: string): keyof typeof LETTER_ACTIONS | undefined {
+  const modes = ["single", "all", "forward"] as const;
+  return modes.find((mode) => {
+    const action = getRegistry().get(LETTER_ACTIONS[mode]);
     return action !== undefined && chordsOf(action, isMacPlatform()).includes(token);
   });
+}
+
+const startsALetter = (token: string) => letterFrom(token) !== undefined;
+
+function startedNone({ command }: Action): boolean {
+  if (command === undefined || !LETTER_COMMANDS.has(command)) return false;
+  const { intent, expected } = useComposeUi.getState();
+  return !intent && !expected && !emailIsOpening() && !shortcutsSuspended();
 }
 
 export function useKeyDispatcher(): void {
@@ -87,11 +98,8 @@ export function useKeyDispatcher(): void {
             toast.info("No letter started", {
               description: `Press ${key} again when you see the email.`,
             }),
-          onNoEmail: (key) =>
-            toast.info("No email to answer here", {
-              id: "no-letter",
-              description: `Open one from Inbox or Search, then press ${key}.`,
-            }),
+          onNoEmail: (key) => sayNoLetter(letterFrom(key) ?? "single"),
+          startedNone,
         },
       }),
     [],

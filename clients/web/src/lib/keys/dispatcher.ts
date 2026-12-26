@@ -127,6 +127,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       options.onMoved?.(binding.action, binding.movedTo ?? binding.action.shortcut ?? null);
     } else {
       invokeAction(binding.action, ctx, "key");
+      if (opening?.startedNone(binding.action)) keeper?.lose();
     }
   };
 

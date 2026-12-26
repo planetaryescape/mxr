@@ -9,6 +9,7 @@ import { PageFrame } from "@/components/PageFrame";
 import { PageError } from "@/components/PageParts";
 import { explainError } from "@/components/RequestError";
 import { useComposeUi } from "@/features/compose/composeUiStore";
+import { sayNoLetter } from "@/features/compose/noLetter";
 import { markDeskDone } from "@/features/desk/deskDone";
 import { openMailDialog } from "@/features/mail-actions/mailDialogStore";
 import { targetFromThread } from "@/features/mail-actions/target";
@@ -112,7 +113,11 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
     snooze,
     remind: () => replyCommands()?.sendAndRemind(),
     draft: () => replyCommands()?.draftForMe(),
-    reply: () => (replyOpen ? focusReply() : focus.reopenReply()),
+    reply: () => {
+      if (replyOpen) focusReply();
+      else if (current) focus.reopenReply();
+      else sayNoLetter("single");
+    },
     leave,
   });
 

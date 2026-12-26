@@ -11,6 +11,7 @@ import {
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { runCommand } from "@/lib/keys/controllers";
 import { useComposeUi } from "@/features/compose/composeUiStore";
 import { MessagesRoute, type MessagesSearch } from "./MessagesRoute";
 import type { Conversation, MessagesData, MessagesRow, MessagesTopic, PersonPage } from "./api";
@@ -308,6 +309,37 @@ test("opening a person with an unsent reply opens its conversation and resumes t
     }),
   );
   expect(useComposeUi.getState().surface).toBe("inline");
+});
+
+test("a reply waits for a slow conversation, and Escape stops it", async () => {
+  const slow = row("person:slow", [topic("a-slow")]);
+  const list = listOf(slow);
+  client.setQueryData(listKey, list);
+  const page = deferred<FixtureReply>();
+  http.send.mockImplementation(async (path) => {
+    const url = new URL(path, "http://synthetic.local");
+    if (url.pathname.endsWith("/people/page")) return page.promise;
+    if (url.pathname.endsWith("/people")) return { messages: list };
+    throw new Error(`Unexpected synthetic request: ${path}`);
+  });
+  await mountMessages("/messages?turn=mine");
+  await screen.findAllByTestId("listed-row");
+  const reply = () => act(() => void runCommand("messages", "reply"));
+  const { cancelExpected } = useComposeUi.getState();
+
+  reply();
+  expect(useComposeUi.getState().expected).not.toBeNull();
+  await act(async () => cancelExpected());
+  expect(useComposeUi.getState()).toMatchObject({ expected: null, intent: null });
+
+  reply();
+  await act(async () => page.resolve({ page: personPage(slow, "a-slow") }));
+  await waitFor(() =>
+    expect(useComposeUi.getState()).toMatchObject({
+      expected: null,
+      intent: { messageId: "m-a-slow", contextThreadId: "a-slow" },
+    }),
+  );
 });
 
 test("Done advances to the next person's current open topic, not their cached closed default, while its fetch is delayed", async () => {

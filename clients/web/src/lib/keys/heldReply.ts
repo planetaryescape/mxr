@@ -1,3 +1,5 @@
+import type { Action } from "@/lib/actions/types";
+
 import { keyInit, pressAgain } from "./earlyKeys";
 
 export const HOLD_REPLY_MS = 5000;
@@ -14,6 +16,7 @@ export interface OpeningEmail {
   onAnother: (key: string) => void;
   onStopped: (key: string) => void;
   onNoEmail: (key: string) => void;
+  startedNone: (action: Action) => boolean;
 }
 
 export type Erase = "word" | "line";

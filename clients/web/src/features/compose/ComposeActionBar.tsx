@@ -10,6 +10,7 @@ import {
   Send,
   Trash2,
 } from "lucide-react";
+import { useRef } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -53,6 +54,7 @@ interface ComposeActionBarProps {
   choices?: readonly TextChoice[];
   editorPreference: ComposeEditor;
   onEditorChange: (editor: ComposeEditor) => void;
+  onReturnToLetter: () => void;
   onOpenSnippets: () => void;
   onOpenSignatures: () => void;
   onDiscard?: () => void;
@@ -85,10 +87,12 @@ export function ComposeActionBar({
   choices,
   editorPreference,
   onEditorChange,
+  onReturnToLetter,
   onOpenSnippets,
   onOpenSignatures,
   onDiscard,
 }: ComposeActionBarProps) {
+  const choseEditor = useRef(false);
   return (
     <footer className="shrink-0 border-t border-rule">
       {choices ? (
@@ -191,10 +195,25 @@ export function ComposeActionBar({
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-52">
+          <DropdownMenuContent
+            align="start"
+            className="w-52"
+            onCloseAutoFocus={(event) => {
+              if (!choseEditor.current) return;
+              choseEditor.current = false;
+              event.preventDefault();
+              onReturnToLetter();
+            }}
+          >
             <DropdownMenuLabel>Editor</DropdownMenuLabel>
             {EDITOR_CHOICES.map(([editor, name]) => (
-              <DropdownMenuItem key={editor} onSelect={() => onEditorChange(editor)}>
+              <DropdownMenuItem
+                key={editor}
+                onSelect={() => {
+                  choseEditor.current = true;
+                  onEditorChange(editor);
+                }}
+              >
                 {name}
                 {editorPreference === editor ? <Check className="ml-auto size-3.5" /> : null}
               </DropdownMenuItem>

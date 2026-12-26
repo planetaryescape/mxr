@@ -1,0 +1,22 @@
+import { expect, test } from "vitest";
+
+import { linkAddress } from "./linkAddress";
+
+test.each([
+  ["https://x.test/a?b=1", "https://x.test/a?b=1"],
+  [" x.test/plan ", "https://x.test/plan"],
+  ["x.test:8080/plan", "https://x.test:8080/plan"],
+  ["localhost:3000", "https://localhost:3000"],
+  ["noor@x.test", "mailto:noor@x.test"],
+  ["mailto:noor@x.test", "mailto:noor@x.test"],
+  ["tel:+27115550100", "tel:+27115550100"],
+])("%s links to %s", (written, href) => {
+  expect(linkAddress(written)).toBe(href);
+});
+
+test.each(["", "   ", "two words", "plan", "javascript:alert(1)", "data:text/html,x", "https://"])(
+  "%j is not an address for a link",
+  (written) => {
+    expect(linkAddress(written)).toBeNull();
+  },
+);

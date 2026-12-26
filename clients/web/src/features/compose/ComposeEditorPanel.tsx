@@ -95,6 +95,7 @@ export function ComposeEditorPanel({
 
   const [dragActive, setDragActive] = useState(false);
   const dragDepth = useRef(0);
+  const [returns, setReturns] = useState(0);
   const quiet = controller.intent.quiet === true;
   const [headersOpen, setHeadersOpen] = useState(false);
   const headersId = useId();
@@ -421,7 +422,7 @@ export function ComposeEditorPanel({
           >
             {editorPreference === "tiptap" ? (
               <TiptapComposeEditor
-                focusNonce={controller.editorFocusNonce}
+                focusNonce={controller.editorFocusNonce + returns}
                 value={draft.bodyMarkdown}
                 onChange={controller.updateBody}
                 onSave={controller.handleSaveClick}
@@ -434,7 +435,7 @@ export function ComposeEditorPanel({
               <CodeMirrorComposeEditor
                 key={editorPreference}
                 vimKeys={editorPreference === "codemirror-vim"}
-                focusNonce={controller.editorFocusNonce}
+                focusNonce={controller.editorFocusNonce + returns}
                 value={draft.bodyMarkdown}
                 onChange={controller.updateBody}
                 onSave={controller.handleSaveClick}
@@ -566,6 +567,7 @@ export function ComposeEditorPanel({
           choices={textChoices(controller)}
           editorPreference={editorPreference}
           onEditorChange={(editor) => setComposeEditorForDraft(draftEditorKey, editor)}
+          onReturnToLetter={() => setReturns((count) => count + 1)}
           onOpenSnippets={() => controller.setSnippetPickerOpen(true)}
           onOpenSignatures={() => controller.setSignaturePickerOpen(true)}
           onDiscard={folded ? controller.requestDiscard : undefined}

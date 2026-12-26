@@ -5,6 +5,9 @@ import {
   addressList,
   applyPrefill,
   draftFromSession,
+  localComposeIssues,
+  splitAddresses,
+  withFinishedAddresses,
   type ComposeDraftState,
 } from "./composeDraft";
 
@@ -72,5 +75,49 @@ describe("addressList", () => {
       { name: "Pat Lee", email: "pat@example.com" },
       { name: null, email: "sam@example.com" },
     ]);
+  });
+});
+
+describe("addresses in To, Cc and Bcc", () => {
+  const to = (value: string) => {
+    const base = draft("Hello");
+    return { ...base, frontmatter: { ...base.frontmatter, to: value } };
+  };
+  const errors = (value: string) => localComposeIssues(to(value)).map((issue) => issue.message);
+
+  test("a comma inside a quoted name does not split the address", () => {
+    const value = '"Doe, Jane" <jane@example.com>, sam@example.com';
+    expect(splitAddresses(value)).toEqual(['"Doe, Jane" <jane@example.com>', "sam@example.com"]);
+    expect(addressList(value)[0]).toEqual({ name: "Doe, Jane", email: "jane@example.com" });
+    expect(errors(value)).toEqual([]);
+  });
+
+  test("a quote that is never closed does not hide the next address", () => {
+    expect(splitAddresses('"Doe, sam@example.com')).toEqual(['"Doe', "sam@example.com"]);
+  });
+
+  test("reads a quote mark inside brackets as text", () => {
+    const noted =
+      'Alice (12" laptop, grey) <alice@example.com>, Bob (12" laptop) <bob@example.com>';
+    expect(splitAddresses(noted)).toEqual([
+      'Alice (12" laptop, grey) <alice@example.com>',
+      'Bob (12" laptop) <bob@example.com>',
+    ]);
+  });
+
+  test.each([
+    ["John Smith", "“John Smith” has no email address"],
+    ["john@", "“john@” is not a whole email address"],
+    ["sam@example.com, John Smith", "“John Smith” has no email address"],
+    ["John Smith john@example.com", "“John Smith john@example.com” is not a whole email address"],
+  ])("%s blocks the send and says why", (value, message) => {
+    expect(errors(value)).toEqual([message]);
+  });
+
+  test("a save leaves out only what is not an address yet", () => {
+    const { frontmatter } = to('"Doe, Jane" <jane@example.com>, John Smith, john@');
+    expect(withFinishedAddresses(frontmatter).to).toBe('"Doe, Jane" <jane@example.com>');
+    const whole = to("a@example.com,b@example.com").frontmatter;
+    expect(withFinishedAddresses(whole)).toEqual(whole);
   });
 });

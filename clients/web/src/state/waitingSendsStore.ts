@@ -30,3 +30,13 @@ export const useWaitingSends = create<WaitingSendsState>(() => ({
   waiting: [],
   settled: [],
 }));
+
+const stoppedHere = new Set<string>();
+
+export function stopSendHere(draftId: string): void {
+  stoppedHere.add(draftId);
+}
+
+export function wasStoppedHere(draftId: string): boolean {
+  return stoppedHere.delete(draftId);
+}

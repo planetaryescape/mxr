@@ -28,7 +28,8 @@ import {
   errorMessage,
   expandSnippet,
   localComposeIssues,
-  isMalformedAddressIssue,
+  unfinishedAddressIssues,
+  allRecipients,
   isUntouchedReply,
   OTHER_TEXT_SAVED,
   splitAddresses,
@@ -248,11 +249,11 @@ export function useComposeSession(
   const visibleIssues = !draft
     ? []
     : sendAttempted
-      ? dirty
+      ? dirty || unfinishedAddressIssues(draft).length > 0
         ? localComposeIssues(draft)
         : draft.issues
       : recipientsTouched
-        ? localComposeIssues(draft).filter(isMalformedAddressIssue)
+        ? unfinishedAddressIssues(draft)
         : [];
   const recipientCount = draft ? countRecipients(draft.frontmatter) : 0;
   const canServerSave =
@@ -395,7 +396,11 @@ export function useComposeSession(
         latest.draftId !== saved.draftId
       )
         return;
-      const next = { ...draftFromSession(applied.session), modelSpans: latest.modelSpans };
+      const next = {
+        ...draftFromSession(applied.session),
+        bodyMarkdown: latest.bodyMarkdown,
+        modelSpans: latest.modelSpans,
+      };
       draftRef.current = next;
       setDraft(next);
       setDirty(false);
@@ -496,9 +501,7 @@ export function useComposeSession(
     if (audienceOperationLockedRef.current) return;
     const current = draftRef.current;
     if (!current) return;
-    const everyone = splitAddresses(
-      `${current.frontmatter.to},${current.frontmatter.cc},${current.frontmatter.bcc}`,
-    );
+    const everyone = allRecipients(current.frontmatter);
     if (everyone.some((chip) => chip.toLowerCase().includes(email.toLowerCase()))) return;
     updateFrontmatter("cc", [...splitAddresses(current.frontmatter.cc), email].join(", "));
     setShowCc(true);
@@ -626,7 +629,7 @@ export function useComposeSession(
         toast.info("Your text is kept, but the saved draft has other text", {
           description: "Open the draft to choose which one to keep.",
         });
-      } else if (current) toast.success("Saved as draft");
+      } else if (current) saySaved(current);
     } catch (error) {
       const kept =
         error instanceof SentElsewhereError &&
@@ -643,7 +646,7 @@ export function useComposeSession(
   }
 
   async function tellHowItWasLeft(unchanged: ComposeDraftState) {
-    if (!(await savedDraftIsGone(unchanged))) toast.success("Saved as draft");
+    if (!(await savedDraftIsGone(unchanged))) saySaved(unchanged);
     else if (readActiveDraft(intent.key)?.snapshot?.draftId === unchanged.draftId)
       forgetActiveDraft(intent.key, unchanged.binding);
   }
@@ -786,6 +789,15 @@ export function useComposeSession(
 
     ...assist,
   };
+}
+
+function saySaved(draft: ComposeDraftState) {
+  const [issue] = unfinishedAddressIssues(draft);
+  if (issue)
+    toast.success("Saved as draft", {
+      description: `${issue.message}, so it is not in the draft.`,
+    });
+  else toast.success("Saved as draft");
 }
 
 export function saveStatusLabel({

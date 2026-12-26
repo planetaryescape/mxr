@@ -147,13 +147,13 @@ export function ComposeActionBar({
             <DropdownMenuItem onSelect={() => onSendLater()}>
               <Clock className="size-3.5" />
               Send later…
-              <DropdownMenuShortcut>⇧⌘L</DropdownMenuShortcut>
+              <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘L</DropdownMenuShortcut>
             </DropdownMenuItem>
             {onSendAndArchive ? (
               <DropdownMenuItem onSelect={() => onSendAndArchive()}>
                 <Archive className="size-3.5" />
                 Send and archive
-                <DropdownMenuShortcut>⇧⌘↵</DropdownMenuShortcut>
+                <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘↵</DropdownMenuShortcut>
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSub>

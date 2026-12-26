@@ -17,6 +17,8 @@ import {
   composeQueueKey,
   draftFingerprint,
   draftFromSession,
+  keepTyped,
+  withFinishedAddresses,
   errorMessage,
   type ComposeDraftState,
   OTHER_TEXT_SAVED,
@@ -83,7 +85,7 @@ export function useDraftSaveActions({
   async function saveRecovery(current: ComposeDraftState, replaceOther: boolean) {
     const mine = {
       accountId: current.accountId,
-      frontmatter: { ...current.frontmatter, attach: [...current.frontmatter.attach] },
+      frontmatter: withFinishedAddresses(current.frontmatter),
       body: current.bodyMarkdown,
     };
     try {
@@ -139,13 +141,16 @@ export function useDraftSaveActions({
             "Your edits changed during the retry and remain preserved. Open the saved draft to continue.",
           );
         const next = {
-          ...draftFromSession(
-            {
-              ...saved,
-              binding: current.binding,
-              draftIntent: saved.draftIntent ?? current.draftIntent,
-            },
-            current.accountId,
+          ...keepTyped(
+            draftFromSession(
+              {
+                ...saved,
+                binding: current.binding,
+                draftIntent: saved.draftIntent ?? current.draftIntent,
+              },
+              current.accountId,
+            ),
+            latest,
           ),
           preservedRecoveryPath: current.draftPath,
         };

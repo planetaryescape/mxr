@@ -147,3 +147,45 @@ test("text typed just before the page is left is saved at once", async () => {
   act(() => void window.dispatchEvent(new Event("beforeunload")));
   await waitFor(() => expect(update.mock.calls[0]?.[0].body).toBe("last words"));
 });
+
+test.each(["Hi Alex,\n\n", "Thanks for the ", "\n\nBelow"])(
+  "a save leaves %j as it was typed",
+  async (typed) => {
+    update.mockResolvedValue(session("/tmp/typed.md", 2, typed.trim()));
+    const hook = setup("/tmp/typed.md");
+    act(() =>
+      hook.result.current.setDraft((current) =>
+        current ? { ...current, bodyMarkdown: typed } : current,
+      ),
+    );
+    await act(() => hook.result.current.saveCurrentDraft());
+    expect(update.mock.calls[0]?.[0].body).toBe(typed);
+    const { draft, isCurrentDraftSaved } = hook.result.current;
+    expect(draft?.bodyMarkdown).toBe(typed);
+    expect(draft?.revision).toBe(2);
+    expect(draft && isCurrentDraftSaved(draft)).toBe(true);
+    hook.result.current.markSessionFinished();
+    hook.unmount();
+  },
+);
+
+test("a letter is saved while a name in To has no address yet", async () => {
+  update.mockResolvedValue(session("/tmp/unfinished.md", 2, "first"));
+  const hook = setup("/tmp/unfinished.md");
+  act(() =>
+    hook.result.current.setDraft((current) =>
+      current
+        ? {
+            ...current,
+            frontmatter: { ...current.frontmatter, to: "alice@example.com, John Smith" },
+          }
+        : current,
+    ),
+  );
+  await act(() => hook.result.current.saveCurrentDraft());
+  expect(update.mock.calls[0]?.[0].frontmatter.to).toBe("alice@example.com");
+  expect(hook.result.current.draft?.frontmatter.to).toBe("alice@example.com, John Smith");
+  expect(hook.result.current.saveError).toBeNull();
+  hook.result.current.markSessionFinished();
+  hook.unmount();
+});

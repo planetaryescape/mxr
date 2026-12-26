@@ -23,6 +23,8 @@ import {
   composeQueueKey,
   draftFingerprint,
   draftFromSession,
+  keepTyped,
+  withFinishedAddresses,
   errorMessage,
   type ComposeDraftState,
 } from "./composeDraft";
@@ -196,7 +198,10 @@ export function useComposeAutosave({
               return await updateSession.mutateAsync({
                 accountId: snapshot.accountId,
                 draftPath: submittedPath,
-                frontmatter: { ...snapshot.frontmatter, attach: submittedAttachments },
+                frontmatter: {
+                  ...withFinishedAddresses(snapshot.frontmatter),
+                  attach: submittedAttachments,
+                },
                 body: snapshot.body,
                 expectedRevision,
               });
@@ -401,13 +406,7 @@ export function useComposeAutosave({
           binding: snapshot.binding,
           draftIntent: response.session.draftIntent ?? latest.draftIntent,
         };
-        const savedDraft = draftFromSession(savedSession, snapshot.accountId);
-        const next = savedDraft;
-        if (
-          response.session.bodyMarkdown === snapshot.body &&
-          latest.bodyMarkdown === snapshot.body
-        )
-          next.modelSpans = latest.modelSpans;
+        const next = keepTyped(draftFromSession(savedSession, snapshot.accountId), latest);
         next.recoverySourcePath = recoverySource;
         next.preservedRecoveryPath = latest.preservedRecoveryPath;
         setDraft(next);

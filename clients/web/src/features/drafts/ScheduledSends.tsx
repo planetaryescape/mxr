@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Clock } from "lucide-react";
 import { toast } from "sonner";
@@ -8,7 +9,8 @@ import { PageError, RuledList, RuledRow } from "@/components/PageParts";
 import { Button } from "@/components/ui/button";
 import { formatDayTime, formatRelative } from "@/lib/format";
 import { useUiPrefs } from "@/state/uiPrefsStore";
-import { useWaitingSends } from "@/state/waitingSendsStore";
+import { hearOtherWindows, tellOtherWindows } from "@/state/sendNews";
+import { stopSendHere, useWaitingSends, wasStoppedHere } from "@/state/waitingSendsStore";
 
 const OUTCOME_TEXT: Record<string, string> = {
   sent: "The last attempt sent it",
@@ -41,14 +43,30 @@ export function ScheduledSends() {
   const qc = useQueryClient();
   const sends = useScheduledSends();
   const cancel = useMutation({
-    mutationFn: (send: ScheduledSend) => cancelScheduledSend(send.draft_id),
+    mutationFn: (send: ScheduledSend) => {
+      stopSendHere(send.draft_id);
+      return cancelScheduledSend(send.draft_id);
+    },
     onSuccess: (_result, send) => {
+      tellOtherWindows({ stoppedDraftId: send.draft_id });
       toast.success(`Send cancelled. "${send.subject.trim() || "(no subject)"}" is in Drafts`);
       void qc.invalidateQueries({ queryKey: ["scheduled-sends"] });
       void qc.invalidateQueries({ queryKey: ["drafts"] });
     },
-    onError: (error) => toast.error("Couldn't cancel this message", { description: error.message }),
+    onError: (error, send) => {
+      wasStoppedHere(send.draft_id);
+      toast.error("Couldn't cancel this message", { description: error.message });
+    },
   });
+
+  useEffect(
+    () =>
+      hearOtherWindows(() => {
+        void qc.invalidateQueries({ queryKey: ["scheduled-sends"] });
+        void qc.invalidateQueries({ queryKey: ["drafts"] });
+      }),
+    [qc],
+  );
 
   if (sends.isError && !isMissingEndpoint(sends.error))
     return (

@@ -596,6 +596,20 @@ describe("ComposeHost never loses typing on the way out", () => {
     expect(toasts.success).toHaveBeenCalledWith("Saved as draft");
   });
 
+  test("closing with a name that has no address says what the draft leaves out", async () => {
+    renderHost();
+    openNewMessage();
+    const to = await screen.findByLabelText("To");
+    fireEvent.change(to, { target: { value: "John Smith" } });
+    fireEvent.keyDown(to, { key: "Tab" });
+    fireEvent.click(screen.getByRole("button", { name: /close composer/i }));
+
+    await waitFor(() => expect(screen.queryByLabelText("Subject")).not.toBeInTheDocument());
+    expect(toasts.success).toHaveBeenCalledWith("Saved as draft", {
+      description: "“John Smith” has no email address, so it is not in the draft.",
+    });
+  });
+
   test("a message with nothing typed leaves no draft and says nothing", async () => {
     api.startComposeSession.mockResolvedValue(
       session({

@@ -15,6 +15,7 @@ import {
 import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { INSERT_TYPED } from "@/features/compose/typedWhileOpening";
 import type { ModelSpan } from "@/features/compose/assist/modelSpans";
+import { caretFor, rememberCaret } from "./lastCaret";
 
 interface CodeMirrorComposeEditorProps {
   value: string;
@@ -65,7 +66,7 @@ const tokenTheme = EditorView.theme({
     height: "100%",
     backgroundColor: "var(--background)",
     color: "var(--foreground)",
-    fontSize: "15px",
+    fontSize: "16px",
   },
   ".cm-editor": { height: "100%" },
   ".cm-scroller": {
@@ -175,6 +176,7 @@ export function CodeMirrorComposeEditor({
       parent: hostRef.current,
       state: EditorState.create({
         doc: initialValueRef.current,
+        selection: { anchor: caretFor(initialValueRef.current) },
         extensions: [
           Prec.highest(
             EditorView.domEventHandlers({
@@ -247,6 +249,7 @@ export function CodeMirrorComposeEditor({
     });
     if (autoFocus) window.setTimeout(() => view.focus(), 0);
     return () => {
+      rememberCaret(view.state.sliceDoc(0, view.state.selection.main.head));
       view.destroy();
       viewRef.current = null;
     };

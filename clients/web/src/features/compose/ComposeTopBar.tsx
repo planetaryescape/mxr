@@ -77,7 +77,7 @@ export function ComposeTopBar({
               <DropdownMenuItem disabled={busy} onSelect={() => onRefresh()}>
                 <RefreshCw className="size-3.5" />
                 {recovery ? "Open the saved draft" : "Reload draft"}
-                <DropdownMenuShortcut>⇧⌘R</DropdownMenuShortcut>
+                <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘R</DropdownMenuShortcut>
               </DropdownMenuItem>
               {onRecovery ? (
                 <DropdownMenuItem disabled={busy} onSelect={() => onRecovery()}>
@@ -89,7 +89,7 @@ export function ComposeTopBar({
                 <DropdownMenuItem disabled={busy} onSelect={() => onServerSave()}>
                   <Cloud className="size-3.5" />
                   Save to your mail service
-                  <DropdownMenuShortcut>⇧⌘S</DropdownMenuShortcut>
+                  <DropdownMenuShortcut className="pointer-coarse:hidden">⇧⌘S</DropdownMenuShortcut>
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuSeparator />

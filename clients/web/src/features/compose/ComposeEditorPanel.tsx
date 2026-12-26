@@ -422,7 +422,7 @@ export function ComposeEditorPanel({
                 onSend={controller.requestSend}
                 onDiscard={controller.requestDiscard}
                 inline={inline}
-                readOnly={controller.changingAudience}
+                readOnly={controller.changingAudience || controller.sendLocked}
               />
             ) : (
               <CodeMirrorComposeEditor
@@ -439,7 +439,7 @@ export function ComposeEditorPanel({
                 modelSpans={draft.modelSpans}
                 quiet={quiet}
                 inline={inline}
-                readOnly={controller.changingAudience}
+                readOnly={controller.changingAudience || controller.sendLocked}
               />
             )}
           </Suspense>

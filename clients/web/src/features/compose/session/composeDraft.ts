@@ -164,22 +164,60 @@ export function draftFingerprint(draft: ComposeDraftState): string {
   });
 }
 
-const MALFORMED_ADDRESS_PREFIX = "Invalid email address: ";
+const FINISHED_ADDRESS = /^[^\s@<>",;]+@[^\s@<>",;]+$/;
 
-export function isMalformedAddressIssue(issue: ComposeIssue): boolean {
-  return issue.message.startsWith(MALFORMED_ADDRESS_PREFIX);
+function isFinishedAddress(entry: string): boolean {
+  const named = entry.match(/^(.*)<([^<>]*)>$/);
+  if (!named) return FINISHED_ADDRESS.test(entry);
+  const quotes = named[1]?.replace(/\\./g, "").split('"').length ?? 1;
+  return quotes % 2 === 1 && FINISHED_ADDRESS.test((named[2] ?? "").trim());
+}
+
+const RECIPIENT_FIELDS = ["to", "cc", "bcc"] as const;
+
+type Recipients = Pick<ComposeFrontmatter, (typeof RECIPIENT_FIELDS)[number]>;
+
+export function allRecipients(frontmatter: Recipients): string[] {
+  return RECIPIENT_FIELDS.flatMap((field) => splitAddresses(frontmatter[field]));
+}
+
+export function unfinishedAddressIssues({
+  frontmatter,
+}: Pick<ComposeDraftState, "frontmatter">): ComposeIssue[] {
+  return allRecipients(frontmatter)
+    .filter((entry) => !isFinishedAddress(entry))
+    .map((entry) => ({
+      severity: "error",
+      message: entry.includes("@")
+        ? `“${entry}” is not a whole email address`
+        : `“${entry}” has no email address`,
+    }));
+}
+
+export function withFinishedAddresses(frontmatter: ComposeFrontmatter): ComposeFrontmatter {
+  const next = { ...frontmatter };
+  for (const field of RECIPIENT_FIELDS) {
+    const entries = splitAddresses(frontmatter[field]);
+    if (!entries.every(isFinishedAddress))
+      next[field] = entries.filter(isFinishedAddress).join(", ");
+  }
+  return next;
+}
+
+export function keepTyped(saved: ComposeDraftState, typed: ComposeDraftState): ComposeDraftState {
+  return {
+    ...saved,
+    bodyMarkdown: typed.bodyMarkdown,
+    modelSpans: typed.modelSpans,
+    frontmatter: { ...typed.frontmatter, attach: saved.frontmatter.attach },
+  };
 }
 
 export function localComposeIssues(draft: ComposeDraftState): ComposeIssue[] {
   const issues: ComposeIssue[] = [];
   if (!draft.frontmatter.to.trim())
     issues.push({ severity: "error", message: "Add at least one recipient" });
-  for (const address of splitAddresses(
-    `${draft.frontmatter.to},${draft.frontmatter.cc},${draft.frontmatter.bcc}`,
-  )) {
-    if (!address.includes("@"))
-      issues.push({ severity: "error", message: `${MALFORMED_ADDRESS_PREFIX}${address}` });
-  }
+  issues.push(...unfinishedAddressIssues(draft));
   if (!draft.frontmatter.subject.trim())
     issues.push({ severity: "warning", message: "Subject is empty" });
   if (!draft.bodyMarkdown.trim())
@@ -188,17 +226,36 @@ export function localComposeIssues(draft: ComposeDraftState): ComposeIssue[] {
 }
 
 export function splitAddresses(value: string): string[] {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
+  const entries: string[] = [];
+  let start = 0;
+  let quoted = false;
+  let comments = 0;
+  for (let at = 0; at < value.length; at += 1) {
+    const char = value[at];
+    if (char === "\\") at += 1;
+    else if (char === '"' && comments === 0) quoted = !quoted;
+    else if (quoted) continue;
+    else if (char === "(") comments += 1;
+    else if (char === ")") comments -= 1;
+    else if (char === "," && comments === 0) {
+      entries.push(value.slice(start, at));
+      start = at + 1;
+    }
+  }
+  const whole = quoted || comments !== 0 ? value.split(",") : [...entries, value.slice(start)];
+  return whole.map((entry) => entry.trim()).filter(Boolean);
+}
+
+export function plainName(name: string): string {
+  const quoted = name.trim().match(/^"(.*)"$/);
+  return quoted ? (quoted[1] ?? "").replace(/\\(.)/g, "$1") : name.trim();
 }
 
 export function addressList(value: string): { name: string | null; email: string }[] {
   return splitAddresses(value).map((entry) => {
     const match = entry.match(/^(.*?)\s*<([^>]+)>$/);
     if (!match) return { name: null, email: entry };
-    const name = match[1]?.trim() ?? "";
+    const name = plainName(match[1] ?? "");
     return { name: name || null, email: (match[2] ?? "").trim() };
   });
 }
@@ -211,7 +268,7 @@ export function firstAddress(value: string): string | undefined {
 }
 
 export function countRecipients(frontmatter: ComposeFrontmatter): number {
-  return splitAddresses(`${frontmatter.to},${frontmatter.cc},${frontmatter.bcc}`).length;
+  return allRecipients(frontmatter).length;
 }
 
 export function expandSnippet(value: string, snippets: Snippet[]): string {

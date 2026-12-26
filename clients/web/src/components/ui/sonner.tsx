@@ -83,7 +83,7 @@ export function Toaster({ position: preferred = "bottom-left" }: { position?: To
   const resolved =
     theme === "system" ? "system" : theme === "light" || theme === "paper" ? "light" : "dark";
   const container = useRef<HTMLDivElement>(null);
-  useEffect(() => (container.current ? pauseOnFocus(container.current) : undefined), []);
+  useEffect(() => (container.current ? tendToasts(container.current) : undefined), []);
   return (
     <div ref={container} className="contents">
       <SonnerToaster
@@ -136,7 +136,11 @@ function stack(target: EventTarget | null): HTMLElement | null {
     : null;
 }
 
-function pauseOnFocus(root: HTMLElement): () => void {
+function keepFocus(event: MouseEvent): void {
+  if (event.target instanceof Element && event.target.closest("button")) event.preventDefault();
+}
+
+function tendToasts(root: HTMLElement): () => void {
   const onFocusIn = (event: FocusEvent) => {
     stack(event.target)?.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
   };
@@ -145,9 +149,11 @@ function pauseOnFocus(root: HTMLElement): () => void {
     if (!list || list.contains(event.relatedTarget as Node | null)) return;
     list.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
   };
+  root.addEventListener("mousedown", keepFocus);
   root.addEventListener("focusin", onFocusIn);
   root.addEventListener("focusout", onFocusOut);
   return () => {
+    root.removeEventListener("mousedown", keepFocus);
     root.removeEventListener("focusin", onFocusIn);
     root.removeEventListener("focusout", onFocusOut);
   };

@@ -7,6 +7,8 @@ import { useRef, useState, type Dispatch, type MutableRefObject, type SetStateAc
 import { toast } from "sonner";
 
 import { UNDO_TOAST_DURATION_MS } from "@/components/ui/sonner";
+import { hearOtherWindows, tellOtherWindows } from "@/state/sendNews";
+import { wasStoppedHere } from "@/state/waitingSendsStore";
 import { VERB_FEEDBACK } from "@/features/mail-actions/verbFeedback";
 import { archiveMessages } from "@/features/mailbox/api";
 import { detectComposePromises } from "@/features/promises/api";
@@ -35,7 +37,7 @@ import {
   draftFingerprint,
   errorMessage,
   localComposeIssues,
-  splitAddresses,
+  allRecipients,
   type ComposeDraftState,
   type ComposeIntent,
 } from "./composeDraft";
@@ -295,6 +297,7 @@ export function useComposeSend({
 
   async function scheduleSend(at: Date, label?: string) {
     if (refuseWhileDaemonDown("schedule a send", KEPT_WHILE_DOWN)) return;
+    if (!draftRef.current || hasBlockingIssues(draftRef.current)) return;
     if (!acquireSendLock()) return;
     try {
       await runScheduleSend(at, label);
@@ -454,14 +457,18 @@ export function useComposeSend({
     };
     let tellBesideOthers: SendCountdown["tellBesideOthers"] | undefined;
     let held: HeldSend | null = null;
+    let cancelAsked = false;
     const refreshWaiting = () => {
       void queryClient.invalidateQueries({ queryKey: ["drafts"] });
       void queryClient.invalidateQueries({ queryKey: ["scheduled-sends"] });
+      tellOtherWindows({});
     };
     const stoppedElsewhere = () => {
+      if (cancelAsked) return;
       releaseSendLock();
       emitSendEvent({ kind: "cancelled", ...sendEvent });
-      toast.warning("Not sent", { description: STOPPED_ELSEWHERE });
+      if (!wasStoppedHere(sendReference.draftId))
+        toast.warning("Not sent", { description: STOPPED_ELSEWHERE });
     };
     const fire = async (onlyIfHeld: boolean) => {
       let reviewedReference;
@@ -535,6 +542,7 @@ export function useComposeSend({
     const cancelThis = () => {
       if (cancelled) return;
       cancelled = true;
+      stopHearing();
       window.clearTimeout(timer);
       forgetPendingSend(sendReference.draftId);
       waitingSends.delete(cancelThis);
@@ -590,6 +598,7 @@ export function useComposeSend({
     };
     const cancel = () => {
       if (cancelled) return;
+      cancelAsked = true;
       for (const pending of pendingCancelsRef.current) pending();
       window.removeEventListener("pagehide", forgetOnLeave);
       useUndo.getState().dropPendingSend(cancel);
@@ -653,8 +662,17 @@ export function useComposeSend({
       });
       await archiveSource();
     };
+    const stopHearing = hearOtherWindows(({ stoppedDraftId }) => {
+      if (cancelled || stoppedDraftId !== sendReference.draftId) return;
+      cancelThis();
+      window.removeEventListener("pagehide", forgetOnLeave);
+      useUndo.getState().dropPendingSend(cancel);
+      stoppedElsewhere();
+      refreshWaiting();
+    });
     const timer = window.setTimeout(() => {
       if (cancelled) return;
+      stopHearing();
       pendingCancelsRef.current.delete(cancelThis);
       useUndo.getState().dropPendingSend(cancel);
       countdown.close();
@@ -711,9 +729,7 @@ function hasBlockingIssues(draft: ComposeDraftState): boolean {
 }
 
 function sendRecipients(draft: ComposeDraftState): string {
-  const recipients = splitAddresses(
-    `${draft.frontmatter.to},${draft.frontmatter.cc},${draft.frontmatter.bcc}`,
-  );
+  const recipients = allRecipients(draft.frontmatter);
   const more = recipients.length > 1 ? ` and ${recipients.length - 1} more` : "";
   return `${recipients[0] ?? "no one"}${more}`;
 }

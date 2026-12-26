@@ -363,7 +363,7 @@ function DraftSyncBadge({ draft }: { draft: DraftSummary }) {
           title="Saved on this computer only"
         >
           <HardDrive className="size-3.5" aria-hidden="true" />
-          on this computer
+          <span className="max-sm:sr-only">on this computer</span>
         </span>
       );
     default:

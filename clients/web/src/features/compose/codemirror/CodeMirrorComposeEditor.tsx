@@ -1,6 +1,8 @@
 import { markdown } from "@codemirror/lang-markdown";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Prec, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { tags } from "@lezer/highlight";
 import { getCM, Vim, vim } from "@replit/codemirror-vim";
 import { basicSetup } from "codemirror";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -85,6 +87,16 @@ const tokenTheme = EditorView.theme({
     backgroundColor: "color-mix(in oklab, var(--primary) 24%, transparent) !important",
   },
 });
+
+const textStyle = HighlightStyle.define([
+  { tag: [tags.link, tags.url], color: "var(--primary)", textDecoration: "underline" },
+  { tag: tags.heading, fontWeight: "600" },
+  { tag: tags.strong, fontWeight: "600" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+  { tag: tags.monospace, fontFamily: "var(--font-mono)" },
+  { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator], color: "var(--text-2)" },
+]);
 
 const inlineTheme = EditorView.theme({
   "&": { height: "auto" },
@@ -187,6 +199,7 @@ export function CodeMirrorComposeEditor({
           markdown({ completeHTMLTags: false }),
           vimKeys ? [vimTheme, vim()] : [],
           tokenTheme,
+          syntaxHighlighting(textStyle),
           inlineLayout.of(initialInlineRef.current ? inlineTheme : []),
           editableLayout.of([
             EditorView.editable.of(!readOnlyRef.current),

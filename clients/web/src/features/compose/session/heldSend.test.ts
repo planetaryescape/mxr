@@ -2,11 +2,12 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { BridgeRequestError, DaemonUnavailableError } from "@/api/client";
 
-import { holdSend, releaseHeldSend } from "../api";
+import { holdSend, isSendHeld, releaseHeldSend } from "../api";
 import { holdInDaemon } from "./heldSend";
 
 vi.mock("../api", () => ({
   holdSend: vi.fn<typeof import("../api").holdSend>(),
+  isSendHeld: vi.fn<typeof import("../api").isSendHeld>(),
   releaseHeldSend: vi.fn<typeof import("../api").releaseHeldSend>(),
 }));
 
@@ -19,6 +20,7 @@ afterEach(() => {
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(holdSend).mockResolvedValue({});
+  vi.mocked(isSendHeld).mockResolvedValue(true);
   vi.mocked(releaseHeldSend).mockResolvedValue({});
 });
 
@@ -31,6 +33,19 @@ test("the daemon's send time is after the page's window, so the page sends first
 
 test("a released send is the page's again", async () => {
   expect(await hold().release()).toBe("here");
+});
+
+test("the page sends while the daemon still holds it, so a closed tab loses nothing", async () => {
+  expect(await hold().claim()).toBe("here");
+  expect(releaseHeldSend).not.toHaveBeenCalled();
+});
+
+test("a send stopped elsewhere is not sent by the page", async () => {
+  vi.mocked(isSendHeld).mockResolvedValue(false);
+  vi.mocked(releaseHeldSend).mockRejectedValue(
+    new BridgeRequestError(404, "no send waiting", "not_found"),
+  );
+  expect(await hold().claim()).toBe("stopped");
 });
 
 test("a refused hold leaves the send with the page and cancels nothing", async () => {

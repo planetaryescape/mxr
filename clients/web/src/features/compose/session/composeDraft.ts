@@ -44,6 +44,7 @@ export interface ComposeIntent {
   openAssist?: boolean;
   opensItself?: boolean;
   quiet?: boolean;
+  staysOnEscape?: boolean;
 }
 
 export interface ComposeSaveSnapshot {
@@ -219,6 +220,10 @@ export function expandSnippet(value: string, snippets: Snippet[]): string {
   const snippet = snippets.find((item) => item.name === match[2]);
   if (!snippet) return value;
   return `${value.slice(0, match.index)}${match[1] ?? ""}${snippet.body}`;
+}
+
+export function asSentence(text: string): string {
+  return /[.!?]$/.test(text.trimEnd()) ? text.trimEnd() : `${text.trimEnd()}.`;
 }
 
 export function errorMessage(error: unknown): string {

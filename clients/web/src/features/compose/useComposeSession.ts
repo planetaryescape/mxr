@@ -707,6 +707,7 @@ export function useComposeSession(
     accountAddresses,
     canServerSave,
     busy,
+    sendLocked: send.sendLocked,
     uploading: attachments.uploading,
     sending: send.sendPending || autosave.saving,
     discarding: discardSession.isPending,

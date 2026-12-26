@@ -19,6 +19,7 @@ import { useLanding } from "@/state/landingStore";
 const CLEAR_SYNC_PROGRESS_DELAY_MS = 1_000;
 const SHELL_EVENT_SPREAD_MS = 250;
 const AFTER_FIRST_READS_MS = 1_000;
+const sendsInDoubt = new Set<unknown>();
 const pendingShellInvalidation = new WeakMap<QueryClient, ReturnType<typeof setTimeout>>();
 
 function invalidateShellSoon(qc: QueryClient): void {
@@ -61,9 +62,10 @@ export function useDaemonEventInvalidation(): void {
           void qc.invalidateQueries({ queryKey: ["drafts"] });
           const id = `send-recovery:${event.operation_id}`;
           if (event.type === "OperationCompleted") {
-            toast.success("Message sent", { id });
+            if (sendsInDoubt.delete(event.operation_id)) toast.success("Message sent", { id });
             void invalidateMailQueries(qc);
           } else if (event.type === "OperationFailed") {
+            sendsInDoubt.add(event.operation_id);
             toast.error("A message may not have been sent", {
               id,
               description:
@@ -72,6 +74,7 @@ export function useDaemonEventInvalidation(): void {
                   : "Check it in Drafts before you send it again.",
             });
           } else if (event.type === "OperationProgress" && typeof event.message === "string") {
+            sendsInDoubt.add(event.operation_id);
             toast.info("Waiting for the mail provider", { id, description: event.message });
           }
           return;

@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
   cancelAutoReminder: vi.fn<(sentMessageId: string) => Promise<unknown>>(),
   cancelScheduledSend: vi.fn<(draftId: string) => Promise<unknown>>(),
   holdSend: vi.fn<(input: unknown) => Promise<unknown>>(),
+  isSendHeld: vi.fn<(draftId: string) => Promise<boolean>>(),
   releaseHeldSend: vi.fn<(draftId: string) => Promise<unknown>>(),
   checkComposeSafety:
     vi.fn<(draftPath: string, accountId: string) => Promise<{ report: DraftSafetyReport }>>(),
@@ -211,6 +212,7 @@ beforeEach(() => {
   observeWorkspace(originalBinding());
   rawApi.fetch.mockResolvedValue({ snippets: [] });
   api.holdSend.mockResolvedValue({});
+  api.isSendHeld.mockResolvedValue(true);
   api.releaseHeldSend.mockResolvedValue({});
   api.fetchContactsAutocomplete.mockResolvedValue([]);
   api.suggestComposeCollaborators.mockResolvedValue({ suggestions: [] });
@@ -302,6 +304,53 @@ describe("ComposeHost send safety", () => {
     await waitFor(() => expect(api.sendComposeSession).toHaveBeenCalledTimes(1));
   });
 
+  test("a key pressed while the send is checked does not change the letter", async () => {
+    let checked!: () => void;
+    api.checkComposeSafety.mockReturnValue(
+      new Promise((resolve) => {
+        checked = () => resolve({ report: cleanReport });
+      }),
+    );
+    renderHost();
+    openNewMessage();
+    const subject = await screen.findByLabelText("Subject");
+    expect(fireEvent.keyDown(subject, { key: "e" })).toBe(true);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(api.checkComposeSafety).toHaveBeenCalled());
+    expect(fireEvent.keyDown(subject, { key: "e" })).toBe(false);
+    expect(fireEvent.keyDown(subject, { key: "Backspace" })).toBe(false);
+    expect(fireEvent.paste(subject)).toBe(false);
+    expect(fireEvent.keyDown(subject, { key: "Tab" })).toBe(true);
+
+    await act(async () => checked());
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
+    await waitFor(() => expect(toasts.info).toHaveBeenCalledWith("Send cancelled"));
+  });
+
+  test("the daemon keeps its hold until the send claims it, and lets go when the send fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.sendComposeSession.mockRejectedValue(new Error("The provider said no"));
+    renderHost();
+    openNewMessage();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() => expect(api.releaseHeldSend).toHaveBeenCalledOnce());
+    expect(api.sendComposeSession.mock.invocationCallOrder[0]).toBeLessThan(
+      api.releaseHeldSend.mock.invocationCallOrder[0]!,
+    );
+    await waitFor(() =>
+      expect(toasts.error).toHaveBeenCalledWith("Check if this was sent", {
+        description:
+          "The provider said no. Look under Messages to check in Drafts before you send it again.",
+      }),
+    );
+  });
+
   test("the composer closes while the send waits, and undo brings the message back to send again", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.updateComposeSession.mockResolvedValue(session());
@@ -359,6 +408,7 @@ describe("ComposeHost send safety", () => {
     ["went down", new DaemonUnavailableError(), "warning"],
   ] as const)("a send the daemon holds is left to it when it %s", async (_when, error, tone) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.isSendHeld.mockResolvedValue(false);
     api.releaseHeldSend.mockRejectedValue(error);
     renderHost();
     openNewMessage();
@@ -403,6 +453,7 @@ describe("ComposeHost send safety", () => {
 
   test("a send stopped outside the composer is neither sent nor called sent", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.isSendHeld.mockResolvedValue(false);
     api.releaseHeldSend.mockRejectedValue(new BridgeRequestError(404, "no send waiting"));
     renderHost();
     openNewMessage();
@@ -791,6 +842,37 @@ describe("ComposeHost never loses typing on the way out", () => {
     vi.unstubAllGlobals();
     expect(api.updateComposeSession.mock.calls[0]?.[0]).toMatchObject({ body: "Half an answer" });
     expect(toasts.success).toHaveBeenCalledWith("Saved as draft");
+  });
+
+  test("in Focus, Escape leaves the letter and keeps it open", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply", bodyMarkdown: "" }));
+    const slot = document.createElement("div");
+    slot.id = "inline-composer-slot";
+    slot.scrollIntoView = () => undefined;
+    document.body.append(slot);
+    renderHost();
+    act(() => {
+      useComposeUi
+        .getState()
+        .openCompose(
+          { key: "compose:reply:m1", title: "Reply", kind: "reply", staysOnEscape: true },
+          "inline",
+        );
+    });
+    const body = await screen.findByRole("textbox", { name: "Message body" });
+    act(() => body.focus());
+    fireEvent.keyDown(body, { key: "Escape" });
+    expect(body).not.toHaveFocus();
+    expect(body).toBeInTheDocument();
+    slot.remove();
+    vi.unstubAllGlobals();
   });
 
   test("a failed save on close keeps the composer open with the text", async () => {

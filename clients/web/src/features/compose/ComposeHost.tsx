@@ -1,7 +1,13 @@
 import { Tip } from "@/components/Tip";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Maximize2, Minimize2, PictureInPicture2, X } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type SyntheticEvent,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { PageError } from "@/components/PageParts";
@@ -18,6 +24,7 @@ import { useTypedWhileOpening } from "./typedWhileOpening";
 import { useComposeSession, type ComposeController, type ComposeIntent } from "./useComposeSession";
 
 const SETTLE_MS = 1500;
+const EDITING_KEYS: ReadonlySet<string> = new Set(["Enter", "Backspace", "Delete"]);
 
 export function ComposeHost() {
   const intent = useComposeUi((s) => s.intent);
@@ -157,13 +164,26 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     <ComposeEditorPanel controller={controller} inline={inThread} />
   ) : null;
 
-  function closeInline(event: KeyboardEvent<HTMLDivElement>) {
+  function closeInline(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.nativeEvent.isComposing || !(event.target instanceof Node)) return;
     if (!event.currentTarget.contains(event.target)) return;
     event.stopPropagation();
     if (event.defaultPrevented || escapeStaysInside(event.target, controller)) return;
     event.preventDefault();
+    if (intent.staysOnEscape) {
+      if (event.target instanceof HTMLElement) event.target.blur();
+      focusPaneIfNothingHasIt();
+      return;
+    }
     void controller.requestClose().then(focusPaneIfNothingHasIt);
+  }
+
+  function keepOutWhileSending(event: SyntheticEvent<HTMLDivElement>) {
+    if (!controller.sendLocked || !(event.target instanceof Node)) return;
+    if (!event.currentTarget.contains(event.target)) return;
+    if (event.nativeEvent instanceof KeyboardEvent && !changesText(event.nativeEvent)) return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   const chrome = (
@@ -175,6 +195,8 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
           ? "rounded-xl bg-background sm:min-h-[320px]"
           : "h-full bg-ink-overlay shadow-2xl sm:rounded-2xl",
       )}
+      onKeyDownCapture={keepOutWhileSending}
+      onPasteCapture={keepOutWhileSending}
       onKeyDown={(event) => {
         if (isComposeActionChord(event, "compose.fullscreen")) {
           event.preventDefault();
@@ -279,6 +301,10 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
+}
+
+function changesText(event: KeyboardEvent): boolean {
+  return event.key.length === 1 || EDITING_KEYS.has(event.key);
 }
 
 function escapeStaysInside(origin: EventTarget | null, controller: ComposeController): boolean {

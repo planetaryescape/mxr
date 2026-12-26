@@ -4,11 +4,13 @@ import { toast } from "sonner";
 import { prepareReviewedSend, retainSendReference } from "@/features/drafts/sendOutcomes";
 import { VERB_FEEDBACK } from "@/features/mail-actions/verbFeedback";
 import type { WorkspaceBinding } from "@/lib/workspaceOwner";
+import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useUndo } from "@/state/undoStore";
 
 import { releaseHeldSend, rememberComposeBinding, sendComposeSession } from "../api";
 import { showSendCountdown } from "../SendCountdown";
-import { errorMessage } from "./composeDraft";
+import { asSentence, errorMessage } from "./composeDraft";
+import { stillHeld } from "./heldSend";
 
 const KEY = "mxr.pendingSend.";
 const LATE_MS = 20_000;
@@ -189,11 +191,14 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     void queryClient.invalidateQueries({ queryKey: ["drafts"] });
     void queryClient.invalidateQueries({ queryKey: ["scheduled-sends"] });
   };
-  const takeBack = async () => {
+  const stopCounting = () => {
     window.clearTimeout(timer);
     countdown.close();
     forgetPendingSend(send.draftId);
     useUndo.getState().dropPendingSend(cancel);
+  };
+  const takeBack = async () => {
+    stopCounting();
     await releaseHeldSend(send.draftId, send.binding);
   };
   const cancel = () => {
@@ -208,9 +213,8 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     );
   };
   const finish = async () => {
-    try {
-      await takeBack();
-    } catch {
+    stopCounting();
+    if (!(await stillHeld(send.draftId, send.binding))) {
       refreshDrafts();
       return;
     }
@@ -235,8 +239,9 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
         });
       else if (!countdown.tellBesideOthers("sent")) toast.success(VERB_FEEDBACK.send.pastTense);
     } catch (error) {
+      await releaseHeldSend(send.draftId, send.binding).catch(() => undefined);
       toast.error("Check if this was sent", {
-        description: `${errorMessage(error)} Look in Drafts before you send it again.`,
+        description: `${asSentence(errorMessage(error))} Look in Drafts before you send it again.`,
       });
     }
     refreshDrafts();
@@ -246,8 +251,10 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     seconds,
     summary: send.summary,
     label: send.label,
+    deadline: send.deadline,
     onUndo: cancel,
   });
   const timer = window.setTimeout(() => void finish(), seconds * 1000);
-  useUndo.getState().addPendingSend(cancel);
+  const askedAt = send.deadline - useUiPrefs.getState().undoSendSeconds * 1000;
+  useUndo.getState().addPendingSend(cancel, askedAt);
 }

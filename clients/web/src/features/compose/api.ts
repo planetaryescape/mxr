@@ -275,6 +275,13 @@ export function holdSend(input: {
   });
 }
 
+export async function isSendHeld(draftId: string, binding?: WorkspaceBinding): Promise<boolean> {
+  const response = await mxr().get("/api/v1/mail/scheduled-sends", {
+    workspace: binding && ownerOf(binding),
+  });
+  return (response.sends ?? []).some((send) => send.draft_id === draftId);
+}
+
 export function releaseHeldSend(draftId: string, binding?: WorkspaceBinding): Promise<unknown> {
   return mxr().del("/api/v1/mail/scheduled-sends/{draft_id}", {
     params: { path: { draft_id: draftId }, query: { undo_window: true } },

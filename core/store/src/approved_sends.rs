@@ -81,7 +81,7 @@ impl super::Store {
         message_id: &str,
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.writer().begin().await?;
-        let changed = sqlx::query("UPDATE drafts SET status='sending', status_updated_at=unixepoch(), last_heartbeat_at=unixepoch() WHERE id=? AND account_id=? AND revision=? AND status='draft' AND NOT EXISTS (SELECT 1 FROM restored_draft_holds WHERE draft_id=drafts.id) AND NOT EXISTS (SELECT 1 FROM draft_send_outcomes WHERE draft_id=drafts.id AND state IN ('unknown','accepted')) AND EXISTS (SELECT 1 FROM archive_workspace WHERE workspace_id=? AND recovery_generation=?)")
+        let changed = sqlx::query("UPDATE drafts SET status='sending', send_at=NULL, status_updated_at=unixepoch(), last_heartbeat_at=unixepoch() WHERE id=? AND account_id=? AND revision=? AND status='draft' AND NOT EXISTS (SELECT 1 FROM restored_draft_holds WHERE draft_id=drafts.id) AND NOT EXISTS (SELECT 1 FROM draft_send_outcomes WHERE draft_id=drafts.id AND state IN ('unknown','accepted')) AND EXISTS (SELECT 1 FROM archive_workspace WHERE workspace_id=? AND recovery_generation=?)")
             .bind(approval.draft.id.as_str()).bind(approval.draft.account_id.as_str()).bind(approval.stored_revision).bind(&approval.workspace_id).bind(&approval.recovery_generation).execute(&mut *tx).await?.rows_affected();
         if changed == 0 {
             return Ok(false);

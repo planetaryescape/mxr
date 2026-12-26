@@ -227,6 +227,19 @@ describe("useDaemonEventInvalidation", () => {
     );
   });
 
+  test("a send that went out at once is told by the page that sent it, not by every tab", () => {
+    const { emit, invalidatedKeys } = setup();
+    emit({
+      operation_id: "straight:1",
+      operation: "send_recovery",
+      account_id: "synthetic",
+      type: "OperationCompleted",
+      message: "Provider accepted",
+    });
+    expect(toastMock.success).not.toHaveBeenCalled();
+    expect(invalidatedKeys()).toContain(JSON.stringify(["mailbox"]));
+  });
+
   test("a sync burst across accounts refetches mail once", () => {
     vi.useFakeTimers();
     try {

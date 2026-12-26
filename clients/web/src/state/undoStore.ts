@@ -21,7 +21,7 @@ export interface UndoState {
   retireUndo: (run: UndoRun) => void;
   setLastMutationId: (id: string) => void;
   setLastUndo: (undo: UndoRun | null) => void;
-  addPendingSend: (cancel: () => void) => void;
+  addPendingSend: (cancel: () => void, askedAt?: number) => void;
   dropPendingSend: (cancel: () => void) => void;
   clear: () => void;
 }
@@ -43,8 +43,12 @@ export const useUndo = create<UndoState>((set, get) => ({
   setLastMutationId: (id) => set({ lastMutationId: id }),
   setLastUndo: (lastUndo) =>
     set({ lastUndo, lastUndoAt: lastUndo ? Date.now() : get().lastUndoAt }),
-  addPendingSend: (cancel) =>
-    set({ pendingSends: [...get().pendingSends, { cancel, at: Date.now() }] }),
+  addPendingSend: (cancel, askedAt = Date.now()) =>
+    set({
+      pendingSends: [...get().pendingSends, { cancel, at: askedAt }].toSorted(
+        (a, b) => a.at - b.at,
+      ),
+    }),
   dropPendingSend: (cancel) =>
     set({ pendingSends: get().pendingSends.filter((send) => send.cancel !== cancel) }),
   clear: () => set({ lastMutationId: null, lastUndo: null }),

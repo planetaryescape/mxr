@@ -2,13 +2,14 @@ import { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { BridgeRequestError } from "@/api/client";
 import { runLatestUndo, useUndo } from "@/state/undoStore";
 import { useWaitingSends } from "@/state/waitingSendsStore";
-import { releaseHeldSend, sendComposeSession } from "../api";
+import { isSendHeld, releaseHeldSend, sendComposeSession } from "../api";
 import { forgetPendingSend, rememberPendingSend, resumeSend, takeOverSends } from "./resumeSend";
 
 vi.mock("../api", () => ({
+  holdSend: vi.fn<typeof import("../api").holdSend>(),
+  isSendHeld: vi.fn<typeof import("../api").isSendHeld>(),
   releaseHeldSend: vi.fn<typeof import("../api").releaseHeldSend>(),
   rememberComposeBinding: vi.fn<typeof import("../api").rememberComposeBinding>(),
   sendComposeSession: vi.fn<typeof import("../api").sendComposeSession>(),
@@ -56,6 +57,7 @@ beforeEach(() => {
   useUndo.setState({ pendingSends: [] });
   useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
   vi.clearAllMocks();
+  vi.mocked(isSendHeld).mockResolvedValue(true);
   vi.mocked(releaseHeldSend).mockResolvedValue({});
   vi.mocked(sendComposeSession).mockResolvedValue({ state: "accepted" } as Awaited<
     ReturnType<typeof sendComposeSession>
@@ -83,7 +85,7 @@ describe("a send that was waiting when the page reloaded", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(sendComposeSession).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(releaseHeldSend).toHaveBeenCalledOnce();
+    expect(releaseHeldSend).not.toHaveBeenCalled();
     expect(sendComposeSession).toHaveBeenCalledWith(
       "/tmp/draft.md",
       "account",
@@ -94,8 +96,8 @@ describe("a send that was waiting when the page reloaded", () => {
   });
 
   test("two of them keep their own countdowns, and undo takes them back newest first", async () => {
-    sendIn(6_000);
     sendIn(9_000, "second");
+    sendIn(6_000);
     reload();
     const waiting = () => useWaitingSends.getState().waiting.map((send) => send.seconds);
     expect(waiting()).toEqual([6, 9]);
@@ -127,7 +129,7 @@ describe("a send that was waiting when the page reloaded", () => {
   });
 
   test("is left alone when the engine no longer holds it", async () => {
-    vi.mocked(releaseHeldSend).mockRejectedValue(new BridgeRequestError(404, "not scheduled"));
+    vi.mocked(isSendHeld).mockResolvedValue(false);
     sendIn(1_000);
     reload();
     await vi.advanceTimersByTimeAsync(1_000);

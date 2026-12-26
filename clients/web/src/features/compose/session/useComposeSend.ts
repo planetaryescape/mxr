@@ -29,6 +29,7 @@ import { showSendCountdown, type SendCountdown } from "../SendCountdown";
 import { acceptedDraftRevision } from "./acceptedDraftRevision";
 import { forgetActiveDraft } from "./activeDrafts";
 import {
+  asSentence,
   composeQueueKey,
   draftFingerprint,
   errorMessage,
@@ -38,7 +39,7 @@ import {
   type ComposeIntent,
 } from "./composeDraft";
 import { SentElsewhereError } from "./goneDraft";
-import { holdInDaemon, type Released } from "./heldSend";
+import { holdInDaemon, type HeldSend, type Released } from "./heldSend";
 import { forgetPendingSend, rememberPendingSend } from "./resumeSend";
 import { emitSendEvent } from "./sendEvents";
 
@@ -438,6 +439,7 @@ export function useComposeSend({
       }
     };
     let tellBesideOthers: SendCountdown["tellBesideOthers"] | undefined;
+    let held: HeldSend | null = null;
     const fire = async () => {
       let reviewedReference;
       try {
@@ -445,6 +447,7 @@ export function useComposeSend({
         reviewedReference = await prepareReviewedSend(sendReference);
         retainSendReference(reviewedReference);
       } catch (error) {
+        await held?.release();
         setPendingSends((count) => Math.max(0, count - 1));
         releaseSendLock();
         emitSendEvent({ kind: "failed", ...sendEvent });
@@ -467,10 +470,11 @@ export function useComposeSend({
                 description: errorMessage(error),
               }),
             ),
-          (err: Error) => {
+          async (error: unknown) => {
+            await held?.release();
             emitSendEvent({ kind: "failed", ...sendEvent });
-            toast.error("Send outcome needs checking", {
-              description: `${err.message} Look under Messages to check in Drafts before you send it again.`,
+            toast.error("Check if this was sent", {
+              description: `${asSentence(errorMessage(error))} Look under Messages to check in Drafts before you send it again.`,
             });
           },
         )
@@ -490,7 +494,7 @@ export function useComposeSend({
       return;
     }
 
-    const held = overrideToken
+    held = overrideToken
       ? null
       : holdInDaemon({
           draftId: current.draftId,
@@ -578,11 +582,14 @@ export function useComposeSend({
     };
     const sendNow = async () => {
       forgetPendingSend(sendReference.draftId);
-      const released = (await held?.release()) ?? "here";
+      const released = (await held?.claim()) ?? "here";
       window.removeEventListener("pagehide", forgetOnLeave);
       if (released === "here") {
-        if (refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) keepHere();
-        else await fire();
+        if (!refuseWhileDaemonDown("send", KEPT_WHILE_DOWN)) await fire();
+        else {
+          await held?.release();
+          keepHere();
+        }
         return;
       }
       if (released === "unsure") {

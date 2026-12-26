@@ -415,3 +415,72 @@ async fn send_outcomes_safe_retry_requires_explicit_non_acceptance_and_a_new_rev
         SendOutcomeState::NotAccepted
     );
 }
+
+async fn hold_for_undo(state: &Arc<AppState>, draft: &Draft) {
+    let response = call(
+        state,
+        Request::ScheduleSend {
+            managed_attachments_reviewed: true,
+            expected_revision: draft.revision,
+            draft_id: draft.id.clone(),
+            send_at: chrono::Utc::now(),
+            undo_window: true,
+        },
+    )
+    .await;
+    assert!(
+        matches!(
+            response,
+            Response::Ok {
+                data: ResponseData::Ack
+            }
+        ),
+        "{response:?}"
+    );
+}
+
+async fn send_long_after_the_hold(state: &Arc<AppState>) -> u32 {
+    crate::loops::process_due_scheduled_sends(
+        state,
+        chrono::Utc::now() + chrono::Duration::hours(1),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_send_takes_over_the_undo_hold_so_the_hold_never_sends_it_again() {
+    let (state, fake, draft) = fixture().await;
+    hold_for_undo(&state, &draft).await;
+    let identity = SendIdentity {
+        operation_id: "page-send".into(),
+        expected_revision: 1,
+    };
+    call(&state, send(&draft, identity.clone())).await;
+    assert_eq!(
+        outcome(&state, &draft, &identity).await.state,
+        SendOutcomeState::Accepted
+    );
+    assert_eq!(send_long_after_the_hold(&state).await, 0);
+    assert_eq!(fake.sent_drafts().len(), 1);
+}
+
+#[tokio::test]
+async fn a_refused_send_does_not_leave_a_hold_that_tries_again_unasked() {
+    let (state, _, draft) = fixture_with_sender(Some(Arc::new(RejectedSender))).await;
+    hold_for_undo(&state, &draft).await;
+    let identity = SendIdentity {
+        operation_id: "page-send".into(),
+        expected_revision: 1,
+    };
+    call(&state, send(&draft, identity)).await;
+    assert_eq!(
+        state.store.get_draft_status(&draft.id).await.unwrap(),
+        Some(mxr_core::DraftStatus::Draft)
+    );
+    assert_eq!(
+        state.store.get_scheduled_send(&draft.id).await.unwrap(),
+        None
+    );
+    assert_eq!(send_long_after_the_hold(&state).await, 0);
+}

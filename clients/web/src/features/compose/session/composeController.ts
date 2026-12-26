@@ -39,6 +39,7 @@ export interface ComposeController extends DraftAssistController {
   accountAddresses: string[];
   canServerSave: boolean;
   busy: boolean;
+  sendLocked: boolean;
   uploading: number;
   sending: boolean;
   discarding: boolean;

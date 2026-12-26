@@ -4974,6 +4974,7 @@ dependencies = [
  "data-url",
  "dirs 7.0.0",
  "futures",
+ "gethostname",
  "hickory-resolver",
  "htmlescape",
  "image",

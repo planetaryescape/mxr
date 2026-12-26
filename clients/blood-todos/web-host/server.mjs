@@ -72,8 +72,7 @@ const cleanMxrStderr = (raw) => {
 
 const FIX_COMMAND_ARGS = {
   'mxr status': ['status'],
-  'mxr daemon start': ['daemon', 'start'],
-  'mxr daemon restart': ['daemon', 'restart'],
+  'mxr restart': ['restart'],
   'mxr doctor': ['doctor'],
   'mxr todos --format json': ['todos', '--format', 'json'],
   'mxr now --format json': ['now', '--format', 'json'],
@@ -88,7 +87,7 @@ const runFixCommand = (command) => new Promise((resolve) => {
   execFile(
     mxrBin,
     args,
-    { timeout: 15_000, maxBuffer: 256 * 1024 },
+    { timeout: command === 'mxr restart' ? 330_000 : 15_000, maxBuffer: 256 * 1024 },
     (err, stdout, stderr) => {
       const outTxt = String(stdout || '').trim()
       const errTxt = cleanMxrStderr(stderr || '')
@@ -197,11 +196,14 @@ const diagnoseLoadFailure = async (commandLabel, rawErr) => {
       }
     }
     if (probe.restartRequired) {
+      const isLocal = probe.targetKind === 'unix'
       return {
         eyebrow: 'RESTART REQUIRED',
         cause: `Connected to ${target} (${ver || health}), which needs a daemon restart.`,
-        next_step: 'Restart the mxr daemon, then press R.',
-        fix_command: 'mxr daemon restart',
+        next_step: isLocal
+          ? 'Restart the mxr daemon, then press R.'
+          : 'Restart mxr on its own computer, then press R.',
+        fix_command: isLocal ? 'mxr restart' : 'mxr status',
         technical,
       }
     }
@@ -242,7 +244,7 @@ const diagnoseLoadFailure = async (commandLabel, rawErr) => {
       eyebrow: 'MXR DAEMON STOPPED',
       cause: 'No local mxr daemon is listening on this machine.',
       next_step: 'Start the local mxr daemon, then press R to retry.',
-      fix_command: 'mxr daemon start',
+      fix_command: 'mxr restart',
       technical,
     }
   }

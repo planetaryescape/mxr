@@ -2,6 +2,18 @@ use clap::Subcommand;
 use std::path::PathBuf;
 
 #[derive(Subcommand)]
+pub enum AppsAction {
+    /// Install one app, or open its store page when only the store can install it
+    Install { app: CompanionAppArg },
+}
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+pub enum CompanionAppArg {
+    EmailTodos,
+    Raycast,
+}
+
+#[derive(Subcommand)]
 #[expect(
     clippy::large_enum_variant,
     reason = "clap keeps subcommand argument fields inline to preserve the CLI parser shape"

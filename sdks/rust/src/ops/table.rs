@@ -408,6 +408,17 @@ operations! {
         types::Reply::AccountDiscovery { discovery } => discovery,
     }
 
+    ListCompanionApps {
+    } -> Vec<types::CompanionAppData> {
+        types::Reply::CompanionApps { apps, .. } => apps,
+    }
+
+    InstallCompanionApp {
+        required { app: types::CompanionAppIdData }
+    } -> Vec<types::CompanionAppData> {
+        types::Reply::CompanionApps { apps, .. } => apps,
+    }
+
     DisableAccountConfig {
         required { key: String [into] }
     } -> types::AccountOperationResult {

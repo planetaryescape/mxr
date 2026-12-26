@@ -1785,6 +1785,16 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 
 **Trade-offs accepted**: A routine "new sign-in" notice no longer interrupts, even when the sign-in is not yours. It stays in Notices. The prompt was tuned on one mailbox, so another can score differently. `eval_judge_on_exported_mail` in `importance_watch.rs` repeats the measurement on exported mail.
 
+## D205: Setup offers other mxr apps once, and installs only what you choose
+
+**Chosen**: After an account connects, the First sync page lists the other mxr apps that this computer can run. Nothing is selected. Each app has one line, its state and one button. **Settings → Apps** and `mxr apps` show the same list. The daemon decides what fits the computer, so each client shows the same answer. It installs Email To-Dos with the published install script from the release tag it was built from. For Raycast it gives the store page, because only Raycast can install an extension. A paired device cannot list or install apps. A browser that holds the bridge token can be on another computer, for example through an SSH tunnel, and mxr cannot detect that. So each list names the computer that gets the app.
+
+**Considered**: A separate setup step that you must answer or skip. Selecting the common apps for you. Listing every client with a link. Building an installer into the Mac app. Offering the command-line tool to people who have the Mac app.
+
+**Why**: A list on the last page needs no answer, so it is not a tour (D118). A list that includes apps with no build for the computer sends people to a dead end. The iPhone app is not on the App Store, and Email To-Dos has no build for Intel Macs, so neither is shown there. The Mac app already contains mxr, and a second copy makes the two restart each other's daemon ([issue](../issues/two-mxr-copies-restart-each-other.md)), so the command-line tool is not offered.
+
+**Trade-offs accepted**: The TUI has no page for this, because a person in a terminal can run `mxr apps`. MCP has no tool for it, because an agent must not install software without the person. A failed install gives one general reason unless the installer could not be downloaded; the daemon log has the details.
+
 ## D211: Select all is always visible above a list
 
 **Chosen**: Every list you can select in has a bar with **Select all** and its key, before anything is selected. It loads the rest of the list first, up to 1,000 conversations, and Esc stops it. The label says what "all" covers: **Select all results** in search and **Select all shown** in a filtered list. After 1,000, the button becomes **Select the next 1,000**, so mail that stays in the results is not taken twice. If you clear a selection without an action, it starts again from the top. A search result in conversation view covers the whole conversation, with your replies. It leaves out mail in Trash or Spam unless a match is there, and it leaves out drafts unless only drafts matched. The count beside a result is the number of messages an action covers. Mail that leaves the list also leaves the selection. Archive, Mark as read, Read and archive and Trash have words. The other actions are in a menu.

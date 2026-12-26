@@ -2484,6 +2484,45 @@ async fn discover_account_settings(
     }
 }
 
+async fn companion_apps(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
+    companion_apps_response(&state, &headers, Request::ListCompanionApps).await
+}
+
+async fn install_companion_app(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(auth): Query<AuthQuery>,
+    Json(request): Json<InstallCompanionAppRequest>,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    ensure_authorized(&headers, auth.token.as_deref(), &state.config.auth_token)?;
+    let install = Request::InstallCompanionApp { app: request.app };
+    companion_apps_response(&state, &headers, install).await
+}
+
+async fn companion_apps_response(
+    state: &AppState,
+    headers: &HeaderMap,
+    request: Request,
+) -> Result<Json<serde_json::Value>, BridgeError> {
+    match ipc_request_with_id(
+        &state.config.socket_path,
+        bridge_request_id(headers),
+        request,
+    )
+    .await?
+    {
+        ResponseData::CompanionApps { computer, apps } => {
+            Ok(Json(json!({ "computer": computer, "apps": apps })))
+        }
+        _ => Err(BridgeError::UnexpectedResponse),
+    }
+}
+
 async fn upsert_account(
     State(state): State<AppState>,
     headers: HeaderMap,

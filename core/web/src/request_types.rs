@@ -309,6 +309,11 @@ pub(super) struct DiscoverAccountRequest {
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub(super) struct InstallCompanionAppRequest {
+    pub(super) app: mxr_protocol::CompanionAppIdData,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
 pub(super) struct StartAuthSessionRequest {
     pub(super) account: mxr_protocol::AccountConfigData,
     #[serde(default)]

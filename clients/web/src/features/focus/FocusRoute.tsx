@@ -307,6 +307,7 @@ function FocusKeys({
       key={command}
       type="button"
       disabled={disabled}
+      onMouseDown={(event) => event.preventDefault()}
       onClick={() => run(command)}
       className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
     >

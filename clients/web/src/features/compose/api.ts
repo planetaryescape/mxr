@@ -368,6 +368,9 @@ type ComposeAttachmentRequest =
   | ComposeAttachmentFinalizeRequest;
 type ComposeAttachmentOwnerResponse = components["schemas"]["ComposeAttachmentOwnerResponse"];
 type ComposeAttachmentChunkResponse = components["schemas"]["ComposeAttachmentChunkResponse"];
+
+const UPLOAD_ANSWER_MS = 120_000;
+
 export function uploadComposeAttachment(
   input: ComposeAttachmentBeginRequest,
 ): Promise<ComposeAttachmentOwnerResponse>;
@@ -401,6 +404,7 @@ export function uploadComposeAttachment(
             expected_revision: input.expectedRevision,
           };
   return mxr().post("/api/v1/mail/compose/session/attachment", {
+    timeoutMs: UPLOAD_ANSWER_MS,
     workspace: composeOwner(input.draftPath),
     body: { ...body, ...declaration },
   });

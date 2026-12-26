@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { mxr } from "@/api/client";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -109,7 +109,7 @@ export async function fetchArrivalModes(messageIds: readonly string[]): Promise<
 
 export function useArrivalModes(messageIds: readonly string[]) {
   const sorted = useMemo(() => [...new Set(messageIds)].toSorted(), [messageIds]);
-  return useQuery({
+  const { data } = useQuery({
     queryKey: [...ARRIVAL_MODES_KEY, sorted],
     queryFn: async () => {
       const items = await fetchArrivalModes(sorted);
@@ -119,6 +119,9 @@ export function useArrivalModes(messageIds: readonly string[]) {
     placeholderData: keepPreviousData,
     staleTime: 30_000,
   });
+  const [known, setKnown] = useState(data);
+  if (data && data !== known) setKnown(data);
+  return data ?? known;
 }
 
 export interface MoveRequest {

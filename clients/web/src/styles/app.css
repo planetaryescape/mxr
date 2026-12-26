@@ -762,6 +762,10 @@ svg.low-tide {
 }
 
 /* Undo on a confirmation: a quiet outlined button, not a filled block. */
+:root [data-sonner-toast][data-styled="true"] [data-close-button] {
+  width: 1.5rem;
+  height: 1.5rem;
+}
 :root [data-sonner-toast][data-styled="true"] [data-button] {
   background: transparent;
   color: var(--text-1);

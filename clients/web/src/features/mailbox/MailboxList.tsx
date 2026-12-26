@@ -301,6 +301,12 @@ export function MailboxList({
     getItemKey,
   });
   const virtualItems = virtualizer.getVirtualItems();
+  const focusedRowDrawn =
+    focusedRow !== undefined &&
+    virtualItems.some(({ index }) => {
+      const item = flat[index];
+      return item?.kind === "row" && rowKey(item.row) === rowKey(focusedRow);
+    });
 
   useEffect(() => {
     virtualizer.measure();
@@ -407,6 +413,15 @@ export function MailboxList({
     },
     [flatIndexById, virtualizer],
   );
+
+  const broughtIntoView = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (broughtIntoView.current === activeThreadId) return;
+    const open = rows.find((row) => row.thread_id === activeThreadId);
+    if (activeThreadId && !open) return;
+    broughtIntoView.current = activeThreadId;
+    scrollToRow(open);
+  }, [activeThreadId, rows, scrollToRow]);
 
   const showRow = (row: MessageRowView | undefined) => {
     if (!row) return;
@@ -722,7 +737,7 @@ export function MailboxList({
         role="listbox"
         aria-label={label}
         aria-multiselectable={!readOnly}
-        aria-activedescendant={focusedRow ? domId(focusedRow) : undefined}
+        aria-activedescendant={focusedRow && focusedRowDrawn ? domId(focusedRow) : undefined}
         tabIndex={0}
         className="@container/list min-h-0 flex-1 overflow-y-auto outline-none [touch-action:pan-y_pinch-zoom]"
         data-active-pane={listFocused ? "true" : undefined}

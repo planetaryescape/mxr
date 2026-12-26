@@ -73,7 +73,8 @@ export function ScheduledSends() {
               <>
                 <span className="inline-flex items-center gap-1">
                   <Clock className="size-3" aria-hidden="true" />
-                  {formatDayTime(send.send_at)} ({formatRelative(send.send_at)})
+                  {formatDayTime(send.send_at)}
+                  <span className="max-sm:hidden">({formatRelative(send.send_at)})</span>
                 </span>
                 {" · "}
                 {recipients(send)}

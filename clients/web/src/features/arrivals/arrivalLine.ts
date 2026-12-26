@@ -65,8 +65,7 @@ export function listTitle(
 ): string {
   const emails = total === 1 ? "1 email" : `${total} emails`;
   const where = bucket ? ` in ${bucketName(bucket)}` : "";
-  const when = since ? ` since ${clock(since)}` : "";
-  return `${emails}${where}${when}`;
+  return since ? `${emails}${where} reached mxr since ${clock(since)}` : `${emails}${where}`;
 }
 
 function clock(iso: string): string {

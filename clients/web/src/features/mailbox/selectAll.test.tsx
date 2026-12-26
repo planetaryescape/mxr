@@ -13,15 +13,30 @@ import { useMailDialogs } from "@/features/mail-actions/mailDialogStore";
 import { useSelection } from "@/state/selectionStore";
 import { useUndo } from "@/state/undoStore";
 
-vi.mock("@tanstack/react-virtual", () => ({
-  useVirtualizer: () => ({
-    getVirtualItems: () => [],
-    getTotalSize: () => 0,
-    measure: () => undefined,
-    measureElement: () => undefined,
-    scrollToIndex: () => undefined,
-  }),
-}));
+vi.mock("@tanstack/react-virtual", async () => {
+  const react = await import("react");
+  return {
+    useVirtualizer: ({ count }: { count: number }) => {
+      const [top, setTop] = react.useState(0);
+      const drawn = Math.max(0, Math.min(20, count - top));
+      return {
+        getVirtualItems: () =>
+          Array.from({ length: drawn }, (_, at) => ({
+            index: top + at,
+            key: top + at,
+            start: (top + at) * 44,
+            end: (top + at + 1) * 44,
+            size: 44,
+            lane: 0,
+          })),
+        getTotalSize: () => count * 44,
+        measure: () => undefined,
+        measureElement: () => undefined,
+        scrollToIndex: (index: number) => setTop(index),
+      };
+    },
+  };
+});
 
 const mutations = vi.hoisted(() => ({
   performMailAction: vi.fn<(action: string, ids: string[]) => Promise<{ ok: boolean }>>(),

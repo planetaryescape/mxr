@@ -25,7 +25,7 @@ test("says how fast you reply, not how often they write", () => {
   const facts = new Map(senderFacts(profile, now));
   expect(facts.get("Emails")).toBe("12 from them, 5 from you");
   expect(facts.get("You usually reply")).toBe("Within 12 hours");
-  expect(facts.get("Not answered yet")).toBe("1 conversation");
+  expect(facts.get("They wrote last")).toBe("1 conversation");
   expect(facts.get("Last from you")).toBe("Never");
 });
 

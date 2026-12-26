@@ -60,10 +60,7 @@ export function SettingsApps() {
     );
   }
   return (
-    <SettingGroup
-      label="More mxr apps"
-      description={<InstallsOn computer={data.computer} />}
-    >
+    <SettingGroup label="More mxr apps" description={<InstallsOn computer={data.computer} />}>
       <Apps apps={data.apps} />
     </SettingGroup>
   );
@@ -72,8 +69,8 @@ export function SettingsApps() {
 function InstallsOn({ computer }: { computer: string }) {
   return (
     <>
-      Install puts the app on <strong className="font-medium text-text-1">{computer}</strong>,
-      the computer that runs mxr.
+      Install puts the app on <strong className="font-medium text-text-1">{computer}</strong>, the
+      computer that runs mxr.
     </>
   );
 }

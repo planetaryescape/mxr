@@ -1,6 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { PageEmpty } from "@/components/PageParts";
 import { searchSyntaxRows } from "@/lib/searchSyntax";
+import { useConnectionStore } from "@/state/connectionStore";
 import type { SearchMode } from "./api";
 import { SectionHeading } from "@/components/SectionHeading";
 
@@ -85,7 +86,16 @@ export function NoResults({
   mode: SearchMode;
   onSearchByMeaning: () => void;
 }) {
+  const syncing = useConnectionStore((s) => s.syncProgress !== undefined);
   const hasOperators = /\w+:/.test(q);
+  if (syncing)
+    return (
+      <PageEmpty
+        framed
+        title="No matches yet"
+        body="mxr is still reading your mail. More can match when it finishes."
+      />
+    );
   return (
     <PageEmpty
       framed

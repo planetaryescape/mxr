@@ -392,8 +392,8 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
                   title={address.email}
                   meta={address.is_primary ? "Main address" : undefined}
                   actions={
-                    <>
-                      {!address.is_primary ? (
+                    address.is_primary ? undefined : (
+                      <>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -402,32 +402,32 @@ function AccountDetail({ keyParam }: { keyParam: string }) {
                         >
                           Make main
                         </Button>
-                      ) : null}
-                      <AlertDialog>
-                        <AlertDialogTrigger asChild>
-                          <Button variant="ghost" size="sm" disabled={removeAlias.isPending}>
-                            Remove
-                          </Button>
-                        </AlertDialogTrigger>
-                        <AlertDialogContent>
-                          <AlertDialogHeader>
-                            <AlertDialogTitle>Remove {address.email}?</AlertDialogTitle>
-                            <AlertDialogDescription>
-                              You can't send from this address until you add it again.
-                            </AlertDialogDescription>
-                          </AlertDialogHeader>
-                          <AlertDialogFooter>
-                            <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
-                            <AlertDialogAction
-                              variant="destructive"
-                              onClick={() => removeAlias.mutate(address.email)}
-                            >
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button variant="ghost" size="sm" disabled={removeAlias.isPending}>
                               Remove
-                            </AlertDialogAction>
-                          </AlertDialogFooter>
-                        </AlertDialogContent>
-                      </AlertDialog>
-                    </>
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>Remove {address.email}?</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                You can't send from this address until you add it again.
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel autoFocus>Cancel</AlertDialogCancel>
+                              <AlertDialogAction
+                                variant="destructive"
+                                onClick={() => removeAlias.mutate(address.email)}
+                              >
+                                Remove
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </>
+                    )
                   }
                 />
               ))}

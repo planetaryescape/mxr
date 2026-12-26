@@ -19,7 +19,7 @@ export function senderFacts(profile: SenderProfile, now = new Date()): Array<[st
     ],
   ];
   if (profile.open_thread_count > 0 && !profile.is_list_sender) {
-    facts.push(["Not answered yet", plural(profile.open_thread_count, "conversation")]);
+    facts.push(["They wrote last", plural(profile.open_thread_count, "conversation")]);
   }
   if (profile.cadence_days_p50 != null && profile.replied_count >= REPLIES_FOR_A_HABIT) {
     facts.push(["You usually reply", `Within ${replyTime(profile.cadence_days_p50)}`]);

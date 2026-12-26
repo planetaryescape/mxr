@@ -16,8 +16,11 @@ const WORD = /[\p{L}\p{N}]/u;
 const FOLLOWS_TEXT = /^(?:-|1\.) +\S/;
 const AS_WRITTEN: Mark = { type: "asWritten" };
 const ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/gi;
+const BRACKETED_ADDRESS = /^<https?:\/\/[^\s<>]+>$/i;
+const WEB_ADDRESS = /<https?:\/\/[^\s<>]+>|(?<![\p{L}\p{N}])(?:https?:\/\/|www\.)[^\s<]+/giu;
+const ADDRESS = new RegExp(`${WEB_ADDRESS.source}|[^\\s@]+@[^\\s@]+`, "giu");
 const INLINE_SIGNS =
-  /\\(?=[!-/:-@[-`{-~])|(?<=\S)\*|\*(?=\S)|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[\w/!?])|[[\]`~]|!$|&(?=#?[\da-z]+;)/giu;
+  /\\(?=[!-/:-@[-`{-~]|$)|(?<=\S)\*|\*(?=\S)|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[\w/!?])|[[\]`~]|!$|&(?=#?[\da-z]+;)/giu;
 
 export function letterDoc(source: string): JSONContent {
   const content = blocks(marked.lexer(source, LETTER_MARKDOWN));
@@ -101,6 +104,7 @@ function inline(tokens: readonly Token[], marks: readonly Mark[]): JSONContent[]
       if (token.raw.endsWith(")") && !token.title)
         return inline(token.tokens, [...marks, { type: "link", attrs: { href: token.href } }]);
     }
+    if (BRACKETED_ADDRESS.test(token.raw)) return lines(token.raw, marks);
     return lines(token.raw, [...marks, AS_WRITTEN]);
   });
 }
@@ -167,14 +171,32 @@ function writtenBlock(node: JSONContent): string {
 }
 
 function checked(nodes: readonly JSONContent[], type: string, opening: string): string {
-  const wanted = shown(nodes);
-  let source = "";
-  for (const guard of [asTyped, guardLineStarts, guardSigns]) {
-    source = opening + writtenInline(guard(nodes));
-    const [read, ...more] = blocks(marked.lexer(source, LETTER_MARKDOWN));
-    if (more.length === 0 && read?.type === type && shown(read.content ?? []) === wanted) break;
+  const sources: string[] = [];
+  for (const guard of [asTyped, guardLineStarts, guardSigns, guardMoreSigns]) {
+    const source = opening + writtenInline(guard(nodes));
+    if (readsAs(nodes, type, source)) return source;
+    sources.push(source);
   }
-  return source;
+  const words = withoutMarks(nodes);
+  return (
+    sources.find((source) => readsAs(words, type, source, withoutMarks)) ??
+    opening + writtenInline(guardMoreSigns(words))
+  );
+}
+
+function readsAs(
+  nodes: readonly JSONContent[],
+  type: string,
+  source: string,
+  compare = asTyped,
+): boolean {
+  const [read, ...more] = blocks(marked.lexer(`${source}\n`, LETTER_MARKDOWN));
+  if (more.length > 0 || read?.type !== type) return false;
+  return shown(compare(read.content ?? [])) === shown(nodes);
+}
+
+function withoutMarks(nodes: readonly JSONContent[]): readonly JSONContent[] {
+  return nodes.map(({ type, text }) => ({ type, text }));
 }
 
 function shown(nodes: readonly JSONContent[]): string {
@@ -187,7 +209,7 @@ function shown(nodes: readonly JSONContent[]): string {
       .map((mark) => `${mark.type} ${encoded(hrefOf(mark))}`)
       .toSorted()
       .join();
-    return text.replace(/[\p{L}\p{N}]+/gu, (word) => {
+    return text.replace(isLiteral(node) ? /\S+/g : /[\p{L}\p{N}]+/gu, (word) => {
       const change = marks === style ? "" : `{${marks}}`;
       style = marks;
       return change + word;
@@ -209,21 +231,38 @@ function guardLineStarts(nodes: readonly JSONContent[]): readonly JSONContent[] 
     const startsLine = index === 0 || nodes[index - 1]?.type === "hardBreak";
     if (!startsLine || !node.text || isLiteral(node)) return node;
     const text = node.text
-      .replace(/^(\s*)([#>+*\-=|])/, "$1\\$2")
-      .replace(/^(\s*\d+)([.)])/, "$1\\$2")
+      .replace(/^(\s*)([#>+*\-=|])/, (_, space: string, sign: string) => space + named(sign))
+      .replace(/^(\s*\d+)([.)])/, (_, number: string, sign: string) => number + named(sign))
       .replace(/^(?: {4,}| *\t)\s*/, (space) => "\u00a0".repeat(space.length));
     return { type: node.type, marks: node.marks, text };
   });
 }
 
 function guardSigns(nodes: readonly JSONContent[]): readonly JSONContent[] {
+  return guardAllBut(ADDRESS, nodes);
+}
+
+function guardMoreSigns(nodes: readonly JSONContent[]): readonly JSONContent[] {
+  return guardAllBut(WEB_ADDRESS, nodes);
+}
+
+function guardAllBut(address: RegExp, nodes: readonly JSONContent[]): readonly JSONContent[] {
   return guardLineStarts(
-    nodes.map((node) =>
-      node.text && !isLiteral(node)
-        ? { type: node.type, marks: node.marks, text: node.text.replace(INLINE_SIGNS, "\\$&") }
-        : node,
-    ),
+    nodes.map((node) => {
+      if (!node.text || isLiteral(node)) return node;
+      const kept = [...node.text.matchAll(address)].map(
+        ({ index, 0: found }) => [index, index + found.length] as const,
+      );
+      const text = node.text.replace(INLINE_SIGNS, (sign, at: number) =>
+        kept.some(([from, to]) => at >= from && at < to) ? sign : named(sign),
+      );
+      return { type: node.type, marks: node.marks, text };
+    }),
   );
+}
+
+function named(sign: string): string {
+  return `&#${sign.charCodeAt(0)};`;
 }
 
 function isLiteral(node: JSONContent): boolean {

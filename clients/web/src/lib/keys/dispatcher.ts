@@ -7,7 +7,7 @@ import { isMacPlatform, tokenFromEvent, type KeyToken } from "./chord";
 import { isCharacterKey } from "@/state/keymapStore";
 
 import { isComposingKey } from "./composition";
-import { keepEarlyKeys, mayRunLate, type EarlyKeys } from "./earlyKeys";
+import { keepEarlyKeys, mayRunLate, type EarlyKeys, type ListKey } from "./earlyKeys";
 import { focusActivePane } from "./focusPane";
 import { holdReply, type Erase, type OpeningEmail } from "./heldReply";
 
@@ -49,6 +49,8 @@ export const REPEATABLE_ACTION_IDS: ReadonlySet<string> = new Set([
   "reader.next-message",
   "reader.prev-message",
 ]);
+
+const OPENS = /^shell\.help$|^updates\.peek$|\.open(?:-email|-document)?$/;
 
 export interface DispatcherOptions {
   registry: ActionRegistry;
@@ -101,6 +103,8 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       })
     : null;
 
+  const stopHearing = opening?.onLetterLost(() => keeper?.lose());
+
   const leaveHeldReply = () => {
     if (heldReply?.isHolding()) heldReply.stop();
     else heldReply?.drop();
@@ -127,7 +131,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       options.onMoved?.(binding.action, binding.movedTo ?? binding.action.shortcut ?? null);
     } else {
       invokeAction(binding.action, ctx, "key");
-      if (opening?.startedNone(binding.action)) keeper?.lose();
+      if (opening?.startedNone(binding.action)) keeper?.lose(false);
     }
   };
 
@@ -136,6 +140,12 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     if (!binding) return false;
     fire(binding, ctx);
     return true;
+  };
+
+  const listKey = (token: KeyToken): ListKey | null => {
+    const id = registry.resolve(token, options.context().scopes)?.action.id;
+    if (id && REPEATABLE_ACTION_IDS.has(id)) return "moves";
+    return opening?.startsALetter(token) || (id && OPENS.test(id)) ? "opens" : null;
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -175,7 +185,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
       if (!EDITING_CHORDS.has(token) && !BROWSER_RESERVED.has(token)) keeper?.keep(event, token);
       return;
     }
-    if (keeper?.followsLostKey(event)) {
+    if (keeper?.followsLostKey(event, () => listKey(token))) {
       event.preventDefault();
       return;
     }
@@ -254,7 +264,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
     }
     if (opening?.startsALetter(token)) {
       event.preventDefault();
-      keeper?.lose();
+      keeper?.lose(false);
       opening.onNoEmail(token);
     }
   };
@@ -272,6 +282,7 @@ export function installKeyDispatcher(target: Window, options: DispatcherOptions)
   target.addEventListener("pointerdown", onPointerDown);
   target.addEventListener("blur", clear);
   return () => {
+    stopHearing?.();
     keeper?.drop();
     heldReply?.drop();
     target.removeEventListener("keydown", onKeyDown);

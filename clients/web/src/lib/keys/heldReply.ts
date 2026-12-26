@@ -17,6 +17,7 @@ export interface OpeningEmail {
   onStopped: (key: string) => void;
   onNoEmail: (key: string) => void;
   startedNone: (action: Action) => boolean;
+  onLetterLost: (heard: () => void) => () => void;
 }
 
 export type Erase = "word" | "line";

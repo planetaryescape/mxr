@@ -256,6 +256,7 @@ describe("a reply asked for while the next email opens", () => {
   let noEmail: string[];
   let reply: ReturnType<typeof runAction>;
   let archive: ReturnType<typeof runAction>;
+  let loseLetter: () => void;
 
   beforeEach(() => {
     uninstall();
@@ -283,6 +284,10 @@ describe("a reply asked for while the next email opens", () => {
         onStopped: (key) => stopped.push(key),
         onNoEmail: (key) => noEmail.push(key),
         startedNone: ({ id }) => id === "now.reply",
+        onLetterLost: (heard) => {
+          loseLetter = heard;
+          return () => undefined;
+        },
       },
     });
   });
@@ -307,6 +312,38 @@ describe("a reply asked for while the next email opens", () => {
     vi.advanceTimersByTime(1_100);
     type("e");
     expect(archive.run).toHaveBeenCalledOnce();
+  });
+
+  test("the list keys still work after a refused reply key, at any speed", () => {
+    const down = runAction("list.down", "j");
+    const open = runAction("list.open", "o");
+    registry.defineMany([down.action, open.action]);
+    arrival = "here";
+    type("fjjj");
+    expect(down.run).toHaveBeenCalledTimes(3);
+    type("o");
+    expect(open.run).toHaveBeenCalledOnce();
+    expect(archive.run).not.toHaveBeenCalled();
+  });
+
+  test("a sentence after a refused reply key opens nothing and changes no mail", () => {
+    const down = runAction("list.down", "j");
+    const open = runAction("list.open", "o");
+    registry.defineMany([down.action, open.action]);
+    type("fsee the good book");
+    expect(open.run).not.toHaveBeenCalled();
+    expect(archive.run).not.toHaveBeenCalled();
+    type("jj");
+    expect(down.run).toHaveBeenCalledOnce();
+  });
+
+  test("the rest of a sentence is dropped when the page gives up on a letter", () => {
+    const down = runAction("list.down", "j");
+    registry.define(down.action);
+    loseLetter();
+    type("jee");
+    expect(down.run).not.toHaveBeenCalled();
+    expect(archive.run).not.toHaveBeenCalled();
   });
 
   test("waits for the email, and the words after it go to the letter", () => {

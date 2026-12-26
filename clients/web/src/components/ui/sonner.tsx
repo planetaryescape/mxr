@@ -7,7 +7,7 @@ import { useLetterControls } from "@/state/letterControlsStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useWaitingSends } from "@/state/waitingSendsStore";
 
-import { cornerAvoiding, liftAbove, type ToastCorner } from "./toastPlacement";
+import { toastSpot, type Spot, type ToastCorner } from "./toastPlacement";
 
 export const TOAST_DURATION_MS = 5_000;
 export const UNDO_TOAST_DURATION_MS = 8_000;
@@ -54,10 +54,30 @@ function currentView() {
   };
 }
 
-interface ToastPlace {
-  corner: ToastCorner;
+interface ToastPlace extends Spot {
   left: number;
-  lift: number | null;
+}
+
+function whenThePageMoves(measure: () => void): () => void {
+  let frame = 0;
+  const soon = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(measure);
+  };
+  const main = document.getElementById("main");
+  const rows = new MutationObserver(soon);
+  if (main)
+    rows.observe(main, { subtree: true, childList: true, attributeFilter: ["data-lit", "style"] });
+  window.addEventListener("resize", measure);
+  main?.addEventListener("scroll", soon, true);
+  main?.addEventListener("animationend", soon);
+  return () => {
+    cancelAnimationFrame(frame);
+    rows.disconnect();
+    window.removeEventListener("resize", measure);
+    main?.removeEventListener("scroll", soon, true);
+    main?.removeEventListener("animationend", soon);
+  };
 }
 
 function useOneAtATime(preferred: ToastCorner): ToastPlace {
@@ -79,18 +99,27 @@ function useOneAtATime(preferred: ToastCorner): ToastPlace {
       );
       return () => clearTimeout(gone);
     }
-    const corner = cornerAvoiding(preferred, litRowBox(), currentView());
+    let spot: Spot | undefined;
     const measure = () => {
       const view = currentView();
-      const lift = liftAbove(corner, controls?.getBoundingClientRect() ?? null, view);
-      setPlace({ left: view.left, corner, lift });
+      const keepClear = {
+        row: litRowBox(),
+        controls: controls?.getBoundingClientRect() ?? null,
+      };
+      const next = toastSpot(preferred, keepClear, view, spot);
+      spot = next;
+      setPlace((old) =>
+        old.corner === next.corner && old.lift === next.lift && old.left === view.left
+          ? old
+          : { ...next, left: view.left },
+      );
     };
     measure();
-    window.addEventListener("resize", measure);
+    const stop = whenThePageMoves(measure);
     const moved = controls ? new ResizeObserver(measure) : null;
     if (controls) moved?.observe(controls);
     return () => {
-      window.removeEventListener("resize", measure);
+      stop();
       moved?.disconnect();
     };
   }, [newest, preferred, controls]);

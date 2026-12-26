@@ -100,6 +100,10 @@ export function useKeyDispatcher(): void {
             }),
           onNoEmail: (key) => sayNoLetter(letterFrom(key) ?? "single"),
           startedNone,
+          onLetterLost: (heard) =>
+            useComposeUi.subscribe((now, before) => {
+              if (now.lettersLost !== before.lettersLost) heard();
+            }),
         },
       }),
     [],

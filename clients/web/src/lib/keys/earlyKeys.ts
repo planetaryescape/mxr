@@ -19,6 +19,8 @@ const TYPING_KEYS: ReadonlySet<string> = new Set([
   "PageDown",
 ]);
 
+const LINE_KEYS: ReadonlySet<string> = new Set(["ArrowUp", "ArrowDown"]);
+
 const TEXT_CHORDS: ReadonlySet<string> = new Set(["a", "c", "v", "x", "z"]);
 
 function belongsToTyping({ key, metaKey, ctrlKey }: KeyboardEvent): boolean {
@@ -47,6 +49,8 @@ export function mayRunLate(action: Pick<Action, "id" | "group">): boolean {
   );
 }
 
+export type ListKey = "moves" | "opens";
+
 export interface EarlyKeys {
   ready: () => boolean;
   load: () => Promise<void>;
@@ -72,9 +76,9 @@ interface KeptKey {
 export interface EarlyKeyKeeper {
   keep: (event: KeyboardEvent, token: string) => void;
   drop: () => void;
-  lose: () => void;
+  lose: (typing?: boolean) => void;
   isReplaying: () => boolean;
-  followsLostKey: (event: KeyboardEvent) => boolean;
+  followsLostKey: (event: KeyboardEvent, listKey: () => ListKey | null) => boolean;
 }
 
 export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
@@ -83,23 +87,34 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
   let loading = false;
 
   let lostAt: number | null = null;
+  let words = false;
+  let lastKey = "";
 
   const drop = () => {
     kept = [];
     lostAt = null;
   };
 
-  const lose = () => {
+  const lose = (typing = true) => {
     kept = [];
     lostAt = Date.now();
+    words = typing;
+    lastKey = "";
   };
 
-  const followsLostKey = (event: KeyboardEvent) => {
+  const followsLostKey = (event: KeyboardEvent, listKey: () => ListKey | null) => {
     if (lostAt === null) return false;
     const typed = belongsToTyping(event);
     const sameBurst = Date.now() - lostAt < TYPING_PAUSE_MS;
     lostAt = sameBurst && (typed || event.metaKey || event.ctrlKey) ? Date.now() : null;
-    return typed && lostAt !== null;
+    if (lostAt === null) return false;
+    const again = event.key === lastKey;
+    lastKey = event.key;
+    if (!typed) return false;
+    const kind = listKey();
+    if (LINE_KEYS.has(event.key) || (kind && !words) || (kind === "moves" && again)) return false;
+    words = true;
+    return true;
   };
 
   const replay = () => {

@@ -7,9 +7,14 @@ interface Box {
   bottom: number;
 }
 
+export interface Spot {
+  corner: ToastCorner;
+  lift: number | null;
+}
+
 const TOAST_WIDTH = 356;
 const GUTTER = 16;
-const TOAST_HEIGHT = 72;
+const TALLEST_TOAST = 112;
 const LIFT_GAP = 12;
 
 interface Viewport {
@@ -20,39 +25,43 @@ interface Viewport {
   bottom: number;
 }
 
-function toastBox(corner: ToastCorner, view: Viewport): Box {
+function toastBox({ corner, lift }: Spot, view: Viewport): Box {
   const width = Math.min(TOAST_WIDTH, view.width - GUTTER * 2);
   const right = view.width - GUTTER;
   if (corner === "top-right") {
-    return { left: right - width, right, top: view.top, bottom: view.top + TOAST_HEIGHT };
+    return { left: right - width, right, top: view.top, bottom: view.top + TALLEST_TOAST };
   }
-  const bottom = view.height - view.bottom;
-  if (corner === "bottom-left") {
-    const left = view.left + GUTTER;
-    return { left, right: left + width, top: bottom - TOAST_HEIGHT, bottom };
-  }
-  return { left: right - width, right, top: bottom - TOAST_HEIGHT, bottom };
-}
-
-export function liftAbove(
-  corner: ToastCorner,
-  controls: Box | null,
-  view: Viewport,
-): number | null {
-  if (!controls || corner === "top-right" || !overlaps(toastBox(corner, view), controls))
-    return null;
-  return Math.round(view.height - controls.top + LIFT_GAP);
+  const bottom = view.height - (lift ?? view.bottom);
+  const left = corner === "bottom-left" ? view.left + GUTTER : right - width;
+  return { left, right: left + width, top: bottom - TALLEST_TOAST, bottom };
 }
 
 const overlaps = (a: Box, b: Box) =>
   a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
-export function cornerAvoiding(
+export function toastSpot(
   preferred: ToastCorner,
-  litRow: Box | null,
+  keepClear: { row: Box | null; controls: Box | null },
   view: Viewport,
-): ToastCorner {
-  if (!litRow || !overlaps(toastBox(preferred, view), litRow)) return preferred;
-  const other = preferred === "bottom-right" ? "top-right" : "bottom-right";
-  return overlaps(toastBox(other, view), litRow) ? preferred : other;
+  now?: Spot,
+): Spot {
+  const boxes = [keepClear.row, keepClear.controls].filter((box) => box !== null);
+  const isFree = (spot: Spot) => {
+    const box = toastBox(spot, view);
+    return box.top >= view.top && !boxes.some((other) => overlaps(box, other));
+  };
+  const above = boxes
+    .map((box) => Math.round(view.height - box.top + LIFT_GAP))
+    .filter((lift) => lift > view.bottom)
+    .toSorted((a, b) => a - b);
+  const lifts = [null, ...above];
+  const corners = [...new Set<ToastCorner>([preferred, "bottom-right"])];
+  const spots = [
+    ...(now ? [now] : []),
+    ...(keepClear.controls
+      ? corners.flatMap((corner) => lifts.map((lift): Spot => ({ corner, lift })))
+      : lifts.flatMap((lift) => corners.map((corner): Spot => ({ corner, lift })))),
+    { corner: "top-right", lift: null } satisfies Spot,
+  ];
+  return spots.find(isFree) ?? { corner: preferred, lift: null };
 }

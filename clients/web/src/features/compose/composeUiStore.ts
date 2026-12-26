@@ -16,6 +16,7 @@ export interface ComposeCommands {
 export interface ComposeUiState {
   intent: ComposeIntent | null;
   expected: (() => void) | null;
+  lettersLost: number;
   surface: ComposeSurface;
   commands: ComposeCommands | null;
   openCompose: (intent: ComposeIntent, surface?: ComposeSurface) => void;
@@ -25,12 +26,14 @@ export interface ComposeUiState {
   expectLetter: (cancel: () => void) => void;
   stopExpecting: () => void;
   cancelExpected: () => void;
+  loseExpected: () => void;
   setCommands: (commands: ComposeCommands | null) => void;
 }
 
 export const useComposeUi = create<ComposeUiState>((set, get) => ({
   intent: null,
   expected: null,
+  lettersLost: 0,
   surface: "overlay",
   commands: null,
   openCompose: (
@@ -55,6 +58,7 @@ export const useComposeUi = create<ComposeUiState>((set, get) => ({
     get().expected?.();
     set({ expected: null });
   },
+  loseExpected: () => set(({ lettersLost }) => ({ expected: null, lettersLost: lettersLost + 1 })),
   setCommands: (commands) => set({ commands }),
 }));
 

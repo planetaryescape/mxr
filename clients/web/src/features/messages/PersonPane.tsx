@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 
 import { mergePeople, refreshMessages, type MergeSuggestion, type PersonPage } from "./api";
 
+import { DraftWord } from "./DraftWord";
 import { ConversationView } from "./Conversation";
 import { BackToMessages } from "./ConversationSkeleton";
 import { ConversationPeople } from "./ConversationPeople";
@@ -195,7 +196,7 @@ export function PersonPane(props: PersonPaneProps) {
                   <MessageSquareReply className="size-4 shrink-0" aria-hidden />
                   {draft ? (
                     <span className="min-w-0 flex-1 truncate text-text-1">
-                      <span className="font-medium text-signal">Draft:</span> {draft.text}
+                      <DraftWord draftId={draft.draft_id} /> {draft.text}
                     </span>
                   ) : (
                     <span className="min-w-0 flex-1 truncate">{conversation.composer.label}</span>

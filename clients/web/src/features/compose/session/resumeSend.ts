@@ -6,6 +6,7 @@ import { VERB_FEEDBACK } from "@/features/mail-actions/verbFeedback";
 import type { WorkspaceBinding } from "@/lib/workspaceOwner";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useUndo } from "@/state/undoStore";
+import { markLeaving, notLeaving } from "@/state/waitingSendsStore";
 
 import { releaseHeldSend, rememberComposeBinding, sendComposeSession } from "../api";
 import { showSendCountdown } from "../SendCountdown";
@@ -189,6 +190,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     return;
   }
   rememberComposeBinding(send.draftPath, send.binding);
+  markLeaving(send.draftId, "sending");
 
   const askedAt = send.deadline - useUiPrefs.getState().undoSendSeconds * 1000;
   const refreshDrafts = () => {
@@ -203,7 +205,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
   };
   const takeBack = async () => {
     stopCounting();
-    await releaseHeldSend(send.draftId, send.binding);
+    await releaseHeldSend(send.draftId, send.binding).finally(() => notLeaving(send.draftId));
   };
   const cancel = () => {
     takeBack().then(
@@ -243,6 +245,7 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
           description: "mxr sends your message when the server is back. Do not send it again.",
         });
       else {
+        markLeaving(send.draftId, "sent");
         useUndo.getState().noteSent(askedAt);
         if (!countdown.tellBesideOthers("sent")) toast.success(VERB_FEEDBACK.send.pastTense);
       }
@@ -273,6 +276,9 @@ function countDownAgain(queryClient: QueryClient, send: PendingSend): void {
     deadline: send.deadline,
     onUndo: cancel,
   });
-  const timer = window.setTimeout(() => void finish(), seconds * 1000);
+  const timer = window.setTimeout(
+    () => void finish().finally(() => notLeaving(send.draftId)),
+    seconds * 1000,
+  );
   useUndo.getState().addPendingSend(cancel, askedAt);
 }

@@ -23,6 +23,7 @@ import { shownShortcut, withKey } from "@/lib/actions/definition";
 import { cn } from "@/lib/utils";
 
 import type { MessagesData, MessagesRow } from "./api";
+import { DraftWord } from "./DraftWord";
 import { rowGone, rowTime, type Arrival } from "./messagesView";
 import { SectionHeading } from "@/components/SectionHeading";
 import { StatusDot } from "@/components/StatusDot";
@@ -361,7 +362,7 @@ const PersonRow = memo(function PersonRow({
       secondary={
         row.draft ? (
           <span data-testid="row-preview" data-kind="draft">
-            <span className="font-medium text-signal">Draft:</span> {row.draft.text}
+            <DraftWord draftId={row.draft.draft_id} /> {row.draft.text}
           </span>
         ) : secondary ? (
           <span

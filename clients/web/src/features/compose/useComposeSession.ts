@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 
 import { mxr } from "@/api/client";
@@ -52,6 +52,7 @@ import { useComposeAutosave } from "./session/useComposeAutosave";
 import { useComposeSend, type ComposeSessionOptions } from "./session/useComposeSend";
 import { useDraftAssist } from "./session/useDraftAssist";
 import { useOpenElsewhere } from "./session/useOpenElsewhere";
+import { leavingAs, type Leaving } from "@/state/waitingSendsStore";
 import { mapModelSpans, NO_SPANS } from "./assist/modelSpans";
 import { useDraftSaveActions } from "./session/useDraftSaveActions";
 import { useSenderAccounts } from "./session/useSenderAccounts";
@@ -98,6 +99,7 @@ export function useComposeSession(
     meta: { keepThroughGaps: true },
   });
 
+  const sayLeaving = useEffectEvent((how: Leaving) => options.onLeaving?.(how));
   const [draft, setDraft] = useState<ComposeDraftState | null>(null);
   const draftRef = useRef<ComposeDraftState | null>(null);
   draftRef.current = draft;
@@ -202,6 +204,11 @@ export function useComposeSession(
   useEffect(() => {
     const session = sessionQuery.data?.session;
     if (!session) return;
+    const leaving = leavingAs(session.draftId);
+    if (leaving) {
+      sayLeaving(leaving);
+      return;
+    }
     const baseDraft = withUnfinished(draftFromSession(session));
     const { draft: loaded, changed } = applyPrefill(baseDraft, intent);
     const next = { ...loaded, preservedRecoveryPath: sessionQuery.data?.preservedRecoveryPath };

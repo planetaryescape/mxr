@@ -42,6 +42,7 @@ import { useSplitPane } from "@/hooks/useSplitPane";
 import { useShortcutScope } from "@/hooks/useShortcutScope";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+import { leavingAs } from "@/state/waitingSendsStore";
 import { useScopeController } from "@/lib/keys/controllers";
 import { focusActivePane } from "@/lib/keys/focusPane";
 import { HOLD_REPLY_MS } from "@/lib/keys/heldReply";
@@ -508,7 +509,8 @@ function MessagesBody({
   const openRow = useCallback(
     (id: string) => {
       const draft = allRows.find((row) => row.id === id)?.draft;
-      setResume(draft ? { person: id, thread: draft.thread_id, replyAll: draft.reply_all } : null);
+      const opens = draft && !leavingAs(draft.draft_id);
+      setResume(opens ? { person: id, thread: draft.thread_id, replyAll: draft.reply_all } : null);
       select(id, { open: true, topic: draft?.thread_id });
     },
     [allRows, select],
@@ -518,7 +520,8 @@ function MessagesBody({
       const row = allRows.find((candidate) => candidate.id === id);
       if (!row) return;
       if (row.draft) {
-        openRow(id);
+        setResume({ person: id, thread: row.draft.thread_id, replyAll: row.draft.reply_all });
+        select(id, { open: true, topic: row.draft.thread_id });
       } else {
         const thread =
           (id === selectedId ? topic : undefined) ??
@@ -529,7 +532,7 @@ function MessagesBody({
       }
       useComposeUi.getState().expectLetter(() => setResume(null));
     },
-    [allRows, excludedDone, openRow, select, selectedId, topic],
+    [allRows, excludedDone, select, selectedId, topic],
   );
   const pageReady = Boolean(page && page.row.id === selectedId && !person.isPlaceholderData);
   useEffect(() => {

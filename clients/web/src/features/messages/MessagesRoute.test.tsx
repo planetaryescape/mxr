@@ -19,6 +19,7 @@ import { setActiveQueryClient } from "@/lib/queryClient";
 import { useModeDone, type ModeDoneOutcome } from "@/features/modes/modeDone";
 import { useUndo } from "@/state/undoStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
+import { markLeaving, useLeavingDrafts } from "@/state/waitingSendsStore";
 import { optionalEnum, optionalFlag, optionalString } from "@/lib/searchParams";
 
 type FixtureReply =
@@ -263,6 +264,7 @@ afterEach(() => {
   useModeDone.getState().show("messages", [...useModeDone.getState().hidden.messages]);
   useUndo.setState({ lastUndo: null, lastMutationId: null });
   act(() => useComposeUi.setState({ intent: null, surface: "overlay" }));
+  useLeavingDrafts.setState({ drafts: new Map() });
   vi.restoreAllMocks();
 });
 
@@ -309,6 +311,20 @@ test("opening a person with an unsent reply opens its conversation and resumes t
     }),
   );
   expect(useComposeUi.getState().surface).toBe("inline");
+});
+
+test("a person whose reply is still sending opens without the reply", async () => {
+  const { drafted } = withDraft();
+  markLeaving("draft-a", "sending");
+  const router = await mountMessages("/messages?turn=mine");
+  const listed = await screen.findAllByTestId("listed-row");
+  fireEvent.click(listed.find((item) => item.textContent === drafted.id)!);
+
+  await waitFor(() =>
+    expect(router.state.location.search).toMatchObject({ person: drafted.id, topic: "a-drafted" }),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+  expect(useComposeUi.getState().intent).toBeNull();
 });
 
 test("a reply waits for a slow conversation, and Escape stops it", async () => {

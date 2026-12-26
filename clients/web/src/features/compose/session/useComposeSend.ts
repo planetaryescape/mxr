@@ -8,7 +8,7 @@ import { toast } from "sonner";
 
 import { UNDO_TOAST_DURATION_MS } from "@/components/ui/sonner";
 import { hearOtherWindows, tellOtherWindows } from "@/state/sendNews";
-import { wasStoppedHere } from "@/state/waitingSendsStore";
+import { markLeaving, notLeaving, wasStoppedHere, type Leaving } from "@/state/waitingSendsStore";
 import { VERB_FEEDBACK } from "@/features/mail-actions/verbFeedback";
 import { archiveMessages } from "@/features/mailbox/api";
 import { detectComposePromises } from "@/features/promises/api";
@@ -58,6 +58,7 @@ import {
 import { emitSendEvent } from "./sendEvents";
 
 export interface ComposeSessionOptions {
+  onLeaving?: (how: Leaving) => void;
   onSent?: () => void;
   onQueued?: () => void;
   onCancelled?: () => void;
@@ -114,6 +115,7 @@ export function useComposeSend({
   const remindAfterSendRef = useRef<{ at: Date; label: string } | null>(null);
   const [remindDialogOpen, setRemindDialogOpen] = useState(false);
   const sendLockRef = useRef(false);
+  const leavingRef = useRef<string | null>(null);
   const [sendLocked, setSendLocked] = useState(false);
   const pendingCancelsRef = useRef(new Set<() => void>());
   const checkedFingerprintRef = useRef<string | null>(null);
@@ -215,6 +217,8 @@ export function useComposeSend({
   }
 
   function releaseSendLock() {
+    if (leavingRef.current) notLeaving(leavingRef.current);
+    leavingRef.current = null;
     sendLockRef.current = false;
     setSendLocked(false);
   }
@@ -433,6 +437,8 @@ export function useComposeSend({
       accountId,
       draftId: current.draftId,
     };
+    leavingRef.current = sendReference.draftId;
+    markLeaving(sendReference.draftId, "sending");
     const windowSeconds = useUiPrefs.getState().undoSendSeconds;
     const archiveSourceId =
       archiveAfterSendRef.current && intent.messageId ? intent.messageId : undefined;
@@ -469,6 +475,7 @@ export function useComposeSend({
         return;
       }
       markSessionFinished();
+      markLeaving(sendReference.draftId, "sent");
       forgetActiveDraft(intent.key, sendReference.binding);
       useUndo.getState().noteSent(askedAt);
       emitSendEvent({
@@ -597,6 +604,7 @@ export function useComposeSend({
     const forgetOnLeave = () => forgetActiveDraft(intent.key, sendReference.binding);
     const daemonHasIt = () => {
       markSessionFinished();
+      markLeaving(sendReference.draftId, "sent");
       forgetOnLeave();
       refreshWaiting();
       releaseSendLock();

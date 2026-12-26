@@ -533,8 +533,9 @@ export function useComposeAutosave({
   const saveOnUnmountRef = useRef<() => Promise<unknown>>(saveCurrentDraft);
   saveOnUnmountRef.current = () =>
     saveCurrentDraft().catch((error: unknown) => {
-      if (error instanceof SentElsewhereError) return keepAsNewDraft();
-      throw error;
+      if (!(error instanceof SentElsewhereError)) throw error;
+      const current = draftRef.current;
+      return current && isCurrentDraftSaved(current) ? undefined : keepAsNewDraft();
     });
   const dropUntouchedRef = useRef(dropUntouched);
   dropUntouchedRef.current = dropUntouched;

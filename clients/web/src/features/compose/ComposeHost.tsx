@@ -43,6 +43,14 @@ function ComposeHostInner({ intent }: { intent: ComposeIntent }) {
     focusPaneIfNothingHasIt();
   };
   const controller = useComposeSession(intent, {
+    onLeaving: (how) => {
+      closeThisSession();
+      useComposeUi.getState().loseExpected();
+      toast.info(how === "sent" ? "That message was sent" : "That message is still sending", {
+        id: "message-leaving",
+        description: how === "sent" ? undefined : "Undo the send to change it.",
+      });
+    },
     onSent: closeThisSession,
     onQueued: closeThisSession,
     onCancelled: () => {

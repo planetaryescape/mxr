@@ -11,7 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useUiPrefs } from "@/state/uiPrefsStore";
 import { useConnectionStore } from "@/state/connectionStore";
 import { useUndo } from "@/state/undoStore";
-import { useWaitingSends } from "@/state/waitingSendsStore";
+import { useLeavingDrafts, useWaitingSends } from "@/state/waitingSendsStore";
 import type { ComposeSessionResponse, DraftSafetyReport } from "./api";
 import { ComposeHost } from "./ComposeHost";
 import { draftIntent, useComposeUi } from "./composeUiStore";
@@ -247,6 +247,7 @@ afterEach(async () => {
   act(() => useConnectionStore.getState().setState({ daemonDown: false }));
   useUndo.setState({ pendingSends: [] });
   useWaitingSends.setState({ toastId: null, waiting: [], settled: [] });
+  useLeavingDrafts.setState({ drafts: new Map() });
   vi.useRealTimers();
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
@@ -409,6 +410,40 @@ describe("ComposeHost send safety", () => {
       await vi.advanceTimersByTimeAsync(6000);
     });
     await waitFor(() => expect(api.sendComposeSession).toHaveBeenCalledTimes(1));
+  });
+
+  test("a reply that is still sending does not open again, and Undo still opens it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const reply = { key: "compose:reply:m1", title: "Reply", kind: "reply", messageId: "m1" };
+    api.updateComposeSession.mockResolvedValue(session({ kind: "reply" }));
+    api.startComposeSession.mockResolvedValue(session({ kind: "reply" }));
+    const open = () =>
+      act(() => useComposeUi.getState().openCompose({ ...reply, kind: "reply" }, "overlay"));
+    renderHost();
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Send⌘↵" }));
+    await waitFor(() => expect(useUndo.getState().pendingSends).not.toEqual([]));
+
+    open();
+    await waitFor(() =>
+      expect(toasts.info).toHaveBeenCalledWith("That message is still sending", expect.anything()),
+    );
+    expect(useComposeUi.getState().intent).toBeNull();
+
+    act(() => useUndo.getState().pendingSends.at(-1)?.cancel());
+    const sendAgain = await screen.findByRole("button", { name: "Send⌘↵" });
+    await waitFor(() => expect(sendAgain).toBeEnabled());
+    fireEvent.click(sendAgain);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await waitFor(() => expect(api.sendComposeSession).toHaveBeenCalledTimes(1));
+
+    open();
+    await waitFor(() =>
+      expect(toasts.info).toHaveBeenCalledWith("That message was sent", expect.anything()),
+    );
+    expect(useComposeUi.getState().intent).toBeNull();
   });
 
   test("a send that only the page holds is cancelled when mxr is down, not sent once it is back", async () => {

@@ -1594,8 +1594,8 @@ impl super::Store {
     /// Set the read flag on a message.
     ///
     /// Detects the (was X) -> (is Y) transition. When Y differs from X the row
-    /// is updated AND a `message_events` row is appended attributing the
-    /// change to `source`. No-op repeats are silent (no UPDATE, no event).
+    /// is updated, the unread count of its labels follows, AND a
+    /// `message_events` row is appended attributing the change to `source`. No-op repeats are silent (no UPDATE, no event).
     pub async fn set_read(
         &self,
         message_id: &MessageId,
@@ -1611,21 +1611,32 @@ impl super::Store {
         .await?;
 
         let Some(r) = row else { return Ok(()) };
-        let mut flags = MessageFlags::from_bits_truncate(r.flags as u32);
-        let was_read = flags.contains(MessageFlags::READ);
-        if was_read == read {
+        let flags = MessageFlags::from_bits_truncate(r.flags as u32);
+        if flags.contains(MessageFlags::READ) == read {
             return Ok(());
         }
 
-        if read {
-            flags.insert(MessageFlags::READ);
-        } else {
-            flags.remove(MessageFlags::READ);
+        let mut tx = self.writer().begin().await?;
+        let changed = sqlx::query(
+            "UPDATE messages SET flags = flags + ?1 WHERE id = ?2 AND (flags & 1) <> (?1 > 0)",
+        )
+        .bind(if read { 1_i64 } else { -1 })
+        .bind(&mid)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if changed == 0 {
+            return Ok(());
         }
-        let flags_val = flags.bits() as i64;
-        sqlx::query!("UPDATE messages SET flags = ? WHERE id = ?", flags_val, mid)
-            .execute(self.writer())
-            .await?;
+        sqlx::query(
+            "UPDATE labels SET unread_count = MAX(0, unread_count - ?1)
+             WHERE id IN (SELECT label_id FROM message_labels WHERE message_id = ?2)",
+        )
+        .bind(if read { 1_i64 } else { -1 })
+        .bind(&mid)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
 
         let event = MessageEvent {
             message_id: message_id.clone(),

@@ -371,6 +371,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn reading_a_message_moves_the_count_of_its_labels_at_once() {
+        let store = Store::in_memory().await.unwrap();
+        let account = test_account();
+        store.insert_account(&account).await.unwrap();
+        let inbox = label(&account.id, "inbox");
+        store.upsert_label(&inbox).await.unwrap();
+        let mut message = TestEnvelopeBuilder::new()
+            .account_id(account.id.clone())
+            .build();
+        message.flags = MessageFlags::STARRED;
+        store.upsert_envelope(&message).await.unwrap();
+        store
+            .add_message_label(&message.id, &inbox.id, EventSource::User)
+            .await
+            .unwrap();
+        store.recalculate_label_counts(&account.id).await.unwrap();
+
+        for (read, unread_count) in [(true, 0), (true, 0), (false, 1), (false, 1)] {
+            store
+                .set_read(&message.id, read, EventSource::User)
+                .await
+                .unwrap();
+            assert_eq!(
+                counts(&store, &account.id).await,
+                [("inbox".into(), 1, unread_count)]
+            );
+            let flags = store
+                .get_envelope(&message.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .flags;
+            assert_eq!(flags.contains(MessageFlags::READ), read);
+            assert!(flags.contains(MessageFlags::STARRED));
+        }
+    }
+
+    #[tokio::test]
     async fn a_recount_reads_only_unread_messages() {
         let store = Store::in_memory().await.unwrap();
         let query = format!("EXPLAIN QUERY PLAN {RECOUNT_LABELS_SQL}");

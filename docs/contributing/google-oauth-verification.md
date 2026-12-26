@@ -131,8 +131,10 @@ secret. mxr uses the loopback redirect in the user's browser.
 
 ## Demo video
 
-Record in English and upload it to YouTube as unlisted. Use a test mailbox with
-no private mail. Set the consent screen language to English.
+Record in English and upload it to YouTube as unlisted. Set the consent screen
+language to English. Use a test mailbox with no private mail if you have one. If
+you use your own mailbox, follow [Record with your own
+mailbox](#record-with-your-own-mailbox) too.
 
 Record with mxr 0.6.397 or later. That version has the full setup, from the
 email address to the list of other mxr apps.
@@ -147,15 +149,68 @@ app with separate settings, mail and port:
 3. Record the video.
 4. Quit mxr with **Cmd+Q**. The script then stops the test copy's background
    engine. Open mxr as usual, and your own mail is there again.
-5. After Google approves the app, move `~/mxr-video-test` to the Trash and
-   remove mxr's access in the test account's
-   [Google connections](https://myaccount.google.com/connections).
+5. Run `bash scripts/record-google-video.sh --delete`. It lists the test copy's
+   folders and its Keychain item. Read the list, then run the command it prints
+   to delete them. Delete the attachment that mxr saved in Downloads.
+6. If the mailbox is only for tests, also remove mxr's access in its
+   [Google connections](https://myaccount.google.com/connections). Do not do this
+   for a mailbox you use in mxr. It signs out every mxr on every computer.
 
-The test copy saves its Gmail sign-in as plain text because it does not use your
-Keychain. Use it only for the test mailbox.
+The test copy encrypts its Gmail sign-in with its own Keychain item,
+`mxr-video-gmail-oauth-key`. It does not use the item of your own mxr. It
+downloads about 5,200 of the newest emails, then waits a day before it downloads
+more. No setting makes that number smaller.
 
-Before you record, send the test mailbox one message with an attachment. Open
-Gmail for the same mailbox in a second browser tab.
+Send the demo emails below before you sign in, so that they are in the first 200
+emails that mxr downloads. Open Gmail for the same mailbox in a second browser
+tab.
+
+### Demo emails
+
+Send these from the mailbox to itself. Every subject has the word `mxrdemo`, so
+one search finds these emails and nothing else. Search Gmail for `mxrdemo` first
+and check that it finds no email.
+
+| Subject | Text | Attachment |
+|---|---|---|
+| `mxrdemo 1 Picnic plan` | `The picnic is on Saturday at noon. The list is attached.` | `mxrdemo-picnic-list.txt` with `Bread, cheese, apples, water` |
+| `mxrdemo 2 Archive this one` | `This demo email is for the archive step.` | None |
+| `mxrdemo 3 Trash this one` | `This demo email is for the trash step.` | None |
+
+The fourth email is written in mxr during the video. Its subject is
+`mxrdemo 4 Written in mxr` and its text is `I wrote this email in mxr.`
+
+### Record with your own mailbox
+
+A mail list shows senders and subjects before you open an email. Show mxr and
+Gmail only through a search for `mxrdemo`.
+
+Before you record:
+
+- Turn on Do Not Disturb. Hide the bookmarks bar and close all other tabs.
+- Use a browser profile that is signed in only to this Google account.
+- Collapse the Gmail menu. The open menu shows your label names.
+- Open Gmail at `https://mail.google.com/mail/#search/subject%3Amxrdemo`. Do not
+  type in Gmail's search box, because it suggests contacts and old searches.
+- Make the mxr window narrower than 1280 points. The sidebar then shows no label
+  names.
+
+In mxr:
+
+- On the first sync page, do not select **Open Now**. Select **Manage accounts**.
+- Press `/`, paste `subject:mxrdemo` and press **Cmd+Enter**. Open an email from
+  that results page. **Enter** alone, or a click on a quick result, opens the
+  email beside your real inbox.
+- Do not open the label picker. It lists every label in the account. A star and
+  an archive step show the same permission.
+- Paste the full address in **To**. If you type it, mxr suggests contacts.
+- Do not open the Drafts page or the Downloads folder.
+
+Change only the `mxrdemo` emails. Do not empty the trash.
+
+If something private appears, record that step again. If that is not possible, cut
+or blur that moment. Do not cut the Google sign-in and permission pages, except to
+hide private data.
 
 ### What to show
 
@@ -165,15 +220,15 @@ or add them as captions.
 | Show | Say |
 |---|---|
 | Open <https://mxr.sh/>, then select the privacy policy link. | "This is mxr, an open-source email client. It keeps your mail on your own computer." |
-| Open mxr and enter the test address. Stop on the page that explains how mxr uses the mail. | "I enter my address. mxr explains what it will do with my mail before I sign in." |
+| Open mxr and enter the mailbox address. Stop on the page that explains how mxr uses the mail. | "I enter my address. mxr explains what it will do with my mail before I sign in." |
 | Select **Sign in with Google**. Show the full address bar so that the client ID is readable. | "Sign-in happens in my browser, on Google's own page." |
 | Google warns that it has not verified the app. Select **Advanced**, then **Go to mxr (unsafe)**. | "Google shows this warning until it approves mxr." |
 | Show the app name and the requested permission, then allow access. | "mxr asks for one permission: read, compose and send email. This is gmail.modify." |
-| Show the first sync page and its list of other mxr apps. Do not install one. | "mxr is ready. Other mxr apps are optional, and mxr installs nothing until I choose it." |
-| Open a message, then an attachment. | "mxr downloads my mail to this computer so that I can read and search it." |
-| Archive a message, star one and apply a label. Show each change in Gmail. | "I organize mail in mxr, and Gmail shows the same change." |
-| Write a draft and show it in Gmail. Send it and show it in Sent. | "I can write drafts and send mail. This needs the same permission." |
-| Move a message to trash and show it in Gmail's trash. | "mxr can move mail to trash. It cannot delete mail permanently." |
+| Show the first sync page and its list of other mxr apps. Do not install one. Select **Manage accounts**. | "mxr is ready. Other mxr apps are optional, and mxr installs nothing until I choose it." |
+| Search for `subject:mxrdemo`. Open the picnic email, then select **Open** beside its attachment. The Mac app saves the file in Downloads. | "mxr downloads my mail to this computer so that I can read and search it." |
+| Star the picnic email and archive the second one. In a test mailbox, also apply a label. Show each change in Gmail. | "I organize mail in mxr, and Gmail shows the same change." |
+| Write the fourth email. Press `i` before you type the text. Wait until **Unsaved changes** goes away, then show the draft in Gmail. Go back to mxr and send it. Stay on that page for the 10-second countdown, then show the email in Sent. | "I can write drafts and send mail. This needs the same permission." |
+| Move the third email to trash and show it in Gmail's trash. | "mxr can move mail to trash. It cannot delete mail permanently." |
 | Open **Settings → Language model** and show that no hosted model is set. | "Nothing goes to an AI service unless I set one up." |
 
 ## After approval

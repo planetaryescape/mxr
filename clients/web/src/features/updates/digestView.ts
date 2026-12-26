@@ -34,6 +34,7 @@ export function digestRows(
   options: {
     routineOpen: boolean;
     hidden?: ReadonlySet<string>;
+    leaving?: ReadonlySet<string>;
     letGo?: ReadonlyMap<string, number>;
   },
 ): DigestRows {
@@ -55,7 +56,11 @@ export function digestRows(
     }
   }
   const lines = [...digest.needs_a_look, ...digest.changed, ...digest.routine];
-  const gone = lines.filter((line) => hidden.has(line.id));
+  const leaving = options.leaving ?? new Set<string>();
+  const allAtOnce = leaving.size > 1;
+  const gone = lines.filter(
+    ({ id }) => hidden.has(id) || (leaving.has(id) && (allAtOnce || options.letGo?.has(id))),
+  );
   return {
     rows,
     bySection,

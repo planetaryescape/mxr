@@ -719,6 +719,10 @@ svg.low-tide {
   pointer-events: auto;
 }
 
+[data-sonner-toast][data-removed="true"] {
+  pointer-events: none;
+}
+
 section:has(
     > [data-sonner-toaster][data-y-position="bottom"]:not([data-x-position="center"])
       > [data-sonner-toast]:not([data-removed="true"])

@@ -134,6 +134,10 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       ? stored
       : undefined;
   const trailing = trailingItem(line, gist?.about ?? line.fact);
+  const note =
+    trailing && trailing.kind !== "todo_suggestion" && trailing.kind !== "in_todo"
+      ? trailing.text
+      : null;
   const canToDo = !line.in_todo && Boolean(line.todo_suggestion || line.latest_message_id);
   const fact = trackStands ? track : (gist?.about ?? line.fact);
   const landIds = useMemo(
@@ -169,8 +173,12 @@ export const UpdateLineRow = memo(function UpdateLineRow({
       lead={<SourceMark name={name} />}
       wrap="phone"
       primary={
-        <>
-          <span data-testid="update-source" title={line.source_name}>
+        <span className={note ? "max-sm:flex max-sm:items-baseline" : undefined}>
+          <span
+            data-testid="update-source"
+            title={line.source_name}
+            className={note ? "max-sm:max-w-full max-sm:shrink-0 max-sm:truncate" : undefined}
+          >
             {name}
             {host ? (
               <span data-testid="update-host" className="type-meta ml-1 text-text-3 max-sm:hidden">
@@ -194,12 +202,10 @@ export const UpdateLineRow = memo(function UpdateLineRow({
               </button>
             </Tip>
           ) : null}
-          {trailing && trailing.kind !== "todo_suggestion" && trailing.kind !== "in_todo" ? (
-            <span className="type-meta ml-2 whitespace-nowrap text-text-3 sm:hidden">
-              {trailing.text}
-            </span>
+          {note ? (
+            <span className="type-meta ml-2 min-w-0 truncate text-text-3 sm:hidden">{note}</span>
           ) : null}
-        </>
+        </span>
       }
       secondary={
         <>

@@ -54,6 +54,20 @@ test("a row that stands for more notices than it shows takes them all off the co
   expect(shown.messages).toBe(digest.message_count - gone.count - 5);
 });
 
+test("letting go of everything drops the count in one step, while the rows still fold", () => {
+  const digest = digestFixture();
+  const lines = [...digest.needs_a_look, ...digest.changed, ...digest.routine];
+  const { shown, rows } = digestRows(digest, {
+    routineOpen: false,
+    leaving: new Set(lines.map(({ id }) => id)),
+  });
+  expect(shown.sources).toBe(digest.source_count - lines.length);
+  expect(shown.messages).toBe(
+    Math.max(0, digest.message_count - lines.reduce((sum, { count }) => sum + count, 0)),
+  );
+  expect(rows).not.toHaveLength(0);
+});
+
 describe("what a line offers", () => {
   test("a line that needs you never opens a link", () => {
     const link = { url: "https://myaccount.google.com/", domain: "google.com" };

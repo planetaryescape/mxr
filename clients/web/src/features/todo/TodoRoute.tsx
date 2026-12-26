@@ -525,7 +525,6 @@ function Bands({
   const olderOnes =
     runway.catchup_count > 0 ? (
       <span data-testid="catchup-line">
-        <ActionKey id="todo.catchup" className="mr-2 pointer-coarse:hidden" />
         <Link
           to="/todos"
           search={{ view: "catchup" }}
@@ -533,6 +532,7 @@ function Bands({
         >
           {runway.catchup_count === 1 ? "Go through it" : "Go through the older ones"}
         </Link>
+        <ActionKey id="todo.catchup" className="ml-2 pointer-coarse:hidden" />
       </span>
     ) : null;
 

@@ -148,6 +148,7 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const params = useParams({ strict: false }) as { threadId?: string };
   const activePane = useMailboxPane((s) => s.activePane);
   const hidden = useUpdatesHidden((s) => s.hidden);
+  const leaving = useUpdatesHidden((s) => s.leaving);
   const letGoCounts = useUpdatesHidden((s) => s.letGo);
   const settling = useSettling("updates");
   const [routineOpen, setRoutineOpen] = useState(false);
@@ -163,8 +164,8 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     routine,
     shown: totals,
   } = useMemo(
-    () => digestRows(digest, { routineOpen, hidden, letGo: letGoCounts }),
-    [digest, routineOpen, hidden, letGoCounts],
+    () => digestRows(digest, { routineOpen, hidden, leaving, letGo: letGoCounts }),
+    [digest, routineOpen, hidden, leaving, letGoCounts],
   );
   const memberThreads = useMemo(
     () =>
@@ -523,7 +524,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
             <p
               data-testid="updates-cut"
               aria-busy={settling["aria-busy"]}
-              className={cn("type-meta mx-5 mt-3 text-text-2", settling.className)}
+              className={cn(
+                "type-meta mx-5 mt-3 text-text-2",
+                settling.className,
+                totals.sources === 0 && "invisible",
+              )}
             >
               {cutLine(totals)}
             </p>

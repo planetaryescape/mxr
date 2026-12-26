@@ -43,6 +43,17 @@ function mainEdge(): number {
   return document.getElementById("main")?.getBoundingClientRect().left ?? 0;
 }
 
+function currentView() {
+  const mobile = window.innerWidth < MOBILE_WIDTH;
+  return {
+    left: mainEdge(),
+    width: window.innerWidth - pxVar("--shell-assistant-w", 0),
+    height: window.innerHeight,
+    top: pxVar("--shell-topbar-h", 48) + 12,
+    bottom: mobile ? 72 : pxVar("--shell-statusbar-h", 28) + 12,
+  };
+}
+
 interface ToastPlace {
   corner: ToastCorner;
   left: number;
@@ -68,25 +79,20 @@ function useOneAtATime(preferred: ToastCorner): ToastPlace {
       );
       return () => clearTimeout(gone);
     }
-    const mobile = window.innerWidth < MOBILE_WIDTH;
-    const left = mainEdge();
-    const view = {
-      left,
-      width: window.innerWidth - pxVar("--shell-assistant-w", 0),
-      height: window.innerHeight,
-      top: pxVar("--shell-topbar-h", 48) + 12,
-      bottom: mobile ? 72 : pxVar("--shell-statusbar-h", 28) + 12,
-    };
-    const corner = cornerAvoiding(preferred, litRowBox(), view);
+    const corner = cornerAvoiding(preferred, litRowBox(), currentView());
     const measure = () => {
+      const view = currentView();
       const lift = liftAbove(corner, controls?.getBoundingClientRect() ?? null, view);
-      setPlace({ left, corner, lift });
+      setPlace({ left: view.left, corner, lift });
     };
     measure();
-    if (!controls) return;
-    const moved = new ResizeObserver(measure);
-    moved.observe(controls);
-    return () => moved.disconnect();
+    window.addEventListener("resize", measure);
+    const moved = controls ? new ResizeObserver(measure) : null;
+    if (controls) moved?.observe(controls);
+    return () => {
+      window.removeEventListener("resize", measure);
+      moved?.disconnect();
+    };
   }, [newest, preferred, controls]);
   return place;
 }

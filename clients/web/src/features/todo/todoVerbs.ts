@@ -8,6 +8,7 @@ import {
   announcePending,
   claimUndo,
   offerUndo,
+  sayUndone,
   type UndoReverse,
 } from "@/features/mail-actions/mailUndo";
 import { fetchSnoozePresets, type SnoozePreset } from "@/features/mailbox/api";
@@ -123,11 +124,11 @@ async function withUndo(
 }
 
 function undoBy(request: (expiresAt: number) => Promise<TodoChange>): UndoReverse {
-  return async (expiresAt) => {
+  return async (expiresAt, toastId) => {
     if (refuseWhileDaemonDown("undo")) return false;
     try {
       await request(expiresAt);
-      toast.success("Undone");
+      sayUndone(toastId);
       return true;
     } catch (error) {
       toast.error("Undo failed", { description: errorText(error) });

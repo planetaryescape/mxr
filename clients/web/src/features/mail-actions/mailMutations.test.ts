@@ -273,6 +273,20 @@ describe("performMailAction", () => {
     expect(useUndo.getState().lastUndo).toBeNull();
   });
 
+  test("a partial archive counts only emails that were in the inbox", async () => {
+    api.archiveMessages.mockResolvedValue({
+      ok: true,
+      result: { requested: 5, succeeded: 4, unchanged: 2, skipped: 0, failed: 1 },
+    });
+
+    await performMailAction("archive", ["a", "b", "c", "d", "e"]);
+
+    expect(toast.warning).toHaveBeenCalledWith(
+      "Archived 2 of 3 messages; the rest failed",
+      expect.objectContaining({ description: "1 message did not change." }),
+    );
+  });
+
   test("a large batch that fails partway says in one toast how many did and did not change", async () => {
     const ids = Array.from({ length: 400 }, (_, index) => `m-${index}`);
     vi.spyOn(mutationJobs, "runAsJob").mockResolvedValue({

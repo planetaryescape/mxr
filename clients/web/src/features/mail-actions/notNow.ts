@@ -1,12 +1,10 @@
-import { toast } from "sonner";
-
 import { deferThreadsAt, isWaitingOn } from "@/features/desk/deskLater";
 import { setReplyLater } from "@/features/reply-queue/api";
 
 import { announceChangeFailure } from "./changeFailure";
 import { performMailAction } from "./mailMutations";
 import { invalidateMailQueries } from "./mailQueryInvalidation";
-import { claimUndo, offerUndo } from "./mailUndo";
+import { claimUndo, offerUndo, sayUndone } from "./mailUndo";
 import type { MailTarget } from "./target";
 import { VERB_FEEDBACK } from "./verbFeedback";
 
@@ -33,17 +31,17 @@ export async function replyLaterNow(messageId: string): Promise<void> {
       "reply-later",
       VERB_FEEDBACK["reply-later"].pastTense,
       `reply-later-${messageId}`,
-      () => leaveReplyQueue(messageId),
+      (_expiresAt, toastId) => leaveReplyQueue(messageId, toastId),
       claim.run,
     ),
   );
   await invalidateMailQueries().catch(() => undefined);
 }
 
-async function leaveReplyQueue(messageId: string): Promise<boolean> {
+async function leaveReplyQueue(messageId: string, toastId?: string): Promise<boolean> {
   try {
     await setReplyLater(messageId, false);
-    toast.success("Undone");
+    sayUndone(toastId);
     return true;
   } catch (error) {
     announceChangeFailure("Undo failed", error);

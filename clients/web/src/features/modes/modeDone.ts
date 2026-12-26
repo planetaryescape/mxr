@@ -169,8 +169,8 @@ export async function markModeDone(
     const done = result.items.filter((item) => !item.error);
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
-      ? async (expiresAt: number) => {
-          const undone = await performUndo(mutationId, expiresAt);
+      ? async (expiresAt: number, toastId?: string) => {
+          const undone = await performUndo(mutationId, expiresAt, toastId);
           await refreshModes();
           if (undone) options.onUndone?.();
           return undone;

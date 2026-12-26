@@ -289,10 +289,10 @@ function showUndoing(toastId: string, count = 0): void {
   });
 }
 
-function sayUndone(toastId: string): void {
+export function sayUndone(toastId?: string): void {
   toast.success("Undone", {
     id: toastId,
-    description: undoneTitles.get(toastId),
+    description: toastId === undefined ? undefined : undoneTitles.get(toastId),
     action: undefined,
   });
 }

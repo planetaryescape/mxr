@@ -229,5 +229,8 @@ describe("UnsubscribeDialog", () => {
     expect(api.unsubscribeAndClearSender).toHaveBeenLastCalledWith(
       expect.objectContaining({ archiveOnNoMethod: true }),
     );
+    await vi.waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Archived 3 messages", expect.anything()),
+    );
   });
 });

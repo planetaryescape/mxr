@@ -1,6 +1,11 @@
 import { toast } from "sonner";
 
-import { claimUndo, offerUndo, type UndoReverse } from "@/features/mail-actions/mailUndo";
+import {
+  claimUndo,
+  offerUndo,
+  sayUndone,
+  type UndoReverse,
+} from "@/features/mail-actions/mailUndo";
 import type { Verb } from "@/features/mail-actions/verbFeedback";
 import { openAttachment } from "@/features/mailbox/api";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
@@ -66,11 +71,11 @@ export async function openDocument(record: RecordData): Promise<void> {
 function reverseOf(change: RecordChange): UndoReverse | null {
   const undo = change.undo;
   if (!undo) return null;
-  const run = async (request: () => Promise<unknown>) => {
+  const run = async (toastId: string | undefined, request: () => Promise<unknown>) => {
     if (refuseWhileDaemonDown("undo")) return false;
     try {
       await request();
-      toast.success("Undone");
+      sayUndone(toastId);
       return true;
     } catch (error) {
       toast.error("Undo failed", { description: errorText(error) });
@@ -81,12 +86,14 @@ function reverseOf(change: RecordChange): UndoReverse | null {
   };
   switch (undo.kind) {
     case "restore":
-      return (expiresAt) => run(() => dismissRecords(undo.record_ids, true, false, expiresAt));
+      return (expiresAt, toastId) =>
+        run(toastId, () => dismissRecords(undo.record_ids, true, false, expiresAt));
     case "dismiss":
-      return (expiresAt) => run(() => dismissRecords(undo.record_ids, false, false, expiresAt));
+      return (expiresAt, toastId) =>
+        run(toastId, () => dismissRecords(undo.record_ids, false, false, expiresAt));
     case "clear_fields":
-      return (expiresAt) =>
-        run(() =>
+      return (expiresAt, toastId) =>
+        run(toastId, () =>
           Promise.all(
             undo.record_ids.flatMap((id) =>
               (undo.fields ?? []).map((field) =>

@@ -87,7 +87,7 @@ export function UnsubscribeDialog({
         if (!undo) useUndo.getState().recordNoUndo();
         const page = pageToFinish(outcome);
         const archived = plural(outcome.archived_count, "message");
-        toast.success(archivedMessage(archived, page, opened), {
+        toast.success(archivedMessage(archived, page, opened, noMethod), {
           duration: undo ? UNDO_TOAST_DURATION_MS : undefined,
           action: undo ? { label: "Undo archive", onClick: () => void undo() } : undefined,
         });

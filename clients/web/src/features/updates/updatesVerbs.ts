@@ -6,6 +6,7 @@ import {
   announcePending,
   claimUndo,
   offerUndo,
+  sayUndone,
   performUndo,
 } from "@/features/mail-actions/mailUndo";
 import { soundFor } from "@/features/mail-actions/verbFeedback";
@@ -104,8 +105,8 @@ export async function letGo(
     });
     const mutationId = result.mutation_id ?? null;
     const reverse = mutationId
-      ? async (expiresAt: number) => {
-          const undone = await performUndo(mutationId, expiresAt);
+      ? async (expiresAt: number, toastId?: string) => {
+          const undone = await performUndo(mutationId, expiresAt, toastId);
           await refreshUpdates();
           return undone;
         }
@@ -189,7 +190,7 @@ export async function tuneSource(line: UpdateLine, setting: UpdateSetting): Prom
     const reverse =
       prior === setting
         ? null
-        : async (expiresAt: number) => {
+        : async (expiresAt: number, toastId?: string) => {
             try {
               await setSourceRequest({
                 accountId: line.account_id,
@@ -197,7 +198,7 @@ export async function tuneSource(line: UpdateLine, setting: UpdateSetting): Prom
                 setting: prior,
                 expiresAt,
               });
-              toast.success("Undone");
+              sayUndone(toastId);
               return true;
             } catch (error) {
               toast.error("Undo failed", { description: errorText(error) });
@@ -243,11 +244,11 @@ export async function setSourcePin(line: UpdateLine, pinned: boolean): Promise<v
     const changed = result.changed > 0;
     const reverse = !changed
       ? null
-      : async (expiresAt: number) => {
+      : async (expiresAt: number, toastId?: string) => {
           try {
             await pinMessages([messageId], !pinned, expiresAt);
             await refreshUpdates();
-            toast.success("Undone");
+            sayUndone(toastId);
             return true;
           } catch (error) {
             toast.error("Undo failed", { description: errorText(error) });

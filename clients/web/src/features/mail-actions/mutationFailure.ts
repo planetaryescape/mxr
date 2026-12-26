@@ -84,15 +84,13 @@ export function announceFailure(
   const account = reauthableAccount(error);
   const response = failedResponse(error);
   const result = response?.result;
-  const partial = Boolean(result && result.succeeded > 0);
-  const total = result?.requested || requested;
+  const unchanged = result?.unchanged ?? 0;
+  const changed = (result?.succeeded ?? 0) - unchanged;
+  const partial = changed > 0;
+  const total = (result?.requested || requested || 0) - unchanged;
   const partialTitle = response?.unsure ? doneTitle : partialFailureTitle;
   const title = partial
-    ? partialTitle(
-        action,
-        payload,
-        `${result!.succeeded} of ${plural(result!.requested, "message")}`,
-      )
+    ? partialTitle(action, payload, `${changed.toLocaleString()} of ${plural(total, "message")}`)
     : failureTitle(action, payload, name ?? (total ? plural(total, "message") : "the messages"));
   toast[partial ? "warning" : "error"](title, {
     id: toastId,

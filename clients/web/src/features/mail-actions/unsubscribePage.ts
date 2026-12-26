@@ -26,7 +26,9 @@ export function archivedMessage(
   archived: string,
   page: string | null | undefined,
   opened: string | undefined,
+  noMethod: boolean,
 ): string {
+  if (noMethod) return `Archived ${archived}`;
   if (!page) return `Unsubscribed and archived ${archived}`;
   return page === opened
     ? `Opened the unsubscribe page and archived ${archived}`

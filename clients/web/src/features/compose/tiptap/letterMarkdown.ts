@@ -1,11 +1,23 @@
-import type { JSONContent } from "@tiptap/core";
+import { Mark as MarkType, type JSONContent } from "@tiptap/react";
 import { marked, type Token, type Tokens } from "marked";
+
+export const AsWritten = MarkType.create({
+  name: "asWritten",
+  inclusive: false,
+  parseHTML: () => [{ tag: "span[data-as-written]" }],
+  renderHTML: () => ["span", { "data-as-written": "" }, 0],
+});
 
 type Mark = NonNullable<JSONContent["marks"]>[number];
 
 const LETTER_MARKDOWN = { gfm: true, breaks: false } as const;
 const BARE_ADDRESS = /^(?:https?:\/\/|www\.)\S+$|^[^\s@]+@[^\s@]+$/i;
 const WORD = /[\p{L}\p{N}]/u;
+const FOLLOWS_TEXT = /^(?:-|1\.) +\S/;
+const AS_WRITTEN: Mark = { type: "asWritten" };
+const ENTITY = /&(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);/gi;
+const INLINE_SIGNS =
+  /\\(?=[!-/:-@[-`{-~])|(?<=\S)\*|\*(?=\S)|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])|<(?=[\w/!?])|[[\]`~]|!$|&(?=#?[\da-z]+;)/giu;
 
 export function letterDoc(source: string): JSONContent {
   const content = blocks(marked.lexer(source, LETTER_MARKDOWN));
@@ -55,7 +67,7 @@ function block(token: Token): JSONContent {
       content: token.text ? [{ type: "text", text: token.text }] : [],
     };
   if (token.type === "hr") return { type: "horizontalRule" };
-  return paragraph(lines(raw, []));
+  return paragraph(lines(raw, [AS_WRITTEN]));
 }
 
 function startsWithText(content: JSONContent[]): JSONContent[] {
@@ -78,15 +90,23 @@ function lines(text: string, marks: readonly Mark[]): JSONContent[] {
 function inline(tokens: readonly Token[], marks: readonly Mark[]): JSONContent[] {
   return tokens.flatMap((token) => {
     if (token.type === "br") return [{ type: "hardBreak", marks: [...marks] }];
-    if (token.type === "escape" && /[[\]]/.test(token.raw)) return lines(token.raw.slice(1), marks);
-    if (isLink(token) && token.raw.endsWith(")") && !token.title)
-      return inline(token.tokens, [...marks, { type: "link", attrs: { href: token.href } }]);
+    if (token.type === "escape") return lines(token.raw.slice(1), marks);
+    if (token.type === "text") return lines(token.raw.replace(ENTITY, characterOf), marks);
     if (isMarked(token, "strong")) return inline(token.tokens, [...marks, { type: "bold" }]);
     if (isMarked(token, "em")) return inline(token.tokens, [...marks, { type: "italic" }]);
     if (isMarked(token, "del")) return inline(token.tokens, [...marks, { type: "strike" }]);
     if (isCodespan(token)) return lines(token.text, [...marks, { type: "code" }]);
-    return lines(token.raw, marks);
+    if (isLink(token) && !token.raw.startsWith("<")) {
+      if (!token.raw.startsWith("[")) return lines(token.raw, marks);
+      if (token.raw.endsWith(")") && !token.title)
+        return inline(token.tokens, [...marks, { type: "link", attrs: { href: token.href } }]);
+    }
+    return lines(token.raw, [...marks, AS_WRITTEN]);
   });
+}
+
+function characterOf(entity: string): string {
+  return new DOMParser().parseFromString(entity, "text/html").body.textContent ?? entity;
 }
 
 function isParagraph(token: Token): token is Tokens.Paragraph | Tokens.Text {
@@ -122,7 +142,7 @@ function writtenBlock(node: JSONContent): string {
   const content = node.content ?? [];
   switch (node.type) {
     case "heading":
-      return `${"#".repeat(Number(node.attrs?.level ?? 1))} ${writtenInline(content)}`;
+      return checked(content, "heading", `${"#".repeat(Number(node.attrs?.level ?? 1))} `);
     case "bulletList":
       return content.map((item) => writtenItem(item, "- ")).join("\n");
     case "orderedList": {
@@ -142,15 +162,81 @@ function writtenBlock(node: JSONContent): string {
     case "horizontalRule":
       return "---";
     default:
-      return writtenInline(content);
+      return content.length > 0 ? checked(content, "paragraph", "") : "";
   }
+}
+
+function checked(nodes: readonly JSONContent[], type: string, opening: string): string {
+  const wanted = shown(nodes);
+  let source = "";
+  for (const guard of [asTyped, guardLineStarts, guardSigns]) {
+    source = opening + writtenInline(guard(nodes));
+    const [read, ...more] = blocks(marked.lexer(source, LETTER_MARKDOWN));
+    if (more.length === 0 && read?.type === type && shown(read.content ?? []) === wanted) break;
+  }
+  return source;
+}
+
+function shown(nodes: readonly JSONContent[]): string {
+  let style = "";
+  const out = nodes.map((node) => {
+    if (node.type === "hardBreak") return "\n";
+    const text = node.text ?? "";
+    const marks = (node.marks ?? [])
+      .filter((mark) => mark.type !== "link" || !isBare(hrefOf(mark), text))
+      .map((mark) => `${mark.type} ${encoded(hrefOf(mark))}`)
+      .toSorted()
+      .join();
+    return text.replace(/[\p{L}\p{N}]+/gu, (word) => {
+      const change = marks === style ? "" : `{${marks}}`;
+      style = marks;
+      return change + word;
+    });
+  });
+  return out
+    .join("")
+    .replace(/\u00a0/g, " ")
+    .replace(/ *\n */g, "\n")
+    .trim();
+}
+
+function asTyped(nodes: readonly JSONContent[]): readonly JSONContent[] {
+  return nodes;
+}
+
+function guardLineStarts(nodes: readonly JSONContent[]): readonly JSONContent[] {
+  return nodes.map((node, index) => {
+    const startsLine = index === 0 || nodes[index - 1]?.type === "hardBreak";
+    if (!startsLine || !node.text || isLiteral(node)) return node;
+    const text = node.text
+      .replace(/^(\s*)([#>+*\-=|])/, "$1\\$2")
+      .replace(/^(\s*\d+)([.)])/, "$1\\$2")
+      .replace(/^(?: {4,}| *\t)\s*/, (space) => "\u00a0".repeat(space.length));
+    return { type: node.type, marks: node.marks, text };
+  });
+}
+
+function guardSigns(nodes: readonly JSONContent[]): readonly JSONContent[] {
+  return guardLineStarts(
+    nodes.map((node) =>
+      node.text && !isLiteral(node)
+        ? { type: node.type, marks: node.marks, text: node.text.replace(INLINE_SIGNS, "\\$&") }
+        : node,
+    ),
+  );
+}
+
+function isLiteral(node: JSONContent): boolean {
+  return node.marks?.some((mark) => mark.type === "code" || mark.type === "asWritten") ?? false;
 }
 
 function writtenItem(item: JSONContent, marker: string): string {
   const parts = item.content ?? [];
   const text = parts.reduce((before, part, index) => {
+    const source = writtenBlock(part);
     const isInnerList = part.type === "bulletList" || part.type === "orderedList";
-    return `${before}${index === 0 ? "" : isInnerList ? "\n" : "\n\n"}${writtenBlock(part)}`;
+    const gap = isInnerList && FOLLOWS_TEXT.test(source) ? "\n" : "\n\n";
+    return `${before}${index === 0 ? "" : gap}${source}`;
   }, "");
   const indent = " ".repeat(marker.length);
   return marker + text.replace(/\n(?=[^\n])/g, `\n${indent}`);
@@ -171,7 +257,8 @@ function run(nodes: readonly JSONContent[], before: string, after: string): stri
     const node = nodes[at]!;
     const [mark, length] = longestMark(nodes, at);
     if (!mark) {
-      out = node.type === "hardBreak" ? `${out.trimEnd()}  \n` : out + (node.text ?? "");
+      if (node.type !== "hardBreak") out += node.text ?? "";
+      else out = `${out.trimEnd()}${isLiteral(node) ? "" : "  "}\n`;
       at += 1;
       continue;
     }
@@ -189,6 +276,7 @@ function run(nodes: readonly JSONContent[], before: string, after: string): stri
 function longestMark(nodes: readonly JSONContent[], at: number): [Mark | null, number] {
   let best: [Mark | null, number] = [null, 0];
   for (const mark of nodes[at]?.marks ?? []) {
+    if (mark.type === "asWritten") continue;
     let end = at;
     while (nodes[end]?.marks?.some((other) => sameMark(other, mark))) end += 1;
     const length = end - at;
@@ -209,7 +297,7 @@ function wrapped(mark: Mark, nodes: readonly JSONContent[], before: string, afte
     return `${ticks}${pad}${text}${pad}${ticks}`;
   }
   const inner = run(nodes, "", "");
-  if (mark.type === "link") return link(String(mark.attrs?.href ?? ""), inner);
+  if (mark.type === "link") return link(hrefOf(mark), inner, before);
   const [, lead = "", text = "", trail = ""] = unmarkedEnds(before, after).exec(inner) ?? [];
   if (!text) return inner;
   const besideWord = (!lead && WORD.test(before)) || (!trail && WORD.test(after));
@@ -222,12 +310,21 @@ function unmarkedEnds(before: string, after: string): RegExp {
   return new RegExp(`^(${outside(before)})([\\s\\S]*?)(${outside(after)})$`, "u");
 }
 
-function link(href: string, text: string): string {
-  if (
+function hrefOf(mark: Mark): string {
+  return String(mark.attrs?.href ?? "");
+}
+
+function isBare(href: string, text: string): boolean {
+  return (
     BARE_ADDRESS.test(text) &&
     (href === text || href.replace(/^(?:mailto:|https?:\/\/)/, "") === text)
-  )
-    return text;
-  const address = href.replace(/[()\s<>]/g, (part) => `%${part.charCodeAt(0).toString(16)}`);
-  return `[${text.replace(/[[\]]/g, "\\$&")}](${address})`;
+  );
+}
+
+function encoded(href: string): string {
+  return href.replace(/[()\s<>]/g, (part) => `%${part.charCodeAt(0).toString(16)}`);
+}
+
+function link(href: string, text: string, before: string): string {
+  return isBare(href, text) && !WORD.test(before) ? text : `[${text}](${encoded(href)})`;
 }

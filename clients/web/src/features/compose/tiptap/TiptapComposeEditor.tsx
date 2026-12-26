@@ -10,7 +10,8 @@ import { createEditorEchoes } from "@/features/compose/editorEchoes";
 import { composeCommandOf } from "@/features/compose/session/composeShortcuts";
 
 import { LetterLink } from "./LetterLink";
-import { letterDoc, letterSource } from "./letterMarkdown";
+import { AsWritten, letterDoc, letterSource } from "./letterMarkdown";
+import { PASTED_RULES, TYPED_RULES, TypedFormatting } from "./typedFormatting";
 
 interface TiptapComposeEditorProps {
   value: string;
@@ -43,10 +44,14 @@ export function TiptapComposeEditor({
     extensions: [
       StarterKit.configure({
         underline: false,
-        link: { openOnClick: false, defaultProtocol: "https" },
+        link: { autolink: false, openOnClick: false, defaultProtocol: "https" },
       }),
+      AsWritten,
+      TypedFormatting,
       Placeholder.configure({ placeholder: "Write the message body..." }),
     ],
+    enableInputRules: TYPED_RULES,
+    enablePasteRules: PASTED_RULES,
     content: letterDoc(value),
     editable: !readOnly,
     editorProps: {
@@ -58,6 +63,7 @@ export function TiptapComposeEditor({
         role: "textbox",
         "aria-label": "Message body",
       },
+      handleDOMEvents: { keydown: (_view, event) => event.key === "Escape" && !event.isComposing },
       handleKeyDown: (_view, event) => {
         const command = composeCommandOf(event);
         if (!command) return false;

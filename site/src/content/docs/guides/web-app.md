@@ -632,7 +632,8 @@ were. On a phone it covers the whole screen. New messages start in the To
 field and replies in the body. The editor is Markdown with normal typing by
 default; choose **Vim keys** in Settings if you want them. **Writing options** has Plain text, Rich text and Vim keys, and changes this draft only;
 **Settings → Compose** remains the default for new drafts. Rich text shows bold, italic, lists,
-quotes and links as you write, and sends them that way. Snippets are in
+quotes and links as you write, and sends them that way. Signs that you type, such as `*` or `<name>`,
+arrive as you typed them. Snippets are in
 Writing options; signatures fold under the message body. Send timing and reply
 actions are in More send options.
 

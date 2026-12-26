@@ -583,12 +583,12 @@ fn draw_person(
     let row = view.page.row_at(view.selected_index);
     let page = row.and_then(|row| view.page.page_for_row(row));
     let title = match (row, page) {
-        (Some(row), Some(page)) => format!(
+        (Some(row), Some(page)) if !page.header_line.is_empty() => format!(
             " {} \u{b7} {} ",
             one_line(&row.title),
             one_line(&page.header_line)
         ),
-        (Some(row), None) => format!(" {} ", one_line(&row.title)),
+        (Some(row), _) => format!(" {} ", one_line(&row.title)),
         _ => " Messages ".to_string(),
     };
     let block = Block::bordered()

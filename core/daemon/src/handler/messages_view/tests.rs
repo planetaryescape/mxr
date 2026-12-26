@@ -143,4 +143,42 @@ fn a_person_with_several_threads_is_one_row_with_your_turn_first() {
         row.why,
         "Here because: Samir replied to your message, and you write to each other often."
     );
+
+    let uncounted = HashMap::new();
+    let ctx = RowContext {
+        facts: &uncounted,
+        ..ctx
+    };
+    let why = |state| {
+        build_row(
+            RowKey::Person(primary.clone()),
+            vec![topic(RowKey::Person(primary.clone()), state, 16)],
+            &ctx,
+        )
+        .why
+    };
+    assert_eq!(
+        why(TopicStateData::YourTurn),
+        "Here because: Samir replied to your message."
+    );
+    assert_eq!(
+        why(TopicStateData::Waiting),
+        format!(
+            "Here because: the last email was {}.",
+            day_label(now() - Duration::hours(16), now(), &Local)
+        )
+    );
+}
+
+#[test]
+fn every_turn_reason_reads_as_a_sentence_after_the_name() {
+    assert_eq!(
+        turn_clause("Noor", "first message from them"),
+        "this is the first message from Noor"
+    );
+    assert_eq!(
+        turn_clause("Sam", "3 messages since you last wrote"),
+        "Sam sent 3 messages since you last wrote"
+    );
+    assert_eq!(turn_clause("Maya", "wrote to you"), "Maya wrote to you");
 }

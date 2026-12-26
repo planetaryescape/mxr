@@ -373,6 +373,17 @@ async fn a_person_is_one_row_a_group_is_its_own_and_copied_mail_is_in_updates() 
     assert!(conversation.composer.label.starts_with("Reply to Samir · "));
     assert!(!conversation.composer.reply_all);
 
+    assert_eq!(page.relationship_line, "");
+    assert!(!page.row.why.contains("written"), "{}", page.row.why);
+    fx.state.store.refresh_contacts().await.unwrap();
+    let counted = person(&fx, SAMIR, None).await;
+    assert!(
+        counted.relationship_line.starts_with("You've written"),
+        "{}",
+        counted.relationship_line
+    );
+
+    let page = counted;
     let profile = match request(
         &fx,
         Request::GetPerson {

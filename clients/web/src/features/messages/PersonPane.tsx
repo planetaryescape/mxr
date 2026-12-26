@@ -108,7 +108,11 @@ export function PersonPane(props: PersonPaneProps) {
         title={row.title}
         titleContent={<PersonIdentity row={row} interactive={!props.loading} />}
         purpose={page.relationship_line}
-        freshness={<span data-testid="person-header-line">{page.header_line}</span>}
+        freshness={
+          page.header_line ? (
+            <span data-testid="person-header-line">{page.header_line}</span>
+          ) : undefined
+        }
       />
       {/* A phone has no status bar, so the reason shows on the person's own page. */}
       <ReasonLine reason={row.why} className="px-5 pt-2 sm:hidden" />

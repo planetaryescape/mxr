@@ -8,6 +8,7 @@ import {
   reloadStaleMailQueries,
 } from "@/features/mail-actions/mailQueryInvalidation";
 import { shellKey } from "@/features/mailbox/api";
+import { MESSAGES_KEY } from "@/features/messages/api";
 import { useDaemonEvents } from "@/hooks/useDaemonEvents";
 import { endFirstReads } from "@/api/firstReads";
 import { daemonEvents } from "@/lib/ws";
@@ -97,6 +98,7 @@ export function useDaemonEventInvalidation(): void {
             void qc.invalidateQueries({ queryKey: ["analytics"] });
             break;
           case "ContactsRefreshed":
+            void qc.invalidateQueries({ queryKey: MESSAGES_KEY });
             void qc.invalidateQueries({ queryKey: ["analytics"] });
             break;
           case "LabelCountsUpdated":

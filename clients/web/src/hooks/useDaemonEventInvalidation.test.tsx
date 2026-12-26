@@ -106,6 +106,12 @@ describe("useDaemonEventInvalidation", () => {
     vi.clearAllMocks();
   });
 
+  test("counted contacts bring the history to Messages", () => {
+    const { emit, invalidatedKeys } = setup();
+    emit({ type: "ContactsRefreshed" });
+    expect(invalidatedKeys()).toContain(JSON.stringify(["messages-mode"]));
+  });
+
   test("placed mail refreshes the parcels, which the daemon scans first", () => {
     vi.useFakeTimers();
     try {

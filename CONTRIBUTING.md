@@ -587,24 +587,39 @@ invariants. Check rendered links and anchors separately.
 
 [mxr.sh](https://mxr.sh) uses Cloudflare Pages Direct Upload. A push to
 `main` does not publish the site. Build from the merged commit and upload
-the assets from `site/dist` to the `mxr-mail` project. The Cloudflare CLI
-requires a [manifest of uploaded files](https://developers.cloudflare.com/api/resources/pages/subresources/projects/subresources/deployments/methods/create/).
-The [upload helper](site/scripts/pages-assets.py) hashes the build, uploads
-missing assets and checks that Pages has every file before printing the manifest.
+the assets from `site/dist` to the `mxr-mail` project.
 
-Use Node 24, `cf` and `uv`. Set `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN` in the deployment environment with Pages edit access.
-Omit `--upload` to inspect the hashes offline. The dry run below uploads
-files but leaves the current deployment in place.
+`cf` creates the deployment but cannot upload the files, so Wrangler uploads
+them first as a preview. The preview has its own public address and does not
+change the live site. `cf` then needs a
+[manifest of uploaded files](https://developers.cloudflare.com/api/resources/pages/subresources/projects/subresources/deployments/methods/create/),
+which the [manifest helper](site/scripts/pages-assets.py) makes from the build.
+
+Use Node 24, `cf`, `wrangler` and `uv`. Sign in to `cf` and `wrangler` with an
+account that can edit Pages, and set `CLOUDFLARE_ACCOUNT_ID`.
 
 ```sh
 set -e
+COMMIT="$(git rev-parse HEAD)"
 MANIFEST="$(mktemp)"
-uv run --with blake3 site/scripts/pages-assets.py --upload > "$MANIFEST"
+wrangler pages deploy site/dist --project-name mxr-mail \
+  --branch "preview-$(git rev-parse --short HEAD)" --commit-hash "$COMMIT"
+uv run --with blake3 site/scripts/pages-assets.py > "$MANIFEST"
 cf pages deployments create mxr-mail --branch main \
-  --commit-hash "$(git rev-parse HEAD)" --file site/dist/_headers \
+  --commit-hash "$COMMIT" --file site/dist/_headers \
   --manifest "$(cat "${MANIFEST:?set MANIFEST to the uploaded asset map}")" --dry-run
 ```
+
+Check the preview at the address that Wrangler prints. To go back to an older
+version, you need its deployment ID. Get the current one before you publish:
+
+```sh
+cf pages deployments list --project-name mxr-mail
+```
+
+With an API token that has Pages edit access, the helper can upload the files
+itself. Set `CLOUDFLARE_API_TOKEN` and add `--upload`. You then do not need the
+Wrangler step.
 
 The manifest excludes `_headers`. The `--file` flag passes it as a separate part of the upload.
 Check the project, commit and manifest before removing `--dry-run`. Verify

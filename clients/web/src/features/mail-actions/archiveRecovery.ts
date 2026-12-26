@@ -235,6 +235,12 @@ async function refuseSecondArchive(
         const current = await queryArchive(retained, signal);
         const overlap = unsettledOverlap(current, requested);
         if (overlap === 0) return;
+        if (current.accepted && current.running)
+          throw new Error(
+            overlap === requested.size
+              ? `${overlap === 1 ? "It is" : "They are"} already being archived.`
+              : `${overlap} of these ${overlap === 1 ? "is" : "are"} already being archived. Try again in a moment.`,
+          );
         throw new Error(
           `Archive operation ${current.identity.operation_id} hasn't settled and includes ${plural(overlap, "message")} from this selection, so mxr didn't start another Archive. Open Archive recovery and ${current.accepted ? "choose Query outcome" : "choose Submit reviewed selection"}.`,
         );

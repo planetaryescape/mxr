@@ -42,6 +42,29 @@ export interface MailMutationOutcome {
   error?: Error;
 }
 
+const lastChange = new Map<string, Promise<void>>();
+
+function inOrder<T>(
+  ids: readonly string[],
+  change: (after: Promise<unknown> | undefined) => Promise<T>,
+): Promise<T> {
+  const undos = undosOf(ids);
+  const earlier = [
+    ...(undos ? [undos] : []),
+    ...new Set(ids.flatMap((id) => lastChange.get(id) ?? [])),
+  ];
+  const run = change(earlier.length > 0 ? Promise.allSettled(earlier) : undefined);
+  const ended = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  for (const id of ids) lastChange.set(id, ended);
+  void ended.then(() => {
+    for (const id of ids) if (lastChange.get(id) === ended) lastChange.delete(id);
+  });
+  return run;
+}
+
 let opSequence = 0;
 const archivesInFlight = new Set<string>();
 
@@ -59,19 +82,21 @@ export async function performMailAction(
   }
   const command = action === "archive" ? null : jobCommand(action, ids, options.payload);
   const large = ids.length >= JOB_THRESHOLD;
-  return carryOut(action, ids, options, (progress, remember) => {
-    const undos = undosOf(ids);
-    if (command && large) {
-      const run = () => runAsJob(command, progress?.report, (id) => remember({ kind: "job", id }));
-      return undos ? undos.then(run) : run();
-    }
-    return requestCoordinator.enqueueMutation(() => {
-      progress?.start();
-      return runAction(action, ids, options, progress?.report, (id) => {
-        if (large) remember({ kind: "archive", id });
-      });
-    }, undos);
-  });
+  return carryOut(action, ids, options, (progress, remember) =>
+    inOrder(ids, (after) => {
+      if (command && large) {
+        const run = () =>
+          runAsJob(command, progress?.report, (id) => remember({ kind: "job", id }));
+        return after ? after.then(run) : run();
+      }
+      return requestCoordinator.enqueueMutation(() => {
+        progress?.start();
+        return runAction(action, ids, options, progress?.report, (id) => {
+          if (large) remember({ kind: "archive", id });
+        });
+      }, after);
+    }),
+  );
 }
 
 export function resumeBulkActions(): void {

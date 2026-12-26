@@ -721,6 +721,28 @@ describe("undo", () => {
     await other;
   });
 
+  test("the last change to an email wins when an earlier one waits for an undo", async () => {
+    const undone = deferred<{ ok: boolean }>();
+    api.archiveMessages.mockResolvedValue(ok(1, "mut-b"));
+    api.starMessages.mockImplementation(async (ids) => ok(ids.length));
+    api.undoMutation.mockReturnValueOnce(undone.promise);
+    await performMailAction("archive", ["b-1"]);
+    const back = useUndo.getState().lastUndo!();
+    await vi.waitFor(() => expect(api.undoMutation).toHaveBeenCalledOnce());
+
+    const star = performMailAction("star", ["a-1", "b-1"]);
+    const unstar = performMailAction("unstar", ["a-1"]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.starMessages).not.toHaveBeenCalled();
+
+    undone.resolve({ ok: true });
+    await Promise.all([back, star, unstar]);
+    expect(api.starMessages.mock.calls.map(([ids, starred]) => [ids, starred])).toEqual([
+      [["a-1", "b-1"], true],
+      [["a-1"], false],
+    ]);
+  });
+
   test("u still waits for the daemon when Archive has been pending for over a minute", async () => {
     vi.setSystemTime(new Date());
     const answer = deferred<MutationResponse>();

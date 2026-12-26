@@ -483,7 +483,7 @@ describe("Archive wait limit", () => {
     expect(toast.error).toHaveBeenLastCalledWith(
       "Couldn't archive 2 messages",
       expect.objectContaining({
-        description: expect.stringMatching(new RegExp(`${id}.*1 message.*didn't start`)),
+        description: "1 of these is already being archived. Try again in a moment.",
       }),
     );
 

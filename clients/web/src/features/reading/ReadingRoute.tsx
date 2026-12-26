@@ -27,6 +27,7 @@ import { useScopeController } from "@/lib/keys/controllers";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
+import { litRow } from "@/lib/listAdvance";
 import { shownShortcut, stripKeys, withKey } from "@/lib/actions/definition";
 import { hasKeyboard } from "@/lib/actions/keyHints";
 import { formatChord } from "@/lib/keys/chord";
@@ -298,9 +299,13 @@ function Bands({
       .find((item) => item.links?.some((link) => link.item_key === linked));
     if (parent) setExpanded((previous) => new Set(previous).add(parent.item_key));
   }, [bands, entries]);
-  const index = Math.max(
-    0,
+  const index = litRow(
     entries.findIndex((entry) => entry.key === cursorKey),
+    params.threadId
+      ? entries.findIndex(
+          (entry) => entry.kind === "item" && entry.item.thread_id === params.threadId,
+        )
+      : undefined,
   );
   const current: EditionEntry | undefined = entries[index];
   const entryKeys = useMemo(() => entries.map((entry) => entry.key), [entries]);

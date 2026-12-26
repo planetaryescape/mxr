@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
+import { litRow } from "@/lib/listAdvance";
 import { stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -246,9 +247,9 @@ function Bands({
     if (band === "whenever" || band === "done") setOpen((was) => ({ ...was, [band]: true }));
   }, [hidden, items, runway]);
   const live = useMemo(() => items.filter((item) => !leaving.has(item.todo.id)), [items, leaving]);
-  const index = Math.max(
-    0,
+  const index = litRow(
     live.findIndex((item) => item.todo.id === cursorId),
+    params.threadId ? live.findIndex((item) => item.todo.thread_id === params.threadId) : undefined,
   );
   const current: RunwayItem | undefined = live[index];
   const itemIds = useMemo(() => live.map((item) => item.todo.id), [live]);
@@ -520,26 +521,31 @@ function Bands({
     else groups.push({ label, items: [item] });
   }
 
+  const olderOnes =
+    runway.catchup_count > 0 ? (
+      <span data-testid="catchup-line">
+        <Link
+          to="/todos"
+          search={{ view: "catchup" }}
+          className="text-text-1 underline decoration-border-strong underline-offset-4 hover:decoration-primary"
+        >
+          {runway.catchup_count === 1 ? "Go through it" : "Go through the older ones"}
+        </Link>
+        <ActionKey id="todo.catchup" className="ml-2 pointer-coarse:hidden" />
+      </span>
+    ) : null;
+
   return (
     <div ref={listRef} className="@container/list min-h-0 flex-1 overflow-y-auto pb-6">
       <ModeFrame>
-        {runway.catchup_count > 0 ? (
-          <div className="mx-5 mt-3">
-            <p data-testid="catchup-line" className="type-body text-text-2">
-              <Link
-                to="/todos"
-                search={{ view: "catchup" }}
-                className="text-text-1 underline decoration-border-strong underline-offset-4 hover:decoration-primary"
-              >
-                {runway.catchup_count === 1 ? "Go through it" : "Go through the older ones"}
-              </Link>
-              <ActionKey id="todo.catchup" className="ml-2 pointer-coarse:hidden" />
-            </p>
-          </div>
+        {olderOnes && (nowItems.length > 0 || finished) ? (
+          <p className="type-body mx-5 mt-3 text-text-2">{olderOnes}</p>
         ) : null}
 
         <div>
-          <BandHeading count={nowItems.length}>Now</BandHeading>
+          {nowItems.length > 0 || clearUnconfirmed ? (
+            <BandHeading count={nowItems.length}>Now</BandHeading>
+          ) : null}
           {nowItems.length > 0 ? (
             <ul aria-label="Now" className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
               {nowItems.map(row)}
@@ -557,8 +563,8 @@ function Bands({
                   body={<NextPlace current="todo" />}
                 />
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  {runway.empty_state ?? guide?.clear_for_now}
+                <p className="type-body text-text-2">
+                  {runway.empty_state ?? guide?.clear_for_now} {olderOnes}
                 </p>
               )}
             </div>

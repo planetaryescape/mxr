@@ -1,9 +1,10 @@
 import { useNavigate } from "@tanstack/react-router";
 import { MessageSquareReply } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ActionKey } from "@/components/ActionKey";
+import { KeyChip } from "@/components/KeyChip";
 import { PageFrame } from "@/components/PageFrame";
 import { PageError } from "@/components/PageParts";
 import { explainError } from "@/components/RequestError";
@@ -18,9 +19,9 @@ import { stripKeys } from "@/lib/actions/definition";
 import { runPointerCommand } from "@/lib/actions/keyHints";
 import { useLlmStatus } from "@/features/llm/useLlmStatus";
 import { cn } from "@/lib/utils";
+import { formatChord } from "@/lib/keys/chord";
 import { useScopeController } from "@/lib/keys/controllers";
 import { ownsKeyboard } from "@/lib/keys/dispatcher";
-import { isComposingKey } from "@/lib/keys/overlayKeys";
 import { getActiveQueryClient } from "@/lib/queryClient";
 
 import { usePageKeys } from "@/state/pageKeysStore";
@@ -43,10 +44,11 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
   const replyOpen = useComposeUi(
     (s) => s.intent !== null && s.intent.key === replyKey && s.surface === "inline",
   );
-  const pageRef = useRef<HTMLDivElement>(null);
-  const replyRef = useRef<HTMLDivElement>(null);
+  const [replyPane, setReplyPane] = useState<HTMLDivElement | null>(null);
   useShortcutScope("focus");
-  usePageKeys(current ? stripKeys("focus.page") : []);
+  const [wayOut, setWayOut] = useState<"Escape" | "Tab" | null>(null);
+  const leaveLetter = replyOpen ? wayOut : null;
+  usePageKeys(current && !leaveLetter ? stripKeys("focus.page") : []);
 
   const leave = () => void navigate({ href: safeReturnPath(from) });
   const replyCommands = () => {
@@ -69,7 +71,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
     });
   };
   const focusReply = () =>
-    replyRef.current?.querySelector<HTMLElement>(".cm-content, .ProseMirror")?.focus();
+    replyPane?.querySelector<HTMLElement>(".cm-content, .ProseMirror")?.focus();
 
   const skip = () => {
     if (replyOpen && !replyCommands()) return;
@@ -107,26 +109,25 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
   });
 
   useEffect(() => {
-    const node = replyRef.current;
-    if (!node) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (isComposingKey(event) || event.key !== "Escape" || event.defaultPrevented) return;
-      if (!(event.target instanceof HTMLElement)) return;
-      if (!event.target.closest("[data-compose-surface]")) return;
-      event.preventDefault();
-      event.target.blur();
-      pageRef.current?.focus({ preventScroll: true });
+    if (!replyPane) return;
+    const onFocusIn = (event: FocusEvent) => {
+      const vim = event.target instanceof Element && event.target.closest("[data-vim-keys]");
+      setWayOut(ownsKeyboard(event.target) ? (vim ? "Tab" : "Escape") : null);
     };
-    node.addEventListener("keydown", onKeyDown);
-    return () => node.removeEventListener("keydown", onKeyDown);
-  }, []);
+    const onFocusOut = () => setWayOut(null);
+    replyPane.addEventListener("focusin", onFocusIn);
+    replyPane.addEventListener("focusout", onFocusOut);
+    return () => {
+      replyPane.removeEventListener("focusin", onFocusIn);
+      replyPane.removeEventListener("focusout", onFocusOut);
+    };
+  }, [replyPane]);
 
   const failed = !focus.loading && !current && focus.error !== null;
   const finished = !focus.loading && !current && !failed;
 
   return (
     <div
-      ref={pageRef}
       tabIndex={-1}
       data-mode-pane=""
       aria-label="Focus and reply"
@@ -145,9 +146,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
         freshness={
           current ? (
             <span data-testid="focus-progress">
-              <span className="text-text-1">
-                {progress.position} of {progress.total}
-              </span>
+              <span className="text-text-1">{progress.left} left</span>
               {" · "}
               {current.sender}
             </span>
@@ -234,7 +233,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
             aria-label="Your reply"
             className="flex min-w-0 flex-col border-t border-border md:min-h-0 md:overflow-y-auto md:border-l md:border-t-0"
           >
-            <div ref={replyRef} className="flex min-h-0 flex-1 flex-col px-4 py-4">
+            <div ref={setReplyPane} className="flex min-h-0 flex-1 flex-col px-4 py-4">
               {/* ComposeHost portals the reply here, as it does in the reader.
                   In focus mode the reply takes the whole column. */}
               <div
@@ -255,6 +254,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
             <FocusKeys
               disabled={!current}
               replying={replyOpen}
+              leaveLetter={leaveLetter}
               run={(command) => runPointerCommand("focus", command)}
             />
           </section>
@@ -269,10 +269,12 @@ const WITHOUT_A_REPLY: ReadonlySet<string> = new Set(["skip", "done", "snooze"])
 function FocusKeys({
   disabled,
   replying,
+  leaveLetter,
   run,
 }: {
   disabled: boolean;
   replying: boolean;
+  leaveLetter: "Escape" | "Tab" | null;
   run: (command: "send" | "skip" | "done" | "snooze" | "remind" | "draft") => void;
 }) {
   const keys = [
@@ -285,25 +287,34 @@ function FocusKeys({
   ] as const;
   const llm = useLlmStatus();
   const offered = keys.filter(([command]) => command !== "draft" || llm.enabled);
-  const shown = replying ? offered : offered.filter(([command]) => WITHOUT_A_REPLY.has(command));
+  const onPage = offered.filter(([command]) => WITHOUT_A_REPLY.has(command));
+  const onLetter = replying ? offered.filter(([command]) => !WITHOUT_A_REPLY.has(command)) : [];
+  const show = ([command, label]: (typeof keys)[number]): ReactNode => (
+    <button
+      key={command}
+      type="button"
+      disabled={disabled}
+      onClick={() => run(command)}
+      className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+    >
+      <ActionKey id={`focus.${command}`} className="h-4 px-1" />
+      {label}
+    </button>
+  );
   return (
     <div
       role="toolbar"
       aria-label="Move through the queue"
       className="flex shrink-0 flex-wrap items-center gap-x-1 gap-y-1 border-t border-border px-3 py-2"
     >
-      {shown.map(([command, label]) => (
-        <button
-          key={command}
-          type="button"
-          disabled={disabled}
-          onClick={() => run(command)}
-          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
-        >
-          <ActionKey id={`focus.${command}`} className="h-4 px-1" />
-          {label}
-        </button>
-      ))}
+      {onLetter.map(show)}
+      {leaveLetter ? (
+        <span className="inline-flex items-center gap-1.5 px-2 text-2xs text-muted-foreground pointer-coarse:hidden">
+          <KeyChip className="h-4 px-1">{formatChord(leaveLetter)}</KeyChip>
+          then
+        </span>
+      ) : null}
+      {onPage.map(show)}
     </div>
   );
 }

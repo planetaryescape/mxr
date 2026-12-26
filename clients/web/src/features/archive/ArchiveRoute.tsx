@@ -17,6 +17,7 @@ import { PageHint } from "@/features/hints/PageHint";
 import { useActiveHintDismiss, useHint } from "@/features/hints/useHint";
 import { useModeGuide, type ModeGuide } from "@/features/modes/api";
 import { useThreadModesMap } from "@/features/modes/membership";
+import { litRow } from "@/lib/listAdvance";
 import { isComposingKey } from "@/lib/keys/overlayKeys";
 import { ModeFrame } from "@/components/ModeFrame";
 import { PageFrame } from "@/components/PageFrame";
@@ -286,9 +287,11 @@ function Ledger({
   const [onAnswer, setOnAnswer] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
   const [facetsOpen, setFacetsOpen] = useState(false);
-  const index = Math.max(
-    0,
+  const index = litRow(
     records.findIndex((record) => record.id === cursorId),
+    params.threadId
+      ? records.findIndex((record) => record.thread_id === params.threadId)
+      : undefined,
   );
   const rowRecord: RecordData | undefined = records[index];
   const answerRecord = list ? undefined : answer?.answer?.record;

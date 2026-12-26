@@ -96,6 +96,14 @@ test("letters typed straight after a lost key are not commands, until a pause", 
   expect(log).toEqual(["messages.down", "messages.done"]);
 });
 
+test("a typing mistake put right after a lost key deletes no mail", async () => {
+  fireEvent.keyDown(document.body, { key: "e" });
+  await load();
+  for (const key of ["j", "Backspace", "e", "ArrowLeft", "e", "Enter", "j"])
+    fireEvent.keyDown(document.body, { key });
+  expect(log).toEqual([]);
+});
+
 test("a click ends the wait after a lost key", async () => {
   fireEvent.keyDown(document.body, { key: "e" });
   await load();

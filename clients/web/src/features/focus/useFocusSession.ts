@@ -22,7 +22,7 @@ import {
 } from "./focusQueue";
 
 export function focusReplyIntent(item: FocusItem): ComposeIntent {
-  return { ...replyIntent(item.messageId, "single"), quiet: true };
+  return { ...replyIntent(item.messageId, "single"), quiet: true, staysOnEscape: true };
 }
 
 export function useScopeAccountIds(scope: string | null) {

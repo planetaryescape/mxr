@@ -132,7 +132,7 @@ export function focusReducer(session: FocusSession, event: FocusEvent): FocusSes
 }
 
 export interface FocusProgress {
-  position: number;
+  left: number;
   total: number;
   done: number;
 }
@@ -140,7 +140,7 @@ export interface FocusProgress {
 export function focusProgress(session: FocusSession): FocusProgress {
   const total = session.queue.length + session.handled.length + session.deferred.length;
   const done = session.handled.length;
-  return { position: Math.min(done + 1, total), total, done };
+  return { left: total - done, total, done };
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {

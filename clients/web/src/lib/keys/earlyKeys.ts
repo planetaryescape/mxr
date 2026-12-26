@@ -3,6 +3,16 @@ import type { Action, ActionGroup } from "@/lib/actions/types";
 export const EARLY_KEY_MS = 3000;
 export const TYPING_PAUSE_MS = 1000;
 
+const TYPING_KEYS: ReadonlySet<string> = new Set([
+  "Backspace",
+  "Delete",
+  "Enter",
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+]);
+
 const HARMLESS_GROUPS: ReadonlySet<ActionGroup> = new Set([
   "Navigate",
   "Search",
@@ -61,7 +71,8 @@ export function keepEarlyKeys(early: EarlyKeys): EarlyKeyKeeper {
 
   const followsLostKey = (event: KeyboardEvent) => {
     if (lostAt === null) return false;
-    const typed = event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey;
+    const letter = event.key.length === 1 || TYPING_KEYS.has(event.key);
+    const typed = letter && !event.metaKey && !event.ctrlKey && !event.altKey;
     const sameBurst = Date.now() - lostAt < TYPING_PAUSE_MS;
     lostAt = typed && sameBurst ? Date.now() : null;
     return lostAt !== null;

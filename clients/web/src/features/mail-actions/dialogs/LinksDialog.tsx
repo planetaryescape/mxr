@@ -77,9 +77,9 @@ export function LinksDialog({ target, onClose }: { target: MailTarget; onClose: 
     if (ready) listRef.current?.querySelector<HTMLElement>("button")?.focus();
   }, [ready]);
 
-  const moveTo = (next: number) => {
+  const moveTo = (next: number, options?: FocusOptions) => {
     setIndex(next);
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${next}"] button`)?.focus();
+    listRef.current?.querySelector<HTMLElement>(`[data-index="${next}"] button`)?.focus(options);
   };
 
   const copy = (link: ExtractedLink | undefined) => {
@@ -138,12 +138,12 @@ export function LinksDialog({ target, onClose }: { target: MailTarget; onClose: 
             This conversation has no links.
           </p>
         ) : (
-          <ul ref={listRef} aria-label="Links" className="max-h-[55vh] overflow-auto">
+          <ul ref={listRef} aria-label="Links" className="-m-1 max-h-[55vh] overflow-auto p-1">
             {links.map((link, i) => (
               <li
                 key={link.href}
                 data-index={i}
-                onMouseMove={onHover(() => setIndex(i))}
+                onMouseMove={onHover(() => moveTo(i, { preventScroll: true }))}
                 className={cn(
                   "group flex items-center gap-1 rounded-md pr-2",
                   i === index ? "bg-accent" : "hover:bg-accent/60",

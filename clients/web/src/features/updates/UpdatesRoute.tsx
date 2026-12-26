@@ -33,6 +33,7 @@ import { useScopeController } from "@/lib/keys/controllers";
 import { useMailboxPane } from "@/state/mailboxPaneStore";
 import { useLitReason } from "@/state/litReasonStore";
 import { safeWebUrl } from "@/lib/safeUrl";
+import { litRow } from "@/lib/listAdvance";
 import { shownShortcut, stripKeys } from "@/lib/actions/definition";
 import { usePageKeys } from "@/state/pageKeysStore";
 import { useUiPrefs } from "@/state/uiPrefsStore";
@@ -178,9 +179,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
     }, GIST_REQUEST_DELAY_MS);
     return () => window.clearTimeout(handle);
   }, [gistEpoch, gistThreads]);
-  const index = Math.max(
-    0,
+  const index = litRow(
     rows.findIndex((row) => row.line.id === cursorId),
+    params.threadId
+      ? rows.findIndex((row) => row.line.latest_thread_id === params.threadId)
+      : undefined,
   );
   const current = rows[index]?.line;
   const lineIds = useMemo(() => rows.map((row) => row.line.id), [rows]);
@@ -220,11 +223,11 @@ function Digest({ digest, subtitle }: { digest: UpdatesDigest; subtitle: string 
   const firstLine = rows[0]?.line;
   const alone = rows.length === 1;
   const suggestionHint = useHint("updates", "updates.suggestion", {
-    ready: Boolean(firstSuggestion),
+    ready: Boolean(firstSuggestion) && current !== undefined,
     alone,
   });
   const sourceHint = useHint("updates", "updates.source", {
-    ready: Boolean(firstLine && canLetGoSource(firstLine)),
+    ready: Boolean(current && firstLine && canLetGoSource(firstLine)),
     alone,
   });
   const letGoHint = useHint("updates", "updates.let_go", { ready: Boolean(digest.let_go_line) });

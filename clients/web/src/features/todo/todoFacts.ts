@@ -123,7 +123,7 @@ export const URGENCY_CLASS: Record<Urgency, string> = {
 };
 
 export function groupLabel(label: string): string {
-  return label.replace(/^wk of /, "Week of ");
+  return label.replace(/^wk of /, "Do in the week of ");
 }
 
 export interface SnoozeChoice {

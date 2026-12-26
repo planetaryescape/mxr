@@ -48,7 +48,15 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
   useShortcutScope("focus");
   const [wayOut, setWayOut] = useState<"Escape" | "Tab" | null>(null);
   const leaveLetter = replyOpen ? wayOut : null;
-  usePageKeys(current && !leaveLetter ? stripKeys("focus.page") : []);
+  const drafts = useLlmStatus().enabled;
+  usePageKeys(
+    !current
+      ? []
+      : leaveLetter
+        ? ["focus.send"]
+        : stripKeys("focus", drafts ? [] : ["focus.draft"]),
+    leaveLetter ? { key: leaveLetter, label: "leave the text" } : null,
+  );
 
   const leave = () => void navigate({ href: safeReturnPath(from) });
   const replyCommands = () => {

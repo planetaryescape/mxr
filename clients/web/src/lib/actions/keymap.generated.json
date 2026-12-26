@@ -14733,13 +14733,6 @@
       ]
     },
     {
-      "id": "focus.page",
-      "actions": [
-        "focus.reply",
-        "focus.leave"
-      ]
-    },
-    {
       "id": "expired",
       "actions": [
         "todo.restore",

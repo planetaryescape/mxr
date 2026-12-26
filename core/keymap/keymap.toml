@@ -4783,10 +4783,6 @@ id = "focus"
 actions = ["focus.reply", "focus.skip", "focus.done", "focus.snooze", "focus.draft", "focus.leave"]
 
 [[strip]]
-id = "focus.page"
-actions = ["focus.reply", "focus.leave"]
-
-[[strip]]
 id = "expired"
 actions = ["todo.restore", "todo.expired-back"]
 

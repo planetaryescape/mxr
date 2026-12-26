@@ -18,12 +18,13 @@ import {
 } from "@/lib/actions";
 import { useDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
+import { formatChord } from "@/lib/keys/chord";
 import { cn } from "@/lib/utils";
 import { useConnectionStore } from "@/state/connectionStore";
 import { useKeyScope } from "@/state/keyScopeStore";
 import { useLitReasonStore } from "@/state/litReasonStore";
 import { useModals } from "@/state/modalStore";
-import { usePageKeysStore } from "@/state/pageKeysStore";
+import { usePageKeysStore, type OtherKey } from "@/state/pageKeysStore";
 
 export function StatusBar() {
   const sync = useConnectionStore((s) => s.syncProgress);
@@ -35,6 +36,7 @@ export function StatusBar() {
   const setHelpOpen = useModals((s) => s.setHelpOpen);
   const ctx = useActionContext();
   const pageKeys = usePageKeysStore((s) => s.ids);
+  const otherKey = usePageKeysStore((s) => s.other);
   const fallback = useActionPrimaryHints(ctx, 5);
   const hints = pageKeys.length > 0 ? pageKeyHints(pageKeys, ctx) : fallback;
   const reason = useLitReasonStore((s) => s.reason);
@@ -98,7 +100,7 @@ export function StatusBar() {
             <KeyChip>{deadEnd}</KeyChip> is not a shortcut
           </span>
         ) : null}
-        <KeyStrip hints={hints} />
+        <KeyStrip hints={hints} other={pageKeys.length > 0 ? otherKey : null} />
         <InstallOffer />
         <button
           type="button"
@@ -113,10 +115,10 @@ export function StatusBar() {
   );
 }
 
-function KeyStrip({ hints }: { hints: readonly ShortcutHint[] }) {
+function KeyStrip({ hints, other }: { hints: readonly ShortcutHint[]; other: OtherKey | null }) {
   const box = useRef<HTMLUListElement>(null);
   const [fits, setFits] = useState(true);
-  const signature = hints.map((hint) => hint.id).join("\u0000");
+  const signature = [...hints.map((hint) => hint.id), other?.key].join("\u0000");
   useLayoutEffect(() => {
     const node = box.current;
     if (!node) return;
@@ -145,6 +147,12 @@ function KeyStrip({ hints }: { hints: readonly ShortcutHint[] }) {
           <span>{hint.shortLabel.toLowerCase()}</span>
         </li>
       ))}
+      {other ? (
+        <li className="inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap">
+          <KeyChip>{formatChord(other.key)}</KeyChip>
+          <span>{other.label}</span>
+        </li>
+      ) : null}
     </ul>
   );
 }

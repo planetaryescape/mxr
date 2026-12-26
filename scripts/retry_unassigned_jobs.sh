@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Re-run one workflow job that GitHub cancelled because no runner picked it up.
+# Re-run the workflow jobs that GitHub cancelled because no runner picked them up.
 # Skip run-level cancellations (concurrency / superseded) and treat HTTP
 # 404/403/422 as "this run can no longer be retried" so the retry check on
 # main stays green.
@@ -169,6 +169,7 @@ if [[ -z "$candidates" ]]; then
   skip "Every job got a runner."
 fi
 
+unassigned=()
 while IFS=$'\t' read -r job_id check_id job_name; do
   [[ -n "$job_id" ]] || continue
   [[ -n "$check_id" ]] || check_id="$job_id"
@@ -186,18 +187,29 @@ while IFS=$'\t' read -r job_id check_id job_name; do
     echo "Job $job_id ($job_name) was cancelled with the run; skip job."
     continue
   fi
-  if ! grep -Fq "$NO_RUNNER" <<<"$messages"; then
-    continue
+  if grep -Fq "$NO_RUNNER" <<<"$messages"; then
+    unassigned+=("$job_id")
   fi
-
-  if ! gh_api -X POST "repos/$REPO/actions/jobs/$job_id/rerun"; then
-    if nonretryable_api_error; then
-      skip "Job $job_id can no longer be re-run (${GH_API_ERROR%%$'\n'*}); skip retry."
-    fi
-    fail_api
-  fi
-  echo "Started job $job_id again."
-  exit 0
 done <<<"$candidates"
 
-echo "Every job got a runner."
+if [[ "${#unassigned[@]}" -eq 0 ]]; then
+  skip "Every job got a runner."
+fi
+
+unfinished="$(jq '[.[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] | length' <<<"$jobs")"
+
+if [[ "${#unassigned[@]}" -gt 1 && "${#unassigned[@]}" -eq "$unfinished" ]]; then
+  target="runs/$RUN_ID/rerun-failed-jobs"
+  started="Started jobs ${unassigned[*]} again."
+else
+  target="jobs/${unassigned[0]}/rerun"
+  started="Started job ${unassigned[0]} again."
+fi
+
+if ! gh_api -X POST "repos/$REPO/actions/$target"; then
+  if nonretryable_api_error; then
+    skip "Run $RUN_ID can no longer be re-run (${GH_API_ERROR%%$'\n'*}); skip retry."
+  fi
+  fail_api
+fi
+echo "$started"

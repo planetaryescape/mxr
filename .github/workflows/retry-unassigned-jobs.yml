@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - name: Re-run a job that no runner picked up
+      - name: Re-run the jobs that no runner picked up
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

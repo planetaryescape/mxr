@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { MailboxList, type MailboxListProps } from "./MailboxList";
 import type { MessageGroupView, MessageRowView, MutationResponse } from "./types";
 import { usePendingMailOps, useProjectedGroups } from "@/features/mail-actions/pendingMailOps";
+import { useComposeUi } from "@/features/compose/composeUiStore";
 import { useMailDialogs } from "@/features/mail-actions/mailDialogStore";
 import { getRegistry, snapshotActionContext } from "@/lib/actions";
 import { installKeyDispatcher } from "@/lib/keys/dispatcher";
@@ -212,5 +213,62 @@ describe("MailboxList readOnly", () => {
 
     type({ key: "j" });
     expect(cursor()).toBe("mail-row-thread-thread-2");
+  });
+});
+
+describe("an open email that is not in the loaded list", () => {
+  const nothingHappened = () => {
+    expect(api.archiveMessagesRecoverably).not.toHaveBeenCalled();
+    expect(api.archiveMessages).not.toHaveBeenCalled();
+    expect(usePendingMailOps.getState().ops).toEqual([]);
+    expect(useComposeUi.getState().intent).toBeNull();
+    expect(useMailDialogs.getState().dialog).toBeNull();
+  };
+  const everyVerb = () =>
+    type(
+      ...["e", "r", "a", "f", "#", "!", "s", "b", "l", "v", "m", "I", "U", "D", "Enter"].map(
+        (key) => ({ key }),
+      ),
+    );
+
+  test("no key acts on another row, and j starts at the first one", () => {
+    renderList({ activeThreadId: "thread-400" });
+    list().focus();
+    expect(cursor()).toBeNull();
+
+    everyVerb();
+    nothingHappened();
+    expect(onOpenRow).not.toHaveBeenCalled();
+
+    type({ key: "j" });
+    expect(cursor()).toBe("mail-row-thread-thread-1");
+  });
+
+  test("the same is true while the list is empty", () => {
+    const { rerenderList } = renderList({ activeThreadId: "thread-400", groups: [] });
+    everyVerb();
+    rerenderList({ groups });
+    everyVerb();
+    expect(cursor()).toBeNull();
+    nothingHappened();
+  });
+
+  test("following a link to it takes the highlight off the row before", () => {
+    const { rerenderList } = renderList({ activeThreadId: "thread-2" });
+    list().focus();
+    expect(cursor()).toBe("mail-row-thread-thread-2");
+    rerenderList({ activeThreadId: "thread-400" });
+    expect(cursor()).toBeNull();
+    everyVerb();
+    nothingHappened();
+  });
+
+  test("no neighbour takes its place when its row leaves a reloaded list", () => {
+    const { rerenderList } = renderList({ activeThreadId: "thread-2" });
+    list().focus();
+    rerenderList({ groups: [{ id: "today", label: "Today", rows: [row(11), row(12), row(13)] }] });
+    expect(cursor()).toBeNull();
+    everyVerb();
+    nothingHappened();
   });
 });

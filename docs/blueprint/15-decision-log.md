@@ -2462,3 +2462,33 @@ Some evidence bars an email from Messages before the weighing starts: an automat
 **Why**: The review of 24 December 2026 found 5 to 7 text sizes on each screen, and fixed-width type on 39 of 96 text items on Now. The strongest button on Notices was the one that clears everything. Avatar colours looked like status colours. The iOS app and the email to-do app already use the system font and neutral surfaces, and BK preferred both. Without the web font, a new browser downloads 182 KB less.
 
 **Trade-offs accepted**: The app shares less of its look with the website, which keeps Recursive. The TUI keeps its own palette.
+
+## D272: mxr keeps its hold on a waiting email until the send takes it
+
+**Chosen**: When the countdown ends, the page asks mxr if it still holds the email, and then sends it. The send itself ends the hold, in one database step. If the send is refused, the page lets the hold go, so mxr does not try again by itself. This changes the end of the countdown in D254 and the web send in D195.
+
+**Considered**: Taking the hold back first and sending after that, as before. Placing the hold again when the tab closes.
+
+**Why**: Between the two steps, for 10 to 170 ms, nobody had the email. When the tab closed in that time, the email stayed in Drafts and nothing told the person.
+
+**Trade-offs accepted**: If the tab closes at that moment, the email can leave up to a minute later. If a person stops the send somewhere else in the last few milliseconds, the stop comes too late.
+
+## D273: A letter cannot change after it is sent
+
+**Chosen**: From the moment a person presses Send until the composer closes, keys and paste do not change the letter. Escape, Tab and the shortcuts still work.
+
+**Considered**: Sending the later text too. Letting the change stop the send, as before.
+
+**Why**: A key pressed 250 ms after ⌘Enter changed the draft. The page showed "Sending in 10s", and then mxr refused the send because the draft was not the one that was checked.
+
+**Trade-offs accepted**: Letters typed in that time are lost.
+
+## D274: Focus & reply says which keys need Esc first, and how many are left
+
+**Chosen**: While the caret is in the letter, the bar shows the keys that work there, then "Esc then", then Skip, Done and Snooze. The heading says "3 left" and not "1 of 3".
+
+**Considered**: New keys for Skip and Done that work while a person types.
+
+**Why**: The bar showed `n` as Skip while `n` typed a letter into the reply. "1 of 3" did not change after a skip, because the skipped person goes to the end.
+
+**Trade-offs accepted**: Skip takes two keys while a person writes.

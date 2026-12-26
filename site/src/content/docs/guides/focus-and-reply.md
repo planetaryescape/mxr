@@ -49,7 +49,7 @@ actions, step out of the reply first: press `Tab`, or `Esc` in the rich-text
 editor. In the Markdown editor with vim keys, `Esc` belongs to vim. Nothing
 is drafted for you unless you ask.
 
-The header shows where you are ("2 of 5") and a bar fills as you go. A reply
+The header shows how many are left ("3 left") and a bar fills as you go. A reply
 counts once its send countdown starts.
 
 About **Done, no reply needed**:

@@ -37,7 +37,11 @@ function deferred<T>(): Deferred<T> {
 const api = vi.hoisted(() => ({
   archiveMessages: vi.fn<(ids: string[]) => Promise<MutationResponse>>(),
   starMessages: vi.fn<(ids: string[], starred: boolean) => Promise<MutationResponse>>(),
-  snoozeMessage: vi.fn<(input: { messageId: string; until: string }) => Promise<unknown>>(),
+  fetchSnoozed: vi.fn<() => Promise<{ snoozed: { message_id: string; wake_at: string }[] }>>(
+    async () => ({ snoozed: [] }),
+  ),
+  snoozeMessage:
+    vi.fn<(input: { messageId: string; until: string }, expiresAt?: number) => Promise<unknown>>(),
   unsnoozeMessage: vi.fn<(id: string) => Promise<unknown>>(),
   undoMutation: vi.fn<(id: string) => Promise<unknown>>(),
 }));
@@ -510,6 +514,24 @@ describe("undo", () => {
     await vi.waitFor(() =>
       expect(api.unsnoozeMessage.mock.calls.map(([id]) => id)).toEqual(["a-1"]),
     );
+  });
+
+  test("undoing a new wake time brings the first one back and does not wake the message", async () => {
+    const first = "2026-12-28T09:00:00Z";
+    api.fetchSnoozed.mockResolvedValueOnce({ snoozed: [{ message_id: "a-1", wake_at: first }] });
+    api.snoozeMessage.mockResolvedValue({ ok: true });
+    api.unsnoozeMessage.mockResolvedValue({ ok: true });
+    await performMailAction("snooze", ["a-1", "a-2"], { until: "2027-01-01T00:00:00Z" });
+    api.snoozeMessage.mockClear();
+
+    expect(runLatestUndo()).toBe("mail");
+    await vi.waitFor(() =>
+      expect(api.snoozeMessage).toHaveBeenCalledExactlyOnceWith(
+        { messageId: "a-1", until: first },
+        expect.any(Number),
+      ),
+    );
+    expect(api.unsnoozeMessage.mock.calls.map(([id]) => id)).toEqual(["a-2"]);
   });
 
   test("expired snooze Undo cannot wake a message", async () => {

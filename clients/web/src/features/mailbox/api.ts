@@ -514,8 +514,12 @@ export async function fetchSnoozePresets(timeZone: string): Promise<{ presets: S
   return { presets: answer.presets.map(presetInReaderClock) };
 }
 
-export function snoozeMessage(input: { messageId: string; until: string }): Promise<unknown> {
+export function snoozeMessage(
+  input: { messageId: string; until: string },
+  expiresAt?: number,
+): Promise<unknown> {
   return mxr().post("/api/v1/mail/actions/snooze", {
+    sendBefore: expiresAt,
     body: { message_id: input.messageId, until: input.until },
   });
 }

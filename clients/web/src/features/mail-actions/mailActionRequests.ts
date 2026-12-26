@@ -1,4 +1,5 @@
 import {
+  fetchSnoozed,
   markReadMessages,
   modifyLabels,
   moveMessagesToLabel,
@@ -72,6 +73,7 @@ async function snoozeAll(
   report?: ReportProgress,
 ): Promise<MutationResponse> {
   if (!until) throw new Error("Choose when to snooze until");
+  const snoozedBefore = await wakeTimes(ids);
   let settled = 0;
   const results = await Promise.allSettled(
     ids.map((messageId) =>
@@ -83,6 +85,7 @@ async function snoozeAll(
   return {
     ok: failed.length === 0,
     snoozedIds: ids.filter((_, index) => results[index]?.status === "fulfilled"),
+    snoozedBefore,
     result: {
       requested: ids.length,
       succeeded: ids.length - failed.length,
@@ -102,4 +105,15 @@ async function snoozeAll(
         : undefined,
     },
   };
+}
+
+async function wakeTimes(ids: readonly string[]): Promise<ReadonlyMap<string, string>> {
+  const { snoozed } = await fetchSnoozed().catch(() => ({ snoozed: [] }));
+  const times = new Map(snoozed.map((entry) => [entry.message_id, entry.wake_at]));
+  return new Map(
+    ids.flatMap((id) => {
+      const wakeAt = times.get(id);
+      return wakeAt ? [[id, wakeAt]] : [];
+    }),
+  );
 }

@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { UNDO_TOAST_DURATION_MS, UndoLabel } from "@/components/ui/sonner";
 
 import { NoAnswerError } from "@/api/client";
-import { undoMutation, unsnoozeMessage } from "@/features/mailbox/api";
+import { snoozeMessage, undoMutation, unsnoozeMessage } from "@/features/mailbox/api";
 import type { MutationResponse } from "@/features/mailbox/types";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
@@ -222,7 +222,7 @@ function daemonReverse(response: MutationResponse): UndoReverse | null {
   if (jobUndoIds.length > 0)
     return (expiresAt, toastId) => undoAll(jobUndoIds, expiresAt, false, toastId);
   return snoozedIds.length > 0
-    ? (expiresAt, toastId) => wakeSnoozed(snoozedIds, expiresAt, toastId)
+    ? (expiresAt, toastId) => undoSnooze(snoozedIds, response.snoozedBefore, expiresAt, toastId)
     : null;
 }
 
@@ -462,21 +462,28 @@ export async function undoAll(
   return false;
 }
 
-async function wakeSnoozed(
+async function undoSnooze(
   ids: string[],
+  before: ReadonlyMap<string, string> = new Map(),
   expiresAt: number,
   toastId = `undo-${ids.join(",")}`,
 ): Promise<boolean> {
   const slow = setTimeout(() => showUndoing(toastId), ids.length > 1 ? 0 : SLOW_UNDO_MS);
-  const results = await Promise.allSettled(ids.map((id) => unsnoozeMessage(id, expiresAt))).finally(
-    () => clearTimeout(slow),
-  );
+  const results = await Promise.allSettled(
+    ids.map((id) => {
+      const until = before.get(id);
+      return until
+        ? snoozeMessage({ messageId: id, until }, expiresAt)
+        : unsnoozeMessage(id, expiresAt);
+    }),
+  ).finally(() => clearTimeout(slow));
   const failed = ids.filter((_, index) => results[index]?.status === "rejected");
   await invalidateMailQueries().catch(() => undefined);
   if (failed.length > 0) {
     toast.dismiss(toastId);
-    const description = `${plural(failed.length, "message")} of ${ids.length.toLocaleString()} ${failed.length === 1 ? "is" : "are"} still snoozed.`;
-    offerRetry((until) => wakeSnoozed(failed, until), description, undoDeadline());
+    const still = failed.some((id) => before.has(id)) ? "still at the new time" : "still snoozed";
+    const description = `${plural(failed.length, "message")} of ${ids.length.toLocaleString()} ${failed.length === 1 ? "is" : "are"} ${still}.`;
+    offerRetry((until) => undoSnooze(failed, before, until), description, undoDeadline());
     return false;
   }
   sayUndone(toastId);

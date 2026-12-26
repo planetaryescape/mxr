@@ -41,7 +41,6 @@ import {
 } from "@/features/mailbox/api";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useUndo } from "@/state/undoStore";
 
 import { describeTarget } from "../mailVerbs";
 import { claimUndo, offerUndo } from "../mailUndo";
@@ -163,18 +162,10 @@ export function CategoriesDialog({
   };
   const apply = async () => {
     if (!assignmentPreview) return;
-    const previousUndo = useUndo.getState();
     const claim = claimUndo();
     try {
       const result = await applyCategoryMembership(assignmentPreview.preview_token);
       if (result.added + result.removed === 0 && !result.mutation_id) {
-        if (useUndo.getState().lastUndo === claim.run) {
-          useUndo.setState({
-            lastUndo: previousUndo.lastUndo,
-            lastUndoAt: previousUndo.lastUndoAt,
-            lastMutationId: previousUndo.lastMutationId,
-          });
-        }
         claim.settle(null);
         toast.info("Categories already match this selection");
         onClose();

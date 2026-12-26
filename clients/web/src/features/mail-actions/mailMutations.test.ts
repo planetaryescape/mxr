@@ -18,6 +18,11 @@ import { projectGroups, usePendingMailOps, type LensIdentity } from "./pendingMa
 
 const UNDO_TOAST = { id: expect.stringMatching(/^undo-/) };
 const shownToastId = () => toast.info.mock.calls.at(-1)?.[1]?.id;
+const undoneToast = (id: string | number | undefined, description: string) => ({
+  id,
+  description,
+  action: undefined,
+});
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void; reject: (e: Error) => void };
 function deferred<T>(): Deferred<T> {
@@ -144,7 +149,7 @@ beforeEach(() => {
   qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   setActiveQueryClient(qc);
   usePendingMailOps.setState({ ops: [] });
-  useUndo.setState({ lastMutationId: null, lastUndo: null });
+  useUndo.getState().clear();
   qc.setQueryData<InfiniteData<MailboxResponse>>(MAILBOX_KEY, {
     pages: [page([row("a"), row("b")])],
     pageParams: [0],
@@ -317,7 +322,10 @@ describe("performMailAction", () => {
     runLatestUndo();
 
     await vi.waitFor(() =>
-      expect(toast.success).toHaveBeenCalledExactlyOnceWith("Undone", { id: shownToastId() }),
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Undone",
+        undoneToast(shownToastId(), "Marked 400 messages as read"),
+      ),
     );
     expect(api.undoMutation.mock.calls.map(([id]) => id)).toEqual(["job-c", "job-b", "job-a"]);
   });
@@ -579,6 +587,28 @@ describe("undo", () => {
     expect(new Set(ids).size).toBe(1);
   });
 
+  test("a late answer does not bring back the toast of an earlier change", async () => {
+    const first = deferred<MutationResponse>();
+    api.archiveMessages.mockReturnValueOnce(first.promise);
+    api.archiveMessages.mockResolvedValueOnce(ok(1, "mut-second"));
+    api.undoMutation.mockResolvedValue({});
+    const early = performMailAction("archive", ["a-1"], { name: "First, Samir" });
+    const late = performMailAction("archive", ["a-2"], { name: "Second, Ada" });
+    first.resolve(ok(1, "mut-first"));
+    await Promise.all([early, late]);
+    expect(toast.info.mock.calls.map(([title]) => title)).toEqual([
+      "Archived: First, Samir",
+      "Archived: Second, Ada",
+      "Archived: Second, Ada",
+    ]);
+
+    runLatestUndo();
+    await vi.waitFor(() => expect(api.undoMutation).toHaveBeenCalledTimes(1));
+    runLatestUndo();
+    await vi.waitFor(() => expect(api.undoMutation).toHaveBeenCalledTimes(2));
+    expect(api.undoMutation.mock.calls.map(([id]) => id)).toEqual(["mut-second", "mut-first"]);
+  });
+
   test("a refused change takes back the toast that announced it", async () => {
     api.archiveMessages.mockRejectedValue(new Error("the mail server refused"));
     await performMailAction("archive", ["a-1"], { name: "Contract renewal, Samir" });
@@ -615,7 +645,10 @@ describe("undo", () => {
     options?.action?.onClick();
 
     await vi.waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Undone", { id: shownToastId() }),
+      expect(toast.success).toHaveBeenCalledWith(
+        "Undone",
+        undoneToast(shownToastId(), "Archived 2 messages"),
+      ),
     );
     expect(api.undoMutation).toHaveBeenCalledWith("mut-9", expect.any(Number));
     await vi.waitFor(() => expect(qc.getQueryState(SEARCH_KEY)?.isInvalidated).toBe(true));
@@ -658,7 +691,10 @@ describe("undo", () => {
     );
     await done;
     await vi.waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Undone", { id: shownToastId() }),
+      expect(toast.success).toHaveBeenCalledWith(
+        "Undone",
+        undoneToast(shownToastId(), "Archived 1 message"),
+      ),
     );
     expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);
     expect(useUndo.getState().lastUndo).toBeNull();
@@ -687,7 +723,10 @@ describe("undo", () => {
     vi.setSystemTime(Date.now() + 59_999);
     expect(runLatestUndo()).toBe("mail");
     await vi.waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Undone", { id: shownToastId() }),
+      expect(toast.success).toHaveBeenCalledWith(
+        "Undone",
+        undoneToast(shownToastId(), "Archived 2 messages"),
+      ),
     );
     expect(api.undoMutation).toHaveBeenCalledExactlyOnceWith("mut-offline", expect.any(Number));
     expect(renderedInbox().map((item) => item.id)).toEqual(["a", "b"]);

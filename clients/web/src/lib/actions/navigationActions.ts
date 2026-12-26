@@ -46,7 +46,8 @@ function go(to: string): () => void {
 
 function undoLast(): void {
   useModals.getState().setCommandPaletteOpen(false);
-  if (!runLatestUndo()) toast.info("Nothing to undo");
+  if (!runLatestUndo())
+    toast.info("Nothing to undo", { description: "mxr can undo the changes of the last minute." });
 }
 
 export const navigationActions: ActionBehavior[] = [

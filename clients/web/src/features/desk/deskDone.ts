@@ -43,6 +43,7 @@ export function deskDoneItem(row: DeskRow): DeskDoneItem {
 }
 
 export interface DeskDoneOptions {
+  name?: string;
   onUndone?: () => void;
 }
 
@@ -77,7 +78,11 @@ export async function markDeskDone(
       claim.settle(
         offerUndo(
           "desk-done",
-          done === 1 ? past : `${past} with ${plural(done, "conversation")}`,
+          done === 1
+            ? options.name
+              ? `${past}: ${options.name}`
+              : past
+            : `${past} with ${plural(done, "conversation")}`,
           `desk-done-${mutationId ?? threadIds.join(",")}`,
           reverse,
           claim.run,

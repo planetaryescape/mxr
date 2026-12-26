@@ -91,7 +91,7 @@ export function FocusRoute({ from, lane, at }: { from?: string; lane?: "owed"; a
     focus.markHandled(threadId);
     void markDeskDone(
       [{ thread_id: threadId, ...(current.source === "owed" ? { lane: "owed" as const } : {}) }],
-      { onUndone: () => focus.restore(threadId) },
+      { name: `${current.subject}, ${current.sender}`, onUndone: () => focus.restore(threadId) },
     ).then((ok) => {
       if (!ok) focus.restore(threadId);
     });

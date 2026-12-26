@@ -7,7 +7,7 @@ import { undoMutation, unsnoozeMessage } from "@/features/mailbox/api";
 import type { MutationResponse } from "@/features/mailbox/types";
 import { refuseWhileDaemonDown } from "@/lib/daemonAvailability";
 import { plural } from "@/lib/format";
-import { beginOwnChange, type ChangeScope } from "@/state/ownChangeStore";
+import { beginOwnChange, type ChangeScope, type RunningChange } from "@/state/ownChangeStore";
 import { useUndo } from "@/state/undoStore";
 import { doneTitle, verb } from "./actionPastTense";
 import { ProgressBar } from "./bulkProgress";
@@ -40,8 +40,8 @@ export async function performUndo(
   try {
     await undoMutation(mutationId, expiresAt).finally(() => clearTimeout(slow));
     const undo = useUndo.getState();
-    if (undo.lastMutationId === mutationId) undo.recordNoUndo();
-    toast.success("Undone", { id: toastId });
+    if (undo.lastUndo && undo.lastMutationId === mutationId) undo.retireUndo(undo.lastUndo);
+    sayUndone(toastId);
     await change.settled();
     return true;
   } catch (error) {
@@ -93,6 +93,8 @@ function offerRetry(
 const restores = new WeakMap<() => Promise<boolean>, RestoreLists>();
 const pendingToasts = new WeakMap<() => Promise<boolean>, string>();
 const announcedToasts = new WeakMap<() => Promise<boolean>, string>();
+const undoneTitles = new Map<string, string>();
+const claimedChanges = new WeakMap<() => Promise<boolean>, RunningChange>();
 const undoAsked = new WeakMap<() => Promise<boolean>, () => void>();
 let pendingSequence = 0;
 
@@ -119,6 +121,7 @@ export function claimUndo({
     const undo = await settled;
     return undo ? undo() : false;
   };
+  if (change) claimedChanges.set(run, change);
   if (touchesMail) restores.set(run, snapshotLists());
   forgetUndo();
   useUndo.getState().recordUndo(run);
@@ -219,15 +222,17 @@ interface UndoRegistration {
   mutationId?: string;
   undoIds?: readonly string[];
   toastId?: string;
+  title?: string;
   restoreSnapshot?: boolean;
 }
 
 export function registerUndo(
   reverse: UndoReverse,
-  { claim, mutationId, undoIds = [], toastId, restoreSnapshot }: UndoRegistration,
+  { claim, mutationId, undoIds = [], toastId, title, restoreSnapshot }: UndoRegistration,
 ): () => Promise<boolean> {
   const expiresAt = undoDeadline();
   const restore = claim && restoreSnapshot ? restores.get(claim) : undefined;
+  const change = claim && claimedChanges.get(claim);
   const isOpen = () => Date.now() < expiresAt;
   let ran = false;
   const undo = async () => {
@@ -240,18 +245,27 @@ export function registerUndo(
       if (toastId !== undefined) toast.dismiss(toastId);
       return false;
     }
-    if (toastId !== undefined) showUndoing(toastId);
+    if (toastId !== undefined) {
+      showUndoing(toastId);
+      if (title) undoneTitles.set(toastId, title);
+    }
     await restore?.(isOpen);
     try {
-      return isOpen() ? await reverse(expiresAt, toastId) : false;
+      const undone = isOpen() && (await reverse(expiresAt, toastId));
+      if (undone) change?.forget();
+      return undone;
     } finally {
-      if (toastId !== undefined && isStillLoading(toastId)) toast.dismiss(toastId);
+      if (toastId !== undefined) {
+        undoneTitles.delete(toastId);
+        if (isStillLoading(toastId)) toast.dismiss(toastId);
+      }
     }
   };
-  if (!claim || useUndo.getState().lastUndo === claim) {
-    useUndo.getState().recordUndo(undo, mutationId, expiresAt);
-    rememberUndo(mutationId ? [mutationId] : undoIds, expiresAt);
-  }
+  const store = useUndo.getState();
+  const isLast = !claim || store.lastUndo === claim;
+  if (claim) store.replaceUndo(claim, undo, mutationId, expiresAt);
+  else store.recordUndo(undo, mutationId, expiresAt);
+  if (isLast) rememberUndo(mutationId ? [mutationId] : undoIds, expiresAt);
   return undo;
 }
 
@@ -271,6 +285,14 @@ function showUndoing(toastId: string, count = 0): void {
   toast.loading(count >= JOB_THRESHOLD ? `Undoing ${plural(count, "message")}…` : "Undoing…", {
     id: toastId,
     description: undefined,
+    action: undefined,
+  });
+}
+
+function sayUndone(toastId: string): void {
+  toast.success("Undone", {
+    id: toastId,
+    description: undoneTitles.get(toastId),
     action: undefined,
   });
 }
@@ -324,10 +346,12 @@ export function offerUndo(
 ): (() => Promise<boolean>) | null {
   const show = toast[toneFor(kind)];
   const { title, detail } = asNotice(message);
-  const id = pendingToasts.get(claim) ?? toastId;
+  const pending = pendingToasts.get(claim);
+  const id = pending ?? toastId;
+  const overtaken = pending !== undefined && useUndo.getState().lastUndo !== claim;
   pendingToasts.delete(claim);
   if (!reverse) {
-    if (useUndo.getState().lastUndo === claim) useUndo.getState().recordNoUndo();
+    useUndo.getState().recordNoUndo(claim);
     show(title, { id, description: detail, action: undefined });
     return null;
   }
@@ -336,9 +360,10 @@ export function offerUndo(
     mutationId,
     undoIds,
     toastId: id,
+    title,
     restoreSnapshot: true,
   });
-  show(title, undoToast(id, detail, undo));
+  if (!overtaken) show(title, undoToast(id, detail, undo));
   return undo;
 }
 
@@ -372,7 +397,7 @@ export async function undoAll(
   }
   await change.settled();
   if (!lost && retryable.length === 0) {
-    toast.success("Undone", { id: toastId });
+    sayUndone(toastId);
     return true;
   }
   toast.dismiss(toastId);
@@ -407,6 +432,6 @@ async function wakeSnoozed(
     offerRetry((until) => wakeSnoozed(failed, until), description, undoDeadline());
     return false;
   }
-  toast.success("Undone", { id: toastId });
+  sayUndone(toastId);
   return true;
 }

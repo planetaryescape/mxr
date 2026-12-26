@@ -122,10 +122,9 @@ export function announceMove(
 ): (() => Promise<boolean>) | null {
   const id = toastId(outcome);
   const correctionId = outcome.correction_id;
-  const newest = useUndo.getState().lastUndo === claim;
   const show = toast[toneFor("mode-move")];
   if (correctionId === null || correctionId === undefined) {
-    if (newest) useUndo.getState().recordNoUndo();
+    useUndo.getState().recordNoUndo(claim);
     show(outcome.copy, { id });
     return null;
   }
@@ -137,7 +136,7 @@ export function announceMove(
     toast.dismiss(id);
     return reverseMove(correctionId);
   };
-  if (newest) useUndo.getState().recordUndo(undo);
+  useUndo.getState().replaceUndo(claim, undo);
 
   const ask = outcome.ask_sender ?? null;
   const hint = outcome.hint && !hintSeen("now.move") ? outcome.hint : null;
